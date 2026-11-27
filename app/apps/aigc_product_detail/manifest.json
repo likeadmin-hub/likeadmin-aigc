@@ -1,7 +1,7 @@
 {
   "code": "aigc_product_detail",
   "name": "A+ 详情页",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "require_core": ">=1.0.453",
   "description": "用真实商品素材与确认的文案排版商品分屏并导出详情长图。",
   "category": "aigc",
@@ -11,6 +11,8 @@
   "api_prefix": "/app/aigc_product_detail",
   "migrations": "migrations",
   "frontends": [
+    "platform",
+    "tenant",
     "pc",
     "uniapp"
   ],
@@ -40,8 +42,29 @@
           }
         ]
       }
+    },
+    {
+      "terminal": "platform",
+      "entry_key": "aigc_product_detail_admin",
+      "name": "A+ 详情页",
+      "path": "/aigc-product-detail/config",
+      "icon": "el-icon-Picture",
+      "sort": 84,
+      "status": 1
+    },
+    {
+      "terminal": "tenant",
+      "entry_key": "aigc_product_detail_admin",
+      "name": "A+ 详情页",
+      "path": "/aigc-product-detail/config",
+      "icon": "el-icon-Picture",
+      "sort": 84,
+      "status": 1
     }
   ],
   "dependencies": [],
-  "icon": "resource/image/common/menu_generator.png"
+  "icon": "resource/image/common/menu_generator.png",
+  "changelog": "1. A+ 详情页沿用常规工具布局，支持从历史创作继续编辑与导出。\n2. 增加平台与租户的创作记录管理，租户可配置应用展示。",
+  "menus": "menus/tenant.json",
+  "permissions": "permissions/tenant.json"
 }

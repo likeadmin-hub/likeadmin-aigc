@@ -12,7 +12,7 @@ final class ProjectAssets
 
     public static function snapshot(int $tenant, int $user, mixed $images): array
     {
-        if (!is_array($images) || !array_is_list($images) || count($images) < 1 || count($images) > 5) {
+        if (!is_array($images) || !array_is_list($images) || count($images) < 1 || count($images) > DetailSettings::MAX_IMAGES) {
             throw new DetailError('INPUT_INVALID', '请提供 1 至 5 张商品图，第一张为主图');
         }
         $refs = array_map(static function ($image): array {
@@ -22,7 +22,7 @@ final class ProjectAssets
             return ['uri' => $image['uri']];
         }, $images);
         try {
-            $owned = StudioMediaInputService::validateImages($tenant, $user, $refs, 5);
+            $owned = StudioMediaInputService::validateImages($tenant, $user, $refs, DetailSettings::MAX_IMAGES);
             return array_map(static function (array $asset): array {
                 $bytes = self::bytes($asset);
                 $info = @getimagesizefromstring($bytes);

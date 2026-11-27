@@ -138,7 +138,7 @@ final class Projects
             $row = $this->owned($id, true);
             $this->requireRevision($row, $revision);
             self::requireCurrent($row, $renderHash);
-            if (!in_array($format, ['png', 'zip', 'amazon'], true)) {
+            if (!in_array($format, DetailSettings::EXPORT_FORMATS, true)) {
                 throw new DetailError('INPUT_INVALID', '请选择 PNG 长图、分屏 ZIP 或 Amazon A+ 素材包');
             }
             $input = ['render_hash' => $renderHash, 'format' => $format];

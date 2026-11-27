@@ -14,7 +14,7 @@ final class DetailPlan
     {
         $language = $params['language'] ?? 'zh-CN';
         $sectionCount = $params['section_count'] ?? 6;
-        if (!in_array($language, ['zh-CN', 'en'], true) || !is_int($sectionCount) || $sectionCount < 1 || $sectionCount > 10
+        if (!in_array($language, DetailSettings::LANGUAGES, true) || !is_int($sectionCount) || $sectionCount < 1 || $sectionCount > DetailSettings::MAX_SECTIONS
             || ($params['output_profile_code'] ?? self::OUTPUT) !== self::OUTPUT) {
             throw new DetailError('INPUT_INVALID', '请选择支持的语言、屏数和输出规格');
         }

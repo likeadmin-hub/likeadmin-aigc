@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use app\common\enum\FileEnum;
 use app\common\service\app\{AppAccessService, AppRegistryService};
-use app\common\service\app\aigc_product_detail\{DetailError, Projects, ProjectWorker};
+use app\common\service\app\aigc_product_detail\{DetailAdministration, DetailError, Projects, ProjectWorker};
 use think\facade\Db;
 
 require dirname(__DIR__, 2) . '/runtime-loader.php';
@@ -42,7 +42,13 @@ checkDetail(AppRegistryService::isInstalled(Projects::APP), 'Application install
 
 $entries = Db::name('app_frontend_entry')->where('app_code', Projects::APP)->column('path', 'terminal');
 checkDetail(($entries['pc'] ?? null) === '/ai/tools/aigc_product_detail'
-    && ($entries['uniapp'] ?? null) === '/apps/aigc_product_detail/pages/creator/index', 'Frontend entry registration failed');
+    && ($entries['uniapp'] ?? null) === '/apps/aigc_product_detail/pages/creator/index'
+    && ($entries['tenant'] ?? null) === '/aigc-product-detail/config'
+    && ($entries['platform'] ?? null) === '/aigc-product-detail/config', 'Frontend entry registration failed');
+$schema = Db::name('app_api')->where('app_code', Projects::APP)->whereIn('scene', ['tenant_admin', 'platform_admin'])
+    ->where('need_login', 1)->where('need_role_permission', 1)->count();
+checkDetail($schema === 7, 'Admin API permissions were not installed');
+checkDetail(!DetailAdministration::mayAccess([], 'app.aigc_product_detail.task/detail', false), 'Anonymous admin access was granted');
 
 $tenant = random_int(1500000000, 1900000000);
 $user = 1;
@@ -168,12 +174,22 @@ try {
         && $zip->locateName('long-image.png') === false, 'Invalid A+ module mapping');
     $zip->close();
 
+    $record = DetailAdministration::detail($tenant, $id);
+    checkDetail($record['section_count'] === 6 && $record['status'] === 'ready' && count($record['jobs']) === 6,
+        'Admin project history is incomplete');
+    checkDetail(!isset($record['profile_json'], $record['render_json'], $record['jobs'][0]['result_json']),
+        'Admin history exposed private payloads');
+    checkDetail(DetailAdministration::lists($tenant, 1, 'ready')['count'] === 1
+        && DetailAdministration::lists($tenant + 1, 1, '')['count'] === 0, 'Admin history crossed a tenant boundary');
+    rejectsDetail('INPUT_INVALID', fn() => DetailAdministration::detail($tenant + 1, $id));
+    rejectsDetail('INPUT_INVALID', fn() => DetailAdministration::lists($tenant, 1, 'unknown'));
+
     $cancel = $projects->edit($id, $hero['id'], $edited['sections'][0]['revision'], ['title' => $hero['title']]);
     $canceled = $projects->cancel($id, $projects->detail($id)['revision']);
     checkDetail($canceled['status'] === 'canceled' && !ProjectWorker::tick($cancel['job_id']), 'Canceled job was processed');
     $projects->delete($id, $canceled['revision']);
     rejectsDetail('INPUT_INVALID', fn() => $projects->detail($id));
-    echo "PASS six-screen draft, plan confirmation, worker, copy edit, PNG/ZIP/Amazon, ownership, stale export and cancel\n";
+    echo "PASS six-screen draft, plan confirmation, worker, copy edit, PNG/ZIP/Amazon, ownership, admin history, stale export and cancel\n";
 } finally {
     Db::rollback();
     unlink($file);
