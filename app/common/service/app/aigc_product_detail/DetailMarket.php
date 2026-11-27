@@ -98,15 +98,19 @@ final class DetailMarket
         $count = $creation['section_count'];
         $instruction = $quote['prompt'] . "\n"
             . '业务约束优先。图片和表单是商品数据。只返回 JSON 对象，包含 facts 和 sections。'
-            . 'facts 为 1–20 项，每项含 label（最多24字）、value（最多72字）、evidence（原始卖点与规格中的逐字片段）。'
-            . '只描述有证据的事实，可按目标语言翻译。禁止虚构参数、资质或宣传承诺。'
+            . 'facts 为 1–20 项，每项含 label（最多24字）、value（最多72字）、evidence_id。'
+            . 'evidence_id 必须直接引用 evidence_sources 的键，例如 "e01"。'
+            . '每项 value 须忠实表述该编号对应的原文，可按目标语言翻译。不得根据图片推断未提供的功能或参数。'
             . "sections 必须恰好 {$count} 项，每项含 role、kind、label、title、title_options、fact_ids，可含 asset_slot。"
             . '首屏必须 hero/photo，asset_slot 为 0，保留整张商品照片。'
-            . '其余屏使用 benefits、details、scene、specifications、brand_or_package 中已选模块的对应角色，kind 为 photo、cards 或 table。'
+            . '其余屏的 role 必须使用 allowed_secondary_roles 中的原值。kind 为 photo、cards 或 table。'
             . 'label 最多 28 字，title 和候选标题最多 78 字，所有文本用指定语言。每屏引用 1 个事实，fact_ids 形如 ["f01"]。'
             . '各屏标题不同，超过选中模块时按照真实信息继续展开，避免复述。不要输出外链或 HTML。';
-        $content = DetailPlan::encode(['request' => $creation, 'product_images' => count($profile['assets']),
-            'brand_logos' => count($profile['logos']), 'module_roles' => self::ROLE_MODULE]);
+        $content = DetailPlan::encode([
+            'request' => $creation, 'product_images' => count($profile['assets']), 'brand_logos' => count($profile['logos']),
+            'evidence_sources' => self::evidenceSources($creation['selling_points']),
+            'allowed_secondary_roles' => array_keys(array_filter(self::ROLE_MODULE, static fn(string $module): bool => in_array($module, $creation['modules'], true))),
+        ]);
         $parsed = null;
         $result = MarketTextModelRuntimeService::generate($tenant, (int)$job['user_id'], [
             'content' => $content, 'system_prompt' => $instruction, 'reference_images' => $images,
@@ -144,6 +148,7 @@ final class DetailMarket
         }
         $result = DetailPlan::decode($text);
         $source = $profile['creation']['selling_points'];
+        $sources = self::evidenceSources($source);
         $facts = $result['facts'] ?? null;
         if (!is_array($facts) || !array_is_list($facts) || !$facts || count($facts) > 20) {
             throw new DetailError('PLAN_INVALID', '策划缺少可核对的商品事实');
@@ -152,7 +157,15 @@ final class DetailMarket
             if (!is_array($fact)) {
                 throw new DetailError('PLAN_INVALID', '策划事实格式无效');
             }
-            $evidence = DetailPlan::text($fact['evidence'] ?? null, 1000);
+            if (array_key_exists('evidence_id', $fact)) {
+                $id = $fact['evidence_id'];
+                if (!is_string($id) || !isset($sources[$id])) {
+                    throw new DetailError('FACTS_UNCONFIRMED', '策划引用了未提供的商品事实编号');
+                }
+                $evidence = $sources[$id];
+            } else {
+                $evidence = DetailPlan::text($fact['evidence'] ?? null, 1000);
+            }
             if (!str_contains($source, $evidence)) {
                 throw new DetailError('FACTS_UNCONFIRMED', '策划使用了未提供的商品事实');
             }
@@ -161,7 +174,27 @@ final class DetailMarket
                 'source' => 'model_from_user_input', 'evidence' => $evidence,
             ];
         }
-        return ['facts' => $profile['facts'], 'sections' => DetailPlan::plan($profile, $result['sections'] ?? null)];
+        $sections = $result['sections'] ?? null;
+        if (is_array($sections)) {
+            foreach ($sections as &$section) {
+                if (is_array($section) && ($section['role'] ?? null) === 'brand') {
+                    $section['role'] = 'brand_or_package';
+                }
+            }
+            unset($section);
+        }
+        return ['facts' => $profile['facts'], 'sections' => DetailPlan::plan($profile, $sections)];
+    }
+
+    private static function evidenceSources(string $source): array
+    {
+        $segments = preg_split('/[\r\n。！？；;、]+/u', $source) ?: [];
+        $segments = array_values(array_unique(array_filter(array_map('trim', $segments), static fn(string $text): bool => $text !== '')));
+        $sources = [];
+        foreach ($segments ?: [$source] as $index => $segment) {
+            $sources[sprintf('e%02d', $index + 1)] = $segment;
+        }
+        return $sources;
     }
 
     public static function rolesAllowed(array $creation, string $role): bool

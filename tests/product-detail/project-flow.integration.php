@@ -217,6 +217,28 @@ try {
     $fiction['facts'][0]['evidence'] = '未提供的认证';
     rejectsDetail('FACTS_UNCONFIRMED', fn() => DetailMarket::validatePlan(DetailPlan::decode($stored['profile_json']), DetailPlan::encode($fiction)));
     $plan = DetailMarket::validatePlan(DetailPlan::decode($stored['profile_json']), DetailPlan::encode($validated));
+    $numberedProfile = DetailPlan::decode($stored['profile_json']);
+    $numberedProfile['creation']['selling_points'] = '降噪、立体环绕音';
+    $numberedProfile['creation']['modules'] = ['brand'];
+    $numberedProfile['section_count'] = 2;
+    $numberedReply = [
+        'facts' => [
+            ['label' => 'Function', 'value' => 'Noise reduction', 'evidence_id' => 'e01'],
+            ['label' => 'Audio', 'value' => 'Stereo surround sound', 'evidence_id' => 'e02'],
+        ],
+        'sections' => [
+            ['role' => 'hero', 'kind' => 'photo', 'label' => 'Overview', 'title' => 'Product overview', 'fact_ids' => ['f01']],
+            ['role' => 'brand', 'kind' => 'cards', 'label' => 'Product', 'title' => 'Product information', 'fact_ids' => ['f02']],
+        ],
+    ];
+    $numberedPlan = DetailMarket::validatePlan($numberedProfile, DetailPlan::encode($numberedReply));
+    checkDetail($numberedPlan['facts']['f01']['evidence'] === '降噪'
+        && $numberedPlan['facts']['f02']['evidence'] === '立体环绕音'
+        && $numberedPlan['sections'][1]['role'] === 'brand_or_package', 'Numbered source evidence and selected brand role were not preserved');
+    $numberedProfile['creation']['modules'] = ['scene'];
+    rejectsDetail('PLAN_INVALID', fn() => DetailMarket::validatePlan($numberedProfile, DetailPlan::encode($numberedReply)));
+    $numberedReply['facts'][0]['evidence_id'] = 'e99';
+    rejectsDetail('FACTS_UNCONFIRMED', fn() => DetailMarket::validatePlan($numberedProfile, DetailPlan::encode($numberedReply)));
     $planQuote = ['input_rate' => 0.01];
     $backgroundQuote = ['user_points' => 2, 'params' => ['model_id' => 'example', 'ratio' => '9:16', 'prompt' => 'Sample']];
     $priceKey = DetailMarket::creationPriceKey($planQuote, $backgroundQuote);
