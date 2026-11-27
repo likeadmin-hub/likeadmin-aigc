@@ -51,7 +51,8 @@ final class ProjectWorker
 
     public static function directory(array $job): string
     {
-        return rtrim(runtime_path(), '/\\') . '/aigc-product-detail/' .
+        // ThinkPHP gives HTTP applications their own runtime subdirectory.
+        return root_path() . 'runtime/aigc-product-detail/' .
             (int)$job['tenant_id'] . '/' . (int)$job['user_id'] . '/' . (int)$job['project_id'];
     }
 

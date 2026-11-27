@@ -82,7 +82,9 @@ def run(port, tenant, tokens):
     assert ready["status"] == "ready", ready["error_code"]
     query = {**params, "render_hash": ready["render_hash"]}
     headers, preview = request(PREFIX + "project/preview", tokens[0], query)
-    assert headers["Content-Type"] == "image/png" and headers["Cache-Control"] == "private, no-store"
+    assert headers["Content-Type"] == "image/png" and headers["Cache-Control"] == "private, no-store", (
+        headers["Content-Type"], headers["Cache-Control"]
+    )
     assert preview.startswith(bytes.fromhex("89504e470d0a1a0a"))
     assert api("project/preview", query=query, token=tokens[1], success=False)["error_code"] == "INPUT_INVALID"
     export = api("export/create", payload={
