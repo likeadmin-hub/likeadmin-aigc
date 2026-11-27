@@ -436,13 +436,68 @@ def render(document, assets, fonts_directory, output):
             shutil.rmtree(work)
 
 
+def without_section(output, source_hash, omitted):
+    if not re.fullmatch(r"[a-f0-9]{64}", source_hash) or not SAFE_ID.fullmatch(omitted):
+        raise LayoutError("无效的分屏版本或编号")
+    source = output / source_hash
+    manifest = json.loads((source / "manifest.json").read_bytes())
+    remaining = [section for section in manifest["sections"] if section["key"] != omitted]
+    if not remaining or len(remaining) != len(manifest["sections"]) - 1:
+        raise LayoutError("无法删除指定分屏")
+    render_hash = sha256(canonical(["omit-section-v1", source_hash, omitted]))
+    result = output / render_hash
+    if result.is_dir():
+        read_export(result, render_hash)
+        return result
+
+    layout = json.loads((source / "copy.json").read_bytes())
+    layout["sections"] = [section for section in layout["sections"] if section["key"] != omitted]
+    with tempfile.TemporaryDirectory(prefix=".remove-", dir=output) as work_path:
+        work = Path(work_path)
+        width, height = remaining[0]["width"], remaining[0]["height"]
+        long_image = Image.new("RGB", (width, height * len(remaining)))
+        for index, section in enumerate(remaining, 1):
+            name = f"{index:02d}-{section['key']}.png"
+            path = work / name
+            shutil.copyfile(source / section["file"], path)
+            with Image.open(path, formats=("PNG",)) as raster:
+                long_image.paste(raster, (0, (index - 1) * height))
+            section["file"] = name
+        path = work / "long-image.png"
+        long_image.save(path, icc_profile=SRGB_BYTES)
+        manifest.update(render_hash=render_hash, sections=remaining, long_image={
+            "file": path.name, "sha256": sha256(path.read_bytes()), "width": width, "height": long_image.height,
+        })
+        (work / "copy.json").write_bytes(canonical(layout))
+        (work / "manifest.json").write_bytes(canonical(manifest))
+        try:
+            os.rename(work, result)
+        except OSError:
+            if not result.is_dir():
+                raise
+            read_export(result, render_hash)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("layout", "assets", "fonts", "output"):
-        parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--layout", type=Path)
+    mode.add_argument("--omit-section")
+    parser.add_argument("--assets", type=Path)
+    parser.add_argument("--fonts", type=Path)
+    parser.add_argument("--source")
     args = parser.parse_args()
     try:
-        result = render(json.loads(args.layout.read_bytes()), args.assets, args.fonts, args.output)
+        if args.omit_section is not None:
+            if args.source is None:
+                parser.error("--omit-section requires --source")
+            result = without_section(args.output, args.source, args.omit_section)
+        else:
+            if args.assets is None or args.fonts is None:
+                parser.error("--layout requires --assets and --fonts")
+            result = render(json.loads(args.layout.read_bytes()), args.assets, args.fonts, args.output)
         print(result)
     except (LayoutError, OSError, ValueError, KeyError, ImageCms.PyCMSError, Image.DecompressionBombError) as error:
         parser.exit(1, f"渲染失败：{error}\n")

@@ -87,20 +87,43 @@ final class RenderRuntime
         return rtrim($resultRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $currentHash . '/long-image.png';
     }
 
-    public static function currentCover(string $root, string $hash, array $receipt): string
+    public function withoutSection(string $root, string $source, string $section): array
     {
-        $section = $receipt['sections'][0] ?? [];
+        $root = realpath($root);
+        if ($root === false || !is_file($this->python) || !is_executable($this->python) || !function_exists('proc_open')) {
+            throw new RuntimeException('详情页渲染环境未配置');
+        }
+        self::receipt($root, $source);
+        $renderer = dirname(__DIR__, 4) . '/apps/aigc_product_detail/worker/render.py';
+        $path = trim(self::run([
+            $this->python, '-B', $renderer, '--output', $root, '--source', $source, '--omit-section', $section,
+        ]));
+        $hash = basename($path);
+        if (!self::isHash($hash) || $path !== $root . DIRECTORY_SEPARATOR . $hash) {
+            throw new RuntimeException('分屏删除结果无效');
+        }
+        return self::receipt($root, $hash);
+    }
+
+    public static function currentSection(string $root, string $hash, array $receipt, string $requested = ''): string
+    {
+        $sections = $receipt['sections'] ?? [];
+        $index = $requested === '' ? 0 : array_search($requested, array_column($sections, 'key'), true);
+        if ($index === false) {
+            throw new DetailError('INPUT_INVALID', '该分屏不存在');
+        }
+        $section = $sections[$index] ?? [];
         $key = $section['key'] ?? '';
         if (!self::isHash($hash) || ($receipt['render_hash'] ?? null) !== $hash
             || !is_string($key) || preg_match('/\A[a-z][a-z0-9_-]{0,31}\z/', $key) !== 1) {
-            throw new RuntimeException('详情页作品封面不可用');
+            throw new RuntimeException('详情页分屏不可用');
         }
         $directory = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $hash;
         if (is_link($directory)) {
-            throw new RuntimeException('详情页作品封面不可用');
+            throw new RuntimeException('详情页分屏不可用');
         }
         [$width, $height] = DetailCreationForm::dimensions($receipt['aspect_ratio'] ?? '4:5');
-        $name = '01-' . $key . '.png';
+        $name = sprintf('%02d-%s.png', $index + 1, $key);
         self::verifyImage($directory, $section, $name, $width, $height);
         return $directory . DIRECTORY_SEPARATOR . $name;
     }

@@ -35,9 +35,10 @@ final class ProjectWorker
         $errorCode = '';
         $result = [];
         $progress = DetailPlan::decode($job['result_json']);
+        $input = [];
         try {
             $project = $owner->owned((int)$job['project_id']);
-            if ($job['phase'] !== 'export' && !self::isActiveRender($project, $job)) {
+            if (!in_array($job['phase'], ['export', 'remove'], true) && !self::isActiveRender($project, $job)) {
                 throw new DetailError('PLAN_INVALID', '项目已停止处理');
             }
             $input = DetailPlan::decode($job['input_json']);
@@ -53,6 +54,11 @@ final class ProjectWorker
                 $result = DetailMarket::analyze($job, $input['profile'], $input['quote'], $record);
             } elseif ($job['phase'] === 'export') {
                 $result = self::export($job, $project);
+            } elseif ($job['phase'] === 'remove') {
+                Projects::requireCurrent($project, $input['render_hash']);
+                $result = RenderRuntime::configured()->withoutSection(
+                    self::directory($job), $input['render_hash'], $input['section']
+                ) + ['sections_removed' => true] + DetailPlan::decode($project['render_json']);
             } else {
                 $background = $input['background_resource'] ?? null;
                 if (!empty($input['background_quote'])) {
@@ -86,6 +92,7 @@ final class ProjectWorker
         } catch (\Throwable $error) {
             $errorCode = match ($job['phase']) {
                 'export' => 'EXPORT_FAILED',
+                'remove' => 'REMOVE_FAILED',
                 'plan' => empty($progress['consumption_id']) ? 'PLANNING_FAILED' : 'MARKET_REVIEW',
                 default => !empty($input['background_quote']) && empty($background) ? 'BACKGROUND_FAILED' : 'RENDER_FAILED',
             };
@@ -199,7 +206,7 @@ final class ProjectWorker
                     AmazonPackage::addTo($zip, $project, $directory, $input['alt_text']);
                     return;
                 }
-                self::addDetailFiles($zip, $directory, DetailPlan::decode($project['render_json'])['sections']);
+                self::addDetailFiles($zip, $directory, DetailPlan::decode($project['render_json'])['sections'], $input['format'] === 'screens');
             });
         }
         return [
@@ -235,16 +242,16 @@ final class ProjectWorker
         }
     }
 
-    private static function addDetailFiles(ZipArchive $zip, string $directory, array $sections): void
+    private static function addDetailFiles(ZipArchive $zip, string $directory, array $sections, bool $screensOnly): void
     {
         foreach ($sections as $section) {
             $name = $section['file'];
             if (preg_match('/\A\d{2}-s\d{2}\.png\z/', $name) !== 1
-                || !$zip->addFile($directory . '/' . $name, 'sections/' . $name)) {
+                || !$zip->addFile($directory . '/' . $name, $screensOnly ? $name : 'sections/' . $name)) {
                 throw new DetailError('EXPORT_FAILED', '无法添加分屏文件');
             }
         }
-        foreach (['long-image.png', 'copy.json', 'manifest.json'] as $name) {
+        foreach ($screensOnly ? [] : ['long-image.png', 'copy.json', 'manifest.json'] as $name) {
             if (!$zip->addFile($directory . '/' . $name, $name)) {
                 throw new DetailError('EXPORT_FAILED', '无法添加长图或文案');
             }
@@ -260,16 +267,30 @@ final class ProjectWorker
             } catch (DetailError $error) {
                 $project = null;
             }
-            $ownsVersion = $project && ($job['phase'] === 'export'
-                ? $project['status'] === 'ready'
-                    && $project['render_hash'] === DetailPlan::decode($job['input_json'])['render_hash']
-                : self::isActiveRender($project, $job));
+            $input = DetailPlan::decode($job['input_json']);
+            $ownsVersion = $project && match ($job['phase']) {
+                'export' => $project['status'] === 'ready' && $project['render_hash'] === $input['render_hash'],
+                'remove' => $project['status'] === 'ready' && $project['render_hash'] === $input['render_hash']
+                    && (int)$project['revision'] === $input['revision'],
+                default => self::isActiveRender($project, $job),
+            };
             $state = !$ownsVersion ? 'canceled' : ($errorCode === '' ? 'success' : 'failed');
             $updated = self::jobs($job)->where(['state' => 'running', 'lease_token' => $job['lease_token']])
                 ->update(['state' => $state, 'error_code' => $errorCode,
                     'result_json' => DetailPlan::encode($ownsVersion ? $receipt : []),
                     'lease_token' => '', 'lease_until' => 0, 'update_time' => time()]);
             if (!$updated || !$ownsVersion || $job['phase'] === 'export') {
+                return;
+            }
+            if ($job['phase'] === 'remove') {
+                if ($state === 'success') {
+                    Db::name(Projects::PROJECT)->where([
+                        'id' => $id, 'tenant_id' => $job['tenant_id'], 'user_id' => $job['user_id'],
+                    ])->update([
+                        'revision' => (int)$project['revision'] + 1, 'render_hash' => $receipt['render_hash'],
+                        'render_json' => DetailPlan::encode($receipt), 'update_time' => time(),
+                    ]);
+                }
                 return;
             }
             if ($job['phase'] === 'plan' && $state === 'success') {

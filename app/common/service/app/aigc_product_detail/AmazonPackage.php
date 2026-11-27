@@ -27,7 +27,11 @@ final class AmazonPackage
         $layout = DetailPlan::decode((string)file_get_contents($directory . '/copy.json'));
         $profile = DetailPlan::decode($project['profile_json']);
         $sections = $layout['sections'];
-        $hero = $render['sections'][0];
+        $photos = array_values(array_filter($render['sections'], static fn(array $section): bool => !empty($section['photo']['output_box_px'])));
+        if (!$photos) {
+            throw new DetailError('EXPORT_FAILED', '请保留至少一张含商品原图的分屏再导出 Amazon A+ 素材包');
+        }
+        $hero = $photos[0];
         $image = self::banner($directory . '/' . $hero['file'], $hero['photo']['output_box_px']);
         $modules = [[
             'position' => 1, 'module_type' => 'STANDARD_IMAGE_TEXT_OVERLAY', 'source_sections' => [$hero['key']],

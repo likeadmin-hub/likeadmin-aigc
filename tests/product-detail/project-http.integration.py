@@ -1,5 +1,6 @@
 """Validate the public A+ HTTP controllers with isolated, short-lived local users."""
 import json
+from io import BytesIO
 import os
 from pathlib import Path
 import secrets
@@ -11,6 +12,9 @@ import time
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+from zipfile import ZipFile
+
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 PHP = os.environ.get("AIGC_PRODUCT_DETAIL_TEST_PHP", "php")
@@ -60,15 +64,19 @@ def run(port, tenant, tokens):
     assert receipt.get("code") == 1, receipt.get("msg")
     uri = receipt["data"]["url"]
     draft = api("project/save", payload={
-        "product_name": "Raspberry Pi 4 Model B", "language": "en", "section_count": 1,
+        "product_name": "Raspberry Pi 4 Model B", "language": "en", "section_count": 3,
         "images": [{"uri": uri}], "facts": [{"label": "Type", "value": "Single-board computer"}],
     })
     params = {"project_id": draft["id"]}
     assert api("project/detail", query=params, token=tokens[1], success=False)["error_code"] == "INPUT_INVALID"
     plan = api("plan/save", payload={
         **params, "expected_revision": draft["revision"],
-        "sections": [{"role": "hero", "kind": "photo", "label": "Product",
-                      "title": "Raspberry Pi 4", "title_options": ["Raspberry Pi Model B"], "fact_ids": ["f01"]}],
+        "sections": [
+            {"role": "hero", "kind": "photo", "label": "Product",
+             "title": "Raspberry Pi 4", "title_options": ["Raspberry Pi Model B"], "fact_ids": ["f01"]},
+            {"role": "benefits", "kind": "cards", "label": "Benefits", "title": "Key features", "fact_ids": ["f01"]},
+            {"role": "details", "kind": "photo", "label": "Details", "title": "Board details", "fact_ids": ["f01"]},
+        ],
     })
     confirmed = api("plan/confirm", payload={
         **params, "expected_revision": plan["revision"], "profile_hash": plan["profile_hash"], "plan_hash": plan["plan_hash"],
@@ -89,7 +97,8 @@ def run(port, tenant, tokens):
     assert api("project/preview", query=query, token=tokens[1], success=False)["error_code"] == "INPUT_INVALID"
     history = api("project/lists")["items"]
     card = next(item for item in history if item["id"] == draft["id"])
-    assert card["cover_hash"] == ready["render_hash"] and card["section_count"] == 1
+    assert card["cover_hash"] == ready["render_hash"] and card["section_count"] == 3
+    assert [output["key"] for output in card["outputs"]] == ["s01", "s02", "s03"]
     cover_query = {**query, "view": "cover"}
     cover_headers, cover = request(PREFIX + "project/preview", tokens[0], cover_query)
     assert cover_headers["Cache-Control"] == "private, no-store"
@@ -111,7 +120,76 @@ def run(port, tenant, tokens):
     assert fixture("work", changed["job_id"]) == "worked"
     assert api("export/download", query=exported, success=False)["error_code"] == "EXPORT_STALE"
     assert api("project/preview", query=cover_query, success=False)["error_code"] == "EXPORT_STALE"
-    print("PASS real HTTP session, upload, draft/planning, generation, private PNG and stale download rejection")
+
+    revised = api("project/detail", query=params)
+    current = {**params, "render_hash": revised["render_hash"]}
+    originals = {}
+    for section in ("s01", "s02", "s03"):
+        panel_query = {**current, "section": section}
+        panel_headers, originals[section] = request(PREFIX + "project/preview", tokens[0], panel_query)
+        assert panel_headers["Content-Type"] == "image/png"
+        assert api("project/preview", query=panel_query, token=tokens[1], success=False)["error_code"] == "INPUT_INVALID"
+    remove_payload = {**current, "expected_revision": revised["revision"], "section": "s02",
+                      "idempotency_key": "http-remove-middle"}
+    assert api("project/removeSection", payload=remove_payload, token=tokens[1], success=False)["error_code"] == "INPUT_INVALID"
+    removed = api("project/removeSection", payload=remove_payload)
+    competing = api("project/removeSection", payload={
+        **remove_payload, "section": "s01", "idempotency_key": "http-competing-remove",
+    })
+    assert api("project/removeSection", payload=remove_payload)["job_id"] == removed["job_id"]
+    assert fixture("work", removed["job_id"]) == "worked"
+    deletion = {**params, "job_id": removed["job_id"]}
+    assert api("project/removal", query=deletion, token=tokens[1], success=False)["error_code"] == "INPUT_INVALID"
+    assert api("project/removal", query=deletion)["state"] == "success"
+    assert fixture("work", competing["job_id"]) == "worked"
+    assert api("project/removal", query={**params, "job_id": competing["job_id"]})["state"] == "canceled"
+    assert api("project/removeSection", payload=remove_payload)["job_id"] == removed["job_id"]
+    pruned = api("project/detail", query=params)
+    assert pruned["revision"] == revised["revision"] + 1 and pruned["profile"] == revised["profile"]
+    assert pruned["sections"] == revised["sections"]
+    assert pruned["long_height"] == 2700 and [output["key"] for output in pruned["outputs"]] == ["s01", "s03"]
+    assert api("project/preview", query={**current, "section": "s01"}, success=False)["error_code"] == "EXPORT_STALE"
+    current["render_hash"] = pruned["render_hash"]
+    assert api("project/preview", query={**current, "section": "s02"}, success=False)["error_code"] == "INPUT_INVALID"
+    for section in ("s01", "s03"):
+        _, panel = request(PREFIX + "project/preview", tokens[0], {**current, "section": section})
+        assert panel == originals[section]
+    _, long_png = request(PREFIX + "project/preview", tokens[0], current)
+    with Image.open(BytesIO(long_png)) as long:
+        assert long.size == (1080, 2700)
+        for i, section in enumerate(("s01", "s03")):
+            with Image.open(BytesIO(originals[section])) as panel:
+                assert long.crop((0, i * 1350, 1080, (i + 1) * 1350)).tobytes() == panel.tobytes()
+    export = api("export/create", payload={
+        **current, "expected_revision": pruned["revision"], "format": "screens", "idempotency_key": "http-screen-archive",
+    })
+    assert fixture("work", export["job_id"]) == "worked"
+    headers, archive = request(PREFIX + "export/download", tokens[0], {**params, "job_id": export["job_id"]})
+    assert headers["Content-Type"] == "application/zip" and "-screens.zip" in headers["Content-Disposition"]
+    with ZipFile(BytesIO(archive)) as bundle:
+        assert bundle.namelist() == ["01-s01.png", "02-s03.png"]
+        assert [bundle.read(name) for name in bundle.namelist()] == [originals["s01"], originals["s03"]]
+
+    remove_first = api("project/removeSection", payload={
+        **current, "expected_revision": pruned["revision"], "section": "s01", "idempotency_key": "http-remove-first",
+    })
+    assert fixture("work", remove_first["job_id"]) == "worked"
+    single = api("project/detail", query=params)
+    assert [output["key"] for output in single["outputs"]] == ["s03"]
+    assert api("project/removeSection", payload={
+        **params, "expected_revision": single["revision"], "render_hash": single["render_hash"],
+        "section": "s03", "idempotency_key": "http-remove-last",
+    })["state"] == "success"
+    assert api("project/detail", query=params, success=False)["error_code"] == "INPUT_INVALID"
+    assert all(item["id"] != draft["id"] for item in api("project/lists")["items"])
+    disposable = api("project/save", payload={
+        "product_name": "Disposable project", "language": "en", "section_count": 1,
+        "images": [{"uri": uri}], "facts": [{"label": "Type", "value": "Single-board computer"}],
+    })
+    api("project/delete", payload={"project_id": disposable["id"], "expected_revision": disposable["revision"]})
+    assert all(item["id"] != disposable["id"] for item in api("project/lists")["items"])
+
+    print("PASS real HTTP generation, ordered private panels, immutable retained PNGs, recomposed long PNG, screens-only ZIP and last-panel deletion")
 
 
 def main():

@@ -21,12 +21,28 @@ final class ProjectController extends DetailController
     public function preview(): Response
     {
         return $this->execute(function (Projects $projects): Response {
+            $section = (string)$this->request->get('section', '');
             $path = $projects->preview(
                 $this->projectId(), (string)$this->request->get('render_hash', ''),
-                $this->request->get('view') === 'cover'
+                $this->request->get('view') === 'cover', $section
             );
             return new ArtifactResponse($path, 'image/png');
         });
+    }
+
+    public function removeSection(): Response
+    {
+        return $this->execute(fn(Projects $projects) => $projects->removeSection(
+            $this->projectId(), $this->revision(), (string)$this->request->post('render_hash', ''),
+            (string)$this->request->post('section', ''), (string)$this->request->post('idempotency_key', '')
+        ));
+    }
+
+    public function removal(): Response
+    {
+        return $this->execute(fn(Projects $projects) => $projects->removal(
+            $this->projectId(), (int)$this->request->get('job_id', 0)
+        ));
     }
 
     public function lists(): Response

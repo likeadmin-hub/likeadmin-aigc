@@ -218,6 +218,9 @@ final class Projects
                 && !($row['status'] === 'needs_attention' && $row['error_code'] === 'RENDER_FAILED'))) {
                 throw new DetailError('PLAN_INVALID', '当前项目正在处理或暂不可编辑');
             }
+            if (!empty(DetailPlan::decode($row['render_json'])['sections_removed'])) {
+                throw new DetailError('PLAN_INVALID', '作品分屏已更新，请回填创作配置后重新生成');
+            }
             $section = $this->sections($id)->where('id', $sectionId)->find();
             if (!$section) {
                 throw new DetailError('INPUT_INVALID', '分屏不存在');
@@ -271,17 +274,51 @@ final class Projects
         return self::jobDto($job);
     }
 
-    public function preview(int $id, string $hash, bool $cover = false): string
+    public function preview(int $id, string $hash, bool $cover = false, string $section = ''): string
     {
         $row = $this->owned($id);
         self::requireCurrent($row, $hash);
         $directory = ProjectWorker::directory([
             'tenant_id' => $this->tenant, 'user_id' => $this->user, 'project_id' => $id,
         ]);
-        if ($cover) {
-            return RenderRuntime::currentCover($directory, $hash, DetailPlan::decode($row['render_json']));
+        if ($cover || $section !== '') {
+            return RenderRuntime::currentSection($directory, $hash, DetailPlan::decode($row['render_json']), $section);
         }
         return RenderRuntime::currentLongImage($directory, $row['render_hash'], $hash);
+    }
+
+    public function removeSection(int $id, int $revision, string $hash, string $section, string $key): array
+    {
+        return Db::transaction(function () use ($id, $revision, $hash, $section, $key): array {
+            $row = $this->owned($id, true);
+            $identity = self::fingerprint([$revision, $hash, $section]);
+            if ($existing = $this->existingJob($id, 'remove', $key, $identity)) {
+                return self::jobDto($existing);
+            }
+            $this->requireRevision($row, $revision);
+            self::requireCurrent($row, $hash);
+            $sections = DetailPlan::decode($row['render_json'])['sections'];
+            if (!in_array($section, array_column($sections, 'key'), true)) {
+                throw new DetailError('INPUT_INVALID', '该分屏不存在');
+            }
+            if (count($sections) === 1) {
+                $this->update($id, ['delete_time' => time(), 'revision' => $revision + 1]);
+                return ['job_id' => 0, 'state' => 'success'];
+            }
+            return $this->createJob($id, 'remove', $key, $identity, [
+                'render_hash' => $hash, 'revision' => $revision, 'section' => $section,
+            ]);
+        });
+    }
+
+    public function removal(int $id, int $jobId): array
+    {
+        $this->owned($id);
+        $job = $this->query(self::JOB)->where(['id' => $jobId, 'project_id' => $id, 'phase' => 'remove'])->find();
+        if (!$job) {
+            throw new DetailError('INPUT_INVALID', '删除记录不存在');
+        }
+        return self::jobDto($job);
     }
 
     public function exportFile(int $id, int $jobId): array
@@ -305,7 +342,7 @@ final class Projects
             throw new DetailError('EXPORT_EXPIRED', '下载文件不可用，请重新导出');
         }
         $suffix = match ($source['format']) {
-            'png' => '.png', 'amazon' => '-amazon-a-plus.zip', default => '.zip',
+            'png' => '.png', 'amazon' => '-amazon-a-plus.zip', 'screens' => '-screens.zip', default => '.zip',
         };
         return ['path' => $path, 'name' => 'product-detail-' . $id . $suffix];
     }
@@ -508,11 +545,14 @@ final class Projects
             'update_time' => (int)$row['update_time'], 'error_code' => $row['error_code']];
         if ($row['status'] === 'ready') {
             $render = DetailPlan::decode($row['render_json']);
+            $sections = $render['sections'] ?? [];
             $summary += [
                 'cover_hash' => $row['render_hash'],
                 'long_width' => (int)($render['long_image']['width'] ?? 0),
                 'long_height' => (int)($render['long_image']['height'] ?? 0),
-                'section_count' => count($render['sections'] ?? []),
+                'section_count' => count($sections),
+                'outputs' => array_map(static fn(array $section): array => ['key' => $section['key']], $sections),
+                'amazon_available' => count(array_filter($sections, static fn(array $section): bool => !empty($section['photo']['output_box_px']))) > 0,
             ];
         }
         return $summary;
