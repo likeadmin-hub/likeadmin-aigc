@@ -112,7 +112,7 @@ final class ProjectWorker
         }
         try {
             $zip = new ZipArchive();
-            if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) {
+            if ($zip->open($tmp, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
                 throw new DetailError('EXPORT_FAILED', '无法创建 ZIP');
             }
             try {
