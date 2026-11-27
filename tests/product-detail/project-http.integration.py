@@ -191,6 +191,37 @@ def run(port, tenant, tokens):
 
     print("PASS real HTTP generation, ordered private panels, immutable retained PNGs, recomposed long PNG, screens-only ZIP and last-panel deletion")
 
+    api("generate/pricing", token="", success=False)
+    direct_input = {
+        "product_name": "Raspberry Pi 4 · direct creation", "language": "en", "section_count": 6,
+        "images": [{"uri": uri}], "facts": [{"label": "Type", "value": "Single-board computer"}],
+        "idempotency_key": "http-direct-create",
+    }
+    api("generate/start", payload=direct_input, token="", success=False)
+    queued = api("generate/start", payload=direct_input)
+    assert queued["status"] == "planning" and queued["job"]["state"] == "pending"
+    assert api("generate/start", payload=direct_input)["id"] == queued["id"]
+    assert api("generate/start", payload={**direct_input, "section_count": 4}, success=False)["error_code"] == "IDEMPOTENCY_CONFLICT"
+    task_query = {"project_id": queued["id"]}
+    assert api("project/detail", query=task_query, token=tokens[1], success=False)["error_code"] == "INPUT_INVALID"
+    assert fixture("work", queued["job"]["job_id"]) == "worked"
+    rendering = api("project/detail", query=task_query)
+    assert rendering["status"] == "generating" and rendering["job"]["phase"] == "generate"
+    assert len(rendering["sections"]) == 6
+    assert rendering["confirmed_plan_hash"] == rendering["plan_hash"] and rendering["plan_hash"]
+    assert fixture("work", rendering["job"]["job_id"]) == "worked"
+    completed = api("project/detail", query=task_query)
+    assert completed["status"] == "ready" and completed["section_count"] == 6
+    assert api("generate/start", payload=direct_input)["render_hash"] == completed["render_hash"]
+    assert len([item for item in api("project/lists")["items"] if item["title"] == direct_input["product_name"]]) == 1
+
+    cancel_input = {**direct_input, "product_name": "Cancel before background planning", "idempotency_key": "http-direct-cancel"}
+    queued = api("generate/start", payload=cancel_input)
+    stopped = api("project/cancel", payload={"project_id": queued["id"], "expected_revision": queued["revision"]})
+    assert stopped["status"] == stopped["job"]["state"] == "canceled"
+    assert api("generate/start", payload=cancel_input)["status"] == "canceled"
+    print("PASS single-submit six-panel creation across independent worker processes, deduplication, ownership and cancellation")
+
 
 def main():
     if os.environ.get("AIGC_PRODUCT_DETAIL_LOCAL_TEST") != "x_cn":

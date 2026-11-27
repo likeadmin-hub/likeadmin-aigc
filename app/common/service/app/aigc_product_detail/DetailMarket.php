@@ -78,6 +78,15 @@ final class DetailMarket
         return hash('sha256', DetailPlan::encode($quote ?? []));
     }
 
+    public static function creationPriceKey(array $plan, ?array $background): string
+    {
+        // The form quote is valid for the selected model and ratio without exposing or sending the product prompt.
+        if ($background) {
+            unset($background['params']['prompt']);
+        }
+        return self::identity([$plan, $background]);
+    }
+
     public static function analyze(array $job, array $profile, array $quote, callable $record): array
     {
         $tenant = (int)$job['tenant_id'];
@@ -172,7 +181,11 @@ final class DetailMarket
         if (!hash_equals(self::identity($quote), self::identity(self::background($tenant, $profile)))) {
             throw new DetailError('QUOTE_CHANGED', '背景模型或报价已更新，请核对创作记录');
         }
-        PointService::assertCanConsumeAmounts($tenant, $user, $quote['tenant_points'], $quote['user_points']);
+        try {
+            PointService::assertCanConsumeAmounts($tenant, $user, $quote['tenant_points'], $quote['user_points']);
+        } catch (\RuntimeException $error) {
+            throw new DetailError('INSUFFICIENT_POINTS', $error->getMessage());
+        }
         $task = AigcImageService::generateMarketModelWithBillingOverride($tenant, $user, $params, [], Projects::APP);
         return (int)$task['task_id'];
     }

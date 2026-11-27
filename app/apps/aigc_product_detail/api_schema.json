@@ -74,6 +74,22 @@
       "need_role_permission": 0
     },
     {
+      "api_path": "app.aigc_product_detail.generate/pricing",
+      "api_method": "GET",
+      "permission_key": "aigc_product_detail:generate:pricing:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.generate/start",
+      "api_method": "POST",
+      "permission_key": "aigc_product_detail:generate:start:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
       "api_path": "app.aigc_product_detail.generate/index",
       "api_method": "POST",
       "permission_key": "aigc_product_detail:generate:index:user",

@@ -200,6 +200,8 @@ try {
     $creation = ['product_name' => 'Raspberry Pi', 'selling_points' => '单板计算机', 'section_count' => 1,
         'target_platform' => 'amazon', 'country' => 'US', 'language' => 'en', 'requirements' => 'Use a simple style'];
     $creationParams = ['creation' => $creation, 'images' => [['uri' => $uri]], 'brand_logos' => [['uri' => $uri]]];
+    rejectsDetail('MARKET_UNCONFIGURED', fn() => $projects->creationPricing('9:16'));
+    rejectsDetail('MARKET_UNCONFIGURED', fn() => $projects->start(0, 0, 'disabled-model-start', '', $creationParams));
     $draft = $projects->saveDraft(0, 0, $creationParams);
     $newId = $draft['id'];
     checkDetail($draft['profile']['creation']['aspect_ratio'] === '9:16' && count($draft['profile']['logos']) === 1,
@@ -215,6 +217,13 @@ try {
     $fiction['facts'][0]['evidence'] = '未提供的认证';
     rejectsDetail('FACTS_UNCONFIRMED', fn() => DetailMarket::validatePlan(DetailPlan::decode($stored['profile_json']), DetailPlan::encode($fiction)));
     $plan = DetailMarket::validatePlan(DetailPlan::decode($stored['profile_json']), DetailPlan::encode($validated));
+    $planQuote = ['input_rate' => 0.01];
+    $backgroundQuote = ['user_points' => 2, 'params' => ['model_id' => 'example', 'ratio' => '9:16', 'prompt' => 'Sample']];
+    $priceKey = DetailMarket::creationPriceKey($planQuote, $backgroundQuote);
+    $backgroundQuote['params']['prompt'] = 'Different product wording';
+    checkDetail(DetailMarket::creationPriceKey($planQuote, $backgroundQuote) === $priceKey, 'Unbilled prompt text changed the form price');
+    $backgroundQuote['user_points']++;
+    checkDetail(DetailMarket::creationPriceKey($planQuote, $backgroundQuote) !== $priceKey, 'Price change was not detected');
     $projects->completeAnalysis($stored, $plan);
     $planned = $projects->detail($newId);
     checkDetail($planned['status'] === 'awaiting_confirmation' && $planned['profile']['facts']['f01']['evidence'] === '单板计算机',

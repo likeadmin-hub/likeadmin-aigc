@@ -8,6 +8,19 @@ use think\Response;
 
 final class GenerateController extends DetailController
 {
+    public function pricing(): Response
+    {
+        return $this->execute(fn(Projects $projects) => $projects->creationPricing((string)$this->request->get('aspect_ratio', '')));
+    }
+
+    public function start(): Response
+    {
+        return $this->execute(fn(Projects $projects) => $projects->start(
+            $this->projectId(), $this->revision(), (string)$this->request->post('idempotency_key', ''),
+            (string)$this->request->post('quote_key', ''), $this->request->post()
+        ));
+    }
+
     public function quote(): Response
     {
         return $this->execute(fn(Projects $projects) => $projects->generationQuote($this->projectId()));

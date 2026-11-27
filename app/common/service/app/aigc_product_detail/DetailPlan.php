@@ -96,6 +96,38 @@ final class DetailPlan
         return $plan;
     }
 
+    public static function standard(array $profile): array
+    {
+        $roles = [
+            ['hero', 'photo', '商品主图', 'Product overview'],
+            ['benefits', 'cards', '核心卖点', 'Key benefits'],
+            ['details', 'photo', '商品细节', 'Product details'],
+            ['scene', 'cards', '使用场景', 'Use cases'],
+            ['specifications', 'table', '规格参数', 'Specifications'],
+            ['brand_or_package', 'cards', '商品信息', 'Product information'],
+        ];
+        $sections = [];
+        $facts = array_keys($profile['facts']);
+        $name = mb_substr($profile['product_name'], 0, 78);
+        for ($index = 0; $index < $profile['section_count']; $index++) {
+            $roleIndex = $index === 0 ? 0 : ($index - 1) % (count($roles) - 1) + 1;
+            [$role, $kind, $chinese, $english] = $roles[$roleIndex];
+            $label = $profile['language'] === 'en' ? $english : $chinese;
+            $title = $index === 0 ? $name : $label;
+            if ($index >= count($roles)) {
+                $title .= ' ' . ($index + 1);
+            }
+            if ($index > 0 && $title === $name) {
+                $title .= ' · ' . ($index + 1);
+            }
+            $sections[] = [
+                'role' => $role, 'kind' => $kind, 'label' => $label, 'title' => $title,
+                'fact_ids' => [$facts[$index % count($facts)]],
+            ];
+        }
+        return self::plan($profile, $sections);
+    }
+
     public static function edit(array $profile, array $approved, array $current, array $patch): array
     {
         if (!$patch || array_diff(array_keys($patch), ['title', 'fact_ids', 'crop'])) {

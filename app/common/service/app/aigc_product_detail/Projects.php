@@ -26,39 +26,119 @@ final class Projects
         if ($id > 0) {
             $this->requireBeforeGeneration($this->owned($id), $revision);
         }
+        $profile = $this->buildProfile($params);
+        $projectId = Db::transaction(fn(): int => $this->persistDraft($id, $revision, $profile));
+        return $this->detail($projectId);
+    }
+
+    private function buildProfile(array $params): array
+    {
         $assets = ProjectAssets::snapshot($this->tenant, $this->user, $params['images'] ?? null);
-        if (array_key_exists('creation', $params)) {
-            if (!is_array($params['creation'])) {
-                throw new DetailError('INPUT_INVALID', '创作配置无效');
-            }
-            $creation = DetailCreationForm::normalize($params['creation']);
-            $profile = [
-                'product_name' => $creation['product_name'], 'language' => $creation['language'],
-                'section_count' => $creation['section_count'], 'output_profile' => DetailPlan::OUTPUT,
-                'assets' => $assets, 'logos' => ProjectAssets::snapshot($this->tenant, $this->user, $params['brand_logos'] ?? [], true),
-                'facts' => [], 'creation' => $creation,
-            ];
-        } else {
-            $profile = DetailPlan::draft($params, $assets);
+        if (!array_key_exists('creation', $params)) {
+            return DetailPlan::draft($params, $assets);
         }
+        if (!is_array($params['creation'])) {
+            throw new DetailError('INPUT_INVALID', '创作配置无效');
+        }
+        $creation = DetailCreationForm::normalize($params['creation']);
+        return [
+            'product_name' => $creation['product_name'], 'language' => $creation['language'],
+            'section_count' => $creation['section_count'], 'output_profile' => DetailPlan::OUTPUT,
+            'assets' => $assets, 'logos' => ProjectAssets::snapshot($this->tenant, $this->user, $params['brand_logos'] ?? [], true),
+            'facts' => [], 'creation' => $creation,
+        ];
+    }
+
+    private function persistDraft(int $id, int $revision, array $profile): int
+    {
         $record = [
             'title' => mb_substr($profile['product_name'], 0, 100), 'profile_json' => DetailPlan::encode($profile),
             'profile_hash' => self::fingerprint($profile), 'status' => 'draft',
             'plan_hash' => '', 'confirmed_hash' => '', 'render_json' => '{}',
             'active_job_id' => 0, 'error_code' => '', 'update_time' => time(),
         ];
-        $projectId = Db::transaction(function () use ($id, $revision, $record): int {
-            if ($id === 0) {
-                return (int)$this->query(self::PROJECT)->insertGetId($record + [
-                    'tenant_id' => $this->tenant, 'user_id' => $this->user, 'create_time' => time(),
-                ]);
+        if ($id === 0) {
+            return (int)$this->query(self::PROJECT)->insertGetId($record + [
+                'tenant_id' => $this->tenant, 'user_id' => $this->user, 'create_time' => time(),
+            ]);
+        }
+        $this->requireBeforeGeneration($this->owned($id, true), $revision);
+        $this->sections($id)->delete();
+        $this->query(self::PROJECT)->where('id', $id)->update($record + ['revision' => $revision + 1]);
+        return $id;
+    }
+
+    public function creationPricing(string $aspectRatio): array
+    {
+        if ($aspectRatio === '') {
+            $aspectRatio = DetailCreationForm::schema()['defaults']['aspect_ratio'];
+        }
+        DetailCreationForm::dimensions($aspectRatio);
+        $plan = DetailMarket::planning($this->tenant);
+        $background = DetailMarket::background($this->tenant, ['creation' => ['aspect_ratio' => $aspectRatio]]);
+        return [
+            'quote_key' => DetailMarket::creationPriceKey($plan, $background),
+            'planning' => array_intersect_key($plan, array_flip(['model_name', 'input_rate', 'output_rate', 'input_unit', 'output_unit'])),
+            'background' => $background ? array_intersect_key($background, array_flip(['model_name', 'user_points'])) : null,
+        ];
+    }
+
+    public function start(int $id, int $revision, string $key, string $quoteKey, array $params): array
+    {
+        if ($id < 0 || preg_match('/\A[A-Za-z0-9_-]{12,80}\z/', $key) !== 1) {
+            throw new DetailError('INPUT_INVALID', '请求标识无效');
+        }
+        $key = hash('sha256', 'product-detail-start:' . $key);
+        $identity = self::fingerprint([$id, $revision, array_intersect_key($params, array_flip([
+            'creation', 'images', 'brand_logos', 'product_name', 'language', 'section_count', 'facts', 'output_profile_code',
+        ]))]);
+        $lock = 'aplus:' . substr(hash('sha256', "$this->tenant:$this->user:$key"), 0, 56);
+        if ((int)(Db::query('SELECT GET_LOCK(?, 3) AS acquired', [$lock])[0]['acquired'] ?? 0) !== 1) {
+            throw new DetailError('SUBMISSION_PENDING', '正在提交本次创作，请稍后重试');
+        }
+        try {
+            $job = $this->query(self::JOB)->where(['phase' => 'plan', 'idempotency_key' => $key])->find();
+            if ($job) {
+                if (!hash_equals($job['input_hash'], $identity)) {
+                    throw new DetailError('IDEMPOTENCY_CONFLICT', '同一请求标识已用于不同内容');
+                }
+                return $this->detail((int)$job['project_id']);
             }
-            $this->requireBeforeGeneration($this->owned($id, true), $revision);
-            $this->sections($id)->delete();
-            $this->query(self::PROJECT)->where('id', $id)->update($record + ['revision' => $revision + 1]);
-            return $id;
-        });
-        return $this->detail($projectId);
+            if ($id > 0) {
+                $this->requireBeforeGeneration($this->owned($id), $revision);
+            }
+            $profile = $this->buildProfile($params);
+            $plan = isset($profile['creation']) ? DetailMarket::planning($this->tenant) : null;
+            $background = $plan ? DetailMarket::background($this->tenant, $profile) : null;
+            if ($plan) {
+                if (!hash_equals(DetailMarket::creationPriceKey($plan, $background), $quoteKey)) {
+                    throw new DetailError('QUOTE_CHANGED', '创作费用已更新，请核对后提交');
+                }
+                try {
+                    PointService::assertCanConsumeAmounts(
+                        $this->tenant, $this->user,
+                        (max($plan['tenant_rates']) > 0 ? 0.01 : 0) + ($background['tenant_points'] ?? 0),
+                        (max($plan['input_rate'], $plan['output_rate']) > 0 ? 0.01 : 0) + ($background['user_points'] ?? 0)
+                    );
+                } catch (\RuntimeException $error) {
+                    throw new DetailError('INSUFFICIENT_POINTS', $error->getMessage());
+                }
+            }
+            $projectId = Db::transaction(function () use ($id, $revision, $profile, $plan, $background, $key, $identity): int {
+                $projectId = $this->persistDraft($id, $revision, $profile);
+                $job = $this->createJob($projectId, 'plan', $key, $identity, [
+                    'profile' => $profile, 'quote' => $plan,
+                    'continuation' => ['key' => $key, 'background_quote' => $background],
+                ]);
+                $this->update($projectId, [
+                    'status' => 'planning', 'active_job_id' => $job['job_id'], 'revision' => $id > 0 ? $revision + 1 : 1,
+                ]);
+                return $projectId;
+            });
+            return $this->detail($projectId);
+        } finally {
+            Db::query('SELECT RELEASE_LOCK(?)', [$lock]);
+        }
     }
 
     public function planningQuote(int $id): array
@@ -104,13 +184,20 @@ final class Projects
         });
     }
 
-    public function completeAnalysis(array $row, array $receipt): void
+    public function completeAnalysis(array $row, array $receipt, ?array $continuation = null): void
     {
         $profile = DetailPlan::decode($row['profile_json']);
         $profile['facts'] = $receipt['facts'];
         $row['profile_hash'] = self::fingerprint($profile);
-        $this->update((int)$row['id'], ['profile_json' => DetailPlan::encode($profile), 'profile_hash' => $row['profile_hash']]);
-        $this->storePlan($row, $receipt['sections']);
+        $row['profile_json'] = DetailPlan::encode($profile);
+        $id = (int)$row['id'];
+        $this->update($id, ['profile_json' => $row['profile_json'], 'profile_hash' => $row['profile_hash']]);
+        $planHash = $this->storePlan($row, $receipt['sections']);
+        if ($continuation !== null) {
+            $key = $continuation['key'];
+            $this->enqueueRender($row, 'generate', $key, self::fingerprint([$key, $planHash]), $continuation['background_quote']);
+            $this->update($id, ['generation_key' => $key, 'confirmed_hash' => $planHash]);
+        }
     }
 
     public function savePlan(int $id, int $revision, mixed $sections): array
@@ -124,7 +211,7 @@ final class Projects
         return $this->detail($id);
     }
 
-    private function storePlan(array $row, array $plan): void
+    private function storePlan(array $row, array $plan): string
     {
         $id = (int)$row['id'];
         $this->sections($id)->delete();
@@ -136,11 +223,13 @@ final class Projects
                 'plan_json' => $encoded, 'layout_json' => $encoded,
             ]);
         }
+        $hash = self::fingerprint([$row['profile_hash'], DetailPlan::TEMPLATE, $plan]);
         $this->update($id, [
             'status' => 'awaiting_confirmation', 'revision' => (int)$row['revision'] + 1,
-            'plan_hash' => self::fingerprint([$row['profile_hash'], DetailPlan::TEMPLATE, $plan]),
+            'plan_hash' => $hash,
             'confirmed_hash' => '', 'error_code' => '',
         ]);
+        return $hash;
     }
 
     public function confirm(int $id, int $revision, string $profileHash, string $planHash): array

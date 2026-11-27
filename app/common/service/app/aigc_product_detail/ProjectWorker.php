@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_product_detail;
 
-use app\common\service\power\TextSettlementPending;
+use app\common\service\power\{TextAdmissionRejected, TextSettlementPending};
 use think\facade\Db;
 use think\facade\Log;
 use ZipArchive;
@@ -42,7 +42,9 @@ final class ProjectWorker
                 throw new DetailError('PLAN_INVALID', '项目已停止处理');
             }
             $input = DetailPlan::decode($job['input_json']);
-            if ($job['phase'] === 'plan') {
+            if ($job['phase'] === 'plan' && $input['quote'] === null && isset($input['continuation'])) {
+                $result = ['facts' => $input['profile']['facts'], 'sections' => DetailPlan::standard($input['profile'])];
+            } elseif ($job['phase'] === 'plan') {
                 if (!empty($progress['submitted'])) {
                     throw new DetailError('MARKET_REVIEW', '已提交的策划回执需要核对');
                 }
@@ -87,6 +89,8 @@ final class ProjectWorker
             }
         } catch (DetailError $error) {
             $errorCode = $error->errorCode;
+        } catch (TextAdmissionRejected $error) {
+            $errorCode = 'INSUFFICIENT_POINTS';
         } catch (TextSettlementPending $error) {
             $errorCode = 'MARKET_REVIEW';
         } catch (\Throwable $error) {
@@ -294,13 +298,14 @@ final class ProjectWorker
                 return;
             }
             if ($job['phase'] === 'plan' && $state === 'success') {
-                $owner->completeAnalysis($project, $receipt);
+                $owner->completeAnalysis($project, $receipt, $input['continuation'] ?? null);
                 return;
             }
             Db::name(Projects::PROJECT)->where([
                 'id' => $id, 'tenant_id' => $job['tenant_id'], 'user_id' => $job['user_id'],
             ])->update([
-                'status' => $job['phase'] === 'plan' ? 'draft' : ($state === 'success' ? 'ready' : 'needs_attention'),
+                'status' => $job['phase'] === 'plan' && !isset($input['continuation']) ? 'draft'
+                    : ($state === 'success' ? 'ready' : 'needs_attention'),
                 'render_hash' => $receipt['render_hash'] ?? '', 'render_json' => DetailPlan::encode($receipt),
                 'error_code' => $errorCode, 'update_time' => time(),
             ]);
