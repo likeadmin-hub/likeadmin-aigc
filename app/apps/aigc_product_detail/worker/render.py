@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import tempfile
 import unicodedata
 from dataclasses import dataclass
@@ -26,6 +27,10 @@ SAFE_ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 SAFE_IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
 TEXT_PARTS = re.compile(r"[\u3400-\u9fff]|[^\S\n]+|[^\s\u3400-\u9fff]+")
 SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
+# LittleCMS generates a profile with the current creation time. Fix that
+# metadata so identical pixels and inputs give identical output files.
+SRGB_BYTES = SRGB.tobytes()
+SRGB_BYTES = SRGB_BYTES[:24] + struct.pack(">6H", 2000, 1, 1, 0, 0, 0) + SRGB_BYTES[36:]
 Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 
@@ -312,6 +317,9 @@ def render(document, assets, fonts_directory, output):
         "renderer": sha256(Path(__file__).read_bytes()),
         "pillow": __version__,
         "freetype": features.version_module("freetype2"),
+        "littlecms": features.version_module("littlecms2"),
+        "jpeg": features.version_codec("jpg"),
+        "zlib": features.version_codec("zlib"),
     }
     render_hash = sha256(canonical(identity))
     output.mkdir(parents=True, exist_ok=True)
@@ -331,7 +339,7 @@ def render(document, assets, fonts_directory, output):
                 raise LayoutError(f"{section['key']}: {error}") from error
             name = f"{index:02d}-{section['key']}.png"
             path = work / name
-            raster.save(path, icc_profile=SRGB.tobytes())
+            raster.save(path, icc_profile=SRGB_BYTES)
             with Image.open(path, formats=("PNG",)) as saved:
                 saved.load()
                 if saved.size != (WIDTH, HEIGHT):
@@ -342,7 +350,7 @@ def render(document, assets, fonts_directory, output):
                 "width": WIDTH, "height": HEIGHT, "photo": photo,
             })
         path = work / "long-image.png"
-        long_image.save(path, icc_profile=SRGB.tobytes())
+        long_image.save(path, icc_profile=SRGB_BYTES)
         manifest["long_image"] = {"file": path.name, "sha256": sha256(path.read_bytes()),
                                   "width": long_image.width, "height": long_image.height}
         (work / "copy.json").write_bytes(canonical(layout))
