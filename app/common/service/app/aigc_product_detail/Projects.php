@@ -68,27 +68,33 @@ final class Projects
         return $id;
     }
 
-    public function creationPricing(string $aspectRatio, ?string $sceneMode = null): array
+    public function creationPricing(string $aspectRatio, mixed $sceneMode = null, int $count = 1): array
     {
         if ($aspectRatio === '') {
             $aspectRatio = DetailCreationForm::schema()['defaults']['aspect_ratio'];
         }
         DetailCreationForm::dimensions($aspectRatio);
         $profile = ['creation' => ['aspect_ratio' => $aspectRatio]];
-        $plan = $sceneMode === null ? DetailMarket::planning($this->tenant) : null;
+        if ($count < 1 || $count > DetailSettings::MAX_SECTIONS) {
+            throw new DetailError('INPUT_INVALID', '请选择 1 至 10 屏');
+        }
+        $plan = $sceneMode === null || $sceneMode === 'generated' ? DetailMarket::planning($this->tenant) : null;
         $background = $sceneMode === null ? DetailMarket::background($this->tenant, $profile)
-            : $this->sceneQuote(DetailCreationForm::sceneMode($sceneMode), $profile);
+            : $this->sceneQuote(DetailCreationForm::sceneMode($sceneMode), $profile, $count);
         return [
             'quote_key' => DetailMarket::creationPriceKey($plan, $background),
             'planning' => $plan ? array_intersect_key($plan, array_flip(['model_name', 'input_rate', 'output_rate', 'input_unit', 'output_unit'])) : null,
-            'background' => $background ? array_intersect_key($background, array_flip(['model_name', 'user_points'])) : null,
+            'background' => $background ? array_intersect_key($background, array_flip(['model_name', 'user_points', 'count'])) : null,
         ];
     }
 
-    private function sceneQuote(string $mode, array $profile): ?array
+    private function sceneQuote(string $mode, array $profile, int $count): ?array
     {
         if ($mode === 'original') {
             return null;
+        }
+        if ($mode === 'generated') {
+            return DetailPanelMarket::quote($this->tenant, $profile['creation']['aspect_ratio'], $count);
         }
         return DetailMarket::background($this->tenant, $profile, true)
             ?? throw new DetailError('MARKET_UNCONFIGURED', '请管理员先配置 A+ 场景生图模型');
@@ -122,12 +128,12 @@ final class Projects
             $sceneMode = $profile['creation']['scene_mode'] ?? null;
             if ($sceneMode !== null) {
                 DetailComposition::requireSpecs($profile['creation']);
-                $profile['composition_template'] = DetailComposition::TEMPLATE;
+                $profile['composition_template'] = $sceneMode === 'generated' ? DetailPanelMarket::TEMPLATE : DetailComposition::TEMPLATE;
             }
-            $plan = isset($profile['creation']) && $sceneMode === null ? DetailMarket::planning($this->tenant) : null;
+            $plan = isset($profile['creation']) && ($sceneMode === null || $sceneMode === 'generated') ? DetailMarket::planning($this->tenant) : null;
             $background = $sceneMode === null
                 ? ($plan ? DetailMarket::background($this->tenant, $profile) : null)
-                : $this->sceneQuote($sceneMode, $profile);
+                : $this->sceneQuote($sceneMode, $profile, $profile['section_count']);
             if ($plan || $background) {
                 if (!hash_equals(DetailMarket::creationPriceKey($plan, $background), $quoteKey)) {
                     throw new DetailError('QUOTE_CHANGED', '创作费用已更新，请核对后提交');
@@ -553,7 +559,8 @@ final class Projects
     {
         $id = (int)$row['id'];
         $profile = DetailPlan::decode($row['profile_json']);
-        $modular = ($profile['composition_template'] ?? '') === DetailComposition::TEMPLATE;
+        $template = $profile['composition_template'] ?? DetailPlan::TEMPLATE;
+        $modular = $template !== DetailPlan::TEMPLATE;
         $sections = array_map(static function (array $section) use ($profile, $modular): array {
             $entry = DetailPlan::decode($section['layout_json']);
             return $modular ? $entry : DetailPlan::layout($profile, $entry);
@@ -566,7 +573,8 @@ final class Projects
             'creation' => $profile['creation'] ?? null, 'background_quote' => $background,
             'background_resource' => $phase === 'layout' ? (DetailPlan::decode($row['render_json'])['background_resource'] ?? null) : null,
             'layout' => [
-                'schema_version' => $modular ? 2 : 1, 'template' => $modular ? DetailComposition::TEMPLATE : DetailPlan::TEMPLATE,
+                'schema_version' => match ($template) { DetailPanelMarket::TEMPLATE => 3, DetailComposition::TEMPLATE => 2, default => 1 },
+                'template' => $template,
                 'output_profile' => DetailPlan::OUTPUT, 'sections' => $sections,
                 ...isset($profile['creation']) ? ['aspect_ratio' => $profile['creation']['aspect_ratio'], 'language' => $profile['creation']['language']] : [],
                 ...!empty($profile['logos']) ? ['logos' => array_map(static fn(int $index): string => 'logo-' . ($index + 1) . '.img', array_keys($profile['logos']))] : [],
@@ -664,7 +672,8 @@ final class Projects
                 'long_height' => (int)($render['long_image']['height'] ?? 0),
                 'section_count' => count($sections),
                 'outputs' => array_map(static fn(array $section): array => ['key' => $section['key']], $sections),
-                'amazon_available' => count(array_filter($sections, static fn(array $section): bool => !empty($section['photo']['output_box_px']))) > 0,
+                'amazon_available' => ($render['template'] ?? '') === DetailPanelMarket::TEMPLATE
+                    || count(array_filter($sections, static fn(array $section): bool => !empty($section['photo']['output_box_px']))) > 0,
             ];
         }
         return $summary;

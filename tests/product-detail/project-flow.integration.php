@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use app\common\enum\FileEnum;
 use app\common\service\app\{AppAccessService, AppRegistryService};
-use app\common\service\app\aigc_product_detail\{DetailAdministration, DetailCreationForm, DetailError, DetailMarket, DetailMarketConfig, DetailPlan, Projects, ProjectWorker};
+use app\common\service\app\aigc_product_detail\{DetailAdministration, DetailCreationForm, DetailError, DetailMarket, DetailMarketConfig, DetailPanelMarket, DetailPlan, Projects, ProjectWorker};
 use think\facade\Db;
 
 require dirname(__DIR__, 2) . '/runtime-loader.php';
@@ -263,6 +263,53 @@ try {
     checkDetail($receipt['long_image']['width'] === 1080 && $receipt['long_image']['height'] === 1920,
         'Reference 9:16 did not render at the expected ratio');
     echo "PASS reference form, branded 9:16 render, supported market settings, and model evidence validation without a provider call\n";
+
+    $mockMarket = $projects->saveDraft(0, 0, array_replace($creationParams, ['creation' => array_replace($creation, [
+        'scene_mode' => 'generated', 'modules' => ['brand', 'hero', 'details', 'scene'], 'section_count' => 2, 'aspect_ratio' => '16:9',
+    ])]));
+    $marketRow = $projects->owned($mockMarket['id']);
+    $profile = DetailPlan::decode($marketRow['profile_json']);
+    $profile['composition_template'] = DetailPanelMarket::TEMPLATE;
+    $directions = [
+        'style' => 'A unified studio art direction',
+        'panels' => [
+            ['key' => 's02', 'prompt' => 'Copper light and a grounded product scene'],
+            ['key' => 's01', 'prompt' => 'A full product view with soft studio lighting'],
+        ],
+    ];
+    $marketPlan = DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions));
+    checkDetail($marketPlan['sections'][0]['direction'] === $directions['panels'][1]['prompt'], 'Model directions lost output order');
+    checkDetail(DetailPanelMarket::directions($profile)['panels'][0]['product_reference'] === 1, 'Vision planner omitted original photo');
+    $directions['panels'][0]['key'] = 's01';
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions)));
+    $marketRow['profile_json'] = DetailPlan::encode($profile);
+    $projects->completeAnalysis($marketRow, $marketPlan, ['key' => 'mock-generated-direction', 'background_quote' => ['purpose' => 'panels']]);
+    $renderJob = $projects->detail($mockMarket['id'])['job']['job_id'];
+    $marketStage = ProjectWorker::directory(['tenant_id' => $tenant, 'user_id' => $user, 'project_id' => $mockMarket['id']]);
+    mkdir($marketStage, 0700, true);
+    $fakeResults = [];
+    foreach (['s01' => [201, 60, 90], 's02' => [40, 80, 190]] as $key => $color) {
+        $fixture = imagecreatetruecolor(1072, 603);
+        imagefill($fixture, 0, 0, imagecolorallocate($fixture, ...$color));
+        ob_start();
+        imagepng($fixture);
+        $png = ob_get_clean();
+        $hash = hash('sha256', $png);
+        file_put_contents($marketStage . '/background-' . $hash . '.img', $png);
+        $fakeResults[$key] = ['sha256' => $hash];
+    }
+    Db::name(Projects::JOB)->where('id', $renderJob)->update(['result_json' => DetailPlan::encode(['panel_resources' => $fakeResults])]);
+    checkDetail(ProjectWorker::tick($renderJob), 'Mock market panels did not publish');
+    $marketReady = $projects->detail($mockMarket['id']);
+    checkDetail($marketReady['status'] === 'ready' && $marketReady['result']['template'] === DetailPanelMarket::TEMPLATE
+        && $marketReady['amazon_available'], 'Generated panel set did not finish with export metadata');
+    $manifest = $marketReady['result']['sections'];
+    checkDetail($manifest[0]['generated_sha256'] === $fakeResults['s01']['sha256'] && $manifest[1]['generated_sha256'] === $fakeResults['s02']['sha256'],
+        'Generated assets were not bound to their original screen');
+    $marketPng = imagecreatefrompng($projects->preview($mockMarket['id'], $marketReady['render_hash']));
+    checkDetail(imagecolorat($marketPng, 200, 200) === ((201 << 16) | (60 << 8) | 90)
+        && imagecolorat($marketPng, 200, 800) === ((40 << 16) | (80 << 8) | 190), 'Generated design should survive without template overlay');
+    echo "PASS ordered model directions and completed image reuse without live market calls\n";
 
     echo "PASS six-screen draft, plan confirmation, worker, copy edit, PNG/ZIP/Amazon, ownership, admin history, stale export and cancel\n";
 } finally {

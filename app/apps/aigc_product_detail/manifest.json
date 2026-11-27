@@ -64,7 +64,7 @@
   ],
   "dependencies": [],
   "icon": "resource/image/common/menu_generator.png",
-  "changelog": "按勾选的详情模块编排分屏，支持横竖版构图与原图排版，可选生成一张场景背景。",
+  "changelog": "视觉模型按已选模块生成分屏提示词，生图模型参考商品图逐屏生成，支持零积分原图构图。",
   "menus": "menus/tenant.json",
   "permissions": "permissions/tenant.json"
 }

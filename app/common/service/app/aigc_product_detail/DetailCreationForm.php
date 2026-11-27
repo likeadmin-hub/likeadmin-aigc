@@ -72,7 +72,7 @@ final class DetailCreationForm
 
     public static function sceneMode(mixed $value): string
     {
-        if (!in_array($value, ['original', 'ai'], true)) {
+        if (!in_array($value, ['original', 'ai', 'generated'], true)) {
             throw new DetailError('INPUT_INVALID', '请选择使用场景的素材方式');
         }
         return $value;

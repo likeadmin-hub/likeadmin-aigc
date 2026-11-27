@@ -16,6 +16,7 @@ final class DetailMarketConfig
         'planning_prompt' => '策划一组有统一叙事和视觉风格的电商详情页。以商品原始素材及已提供卖点为依据，用目标语言组织内容。',
         'background_model' => '',
         'background_prompt' => '创作适合该商品和目标市场的无字电商背景。保持品牌风格统一，并给商品原图和排版留出干净空间。',
+        'panel_prompt' => '创作电商详情页，布光、色彩、构图与信息层级应符合品牌商品摄影。每屏有明确主题，完整呈现为可独立发布的设计。',
     ];
 
     public static function effective(int $tenant): array
@@ -41,8 +42,8 @@ final class DetailMarketConfig
             throw new DetailError('INPUT_INVALID', '请选择生成配置状态');
         }
         $saved = ['enabled' => $payload['enabled']];
-        foreach (['planning_model', 'background_model', 'planning_prompt', 'background_prompt'] as $key) {
-            $value = $payload[$key] ?? null;
+        foreach (['planning_model', 'background_model', 'planning_prompt', 'background_prompt', 'panel_prompt'] as $key) {
+            $value = $payload[$key] ?? ($key === 'panel_prompt' ? self::DEFAULTS[$key] : null);
             $max = str_ends_with($key, '_model') ? 80 : 2400;
             if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || mb_strlen($value) > $max) {
                 throw new DetailError('INPUT_INVALID', '模型或提示词配置无效');
@@ -51,7 +52,7 @@ final class DetailMarketConfig
         }
         if ($saved['enabled'] && (($saved['planning_model'] === '' && $saved['background_model'] === '')
             || ($saved['planning_model'] !== '' && $saved['planning_prompt'] === '')
-            || ($saved['background_model'] !== '' && $saved['background_prompt'] === ''))) {
+            || ($saved['background_model'] !== '' && $saved['panel_prompt'] === ''))) {
             throw new DetailError('INPUT_INVALID', '请至少选择一个模型，并填写启用阶段的提示词');
         }
         if ($saved['enabled']) {

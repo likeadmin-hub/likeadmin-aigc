@@ -64,6 +64,17 @@ final class ProjectWorker
                 $result = RenderRuntime::configured()->withoutSection(
                     self::directory($job), $input['render_hash'], $input['section']
                 ) + ['sections_removed' => true] + DetailPlan::decode($project['render_json']);
+            } elseif (($input['background_quote']['purpose'] ?? '') === 'panels') {
+                $images = self::generatedPanels($job, $input, $progress);
+                if ($images === null) {
+                    if (time() - (int)$job['create_time'] > 1800) {
+                        throw new DetailError('MARKET_REVIEW', '分屏生图任务长时间未返回，请查看算力任务记录');
+                    }
+                    self::jobs($job)->where('lease_token', $job['lease_token'])
+                        ->update(['lease_until' => time() + 8, 'lease_token' => '', 'update_time' => time()]);
+                    return true;
+                }
+                $result = self::render($job, $input, null, $images);
             } else {
                 $background = $input['background_resource'] ?? null;
                 if (!empty($input['background_quote'])) {
@@ -101,7 +112,8 @@ final class ProjectWorker
                 'export' => 'EXPORT_FAILED',
                 'remove' => 'REMOVE_FAILED',
                 'plan' => empty($progress['consumption_id']) ? 'PLANNING_FAILED' : 'MARKET_REVIEW',
-                default => !empty($input['background_quote']) && empty($background) ? 'BACKGROUND_FAILED' : 'RENDER_FAILED',
+                default => ($input['background_quote']['purpose'] ?? '') === 'panels' ? 'PANEL_GENERATION_FAILED'
+                    : (!empty($input['background_quote']) && empty($background) ? 'BACKGROUND_FAILED' : 'RENDER_FAILED'),
             };
             Log::error('Product detail job ' . (int)$job['id'] . ': ' . get_class($error));
         }
@@ -130,7 +142,44 @@ final class ProjectWorker
         }
     }
 
-    private static function render(array $job, array $input, ?array $background): array
+    private static function generatedPanels(array $job, array $input, array &$progress): ?array
+    {
+        if (empty($progress['panel_tasks']) && empty($progress['panel_resources'])) {
+            $quote = $input['background_quote'];
+            try {
+                \app\common\service\point\PointService::assertCanConsumeAmounts(
+                    (int)$job['tenant_id'], (int)$job['user_id'], $quote['tenant_points'], $quote['user_points']
+                );
+            } catch (\RuntimeException $error) {
+                throw new DetailError('INSUFFICIENT_POINTS', $error->getMessage());
+            }
+        }
+        foreach ($input['layout']['sections'] as $screen) {
+            $key = $screen['key'];
+            if (isset($progress['panel_resources'][$key])) {
+                continue;
+            }
+            $task = (int)($progress['panel_tasks'][$key] ?? 0);
+            if (!$task) {
+                self::record($job, $progress);
+                $task = DetailPanelMarket::submit($job, $input, $screen, static function ($imageTask) use ($job, &$progress, $key): void {
+                    $progress['panel_tasks'][$key] = (int)$imageTask['id'];
+                    self::record($job, $progress);
+                });
+                $progress['panel_tasks'][$key] = $task;
+                self::record($job, $progress);
+            }
+            $asset = DetailMarket::backgroundAsset($job, $task, true);
+            if (!$asset) {
+                return null;
+            }
+            $progress['panel_resources'][$key] = self::storeBackground($job, $asset);
+            self::record($job, $progress);
+        }
+        return $progress['panel_resources'];
+    }
+
+    private static function render(array $job, array $input, ?array $background, array $generated = []): array
     {
         $directory = self::directory($job);
         $stage = $directory . '/stage-' . $job['lease_token'];
@@ -138,15 +187,21 @@ final class ProjectWorker
             throw new DetailError('ASSET_TRANSFER_FAILED', '无法准备任务目录');
         }
         try {
-            ProjectAssets::stage($input['assets'], $stage);
-            ProjectAssets::stage($input['logos'] ?? [], $stage, 'logo');
-            if ($background) {
-                $file = self::backgroundPath($job, $background['sha256']);
-                if (!is_file($file) || is_link($file)
-                    || !hash_equals($background['sha256'], (string)hash_file('sha256', $file))
-                    || !copy($file, $stage . '/background.img')) {
-                    throw new DetailError('BACKGROUND_FAILED', '无法暂存背景图片');
+            if ($generated) {
+                foreach ($generated as $key => $record) {
+                    if (preg_match('/\As\d{2}\z/', $key) !== 1) {
+                        throw new DetailError('PANEL_GENERATION_FAILED', '分屏生图素材标识无效');
+                    }
+                    $name = 'generated-' . $key . '.img';
+                    self::stageStoredImage($job, $record, $stage . '/' . $name);
+                    $input['layout']['generated'][$key] = $name;
                 }
+            } else {
+                ProjectAssets::stage($input['assets'], $stage);
+                ProjectAssets::stage($input['logos'] ?? [], $stage, 'logo');
+            }
+            if ($background) {
+                self::stageStoredImage($job, $background, $stage . '/background.img');
                 $input['layout']['background'] = 'background.img';
                 if ($input['layout']['template'] === DetailComposition::TEMPLATE) {
                     foreach ($input['layout']['sections'] as $screen) {
@@ -170,6 +225,15 @@ final class ProjectWorker
                 }
             }
             rmdir($stage);
+        }
+    }
+
+    private static function stageStoredImage(array $job, array $asset, string $destination): void
+    {
+        $file = self::backgroundPath($job, $asset['sha256']);
+        if (!is_file($file) || is_link($file)
+            || !hash_equals($asset['sha256'], (string)hash_file('sha256', $file)) || !copy($file, $destination)) {
+            throw new DetailError('ASSET_TRANSFER_FAILED', '无法暂存已生成图片');
         }
     }
 

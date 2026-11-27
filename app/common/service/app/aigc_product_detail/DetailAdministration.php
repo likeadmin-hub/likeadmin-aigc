@@ -79,7 +79,7 @@ final class DetailAdministration
         foreach ($jobs as &$job) {
             $receipt = DetailPlan::decode($job['result_json']);
             unset($job['result_json']);
-            $job += array_intersect_key($receipt, array_flip(['market_app_task_id', 'consumption_id', 'background_task_id', 'points']));
+            $job += array_intersect_key($receipt, array_flip(['market_app_task_id', 'consumption_id', 'background_task_id', 'panel_tasks', 'points']));
         }
         return $project + [
             'section_count' => (int)$profile['section_count'],

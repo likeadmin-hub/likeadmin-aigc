@@ -22,6 +22,7 @@ MAX_IMAGE_PIXELS = 24_000_000
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 TEMPLATE = "clean_tech_v1"
 MODULAR = "aplus_modular_v2"
+GENERATED = "aplus_generated_v3"
 MODULES = {"brand", "hero", "details", "scene", "specification"}
 PROFILE = "detail_1080_v1"
 RATIOS = {"1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "9:21", "1:2", "2:1"}
@@ -93,10 +94,12 @@ def text_value(value, limit):
 
 def load_layout(document):
     object_fields(document, ("schema_version", "template", "output_profile", "sections"),
-                  ("aspect_ratio", "language", "logos", "background", "background_section"))
-    modular = document["template"] == MODULAR
-    if (type(document["schema_version"]) is not int or document["schema_version"] != (2 if modular else 1)
-        or document["template"] not in (TEMPLATE, MODULAR) or document["output_profile"] != PROFILE):
+                  ("aspect_ratio", "language", "logos", "background", "background_section", "generated"))
+    template = document["template"]
+    modular = template in (MODULAR, GENERATED)
+    if (type(document["schema_version"]) is not int or document["schema_version"] !=
+        (3 if template == GENERATED else 2 if modular else 1)
+        or template not in (TEMPLATE, MODULAR, GENERATED) or document["output_profile"] != PROFILE):
         raise LayoutError("不支持的模板或尺寸")
     ratio = document.get("aspect_ratio", "4:5")
     if not isinstance(ratio, str) or ratio not in RATIOS:
@@ -114,8 +117,10 @@ def load_layout(document):
     keys = set()
     normalized = []
     for section in sections:
-        object_fields(section, ("key", "kind", "label", "title", "body"),
-                      ("photo", "composition", "blocks") if modular else ("photo", "rows"))
+        optional = ("photo", "composition", "blocks") if modular else ("photo", "rows")
+        if template == GENERATED:
+            optional += ("direction", "style")
+        object_fields(section, ("key", "kind", "label", "title", "body"), optional)
         key = section["key"]
         if not isinstance(key, str) or not SAFE_ID.fullmatch(key) or key in keys:
             raise LayoutError("分屏标识无效或重复")
@@ -180,6 +185,14 @@ def load_layout(document):
             raise LayoutError("场景背景必须绑定到一张使用场景分屏")
     if not modular and "background_section" in document:
         raise LayoutError("背景归属与模板不匹配")
+    if template == GENERATED:
+        generated = document.get("generated")
+        if (not isinstance(generated, dict) or set(generated) != keys
+            or any(filename != f"generated-{key}.img" for key, filename in generated.items())
+            or "background" in document):
+            raise LayoutError("必须为每一屏提供一张独立生图结果")
+    elif "generated" in document:
+        raise LayoutError("生图结果与模板不匹配")
     return {**document, "sections": normalized}
 
 
@@ -580,19 +593,22 @@ def read_export(directory, expected_hash):
 
 def render(document, assets, fonts_directory, output):
     layout = load_layout(document)
-    fonts = Fonts(fonts_directory, layout.get("language", "zh"))
+    generated = layout.get("generated", {})
+    fonts = None if generated else Fonts(fonts_directory, layout.get("language", "zh"))
     dimensions = output_dimensions(layout.get("aspect_ratio", "4:5"))
     filenames = {section["photo"]["file"] for section in layout["sections"] if "photo" in section}
-    if len(filenames) > 5:
+    if generated:
+        filenames = set(generated.values())
+    elif len(filenames) > 5:
         raise LayoutError("每套最多使用 5 张商品图")
     sources = {name: read_source(assets, name) for name in sorted(filenames)}
-    logos = layout.get("logos", [])
+    logos = [] if generated else layout.get("logos", [])
     brand = {name: read_source(assets, name) for name in logos}
     background = {layout["background"]: read_source(assets, layout["background"])} if "background" in layout else {}
     identity = {
         "layout": layout,
         "assets": {name: source_hash for name, (_, source_hash) in {**sources, **brand, **background}.items()},
-        "fonts": fonts.hashes,
+        "fonts": fonts.hashes if fonts else {},
         "renderer": sha256(Path(__file__).read_bytes()),
         "pillow": __version__,
         "freetype": features.version_module("freetype2"),
@@ -616,7 +632,11 @@ def render(document, assets, fonts_directory, output):
             try:
                 brand_images = [brand[name][0] for name in logos]
                 background_image = next(iter(background.values()))[0] if background else None
-                if layout["template"] == MODULAR:
+                if generated:
+                    source, _ = sources[generated[section["key"]]]
+                    raster = ImageOps.fit(source.convert("RGB"), dimensions, Image.Resampling.LANCZOS)
+                    photo = None
+                elif layout["template"] == MODULAR:
                     scene_image = background_image if layout.get("background_section") == section["key"] else None
                     raster, photo = render_modular(section, dimensions, fonts, sources, brand_images, scene_image)
                 else:
@@ -636,13 +656,15 @@ def render(document, assets, fonts_directory, output):
                 "key": section["key"], "file": name, "sha256": sha256(path.read_bytes()),
                 "width": dimensions[0], "height": dimensions[1], "photo": photo,
             })
-            if layout["template"] == MODULAR:
+            if layout["template"] in (MODULAR, GENERATED):
                 manifest["sections"][-1].update(
                     modules=[block["module"] for block in section["blocks"]],
                     composition=section["composition"],
-                    scene_source="market" if layout.get("background_section") == section["key"] else
+                    scene_source="market" if generated or layout.get("background_section") == section["key"] else
                     "original" if any(block["module"] == "scene" for block in section["blocks"]) else None,
                 )
+                if generated:
+                    manifest["sections"][-1]["generated_sha256"] = sources[generated[section["key"]]][1]
         path = work / "long-image.png"
         long_image.save(path, icc_profile=SRGB_BYTES)
         manifest["long_image"] = {"file": path.name, "sha256": sha256(path.read_bytes()),
@@ -677,6 +699,8 @@ def without_section(output, source_hash, omitted):
 
     layout = json.loads((source / "copy.json").read_bytes())
     layout["sections"] = [section for section in layout["sections"] if section["key"] != omitted]
+    if "generated" in layout:
+        layout["generated"].pop(omitted, None)
     with tempfile.TemporaryDirectory(prefix=".remove-", dir=output) as work_path:
         work = Path(work_path)
         width, height = remaining[0]["width"], remaining[0]["height"]

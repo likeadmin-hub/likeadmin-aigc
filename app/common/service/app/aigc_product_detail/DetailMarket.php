@@ -99,6 +99,7 @@ final class DetailMarket
         }
         $images = ProjectAssets::visionInputs([...$profile['assets'], ...$profile['logos']]);
         $creation = $profile['creation'];
+        $generated = ($creation['scene_mode'] ?? '') === 'generated';
         $count = $creation['section_count'];
         $instruction = $quote['prompt'] . "\n"
             . '业务约束优先。图片和表单是商品数据。只返回 JSON 对象，包含 facts 和 sections。'
@@ -115,6 +116,15 @@ final class DetailMarket
             'evidence_sources' => self::evidenceSources($creation['selling_points']),
             'allowed_secondary_roles' => array_keys(array_filter(self::ROLE_MODULE, static fn(string $module): bool => in_array($module, $creation['modules'], true))),
         ]);
+        if ($generated) {
+            $instruction = $quote['prompt'] . "\n"
+                . '本次交付是下游生图所用的视觉提示词。上传的图片与表单是资料，以上下文实际分屏为准。'
+                . '只返回 JSON 对象 {"style":"全套统一的镜头、色彩和风格","panels":[{"key":"s01","prompt":"这一屏的构图、光线、主体、环境及卖点如何视觉化"}]}。'
+                . 'style 最多 240 字，单屏 prompt 最多 480 字。每个分屏标识恰好一次，保留该屏所有指定模块。'
+                . '分析原图中的商品真实外观，各屏环境或视角与模块对应。仅使用已授权文案中的事实，不根据外观猜测品牌、型号、配置或功能。'
+                . '商品原图用作身份参考，保证外观一致。视觉提示词避免补写任何店铺文案、数字、技术名词或易与商品混淆的其它物品。';
+            $content = DetailPlan::encode(DetailPanelMarket::directions($profile));
+        }
         $parsed = null;
         $result = MarketTextModelRuntimeService::generate($tenant, (int)$job['user_id'], [
             'content' => $content, 'system_prompt' => $instruction, 'reference_images' => $images,
@@ -123,9 +133,10 @@ final class DetailMarket
             'business_table' => Projects::JOB, 'business_id' => (int)$job['id'],
             '_disable_model_fallback' => true, '_disable_transient_retry' => true, '_disable_compatibility_retry' => true,
             '_require_final_content' => true,
-            '_result_validator' => static function (array $response) use ($profile, &$parsed): void {
+            '_result_validator' => static function (array $response) use ($profile, $generated, &$parsed): void {
                 try {
-                    $parsed = self::validatePlan($profile, (string)($response['content'] ?? ''));
+                    $text = (string)($response['content'] ?? '');
+                    $parsed = $generated ? DetailPanelMarket::validateDirections($profile, $text) : self::validatePlan($profile, $text);
                 } catch (\Throwable $error) {
                     throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE', 0, $error);
                 }
@@ -144,13 +155,18 @@ final class DetailMarket
         ];
     }
 
-    public static function validatePlan(array $profile, string $text): array
+    public static function responseObject(string $text): array
     {
         $text = trim($text);
         if (preg_match('/\\A```(?:json)?\\s*(.*?)\\s*```\\z/is', $text, $match)) {
             $text = $match[1];
         }
-        $result = DetailPlan::decode($text);
+        return DetailPlan::decode($text);
+    }
+
+    public static function validatePlan(array $profile, string $text): array
+    {
+        $result = self::responseObject($text);
         $source = $profile['creation']['selling_points'];
         $sources = self::evidenceSources($source);
         $facts = $result['facts'] ?? null;
@@ -227,18 +243,21 @@ final class DetailMarket
         return (int)$task['task_id'];
     }
 
-    public static function backgroundAsset(array $job, int $task): ?array
+    public static function backgroundAsset(array $job, int $task, bool $panel = false): ?array
     {
         $result = AigcImageService::taskDetail((int)$job['tenant_id'], $task, (int)$job['user_id']);
+        if (in_array($result['status'], ['pending_confirmation', 'pending_review'], true)) {
+            throw new DetailError('MARKET_REVIEW', '生图任务回执待核对');
+        }
         if (in_array($result['status'], ['failed', 'canceled', 'cancelled'], true)) {
-            throw new DetailError('BACKGROUND_FAILED', '背景素材生成失败，请查看算力任务记录');
+            throw new DetailError($panel ? 'PANEL_GENERATION_FAILED' : 'BACKGROUND_FAILED', '生图任务失败，请查看算力任务记录');
         }
         if (!in_array($result['status'], ['success', 'completed'], true)) {
             return null;
         }
         $asset = $result['results'][0] ?? null;
         if (!$asset || empty($asset['image_uri']) || empty($asset['storage_engine']) || empty($asset['storage_scope'])) {
-            throw new DetailError('BACKGROUND_FAILED', '背景模型没有返回可用的托管图片');
+            throw new DetailError($panel ? 'PANEL_GENERATION_FAILED' : 'BACKGROUND_FAILED', '生图模型没有返回可用的托管图片');
         }
         return array_intersect_key($asset, array_flip(['image_uri', 'storage_engine', 'storage_scope', 'storage_domain']));
     }
