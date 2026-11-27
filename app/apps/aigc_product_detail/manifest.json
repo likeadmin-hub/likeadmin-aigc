@@ -1,7 +1,7 @@
 {
   "code": "aigc_product_detail",
   "name": "A+ 详情页",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "require_core": ">=1.0.453",
   "description": "用真实商品素材与确认的文案排版商品分屏并导出详情长图。",
   "category": "aigc",
@@ -10,7 +10,38 @@
   "sort": 84,
   "api_prefix": "/app/aigc_product_detail",
   "migrations": "migrations",
-  "frontends": [],
-  "frontend_entries": [],
-  "dependencies": []
+  "frontends": [
+    "pc",
+    "uniapp"
+  ],
+  "frontend_entries": [
+    {
+      "terminal": "pc",
+      "entry_key": "aigc_product_detail",
+      "name": "A+ 详情页",
+      "path": "/ai/tools/aigc_product_detail",
+      "icon": "resource/image/common/menu_generator.png",
+      "sort": 84,
+      "status": 1
+    },
+    {
+      "terminal": "uniapp",
+      "entry_key": "aigc_product_detail",
+      "name": "A+ 详情页",
+      "path": "/apps/aigc_product_detail/pages/creator/index",
+      "icon": "resource/image/common/menu_generator.png",
+      "sort": 84,
+      "status": 1,
+      "meta": {
+        "pages": [
+          {
+            "name": "A+ 详情页",
+            "path": "/apps/aigc_product_detail/pages/creator/index"
+          }
+        ]
+      }
+    }
+  ],
+  "dependencies": [],
+  "icon": "resource/image/common/menu_generator.png"
 }

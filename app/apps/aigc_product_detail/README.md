@@ -1,0 +1,36 @@
+# A+ 详情页
+
+安装应用 code 为 `aigc_product_detail`。通过应用中心安装本地源码，创建项目、分屏和任务表，注册权限以及 PC 和 UniApp 前端入口。租户单独开通、启用并上架后，用户才能在 PC 和 H5 使用。支持 H5 浏览器，原生小程序入口提示使用 H5。
+
+## 渲染与部署
+
+在 PHP CLI worker 环境设置 `AIGC_PRODUCT_DETAIL_PYTHON` 和 `AIGC_PRODUCT_DETAIL_FONTS`。详见 [渲染环境与字体许可](worker/README.md)。为 worker 和 Web PHP 配置同一个可访问的私有 `runtime/aigc-product-detail` 路径，并与其他运行数据一起备份。应用当前使用共享本机磁盘，要求 worker 与 Web 服务能看到同一份产物。Amazon 素材包使用 PHP GD 和 ZipArchive，分屏 ZIP 使用 ZipArchive。
+
+常驻进程运行 `php think product-detail:worker`。`--once` 处理一项可领取的任务。项目使用租户和用户上传凭据校验原图归属，并在后台重新比对原图摘要。预览和下载需要用户登录和项目归属。导出绑定当前渲染版本且下载记录在 30 分钟后过期。
+
+## 用户接口
+
+接口前缀为 `/api/app.aigc_product_detail.`，统一使用 `code/msg/data` 响应。业务错误通过 `data.error_code` 返回。
+
+| 方法 | 动作 | 主要参数 |
+| --- | --- | --- |
+| GET | config/detail | 获取模版、输出、语言、图数、屏数与导出格式 |
+| POST | project/save | `project_id?`、`expected_revision?`、`product_name`、`language`、`section_count`、`images[{uri}]`、`facts[{label,value}]` |
+| GET | project/lists | `before?` 项目 ID 游标 |
+| GET | project/detail | `project_id` |
+| GET | project/preview | `project_id`、`render_hash`，返回受保护的当前长图 |
+| POST | project/cancel 或 project/delete | `project_id`、`expected_revision` |
+| POST | plan/save | `project_id`、`expected_revision`、`sections`，每屏包含角色、版式、标题、可选备用标题及事实 ID |
+| POST | plan/confirm | `project_id`、`expected_revision`、`profile_hash`、`plan_hash` |
+| POST | generate/index | `project_id`、`expected_revision`、`plan_hash`、`idempotency_key` |
+| POST | layout/save | `project_id`、`section_id`、该屏 `expected_revision`、`patch`（已确认标题、已确认事实、细节照片裁切） |
+| POST | export/create | `project_id`、`expected_revision`、`render_hash`、`format`、`idempotency_key`。Amazon 素材包还需 `alt_text`。 |
+| GET | export/detail 或 export/download | `project_id`、`job_id` |
+
+现有流程允许手动填写商品事实和分屏方案，生成及编辑重排使用原图和固定模板。该流程无模型服务调用与模型积分账单。付费分析和视觉生成需具备按报价锁价、预算上限、调用回执恢复和结算对账的能力后启用。
+
+## Amazon Basic A+（美国站）
+
+`amazon_a_plus_basic_us_v1` 输出 970×300 的 RGB JPEG（72 DPI、低于 2 MB）、图片替代文本、文案和模块映射。模块组合为 1 个 Standard Image & Dark Text Overlay（上传图像，留空叠加文案）和最多 4 个 Standard Text，按原分屏顺序保留文案。请在 Seller Central 按映射人工装配，提交前检查桌面和手机预览。
+
+规则核查日期为 2026-11-27。参考 [Seller Central A+ 技术要求](https://sellercentral.amazon.com/help/hub/reference/external/GLG4RQK2Y2RJADU4)、[Amazon 970×300 模块示例](https://kdp.amazon.com/en_US/help/topic/GCKLH8V7ULLD5EXY)、[Amazon 模块及 altText 字段](https://github.com/amzn/selling-partner-api-models/blob/main/models/aplus-content-api-model/aplusContent_2020-11-01.json)。

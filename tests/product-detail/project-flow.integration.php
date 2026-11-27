@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\enum\FileEnum;
-use app\common\service\app\AppRegistryService;
+use app\common\service\app\{AppAccessService, AppRegistryService};
 use app\common\service\app\aigc_product_detail\{DetailError, Projects, ProjectWorker};
 use think\facade\Db;
 
@@ -40,6 +40,10 @@ function rejectsDetail(string $code, callable $action): void
 AppRegistryService::installFromLocalWithResult(Projects::APP);
 checkDetail(AppRegistryService::isInstalled(Projects::APP), 'Application installation failed');
 
+$entries = Db::name('app_frontend_entry')->where('app_code', Projects::APP)->column('path', 'terminal');
+checkDetail(($entries['pc'] ?? null) === '/ai/tools/aigc_product_detail'
+    && ($entries['uniapp'] ?? null) === '/apps/aigc_product_detail/pages/creator/index', 'Frontend entry registration failed');
+
 $tenant = random_int(1500000000, 1900000000);
 $user = 1;
 $uri = 'uploads/a-plus-test-' . bin2hex(random_bytes(8)) . '/source.jpg';
@@ -49,6 +53,14 @@ $runtime = ProjectWorker::directory(['tenant_id' => $tenant, 'user_id' => $user,
 $root = dirname($runtime, 2);
 Db::startTrans();
 try {
+    checkDetail(!in_array(Projects::APP, AppAccessService::frontendAppCodes($tenant), true),
+        'A new standalone app was opened for a tenant without authorization');
+    Db::name('tenant_app')->insert([
+        'tenant_id' => $tenant, 'app_code' => Projects::APP, 'version' => '1.1.0',
+        'buy_status' => 'paid', 'enable_status' => 'enabled', 'shelf_status' => 'on', 'expire_time' => time() + 3600,
+    ]);
+    checkDetail(in_array(Projects::APP, AppAccessService::frontendAppCodes($tenant), true),
+        'Authorized app was missing from tenant availability');
     checkDetail(copy($sample, $file), 'Cannot stage sample upload');
     Db::name('tenant_file')->insert([
         'tenant_id' => $tenant, 'source_id' => $user, 'source' => FileEnum::SOURCE_USER,
