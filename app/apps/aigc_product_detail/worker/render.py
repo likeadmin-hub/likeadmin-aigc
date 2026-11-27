@@ -22,6 +22,10 @@ MAX_IMAGE_PIXELS = 24_000_000
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 TEMPLATE = "clean_tech_v1"
 PROFILE = "detail_1080_v1"
+RATIOS = {"1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "9:21", "1:2", "2:1"}
+FONT_FAMILIES = {"ar": "NotoSansArabic", "hi": "NotoSansDevanagari", "th": "NotoSansThai",
+                 "ja": "NotoSansCJKjp", "ko": "NotoSansCJKkr", "zh-Hant": "NotoSansCJKtc",
+                 "ru": "NotoSans", "tr": "NotoSans", "id": "NotoSans", "vi": "NotoSans"}
 IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
 SAFE_ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 SAFE_IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
@@ -86,11 +90,22 @@ def text_value(value, limit):
 
 
 def load_layout(document):
-    object_fields(document, ("schema_version", "template", "output_profile", "sections"))
+    object_fields(document, ("schema_version", "template", "output_profile", "sections"),
+                  ("aspect_ratio", "language", "logos", "background"))
     if type(document["schema_version"]) is not int or document["schema_version"] != 1:
         raise LayoutError("不支持的布局版本")
     if document["template"] != TEMPLATE or document["output_profile"] != PROFILE:
         raise LayoutError("不支持的模板或尺寸")
+    ratio = document.get("aspect_ratio", "4:5")
+    if not isinstance(ratio, str) or ratio not in RATIOS:
+        raise LayoutError("不支持的画面比例")
+    logos = document.get("logos", [])
+    if not isinstance(logos, list) or len(logos) > 5 or any(
+        not isinstance(name, str) or not re.fullmatch(r"logo-[1-5]\.img", name) for name in logos
+    ) or len(logos) != len(set(logos)):
+        raise LayoutError("品牌 Logo 引用无效")
+    if document.get("background", "background.img") != "background.img":
+        raise LayoutError("背景素材引用无效")
     sections = document["sections"]
     if not isinstance(sections, list) or not 1 <= len(sections) <= 10:
         raise LayoutError("每套需要 1 至 10 屏")
@@ -139,11 +154,25 @@ def load_layout(document):
 
 
 class Fonts:
-    def __init__(self, directory):
+    def __init__(self, directory, language="zh"):
         self.paths = {
             "regular": directory / "NotoSansCJKsc-Regular.otf",
             "bold": directory / "NotoSansCJKsc-Bold.otf",
         }
+        self.rtl = language == "ar"
+        self.engine = ImageFont.Layout.BASIC
+        family = FONT_FAMILIES.get(language)
+        if family:
+            for weight, suffix in (("regular", "Regular"), ("bold", "Bold")):
+                for extension in ("otf", "ttf"):
+                    alternative = directory / f"{family}-{suffix}.{extension}"
+                    if alternative.is_file():
+                        self.paths[weight] = alternative
+                        break
+        if language in ("ar", "hi", "th"):
+            if not features.check_feature("raqm"):
+                raise LayoutError("当前语言需要支持复杂文字排版的渲染环境")
+            self.engine = ImageFont.Layout.RAQM
         self.hashes = {}
         self.cmaps = {}
         self.instances = {}
@@ -156,7 +185,7 @@ class Fonts:
         key = weight, size
         if key not in self.instances:
             self.instances[key] = ImageFont.truetype(
-                self.paths[weight], size, layout_engine=ImageFont.Layout.BASIC
+                self.paths[weight], size, layout_engine=self.engine
             )
         return self.instances[key]
 
@@ -178,7 +207,9 @@ class Fonts:
                 continue
             for i, line in enumerate(lines):
                 left, top, _, _ = font.getbbox(line)
-                draw.text((box.x - left, box.y + i * spacing - top), line, font=font, fill=color)
+                right = font.getbbox(line)[2]
+                x = box.x + box.width - right if self.rtl else box.x - left
+                draw.text((x, box.y + i * spacing - top), line, font=font, fill=color)
             return
         raise LayoutError("文字超出模板安全区域，请缩短文案")
 
@@ -255,10 +286,17 @@ def put_photo(canvas, photo, source, source_hash):
     }
 
 
-def render_section(section, fonts, sources, index):
+def render_section(section, fonts, sources, index, brand, background):
     theme = DARK if index % 2 == 1 else LIGHT
     canvas = Image.new("RGB", (WIDTH, HEIGHT), theme.background)
+    if background is not None:
+        surface = ImageOps.fit(background.convert("RGB"), canvas.size, Image.Resampling.LANCZOS)
+        canvas = Image.blend(canvas, surface, .19)
     draw = ImageDraw.Draw(canvas)
+    for position, image in enumerate(brand):
+        scaled = ImageOps.contain(image, (124, 42), Image.Resampling.LANCZOS)
+        x = 1004 - position * 140 - scaled.width
+        canvas.paste(scaled, (x, 30), scaled.getchannel("A") if scaled.mode == "RGBA" else None)
     draw.rectangle((0, 0, WIDTH, 12), fill=theme.accent)
     draw.line((76, 1246, 1004, 1246), fill=theme.line, width=2)
     fonts.draw(draw, section["label"], Box(76, 86, 928, 55), "bold", (36,), theme.accent, 1)
@@ -292,6 +330,30 @@ def render_section(section, fonts, sources, index):
     return canvas, None
 
 
+def output_dimensions(ratio):
+    x, y = (int(value) for value in ratio.split(":"))
+    scale = min(WIDTH // x, 1920 // y)
+    return x * scale, y * scale
+
+
+def fit_section(raster, dimensions, projection):
+    if raster.size == dimensions:
+        return raster
+    content = ImageOps.contain(raster, dimensions, Image.Resampling.LANCZOS)
+    x = (dimensions[0] - content.width) // 2
+    y = (dimensions[1] - content.height) // 2
+    canvas = Image.new("RGB", dimensions, raster.getpixel((0, 25)))
+    canvas.paste(content, (x, y))
+    if projection:
+        projection["output_box_px"] = [
+            origin + round(value * size / baseline)
+            for value, origin, size, baseline in zip(
+                projection["output_box_px"], (x, y) * 2, content.size * 2, raster.size * 2
+            )
+        ]
+    return canvas
+
+
 def read_export(directory, expected_hash):
     """Resolve the long image only for the render version requested by the caller."""
     report = json.loads((directory / "manifest.json").read_bytes())
@@ -305,14 +367,18 @@ def read_export(directory, expected_hash):
 
 def render(document, assets, fonts_directory, output):
     layout = load_layout(document)
-    fonts = Fonts(fonts_directory)
+    fonts = Fonts(fonts_directory, layout.get("language", "zh"))
+    dimensions = output_dimensions(layout.get("aspect_ratio", "4:5"))
     filenames = {section["photo"]["file"] for section in layout["sections"] if "photo" in section}
     if len(filenames) > 5:
         raise LayoutError("每套最多使用 5 张商品图")
     sources = {name: read_source(assets, name) for name in sorted(filenames)}
+    logos = layout.get("logos", [])
+    brand = {name: read_source(assets, name) for name in logos}
+    background = {layout["background"]: read_source(assets, layout["background"])} if "background" in layout else {}
     identity = {
         "layout": layout,
-        "assets": {name: source_hash for name, (_, source_hash) in sources.items()},
+        "assets": {name: source_hash for name, (_, source_hash) in {**sources, **brand, **background}.items()},
         "fonts": fonts.hashes,
         "renderer": sha256(Path(__file__).read_bytes()),
         "pillow": __version__,
@@ -330,11 +396,14 @@ def render(document, assets, fonts_directory, output):
 
     work = Path(tempfile.mkdtemp(prefix=".render-", dir=output))
     try:
-        long_image = Image.new("RGB", (WIDTH, HEIGHT * len(layout["sections"])))
-        manifest = {"render_hash": render_hash, "sections": [], "profile": PROFILE, "template": TEMPLATE}
+        long_image = Image.new("RGB", (dimensions[0], dimensions[1] * len(layout["sections"])))
+        manifest = {"render_hash": render_hash, "sections": [], "profile": PROFILE, "template": TEMPLATE,
+                    "aspect_ratio": layout.get("aspect_ratio", "4:5")}
         for index, section in enumerate(layout["sections"], 1):
             try:
-                raster, photo = render_section(section, fonts, sources, index)
+                raster, photo = render_section(section, fonts, sources, index, [brand[name][0] for name in logos],
+                                               next(iter(background.values()))[0] if background else None)
+                raster = fit_section(raster, dimensions, photo)
             except LayoutError as error:
                 raise LayoutError(f"{section['key']}: {error}") from error
             name = f"{index:02d}-{section['key']}.png"
@@ -342,12 +411,12 @@ def render(document, assets, fonts_directory, output):
             raster.save(path, icc_profile=SRGB_BYTES)
             with Image.open(path, formats=("PNG",)) as saved:
                 saved.load()
-                if saved.size != (WIDTH, HEIGHT):
+                if saved.size != dimensions:
                     raise LayoutError(f"{section['key']}: 分屏文件尺寸异常")
-                long_image.paste(saved, (0, (index - 1) * HEIGHT))
+                long_image.paste(saved, (0, (index - 1) * dimensions[1]))
             manifest["sections"].append({
                 "key": section["key"], "file": name, "sha256": sha256(path.read_bytes()),
-                "width": WIDTH, "height": HEIGHT, "photo": photo,
+                "width": dimensions[0], "height": dimensions[1], "photo": photo,
             })
         path = work / "long-image.png"
         long_image.save(path, icc_profile=SRGB_BYTES)

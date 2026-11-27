@@ -8,11 +8,16 @@ use think\Response;
 
 final class GenerateController extends DetailController
 {
+    public function quote(): Response
+    {
+        return $this->execute(fn(Projects $projects) => $projects->generationQuote($this->projectId()));
+    }
+
     public function index(): Response
     {
         return $this->execute(fn(Projects $projects) => $projects->generate(
             $this->projectId(), $this->revision(), (string)$this->request->post('plan_hash', ''),
-            (string)$this->request->post('idempotency_key', '')
+            (string)$this->request->post('idempotency_key', ''), (string)$this->request->post('quote_key', '')
         ));
     }
 }

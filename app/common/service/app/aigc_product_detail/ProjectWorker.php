@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_product_detail;
 
+use app\common\service\power\TextSettlementPending;
 use think\facade\Db;
 use think\facade\Log;
 use ZipArchive;
@@ -33,19 +34,64 @@ final class ProjectWorker
         $owner = new Projects((int)$job['tenant_id'], (int)$job['user_id']);
         $errorCode = '';
         $result = [];
+        $progress = DetailPlan::decode($job['result_json']);
         try {
             $project = $owner->owned((int)$job['project_id']);
             if ($job['phase'] !== 'export' && !self::isActiveRender($project, $job)) {
                 throw new DetailError('PLAN_INVALID', '项目已停止处理');
             }
-            $result = $job['phase'] === 'export' ? self::export($job, $project) : self::render($job);
+            $input = DetailPlan::decode($job['input_json']);
+            if ($job['phase'] === 'plan') {
+                if (!empty($progress['submitted'])) {
+                    throw new DetailError('MARKET_REVIEW', '已提交的策划回执需要核对');
+                }
+                $record = static function (array $fields) use ($job, &$progress): void {
+                    $progress = array_replace($progress, $fields);
+                    self::record($job, $progress);
+                };
+                $record(['submitted' => true]);
+                $result = DetailMarket::analyze($job, $input['profile'], $input['quote'], $record);
+            } elseif ($job['phase'] === 'export') {
+                $result = self::export($job, $project);
+            } else {
+                $background = $input['background_resource'] ?? null;
+                if (!empty($input['background_quote'])) {
+                    $task = (int)($progress['background_task_id'] ?? 0);
+                    if (!$task) {
+                        self::record($job, $progress);
+                        $task = DetailMarket::submitBackground($job, ['creation' => $input['creation']], $input['background_quote']);
+                        $progress['background_task_id'] = $task;
+                        self::record($job, $progress);
+                    }
+                    $asset = DetailMarket::backgroundAsset($job, $task);
+                    if (!$asset) {
+                        if (time() - (int)$job['create_time'] > 1800) {
+                            throw new DetailError('MARKET_REVIEW', '背景任务长时间未返回，请查看算力任务记录');
+                        }
+                        self::jobs($job)->where('lease_token', $job['lease_token'])
+                            ->update(['lease_until' => time() + 8, 'lease_token' => '', 'update_time' => time()]);
+                        return true;
+                    }
+                    $background = self::storeBackground($job, $asset);
+                    $progress['background_resource'] = $background;
+                } elseif ($background) {
+                    $progress['background_resource'] = $background;
+                }
+                $result = self::render($job, $input, $background);
+            }
         } catch (DetailError $error) {
             $errorCode = $error->errorCode;
+        } catch (TextSettlementPending $error) {
+            $errorCode = 'MARKET_REVIEW';
         } catch (\Throwable $error) {
-            $errorCode = $job['phase'] === 'export' ? 'EXPORT_FAILED' : 'RENDER_FAILED';
-            Log::error('Product detail job ' . (int)$job['id'] . ': ' . $error->getMessage());
+            $errorCode = match ($job['phase']) {
+                'export' => 'EXPORT_FAILED',
+                'plan' => empty($progress['consumption_id']) ? 'PLANNING_FAILED' : 'MARKET_REVIEW',
+                default => !empty($input['background_quote']) && empty($background) ? 'BACKGROUND_FAILED' : 'RENDER_FAILED',
+            };
+            Log::error('Product detail job ' . (int)$job['id'] . ': ' . get_class($error));
         }
-        self::finish($job, $owner, $result, $errorCode);
+        self::finish($job, $owner, $result + $progress, $errorCode);
         return true;
     }
 
@@ -61,7 +107,16 @@ final class ProjectWorker
         return self::directory($job) . '/' . $hash . '/export-' . (int)$job['id'] . '.zip';
     }
 
-    private static function render(array $job): array
+    private static function record(array $job, array $progress): void
+    {
+        $updated = self::jobs($job)->where(['state' => 'running', 'lease_token' => $job['lease_token']])
+            ->update(['result_json' => DetailPlan::encode($progress), 'lease_until' => time() + self::LEASE_SECONDS, 'update_time' => time()]);
+        if (!$updated && !self::jobs($job)->where(['state' => 'running', 'lease_token' => $job['lease_token']])->find()) {
+            throw new DetailError('PLAN_INVALID', '项目已经停止');
+        }
+    }
+
+    private static function render(array $job, array $input, ?array $background): array
     {
         $directory = self::directory($job);
         $stage = $directory . '/stage-' . $job['lease_token'];
@@ -69,13 +124,22 @@ final class ProjectWorker
             throw new DetailError('ASSET_TRANSFER_FAILED', '无法准备任务目录');
         }
         try {
-            $input = DetailPlan::decode($job['input_json']);
             ProjectAssets::stage($input['assets'], $stage);
+            ProjectAssets::stage($input['logos'] ?? [], $stage, 'logo');
+            if ($background) {
+                $file = self::backgroundPath($job, $background['sha256']);
+                if (!is_file($file) || is_link($file)
+                    || !hash_equals($background['sha256'], (string)hash_file('sha256', $file))
+                    || !copy($file, $stage . '/background.img')) {
+                    throw new DetailError('BACKGROUND_FAILED', '无法暂存背景图片');
+                }
+                $input['layout']['background'] = 'background.img';
+            }
             $receipt = RenderRuntime::configured()->render($input['layout'], $stage, $directory);
             unset($receipt['directory']);
             return $receipt + [
                 'quality_status' => 'pass', 'storage_scope' => 'tenant',
-                'storage_engine' => 'local', 'storage_domain' => '',
+                'storage_engine' => 'local', 'storage_domain' => '', 'background_resource' => $background,
             ];
         } finally {
             foreach (new \FilesystemIterator($stage) as $file) {
@@ -85,6 +149,39 @@ final class ProjectWorker
             }
             rmdir($stage);
         }
+    }
+
+    private static function storeBackground(array $job, array $asset): array
+    {
+        $bytes = DetailMarket::backgroundBytes($asset, (int)$job['tenant_id']);
+        $directory = self::directory($job);
+        if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+            throw new DetailError('BACKGROUND_FAILED', '无法准备背景素材目录');
+        }
+        $hash = hash('sha256', $bytes);
+        $path = self::backgroundPath($job, $hash);
+        $temporary = tempnam($directory, '.background-');
+        if ($temporary === false) {
+            throw new DetailError('BACKGROUND_FAILED', '无法保存背景素材');
+        }
+        try {
+            if (file_put_contents($temporary, $bytes) !== strlen($bytes) || !rename($temporary, $path)) {
+                throw new DetailError('BACKGROUND_FAILED', '无法保存背景素材');
+            }
+        } finally {
+            if (is_file($temporary)) {
+                unlink($temporary);
+            }
+        }
+        return ['sha256' => $hash];
+    }
+
+    private static function backgroundPath(array $job, string $hash): string
+    {
+        if (preg_match('/\A[a-f0-9]{64}\z/', $hash) !== 1) {
+            throw new DetailError('BACKGROUND_FAILED', '背景素材标识无效');
+        }
+        return self::directory($job) . '/background-' . $hash . '.img';
     }
 
     private static function export(array $job, array $project): array
@@ -175,10 +272,14 @@ final class ProjectWorker
             if (!$updated || !$ownsVersion || $job['phase'] === 'export') {
                 return;
             }
+            if ($job['phase'] === 'plan' && $state === 'success') {
+                $owner->completeAnalysis($project, $receipt);
+                return;
+            }
             Db::name(Projects::PROJECT)->where([
                 'id' => $id, 'tenant_id' => $job['tenant_id'], 'user_id' => $job['user_id'],
             ])->update([
-                'status' => $state === 'success' ? 'ready' : 'needs_attention',
+                'status' => $job['phase'] === 'plan' ? 'draft' : ($state === 'success' ? 'ready' : 'needs_attention'),
                 'render_hash' => $receipt['render_hash'] ?? '', 'render_json' => DetailPlan::encode($receipt),
                 'error_code' => $errorCode, 'update_time' => time(),
             ]);
@@ -187,7 +288,7 @@ final class ProjectWorker
 
     private static function isActiveRender(array $project, array $job): bool
     {
-        return $project['status'] === 'generating' && (int)$project['active_job_id'] === (int)$job['id'];
+        return $project['status'] === ($job['phase'] === 'plan' ? 'planning' : 'generating') && (int)$project['active_job_id'] === (int)$job['id'];
     }
 
     private static function jobs(array $job)

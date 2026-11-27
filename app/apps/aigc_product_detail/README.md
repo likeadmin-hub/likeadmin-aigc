@@ -38,3 +38,9 @@
 `amazon_a_plus_basic_us_v1` 输出 970×300 的 RGB JPEG（72 DPI、低于 2 MB）、图片替代文本、文案和模块映射。模块组合为 1 个 Standard Image & Dark Text Overlay（上传图像，留空叠加文案）和最多 4 个 Standard Text，按原分屏顺序保留文案。请在 Seller Central 按映射人工装配，提交前检查桌面和手机预览。
 
 规则核查日期为 2026-11-27。参考 [Seller Central A+ 技术要求](https://sellercentral.amazon.com/help/hub/reference/external/GLG4RQK2Y2RJADU4)、[Amazon 970×300 模块示例](https://kdp.amazon.com/en_US/help/topic/GCKLH8V7ULLD5EXY)、[Amazon 模块及 altText 字段](https://github.com/amzn/selling-partner-api-models/blob/main/models/aplus-content-api-model/aplusContent_2020-11-01.json)。
+
+## 算力市场创作
+
+- 平台端「创作配置」可保存默认模型及提示词，租户未单独保存时继承平台配置。选择租户算力市场可用的视觉策划模型，可选按张报价的背景模型。
+- 策划按市场输入、输出 Token 单价和实际回执结算。背景在方案确认后独立报价。排版、文案重排和导出复用原图和已有背景。
+- 复杂文字需要 Pillow RAQM 和对应本地字体。阿拉伯语、印地语、泰语分别使用 `NotoSansArabic`、`NotoSansDevanagari`、`NotoSansThai` 的 Regular/Bold 字重。可补充各语言 Noto Sans 字体用于缺失字形的环境。

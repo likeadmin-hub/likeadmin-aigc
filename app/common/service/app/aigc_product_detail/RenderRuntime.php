@@ -147,6 +147,8 @@ final class RenderRuntime
             || !is_array($sections) || !array_is_list($sections) || count($sections) < 1 || count($sections) > 10) {
             throw new RuntimeException('详情页渲染清单不匹配');
         }
+        $ratio = $manifest['aspect_ratio'] ?? '4:5';
+        [$width, $height] = DetailCreationForm::dimensions($ratio);
         $keys = [];
         foreach ($sections as $index => $section) {
             $key = $section['key'] ?? '';
@@ -154,23 +156,23 @@ final class RenderRuntime
                 throw new RuntimeException('详情页分屏标识无效');
             }
             $keys[$key] = true;
-            self::verifyImage($directory, $section, sprintf('%02d-%s.png', $index + 1, $key), 1350);
+            self::verifyImage($directory, $section, sprintf('%02d-%s.png', $index + 1, $key), $width, $height);
         }
-        self::verifyImage($directory, $manifest['long_image'] ?? [], 'long-image.png', 1350 * count($sections));
+        self::verifyImage($directory, $manifest['long_image'] ?? [], 'long-image.png', $width, $height * count($sections));
         return $manifest;
     }
 
-    private static function verifyImage(string $directory, array $record, string $filename, int $height): void
+    private static function verifyImage(string $directory, array $record, string $filename, int $width, int $height): void
     {
         $path = $directory . DIRECTORY_SEPARATOR . $filename;
         $checksum = $record['sha256'] ?? '';
-        if (($record['file'] ?? null) !== $filename || ($record['width'] ?? null) !== 1080
+        if (($record['file'] ?? null) !== $filename || ($record['width'] ?? null) !== $width
             || ($record['height'] ?? null) !== $height || !is_string($checksum) || !self::isHash($checksum)
             || is_link($path) || !is_file($path) || filesize($path) > self::MAX_OUTPUT_BYTES) {
             throw new RuntimeException('详情页产物不符合输出配置');
         }
         $image = @getimagesize($path);
-        if (!$image || $image[0] !== 1080 || $image[1] !== $height || $image[2] !== IMAGETYPE_PNG
+        if (!$image || $image[0] !== $width || $image[1] !== $height || $image[2] !== IMAGETYPE_PNG
             || !hash_equals($checksum, (string)hash_file('sha256', $path))) {
             throw new RuntimeException('详情页产物校验失败');
         }

@@ -8,6 +8,19 @@ use think\Response;
 
 final class PlanController extends DetailController
 {
+    public function quote(): Response
+    {
+        return $this->execute(fn(Projects $projects) => $projects->planningQuote($this->projectId()));
+    }
+
+    public function analyze(): Response
+    {
+        return $this->execute(fn(Projects $projects) => $projects->analyze(
+            $this->projectId(), $this->revision(), (string)$this->request->post('idempotency_key', ''),
+            (string)$this->request->post('quote_key', '')
+        ));
+    }
+
     public function save(): Response
     {
         return $this->execute(fn(Projects $projects) => $projects->savePlan(

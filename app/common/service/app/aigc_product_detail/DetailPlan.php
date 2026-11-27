@@ -58,7 +58,8 @@ final class DetailPlan
             $role = $section['role'] ?? '';
             $kind = $section['kind'] ?? '';
             if (!in_array($role, self::ROLES, true) || !in_array($kind, ['photo', 'cards', 'table'], true)
-                || ($index === 0 && ($role !== 'hero' || $kind !== 'photo')) || ($index > 0 && $role === 'hero')) {
+                || ($index === 0 && ($role !== 'hero' || $kind !== 'photo')) || ($index > 0 && $role === 'hero')
+                || ($index > 0 && isset($profile['creation']) && !DetailMarket::rolesAllowed($profile['creation'], $role))) {
                 throw new DetailError('PLAN_INVALID', '首屏需为商品主图，其他屏请选择受支持的版式');
             }
             $title = self::text($section['title'] ?? null, 78);
@@ -129,7 +130,7 @@ final class DetailPlan
             $fact = $profile['facts'][$key];
             return ['label' => $fact['label'], 'value' => $fact['value']];
         }, $entry['fact_ids']);
-        $body = implode($profile['language'] === 'en' ? ' · ' : '。', array_column($rows, 'value'));
+        $body = implode(str_starts_with($profile['language'], 'zh') ? '。' : ' · ', array_column($rows, 'value'));
         $section = [
             'key' => $entry['key'], 'kind' => $entry['kind'], 'label' => $entry['label'],
             'title' => $entry['title'], 'body' => self::text($body, 120),
@@ -178,7 +179,7 @@ final class DetailPlan
         return json_decode($data, true, 32, JSON_THROW_ON_ERROR);
     }
 
-    private static function text(mixed $value, int $limit): string
+    public static function text(mixed $value, int $limit): string
     {
         if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || mb_strlen(trim($value)) > $limit
             || trim($value) === '' || preg_match('/\p{C}/u', $value)) {

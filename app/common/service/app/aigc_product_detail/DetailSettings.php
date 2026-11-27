@@ -19,6 +19,7 @@ final class DetailSettings
             'max_sections' => self::MAX_SECTIONS,
             'max_images' => self::MAX_IMAGES,
             'export_formats' => self::EXPORT_FORMATS,
+            'creation_form' => DetailCreationForm::schema(),
         ];
     }
 }

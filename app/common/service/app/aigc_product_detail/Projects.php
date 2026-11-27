@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_product_detail;
 
+use app\common\service\point\PointService;
 use think\facade\Db;
 
 final class Projects
@@ -25,11 +26,25 @@ final class Projects
             $this->requireBeforeGeneration($this->owned($id), $revision);
         }
         $assets = ProjectAssets::snapshot($this->tenant, $this->user, $params['images'] ?? null);
-        $profile = DetailPlan::draft($params, $assets);
+        if (array_key_exists('creation', $params)) {
+            if (!is_array($params['creation'])) {
+                throw new DetailError('INPUT_INVALID', '创作配置无效');
+            }
+            $creation = DetailCreationForm::normalize($params['creation']);
+            $profile = [
+                'product_name' => $creation['product_name'], 'language' => $creation['language'],
+                'section_count' => $creation['section_count'], 'output_profile' => DetailPlan::OUTPUT,
+                'assets' => $assets, 'logos' => ProjectAssets::snapshot($this->tenant, $this->user, $params['brand_logos'] ?? [], true),
+                'facts' => [], 'creation' => $creation,
+            ];
+        } else {
+            $profile = DetailPlan::draft($params, $assets);
+        }
         $record = [
-            'title' => $profile['product_name'], 'profile_json' => DetailPlan::encode($profile),
+            'title' => mb_substr($profile['product_name'], 0, 100), 'profile_json' => DetailPlan::encode($profile),
             'profile_hash' => self::fingerprint($profile), 'status' => 'draft',
-            'plan_hash' => '', 'confirmed_hash' => '', 'render_json' => '{}', 'update_time' => time(),
+            'plan_hash' => '', 'confirmed_hash' => '', 'render_json' => '{}',
+            'active_job_id' => 0, 'error_code' => '', 'update_time' => time(),
         ];
         $projectId = Db::transaction(function () use ($id, $revision, $record): int {
             if ($id === 0) {
@@ -45,29 +60,86 @@ final class Projects
         return $this->detail($projectId);
     }
 
+    public function planningQuote(int $id): array
+    {
+        $row = $this->owned($id);
+        if ($row['status'] !== 'draft' || !isset(DetailPlan::decode($row['profile_json'])['creation'])) {
+            throw new DetailError('PLAN_INVALID', '请先保存需要模型策划的商品资料');
+        }
+        $quote = DetailMarket::planning($this->tenant);
+        return array_intersect_key($quote, array_flip(['model_name', 'input_rate', 'output_rate', 'input_unit', 'output_unit']))
+            + ['quote_key' => DetailMarket::identity($quote)];
+    }
+
+    public function analyze(int $id, int $revision, string $key, string $quoteKey): array
+    {
+        return Db::transaction(function () use ($id, $revision, $key, $quoteKey): array {
+            $row = $this->owned($id, true);
+            $identity = self::fingerprint([$revision, $quoteKey]);
+            if ($existing = $this->existingJob($id, 'plan', $key, $identity)) {
+                return self::jobDto($existing);
+            }
+            $this->requireBeforeGeneration($row, $revision);
+            $profile = DetailPlan::decode($row['profile_json']);
+            if ($row['status'] !== 'draft' || !isset($profile['creation'])) {
+                throw new DetailError('PLAN_INVALID', '当前项目无法提交商品分析');
+            }
+            if ($row['error_code'] === 'MARKET_REVIEW') {
+                throw new DetailError('MARKET_REVIEW', '前一次策划回执待核对，暂不能重新提交当前草稿');
+            }
+            $quote = DetailMarket::planning($this->tenant);
+            self::requireQuote($quote, $quoteKey);
+            try {
+                PointService::assertCanConsumeAmounts(
+                    $this->tenant, $this->user, max($quote['tenant_rates']) > 0 ? 0.01 : 0,
+                    max($quote['input_rate'], $quote['output_rate']) > 0 ? 0.01 : 0
+                );
+            } catch (\RuntimeException $error) {
+                throw new DetailError('INSUFFICIENT_POINTS', $error->getMessage());
+            }
+            $job = $this->createJob($id, 'plan', $key, $identity, ['profile' => $profile, 'quote' => $quote]);
+            $this->update($id, ['status' => 'planning', 'active_job_id' => $job['job_id'], 'revision' => $revision + 1, 'error_code' => '']);
+            return $job;
+        });
+    }
+
+    public function completeAnalysis(array $row, array $receipt): void
+    {
+        $profile = DetailPlan::decode($row['profile_json']);
+        $profile['facts'] = $receipt['facts'];
+        $row['profile_hash'] = self::fingerprint($profile);
+        $this->update((int)$row['id'], ['profile_json' => DetailPlan::encode($profile), 'profile_hash' => $row['profile_hash']]);
+        $this->storePlan($row, $receipt['sections']);
+    }
+
     public function savePlan(int $id, int $revision, mixed $sections): array
     {
         Db::transaction(function () use ($id, $revision, $sections): void {
             $row = $this->owned($id, true);
             $this->requireBeforeGeneration($row, $revision);
             $profile = DetailPlan::decode($row['profile_json']);
-            $plan = DetailPlan::plan($profile, $sections);
-            $this->sections($id)->delete();
-            foreach ($plan as $position => $section) {
-                $encoded = DetailPlan::encode($section);
-                Db::name(self::SECTION)->insert([
-                    'tenant_id' => $this->tenant, 'user_id' => $this->user, 'project_id' => $id,
-                    'section_key' => $section['key'], 'position' => $position + 1,
-                    'plan_json' => $encoded, 'layout_json' => $encoded,
-                ]);
-            }
-            $this->update($id, [
-                'status' => 'awaiting_confirmation', 'revision' => $revision + 1,
-                'plan_hash' => self::fingerprint([$row['profile_hash'], DetailPlan::TEMPLATE, $plan]),
-                'confirmed_hash' => '',
-            ]);
+            $this->storePlan($row, DetailPlan::plan($profile, $sections));
         });
         return $this->detail($id);
+    }
+
+    private function storePlan(array $row, array $plan): void
+    {
+        $id = (int)$row['id'];
+        $this->sections($id)->delete();
+        foreach ($plan as $position => $section) {
+            $encoded = DetailPlan::encode($section);
+            $this->query(self::SECTION)->insert([
+                'tenant_id' => $this->tenant, 'user_id' => $this->user, 'project_id' => $id,
+                'section_key' => $section['key'], 'position' => $position + 1,
+                'plan_json' => $encoded, 'layout_json' => $encoded,
+            ]);
+        }
+        $this->update($id, [
+            'status' => 'awaiting_confirmation', 'revision' => (int)$row['revision'] + 1,
+            'plan_hash' => self::fingerprint([$row['profile_hash'], DetailPlan::TEMPLATE, $plan]),
+            'confirmed_hash' => '', 'error_code' => '',
+        ]);
     }
 
     public function confirm(int $id, int $revision, string $profileHash, string $planHash): array
@@ -84,11 +156,11 @@ final class Projects
         return $this->detail($id);
     }
 
-    public function generate(int $id, int $revision, string $planHash, string $key): array
+    public function generate(int $id, int $revision, string $planHash, string $key, string $quoteKey = ''): array
     {
-        return Db::transaction(function () use ($id, $revision, $planHash, $key): array {
+        return Db::transaction(function () use ($id, $revision, $planHash, $key, $quoteKey): array {
             $row = $this->owned($id, true);
-            $identity = self::fingerprint([$planHash, $revision]);
+            $identity = self::fingerprint($quoteKey === '' ? [$planHash, $revision] : [$planHash, $revision, $quoteKey]);
             if ($existing = $this->existingJob($id, 'generate', $key, $identity)) {
                 return self::jobDto($existing);
             }
@@ -99,17 +171,50 @@ final class Projects
             if ($row['status'] !== 'confirmed' || $planHash === '' || !hash_equals($row['confirmed_hash'], $planHash)) {
                 throw new DetailError('PLAN_INVALID', '请先确认当前方案');
             }
-            $job = $this->enqueueRender($row, 'generate', $key, $identity);
+            $profile = DetailPlan::decode($row['profile_json']);
+            $background = null;
+            if (isset($profile['creation'])) {
+                $background = DetailMarket::background($this->tenant, $profile);
+                self::requireQuote($background, $quoteKey);
+                if ($background) {
+                    try {
+                        PointService::assertCanConsumeAmounts($this->tenant, $this->user, $background['tenant_points'], $background['user_points']);
+                    } catch (\RuntimeException $error) {
+                        throw new DetailError('INSUFFICIENT_POINTS', $error->getMessage());
+                    }
+                }
+            }
+            $job = $this->enqueueRender($row, 'generate', $key, $identity, $background);
             $this->update($id, ['generation_key' => $key, 'revision' => $revision + 1]);
             return $job;
         });
+    }
+
+    public function generationQuote(int $id): array
+    {
+        $row = $this->owned($id);
+        if ($row['status'] !== 'confirmed') {
+            throw new DetailError('PLAN_INVALID', '请先确认当前方案');
+        }
+        $profile = DetailPlan::decode($row['profile_json']);
+        $quote = isset($profile['creation']) ? DetailMarket::background($this->tenant, $profile) : null;
+        return ['quote_key' => DetailMarket::identity($quote), 'model_name' => $quote['model_name'] ?? '',
+            'user_points' => $quote['user_points'] ?? 0];
+    }
+
+    private static function requireQuote(?array $quote, string $key): void
+    {
+        if (!hash_equals(DetailMarket::identity($quote), $key)) {
+            throw new DetailError('QUOTE_CHANGED', '算力配置或报价已变化，请重新查看后提交');
+        }
     }
 
     public function edit(int $id, int $sectionId, int $revision, array $patch): array
     {
         return Db::transaction(function () use ($id, $sectionId, $revision, $patch): array {
             $row = $this->owned($id, true);
-            if ($row['generation_key'] === '' || !in_array($row['status'], ['ready', 'needs_attention'], true)) {
+            if ($row['generation_key'] === '' || ($row['status'] !== 'ready'
+                && !($row['status'] === 'needs_attention' && $row['error_code'] === 'RENDER_FAILED'))) {
                 throw new DetailError('PLAN_INVALID', '当前项目正在处理或暂不可编辑');
             }
             $section = $this->sections($id)->where('id', $sectionId)->find();
@@ -205,8 +310,8 @@ final class Projects
         Db::transaction(function () use ($id, $revision): void {
             $row = $this->owned($id, true);
             $this->requireRevision($row, $revision);
-            if ($row['status'] === 'generating') {
-                throw new DetailError('INPUT_INVALID', '请先取消正在运行的项目');
+            if (in_array($row['status'], ['planning', 'generating'], true)) {
+                throw new DetailError('INPUT_INVALID', '请先停止正在运行的项目');
             }
             $this->update($id, ['delete_time' => time(), 'revision' => $revision + 1]);
         });
@@ -220,7 +325,7 @@ final class Projects
                 return;
             }
             $this->requireRevision($row, $revision);
-            if ($row['status'] !== 'generating') {
+            if (!in_array($row['status'], ['planning', 'generating'], true)) {
                 throw new DetailError('INPUT_INVALID', '项目当前没有可取消的生成任务');
             }
             $this->query(self::JOB)->where('id', $row['active_job_id'])->whereIn('state', ['pending', 'running'])
@@ -234,9 +339,13 @@ final class Projects
     {
         $row = $this->owned($id);
         $profile = DetailPlan::decode($row['profile_json']);
-        $profile['assets'] = array_map(static fn(array $asset): array => array_intersect_key($asset, array_flip([
-            'file_id', 'uri', 'width', 'height',
-        ])), $profile['assets']);
+        foreach (['assets', 'logos'] as $kind) {
+            if (isset($profile[$kind])) {
+                $profile[$kind] = array_map(static fn(array $asset): array => array_intersect_key($asset, array_flip([
+                    'file_id', 'uri', 'width', 'height',
+                ])), $profile[$kind]);
+            }
+        }
         $job = $row['active_job_id'] ? $this->query(self::JOB)->where('id', $row['active_job_id'])->find() : null;
         return self::summary($row) + [
             'profile' => $profile, 'profile_hash' => $row['profile_hash'], 'plan_hash' => $row['plan_hash'],
@@ -279,7 +388,7 @@ final class Projects
         }
     }
 
-    private function enqueueRender(array $row, string $phase, string $key, string $hash): array
+    private function enqueueRender(array $row, string $phase, string $key, string $hash, ?array $background = null): array
     {
         $id = (int)$row['id'];
         $profile = DetailPlan::decode($row['profile_json']);
@@ -290,10 +399,14 @@ final class Projects
             throw new DetailError('PLAN_INVALID', '项目分屏不完整');
         }
         $job = $this->createJob($id, $phase, $key, $hash, [
-            'assets' => $profile['assets'],
+            'assets' => $profile['assets'], 'logos' => $profile['logos'] ?? [],
+            'creation' => $profile['creation'] ?? null, 'background_quote' => $background,
+            'background_resource' => $phase === 'layout' ? (DetailPlan::decode($row['render_json'])['background_resource'] ?? null) : null,
             'layout' => [
                 'schema_version' => 1, 'template' => DetailPlan::TEMPLATE,
                 'output_profile' => DetailPlan::OUTPUT, 'sections' => $sections,
+                ...isset($profile['creation']) ? ['aspect_ratio' => $profile['creation']['aspect_ratio'], 'language' => $profile['creation']['language']] : [],
+                ...!empty($profile['logos']) ? ['logos' => array_map(static fn(int $index): string => 'logo-' . ($index + 1) . '.img', array_keys($profile['logos']))] : [],
             ],
         ]);
         $this->update($id, [
@@ -339,6 +452,9 @@ final class Projects
     private function requireBeforeGeneration(array $row, int $revision): void
     {
         $this->requireRevision($row, $revision);
+        if ($row['status'] === 'planning' || $row['error_code'] === 'MARKET_REVIEW') {
+            throw new DetailError('MARKET_REVIEW', '当前策划正在处理或等待回执核对');
+        }
         if ($row['generation_key'] !== '') {
             throw new DetailError('GENERATION_ALREADY_ACCEPTED', '生成后不能修改商品资料和原始方案');
         }

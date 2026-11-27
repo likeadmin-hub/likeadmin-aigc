@@ -11,9 +11,9 @@ use think\helper\Str;
 
 final class DetailAdministration
 {
-    private const STATES = ['draft', 'awaiting_confirmation', 'confirmed', 'generating', 'ready', 'needs_attention', 'canceled'];
+    private const STATES = ['draft', 'planning', 'awaiting_confirmation', 'confirmed', 'generating', 'ready', 'needs_attention', 'canceled'];
     private const PROJECT_FIELDS = 'id,tenant_id,user_id,title,status,revision,error_code,create_time,update_time';
-    private const JOB_FIELDS = 'id,phase,state,error_code,create_time,update_time';
+    private const JOB_FIELDS = 'id,phase,state,error_code,create_time,update_time,result_json';
 
     public static function mayAccess(array $admin, string $uri, bool $platform): bool
     {
@@ -36,7 +36,7 @@ final class DetailAdministration
 
     public static function config(int $tenant): array
     {
-        $settings = DetailSettings::options();
+        $settings = DetailSettings::options() + DetailMarketConfig::admin($tenant);
         return $tenant > 0 ? AppDisplayConfigService::appendToConfig($tenant, Projects::APP, $settings) : $settings;
     }
 
@@ -73,12 +73,18 @@ final class DetailAdministration
         }
         $profile = DetailPlan::decode($project['profile_json']);
         unset($project['profile_json']);
+        $jobs = Db::name(Projects::JOB)->where([
+            'project_id' => $projectId, 'tenant_id' => $project['tenant_id'], 'user_id' => $project['user_id'],
+        ])->field(self::JOB_FIELDS)->order('id', 'desc')->limit(100)->select()->toArray();
+        foreach ($jobs as &$job) {
+            $receipt = DetailPlan::decode($job['result_json']);
+            unset($job['result_json']);
+            $job += array_intersect_key($receipt, array_flip(['market_app_task_id', 'consumption_id', 'background_task_id', 'points']));
+        }
         return $project + [
             'section_count' => (int)$profile['section_count'],
             'language' => $profile['language'],
-            'jobs' => Db::name(Projects::JOB)->where([
-                'project_id' => $projectId, 'tenant_id' => $project['tenant_id'], 'user_id' => $project['user_id'],
-            ])->field(self::JOB_FIELDS)->order('id', 'desc')->limit(100)->select()->toArray(),
+            'jobs' => $jobs,
         ];
     }
 

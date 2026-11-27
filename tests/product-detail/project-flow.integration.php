@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use app\common\enum\FileEnum;
 use app\common\service\app\{AppAccessService, AppRegistryService};
-use app\common\service\app\aigc_product_detail\{DetailAdministration, DetailError, Projects, ProjectWorker};
+use app\common\service\app\aigc_product_detail\{DetailAdministration, DetailCreationForm, DetailError, DetailMarket, DetailMarketConfig, DetailPlan, Projects, ProjectWorker};
 use think\facade\Db;
 
 require dirname(__DIR__, 2) . '/runtime-loader.php';
@@ -47,7 +47,7 @@ checkDetail(($entries['pc'] ?? null) === '/ai/tools/aigc_product_detail'
     && ($entries['platform'] ?? null) === '/aigc-product-detail/config', 'Frontend entry registration failed');
 $schema = Db::name('app_api')->where('app_code', Projects::APP)->whereIn('scene', ['tenant_admin', 'platform_admin'])
     ->where('need_login', 1)->where('need_role_permission', 1)->count();
-checkDetail($schema === 7, 'Admin API permissions were not installed');
+checkDetail($schema === 9, 'Admin API permissions were not installed');
 checkDetail(!DetailAdministration::mayAccess([], 'app.aigc_product_detail.task/detail', false), 'Anonymous admin access was granted');
 
 $tenant = random_int(1500000000, 1900000000);
@@ -177,7 +177,7 @@ try {
     $record = DetailAdministration::detail($tenant, $id);
     checkDetail($record['section_count'] === 6 && $record['status'] === 'ready' && count($record['jobs']) === 6,
         'Admin project history is incomplete');
-    checkDetail(!isset($record['profile_json'], $record['render_json'], $record['jobs'][0]['result_json']),
+    checkDetail(!isset($record['profile_json']) && !isset($record['render_json']) && !isset($record['jobs'][0]['result_json']),
         'Admin history exposed private payloads');
     checkDetail(DetailAdministration::lists($tenant, 1, 'ready')['count'] === 1
         && DetailAdministration::lists($tenant + 1, 1, '')['count'] === 0, 'Admin history crossed a tenant boundary');
@@ -189,6 +189,50 @@ try {
     checkDetail($canceled['status'] === 'canceled' && !ProjectWorker::tick($cancel['job_id']), 'Canceled job was processed');
     $projects->delete($id, $canceled['revision']);
     rejectsDetail('INPUT_INVALID', fn() => $projects->detail($id));
+    $reference = DetailCreationForm::schema();
+    checkDetail($reference['defaults']['section_count'] === 5 && $reference['defaults']['aspect_ratio'] === '9:16'
+        && count($reference['options']['target_platform']) === 5 && count($reference['options']['country']) === 249
+        && count($reference['options']['language']) === 18 && count($reference['options']['aspect_ratio']) === 13,
+        'Reference creation form differs');
+    $disabled = array_replace(DetailMarketConfig::effective($tenant), ['enabled' => false]);
+    DetailMarketConfig::save($tenant, $disabled);
+    checkDetail(DetailMarketConfig::effective($tenant)['enabled'] === false, 'Fixture cannot use a billable model');
+    $creation = ['product_name' => 'Raspberry Pi', 'selling_points' => '单板计算机', 'section_count' => 1,
+        'target_platform' => 'amazon', 'country' => 'US', 'language' => 'en', 'requirements' => 'Use a simple style'];
+    $creationParams = ['creation' => $creation, 'images' => [['uri' => $uri]], 'brand_logos' => [['uri' => $uri]]];
+    $draft = $projects->saveDraft(0, 0, $creationParams);
+    $newId = $draft['id'];
+    checkDetail($draft['profile']['creation']['aspect_ratio'] === '9:16' && count($draft['profile']['logos']) === 1,
+        'Creation form was not persisted');
+    rejectsDetail('MARKET_UNCONFIGURED', fn() => $projects->planningQuote($newId));
+    rejectsDetail('INPUT_INVALID', fn() => DetailCreationForm::normalize(array_replace($creation, ['modules' => ['unknown']])));
+    $stored = $projects->owned($newId);
+    $validated = [
+        'facts' => [['label' => 'Type', 'value' => 'Single-board computer', 'evidence' => '单板计算机']],
+        'sections' => [['role' => 'hero', 'kind' => 'photo', 'label' => 'Overview', 'title' => 'Raspberry Pi', 'fact_ids' => ['f01']]],
+    ];
+    $fiction = $validated;
+    $fiction['facts'][0]['evidence'] = '未提供的认证';
+    rejectsDetail('FACTS_UNCONFIRMED', fn() => DetailMarket::validatePlan(DetailPlan::decode($stored['profile_json']), DetailPlan::encode($fiction)));
+    $plan = DetailMarket::validatePlan(DetailPlan::decode($stored['profile_json']), DetailPlan::encode($validated));
+    $projects->completeAnalysis($stored, $plan);
+    $planned = $projects->detail($newId);
+    checkDetail($planned['status'] === 'awaiting_confirmation' && $planned['profile']['facts']['f01']['evidence'] === '单板计算机',
+        'Validated plan was not persisted');
+    $profile = DetailPlan::decode($projects->owned($newId)['profile_json']);
+    $stage = ProjectWorker::directory(['tenant_id' => $tenant, 'user_id' => $user, 'project_id' => $newId]);
+    mkdir($stage, 0700, true);
+    \app\common\service\app\aigc_product_detail\ProjectAssets::stage($profile['assets'], $stage);
+    \app\common\service\app\aigc_product_detail\ProjectAssets::stage($profile['logos'], $stage, 'logo');
+    $receipt = \app\common\service\app\aigc_product_detail\RenderRuntime::configured()->render([
+        'schema_version' => 1, 'template' => DetailPlan::TEMPLATE, 'output_profile' => DetailPlan::OUTPUT,
+        'aspect_ratio' => $creation['aspect_ratio'] ?? '9:16', 'language' => 'en',
+        'sections' => [DetailPlan::layout($profile, $plan['sections'][0])], 'logos' => ['logo-1.img'],
+    ], $stage, $stage);
+    checkDetail($receipt['long_image']['width'] === 1080 && $receipt['long_image']['height'] === 1920,
+        'Reference 9:16 did not render at the expected ratio');
+    echo "PASS reference form, branded 9:16 render, supported market settings, and model evidence validation without a provider call\n";
+
     echo "PASS six-screen draft, plan confirmation, worker, copy edit, PNG/ZIP/Amazon, ownership, admin history, stale export and cancel\n";
 } finally {
     Db::rollback();

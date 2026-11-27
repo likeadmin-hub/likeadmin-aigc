@@ -10,8 +10,11 @@ final class ProjectAssets
 {
     private const MAX_BYTES = 10 * 1024 * 1024;
 
-    public static function snapshot(int $tenant, int $user, mixed $images): array
+    public static function snapshot(int $tenant, int $user, mixed $images, bool $optional = false): array
     {
+        if ($optional && $images === []) {
+            return [];
+        }
         if (!is_array($images) || !array_is_list($images) || count($images) < 1 || count($images) > DetailSettings::MAX_IMAGES) {
             throw new DetailError('INPUT_INVALID', '请提供 1 至 5 张商品图，第一张为主图');
         }
@@ -42,19 +45,31 @@ final class ProjectAssets
         }
     }
 
+    public static function visionInputs(array $assets): array
+    {
+        return array_map(static function (array $asset): string {
+            $bytes = self::bytes($asset);
+            if (!hash_equals($asset['sha256'], hash('sha256', $bytes))) {
+                throw new DetailError('ASSET_FORBIDDEN', '确认后的商品素材发生变化');
+            }
+            $mime = getimagesizefromstring($bytes)['mime'];
+            return 'data:' . $mime . ';base64,' . base64_encode($bytes);
+        }, $assets);
+    }
+
     public static function filename(int $slot): string
     {
         return 'product-' . ($slot + 1) . '.img';
     }
 
-    public static function stage(array $assets, string $directory): void
+    public static function stage(array $assets, string $directory, string $kind = 'product'): void
     {
         foreach ($assets as $slot => $asset) {
             $bytes = self::bytes($asset);
             if (!hash_equals($asset['sha256'], hash('sha256', $bytes))) {
                 throw new DetailError('ASSET_FORBIDDEN', '确认后的商品素材发生变化');
             }
-            if (file_put_contents($directory . '/' . self::filename($slot), $bytes) !== strlen($bytes)) {
+            if (file_put_contents($directory . '/' . ($kind === 'logo' ? 'logo-' . ($slot + 1) . '.img' : self::filename($slot)), $bytes) !== strlen($bytes)) {
                 throw new DetailError('ASSET_TRANSFER_FAILED', '无法准备商品素材');
             }
         }

@@ -32,6 +32,17 @@
             "component": "",
             "perms": "app.aigc_product_detail.config/setup",
             "children": []
+          },
+          {
+            "source_menu_key": "aigc_product_detail_config_generation",
+            "app_code": "aigc_product_detail",
+            "source": "app",
+            "type": "A",
+            "name": "保存模型及提示词",
+            "sort": 0,
+            "paths": "",
+            "component": "",
+            "perms": "app.aigc_product_detail.config/generation"
           }
         ]
       },
