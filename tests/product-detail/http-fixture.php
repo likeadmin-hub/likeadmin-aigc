@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use app\common\cache\UserTokenCache;
 use app\common\service\app\aigc_product_detail\{ProjectWorker, Projects};
+use app\common\service\storage\StorageConfigService;
 use think\facade\Db;
 
 require dirname(__DIR__, 2) . '/runtime-loader.php';
@@ -20,6 +21,9 @@ if (preg_match('/\Aa-plus-test-[a-f0-9]{16}\z/', $marker) !== 1) {
 $now = time();
 switch ($argv[1] ?? '') {
     case 'create':
+        if (StorageConfigService::getEffectiveDefault(0) !== 'local') {
+            throw new RuntimeException('HTTP upload fixture requires local storage');
+        }
         $fixture = Db::transaction(function () use ($marker, $now): array {
             $tenant = (int)Db::name('tenant')->insertGetId([
                 'sn' => $marker, 'name' => $marker, 'access_mode' => 'id', 'create_time' => $now,

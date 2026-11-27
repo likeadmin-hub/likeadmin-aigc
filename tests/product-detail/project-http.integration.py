@@ -114,8 +114,8 @@ def main():
         with tempfile.TemporaryFile() as log:
             server = subprocess.Popen(
                 [PHP, "-d", "upload_max_filesize=12M", "-d", "post_max_size=15M",
-                 "-S", f"127.0.0.1:{port}", "-t", "public", "public/index.php"],
-                cwd=ROOT, stdout=log, stderr=log,
+                 "-S", f"127.0.0.1:{port}", "-t", ".", "index.php"],
+                cwd=ROOT / "public", stdout=log, stderr=log,
             )
             try:
                 for _ in range(40):
