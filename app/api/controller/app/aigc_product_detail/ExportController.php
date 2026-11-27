@@ -12,7 +12,8 @@ final class ExportController extends DetailController
     {
         return $this->execute(fn(Projects $projects) => $projects->requestExport(
             $this->projectId(), $this->revision(), (string)$this->request->post('render_hash', ''),
-            (string)$this->request->post('format', ''), (string)$this->request->post('idempotency_key', '')
+            (string)$this->request->post('format', ''), (string)$this->request->post('idempotency_key', ''),
+            $this->request->post('alt_text')
         ));
     }
 

@@ -130,12 +130,38 @@ try {
         rejectsDetail('EXPORT_EXPIRED', fn() => $projects->exportFile($id, $job['job_id']));
     }
 
+    checkDetail(hash_file('sha256', $projects->preview($id, $edited['render_hash'])) === $edited['result']['long_image']['sha256'], 'Preview differs from the export');
+    rejectsDetail('EXPORT_STALE', fn() => $projects->preview($id, $ready['render_hash']));
+    rejectsDetail('INPUT_INVALID', fn() => $otherUser->preview($id, $edited['render_hash']));
+    rejectsDetail('INPUT_INVALID', fn() => $projects->requestExport(
+        $id, $edited['revision'], $edited['render_hash'], 'amazon', 'amazon-current-zip', ''
+    ));
+    $amazon = $projects->requestExport(
+        $id, $edited['revision'], $edited['render_hash'], 'amazon', 'amazon-current-zip', 'Raspberry Pi 4 Model B circuit board with visible ports'
+    );
+    checkDetail(ProjectWorker::tick($amazon['job_id']), 'A+ package job did not run');
+    $amazonStatus = $projects->exportDetail($id, $amazon['job_id']);
+    checkDetail($amazonStatus['state'] === 'success', 'A+ export failed with ' . $amazonStatus['error_code']);
+    $amazonFile = $projects->exportFile($id, $amazon['job_id']);
+    $zip = new ZipArchive();
+    checkDetail(str_ends_with($amazonFile['name'], '-amazon-a-plus.zip') && $zip->open($amazonFile['path']) === true, 'A+ ZIP missing');
+    $mapping = json_decode($zip->getFromName('manifest.json'), true, 32, JSON_THROW_ON_ERROR);
+    $banner = $zip->getFromName('modules/01-hero.jpg');
+    $dimensions = getimagesizefromstring($banner);
+    checkDetail($dimensions[0] === 970 && $dimensions[1] === 300 && $dimensions['channels'] === 3
+        && strlen($banner) < 2_000_000 && hash('sha256', $banner) === $mapping['files'][0]['sha256'], 'A+ banner outside profile');
+    checkDetail(count($mapping['modules']) === 5 && $mapping['render_hash'] === $edited['render_hash']
+        && $mapping['modules'][1]['headline'] === $edited['sections'][0]['title']
+        && $mapping['modules'][4]['source_sections'] === ['s04', 's05', 's06']
+        && $zip->locateName('long-image.png') === false, 'Invalid A+ module mapping');
+    $zip->close();
+
     $cancel = $projects->edit($id, $hero['id'], $edited['sections'][0]['revision'], ['title' => $hero['title']]);
     $canceled = $projects->cancel($id, $projects->detail($id)['revision']);
     checkDetail($canceled['status'] === 'canceled' && !ProjectWorker::tick($cancel['job_id']), 'Canceled job was processed');
     $projects->delete($id, $canceled['revision']);
     rejectsDetail('INPUT_INVALID', fn() => $projects->detail($id));
-    echo "PASS six-screen draft, plan confirmation, worker, copy edit, PNG/ZIP, ownership, stale export and cancel\n";
+    echo "PASS six-screen draft, plan confirmation, worker, copy edit, PNG/ZIP/Amazon, ownership, stale export and cancel\n";
 } finally {
     Db::rollback();
     unlink($file);

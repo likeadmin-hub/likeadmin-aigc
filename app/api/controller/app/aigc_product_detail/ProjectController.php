@@ -18,6 +18,14 @@ final class ProjectController extends DetailController
         return $this->execute(fn(Projects $projects) => $projects->detail($this->projectId()));
     }
 
+    public function preview(): Response
+    {
+        return $this->execute(function (Projects $projects): Response {
+            $path = $projects->preview($this->projectId(), (string)$this->request->get('render_hash', ''));
+            return download($path)->mimeType('image/png')->header(['Cache-Control' => 'private, no-store']);
+        });
+    }
+
     public function lists(): Response
     {
         return $this->execute(fn(Projects $projects) => $projects->lists((int)$this->request->get('before', 0)));

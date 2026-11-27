@@ -93,9 +93,16 @@ final class ProjectWorker
         Projects::requireCurrent($project, $hash);
         $long = RenderRuntime::currentLongImage(self::directory($job), $project['render_hash'], $hash);
         $path = $long;
-        if ($input['format'] === 'zip') {
+        if ($input['format'] !== 'png') {
             $path = self::zipPath($job, $hash);
-            self::makeZip($path, dirname($long), DetailPlan::decode($project['render_json'])['sections']);
+            $directory = dirname($long);
+            self::makeZip($path, $directory, static function (ZipArchive $zip) use ($input, $directory, $project): void {
+                if ($input['format'] === 'amazon') {
+                    AmazonPackage::addTo($zip, $project, $directory, $input['alt_text']);
+                    return;
+                }
+                self::addDetailFiles($zip, $directory, DetailPlan::decode($project['render_json'])['sections']);
+            });
         }
         return [
             'sha256' => (string)hash_file('sha256', $path), 'bytes' => filesize($path),
@@ -104,7 +111,7 @@ final class ProjectWorker
         ];
     }
 
-    private static function makeZip(string $path, string $directory, array $sections): void
+    private static function makeZip(string $path, string $directory, callable $addFiles): void
     {
         $tmp = tempnam($directory, '.package-');
         if ($tmp === false) {
@@ -116,18 +123,7 @@ final class ProjectWorker
                 throw new DetailError('EXPORT_FAILED', '无法创建 ZIP');
             }
             try {
-                foreach ($sections as $section) {
-                    $name = $section['file'];
-                    if (preg_match('/\A\d{2}-s\d{2}\.png\z/', $name) !== 1
-                        || !$zip->addFile($directory . '/' . $name, 'sections/' . $name)) {
-                        throw new DetailError('EXPORT_FAILED', '无法添加分屏文件');
-                    }
-                }
-                foreach (['long-image.png', 'copy.json', 'manifest.json'] as $name) {
-                    if (!$zip->addFile($directory . '/' . $name, $name)) {
-                        throw new DetailError('EXPORT_FAILED', '无法添加长图或文案');
-                    }
-                }
+                $addFiles($zip);
             } finally {
                 $closed = $zip->close();
             }
@@ -137,6 +133,22 @@ final class ProjectWorker
         } finally {
             if (is_file($tmp)) {
                 unlink($tmp);
+            }
+        }
+    }
+
+    private static function addDetailFiles(ZipArchive $zip, string $directory, array $sections): void
+    {
+        foreach ($sections as $section) {
+            $name = $section['file'];
+            if (preg_match('/\A\d{2}-s\d{2}\.png\z/', $name) !== 1
+                || !$zip->addFile($directory . '/' . $name, 'sections/' . $name)) {
+                throw new DetailError('EXPORT_FAILED', '无法添加分屏文件');
+            }
+        }
+        foreach (['long-image.png', 'copy.json', 'manifest.json'] as $name) {
+            if (!$zip->addFile($directory . '/' . $name, $name)) {
+                throw new DetailError('EXPORT_FAILED', '无法添加长图或文案');
             }
         }
     }

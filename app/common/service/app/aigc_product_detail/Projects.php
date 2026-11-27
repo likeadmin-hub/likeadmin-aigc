@@ -132,20 +132,28 @@ final class Projects
         });
     }
 
-    public function requestExport(int $id, int $revision, string $renderHash, string $format, string $key): array
+    public function requestExport(int $id, int $revision, string $renderHash, string $format, string $key, mixed $altText = null): array
     {
-        return Db::transaction(function () use ($id, $revision, $renderHash, $format, $key): array {
+        return Db::transaction(function () use ($id, $revision, $renderHash, $format, $key, $altText): array {
             $row = $this->owned($id, true);
             $this->requireRevision($row, $revision);
             self::requireCurrent($row, $renderHash);
-            if (!in_array($format, ['png', 'zip'], true)) {
-                throw new DetailError('INPUT_INVALID', '请选择 PNG 长图或 ZIP 压缩包');
+            if (!in_array($format, ['png', 'zip', 'amazon'], true)) {
+                throw new DetailError('INPUT_INVALID', '请选择 PNG 长图、分屏 ZIP 或 Amazon A+ 素材包');
             }
-            $identity = self::fingerprint([$renderHash, $format, $revision]);
+            $input = ['render_hash' => $renderHash, 'format' => $format];
+            if ($format === 'amazon') {
+                $input['alt_text'] = AmazonPackage::altText($altText);
+            }
+            $keyParts = [$renderHash, $format, $revision];
+            if (isset($input['alt_text'])) {
+                $keyParts[] = $input['alt_text'];
+            }
+            $identity = self::fingerprint($keyParts);
             if ($existing = $this->existingJob($id, 'export', $key, $identity)) {
                 return self::jobDto($existing);
             }
-            return $this->createJob($id, 'export', $key, $identity, ['render_hash' => $renderHash, 'format' => $format]);
+            return $this->createJob($id, 'export', $key, $identity, $input);
         });
     }
 
@@ -155,6 +163,15 @@ final class Projects
         $job = $this->exportJob($id, $jobId);
         self::requireCurrent($row, DetailPlan::decode($job['input_json'])['render_hash']);
         return self::jobDto($job);
+    }
+
+    public function preview(int $id, string $hash): string
+    {
+        $row = $this->owned($id);
+        self::requireCurrent($row, $hash);
+        return RenderRuntime::currentLongImage(ProjectWorker::directory([
+            'tenant_id' => $this->tenant, 'user_id' => $this->user, 'project_id' => $id,
+        ]), $row['render_hash'], $hash);
     }
 
     public function exportFile(int $id, int $jobId): array
@@ -177,7 +194,10 @@ final class Projects
         if (!is_file($path) || !hash_equals($receipt['sha256'], (string)hash_file('sha256', $path))) {
             throw new DetailError('EXPORT_EXPIRED', '下载文件不可用，请重新导出');
         }
-        return ['path' => $path, 'name' => 'product-detail-' . $id . '.' . $source['format']];
+        $suffix = match ($source['format']) {
+            'png' => '.png', 'amazon' => '-amazon-a-plus.zip', default => '.zip',
+        };
+        return ['path' => $path, 'name' => 'product-detail-' . $id . $suffix];
     }
 
     public function delete(int $id, int $revision): void

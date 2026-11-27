@@ -13,7 +13,7 @@ final class ConfigController extends DetailController
         return $this->execute(static fn(): array => [
             'template' => DetailPlan::TEMPLATE, 'output_profile_code' => DetailPlan::OUTPUT,
             'languages' => ['zh-CN', 'en'], 'max_sections' => 10,
-            'max_images' => 5, 'export_formats' => ['png', 'zip'],
+            'max_images' => 5, 'export_formats' => ['png', 'zip', 'amazon'],
         ]);
     }
 }
