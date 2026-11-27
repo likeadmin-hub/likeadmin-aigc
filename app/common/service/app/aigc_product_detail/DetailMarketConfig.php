@@ -49,9 +49,10 @@ final class DetailMarketConfig
             }
             $saved[$key] = trim($value);
         }
-        if ($saved['enabled'] && ($saved['planning_model'] === '' || $saved['planning_prompt'] === ''
+        if ($saved['enabled'] && (($saved['planning_model'] === '' && $saved['background_model'] === '')
+            || ($saved['planning_model'] !== '' && $saved['planning_prompt'] === '')
             || ($saved['background_model'] !== '' && $saved['background_prompt'] === ''))) {
-            throw new DetailError('INPUT_INVALID', '请选择视觉策划模型，并填写启用阶段的提示词');
+            throw new DetailError('INPUT_INVALID', '请至少选择一个模型，并填写启用阶段的提示词');
         }
         if ($saved['enabled']) {
             $options = self::admin($tenant);

@@ -10,7 +10,9 @@ final class GenerateController extends DetailController
 {
     public function pricing(): Response
     {
-        return $this->execute(fn(Projects $projects) => $projects->creationPricing((string)$this->request->get('aspect_ratio', '')));
+        return $this->execute(fn(Projects $projects) => $projects->creationPricing(
+            (string)$this->request->get('aspect_ratio', ''), $this->request->get('scene_mode')
+        ));
     }
 
     public function start(): Response

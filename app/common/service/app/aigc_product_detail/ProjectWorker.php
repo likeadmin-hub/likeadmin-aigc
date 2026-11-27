@@ -43,7 +43,10 @@ final class ProjectWorker
             }
             $input = DetailPlan::decode($job['input_json']);
             if ($job['phase'] === 'plan' && $input['quote'] === null && isset($input['continuation'])) {
-                $result = ['facts' => $input['profile']['facts'], 'sections' => DetailPlan::standard($input['profile'])];
+                $profile = $input['profile'];
+                $sections = ($profile['composition_template'] ?? '') === DetailComposition::TEMPLATE
+                    ? DetailComposition::plan($profile) : DetailPlan::standard($profile);
+                $result = ['facts' => $profile['facts'], 'sections' => $sections];
             } elseif ($job['phase'] === 'plan') {
                 if (!empty($progress['submitted'])) {
                     throw new DetailError('MARKET_REVIEW', '已提交的策划回执需要核对');
@@ -145,6 +148,14 @@ final class ProjectWorker
                     throw new DetailError('BACKGROUND_FAILED', '无法暂存背景图片');
                 }
                 $input['layout']['background'] = 'background.img';
+                if ($input['layout']['template'] === DetailComposition::TEMPLATE) {
+                    foreach ($input['layout']['sections'] as $screen) {
+                        if (in_array('scene', array_column($screen['blocks'], 'module'), true)) {
+                            $input['layout']['background_section'] = $screen['key'];
+                            break;
+                        }
+                    }
+                }
             }
             $receipt = RenderRuntime::configured()->render($input['layout'], $stage, $directory);
             unset($receipt['directory']);

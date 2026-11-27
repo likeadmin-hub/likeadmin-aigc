@@ -21,6 +21,8 @@ HEIGHT = 1350
 MAX_IMAGE_PIXELS = 24_000_000
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 TEMPLATE = "clean_tech_v1"
+MODULAR = "aplus_modular_v2"
+MODULES = {"brand", "hero", "details", "scene", "specification"}
 PROFILE = "detail_1080_v1"
 RATIOS = {"1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9", "9:21", "1:2", "2:1"}
 FONT_FAMILIES = {"ar": "NotoSansArabic", "hi": "NotoSansDevanagari", "th": "NotoSansThai",
@@ -91,10 +93,10 @@ def text_value(value, limit):
 
 def load_layout(document):
     object_fields(document, ("schema_version", "template", "output_profile", "sections"),
-                  ("aspect_ratio", "language", "logos", "background"))
-    if type(document["schema_version"]) is not int or document["schema_version"] != 1:
-        raise LayoutError("不支持的布局版本")
-    if document["template"] != TEMPLATE or document["output_profile"] != PROFILE:
+                  ("aspect_ratio", "language", "logos", "background", "background_section"))
+    modular = document["template"] == MODULAR
+    if (type(document["schema_version"]) is not int or document["schema_version"] != (2 if modular else 1)
+        or document["template"] not in (TEMPLATE, MODULAR) or document["output_profile"] != PROFILE):
         raise LayoutError("不支持的模板或尺寸")
     ratio = document.get("aspect_ratio", "4:5")
     if not isinstance(ratio, str) or ratio not in RATIOS:
@@ -112,19 +114,20 @@ def load_layout(document):
     keys = set()
     normalized = []
     for section in sections:
-        object_fields(section, ("key", "kind", "label", "title", "body"), ("photo", "rows"))
+        object_fields(section, ("key", "kind", "label", "title", "body"),
+                      ("photo", "composition", "blocks") if modular else ("photo", "rows"))
         key = section["key"]
         if not isinstance(key, str) or not SAFE_ID.fullmatch(key) or key in keys:
             raise LayoutError("分屏标识无效或重复")
         keys.add(key)
         kind = section["kind"]
-        if kind not in ("photo", "cards", "table"):
+        if kind not in (("photo",) if modular else ("photo", "cards", "table")):
             raise LayoutError(f"{key} 的版式未受支持")
         expected = "photo" if kind == "photo" else "rows"
         if set(section) & {"photo", "rows"} != {expected}:
             raise LayoutError(f"{key} 的素材与版式不一致")
         normalized_section = {"key": key, "kind": kind}
-        for field, limit in (("label", 28), ("title", 100), ("body", 180)):
+        for field, limit in (("label", 28), ("title", 100), ("body", 2100 if modular else 180)):
             normalized_section[field] = text_value(section[field], limit)
         if kind == "photo":
             photo = section["photo"]
@@ -149,7 +152,34 @@ def load_layout(document):
                 {"label": text_value(row["label"], 24), "value": text_value(row["value"], 72)}
                 for row in rows
             ]
+        if modular:
+            composition = section.get("composition")
+            blocks = section.get("blocks")
+            if not isinstance(blocks, list) or not 1 <= len(blocks) <= len(MODULES):
+                raise LayoutError(f"{key} 的内容模块无效")
+            modules = set()
+            normalized_blocks = []
+            for block in blocks:
+                object_fields(block, ("module", "label", "copy"))
+                module = block["module"]
+                if not isinstance(module, str) or module not in MODULES or module in modules:
+                    raise LayoutError(f"{key} 的模块无效或重复")
+                modules.add(module)
+                copy = block["copy"]
+                if not isinstance(copy, list) or len(copy) > 4:
+                    raise LayoutError(f"{key} 的模块文案无效")
+                normalized_blocks.append({"module": module, "label": text_value(block["label"], 28),
+                                          "copy": [text_value(line, 1000) for line in copy]})
+            if composition != ("cover" if not normalized else blocks[0]["module"]):
+                raise LayoutError(f"{key} 的构图无效")
+            normalized_section.update(composition=composition, blocks=normalized_blocks)
         normalized.append(normalized_section)
+    if modular and ("background" in document or "background_section" in document):
+        target = next((panel for panel in normalized if panel["key"] == document.get("background_section")), None)
+        if "background" not in document or not target or not any(block["module"] == "scene" for block in target["blocks"]):
+            raise LayoutError("场景背景必须绑定到一张使用场景分屏")
+    if not modular and "background_section" in document:
+        raise LayoutError("背景归属与模板不匹配")
     return {**document, "sections": normalized}
 
 
@@ -264,13 +294,12 @@ def read_source(directory, filename):
         return image, sha256(raw)
 
 
-def put_photo(canvas, photo, source, source_hash):
-    stage = Box(76, 534, 928, 672)
+def put_photo(canvas, photo, source, source_hash, stage=Box(76, 534, 928, 672), upscale=False):
     crop = [value * side // 1000 for value, side in zip(photo["crop"], [source.width, source.height] * 2)]
     if crop[0] >= crop[2] or crop[1] >= crop[3]:
         raise LayoutError("商品裁切区域太小")
     sample = source.crop(crop)
-    if sample.width > stage.width or sample.height > stage.height:
+    if upscale or sample.width > stage.width or sample.height > stage.height:
         sample = ImageOps.contain(sample, (stage.width, stage.height), Image.Resampling.LANCZOS)
     x = stage.x + (stage.width - sample.width) // 2
     y = stage.y + (stage.height - sample.height) // 2
@@ -328,6 +357,146 @@ def render_section(section, fonts, sources, index, brand, background):
             fonts.draw(draw, row["label"], Box(112, y + 18, 208, 104), "bold", (40, 36), theme.accent, 2)
             fonts.draw(draw, row["value"], Box(345, y + 18, 623, 104), "regular", (40, 36), theme.foreground, 2)
     return canvas, None
+
+
+MODULAR_THEMES = {
+    "cover": Theme("#181b20", "#fbf5ee", "#d2c7bd", "#ffbd8a", "#292e35", "#4c4b4c"),
+    "brand": Theme("#181b20", "#fbf5ee", "#d2c7bd", "#ffbd8a", "#292e35", "#4c4b4c"),
+    "hero": Theme("#f5eee6", "#251c19", "#615046", "#a94429", "#fcf8f1", "#d9c6b6"),
+    "details": Theme("#22252a", "#fbf5ee", "#cbc4bd", "#fac195", "#32363d", "#555257"),
+    "scene": Theme("#ede3d5", "#251c19", "#5d4c42", "#a94429", "#f6efe4", "#ccbbab"),
+    "specification": Theme("#eceae5", "#28211e", "#655953", "#8b472f", "#f8f6f2", "#d7cbc2"),
+}
+
+
+def inset(box, size):
+    return Box(box.x + size, box.y + size, box.width - size * 2, box.height - size * 2)
+
+
+def render_modular(section, dimensions, fonts, sources, brand, background):
+    width, height = dimensions
+    theme = MODULAR_THEMES[section["composition"]]
+    canvas = Image.new("RGB", dimensions, theme.background)
+    unit = min(width, height)
+    padding = max(16, round(unit * .060))
+    gutter = max(12, round(unit * .043))
+    wide = width / height >= 1.1
+    if wide:
+        copy_width = round(width * .40) - padding
+        copy = Box(padding, padding, copy_width, height - 2 * padding)
+        start = copy.x + copy.width + gutter
+        visual = Box(start, padding, width - start - padding, height - 2 * padding)
+    else:
+        visual = Box(padding, padding, width - 2 * padding, round(height * .54) - padding)
+        start = visual.y + visual.height + gutter
+        copy = Box(padding, start, width - 2 * padding, height - start - padding)
+
+    modules = {block["module"] for block in section["blocks"]}
+    draw = ImageDraw.Draw(canvas)
+    stage_radius = max(12, round(unit * .038))
+    draw.rounded_rectangle(visual.bounds, stage_radius, fill=theme.surface, outline=theme.line, width=2)
+    scene = inset(visual, max(4, gutter // 4))
+    if background is not None:
+        environment = ImageOps.fit(background.convert("RGB"), (scene.width, scene.height), Image.Resampling.LANCZOS)
+        mask = Image.new("L", environment.size)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, environment.width, environment.height), stage_radius - 3, fill=255)
+        canvas.paste(environment, (scene.x, scene.y), mask)
+    elif "scene" in modules:
+        # A quiet tabletop setting made from simple shapes. The original product is placed above it.
+        top = scene.y + round(scene.height * .66)
+        draw.rounded_rectangle((scene.x, top, scene.x + scene.width, scene.y + scene.height), stage_radius - 3, fill="#bca58f")
+        draw.line((scene.x + gutter, top, scene.x + scene.width - gutter, top), fill="#826e5b", width=2)
+        lx = scene.x + round(scene.width * .18)
+        ly = scene.y + round(scene.height * .23)
+        draw.line((lx, ly, lx, top), fill="#8e7865", width=max(2, gutter // 5))
+        draw.polygon([(lx, ly), (lx + gutter * 2, ly), (lx + gutter * 3, ly + gutter), (lx, ly + gutter)], fill="#c19773")
+    elif "hero" in modules or "details" in modules:
+        # These arcs are a graphic motif. They carry no measurement or direction labels.
+        for offset in (1, 2, 3):
+            edge = inset(scene, offset * max(4, gutter // 2))
+            draw.arc(edge.bounds, 186, 354, fill=theme.line, width=max(1, gutter // 7))
+    else:
+        accent = inset(scene, max(8, gutter))
+        draw.rounded_rectangle(accent.bounds, stage_radius, outline=theme.line, width=2)
+
+    photo = section["photo"]
+    product = inset(visual, max(13, round(unit * .067)))
+    if "scene" in modules:
+        product = inset(product, max(8, gutter // 2))
+    detail = None
+    if "details" in modules and section["composition"] != "details":
+        edge = min(product.width, product.height) // 4
+        detail = Box(visual.x + visual.width - edge - gutter // 2, visual.y + visual.height - edge - gutter // 2, edge, edge)
+        product = Box(product.x, product.y, product.width, min(product.height, detail.y - product.y - 4))
+    projection = put_photo(canvas, photo, *sources[photo["file"]], stage=product, upscale=True)
+    if detail is not None:
+        draw.rounded_rectangle(detail.bounds, max(4, stage_radius // 3), fill=theme.surface, outline=theme.accent, width=2)
+        put_photo(canvas, {**photo, "crop": [230, 200, 770, 800]}, *sources[photo["file"]], stage=inset(detail, 3), upscale=True)
+
+    # A localized kicker introduces the cover. On other screens the module is the headline.
+    y = copy.y
+    kicker_size = max(14, round(unit * .033))
+    if section["composition"] == "cover":
+        fonts.draw(draw, section["label"], Box(copy.x, y, copy.width, kicker_size * 2), "bold",
+                   range(kicker_size, 9, -1), theme.accent, 2)
+        y += kicker_size * 2
+    title_height = round(copy.height * (.36 if wide else .31))
+    title_size = max(24, round(unit * .086))
+    draw_modular_copy(fonts, draw, section["title"], Box(copy.x, y, copy.width, title_height),
+                      "bold", title_size, theme.foreground, 3)
+    y += title_height
+    draw.rectangle((copy.x, y, copy.x + min(copy.width, gutter * 3), y + max(2, gutter // 5)), fill=theme.accent)
+    y += max(8, gutter // 2)
+
+    lines = []
+    for i, block in enumerate(section["blocks"]):
+        if i:
+            lines.append((block["label"], "bold"))
+        lines.extend((line, "regular") for line in block["copy"])
+    if not lines and section["composition"] != "cover":
+        lines.append((section["body"], "regular"))
+    logo_height = 0
+    if "brand" in modules and brand:
+        logo_height = max(18, round(unit * .06))
+        size = min(copy.width // len(brand), round(unit * .23))
+        for index, image in enumerate(brand):
+            logo = ImageOps.contain(image, (size - 4, logo_height), Image.Resampling.LANCZOS)
+            x = copy.x + index * size
+            canvas.paste(logo, (x, copy.y + copy.height - logo_height),
+                         logo.getchannel("A") if logo.mode == "RGBA" else None)
+    available = copy.y + copy.height - y - (logo_height + 3 if logo_height else 0)
+    if lines and available > 0:
+        line_height = available // len(lines)
+        for line, weight in lines:
+            size = min(max(15, round(unit * .046)), max(9, round(line_height * .50)))
+            if line_height >= 14:
+                draw_modular_copy(fonts, draw, line, Box(copy.x, y + 1, copy.width, line_height - 2),
+                                  weight, size, theme.accent if weight == "bold" else theme.foreground, 3)
+            y += line_height
+    return canvas, projection
+
+
+def draw_modular_copy(fonts, draw, text, box, weight, size, color, max_lines):
+    sizes = tuple(range(size, 8, -1))
+    try:
+        fonts.draw(draw, text, box, weight, sizes, color, max_lines)
+    except LayoutError as error:
+        if not str(error).startswith("文字超出"):
+            raise
+        # Long source passages stay in the download copy. Fit a visible excerpt in the artwork.
+        font = fonts.get(weight, sizes[-1])
+        length = min(len(text) - 1, box.width * max_lines // 6)
+        while length > 0:
+            excerpt = text[:length].rstrip() + "…"
+            if wrap_lines(excerpt, font, box.width, max_lines):
+                try:
+                    fonts.draw(draw, excerpt, box, weight, sizes[-1:], color, max_lines)
+                    return
+                except LayoutError as fit_error:
+                    if not str(fit_error).startswith("文字超出"):
+                        raise
+            length -= 1
+        raise error
 
 
 def output_dimensions(ratio):
@@ -397,13 +566,18 @@ def render(document, assets, fonts_directory, output):
     work = Path(tempfile.mkdtemp(prefix=".render-", dir=output))
     try:
         long_image = Image.new("RGB", (dimensions[0], dimensions[1] * len(layout["sections"])))
-        manifest = {"render_hash": render_hash, "sections": [], "profile": PROFILE, "template": TEMPLATE,
+        manifest = {"render_hash": render_hash, "sections": [], "profile": PROFILE, "template": layout["template"],
                     "aspect_ratio": layout.get("aspect_ratio", "4:5")}
         for index, section in enumerate(layout["sections"], 1):
             try:
-                raster, photo = render_section(section, fonts, sources, index, [brand[name][0] for name in logos],
-                                               next(iter(background.values()))[0] if background else None)
-                raster = fit_section(raster, dimensions, photo)
+                brand_images = [brand[name][0] for name in logos]
+                background_image = next(iter(background.values()))[0] if background else None
+                if layout["template"] == MODULAR:
+                    scene_image = background_image if layout.get("background_section") == section["key"] else None
+                    raster, photo = render_modular(section, dimensions, fonts, sources, brand_images, scene_image)
+                else:
+                    raster, photo = render_section(section, fonts, sources, index, brand_images, background_image)
+                    raster = fit_section(raster, dimensions, photo)
             except LayoutError as error:
                 raise LayoutError(f"{section['key']}: {error}") from error
             name = f"{index:02d}-{section['key']}.png"
@@ -418,6 +592,13 @@ def render(document, assets, fonts_directory, output):
                 "key": section["key"], "file": name, "sha256": sha256(path.read_bytes()),
                 "width": dimensions[0], "height": dimensions[1], "photo": photo,
             })
+            if layout["template"] == MODULAR:
+                manifest["sections"][-1].update(
+                    modules=[block["module"] for block in section["blocks"]],
+                    composition=section["composition"],
+                    scene_source="market" if layout.get("background_section") == section["key"] else
+                    "original" if any(block["module"] == "scene" for block in section["blocks"]) else None,
+                )
         path = work / "long-image.png"
         long_image.save(path, icc_profile=SRGB_BYTES)
         manifest["long_image"] = {"file": path.name, "sha256": sha256(path.read_bytes()),

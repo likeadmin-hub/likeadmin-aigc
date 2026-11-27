@@ -222,6 +222,45 @@ def run(port, tenant, tokens):
     assert api("generate/start", payload=cancel_input)["status"] == "canceled"
     print("PASS single-submit six-panel creation across independent worker processes, deduplication, ownership and cancellation")
 
+    creation = {
+        "product_name": "Raspberry Pi 4", "selling_points": "双屏输出、千兆以太网\n内存：2 GB",
+        "section_count": 4, "aspect_ratio": "16:9", "scene_mode": "original",
+        "modules": ["brand", "hero", "details", "scene"],
+    }
+    pricing = api("generate/pricing", query={"aspect_ratio": "16:9", "scene_mode": "original"})
+    assert pricing["planning"] is None and pricing["background"] is None
+    for ratio, count in (("16:9", 4), ("9:16", 2)):
+        queued = api("generate/start", payload={
+            "idempotency_key": "http-modular-" + ratio.replace(":", "_"),
+            "creation": {**creation, "aspect_ratio": ratio, "section_count": count},
+            "images": [{"uri": uri}],
+        })
+        assert fixture("work", queued["job"]["job_id"]) == "worked"
+        task_query = {"project_id": queued["id"]}
+        rendering = api("project/detail", query=task_query)
+        assert rendering["status"] == "generating"
+        assert fixture("work", rendering["job"]["job_id"]) == "worked"
+        output = api("project/detail", query=task_query)
+        assert output["status"] == "ready", output["error_code"]
+        assert output["result"]["template"] == "aplus_modular_v2" and not output["result"]["background_resource"]
+        panels = output["result"]["sections"]
+        assert {module for panel in panels for module in panel["modules"]} == set(creation["modules"])
+        assert panels[0]["photo"]["source_crop_px"][0:2] == [0, 0]
+        assert len({panel["sha256"] for panel in panels}) == count
+        assert [line for panel in output["sections"] for block in panel["blocks"] for line in block["copy"]] == ["双屏输出", "千兆以太网"]
+        assert len([panel for panel in panels if panel["scene_source"] == "original"]) == 1
+        assert panels[0]["photo"]["output_box_px"][0] > 420 if ratio == "16:9" else panels[0]["photo"]["output_box_px"][1] < 500
+        _, long_png = request(PREFIX + "project/preview", tokens[0], {**task_query, "render_hash": output["render_hash"]})
+        with Image.open(BytesIO(long_png)) as image:
+            assert image.size == ((1072, 2412) if ratio == "16:9" else (1080, 3840))
+    spec_error = api("generate/start", payload={
+        "idempotency_key": "http-missing-spec",
+        "creation": {**creation, "selling_points": "千兆以太网", "modules": ["specification"]},
+        "images": [{"uri": uri}],
+    }, success=False)
+    assert spec_error["error_code"] == "INPUT_INVALID"
+    print("PASS modular creation at zero points, selected-module coverage across 4 or 2 screens, original photo, source copy and native aspect ratios")
+
 
 def main():
     if os.environ.get("AIGC_PRODUCT_DETAIL_LOCAL_TEST") != "x_cn":

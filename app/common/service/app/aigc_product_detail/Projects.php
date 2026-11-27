@@ -68,19 +68,30 @@ final class Projects
         return $id;
     }
 
-    public function creationPricing(string $aspectRatio): array
+    public function creationPricing(string $aspectRatio, ?string $sceneMode = null): array
     {
         if ($aspectRatio === '') {
             $aspectRatio = DetailCreationForm::schema()['defaults']['aspect_ratio'];
         }
         DetailCreationForm::dimensions($aspectRatio);
-        $plan = DetailMarket::planning($this->tenant);
-        $background = DetailMarket::background($this->tenant, ['creation' => ['aspect_ratio' => $aspectRatio]]);
+        $profile = ['creation' => ['aspect_ratio' => $aspectRatio]];
+        $plan = $sceneMode === null ? DetailMarket::planning($this->tenant) : null;
+        $background = $sceneMode === null ? DetailMarket::background($this->tenant, $profile)
+            : $this->sceneQuote(DetailCreationForm::sceneMode($sceneMode), $profile);
         return [
             'quote_key' => DetailMarket::creationPriceKey($plan, $background),
-            'planning' => array_intersect_key($plan, array_flip(['model_name', 'input_rate', 'output_rate', 'input_unit', 'output_unit'])),
+            'planning' => $plan ? array_intersect_key($plan, array_flip(['model_name', 'input_rate', 'output_rate', 'input_unit', 'output_unit'])) : null,
             'background' => $background ? array_intersect_key($background, array_flip(['model_name', 'user_points'])) : null,
         ];
+    }
+
+    private function sceneQuote(string $mode, array $profile): ?array
+    {
+        if ($mode === 'original') {
+            return null;
+        }
+        return DetailMarket::background($this->tenant, $profile, true)
+            ?? throw new DetailError('MARKET_UNCONFIGURED', '请管理员先配置 A+ 场景生图模型');
     }
 
     public function start(int $id, int $revision, string $key, string $quoteKey, array $params): array
@@ -108,17 +119,24 @@ final class Projects
                 $this->requireBeforeGeneration($this->owned($id), $revision);
             }
             $profile = $this->buildProfile($params);
-            $plan = isset($profile['creation']) ? DetailMarket::planning($this->tenant) : null;
-            $background = $plan ? DetailMarket::background($this->tenant, $profile) : null;
-            if ($plan) {
+            $sceneMode = $profile['creation']['scene_mode'] ?? null;
+            if ($sceneMode !== null) {
+                DetailComposition::requireSpecs($profile['creation']);
+                $profile['composition_template'] = DetailComposition::TEMPLATE;
+            }
+            $plan = isset($profile['creation']) && $sceneMode === null ? DetailMarket::planning($this->tenant) : null;
+            $background = $sceneMode === null
+                ? ($plan ? DetailMarket::background($this->tenant, $profile) : null)
+                : $this->sceneQuote($sceneMode, $profile);
+            if ($plan || $background) {
                 if (!hash_equals(DetailMarket::creationPriceKey($plan, $background), $quoteKey)) {
                     throw new DetailError('QUOTE_CHANGED', '创作费用已更新，请核对后提交');
                 }
                 try {
                     PointService::assertCanConsumeAmounts(
                         $this->tenant, $this->user,
-                        (max($plan['tenant_rates']) > 0 ? 0.01 : 0) + ($background['tenant_points'] ?? 0),
-                        (max($plan['input_rate'], $plan['output_rate']) > 0 ? 0.01 : 0) + ($background['user_points'] ?? 0)
+                        ($plan && max($plan['tenant_rates']) > 0 ? 0.01 : 0) + ($background['tenant_points'] ?? 0),
+                        ($plan && max($plan['input_rate'], $plan['output_rate']) > 0 ? 0.01 : 0) + ($background['user_points'] ?? 0)
                     );
                 } catch (\RuntimeException $error) {
                     throw new DetailError('INSUFFICIENT_POINTS', $error->getMessage());
@@ -309,6 +327,9 @@ final class Projects
             }
             if (!empty(DetailPlan::decode($row['render_json'])['sections_removed'])) {
                 throw new DetailError('PLAN_INVALID', '作品分屏已更新，请回填创作配置后重新生成');
+            }
+            if (!empty(DetailPlan::decode($row['profile_json'])['composition_template'])) {
+                throw new DetailError('PLAN_INVALID', '请回填创作配置后重新生成模块分屏');
             }
             $section = $this->sections($id)->where('id', $sectionId)->find();
             if (!$section) {
@@ -532,9 +553,11 @@ final class Projects
     {
         $id = (int)$row['id'];
         $profile = DetailPlan::decode($row['profile_json']);
-        $sections = array_map(static fn(array $section): array => DetailPlan::layout(
-            $profile, DetailPlan::decode($section['layout_json'])
-        ), $this->sections($id)->select()->toArray());
+        $modular = ($profile['composition_template'] ?? '') === DetailComposition::TEMPLATE;
+        $sections = array_map(static function (array $section) use ($profile, $modular): array {
+            $entry = DetailPlan::decode($section['layout_json']);
+            return $modular ? $entry : DetailPlan::layout($profile, $entry);
+        }, $this->sections($id)->select()->toArray());
         if (count($sections) !== $profile['section_count']) {
             throw new DetailError('PLAN_INVALID', '项目分屏不完整');
         }
@@ -543,7 +566,7 @@ final class Projects
             'creation' => $profile['creation'] ?? null, 'background_quote' => $background,
             'background_resource' => $phase === 'layout' ? (DetailPlan::decode($row['render_json'])['background_resource'] ?? null) : null,
             'layout' => [
-                'schema_version' => 1, 'template' => DetailPlan::TEMPLATE,
+                'schema_version' => $modular ? 2 : 1, 'template' => $modular ? DetailComposition::TEMPLATE : DetailPlan::TEMPLATE,
                 'output_profile' => DetailPlan::OUTPUT, 'sections' => $sections,
                 ...isset($profile['creation']) ? ['aspect_ratio' => $profile['creation']['aspect_ratio'], 'language' => $profile['creation']['language']] : [],
                 ...!empty($profile['logos']) ? ['logos' => array_map(static fn(int $index): string => 'logo-' . ($index + 1) . '.img', array_keys($profile['logos']))] : [],

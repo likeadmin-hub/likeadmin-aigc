@@ -1,7 +1,7 @@
 {
   "code": "aigc_product_detail",
   "name": "A+ 详情页",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "require_core": ">=1.0.453",
   "description": "用真实商品素材与确认的文案排版商品分屏并导出详情长图。",
   "category": "aigc",
@@ -64,7 +64,7 @@
   ],
   "dependencies": [],
   "icon": "resource/image/common/menu_generator.png",
-  "changelog": "创作台直接提交后台任务，自动完成商品分析、分屏策划和生成，在历史创作查看结果。",
+  "changelog": "按勾选的详情模块编排分屏，支持横竖版构图与原图排版，可选生成一张场景背景。",
   "menus": "menus/tenant.json",
   "permissions": "permissions/tenant.json"
 }

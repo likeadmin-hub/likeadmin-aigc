@@ -184,7 +184,7 @@ final class RenderRuntime
         $sections = $manifest['sections'] ?? null;
         if (($manifest['render_hash'] ?? null) !== $hash
             || ($manifest['profile'] ?? null) !== 'detail_1080_v1'
-            || ($manifest['template'] ?? null) !== 'clean_tech_v1'
+            || !in_array($manifest['template'] ?? null, [DetailPlan::TEMPLATE, DetailComposition::TEMPLATE], true)
             || !is_array($sections) || !array_is_list($sections) || count($sections) < 1 || count($sections) > 10) {
             throw new RuntimeException('详情页渲染清单不匹配');
         }

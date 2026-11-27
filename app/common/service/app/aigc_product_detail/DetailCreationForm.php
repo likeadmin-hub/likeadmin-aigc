@@ -61,6 +61,20 @@ final class DetailCreationForm
         if (preg_match('/[\\r\\n]/', $values['product_name'])) {
             throw new DetailError('INPUT_INVALID', '商品名称应为单行文字');
         }
+        if (array_key_exists('scene_mode', $input)) {
+            $values['scene_mode'] = self::sceneMode($input['scene_mode']);
+            if ($values['scene_mode'] === 'ai' && !in_array('scene', $values['modules'], true)) {
+                throw new DetailError('INPUT_INVALID', '请先勾选使用场景模块');
+            }
+        }
         return $values;
+    }
+
+    public static function sceneMode(mixed $value): string
+    {
+        if (!in_array($value, ['original', 'ai'], true)) {
+            throw new DetailError('INPUT_INVALID', '请选择使用场景的素材方式');
+        }
+        return $value;
     }
 }
