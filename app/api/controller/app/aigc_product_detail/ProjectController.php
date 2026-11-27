@@ -22,7 +22,7 @@ final class ProjectController extends DetailController
     {
         return $this->execute(function (Projects $projects): Response {
             $path = $projects->preview($this->projectId(), (string)$this->request->get('render_hash', ''));
-            return download($path)->mimeType('image/png')->header(['Cache-Control' => 'private, no-store']);
+            return new ArtifactResponse($path, 'image/png');
         });
     }
 

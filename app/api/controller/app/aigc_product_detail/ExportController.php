@@ -28,7 +28,8 @@ final class ExportController extends DetailController
     {
         return $this->execute(function (Projects $projects): Response {
             $file = $projects->exportFile($this->projectId(), (int)$this->request->get('job_id', 0));
-            return download($file['path'], $file['name'])->header(['Cache-Control' => 'private, no-store']);
+            $mime = str_ends_with($file['name'], '.png') ? 'image/png' : 'application/zip';
+            return new ArtifactResponse($file['path'], $mime, $file['name']);
         });
     }
 }
