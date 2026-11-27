@@ -128,6 +128,40 @@ final class RenderRuntime
         return $directory . DIRECTORY_SEPARATOR . $name;
     }
 
+    public function publishPanel(string $root, string $source, string $ratio): array
+    {
+        $filename = self::panelFilename($source, $ratio);
+        [$width, $height] = DetailCreationForm::dimensions($ratio);
+        $path = $root . '/' . $filename;
+        if (!is_file($path)) {
+            $renderer = dirname(__DIR__, 4) . '/apps/aigc_product_detail/worker/render.py';
+            self::run([$this->python, '-B', $renderer, '--output', $root, '--panel-preview', $source, '--ratio', $ratio]);
+        }
+        if (is_link($path) || !is_file($path) || filesize($path) > self::MAX_OUTPUT_BYTES) {
+            throw new RuntimeException('分屏预览文件不可用');
+        }
+        $record = ['file' => $filename, 'sha256' => (string)hash_file('sha256', $path), 'width' => $width, 'height' => $height];
+        self::verifyImage($root, $record, $filename, $width, $height);
+        return $record;
+    }
+
+    public static function partialPanel(string $root, array $record, string $source, string $ratio): string
+    {
+        $filename = self::panelFilename($source, $ratio);
+        [$width, $height] = DetailCreationForm::dimensions($ratio);
+        self::verifyImage($root, $record, $filename, $width, $height);
+        return $root . '/' . $filename;
+    }
+
+    private static function panelFilename(string $source, string $ratio): string
+    {
+        if (!self::isHash($source)) {
+            throw new RuntimeException('分屏预览标识无效');
+        }
+        DetailCreationForm::dimensions($ratio);
+        return 'preview-' . $source . '-' . str_replace(':', 'x', $ratio) . '.png';
+    }
+
     private static function run(array $command): string
     {
         $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);

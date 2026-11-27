@@ -1,7 +1,7 @@
 {
   "code": "aigc_product_detail",
   "name": "A+ 详情页",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "require_core": ">=1.0.453",
   "description": "用真实商品素材与确认的文案排版商品分屏并导出详情长图。",
   "category": "aigc",
@@ -64,7 +64,7 @@
   ],
   "dependencies": [],
   "icon": "resource/image/common/menu_generator.png",
-  "changelog": "视觉模型按已选模块生成分屏提示词，生图模型参考商品图逐屏生成，支持零积分原图构图。",
+  "changelog": "逐屏生图限量并发，历史创作提供分屏进度，已生成分屏可提前预览和下载。",
   "menus": "menus/tenant.json",
   "permissions": "permissions/tenant.json"
 }

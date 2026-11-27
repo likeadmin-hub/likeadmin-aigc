@@ -200,6 +200,9 @@ def run(port, tenant, tokens):
     api("generate/start", payload=direct_input, token="", success=False)
     queued = api("generate/start", payload=direct_input)
     assert queued["status"] == "planning" and queued["job"]["state"] == "pending"
+    assert queued["section_count"] == 6 and [slot["status"] for slot in queued["outputs"]] == ["pending"] * 6
+    pending_card = next(item for item in api("project/lists")["items"] if item["id"] == queued["id"])
+    assert pending_card["outputs"] == queued["outputs"]
     assert api("generate/start", payload=direct_input)["id"] == queued["id"]
     assert api("generate/start", payload={**direct_input, "section_count": 4}, success=False)["error_code"] == "IDEMPOTENCY_CONFLICT"
     task_query = {"project_id": queued["id"]}

@@ -403,6 +403,36 @@ final class Projects
         return RenderRuntime::currentLongImage($directory, $row['render_hash'], $hash);
     }
 
+    public function previewPanel(int $id, string $section, string $hash): string
+    {
+        $row = $this->owned($id);
+        $directory = ProjectWorker::directory([
+            'tenant_id' => $this->tenant, 'user_id' => $this->user, 'project_id' => $id,
+        ]);
+        // In-flight thumbnail requests remain valid when the same panel becomes part of the final set.
+        if ($row['status'] === 'ready') {
+            $render = DetailPlan::decode($row['render_json']);
+            foreach ($render['sections'] ?? [] as $panel) {
+                if ($panel['key'] === $section && hash_equals($panel['sha256'], $hash)) {
+                    return RenderRuntime::currentSection($directory, $row['render_hash'], $render, $section);
+                }
+            }
+            throw new DetailError('EXPORT_STALE', '该分屏已更新，请刷新历史创作');
+        }
+        $job = $this->query(self::JOB)->where([
+            'id' => $row['active_job_id'], 'project_id' => $id, 'phase' => 'generate',
+        ])->field('result_json')->find();
+        $receipt = $job ? DetailPlan::decode($job['result_json']) : [];
+        $record = $receipt['panel_previews'][$section] ?? null;
+        if (!$record || !hash_equals($record['sha256'], $hash)) {
+            throw new DetailError('QUALITY_BLOCKED', '该分屏尚未完成或已更新');
+        }
+        $profile = DetailPlan::decode($row['profile_json']);
+        return RenderRuntime::partialPanel(
+            $directory, $record, $receipt['panel_resources'][$section]['sha256'], $profile['creation']['aspect_ratio']
+        );
+    }
+
     public function removeSection(int $id, int $revision, string $hash, string $section, string $key): array
     {
         return Db::transaction(function () use ($id, $revision, $hash, $section, $key): array {
@@ -514,7 +544,7 @@ final class Projects
             }
         }
         $job = $row['active_job_id'] ? $this->query(self::JOB)->where('id', $row['active_job_id'])->find() : null;
-        return self::summary($row) + [
+        return self::summary($row, $job ?: null) + [
             'profile' => $profile, 'profile_hash' => $row['profile_hash'], 'plan_hash' => $row['plan_hash'],
             'confirmed_plan_hash' => $row['confirmed_hash'], 'render_hash' => $row['render_hash'],
             'sections' => array_map(static fn(array $section): array => [
@@ -532,7 +562,12 @@ final class Projects
         if ($before > 0) {
             $query->where('id', '<', $before);
         }
-        return ['items' => array_map(self::summary(...), $query->select()->toArray())];
+        $rows = $query->select()->toArray();
+        $jobIds = array_values(array_filter(array_map(static fn(array $row): int =>
+            self::hasPendingPanels($row) ? (int)$row['active_job_id'] : 0, $rows)));
+        $jobs = $jobIds ? array_column($this->query(self::JOB)->whereIn('id', $jobIds)
+            ->field('id,phase,state,result_json')->select()->toArray(), null, 'id') : [];
+        return ['items' => array_map(static fn(array $row): array => self::summary($row, $jobs[$row['active_job_id']] ?? null), $rows)];
     }
 
     public function owned(int $id, bool $lock = false): array
@@ -658,7 +693,12 @@ final class Projects
         return hash('sha256', DetailPlan::encode($data));
     }
 
-    private static function summary(array $row): array
+    private static function hasPendingPanels(array $row): bool
+    {
+        return (int)$row['active_job_id'] > 0 && in_array($row['status'], ['planning', 'generating', 'needs_attention', 'canceled'], true);
+    }
+
+    private static function summary(array $row, ?array $job = null): array
     {
         $summary = ['id' => (int)$row['id'], 'title' => $row['title'], 'status' => $row['status'],
             'revision' => (int)$row['revision'], 'create_time' => (int)$row['create_time'],
@@ -671,10 +711,33 @@ final class Projects
                 'long_width' => (int)($render['long_image']['width'] ?? 0),
                 'long_height' => (int)($render['long_image']['height'] ?? 0),
                 'section_count' => count($sections),
-                'outputs' => array_map(static fn(array $section): array => ['key' => $section['key']], $sections),
+                'outputs' => array_map(static fn(array $section): array =>
+                    ['key' => $section['key'], 'status' => 'success', 'preview_hash' => $section['sha256']], $sections),
                 'amazon_available' => ($render['template'] ?? '') === DetailPanelMarket::TEMPLATE
                     || count(array_filter($sections, static fn(array $section): bool => !empty($section['photo']['output_box_px']))) > 0,
             ];
+        } elseif ($job && self::hasPendingPanels($row)) {
+            $profile = DetailPlan::decode($row['profile_json']);
+            $count = max(0, min(DetailSettings::MAX_SECTIONS, (int)($profile['section_count'] ?? 0)));
+            [$width, $height] = DetailCreationForm::dimensions($profile['creation']['aspect_ratio'] ?? '4:5');
+            $progress = DetailPlan::decode($job['result_json']);
+            $outputs = [];
+            for ($index = 1; $index <= $count; $index++) {
+                $key = sprintf('s%02d', $index);
+                $preview = $progress['panel_previews'][$key] ?? null;
+                $error = $progress['panel_errors'][$key] ?? '';
+                $status = match (true) {
+                    $preview !== null => 'success',
+                    $error !== '' => 'failed',
+                    $row['status'] === 'canceled' => 'canceled',
+                    $row['status'] === 'needs_attention' => 'failed',
+                    !empty($progress['panel_tasks'][$key]) => 'running',
+                    default => 'pending',
+                };
+                $outputs[] = ['key' => $key, 'status' => $status, 'preview_hash' => $preview['sha256'] ?? '',
+                    'error_code' => $error ?: ($status === 'failed' ? $row['error_code'] : '')];
+            }
+            $summary += ['outputs' => $outputs, 'section_count' => $count, 'panel_width' => $width, 'panel_height' => $height];
         }
         return $summary;
     }

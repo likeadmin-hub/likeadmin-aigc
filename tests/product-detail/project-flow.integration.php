@@ -298,12 +298,37 @@ try {
         file_put_contents($marketStage . '/background-' . $hash . '.img', $png);
         $fakeResults[$key] = ['sha256' => $hash];
     }
-    Db::name(Projects::JOB)->where('id', $renderJob)->update(['result_json' => DetailPlan::encode(['panel_resources' => $fakeResults])]);
+    $slowTask = \app\common\model\app\aigc_image\AigcImageTask::create([
+        'tenant_id' => $tenant, 'user_id' => $user, 'app_task_id' => 0, 'provider' => 'power_market',
+        'provider_task_id' => '', 'status' => 'running', 'prompt' => 'Offline fixture',
+        'reference_images' => [], 'provider_params_json' => [], 'delete_time' => 0,
+    ]);
+    $jobs = Db::name(Projects::JOB);
+    $jobs->where('id', $renderJob)->update(['result_json' => DetailPlan::encode([
+        'panel_tasks' => ['s01' => (int)$slowTask['id']], 'panel_resources' => ['s02' => $fakeResults['s02']],
+    ])]);
+    checkDetail(ProjectWorker::tick($renderJob), 'Mock partial panels were not processed');
+    $partial = $projects->detail($mockMarket['id']);
+    $partialItems = $partial['outputs'];
+    checkDetail($partial['status'] === 'generating' && $partial['section_count'] === 2
+        && array_column($partialItems, 'status') === ['running', 'success'], 'A slow first panel blocked later results');
+    $previewHash = $partialItems[1]['preview_hash'];
+    $previewPath = $projects->previewPanel($mockMarket['id'], 's02', $previewHash);
+    checkDetail(hash_file('sha256', $previewPath) === $previewHash, 'Completed panel was not available before long image');
+    rejectsDetail('QUALITY_BLOCKED', fn() => $projects->previewPanel($mockMarket['id'], 's01', $previewHash));
+    rejectsDetail('INPUT_INVALID', fn() => (new Projects($tenant, $user + 1))->previewPanel($mockMarket['id'], 's02', $previewHash));
+    $summaries = array_column($projects->lists(0)['items'], null, 'id');
+    checkDetail($summaries[$mockMarket['id']]['outputs'] === $partialItems, 'History and detail disagree on partial results');
+    $progress = DetailPlan::decode(Db::name(Projects::JOB)->where('id', $renderJob)->value('result_json'));
+    $progress['panel_resources'] = $fakeResults;
+    Db::name(Projects::JOB)->where('id', $renderJob)->update(['result_json' => DetailPlan::encode($progress), 'lease_until' => 0]);
     checkDetail(ProjectWorker::tick($renderJob), 'Mock market panels did not publish');
     $marketReady = $projects->detail($mockMarket['id']);
     checkDetail($marketReady['status'] === 'ready' && $marketReady['result']['template'] === DetailPanelMarket::TEMPLATE
         && $marketReady['amazon_available'], 'Generated panel set did not finish with export metadata');
     $manifest = $marketReady['result']['sections'];
+    checkDetail(hash_file('sha256', $projects->previewPanel($mockMarket['id'], 's02', $previewHash)) === $previewHash,
+        'An early preview must remain readable when the final set is published');
     checkDetail($manifest[0]['generated_sha256'] === $fakeResults['s01']['sha256'] && $manifest[1]['generated_sha256'] === $fakeResults['s02']['sha256'],
         'Generated assets were not bound to their original screen');
     $marketPng = imagecreatefrompng($projects->preview($mockMarket['id'], $marketReady['render_hash']));

@@ -11,6 +11,7 @@ use ZipArchive;
 final class ProjectWorker
 {
     private const LEASE_SECONDS = 300;
+    private const PANEL_CONCURRENCY = 3;
     private const EXPORT_TTL = 1800;
 
     public static function tick(?int $id = null): bool
@@ -73,6 +74,10 @@ final class ProjectWorker
                     self::jobs($job)->where('lease_token', $job['lease_token'])
                         ->update(['lease_until' => time() + 8, 'lease_token' => '', 'update_time' => time()]);
                     return true;
+                }
+                if (!empty($progress['panel_errors'])) {
+                    throw new DetailError(in_array('MARKET_REVIEW', $progress['panel_errors'], true)
+                        ? 'MARKET_REVIEW' : 'PANEL_GENERATION_FAILED', '部分分屏未完成，已保留可用作品');
                 }
                 $result = self::render($job, $input, null, $images);
             } else {
@@ -144,7 +149,7 @@ final class ProjectWorker
 
     private static function generatedPanels(array $job, array $input, array &$progress): ?array
     {
-        if (empty($progress['panel_tasks']) && empty($progress['panel_resources'])) {
+        if (empty($progress['panel_tasks']) && empty($progress['panel_resources']) && empty($progress['panel_errors'])) {
             $quote = $input['background_quote'];
             try {
                 \app\common\service\point\PointService::assertCanConsumeAmounts(
@@ -154,29 +159,66 @@ final class ProjectWorker
                 throw new DetailError('INSUFFICIENT_POINTS', $error->getMessage());
             }
         }
-        foreach ($input['layout']['sections'] as $screen) {
+        $sections = $input['layout']['sections'];
+        $ratio = $input['layout']['aspect_ratio'];
+        $queued = [];
+        $running = 0;
+        foreach ($sections as $screen) {
             $key = $screen['key'];
-            if (isset($progress['panel_resources'][$key])) {
+            if (isset($progress['panel_previews'][$key]) || isset($progress['panel_errors'][$key])) {
                 continue;
             }
             $task = (int)($progress['panel_tasks'][$key] ?? 0);
-            if (!$task) {
-                self::record($job, $progress);
-                $task = DetailPanelMarket::submit($job, $input, $screen, static function ($imageTask) use ($job, &$progress, $key): void {
+            $resource = $progress['panel_resources'][$key] ?? null;
+            if (!$task && !$resource) {
+                $queued[] = $screen;
+                continue;
+            }
+            try {
+                if (!$resource) {
+                    $asset = DetailMarket::backgroundAsset($job, $task, true);
+                    if (!$asset) {
+                        $running++;
+                        continue;
+                    }
+                    $resource = $progress['panel_resources'][$key] = self::storeBackground($job, $asset);
+                }
+                $progress['panel_previews'][$key] = RenderRuntime::configured()->publishPanel(
+                    self::directory($job), $resource['sha256'], $ratio
+                );
+            } catch (DetailError $error) {
+                $progress['panel_errors'][$key] = $error->errorCode;
+            } catch (\Throwable $error) {
+                $progress['panel_errors'][$key] = $resource ? 'RENDER_FAILED' : 'MARKET_REVIEW';
+                Log::error('Product detail panel ' . (int)$job['id'] . '/' . $key . ': ' . get_class($error));
+            }
+            self::record($job, $progress);
+        }
+        foreach ($queued as $screen) {
+            if ($running >= self::PANEL_CONCURRENCY || time() - (int)$job['create_time'] > 1800) {
+                break;
+            }
+            $key = $screen['key'];
+            self::record($job, $progress);
+            try {
+                $progress['panel_tasks'][$key] = DetailPanelMarket::submit($job, $input, $screen, static function ($imageTask) use ($job, &$progress, $key): void {
                     $progress['panel_tasks'][$key] = (int)$imageTask['id'];
                     self::record($job, $progress);
                 });
-                $progress['panel_tasks'][$key] = $task;
-                self::record($job, $progress);
+                $running++;
+            } catch (DetailError $error) {
+                $progress['panel_errors'][$key] = $error->errorCode;
+            } catch (\Throwable $error) {
+                $progress['panel_errors'][$key] = isset($progress['panel_tasks'][$key]) ? 'MARKET_REVIEW' : 'PANEL_GENERATION_FAILED';
+                Log::error('Product detail panel submit ' . (int)$job['id'] . '/' . $key . ': ' . get_class($error));
             }
-            $asset = DetailMarket::backgroundAsset($job, $task, true);
-            if (!$asset) {
-                return null;
-            }
-            $progress['panel_resources'][$key] = self::storeBackground($job, $asset);
             self::record($job, $progress);
         }
-        return $progress['panel_resources'];
+        $completed = count($progress['panel_previews'] ?? []) + count($progress['panel_errors'] ?? []);
+        if ($completed < count($sections)) {
+            return null;
+        }
+        return $progress['panel_resources'] ?? [];
     }
 
     private static function render(array $job, array $input, ?array $background, array $generated = []): array

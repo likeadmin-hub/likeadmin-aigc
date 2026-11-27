@@ -22,10 +22,11 @@ final class ProjectController extends DetailController
     {
         return $this->execute(function (Projects $projects): Response {
             $section = (string)$this->request->get('section', '');
-            $path = $projects->preview(
-                $this->projectId(), (string)$this->request->get('render_hash', ''),
-                $this->request->get('view') === 'cover', $section
-            );
+            $hash = (string)$this->request->get('render_hash', '');
+            $view = $this->request->get('view');
+            $path = $view === 'partial'
+                ? $projects->previewPanel($this->projectId(), $section, $hash)
+                : $projects->preview($this->projectId(), $hash, $view === 'cover', $section);
             return new ArtifactResponse($path, 'image/png');
         });
     }

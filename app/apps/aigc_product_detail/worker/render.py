@@ -591,6 +591,28 @@ def read_export(directory, expected_hash):
     return path
 
 
+def fit_generated(source, dimensions):
+    return ImageOps.fit(source.convert("RGB"), dimensions, Image.Resampling.LANCZOS)
+
+
+def publish_panel(root, source, ratio):
+    if not re.fullmatch(r"[a-f0-9]{64}", source) or ratio not in RATIOS:
+        raise LayoutError("分屏图片或比例无效")
+    image, checksum = read_source(root, f"background-{source}.img")
+    if checksum != source:
+        raise LayoutError("分屏来源校验失败")
+    path = root / f"preview-{source}-{ratio.replace(':', 'x')}.png"
+    with tempfile.NamedTemporaryFile(prefix=".preview-", dir=root) as work:
+        fit_generated(image, output_dimensions(ratio)).save(work, format="PNG", icc_profile=SRGB_BYTES)
+        work.flush()
+        # The destination is independent of the temporary file's lifetime.
+        try:
+            os.link(work.name, path)
+        except FileExistsError:
+            pass
+    return path
+
+
 def render(document, assets, fonts_directory, output):
     layout = load_layout(document)
     generated = layout.get("generated", {})
@@ -634,7 +656,7 @@ def render(document, assets, fonts_directory, output):
                 background_image = next(iter(background.values()))[0] if background else None
                 if generated:
                     source, _ = sources[generated[section["key"]]]
-                    raster = ImageOps.fit(source.convert("RGB"), dimensions, Image.Resampling.LANCZOS)
+                    raster = fit_generated(source, dimensions)
                     photo = None
                 elif layout["template"] == MODULAR:
                     scene_image = background_image if layout.get("background_section") == section["key"] else None
@@ -734,12 +756,16 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--layout", type=Path)
     mode.add_argument("--omit-section")
+    mode.add_argument("--panel-preview")
     parser.add_argument("--assets", type=Path)
     parser.add_argument("--fonts", type=Path)
     parser.add_argument("--source")
+    parser.add_argument("--ratio")
     args = parser.parse_args()
     try:
-        if args.omit_section is not None:
+        if args.panel_preview is not None:
+            result = publish_panel(args.output, args.panel_preview, args.ratio)
+        elif args.omit_section is not None:
             if args.source is None:
                 parser.error("--omit-section requires --source")
             result = without_section(args.output, args.source, args.omit_section)
