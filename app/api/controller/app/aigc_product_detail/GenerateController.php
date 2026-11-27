@@ -1,0 +1,18 @@
+<?php
+declare(strict_types=1);
+
+namespace app\api\controller\app\aigc_product_detail;
+
+use app\common\service\app\aigc_product_detail\Projects;
+use think\Response;
+
+final class GenerateController extends DetailController
+{
+    public function index(): Response
+    {
+        return $this->execute(fn(Projects $projects) => $projects->generate(
+            $this->projectId(), $this->revision(), (string)$this->request->post('plan_hash', ''),
+            (string)$this->request->post('idempotency_key', '')
+        ));
+    }
+}

@@ -1,0 +1,109 @@
+{
+  "app_code": "aigc_product_detail",
+  "apis": [
+    {
+      "api_path": "app.aigc_product_detail.project/save",
+      "api_method": "POST",
+      "permission_key": "aigc_product_detail:project:save:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.project/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_product_detail:project:detail:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.project/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_product_detail:project:lists:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.project/cancel",
+      "api_method": "POST",
+      "permission_key": "aigc_product_detail:project:cancel:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.project/delete",
+      "api_method": "POST",
+      "permission_key": "aigc_product_detail:project:delete:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.plan/save",
+      "api_method": "POST",
+      "permission_key": "aigc_product_detail:plan:save:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.plan/confirm",
+      "api_method": "POST",
+      "permission_key": "aigc_product_detail:plan:confirm:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.generate/index",
+      "api_method": "POST",
+      "permission_key": "aigc_product_detail:generate:index:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.layout/save",
+      "api_method": "POST",
+      "permission_key": "aigc_product_detail:layout:save:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.export/create",
+      "api_method": "POST",
+      "permission_key": "aigc_product_detail:export:create:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.export/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_product_detail:export:detail:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.export/download",
+      "api_method": "GET",
+      "permission_key": "aigc_product_detail:export:download:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_product_detail.config/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_product_detail:config:detail:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    }
+  ]
+}

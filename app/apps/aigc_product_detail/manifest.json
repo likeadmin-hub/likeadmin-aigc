@@ -1,0 +1,15 @@
+{
+  "code": "aigc_product_detail",
+  "name": "A+ 详情页",
+  "version": "1.0.0",
+  "description": "用真实商品素材与确认的文案排版商品分屏并导出详情长图。",
+  "category": "aigc",
+  "is_builtin": 0,
+  "expire_policy": "block",
+  "sort": 84,
+  "api_prefix": "/app/aigc_product_detail",
+  "migrations": "migrations",
+  "frontends": [],
+  "frontend_entries": [],
+  "dependencies": []
+}

@@ -1,0 +1,79 @@
+<?php
+declare(strict_types=1);
+
+namespace app\common\service\app\aigc_product_detail;
+
+use app\common\service\ai\StudioMediaInputService;
+use app\common\service\open_platform\OpenSafeHttp;
+
+final class ProjectAssets
+{
+    private const MAX_BYTES = 10 * 1024 * 1024;
+
+    public static function snapshot(int $tenant, int $user, mixed $images): array
+    {
+        if (!is_array($images) || !array_is_list($images) || count($images) < 1 || count($images) > 5) {
+            throw new DetailError('INPUT_INVALID', '请提供 1 至 5 张商品图，第一张为主图');
+        }
+        $refs = array_map(static function ($image): array {
+            if (!is_array($image) || !is_string($image['uri'] ?? null) || strlen($image['uri']) > 2048) {
+                throw new DetailError('INPUT_INVALID', '商品素材引用无效');
+            }
+            return ['uri' => $image['uri']];
+        }, $images);
+        try {
+            $owned = StudioMediaInputService::validateImages($tenant, $user, $refs, 5);
+            return array_map(static function (array $asset): array {
+                $bytes = self::bytes($asset);
+                $info = @getimagesizefromstring($bytes);
+                if (!$info || !in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP], true)
+                    || $info[0] * $info[1] > 24_000_000) {
+                    throw new DetailError('INPUT_INVALID', '请选择不超过 2400 万像素的 JPEG、PNG 或 WebP 图片');
+                }
+                $identity = array_intersect_key($asset, array_flip([
+                    'uri', 'file_id', 'tenant_id', 'user_id', 'storage_scope', 'storage_engine', 'storage_domain',
+                ]));
+                return $identity + ['sha256' => hash('sha256', $bytes), 'width' => $info[0], 'height' => $info[1]];
+            }, $owned);
+        } catch (DetailError $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            throw new DetailError('ASSET_FORBIDDEN', '商品素材不可用，请重新选择本人上传的图片');
+        }
+    }
+
+    public static function filename(int $slot): string
+    {
+        return 'product-' . ($slot + 1) . '.img';
+    }
+
+    public static function stage(array $assets, string $directory): void
+    {
+        foreach ($assets as $slot => $asset) {
+            $bytes = self::bytes($asset);
+            if (!hash_equals($asset['sha256'], hash('sha256', $bytes))) {
+                throw new DetailError('ASSET_FORBIDDEN', '确认后的商品素材发生变化');
+            }
+            if (file_put_contents($directory . '/' . self::filename($slot), $bytes) !== strlen($bytes)) {
+                throw new DetailError('ASSET_TRANSFER_FAILED', '无法准备商品素材');
+            }
+        }
+    }
+
+    private static function bytes(array $owned): string
+    {
+        // Revalidate tenant/user ownership and resolve a fresh signed storage URL.
+        [$input] = StudioMediaInputService::visionInputs([$owned]);
+        if (str_starts_with($input, 'data:image/')) {
+            $comma = strpos($input, ',');
+            $bytes = $comma === false ? false : base64_decode(substr($input, $comma + 1), true);
+        } else {
+            $reply = OpenSafeHttp::get($input, self::MAX_BYTES, 12);
+            $bytes = $reply['status'] >= 200 && $reply['status'] < 300 ? $reply['body'] : false;
+        }
+        if (!is_string($bytes) || $bytes === '' || strlen($bytes) > self::MAX_BYTES) {
+            throw new DetailError('ASSET_TRANSFER_FAILED', '商品素材读取失败或超过 10 MB');
+        }
+        return $bytes;
+    }
+}

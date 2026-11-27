@@ -1,0 +1,152 @@
+<?php
+declare(strict_types=1);
+
+use app\common\enum\FileEnum;
+use app\common\service\app\AppRegistryService;
+use app\common\service\app\aigc_product_detail\{DetailError, Projects, ProjectWorker};
+use think\facade\Db;
+
+require dirname(__DIR__, 2) . '/runtime-loader.php';
+(new AigcRuntimeApp(dirname(__DIR__, 2)))->initialize();
+
+$config = config('database.connections.mysql');
+if (getenv('AIGC_PRODUCT_DETAIL_LOCAL_TEST') !== 'x_cn' || $config['hostname'] !== '127.0.0.1'
+    || $config['database'] !== 'x_cn' || $config['prefix'] !== 'la_' || PHP_SAPI !== 'cli') {
+    throw new RuntimeException('Requires the explicitly selected local x_cn database');
+}
+$sample = $argv[1] ?? '';
+if (!is_file($sample) || getimagesize($sample)[0] !== 4000) {
+    throw new RuntimeException('Pass the original six-screen sample image');
+}
+
+function checkDetail(bool $condition, string $message): void
+{
+    if (!$condition) {
+        throw new RuntimeException($message);
+    }
+}
+
+function rejectsDetail(string $code, callable $action): void
+{
+    try {
+        $action();
+    } catch (DetailError $error) {
+        checkDetail($error->errorCode === $code, "Expected $code, received " . $error->errorCode);
+        return;
+    }
+    throw new RuntimeException("Expected rejection $code");
+}
+
+AppRegistryService::installFromLocalWithResult(Projects::APP);
+checkDetail(AppRegistryService::isInstalled(Projects::APP), 'Application installation failed');
+
+$tenant = random_int(1500000000, 1900000000);
+$user = 1;
+$uri = 'uploads/a-plus-test-' . bin2hex(random_bytes(8)) . '/source.jpg';
+$file = public_path() . $uri;
+mkdir(dirname($file), 0700, true);
+$runtime = ProjectWorker::directory(['tenant_id' => $tenant, 'user_id' => $user, 'project_id' => 0]);
+$root = dirname($runtime, 2);
+Db::startTrans();
+try {
+    checkDetail(copy($sample, $file), 'Cannot stage sample upload');
+    Db::name('tenant_file')->insert([
+        'tenant_id' => $tenant, 'source_id' => $user, 'source' => FileEnum::SOURCE_USER,
+        'type' => FileEnum::IMAGE_TYPE, 'uri' => $uri, 'name' => 'source.jpg', 'upload_origin' => 'local',
+        'storage_scope' => 'platform', 'storage_engine' => 'local', 'create_time' => time(),
+    ]);
+    $facts = [
+        ['label' => '类型', 'value' => '单板计算机'],
+        ['label' => '显示输出', 'value' => '双屏输出'],
+        ['label' => '存储', 'value' => 'microSD 卡槽'],
+        ['label' => '网络', 'value' => '千兆以太网'],
+        ['label' => '内存', 'value' => '2 GB'],
+        ['label' => '供电', 'value' => 'USB-C 供电'],
+    ];
+    $params = ['product_name' => 'Raspberry Pi 4 Model B', 'images' => [['uri' => $uri]], 'facts' => $facts];
+    $projects = new Projects($tenant, $user);
+    $otherUser = new Projects($tenant, $user + 1);
+    $otherTenant = new Projects($tenant + 1, $user);
+    rejectsDetail('ASSET_FORBIDDEN', fn() => $otherUser->saveDraft(0, 0, $params));
+    $draft = $projects->saveDraft(0, 0, $params);
+    $id = $draft['id'];
+    checkDetail($draft['status'] === 'draft' && $draft['profile']['assets'][0]['width'] === 4000, 'Invalid draft');
+    rejectsDetail('INPUT_INVALID', fn() => $otherTenant->detail($id));
+    checkDetail($otherUser->lists(0)['items'] === [], 'Another user can list the draft');
+    $plan = [];
+    $roles = ['hero', 'benefits', 'details', 'scene', 'specifications', 'brand_or_package'];
+    foreach ($roles as $index => $role) {
+        $plan[] = [
+            'role' => $role, 'kind' => $index === 0 || $index === 2 ? 'photo' : ($index === 4 ? 'table' : 'cards'),
+            'label' => $facts[$index]['label'], 'title' => $facts[$index]['value'],
+            'title_options' => $index === 0 ? ['面向桌面项目的单板计算机'] : [],
+            'fact_ids' => [sprintf('f%02d', $index + 1)],
+        ];
+    }
+    $planned = $projects->savePlan($id, $draft['revision'], $plan);
+    rejectsDetail('REVISION_CONFLICT', fn() => $projects->saveDraft($id, $draft['revision'], $params));
+    rejectsDetail('PLAN_INVALID', fn() => $projects->confirm($id, $planned['revision'], str_repeat('0', 64), $planned['plan_hash']));
+    $confirmed = $projects->confirm($id, $planned['revision'], $planned['profile_hash'], $planned['plan_hash']);
+    $start = fn(string $key) => $projects->generate($id, $confirmed['revision'], $confirmed['plan_hash'], $key);
+    $initial = $start('generate-first-six');
+    checkDetail($initial['job_id'] === $start('generate-first-six')['job_id'], 'Duplicate submit created a job');
+    rejectsDetail('GENERATION_ALREADY_ACCEPTED', fn() => $start('generate-other-key'));
+    checkDetail(ProjectWorker::tick($initial['job_id']), 'Initial job did not run');
+    $ready = $projects->detail($id);
+    checkDetail($ready['status'] === 'ready', 'Render failed with ' . $ready['error_code']);
+    checkDetail(count($ready['result']['sections']) === 6 && $ready['result']['long_image']['height'] === 8100, 'Wrong output dimensions');
+    $hero = $ready['sections'][0];
+    $before = $projects->requestExport($id, $ready['revision'], $ready['render_hash'], 'png', 'export-original-png');
+    checkDetail(ProjectWorker::tick($before['job_id']), 'Initial export did not run');
+    checkDetail(is_file($projects->exportFile($id, $before['job_id'])['path']), 'Initial export file missing');
+
+    rejectsDetail('FACTS_UNCONFIRMED', fn() => $projects->edit($id, $hero['id'], $hero['revision'], ['title' => '未经确认的规格']));
+    $editedJob = $projects->edit($id, $hero['id'], $hero['revision'], ['title' => $hero['title_options'][1]]);
+    rejectsDetail('QUALITY_BLOCKED', fn() => $projects->exportFile($id, $before['job_id']));
+    checkDetail(ProjectWorker::tick($editedJob['job_id']), 'Edit job did not run');
+    $edited = $projects->detail($id);
+    checkDetail($edited['status'] === 'ready', 'Edited render failed with ' . $edited['error_code']);
+    checkDetail($edited['render_hash'] !== $ready['render_hash'], 'Edit did not change render hash');
+    checkDetail($edited['result']['sections'][0]['photo'] === $ready['result']['sections'][0]['photo'], 'Edit changed the product photo');
+    rejectsDetail('EXPORT_STALE', fn() => $projects->exportFile($id, $before['job_id']));
+    rejectsDetail('REVISION_CONFLICT', fn() => $projects->edit($id, $hero['id'], $hero['revision'], ['title' => $hero['title']]));
+
+    foreach (['png', 'zip'] as $format) {
+        $job = $projects->requestExport($id, $edited['revision'], $edited['render_hash'], $format, 'export-current-' . $format);
+        checkDetail(ProjectWorker::tick($job['job_id']), "Current $format export did not run");
+        $detail = $projects->exportDetail($id, $job['job_id']);
+        checkDetail($detail['state'] === 'success', "Export failed with " . $detail['error_code']);
+        rejectsDetail('INPUT_INVALID', fn() => $otherUser->exportFile($id, $job['job_id']));
+        $path = $projects->exportFile($id, $job['job_id'])['path'];
+        if ($format === 'zip') {
+            $zip = new ZipArchive();
+            checkDetail($zip->open($path) === true && $zip->numFiles === 9, 'Missing ZIP payload');
+            checkDetail(hash('sha256', $zip->getFromName('long-image.png')) === $edited['result']['long_image']['sha256'], 'ZIP contains a stale long image');
+            $zip->close();
+        }
+        Db::name(Projects::JOB)->where('id', $job['job_id'])->update([
+            'result_json' => json_encode(['expires_at' => time() - 1], JSON_THROW_ON_ERROR),
+        ]);
+        rejectsDetail('EXPORT_EXPIRED', fn() => $projects->exportFile($id, $job['job_id']));
+    }
+
+    $cancel = $projects->edit($id, $hero['id'], $edited['sections'][0]['revision'], ['title' => $hero['title']]);
+    $canceled = $projects->cancel($id, $projects->detail($id)['revision']);
+    checkDetail($canceled['status'] === 'canceled' && !ProjectWorker::tick($cancel['job_id']), 'Canceled job was processed');
+    $projects->delete($id, $canceled['revision']);
+    rejectsDetail('INPUT_INVALID', fn() => $projects->detail($id));
+    echo "PASS six-screen draft, plan confirmation, worker, copy edit, PNG/ZIP, ownership, stale export and cancel\n";
+} finally {
+    Db::rollback();
+    unlink($file);
+    rmdir(dirname($file));
+    if (is_dir($root)) {
+        $files = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($files as $entry) {
+            $entry->isDir() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());
+        }
+        rmdir($root);
+    }
+}
