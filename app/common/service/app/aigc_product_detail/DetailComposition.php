@@ -76,7 +76,7 @@ final class DetailComposition
                 'blocks' => $blocks,
                 'photo' => [
                     'file' => ProjectAssets::filename($slot),
-                    'crop' => $index > 0 && $main === 'details' && $slot === 0 ? [140, 110, 860, 890] : [0, 0, 1000, 1000],
+                    'crop' => $index > 0 && $main === 'details' && $slot === 0 ? [100, 40, 900, 610] : [0, 0, 1000, 1000],
                 ],
             ];
         }

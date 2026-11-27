@@ -373,6 +373,23 @@ def inset(box, size):
     return Box(box.x + size, box.y + size, box.width - size * 2, box.height - size * 2)
 
 
+def draw_feature_mark(draw, x, y, size, color, text):
+    weight = max(1, size // 12)
+    mid = y + size // 2
+    if re.search(r"降噪|降躁|noise|ruido|bruit|geräusch|ノイズ|소음", text, re.I):
+        trace = (.55, .20, .83, .28, .70, .44, .59, .49, .53)
+        points = [(x + i * size // (len(trace) - 1), y + round(value * size)) for i, value in enumerate(trace)]
+        draw.line(points, fill=color, width=weight, joint="curve")
+    elif re.search(r"环绕|環繞|立体声|立體聲|surround|stereo|stéréo|サラウンド|서라운드", text, re.I):
+        for offset in (0, size // 5):
+            draw.arc((x + offset, y + offset, x + size - offset, y + size - offset), 18, 343,
+                     fill=color, width=weight)
+        dot = max(1, size // 10)
+        draw.ellipse((x + size // 2 - dot, mid - dot, x + size // 2 + dot, mid + dot), fill=color)
+    else:
+        draw.polygon([(x, mid), (x + size // 2, y), (x + size, mid), (x + size // 2, y + size)], outline=color, width=weight)
+
+
 def render_modular(section, dimensions, fonts, sources, brand, background):
     width, height = dimensions
     theme = MODULAR_THEMES[section["composition"]]
@@ -392,9 +409,11 @@ def render_modular(section, dimensions, fonts, sources, brand, background):
         copy = Box(padding, start, width - 2 * padding, height - start - padding)
 
     modules = {block["module"] for block in section["blocks"]}
+    treatment = section["composition"]
     draw = ImageDraw.Draw(canvas)
     stage_radius = max(12, round(unit * .038))
-    draw.rounded_rectangle(visual.bounds, stage_radius, fill=theme.surface, outline=theme.line, width=2)
+    if treatment != "hero":
+        draw.rounded_rectangle(visual.bounds, stage_radius, fill=theme.surface, outline=theme.line, width=2)
     scene = inset(visual, max(4, gutter // 4))
     if background is not None:
         environment = ImageOps.fit(background.convert("RGB"), (scene.width, scene.height), Image.Resampling.LANCZOS)
@@ -406,41 +425,54 @@ def render_modular(section, dimensions, fonts, sources, brand, background):
         top = scene.y + round(scene.height * .66)
         draw.rounded_rectangle((scene.x, top, scene.x + scene.width, scene.y + scene.height), stage_radius - 3, fill="#bca58f")
         draw.line((scene.x + gutter, top, scene.x + scene.width - gutter, top), fill="#826e5b", width=2)
-        lx = scene.x + round(scene.width * .18)
-        ly = scene.y + round(scene.height * .23)
-        draw.line((lx, ly, lx, top), fill="#8e7865", width=max(2, gutter // 5))
-        draw.polygon([(lx, ly), (lx + gutter * 2, ly), (lx + gutter * 3, ly + gutter), (lx, ly + gutter)], fill="#c19773")
-    elif "hero" in modules or "details" in modules:
+        lx = scene.x + round(scene.width * .14)
+        ly = scene.y + round(scene.height * .24)
+        draw.line((lx, ly, lx, top), fill="#8e7865", width=max(3, gutter // 5))
+        draw.line((lx - gutter, top, lx + gutter, top), fill="#8e7865", width=max(3, gutter // 5))
+        draw.polygon([(lx - gutter, ly), (lx + gutter, ly), (lx + 2 * gutter, ly + gutter), (lx - 2 * gutter, ly + gutter)],
+                     fill="#c19773")
+    elif "hero" in modules and treatment == "hero":
         # These arcs are a graphic motif. They carry no measurement or direction labels.
         for offset in (1, 2, 3):
             edge = inset(scene, offset * max(4, gutter // 2))
             draw.arc(edge.bounds, 186, 354, fill=theme.line, width=max(1, gutter // 7))
-    else:
+    elif treatment in ("brand", "cover"):
         accent = inset(scene, max(8, gutter))
         draw.rounded_rectangle(accent.bounds, stage_radius, outline=theme.line, width=2)
 
     photo = section["photo"]
     product = inset(visual, max(13, round(unit * .067)))
-    if "scene" in modules:
-        product = inset(product, max(8, gutter // 2))
     detail = None
-    if "details" in modules and section["composition"] != "details":
+    if treatment == "details":
+        if wide:
+            extent = round(product.width * .56)
+            detail = Box(product.x + extent + gutter // 2, product.y, product.width - extent - gutter // 2, product.height)
+            product = Box(product.x, product.y, extent, product.height)
+        else:
+            extent = round(product.height * .56)
+            detail = Box(product.x, product.y + extent + gutter // 2, product.width, product.height - extent - gutter // 2)
+            product = Box(product.x, product.y, product.width, extent)
+    elif "details" in modules:
         edge = min(product.width, product.height) // 4
         detail = Box(visual.x + visual.width - edge - gutter // 2, visual.y + visual.height - edge - gutter // 2, edge, edge)
         product = Box(product.x, product.y, product.width, min(product.height, detail.y - product.y - 4))
+    elif "scene" in modules:
+        # Leave the environment readable alongside an opaque product photograph.
+        offset = round(product.width * .22)
+        product = Box(product.x + offset, product.y, product.width - offset, product.height)
     projection = put_photo(canvas, photo, *sources[photo["file"]], stage=product, upscale=True)
     if detail is not None:
         draw.rounded_rectangle(detail.bounds, max(4, stage_radius // 3), fill=theme.surface, outline=theme.accent, width=2)
-        put_photo(canvas, {**photo, "crop": [230, 200, 770, 800]}, *sources[photo["file"]], stage=inset(detail, 3), upscale=True)
+        put_photo(canvas, {**photo, "crop": [180, 390, 930, 975]}, *sources[photo["file"]], stage=inset(detail, 5), upscale=True)
 
     # A localized kicker introduces the cover. On other screens the module is the headline.
-    y = copy.y
+    y = copy.y + (round(copy.height * .23) if wide and treatment == "cover" and len(modules) == 1 else 0)
     kicker_size = max(14, round(unit * .033))
     if section["composition"] == "cover":
         fonts.draw(draw, section["label"], Box(copy.x, y, copy.width, kicker_size * 2), "bold",
                    range(kicker_size, 9, -1), theme.accent, 2)
         y += kicker_size * 2
-    title_height = round(copy.height * (.36 if wide else .31))
+    title_height = round(copy.height * (.25 if len(section["title"]) <= 14 else .35))
     title_size = max(24, round(unit * .086))
     draw_modular_copy(fonts, draw, section["title"], Box(copy.x, y, copy.width, title_height),
                       "bold", title_size, theme.foreground, 3)
@@ -451,10 +483,10 @@ def render_modular(section, dimensions, fonts, sources, brand, background):
     lines = []
     for i, block in enumerate(section["blocks"]):
         if i:
-            lines.append((block["label"], "bold"))
-        lines.extend((line, "regular") for line in block["copy"])
+            lines.append((block["label"], "bold", None))
+        lines.extend((line, "regular", block["module"]) for line in block["copy"])
     if not lines and section["composition"] != "cover":
-        lines.append((section["body"], "regular"))
+        lines.append((section["body"], "regular", None))
     logo_height = 0
     if "brand" in modules and brand:
         logo_height = max(18, round(unit * .06))
@@ -466,11 +498,23 @@ def render_modular(section, dimensions, fonts, sources, brand, background):
                          logo.getchannel("A") if logo.mode == "RGBA" else None)
     available = copy.y + copy.height - y - (logo_height + 3 if logo_height else 0)
     if lines and available > 0:
-        line_height = available // len(lines)
-        for line, weight in lines:
-            size = min(max(15, round(unit * .046)), max(9, round(line_height * .50)))
+        line_height = min(available // len(lines), max(48, round(unit * .145)))
+        for line, weight, module in lines:
+            size = min(max(15, round(unit * .054)), max(9, round(line_height * .50)))
             if line_height >= 14:
-                draw_modular_copy(fonts, draw, line, Box(copy.x, y + 1, copy.width, line_height - 2),
+                label = Box(copy.x, y + 1, copy.width, line_height - 2)
+                if module == "hero" and line_height >= 42:
+                    margin = max(8, gutter // 2)
+                    tile = Box(copy.x, y, copy.width, line_height - max(6, margin // 2))
+                    draw.rounded_rectangle(tile.bounds, margin, fill=theme.surface, outline=theme.line, width=2)
+                    mark = min(30, tile.height // 2)
+                    mark_x = tile.x + margin
+                    mark_y = tile.y + (tile.height - mark) // 2
+                    draw_feature_mark(draw, mark_x, mark_y, mark, theme.accent, line)
+                    offset = mark_x + mark + margin - tile.x
+                    label = Box(tile.x + offset, tile.y + margin, tile.width - offset - margin, tile.height - margin * 2)
+                    weight = "bold"
+                draw_modular_copy(fonts, draw, line, label,
                                   weight, size, theme.accent if weight == "bold" else theme.foreground, 3)
             y += line_height
     return canvas, projection
