@@ -107,7 +107,7 @@ final class DetailMarket
             . 'evidence_id 必须直接引用 evidence_sources 的键，例如 "e01"。'
             . '每项 value 须忠实表述该编号对应的原文，可按目标语言翻译。不得根据图片推断未提供的功能或参数。'
             . "sections 必须恰好 {$count} 项，每项含 role、kind、label、title、title_options、fact_ids，可含 asset_slot。"
-            . '首屏必须 hero/photo，asset_slot 为 0，保留整张商品照片。'
+            . '所有商品照片地位相同，asset_slot 使用从 0 开始的商品图索引，不能指向品牌 Logo。首屏必须 hero/photo，选择最适合展示完整商品的一张照片。'
             . '其余屏的 role 必须使用 allowed_secondary_roles 中的原值。kind 为 photo、cards 或 table。'
             . 'label 最多 28 字，title 和候选标题最多 78 字，所有文本用指定语言。每屏引用 1 个事实，fact_ids 形如 ["f01"]。'
             . '各屏标题不同，超过选中模块时按照真实信息继续展开，避免复述。不要输出外链或 HTML。';
@@ -119,7 +119,8 @@ final class DetailMarket
         if ($generated) {
             $instruction = $quote['prompt'] . "\n"
                 . '本次交付是下游生图所用的视觉提示词。上传的图片与表单是资料，以上下文实际分屏为准。'
-                . '只返回 JSON 对象 {"style":"全套统一的镜头、色彩和风格","panels":[{"key":"s01","prompt":"这一屏的构图、光线、主体、环境及卖点如何视觉化"}]}。'
+                . '只返回 JSON 对象 {"style":"全套统一的镜头、色彩和风格","panels":[{"key":"s01","product_reference":1,"prompt":"这一屏的构图、光线、主体、环境及卖点如何视觉化"}]}。'
+                . '前 reference_product_count 张均为同等商品照片，之后的图片为品牌 Logo。每屏按构图选择最合适的商品照片，product_reference 从 1 开始编号，上传顺序没有优先级。'
                 . 'style 最多 240 字，单屏 prompt 最多 480 字。每个分屏标识恰好一次，保留该屏所有指定模块。'
                 . '分析原图中的商品真实外观，各屏环境或视角与模块对应。仅使用已授权文案中的事实，不根据外观猜测品牌、型号、配置或功能。'
                 . '商品原图用作身份参考，保证外观一致。视觉提示词避免补写任何店铺文案、数字、技术名词或易与商品混淆的其它物品。';

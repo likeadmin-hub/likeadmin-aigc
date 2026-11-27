@@ -264,7 +264,7 @@ try {
         'Reference 9:16 did not render at the expected ratio');
     echo "PASS reference form, branded 9:16 render, supported market settings, and model evidence validation without a provider call\n";
 
-    $mockMarket = $projects->saveDraft(0, 0, array_replace($creationParams, ['creation' => array_replace($creation, [
+    $mockMarket = $projects->saveDraft(0, 0, array_replace($creationParams, ['images' => [['uri' => $uri], ['uri' => $uri]], 'creation' => array_replace($creation, [
         'scene_mode' => 'generated', 'modules' => ['brand', 'hero', 'details', 'scene'], 'section_count' => 2, 'aspect_ratio' => '16:9',
     ])]));
     $marketRow = $projects->owned($mockMarket['id']);
@@ -274,12 +274,25 @@ try {
         'style' => 'A unified studio art direction',
         'panels' => [
             ['key' => 's02', 'prompt' => 'Copper light and a grounded product scene'],
-            ['key' => 's01', 'prompt' => 'A full product view with soft studio lighting'],
+            ['key' => 's01', 'product_reference' => 2, 'prompt' => 'A full product view with soft studio lighting'],
         ],
     ];
     $marketPlan = DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions));
     checkDetail($marketPlan['sections'][0]['direction'] === $directions['panels'][1]['prompt'], 'Model directions lost output order');
-    checkDetail(DetailPanelMarket::directions($profile)['panels'][0]['product_reference'] === 1, 'Vision planner omitted original photo');
+    $request = DetailPanelMarket::directions($profile);
+    checkDetail($request['reference_product_count'] === 2 && !isset($request['panels'][0]['product_reference'])
+        && $marketPlan['sections'][0]['photo']['file'] === 'product-2.img',
+        'Vision must choose from the uploaded product photos without a preset first image');
+    $invalidReference = $directions;
+    $invalidReference['panels'][1]['product_reference'] = 3;
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($invalidReference)));
+    $orderedProfile = $profile;
+    $orderedProfile['assets'] = [['sha256' => str_repeat('f', 64)], ['sha256' => str_repeat('0', 64)]];
+    $ordered = \app\common\service\app\aigc_product_detail\DetailComposition::plan($orderedProfile);
+    $orderedProfile['assets'] = array_reverse($orderedProfile['assets']);
+    $reversed = \app\common\service\app\aigc_product_detail\DetailComposition::plan($orderedProfile);
+    checkDetail($ordered[0]['photo']['file'] === 'product-2.img' && $reversed[0]['photo']['file'] === 'product-1.img',
+        'Local preview should choose the same photo when upload order changes');
     $directions['panels'][0]['key'] = 's01';
     rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions)));
     $marketRow['profile_json'] = DetailPlan::encode($profile);

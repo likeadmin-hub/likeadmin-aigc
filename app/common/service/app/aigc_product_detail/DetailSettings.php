@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_product_detail;
 
+use app\common\service\app\aigc_image\AigcImageService;
+use app\common\service\power\MarketTextModelRuntimeService;
+
 final class DetailSettings
 {
     public const LANGUAGES = ['zh-CN', 'en'];
@@ -10,7 +13,7 @@ final class DetailSettings
     public const MAX_IMAGES = 5;
     public const EXPORT_FORMATS = ['png', 'zip', 'amazon', 'screens'];
 
-    public static function options(): array
+    public static function options(?int $tenant = null): array
     {
         return [
             'template' => DetailPlan::TEMPLATE,
@@ -20,6 +23,32 @@ final class DetailSettings
             'max_images' => self::MAX_IMAGES,
             'export_formats' => self::EXPORT_FORMATS,
             'creation_form' => DetailCreationForm::schema(),
+            ...$tenant !== null ? ['generated_image_limits' => self::modelImageLimits($tenant)] : [],
         ];
+    }
+
+    public static function modelImageLimits(int $tenant): array
+    {
+        $limits = ['product_images' => self::MAX_IMAGES, 'vision_images' => 0];
+        $settings = DetailMarketConfig::effective($tenant);
+        if (!$settings['enabled']) {
+            return $limits;
+        }
+        if ($settings['background_model'] !== '') {
+            $models = array_column(AigcImageService::marketModelOptions($tenant), null, 'id');
+            $imageLimit = (int)($models[$settings['background_model']]['max_reference_images'] ?? 0);
+            if ($imageLimit > 0) {
+                $limits['product_images'] = $imageLimit;
+            }
+        }
+        if ($settings['planning_model'] !== '') {
+            try {
+                $model = MarketTextModelRuntimeService::resolveModel($tenant, $settings['planning_model'], true);
+                $limits['vision_images'] = max(0, (int)($model['capabilities']['max_reference_images'] ?? 0));
+            } catch (\Exception) {
+                // Leave original composition available while the configured model is unavailable.
+            }
+        }
+        return $limits;
     }
 }

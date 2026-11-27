@@ -56,7 +56,6 @@ final class DetailPanelMarket
             'reference_logo_count' => count($profile['logos']),
             'panels' => array_map(static fn(array $screen): array => [
                 'key' => $screen['key'], 'role' => $screen['composition'], 'modules' => array_column($screen['blocks'], 'module'),
-                'product_reference' => (int)substr($screen['photo']['file'], 8),
                 'authorized_copy' => self::visibleCopy($screen),
             ], DetailComposition::plan($profile)),
         ];
@@ -72,6 +71,7 @@ final class DetailPanelMarket
             throw new DetailError('PLAN_INVALID', '视觉策划需要为每一屏返回一条提示词');
         }
         $prompts = [];
+        $references = [];
         $expected = array_column($sections, null, 'key');
         foreach ($entries as $item) {
             $key = is_array($item) ? ($item['key'] ?? null) : null;
@@ -79,10 +79,20 @@ final class DetailPanelMarket
                 throw new DetailError('PLAN_INVALID', '视觉策划的分屏标识无效、重复或缺失');
             }
             $prompts[$key] = DetailPlan::text($item['prompt'] ?? null, 480);
+            if (array_key_exists('product_reference', $item)) {
+                $reference = $item['product_reference'];
+                if (!is_int($reference) || $reference < 1 || !isset($profile['assets'][$reference - 1])) {
+                    throw new DetailError('PLAN_INVALID', '策划使用了无效的商品参考图编号');
+                }
+                $references[$key] = $reference - 1;
+            }
         }
         foreach ($sections as &$section) {
             $section['direction'] = $prompts[$section['key']];
             $section['style'] = $style;
+            if (isset($references[$section['key']])) {
+                $section['photo']['file'] = ProjectAssets::filename($references[$section['key']]);
+            }
         }
         unset($section);
         return ['facts' => [], 'sections' => $sections];

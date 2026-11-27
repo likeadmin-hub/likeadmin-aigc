@@ -47,6 +47,7 @@ final class DetailComposition
 
         $sections = [];
         $occurrences = [];
+        $assetSlots = ProjectAssets::orderedSlots($profile['assets']);
         foreach ($groups as $index => $group) {
             $blocks = [];
             foreach ($group as $module) {
@@ -60,11 +61,7 @@ final class DetailComposition
                 $blocks[] = ['module' => $module, 'label' => $labels[$module], 'copy' => $entries];
             }
             $main = $group[0];
-            $slot = $index === 0 ? 0 : match ($main) {
-                'details' => min($occurrences['details'], count($profile['assets']) - 1),
-                'scene' => count($profile['assets']) - 1,
-                default => 0,
-            };
+            $slot = $assetSlots[$index % count($assetSlots)];
             $key = sprintf('s%02d', $index + 1);
             $sections[] = [
                 'key' => $key,
@@ -76,7 +73,7 @@ final class DetailComposition
                 'blocks' => $blocks,
                 'photo' => [
                     'file' => ProjectAssets::filename($slot),
-                    'crop' => $index > 0 && $main === 'details' && $slot === 0 ? [100, 40, 900, 610] : [0, 0, 1000, 1000],
+                    'crop' => $index > 0 && $main === 'details' && count($assetSlots) === 1 ? [100, 40, 900, 610] : [0, 0, 1000, 1000],
                 ],
             ];
         }

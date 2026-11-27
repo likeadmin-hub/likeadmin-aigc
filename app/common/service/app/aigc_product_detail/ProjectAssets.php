@@ -10,13 +10,15 @@ final class ProjectAssets
 {
     private const MAX_BYTES = 10 * 1024 * 1024;
 
-    public static function snapshot(int $tenant, int $user, mixed $images, bool $optional = false): array
+    public static function snapshot(int $tenant, int $user, mixed $images, int $max = DetailSettings::MAX_IMAGES, bool $optional = false): array
     {
         if ($optional && $images === []) {
             return [];
         }
-        if (!is_array($images) || !array_is_list($images) || count($images) < 1 || count($images) > DetailSettings::MAX_IMAGES) {
-            throw new DetailError('INPUT_INVALID', '请提供 1 至 5 张商品图，第一张为主图');
+        if (!is_array($images) || !array_is_list($images) || count($images) < 1 || count($images) > $max) {
+            $message = $optional ? "品牌 Logo 最多上传 {$max} 张"
+                : ($max > 0 ? "请提供 1 至 {$max} 张商品图片" : '当前模型没有剩余商品图片名额，请减少品牌 Logo');
+            throw new DetailError('INPUT_INVALID', $message);
         }
         $refs = array_map(static function ($image): array {
             if (!is_array($image) || !is_string($image['uri'] ?? null) || strlen($image['uri']) > 2048) {
@@ -25,7 +27,7 @@ final class ProjectAssets
             return ['uri' => $image['uri']];
         }, $images);
         try {
-            $owned = StudioMediaInputService::validateImages($tenant, $user, $refs, DetailSettings::MAX_IMAGES);
+            $owned = StudioMediaInputService::validateImages($tenant, $user, $refs, $max);
             return array_map(static function (array $asset): array {
                 $bytes = self::bytes($asset);
                 $info = @getimagesizefromstring($bytes);
@@ -60,6 +62,14 @@ final class ProjectAssets
     public static function filename(int $slot): string
     {
         return 'product-' . ($slot + 1) . '.img';
+    }
+
+    public static function orderedSlots(array $assets): array
+    {
+        // Local layout fallback is independent of upload order. Persisted slots still identify original files.
+        $identities = array_map(static fn(array $asset): string => $asset['sha256'] ?? $asset['uri'] ?? '', $assets);
+        asort($identities, SORT_STRING);
+        return array_keys($identities);
     }
 
     public static function stage(array $assets, string $directory, string $kind = 'product'): void

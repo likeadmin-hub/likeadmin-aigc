@@ -51,6 +51,7 @@ final class DetailPlan
         }
         $plan = [];
         $titles = [];
+        $assetSlots = ProjectAssets::orderedSlots($profile['assets']);
         foreach ($sections as $index => $section) {
             if (!is_array($section)) {
                 throw new DetailError('PLAN_INVALID', '分屏格式无效');
@@ -60,7 +61,7 @@ final class DetailPlan
             if (!in_array($role, self::ROLES, true) || !in_array($kind, ['photo', 'cards', 'table'], true)
                 || ($index === 0 && ($role !== 'hero' || $kind !== 'photo')) || ($index > 0 && $role === 'hero')
                 || ($index > 0 && isset($profile['creation']) && !DetailMarket::rolesAllowed($profile['creation'], $role))) {
-                throw new DetailError('PLAN_INVALID', '首屏需为商品主图，其他屏请选择受支持的版式');
+                throw new DetailError('PLAN_INVALID', '首屏需展示完整商品，其他屏请选择受支持的版式');
             }
             $title = self::text($section['title'] ?? null, 78);
             if (isset($titles[$title])) {
@@ -80,8 +81,8 @@ final class DetailPlan
                 'title' => $title, 'title_options' => $options, 'fact_ids' => $facts,
             ];
             if ($kind === 'photo') {
-                $slot = $section['asset_slot'] ?? 0;
-                if (!is_int($slot) || !isset($profile['assets'][$slot]) || ($index === 0 && $slot !== 0)) {
+                $slot = $section['asset_slot'] ?? $assetSlots[$index % count($assetSlots)];
+                if (!is_int($slot) || !isset($profile['assets'][$slot])) {
                     throw new DetailError('ASSET_FORBIDDEN', '分屏商品图不属于当前项目');
                 }
                 $entry['asset_slot'] = $slot;
@@ -99,7 +100,7 @@ final class DetailPlan
     public static function standard(array $profile): array
     {
         $roles = [
-            ['hero', 'photo', '商品主图', 'Product overview'],
+            ['hero', 'photo', '商品概览', 'Product overview'],
             ['benefits', 'cards', '核心卖点', 'Key benefits'],
             ['details', 'photo', '商品细节', 'Product details'],
             ['scene', 'cards', '使用场景', 'Use cases'],

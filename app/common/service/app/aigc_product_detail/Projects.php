@@ -33,18 +33,28 @@ final class Projects
 
     private function buildProfile(array $params): array
     {
-        $assets = ProjectAssets::snapshot($this->tenant, $this->user, $params['images'] ?? null);
         if (!array_key_exists('creation', $params)) {
-            return DetailPlan::draft($params, $assets);
+            return DetailPlan::draft($params, ProjectAssets::snapshot($this->tenant, $this->user, $params['images'] ?? null));
         }
         if (!is_array($params['creation'])) {
             throw new DetailError('INPUT_INVALID', '创作配置无效');
         }
         $creation = DetailCreationForm::normalize($params['creation']);
+        $mode = $creation['scene_mode'] ?? null;
+        $limits = $mode === 'generated' || $mode === null ? DetailSettings::modelImageLimits($this->tenant) : [];
+        $logoInput = $params['brand_logos'] ?? [];
+        $imageLimit = $mode === 'generated' ? $limits['product_images'] : DetailSettings::MAX_IMAGES;
+        if (!empty($limits['vision_images']) && is_array($logoInput)) {
+            $imageLimit = min($imageLimit, max(0, $limits['vision_images'] - count($logoInput)));
+        }
+        $assets = ProjectAssets::snapshot($this->tenant, $this->user, $params['images'] ?? null, $imageLimit);
+        $logos = ProjectAssets::snapshot(
+            $this->tenant, $this->user, $logoInput, DetailCreationForm::schema()['limits']['brand_logos'], true
+        );
         return [
             'product_name' => $creation['product_name'], 'language' => $creation['language'],
             'section_count' => $creation['section_count'], 'output_profile' => DetailPlan::OUTPUT,
-            'assets' => $assets, 'logos' => ProjectAssets::snapshot($this->tenant, $this->user, $params['brand_logos'] ?? [], true),
+            'assets' => $assets, 'logos' => $logos,
             'facts' => [], 'creation' => $creation,
         ];
     }
