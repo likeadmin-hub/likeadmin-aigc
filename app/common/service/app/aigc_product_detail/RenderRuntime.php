@@ -87,6 +87,24 @@ final class RenderRuntime
         return rtrim($resultRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $currentHash . '/long-image.png';
     }
 
+    public static function currentCover(string $root, string $hash, array $receipt): string
+    {
+        $section = $receipt['sections'][0] ?? [];
+        $key = $section['key'] ?? '';
+        if (!self::isHash($hash) || ($receipt['render_hash'] ?? null) !== $hash
+            || !is_string($key) || preg_match('/\A[a-z][a-z0-9_-]{0,31}\z/', $key) !== 1) {
+            throw new RuntimeException('详情页作品封面不可用');
+        }
+        $directory = rtrim($root, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $hash;
+        if (is_link($directory)) {
+            throw new RuntimeException('详情页作品封面不可用');
+        }
+        [$width, $height] = DetailCreationForm::dimensions($receipt['aspect_ratio'] ?? '4:5');
+        $name = '01-' . $key . '.png';
+        self::verifyImage($directory, $section, $name, $width, $height);
+        return $directory . DIRECTORY_SEPARATOR . $name;
+    }
+
     private static function run(array $command): string
     {
         $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);

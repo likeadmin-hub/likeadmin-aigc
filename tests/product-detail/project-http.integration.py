@@ -87,6 +87,14 @@ def run(port, tenant, tokens):
     )
     assert preview.startswith(bytes.fromhex("89504e470d0a1a0a"))
     assert api("project/preview", query=query, token=tokens[1], success=False)["error_code"] == "INPUT_INVALID"
+    history = api("project/lists")["items"]
+    card = next(item for item in history if item["id"] == draft["id"])
+    assert card["cover_hash"] == ready["render_hash"] and card["section_count"] == 1
+    cover_query = {**query, "view": "cover"}
+    cover_headers, cover = request(PREFIX + "project/preview", tokens[0], cover_query)
+    assert cover_headers["Cache-Control"] == "private, no-store"
+    assert cover.startswith(bytes.fromhex("89504e470d0a1a0a"))
+    assert api("project/preview", query=cover_query, token=tokens[1], success=False)["error_code"] == "INPUT_INVALID"
     export = api("export/create", payload={
         **query, "expected_revision": ready["revision"], "format": "png", "idempotency_key": "http-first-export",
     })
@@ -102,6 +110,7 @@ def run(port, tenant, tokens):
     })
     assert fixture("work", changed["job_id"]) == "worked"
     assert api("export/download", query=exported, success=False)["error_code"] == "EXPORT_STALE"
+    assert api("project/preview", query=cover_query, success=False)["error_code"] == "EXPORT_STALE"
     print("PASS real HTTP session, upload, draft/planning, generation, private PNG and stale download rejection")
 
 

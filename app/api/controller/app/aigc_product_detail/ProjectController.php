@@ -21,7 +21,10 @@ final class ProjectController extends DetailController
     public function preview(): Response
     {
         return $this->execute(function (Projects $projects): Response {
-            $path = $projects->preview($this->projectId(), (string)$this->request->get('render_hash', ''));
+            $path = $projects->preview(
+                $this->projectId(), (string)$this->request->get('render_hash', ''),
+                $this->request->get('view') === 'cover'
+            );
             return new ArtifactResponse($path, 'image/png');
         });
     }

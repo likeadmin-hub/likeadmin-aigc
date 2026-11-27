@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_product_detail;
 
+use app\common\service\FileService;
 use app\common\service\point\PointService;
 use think\facade\Db;
 
@@ -270,13 +271,17 @@ final class Projects
         return self::jobDto($job);
     }
 
-    public function preview(int $id, string $hash): string
+    public function preview(int $id, string $hash, bool $cover = false): string
     {
         $row = $this->owned($id);
         self::requireCurrent($row, $hash);
-        return RenderRuntime::currentLongImage(ProjectWorker::directory([
+        $directory = ProjectWorker::directory([
             'tenant_id' => $this->tenant, 'user_id' => $this->user, 'project_id' => $id,
-        ]), $row['render_hash'], $hash);
+        ]);
+        if ($cover) {
+            return RenderRuntime::currentCover($directory, $hash, DetailPlan::decode($row['render_json']));
+        }
+        return RenderRuntime::currentLongImage($directory, $row['render_hash'], $hash);
     }
 
     public function exportFile(int $id, int $jobId): array
@@ -341,9 +346,18 @@ final class Projects
         $profile = DetailPlan::decode($row['profile_json']);
         foreach (['assets', 'logos'] as $kind) {
             if (isset($profile[$kind])) {
-                $profile[$kind] = array_map(static fn(array $asset): array => array_intersect_key($asset, array_flip([
-                    'file_id', 'uri', 'width', 'height',
-                ])), $profile[$kind]);
+                $profile[$kind] = array_map(function (array $asset): array {
+                    $public = array_intersect_key($asset, array_flip(['file_id', 'uri', 'width', 'height']));
+                    try {
+                        $public['url'] = FileService::getFileUrlByStorage(
+                            $asset['uri'], $asset['storage_scope'] ?? '', $asset['storage_engine'] ?? '',
+                            $asset['storage_domain'] ?? '', $this->tenant
+                        );
+                    } catch (\RuntimeException) {
+                        // Keep an unavailable item removable if its storage is offline.
+                    }
+                    return $public;
+                }, $profile[$kind]);
             }
         }
         $job = $row['active_job_id'] ? $this->query(self::JOB)->where('id', $row['active_job_id'])->find() : null;
@@ -489,8 +503,19 @@ final class Projects
 
     private static function summary(array $row): array
     {
-        return ['id' => (int)$row['id'], 'title' => $row['title'], 'status' => $row['status'],
-            'revision' => (int)$row['revision'], 'update_time' => (int)$row['update_time']];
+        $summary = ['id' => (int)$row['id'], 'title' => $row['title'], 'status' => $row['status'],
+            'revision' => (int)$row['revision'], 'create_time' => (int)$row['create_time'],
+            'update_time' => (int)$row['update_time'], 'error_code' => $row['error_code']];
+        if ($row['status'] === 'ready') {
+            $render = DetailPlan::decode($row['render_json']);
+            $summary += [
+                'cover_hash' => $row['render_hash'],
+                'long_width' => (int)($render['long_image']['width'] ?? 0),
+                'long_height' => (int)($render['long_image']['height'] ?? 0),
+                'section_count' => count($render['sections'] ?? []),
+            ];
+        }
+        return $summary;
     }
 
     private static function jobDto(array $job): array
