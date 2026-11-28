@@ -297,6 +297,12 @@ try {
         'e01' => 'Rich stereo sound', 'e02' => 'ambient edge lighting', 'e03' => 'Up to 10 hours of playback',
         'e04' => 'Wireless pairing', 'e05' => 'Capacity: 1,000 mAh', 'e06' => 'Bang & Olufsen',
     ], 'Inline feature lists should preserve independent facts without splitting numbers or brands');
+    $alignedProfile = $inlineProfile;
+    $alignedProfile['creation']['section_count'] = 7;
+    checkDetail(DetailPanelMarket::directions($alignedProfile)['primary_facts_by_screen'] === [
+        2 => 'e01', 3 => 'e02', 4 => 'e03', 5 => 'e04', 6 => 'e05', 7 => 'e06',
+    ] && !isset(DetailPanelMarket::directions($inlineProfile)['primary_facts_by_screen']),
+        'Only a complete one-fact-per-panel assignment should guide the planner');
     $coverSummary = $directions;
     $coverSummary['style'] = str_repeat('Neutral contrast. ', 17);
     $coverSummary['panels'][0]['copy'] = 'Up to 10 hours of playback';
