@@ -15,7 +15,7 @@ from io import BytesIO
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageCms, ImageDraw, ImageFont, ImageOps, __version__, features
+from PIL import Image, ImageCms, ImageDraw, ImageFont, ImageOps, ImageStat, __version__, features
 
 WIDTH = 1080
 HEIGHT = 1350
@@ -618,16 +618,53 @@ def art_contains_text(image, language):
                                 input=encoded.getvalue(), check=True, capture_output=True, timeout=12)
     except (OSError, subprocess.SubprocessError):
         return None
+    rows = result.stdout.decode("utf-8", errors="replace").splitlines()
+    if not rows or not rows[0].startswith("level\tpage_num\t"):
+        return None
+    return has_readable_text(rows[1:], max(10, round(scan.height * 0.008)))
+
+
+def has_readable_text(rows, min_height):
     lines = {}
-    for row in result.stdout.decode("utf-8", errors="replace").splitlines()[1:]:
+    for row in rows:
         fields = row.split("\t", 11)
         if len(fields) != 12 or fields[0] != "5":
             continue
         confidence = float(fields[10])
-        if confidence >= 55:
-            letters = ''.join(char for char in fields[11] if char.isalnum())
-            lines[tuple(fields[1:5])] = lines.get(tuple(fields[1:5]), "") + letters
-    return any(len(line) >= 2 for line in lines.values())
+        left, top, width, height = map(int, fields[6:10])
+        if confidence < 72 or height < min_height or width < 4:
+            continue
+        text = ''.join(char for char in fields[11] if char.isalnum())
+        if not text:
+            continue
+        cjk = re.findall(r"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]", text)
+        # Isolated two-letter detections are common in fabric, grass and other textured surfaces.
+        if confidence >= 82 and (len(text) >= 4 or len(cjk) >= 3):
+            return True
+        lines.setdefault(tuple(fields[1:5]), []).append((left, top, width, height, text))
+    for words in lines.values():
+        words.sort()
+        for first, second in zip(words, words[1:]):
+            x, y, w, h, a = first
+            xx, yy, _, hh, b = second
+            size = max(h, hh)
+            if (len(a + b) >= 4 and min(h, hh) >= size * 0.6
+                    and abs((y + h / 2) - (yy + hh / 2)) <= size * 0.45
+                    and -size * 0.25 <= xx - (x + w) <= size * 2):
+                return True
+    return False
+
+
+def art_copy_background(canvas, region, wide):
+    box = (0, 0, region.width, region.height)
+    light = ImageStat.Stat(canvas.crop(box).convert("L")).median[0] >= 145
+    tint = "#fffaf2" if light else "#181614"
+    foreground, muted = ("#25201d", "#4b4139") if light else ("#fffaf4", "#f4ece3")
+    length = region.width if wide else region.height
+    mask = Image.new("L", (length, 1) if wide else (1, length))
+    mask.putdata([round(240 * (1 - (position / max(1, length - 1)) ** 1.55)) for position in range(length)])
+    canvas.paste(tint, box, mask.resize((region.width, region.height)))
+    return foreground, muted
 
 
 def prepare_panel(root, source, ratio, layout, fonts_directory, trusted_photo):
@@ -647,30 +684,32 @@ def prepare_panel(root, source, ratio, layout, fonts_directory, trusted_photo):
     wide = width / height > 1.25
     margin = round(min(width, height) * 0.065)
     if wide:
-        text_width = round(width * 0.35)
-        art = Box(text_width, 0, width - text_width, height)
-        text = Box(margin, height // 5, text_width - 2 * margin, height * 3 // 5)
+        boundary = round(width * 0.35)
+        art = Box(boundary, 0, width - boundary, height)
+        text = Box(margin, height // 5, boundary - 2 * margin, height * 3 // 5)
     else:
-        band = round(height * (0.30 if copy else 0.21))
-        art = Box(0, band, width, height - band)
-        text = Box(margin, margin, width - 2 * margin, band - 2 * margin)
-    canvas = Image.new("RGB", (width, height), "#f4f0e9")
-    artwork = original.convert("RGBA")
+        boundary = round(height * (0.26 if copy else 0.18))
+        art = Box(0, boundary, width, height - boundary)
+        text = Box(margin, margin, width - 2 * margin, boundary - 2 * margin)
     if trusted_photo:
-        artwork = ImageOps.contain(artwork, (art.width, art.height), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGB", (width, height), "#f4f0e9")
+        artwork = ImageOps.contain(original.convert("RGBA"), (art.width, art.height), Image.Resampling.LANCZOS)
+        canvas.paste(artwork, (art.x + (art.width - artwork.width) // 2, art.y + (art.height - artwork.height) // 2), artwork)
+        foreground, muted = "#25201d", "#4b4139"
     else:
-        artwork = ImageOps.fit(artwork, (art.width, art.height), Image.Resampling.LANCZOS)
-    canvas.paste(artwork, (art.x + (art.width - artwork.width) // 2, art.y + (art.height - artwork.height) // 2), artwork)
+        canvas = fit_generated(original, (width, height))
+        gradient = Box(0, 0, round(width * 0.54), height) if wide else Box(0, 0, width, boundary + margin * 2)
+        foreground, muted = art_copy_background(canvas, gradient, wide)
     fonts = Fonts(fonts_directory, language)
     draw = ImageDraw.Draw(canvas)
     title_height = text.height if not copy else round(text.height * 0.54)
     draw_modular_copy(fonts, draw, title, Box(text.x, text.y, text.width, title_height), "bold",
-                      max(18, round(min(width, height) * 0.062)), "#25201d", 3)
+                      max(18, round(min(width, height) * 0.062)), foreground, 3)
     if copy:
         gap = max(4, margin // 5)
         draw_modular_copy(fonts, draw, copy, Box(text.x, text.y + title_height + gap, text.width,
                                                text.height - title_height - gap), "regular",
-                          max(14, round(min(width, height) * 0.032)), "#4b4139", 3)
+                          max(14, round(min(width, height) * 0.032)), muted, 3)
 
     with tempfile.NamedTemporaryFile(prefix=".panel-", dir=root) as work:
         canvas.save(work, format="PNG", icc_profile=SRGB_BYTES)

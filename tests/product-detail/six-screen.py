@@ -14,7 +14,7 @@ from io import BytesIO
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "app/apps/aigc_product_detail/worker"))
 
-from render import LayoutError, read_export, render
+from render import LayoutError, has_readable_text, read_export, render
 
 
 def check(condition, message):
@@ -28,6 +28,18 @@ def same_pixels(first, second):
 
 def row(label, value):
     return {"label": label, "value": value}
+
+
+def check_art_ocr():
+    def word(line, left, top, width, height, confidence, text):
+        return "\t".join(map(str, (5, 1, 1, 1, line, 1, left, top, width, height, confidence, text)))
+
+    texture = [word(1, 50, 80, 20, 18, 86, "wh"), word(2, 350, 460, 14, 15, 90, "if"),
+               word(3, 210, 400, 40, 15, 57, "NESS"), word(3, 440, 400, 24, 17, 91, "it")]
+    check(not has_readable_text(texture, 12), "Knit texture fragments must not discard marketplace artwork")
+    check(has_readable_text([word(1, 90, 40, 142, 26, 96, "Comforter")], 12), "Readable marketplace copy must still be blocked")
+    grouped = [word(1, 100, 50, 20, 24, 77, "12"), word(1, 133, 51, 30, 23, 76, "kg")]
+    check(has_readable_text(grouped, 12), "Adjacent words with a readable numeric claim must still be blocked")
 
 
 def layout_from_sample(sample):
@@ -77,6 +89,7 @@ def inspect_output(directory, original, source_sha):
 
 
 def main():
+    check_art_ocr()
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("sample", "fonts", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
