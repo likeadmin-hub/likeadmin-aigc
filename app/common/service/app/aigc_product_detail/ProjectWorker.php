@@ -58,6 +58,9 @@ final class ProjectWorker
                 };
                 $record(['submitted' => true]);
                 $result = DetailMarket::analyze($job, $input['profile'], $input['quote'], $record);
+                if (isset($result['suggested_section_count'])) {
+                    $errorCode = DetailPanelMarket::MATERIAL_INSUFFICIENT;
+                }
             } elseif ($job['phase'] === 'export') {
                 $result = self::export($job, $project);
             } elseif ($job['phase'] === 'remove') {

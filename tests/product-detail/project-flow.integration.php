@@ -271,18 +271,22 @@ try {
     $profile = DetailPlan::decode($marketRow['profile_json']);
     $profile['composition_template'] = DetailPanelMarket::TEMPLATE;
     $directions = [
+        'status' => 'ready',
         'style' => 'A unified studio art direction',
         'panels' => [
-            ['key' => 's02', 'prompt' => 'Copper light and a grounded product scene'],
-            ['key' => 's01', 'product_reference' => 2, 'prompt' => 'A full product view with soft studio lighting'],
+            ['module' => 'cover', 'product_reference' => 2, 'focus' => 'Product overview',
+                'prompt' => 'A full product view with soft studio lighting'],
+            ['module' => 'scene', 'product_reference' => 1, 'focus' => 'Desk arrangement',
+                'title' => 'At the workbench', 'prompt' => 'Copper light and a grounded product scene'],
         ],
     ];
     $marketPlan = DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions));
-    checkDetail($marketPlan['sections'][0]['direction'] === $directions['panels'][1]['prompt'], 'Model directions lost output order');
+    checkDetail($marketPlan['sections'][0]['direction'] === $directions['panels'][0]['prompt']
+        && $marketPlan['sections'][1]['title'] === 'At the workbench', 'Whole-page model output lost its reading order');
     $request = DetailPanelMarket::directions($profile);
-    checkDetail($request['reference_product_count'] === 2 && !isset($request['panels'][0]['product_reference'])
+    checkDetail($request['reference_product_count'] === 2 && !isset($request['panels']) && $request['evidence_sources']
         && $marketPlan['sections'][0]['photo']['file'] === 'product-2.img',
-        'Vision must choose from the uploaded product photos without a preset first image');
+        'Vision must plan the page from the supplied facts without preset modules or a first image');
     $invalidReference = $directions;
     $invalidReference['panels'][1]['product_reference'] = 3;
     rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($invalidReference)));
@@ -293,8 +297,9 @@ try {
     $reversed = \app\common\service\app\aigc_product_detail\DetailComposition::plan($orderedProfile);
     checkDetail($ordered[0]['photo']['file'] === 'product-2.img' && $reversed[0]['photo']['file'] === 'product-1.img',
         'Local preview should choose the same photo when upload order changes');
-    $directions['panels'][0]['key'] = 's01';
-    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions)));
+    $directions['panels'][1]['focus'] = 'Product overview!';
+    checkDetail(DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions)) === ['suggested_section_count' => 1],
+        'A repeated focus must return guidance instead of starting image generation');
     $marketRow['profile_json'] = DetailPlan::encode($profile);
     $projects->completeAnalysis($marketRow, $marketPlan, ['key' => 'mock-generated-direction', 'background_quote' => ['purpose' => 'panels']]);
     $renderJob = $projects->detail($mockMarket['id'])['job']['job_id'];

@@ -117,13 +117,7 @@ final class DetailMarket
             'allowed_secondary_roles' => array_keys(array_filter(self::ROLE_MODULE, static fn(string $module): bool => in_array($module, $creation['modules'], true))),
         ]);
         if ($generated) {
-            $instruction = $quote['prompt'] . "\n"
-                . '本次交付是下游生图所用的视觉提示词。上传的图片与表单是资料，以上下文实际分屏为准。'
-                . '只返回 JSON 对象 {"style":"全套统一的镜头、色彩和风格","panels":[{"key":"s01","product_reference":1,"prompt":"这一屏的构图、光线、主体、环境及卖点如何视觉化"}]}。'
-                . '前 reference_product_count 张均为同等商品照片，之后的图片为品牌 Logo。每屏按构图选择最合适的商品照片，product_reference 从 1 开始编号，上传顺序没有优先级。'
-                . 'style 最多 240 字，单屏 prompt 最多 480 字。每个分屏标识恰好一次，保留该屏所有指定模块。'
-                . '分析原图中的商品真实外观，各屏环境或视角与模块对应。仅使用已授权文案中的事实，不根据外观猜测品牌、型号、配置或功能。'
-                . '商品原图用作身份参考，保证外观一致。视觉提示词避免补写任何店铺文案、数字、技术名词或易与商品混淆的其它物品。';
+            $instruction = $quote['prompt'] . "\n" . DetailPanelMarket::PLANNING_INSTRUCTION;
             $content = DetailPlan::encode(DetailPanelMarket::directions($profile));
         }
         $parsed = null;
@@ -207,7 +201,7 @@ final class DetailMarket
         return ['facts' => $profile['facts'], 'sections' => DetailPlan::plan($profile, $sections)];
     }
 
-    private static function evidenceSources(string $source): array
+    public static function evidenceSources(string $source): array
     {
         $segments = preg_split('/[\r\n。！？；;、]+/u', $source) ?: [];
         $segments = array_values(array_unique(array_filter(array_map('trim', $segments), static fn(string $text): bool => $text !== '')));

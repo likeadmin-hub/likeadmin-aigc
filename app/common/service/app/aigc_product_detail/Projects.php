@@ -713,6 +713,10 @@ final class Projects
         $summary = ['id' => (int)$row['id'], 'title' => $row['title'], 'status' => $row['status'],
             'revision' => (int)$row['revision'], 'create_time' => (int)$row['create_time'],
             'update_time' => (int)$row['update_time'], 'error_code' => $row['error_code']];
+        if ($row['error_code'] === DetailPanelMarket::MATERIAL_INSUFFICIENT && $job) {
+            $receipt = DetailPlan::decode($job['result_json']);
+            return $summary + ['suggested_section_count' => $receipt['suggested_section_count'] ?? null];
+        }
         if ($row['status'] === 'ready') {
             $render = DetailPlan::decode($row['render_json']);
             $sections = $render['sections'] ?? [];

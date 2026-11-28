@@ -29,10 +29,15 @@ final class DetailComposition
         'tr' => ['Marka', 'Öne çıkanlar', 'Ayrıntılar', 'Kullanım', 'Teknik özellikler'],
     ];
 
+    public static function moduleLabels(string $language): array
+    {
+        return array_combine(self::MODULES, self::LABELS[$language]);
+    }
+
     public static function plan(array $profile): array
     {
         $creation = $profile['creation'];
-        $labels = array_combine(self::MODULES, self::LABELS[$creation['language']]);
+        $labels = self::moduleLabels($creation['language']);
         $modules = array_values(array_intersect(self::MODULES, $creation['modules']));
         $count = $creation['section_count'];
         [$claims, $specifications] = self::sourceCopy($creation['selling_points']);
