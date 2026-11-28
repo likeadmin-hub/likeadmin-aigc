@@ -274,19 +274,29 @@ try {
         'status' => 'ready',
         'style' => 'A unified studio art direction',
         'panels' => [
-            ['module' => 'cover', 'product_reference' => 2, 'focus' => 'Product overview',
+            ['module' => 'hero', 'product_reference' => 2, 'focus' => 'Product overview',
                 'prompt' => 'A full product view with soft studio lighting'],
             ['module' => 'scene', 'product_reference' => 1, 'focus' => 'Desk arrangement',
                 'title' => 'At the workbench', 'prompt' => 'Copper light and a grounded product scene'],
         ],
     ];
     $marketPlan = DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions));
-    checkDetail($marketPlan['sections'][0]['direction'] === $directions['panels'][0]['prompt']
+    checkDetail($marketPlan['sections'][0]['composition'] === 'cover'
+        && $marketPlan['sections'][0]['direction'] === $directions['panels'][0]['prompt']
         && $marketPlan['sections'][1]['title'] === 'At the workbench', 'Whole-page model output lost its reading order');
+    $wrongModule = $directions;
+    $wrongModule['panels'][1]['module'] = 'cover';
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($wrongModule)));
     $request = DetailPanelMarket::directions($profile);
     checkDetail($request['reference_product_count'] === 2 && !isset($request['panels']) && $request['evidence_sources']
         && $marketPlan['sections'][0]['photo']['file'] === 'product-2.img',
         'Vision must plan the page from the supplied facts without preset modules or a first image');
+    $inlineProfile = $profile;
+    $inlineProfile['creation']['selling_points'] = 'Rich stereo sound & ambient edge lighting, Up to 10 hours of playback, Wireless pairing, Capacity: 1,000 mAh, Bang & Olufsen';
+    checkDetail(DetailPanelMarket::directions($inlineProfile)['evidence_sources'] === [
+        'e01' => 'Rich stereo sound', 'e02' => 'ambient edge lighting', 'e03' => 'Up to 10 hours of playback',
+        'e04' => 'Wireless pairing', 'e05' => 'Capacity: 1,000 mAh', 'e06' => 'Bang & Olufsen',
+    ], 'Inline feature lists should preserve independent facts without splitting numbers or brands');
     $invalidReference = $directions;
     $invalidReference['panels'][1]['product_reference'] = 3;
     rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($invalidReference)));

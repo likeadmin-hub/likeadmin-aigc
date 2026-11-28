@@ -66,7 +66,7 @@ PROMPT;
             'request' => $creation,
             'reference_product_count' => count($profile['assets']),
             'reference_logo_count' => count($profile['logos'] ?? []),
-            'evidence_sources' => DetailMarket::evidenceSources($creation['selling_points']),
+            'evidence_sources' => self::evidenceSources($creation['selling_points']),
         ];
     }
 
@@ -91,14 +91,18 @@ PROMPT;
         $style = DetailPlan::text($plan['style'] ?? null, 240);
         $modules = $creation['modules'];
         $genericTitles = array_map(self::copyKey(...), DetailComposition::moduleLabels($creation['language']));
-        $sources = DetailMarket::evidenceSources($creation['selling_points']);
+        $sources = self::evidenceSources($creation['selling_points']);
         $sections = $seenFocus = $seenCopy = $seenEvidence = [];
 
         foreach ($entries as $index => $panel) {
-            $module = $panel['module'] ?? null;
+            if (!is_array($panel)) {
+                throw new DetailError('PLAN_INVALID', '分屏策划格式无效');
+            }
             $cover = $index === 0;
-            if ($cover ? $module !== 'cover' : !in_array($module, $modules, true)) {
-                throw new DetailError('PLAN_INVALID', '视觉策划使用了未选中的分屏模块，或缺少商品首屏');
+            // The first section always introduces the product, even when the model labels it as a benefit.
+            $module = $cover ? 'cover' : ($panel['module'] ?? null);
+            if (!$cover && !in_array($module, $modules, true)) {
+                throw new DetailError('PLAN_INVALID', '视觉策划使用了未选中的分屏模块');
             }
             $reference = $panel['product_reference'] ?? null;
             if (!is_int($reference) || $reference < 1 || !isset($profile['assets'][$reference - 1])) {
@@ -148,6 +152,16 @@ PROMPT;
             : ['suggested_section_count' => count($sections)];
     }
 
+    private static function evidenceSources(string $source): array
+    {
+        // Split inline lists without breaking numbers such as 1,000 or dimension lists.
+        $source = preg_replace('/(?<!\p{N})[,，]|[,，](?![ \t]*\p{N})/u', '、', $source) ?? $source;
+        // A spaced ampersand can join two feature phrases. Keep single-word pairs intact.
+        $words = '[\p{L}\p{M}\p{N}-]+';
+        $source = preg_replace("/({$words}[ \t]+{$words})[ \t]+&[ \t]+(?={$words}[ \t]+{$words})/u", '$1、', $source) ?? $source;
+        return DetailMarket::evidenceSources($source);
+    }
+
     private static function copyKey(string $copy): string
     {
         return mb_strtolower(preg_replace('/[^\p{L}\p{N}]+/u', '', $copy) ?? '');
@@ -186,9 +200,12 @@ PROMPT;
         }
         $creation = $input['creation'];
         $params['reference_images'] = [$asset['uri']];
+        $coverGuidance = ($screen['composition'] ?? '') === 'cover'
+            ? '这一屏是商品首屏，完整展示参考图中的商品主体，再表达本屏主题。' : '';
         $params['prompt'] = $quote['guidance']
             . "\n输出一张完整的电商详情页分屏，覆盖画面，不输出网页外框或多屏拼图。"
             . '保持参考商品的身份、结构、标志和颜色，产品为真实视觉主体。不得增加商品型号、认证、参数、功效或使用保证。'
+            . $coverGuidance
             . '仅绘制下列授权可见文字，逐字准确，资料缺失时留空。禁止水印、额外品牌或装饰文字。'
             . "\n" . DetailPlan::encode([
                 'target_market' => $creation['country'], 'platform' => $creation['target_platform'],
