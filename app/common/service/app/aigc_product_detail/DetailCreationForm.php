@@ -48,22 +48,25 @@ final class DetailCreationForm
             || $values['section_count'] > $schema['limits']['max_sections']) {
             throw new DetailError('INPUT_INVALID', '请选择 1 至 10 屏');
         }
+        $sceneMode = array_key_exists('scene_mode', $input) ? self::sceneMode($input['scene_mode']) : null;
         foreach (['product_name', 'selling_points', 'requirements'] as $field) {
             $value = $input[$field] ?? '';
+            $required = $field === 'product_name' || ($field === 'selling_points' && $sceneMode !== 'generated');
             if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')
                 || preg_match('/[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\x7F]/u', $value)
                 || mb_strlen($value) > $schema['limits'][$field]
-                || ($field !== 'requirements' && trim($value) === '')) {
-                throw new DetailError('INPUT_INVALID', '请填写商品名称和真实卖点，并检查输入长度');
+                || ($required && trim($value) === '')) {
+                throw new DetailError('INPUT_INVALID', $sceneMode === 'generated'
+                    ? '请填写商品名称，并检查输入长度' : '请填写商品名称和真实卖点，并检查输入长度');
             }
             $values[$field] = trim($value);
         }
         if (preg_match('/[\\r\\n]/', $values['product_name'])) {
             throw new DetailError('INPUT_INVALID', '商品名称应为单行文字');
         }
-        if (array_key_exists('scene_mode', $input)) {
-            $values['scene_mode'] = self::sceneMode($input['scene_mode']);
-            if ($values['scene_mode'] === 'ai' && !in_array('scene', $values['modules'], true)) {
+        if ($sceneMode !== null) {
+            $values['scene_mode'] = $sceneMode;
+            if ($sceneMode === 'ai' && !in_array('scene', $values['modules'], true)) {
                 throw new DetailError('INPUT_INVALID', '请先勾选使用场景模块');
             }
         }

@@ -72,7 +72,7 @@ final class ProjectWorker
                 $images = self::generatedPanels($job, $input, $progress);
                 if ($images === null) {
                     if (time() - (int)$job['create_time'] > 1800) {
-                        throw new DetailError('MARKET_REVIEW', '分屏生图任务长时间未返回，请查看算力任务记录');
+                        throw new DetailError('GENERATION_TIMEOUT', '分屏生图超时');
                     }
                     self::jobs($job)->where('lease_token', $job['lease_token'])
                         ->update(['lease_until' => time() + 8, 'lease_token' => '', 'update_time' => time()]);
@@ -96,7 +96,7 @@ final class ProjectWorker
                     $asset = DetailMarket::backgroundAsset($job, $task);
                     if (!$asset) {
                         if (time() - (int)$job['create_time'] > 1800) {
-                            throw new DetailError('MARKET_REVIEW', '背景任务长时间未返回，请查看算力任务记录');
+                            throw new DetailError('GENERATION_TIMEOUT', '背景生图超时');
                         }
                         self::jobs($job)->where('lease_token', $job['lease_token'])
                             ->update(['lease_until' => time() + 8, 'lease_token' => '', 'update_time' => time()]);
@@ -204,16 +204,25 @@ final class ProjectWorker
             $key = $screen['key'];
             self::record($job, $progress);
             try {
-                $progress['panel_tasks'][$key] = DetailPanelMarket::submit($job, $input, $screen, static function ($imageTask) use ($job, &$progress, $key): void {
+                $taskId = DetailPanelMarket::submit($job, $input, $screen, static function ($imageTask) use ($job, &$progress, $key): void {
                     $progress['panel_tasks'][$key] = (int)$imageTask['id'];
                     self::record($job, $progress);
                 });
+                if ($taskId < 1) {
+                    throw new \RuntimeException('Missing image task ID');
+                }
+                $progress['panel_tasks'][$key] = $taskId;
                 $running++;
             } catch (DetailError $error) {
                 $progress['panel_errors'][$key] = $error->errorCode;
             } catch (\Throwable $error) {
-                $progress['panel_errors'][$key] = isset($progress['panel_tasks'][$key]) ? 'MARKET_REVIEW' : 'PANEL_GENERATION_FAILED';
                 Log::error('Product detail panel submit ' . (int)$job['id'] . '/' . $key . ': ' . get_class($error));
+                if (!empty($progress['panel_tasks'][$key])) {
+                    // The image service has already created a task. Read its state instead of submitting again.
+                    $running++;
+                } else {
+                    $progress['panel_errors'][$key] = 'PANEL_GENERATION_FAILED';
+                }
             }
             self::record($job, $progress);
         }
@@ -424,8 +433,7 @@ final class ProjectWorker
             Db::name(Projects::PROJECT)->where([
                 'id' => $id, 'tenant_id' => $job['tenant_id'], 'user_id' => $job['user_id'],
             ])->update([
-                'status' => $job['phase'] === 'plan' && !isset($input['continuation']) ? 'draft'
-                    : ($state === 'success' ? 'ready' : 'needs_attention'),
+                'status' => $state === 'success' ? 'ready' : 'failed',
                 'render_hash' => $receipt['render_hash'] ?? '', 'render_json' => DetailPlan::encode($receipt),
                 'error_code' => $errorCode, 'update_time' => time(),
             ]);

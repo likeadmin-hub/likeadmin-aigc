@@ -250,6 +250,16 @@ final class DetailMarket
         if (!in_array($result['status'], ['success', 'completed'], true)) {
             return null;
         }
+        if ((int)($result['app_task_id'] ?? 0) > 0) {
+            $billing = $result['generation_task']['billing_status'] ?? '';
+            if ($billing === 'refunded') {
+                throw new DetailError($panel ? 'PANEL_GENERATION_FAILED' : 'BACKGROUND_FAILED', '生图任务已退款');
+            }
+            // Market image rows can arrive before the unified task's billing is settled.
+            if ($billing !== 'settled') {
+                return null;
+            }
+        }
         $asset = $result['results'][0] ?? null;
         if (!$asset || empty($asset['image_uri']) || empty($asset['storage_engine']) || empty($asset['storage_scope'])) {
             throw new DetailError($panel ? 'PANEL_GENERATION_FAILED' : 'BACKGROUND_FAILED', '生图模型没有返回可用的托管图片');

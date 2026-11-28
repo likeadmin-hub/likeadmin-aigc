@@ -137,7 +137,9 @@ final class Projects
             $profile = $this->buildProfile($params);
             $sceneMode = $profile['creation']['scene_mode'] ?? null;
             if ($sceneMode !== null) {
-                DetailComposition::requireSpecs($profile['creation']);
+                if ($sceneMode !== 'generated') {
+                    DetailComposition::requireSpecs($profile['creation']);
+                }
                 $profile['composition_template'] = $sceneMode === 'generated' ? DetailPanelMarket::TEMPLATE : DetailComposition::TEMPLATE;
             }
             $plan = isset($profile['creation']) && ($sceneMode === null || $sceneMode === 'generated') ? DetailMarket::planning($this->tenant) : null;
@@ -178,7 +180,7 @@ final class Projects
     public function planningQuote(int $id): array
     {
         $row = $this->owned($id);
-        if ($row['status'] !== 'draft' || !isset(DetailPlan::decode($row['profile_json'])['creation'])) {
+        if (!in_array($row['status'], ['draft', 'failed'], true) || !isset(DetailPlan::decode($row['profile_json'])['creation'])) {
             throw new DetailError('PLAN_INVALID', '请先保存需要模型策划的商品资料');
         }
         $quote = DetailMarket::planning($this->tenant);
@@ -196,11 +198,8 @@ final class Projects
             }
             $this->requireBeforeGeneration($row, $revision);
             $profile = DetailPlan::decode($row['profile_json']);
-            if ($row['status'] !== 'draft' || !isset($profile['creation'])) {
+            if (!in_array($row['status'], ['draft', 'failed'], true) || !isset($profile['creation'])) {
                 throw new DetailError('PLAN_INVALID', '当前项目无法提交商品分析');
-            }
-            if ($row['error_code'] === 'MARKET_REVIEW') {
-                throw new DetailError('MARKET_REVIEW', '前一次策划回执待核对，暂不能重新提交当前草稿');
             }
             $quote = DetailMarket::planning($this->tenant);
             self::requireQuote($quote, $quoteKey);
@@ -338,7 +337,7 @@ final class Projects
         return Db::transaction(function () use ($id, $sectionId, $revision, $patch): array {
             $row = $this->owned($id, true);
             if ($row['generation_key'] === '' || ($row['status'] !== 'ready'
-                && !($row['status'] === 'needs_attention' && $row['error_code'] === 'RENDER_FAILED'))) {
+                && !(self::publicStatus($row['status']) === 'failed' && $row['error_code'] === 'RENDER_FAILED'))) {
                 throw new DetailError('PLAN_INVALID', '当前项目正在处理或暂不可编辑');
             }
             if (!empty(DetailPlan::decode($row['render_json'])['sections_removed'])) {
@@ -668,8 +667,11 @@ final class Projects
     private function requireBeforeGeneration(array $row, int $revision): void
     {
         $this->requireRevision($row, $revision);
-        if ($row['status'] === 'planning' || $row['error_code'] === 'MARKET_REVIEW') {
-            throw new DetailError('MARKET_REVIEW', '当前策划正在处理或等待回执核对');
+        if ($row['status'] === 'planning') {
+            throw new DetailError('SUBMISSION_PENDING', '本次策划正在进行，请等待结果');
+        }
+        if ($row['error_code'] === 'MARKET_REVIEW') {
+            throw new DetailError('MARKET_REVIEW', '本次创作未完成，请重新编辑后发起新任务');
         }
         if ($row['generation_key'] !== '') {
             throw new DetailError('GENERATION_ALREADY_ACCEPTED', '生成后不能修改商品资料和原始方案');
@@ -705,12 +707,18 @@ final class Projects
 
     private static function hasPendingPanels(array $row): bool
     {
-        return (int)$row['active_job_id'] > 0 && in_array($row['status'], ['planning', 'generating', 'needs_attention', 'canceled'], true);
+        return (int)$row['active_job_id'] > 0 && in_array(self::publicStatus($row['status']), ['planning', 'generating', 'failed', 'canceled'], true);
+    }
+
+    public static function publicStatus(string $status, string $errorCode = ''): string
+    {
+        return $status === 'needs_attention' || ($status === 'draft' && $errorCode !== '') ? 'failed' : $status;
     }
 
     private static function summary(array $row, ?array $job = null): array
     {
-        $summary = ['id' => (int)$row['id'], 'title' => $row['title'], 'status' => $row['status'],
+        $projectStatus = self::publicStatus($row['status'], $row['error_code']);
+        $summary = ['id' => (int)$row['id'], 'title' => $row['title'], 'status' => $projectStatus,
             'revision' => (int)$row['revision'], 'create_time' => (int)$row['create_time'],
             'update_time' => (int)$row['update_time'], 'error_code' => $row['error_code']];
         if ($row['error_code'] === DetailPanelMarket::MATERIAL_INSUFFICIENT && $job) {
@@ -744,7 +752,7 @@ final class Projects
                     $preview !== null => 'success',
                     $error !== '' => 'failed',
                     $row['status'] === 'canceled' => 'canceled',
-                    $row['status'] === 'needs_attention' => 'failed',
+                    $projectStatus === 'failed' => 'failed',
                     !empty($progress['panel_tasks'][$key]) => 'running',
                     default => 'pending',
                 };

@@ -277,7 +277,8 @@ try {
             ['module' => 'hero', 'product_reference' => 2, 'focus' => 'Product overview',
                 'prompt' => 'A full product view with soft studio lighting'],
             ['module' => 'scene', 'product_reference' => 1, 'focus' => 'Desk arrangement',
-                'title' => 'At the workbench', 'prompt' => 'Copper light and a grounded product scene'],
+                'title' => 'At the workbench', 'prompt' => 'Copper light and a grounded product scene',
+                'image_observation' => 'A flat, compact board with visible external connectors'],
         ],
     ];
     $marketPlan = DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions));

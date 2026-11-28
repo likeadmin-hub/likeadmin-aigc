@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use app\common\enum\FileEnum;
 use app\common\service\app\aigc_image\AigcImageService;
-use app\common\service\app\aigc_product_detail\{DetailError, DetailMarketConfig, DetailPanelMarket, DetailPlan, Projects, ProjectWorker};
+use app\common\service\app\aigc_product_detail\{DetailAdministration, DetailError, DetailMarketConfig, DetailPanelMarket, DetailPlan, Projects, ProjectWorker};
 use app\common\service\power\MarketTextModelRuntimeService;
 use think\facade\Db;
 
@@ -17,6 +17,7 @@ function expectHeadphone(bool $condition, string $message): void
 final class HeadphoneVisionFixture
 {
     public static array $reply;
+    public static bool $settled = true;
 
     public static function mediaOptions(int $tenant): array
     {
@@ -35,12 +36,15 @@ final class HeadphoneVisionFixture
     public static function generate(int $tenant, int $user, array $params, callable $onEvent): array
     {
         $request = DetailPlan::decode($params['content']);
-        expectHeadphone(!isset($request['panels']) && $request['evidence_sources'] === ['e01' => '降噪', 'e02' => '立体环绕音'],
+        $sources = $request['request']['selling_points'] === '' ? [] : ['e01' => '降噪', 'e02' => '立体环绕音'];
+        expectHeadphone(!isset($request['panels']) && $request['evidence_sources'] === $sources,
             'The vision fixture must receive the original facts without a preset screen sequence');
         expectHeadphone(count($params['reference_images']) === 1 && str_starts_with($params['reference_images'][0], 'data:image/'),
             'The vision fixture must receive the original product image');
         expectHeadphone(str_contains($params['system_prompt'], '每屏要回答一个不同的买家问题'), 'Whole-page planning instruction missing');
-        $receipt = ['app_task_id' => 1, 'consumption_id' => 1, 'billing' => ['billing_status' => 'settled', 'user_charge_points' => 0]];
+        expectHeadphone(str_contains($params['system_prompt'], '主动查看所有商品图'), 'Visual evidence fallback missing');
+        $receipt = ['app_task_id' => 1, 'consumption_id' => 1,
+            'billing' => ['billing_status' => self::$settled ? 'settled' : 'settlement_failed', 'user_charge_points' => 0]];
         $onEvent('app_task', $receipt);
         $params['_result_validator'](['content' => DetailPlan::encode(self::$reply)]);
         return $receipt;
@@ -51,6 +55,10 @@ final class HeadphoneImageFixture
 {
     public static string $uri;
     public static array $requests = [];
+    public static bool $interruptAfterCreate = false;
+    public static bool $rejectBeforeCreate = false;
+    public static array $uncertainTasks = [];
+    public static bool $settlingFirstImage = false;
 
     public static function marketModelOptions(int $tenant): array
     {
@@ -73,15 +81,27 @@ final class HeadphoneImageFixture
     ): array {
         expectHeadphone($params['reference_images'] === [self::$uri] && $params['quantity'] === 1,
             'Each panel must be requested individually with the original product reference');
+        if (self::$rejectBeforeCreate) {
+            self::$rejectBeforeCreate = false;
+            throw new RuntimeException('Simulated image submit refusal');
+        }
         self::$requests[] = DetailPlan::decode(substr($params['prompt'], strrpos($params['prompt'], "\n") + 1));
         $task = count(self::$requests);
         $onCreated(['id' => $task]);
+        if (self::$interruptAfterCreate) {
+            self::$interruptAfterCreate = false;
+            throw new RuntimeException('Simulated interruption after image task creation');
+        }
         return ['task_id' => $task];
     }
 
     public static function taskDetail(int $tenant, int $task, int $user): array
     {
-        return ['status' => 'success', 'results' => [
+        if (in_array($task, self::$uncertainTasks, true)) {
+            return ['status' => 'pending_confirmation'];
+        }
+        $billing = $task === 1 && self::$settlingFirstImage ? 'pending' : 'settled';
+        return ['status' => 'success', 'app_task_id' => $task, 'generation_task' => ['billing_status' => $billing], 'results' => [
             ['image_uri' => self::$uri, 'storage_scope' => 'platform', 'storage_engine' => 'local'],
         ]];
     }
@@ -120,14 +140,14 @@ try {
         'enabled' => true, 'planning_model' => 'vision-fixture', 'background_model' => 'image-fixture',
     ]));
     $projects = new Projects($tenant, $user);
-    $start = static function (int $count) use ($projects, $uri): array {
+    $start = static function (int $count, string $sellingPoints = '降噪、立体环绕音', string $tag = '') use ($projects, $uri): array {
         $quote = $projects->creationPricing('16:9', 'generated', $count);
         expectHeadphone($quote['background']['user_points'] == 0, 'Expected zero-cost testing');
-        $queued = $projects->start(0, 0, 'headphone-fixture-' . $count, $quote['quote_key'], [
+        $queued = $projects->start(0, 0, 'headphone-fixture-' . $count . $tag, $quote['quote_key'], [
             'images' => [['uri' => $uri]],
             'creation' => [
-                'product_name' => '头戴式耳机', 'selling_points' => '降噪、立体环绕音', 'aspect_ratio' => '16:9',
-                'modules' => ['brand', 'hero', 'details', 'scene'], 'scene_mode' => 'generated', 'section_count' => $count,
+                'product_name' => '头戴式耳机', 'selling_points' => $sellingPoints, 'aspect_ratio' => '16:9',
+                'modules' => ['brand', 'hero', 'details', 'scene', 'specification'], 'scene_mode' => 'generated', 'section_count' => $count,
             ],
         ]);
         expectHeadphone($queued['status'] === 'planning' && count($queued['outputs']) === $count,
@@ -139,27 +159,33 @@ try {
     HeadphoneVisionFixture::$reply = ['status' => 'insufficient', 'suggested_section_count' => 4];
     $insufficient = $start(6);
     $history = $projects->lists(0)['items'][0];
-    expectHeadphone($insufficient['status'] === 'needs_attention' && $insufficient['error_code'] === DetailPanelMarket::MATERIAL_INSUFFICIENT
+    expectHeadphone($insufficient['status'] === 'failed' && $insufficient['error_code'] === DetailPanelMarket::MATERIAL_INSUFFICIENT
         && $insufficient['suggested_section_count'] === 4 && $history['suggested_section_count'] === 4
         && !isset($history['outputs']), 'Insufficient material should have one actionable history message');
     expectHeadphone(Db::name(Projects::JOB)->where('project_id', $insufficient['id'])->count() === 1
         && HeadphoneImageFixture::$requests === [], 'Insufficient material must not enqueue or submit image jobs');
 
-    $panel = static fn(string $module, string $focus, string $title, string $prompt, string $evidence = ''): array => [
-        'module' => $module, 'product_reference' => 1, 'focus' => $focus, 'title' => $title, 'prompt' => $prompt, 'evidence_id' => $evidence,
+    $panel = static fn(string $module, string $focus, string $title, string $prompt, string $evidence = '', string $observation = ''): array => [
+        'module' => $module, 'product_reference' => 1, 'focus' => $focus, 'title' => $title,
+        'prompt' => $prompt, 'evidence_id' => $evidence, 'image_observation' => $observation,
     ];
     $plan = ['status' => 'ready', 'style' => '黑橙配色，保留原商品结构与实际颜色', 'panels' => [
         $panel('cover', '商品全貌', '头戴式耳机', '用完整的耳机轮廓介绍商品'),
         $panel('hero', '听音时的降噪', '专注聆听', '用背景强弱对比视觉化降噪', 'e01'),
         $panel('hero', '立体声音体验', '立体环绕音', '用环绕的声音轨迹示意听音体验', 'e02'),
-        $panel('details', '耳罩外形', '包耳式耳罩', '特写呈现原图中可见的耳罩轮廓'),
+        $panel('details', '耳罩外形', '包耳式耳罩', '特写呈现耳罩轮廓', '', '耳罩呈椭圆形，外缘有黑色软垫'),
+        $panel('hero', '头梁外观', '弧形头梁', '从上方突出头梁轮廓', '', '弧形头梁连接两侧耳罩'),
     ]];
     $invalid = $plan;
     $invalid['panels'][2]['evidence_id'] = 'e01';
     $profile = $insufficient['profile'];
-    $profile['creation']['section_count'] = 4;
-    expectHeadphone(DetailPanelMarket::validateDirections($profile, DetailPlan::encode($invalid)) === ['suggested_section_count' => 3],
+    $profile['creation']['section_count'] = 5;
+    expectHeadphone(DetailPanelMarket::validateDirections($profile, DetailPlan::encode($invalid)) === ['suggested_section_count' => 4],
         'Repeated source facts must not be accepted even when rewritten');
+    $repeatedObservation = $plan;
+    $repeatedObservation['panels'][4]['image_observation'] = $plan['panels'][3]['image_observation'];
+    expectHeadphone(DetailPanelMarket::validateDirections($profile, DetailPlan::encode($repeatedObservation)) === ['suggested_section_count' => 4],
+        'Repeated visual evidence cannot fill additional screens');
     $invalid = $plan;
     $invalid['panels'][1]['copy'] = '降噪深度 40 dB';
     try {
@@ -169,25 +195,71 @@ try {
         expectHeadphone($error->errorCode === 'PLAN_INVALID', 'Unexpected error for invented specification');
     }
 
+    $generate = static function (array $project) use ($projects): array {
+        expectHeadphone($project['status'] === 'generating' && $project['job']['phase'] === 'generate',
+            'A valid whole-page plan should start the existing generation queue');
+        $job = $project['job']['job_id'];
+        for ($attempt = 0; $attempt < 5 && $project['status'] === 'generating'; $attempt++) {
+            Db::name(Projects::JOB)->where('id', $job)->update(['lease_until' => 0]);
+            expectHeadphone(ProjectWorker::tick($job), 'Image worker did not process the queued job');
+            $project = $projects->detail($project['id']);
+        }
+        return $project;
+    };
     HeadphoneVisionFixture::$reply = $plan;
-    $generating = $start(4);
-    expectHeadphone($generating['status'] === 'generating' && $generating['job']['phase'] === 'generate',
-        'A valid whole-page plan should start the existing generation queue');
+    HeadphoneImageFixture::$interruptAfterCreate = true;
+    HeadphoneImageFixture::$settlingFirstImage = true;
+    $generating = $start(5);
     $job = $generating['job']['job_id'];
-    for ($attempt = 0; $attempt < 5 && $generating['status'] === 'generating'; $attempt++) {
-        Db::name(Projects::JOB)->where('id', $job)->update(['lease_until' => 0]);
-        expectHeadphone(ProjectWorker::tick($job), 'Image worker did not process the queued job');
-        $generating = $projects->detail($generating['id']);
-    }
+    expectHeadphone(ProjectWorker::tick($job), 'Image worker did not submit the queued tasks');
+    Db::name(Projects::JOB)->where('id', $job)->update(['lease_until' => 0]);
+    expectHeadphone(ProjectWorker::tick($job), 'Image worker did not read the created tasks');
+    $generating = $projects->detail($generating['id']);
+    expectHeadphone($generating['outputs'][0]['status'] === 'running', 'An image with unsettled billing must wait before being published');
+    HeadphoneImageFixture::$settlingFirstImage = false;
+    $generating = $generate($generating);
     $titles = array_column($plan['panels'], 'title');
-    expectHeadphone($generating['status'] === 'ready' && $generating['section_count'] === 4
-        && array_column($generating['sections'], 'title') === $titles, 'The four distinct headphone panels did not publish');
+    expectHeadphone($generating['status'] === 'ready' && $generating['section_count'] === 5
+        && array_column($generating['sections'], 'title') === $titles, 'The five distinct headphone panels did not publish');
     expectHeadphone(array_column(HeadphoneImageFixture::$requests, 'authorized_visible_text') === array_map(
         static fn(string $title): array => [$title], $titles
     ), 'Each image task must get its own title without template labels');
+    expectHeadphone(array_column(HeadphoneImageFixture::$requests, 'image_observation') === array_column(array_slice($plan['panels'], 3), 'image_observation'),
+        'Extracted visual observations must accompany their respective image requests');
     $long = getimagesize($projects->preview($generating['id'], $generating['render_hash']));
-    expectHeadphone($long[0] === 1072 && $long[1] === 2412, 'Expected four ordered 16:9 panels in the long image');
-    echo "PASS original headphone photo: 6 screens stopped with a 4-screen suggestion, duplicate and invented facts rejected, 4 distinct image requests and long preview at zero points\n";
+    expectHeadphone($long[0] === 1072 && $long[1] === 3015, 'Expected five ordered 16:9 panels in the long image');
+
+    HeadphoneVisionFixture::$reply['panels'] = [$plan['panels'][0], $plan['panels'][3], $plan['panels'][4]];
+    HeadphoneImageFixture::$uncertainTasks = [7];
+    $partial = $generate($start(3, ''));
+    expectHeadphone($partial['status'] === 'failed' && $partial['error_code'] === 'MARKET_REVIEW'
+        && array_column($partial['outputs'], 'status') === ['success', 'failed', 'success']
+        && count(HeadphoneImageFixture::$requests) === 8, 'A missing receipt must end the job and preserve other image results');
+    expectHeadphone(is_file($projects->previewPanel($partial['id'], 's03', $partial['outputs'][2]['preview_hash'])),
+        'The last successful image must still be readable');
+
+    HeadphoneVisionFixture::$settled = false;
+    $unsettled = $start(3, '', '-billing');
+    expectHeadphone($unsettled['status'] === 'failed' && $unsettled['job']['state'] === 'failed'
+        && $unsettled['error_code'] === 'MARKET_REVIEW' && count(HeadphoneImageFixture::$requests) === 8,
+        'Unsettled planning must fail without submitting any image requests');
+    HeadphoneVisionFixture::$settled = true;
+    HeadphoneImageFixture::$rejectBeforeCreate = true;
+    $rejected = $generate($start(3, '', '-rejected'));
+    expectHeadphone($rejected['status'] === 'failed' && $rejected['error_code'] === 'PANEL_GENERATION_FAILED'
+        && array_column($rejected['outputs'], 'status') === ['failed', 'success', 'success']
+        && count(HeadphoneImageFixture::$requests) === 10, 'A refused submit must fail without waiting for a receipt');
+    $failed = DetailAdministration::lists($tenant, 1, 'failed');
+    expectHeadphone($failed['count'] === 4 && array_unique(array_column($failed['lists'], 'status')) === ['failed'],
+        'All failed projects must appear under the failed filter');
+    Db::name(Projects::PROJECT)->where(['id' => $partial['id'], 'tenant_id' => $tenant])->update(['status' => 'needs_attention']);
+    Db::name(Projects::PROJECT)->where(['id' => $unsettled['id'], 'tenant_id' => $tenant])->update(['status' => 'draft']);
+    expectHeadphone($projects->detail($partial['id'])['status'] === 'failed'
+        && DetailAdministration::detail($tenant, $partial['id'])['status'] === 'failed'
+        && DetailAdministration::lists($tenant, 1, 'failed')['count'] === 4
+        && DetailAdministration::lists($tenant, 1, 'draft')['count'] === 0,
+        'Older review records must appear as failed and remain filterable');
+    echo "PASS five image-backed headphone panels, image-only submission, no duplicate image submit, terminal receipt failures and partial downloads at zero points\n";
 } finally {
     Db::rollback();
     unlink($file);
