@@ -297,6 +297,17 @@ try {
         'e01' => 'Rich stereo sound', 'e02' => 'ambient edge lighting', 'e03' => 'Up to 10 hours of playback',
         'e04' => 'Wireless pairing', 'e05' => 'Capacity: 1,000 mAh', 'e06' => 'Bang & Olufsen',
     ], 'Inline feature lists should preserve independent facts without splitting numbers or brands');
+    $coverSummary = $directions;
+    $coverSummary['style'] = str_repeat('Neutral contrast. ', 17);
+    $coverSummary['panels'][0]['copy'] = 'Up to 10 hours of playback';
+    $coverSummary['panels'][0]['evidence_id'] = 'e03';
+    $coverSummary['panels'][1]['evidence_id'] = 'e03';
+    $coverSummary['panels'][1]['title'] = 'Enjoy your playlist around the workbench';
+    $acceptedSummary = DetailPanelMarket::validateDirections($inlineProfile, DetailPlan::encode($coverSummary));
+    checkDetail(count($acceptedSummary['sections']) === 2 && mb_strlen($acceptedSummary['sections'][0]['style']) <= 240,
+        'The cover can summarize facts and the later panels may explain them');
+    $coverSummary['panels'][0]['copy'] = 'Up to 20 hours of playback';
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($inlineProfile, DetailPlan::encode($coverSummary)));
     $invalidReference = $directions;
     $invalidReference['panels'][1]['product_reference'] = 3;
     rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($invalidReference)));
