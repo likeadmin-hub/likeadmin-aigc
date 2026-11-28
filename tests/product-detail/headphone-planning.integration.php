@@ -85,6 +85,7 @@ final class HeadphoneImageFixture
             self::$rejectBeforeCreate = false;
             throw new RuntimeException('Simulated image submit refusal');
         }
+        expectHeadphone(str_contains($params['prompt'], '文案将在服务器排版'), 'Only artwork may be sent for image generation');
         self::$requests[] = DetailPlan::decode(substr($params['prompt'], strrpos($params['prompt'], "\n") + 1));
         $task = count(self::$requests);
         $onCreated(['id' => $task]);
@@ -221,9 +222,8 @@ try {
     $titles = array_column($plan['panels'], 'title');
     expectHeadphone($generating['status'] === 'ready' && $generating['section_count'] === 5
         && array_column($generating['sections'], 'title') === $titles, 'The five distinct headphone panels did not publish');
-    expectHeadphone(array_column(HeadphoneImageFixture::$requests, 'authorized_visible_text') === array_map(
-        static fn(string $title): array => [$title], $titles
-    ), 'Each image task must get its own title without template labels');
+    expectHeadphone(array_column(HeadphoneImageFixture::$requests, 'authorized_visible_text') === [],
+        'Market images must not be asked to render seller copy');
     expectHeadphone(array_column(HeadphoneImageFixture::$requests, 'image_observation') === array_column(array_slice($plan['panels'], 3), 'image_observation'),
         'Extracted visual observations must accompany their respective image requests');
     $long = getimagesize($projects->preview($generating['id'], $generating['render_hash']));

@@ -184,7 +184,11 @@ final class ProjectWorker
                         $running++;
                         continue;
                     }
-                    $resource = $progress['panel_resources'][$key] = self::storeBackground($job, $asset);
+                    $resource = self::storeBackground($job, $asset);
+                    if (!empty($screen['server_copy'])) {
+                        $resource = self::preparePanel($job, $input, $screen, $resource);
+                    }
+                    $progress['panel_resources'][$key] = $resource;
                 }
                 $progress['panel_previews'][$key] = RenderRuntime::configured()->publishPanel(
                     self::directory($job), $resource['sha256'], $ratio
@@ -243,7 +247,7 @@ final class ProjectWorker
         try {
             if ($generated) {
                 foreach ($input['layout']['sections'] as &$section) {
-                    unset($section['image_observation'], $section['seller_fact']);
+                    unset($section['image_observation'], $section['seller_fact'], $section['server_copy']);
                 }
                 unset($section);
                 foreach ($generated as $key => $record) {
@@ -253,6 +257,9 @@ final class ProjectWorker
                     $name = 'generated-' . $key . '.img';
                     self::stageStoredImage($job, $record, $stage . '/' . $name);
                     $input['layout']['generated'][$key] = $name;
+                    if (!empty($record['used_reference'])) {
+                        $input['layout']['reference_panels'][] = $key;
+                    }
                 }
             } else {
                 ProjectAssets::stage($input['assets'], $stage);
@@ -297,7 +304,32 @@ final class ProjectWorker
 
     private static function storeBackground(array $job, array $asset): array
     {
-        $bytes = DetailMarket::backgroundBytes($asset, (int)$job['tenant_id']);
+        return self::storeImage($job, DetailMarket::backgroundBytes($asset, (int)$job['tenant_id']));
+    }
+
+    private static function preparePanel(array $job, array $input, array $screen, array $resource): array
+    {
+        $worker = RenderRuntime::configured();
+        $root = self::directory($job);
+        $ratio = $input['layout']['aspect_ratio'];
+        $copy = ['title' => $screen['title'], 'language' => $input['layout']['language'],
+            'copy' => implode("\n", $screen['blocks'][0]['copy'])];
+        $prepared = $worker->preparePanel($root, $resource['sha256'], $ratio, $copy);
+        $usedReference = $prepared === 'reference';
+        if ($usedReference) {
+            $slot = (int)substr($screen['photo']['file'], 8) - 1;
+            $reference = $input['assets'][$slot] ?? null;
+            if (!$reference) {
+                throw new DetailError('ASSET_FORBIDDEN', '分屏缺少原商品图');
+            }
+            $photo = self::storeImage($job, ProjectAssets::verifiedBytes($reference));
+            $prepared = $worker->preparePanel($root, $photo['sha256'], $ratio, $copy, true);
+        }
+        return ['sha256' => $prepared, 'source_sha256' => $resource['sha256'], 'used_reference' => $usedReference];
+    }
+
+    private static function storeImage(array $job, string $bytes): array
+    {
         $directory = self::directory($job);
         if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new DetailError('BACKGROUND_FAILED', '无法准备背景素材目录');

@@ -145,6 +145,38 @@ final class RenderRuntime
         return $record;
     }
 
+    public function preparePanel(string $root, string $source, string $ratio, array $copy, bool $trustedPhoto = false): string
+    {
+        $root = realpath($root);
+        $fonts = realpath($this->fontDirectory);
+        if ($root === false || $fonts === false || !self::isHash($source)) {
+            throw new RuntimeException('分屏排版素材或字体不可用');
+        }
+        $input = tempnam($root, '.panel-copy-');
+        if ($input === false) {
+            throw new RuntimeException('分屏排版目录不可写');
+        }
+        try {
+            $json = DetailPlan::encode($copy);
+            if (dirname($input) !== $root || file_put_contents($input, $json) !== strlen($json)) {
+                throw new RuntimeException('无法保存分屏排版输入');
+            }
+            $renderer = dirname(__DIR__, 4) . '/apps/aigc_product_detail/worker/render.py';
+            $command = [$this->python, '-B', $renderer, '--output', $root, '--prepare-panel', $input,
+                '--source', $source, '--ratio', $ratio, '--fonts', $fonts];
+            if ($trustedPhoto) {
+                $command[] = '--trusted-photo';
+            }
+            $prepared = trim(self::run($command));
+            if ((!$trustedPhoto && $prepared === 'reference') || self::isHash($prepared)) {
+                return $prepared;
+            }
+            throw new RuntimeException('分屏排版结果无效');
+        } finally {
+            unlink($input);
+        }
+    }
+
     public static function partialPanel(string $root, array $record, string $source, string $ratio): string
     {
         $filename = self::panelFilename($source, $ratio);

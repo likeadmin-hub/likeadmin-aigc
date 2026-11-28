@@ -4,11 +4,12 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_product_detail;
 
 use app\common\service\ai\StudioMediaInputService;
-use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\open_platform\{OpenException, OpenSafeHttp};
 
 final class ProjectAssets
 {
     private const MAX_BYTES = 10 * 1024 * 1024;
+    private const LOAD_BUDGET_SECONDS = 75;
 
     public static function snapshot(int $tenant, int $user, mixed $images, int $max = DetailSettings::MAX_IMAGES, bool $optional = false): array
     {
@@ -28,8 +29,9 @@ final class ProjectAssets
         }, $images);
         try {
             $owned = StudioMediaInputService::validateImages($tenant, $user, $refs, $max);
-            return array_map(static function (array $asset): array {
-                $bytes = self::bytes($asset);
+            $deadline = microtime(true) + self::LOAD_BUDGET_SECONDS;
+            return array_map(static function (array $asset) use ($deadline): array {
+                $bytes = self::bytes($asset, $deadline);
                 $info = @getimagesizefromstring($bytes);
                 if (!$info || !in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP], true)
                     || $info[0] * $info[1] > 24_000_000) {
@@ -49,14 +51,21 @@ final class ProjectAssets
 
     public static function visionInputs(array $assets): array
     {
-        return array_map(static function (array $asset): string {
-            $bytes = self::bytes($asset);
-            if (!hash_equals($asset['sha256'], hash('sha256', $bytes))) {
-                throw new DetailError('ASSET_FORBIDDEN', '确认后的商品素材发生变化');
-            }
+        $deadline = microtime(true) + self::LOAD_BUDGET_SECONDS;
+        return array_map(static function (array $asset) use ($deadline): string {
+            $bytes = self::verifiedBytes($asset, $deadline);
             $mime = getimagesizefromstring($bytes)['mime'];
             return 'data:' . $mime . ';base64,' . base64_encode($bytes);
         }, $assets);
+    }
+
+    public static function verifiedBytes(array $asset, ?float $deadline = null): string
+    {
+        $bytes = self::bytes($asset, $deadline ?? (microtime(true) + self::LOAD_BUDGET_SECONDS));
+        if (!hash_equals($asset['sha256'], hash('sha256', $bytes))) {
+            throw new DetailError('ASSET_FORBIDDEN', '确认后的商品素材发生变化');
+        }
+        return $bytes;
     }
 
     public static function filename(int $slot): string
@@ -74,18 +83,16 @@ final class ProjectAssets
 
     public static function stage(array $assets, string $directory, string $kind = 'product'): void
     {
+        $deadline = microtime(true) + self::LOAD_BUDGET_SECONDS;
         foreach ($assets as $slot => $asset) {
-            $bytes = self::bytes($asset);
-            if (!hash_equals($asset['sha256'], hash('sha256', $bytes))) {
-                throw new DetailError('ASSET_FORBIDDEN', '确认后的商品素材发生变化');
-            }
+            $bytes = self::verifiedBytes($asset, $deadline);
             if (file_put_contents($directory . '/' . ($kind === 'logo' ? 'logo-' . ($slot + 1) . '.img' : self::filename($slot)), $bytes) !== strlen($bytes)) {
                 throw new DetailError('ASSET_TRANSFER_FAILED', '无法准备商品素材');
             }
         }
     }
 
-    private static function bytes(array $owned): string
+    private static function bytes(array $owned, float $deadline): string
     {
         // Revalidate tenant/user ownership and resolve a fresh signed storage URL.
         [$input] = StudioMediaInputService::visionInputs([$owned]);
@@ -93,12 +100,36 @@ final class ProjectAssets
             $comma = strpos($input, ',');
             $bytes = $comma === false ? false : base64_decode(substr($input, $comma + 1), true);
         } else {
-            $reply = OpenSafeHttp::get($input, self::MAX_BYTES, 12);
-            $bytes = $reply['status'] >= 200 && $reply['status'] < 300 ? $reply['body'] : false;
+            $bytes = self::download($input, $deadline);
         }
         if (!is_string($bytes) || $bytes === '' || strlen($bytes) > self::MAX_BYTES) {
             throw new DetailError('ASSET_TRANSFER_FAILED', '商品素材读取失败或超过 10 MB');
         }
         return $bytes;
+    }
+
+    private static function download(string $url, float $deadline): string
+    {
+        $backoff = [0, 200000, 500000];
+        foreach ($backoff as $pause) {
+            $remaining = $deadline - microtime(true) - $pause / 1000000;
+            if ($remaining < 1) {
+                break;
+            }
+            if ($pause) {
+                usleep($pause);
+            }
+            try {
+                return OpenSafeHttp::get($url, self::MAX_BYTES, min(12, (int)$remaining))['body'];
+            } catch (OpenException $error) {
+                $transient = $error->errorType === 'asset_fetch_failed'
+                    && ($error->getMessage() === '素材连接失败'
+                        || preg_match('/HTTP (429|500|502|503|504)$/D', $error->getMessage()));
+                if (!$transient) {
+                    throw new DetailError('ASSET_TRANSFER_FAILED', '商品图无法读取，请确认素材仍可用');
+                }
+            }
+        }
+        throw new DetailError('ASSET_TRANSFER_FAILED', '商品图暂时连接失败，请稍后重新创作');
     }
 }

@@ -282,6 +282,16 @@ try {
         ],
     ];
     $marketPlan = DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions));
+    $packProfile = $profile;
+    $packProfile['creation']['language'] = 'en';
+    $packProfile['creation']['selling_points'] = '三件套';
+    $packReply = $directions;
+    $packReply['panels'][1]['evidence_id'] = 'e01';
+    $packReply['panels'][1]['title'] = '3-Piece Set With Pillowcases';
+    $packReply['panels'][1]['copy'] = 'Includes 1 Comforter';
+    $pack = DetailPanelMarket::planDirections($packProfile, DetailPlan::encode($packReply))['sections'][1];
+    checkDetail($pack['title'] === '3-Piece Set' && $pack['blocks'][0]['copy'] === [] && $pack['server_copy'],
+        'A seller-supplied pack count must not authorize model-added item names');
     checkDetail($marketPlan['sections'][0]['composition'] === 'cover'
         && $marketPlan['sections'][0]['direction'] === $directions['panels'][0]['prompt']
         && $marketPlan['sections'][1]['title'] === 'At the workbench', 'Whole-page model output lost its reading order');

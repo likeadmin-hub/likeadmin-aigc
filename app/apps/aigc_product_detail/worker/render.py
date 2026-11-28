@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import struct
+import subprocess
 import tempfile
 import unicodedata
 from dataclasses import dataclass
@@ -33,6 +34,8 @@ IMAGE_FORMATS = ("JPEG", "PNG", "WEBP")
 SAFE_ID = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 SAFE_IMAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}")
 TEXT_PARTS = re.compile(r"[\u3400-\u9fff]|[^\S\n]+|[^\s\u3400-\u9fff]+")
+OCR_LANGUAGES = {"zh": "chi_sim", "zh-Hant": "chi_tra", "ja": "jpn", "ko": "kor",
+                 "ru": "rus", "ar": "ara", "hi": "hin", "th": "tha"}
 SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
 # LittleCMS generates a profile with the current creation time. Fix that
 # metadata so identical pixels and inputs give identical output files.
@@ -94,7 +97,7 @@ def text_value(value, limit):
 
 def load_layout(document):
     object_fields(document, ("schema_version", "template", "output_profile", "sections"),
-                  ("aspect_ratio", "language", "logos", "background", "background_section", "generated"))
+                  ("aspect_ratio", "language", "logos", "background", "background_section", "generated", "reference_panels"))
     template = document["template"]
     modular = template in (MODULAR, GENERATED)
     if (type(document["schema_version"]) is not int or document["schema_version"] !=
@@ -187,11 +190,13 @@ def load_layout(document):
         raise LayoutError("背景归属与模板不匹配")
     if template == GENERATED:
         generated = document.get("generated")
+        reference_panels = document.get("reference_panels", [])
         if (not isinstance(generated, dict) or set(generated) != keys
             or any(filename != f"generated-{key}.img" for key, filename in generated.items())
-            or "background" in document):
+            or "background" in document or not isinstance(reference_panels, list)
+            or any(not isinstance(key, str) or key not in keys for key in reference_panels)):
             raise LayoutError("必须为每一屏提供一张独立生图结果")
-    elif "generated" in document:
+    elif "generated" in document or "reference_panels" in document:
         raise LayoutError("生图结果与模板不匹配")
     return {**document, "sections": normalized}
 
@@ -595,6 +600,90 @@ def fit_generated(source, dimensions):
     return ImageOps.fit(source.convert("RGB"), dimensions, Image.Resampling.LANCZOS)
 
 
+def art_contains_text(image, language):
+    tool = os.environ.get("AIGC_PRODUCT_DETAIL_TESSERACT") or shutil.which("tesseract")
+    if not tool:
+        return None
+    languages = ["eng"]
+    if language in OCR_LANGUAGES:
+        languages.append(OCR_LANGUAGES[language])
+    scan = ImageOps.contain(image.convert("L"), (1500, 1500), Image.Resampling.LANCZOS)
+    encoded = BytesIO()
+    scan.save(encoded, format="PNG")
+    try:
+        available = subprocess.run([tool, "--list-langs"], check=True, capture_output=True, text=True, timeout=3)
+        if not set(languages).issubset(available.stdout.splitlines()):
+            return None
+        result = subprocess.run([tool, "stdin", "stdout", "-l", "+".join(languages), "--psm", "11", "tsv"],
+                                input=encoded.getvalue(), check=True, capture_output=True, timeout=12)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = {}
+    for row in result.stdout.decode("utf-8", errors="replace").splitlines()[1:]:
+        fields = row.split("\t", 11)
+        if len(fields) != 12 or fields[0] != "5":
+            continue
+        confidence = float(fields[10])
+        if confidence >= 55:
+            letters = ''.join(char for char in fields[11] if char.isalnum())
+            lines[tuple(fields[1:5])] = lines.get(tuple(fields[1:5]), "") + letters
+    return any(len(line) >= 2 for line in lines.values())
+
+
+def prepare_panel(root, source, ratio, layout, fonts_directory, trusted_photo):
+    if not re.fullmatch(r"[a-f0-9]{64}", source) or ratio not in RATIOS:
+        raise LayoutError("分屏图片或比例无效")
+    original, checksum = read_source(root, f"background-{source}.img")
+    if checksum != source:
+        raise LayoutError("分屏来源校验失败")
+    object_fields(layout, ("title", "copy", "language"))
+    title = text_value(layout["title"], 100)
+    copy = text_value(layout["copy"], 360) if layout["copy"] else ""
+    language = layout["language"]
+    if not trusted_photo and art_contains_text(original, language) is not False:
+        return "reference"
+
+    width, height = output_dimensions(ratio)
+    wide = width / height > 1.25
+    margin = round(min(width, height) * 0.065)
+    if wide:
+        text_width = round(width * 0.35)
+        art = Box(text_width, 0, width - text_width, height)
+        text = Box(margin, height // 5, text_width - 2 * margin, height * 3 // 5)
+    else:
+        band = round(height * (0.30 if copy else 0.21))
+        art = Box(0, band, width, height - band)
+        text = Box(margin, margin, width - 2 * margin, band - 2 * margin)
+    canvas = Image.new("RGB", (width, height), "#f4f0e9")
+    artwork = original.convert("RGBA")
+    if trusted_photo:
+        artwork = ImageOps.contain(artwork, (art.width, art.height), Image.Resampling.LANCZOS)
+    else:
+        artwork = ImageOps.fit(artwork, (art.width, art.height), Image.Resampling.LANCZOS)
+    canvas.paste(artwork, (art.x + (art.width - artwork.width) // 2, art.y + (art.height - artwork.height) // 2), artwork)
+    fonts = Fonts(fonts_directory, language)
+    draw = ImageDraw.Draw(canvas)
+    title_height = text.height if not copy else round(text.height * 0.54)
+    draw_modular_copy(fonts, draw, title, Box(text.x, text.y, text.width, title_height), "bold",
+                      max(18, round(min(width, height) * 0.062)), "#25201d", 3)
+    if copy:
+        gap = max(4, margin // 5)
+        draw_modular_copy(fonts, draw, copy, Box(text.x, text.y + title_height + gap, text.width,
+                                               text.height - title_height - gap), "regular",
+                          max(14, round(min(width, height) * 0.032)), "#4b4139", 3)
+
+    with tempfile.NamedTemporaryFile(prefix=".panel-", dir=root) as work:
+        canvas.save(work, format="PNG", icc_profile=SRGB_BYTES)
+        work.flush()
+        digest = sha256(Path(work.name).read_bytes())
+        path = root / f"background-{digest}.img"
+        try:
+            os.link(work.name, path)
+        except FileExistsError:
+            pass
+    return digest
+
+
 def publish_panel(root, source, ratio):
     if not re.fullmatch(r"[a-f0-9]{64}", source) or ratio not in RATIOS:
         raise LayoutError("分屏图片或比例无效")
@@ -679,11 +768,16 @@ def render(document, assets, fonts_directory, output):
                 "width": dimensions[0], "height": dimensions[1], "photo": photo,
             })
             if layout["template"] in (MODULAR, GENERATED):
+                if section["key"] in layout.get("reference_panels", []):
+                    scene_source = "original"
+                elif generated or layout.get("background_section") == section["key"]:
+                    scene_source = "market"
+                else:
+                    scene_source = "original" if any(block["module"] == "scene" for block in section["blocks"]) else None
                 manifest["sections"][-1].update(
                     modules=[block["module"] for block in section["blocks"]],
                     composition=section["composition"],
-                    scene_source="market" if generated or layout.get("background_section") == section["key"] else
-                    "original" if any(block["module"] == "scene" for block in section["blocks"]) else None,
+                    scene_source=scene_source,
                 )
                 if generated:
                     manifest["sections"][-1]["generated_sha256"] = sources[generated[section["key"]]][1]
@@ -723,6 +817,8 @@ def without_section(output, source_hash, omitted):
     layout["sections"] = [section for section in layout["sections"] if section["key"] != omitted]
     if "generated" in layout:
         layout["generated"].pop(omitted, None)
+    if omitted in layout.get("reference_panels", []):
+        layout["reference_panels"].remove(omitted)
     with tempfile.TemporaryDirectory(prefix=".remove-", dir=output) as work_path:
         work = Path(work_path)
         width, height = remaining[0]["width"], remaining[0]["height"]
@@ -757,13 +853,20 @@ def main():
     mode.add_argument("--layout", type=Path)
     mode.add_argument("--omit-section")
     mode.add_argument("--panel-preview")
+    mode.add_argument("--prepare-panel", type=Path)
     parser.add_argument("--assets", type=Path)
     parser.add_argument("--fonts", type=Path)
     parser.add_argument("--source")
     parser.add_argument("--ratio")
+    parser.add_argument("--trusted-photo", action="store_true")
     args = parser.parse_args()
     try:
-        if args.panel_preview is not None:
+        if args.prepare_panel is not None:
+            if args.source is None or args.fonts is None:
+                parser.error("--prepare-panel requires --source and --fonts")
+            result = prepare_panel(args.output, args.source, args.ratio, json.loads(args.prepare_panel.read_bytes()),
+                                   args.fonts, args.trusted_photo)
+        elif args.panel_preview is not None:
             result = publish_panel(args.output, args.panel_preview, args.ratio)
         elif args.omit_section is not None:
             if args.source is None:
