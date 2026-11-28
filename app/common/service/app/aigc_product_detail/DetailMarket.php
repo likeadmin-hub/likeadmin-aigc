@@ -131,7 +131,14 @@ final class DetailMarket
             '_result_validator' => static function (array $response) use ($profile, $generated, &$parsed): void {
                 try {
                     $text = (string)($response['content'] ?? '');
-                    $parsed = $generated ? DetailPanelMarket::validateDirections($profile, $text) : self::validatePlan($profile, $text);
+                    if ($generated) {
+                        if (in_array($response['finish_reason'] ?? '', ['content_filter', 'refusal', 'safety'], true)) {
+                            throw new DetailError('PLAN_INVALID', '视觉策划未返回可用内容');
+                        }
+                        $parsed = DetailPanelMarket::planDirections($profile, $text);
+                    } else {
+                        $parsed = self::validatePlan($profile, $text);
+                    }
                 } catch (\Throwable $error) {
                     throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE', 0, $error);
                 }

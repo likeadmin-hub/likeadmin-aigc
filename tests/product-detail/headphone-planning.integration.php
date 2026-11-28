@@ -259,7 +259,17 @@ try {
         && DetailAdministration::lists($tenant, 1, 'failed')['count'] === 4
         && DetailAdministration::lists($tenant, 1, 'draft')['count'] === 0,
         'Older review records must appear as failed and remain filterable');
+    $unsafe = $plan['panels'][1];
+    $unsafe['copy'] = '深度降噪 40 dB';
+    HeadphoneVisionFixture::$reply['panels'] = [$plan['panels'][0], $unsafe];
+    $recovered = $generate($start(3, '降噪、立体环绕音', '-short-reply'));
+    $recoveredRequests = array_slice(HeadphoneImageFixture::$requests, 10);
+    expectHeadphone($recovered['status'] === 'ready' && $recovered['section_count'] === 3
+        && array_column($recoveredRequests, 'seller_fact') === ['降噪', '立体环绕音']
+        && !str_contains(DetailPlan::encode($recoveredRequests), '40 dB'),
+        'A short reply must recover from independent seller facts without passing invented specifications to image generation');
     echo "PASS five image-backed headphone panels, image-only submission, no duplicate image submit, terminal receipt failures and partial downloads at zero points\n";
+    echo "PASS short planner reply recovered without additional planner requests or invented specifications\n";
 } finally {
     Db::rollback();
     unlink($file);
