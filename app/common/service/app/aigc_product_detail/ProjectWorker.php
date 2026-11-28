@@ -242,6 +242,10 @@ final class ProjectWorker
         }
         try {
             if ($generated) {
+                foreach ($input['layout']['sections'] as &$section) {
+                    unset($section['image_observation']);
+                }
+                unset($section);
                 foreach ($generated as $key => $record) {
                     if (preg_match('/\As\d{2}\z/', $key) !== 1) {
                         throw new DetailError('PANEL_GENERATION_FAILED', '分屏生图素材标识无效');
