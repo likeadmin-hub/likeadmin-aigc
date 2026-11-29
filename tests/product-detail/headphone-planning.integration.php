@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use app\common\enum\FileEnum;
 use app\common\service\app\aigc_image\AigcImageService;
-use app\common\service\app\aigc_product_detail\{DetailAdministration, DetailError, DetailMarketConfig, DetailPanelMarket, DetailPlan, Projects, ProjectWorker};
+use app\common\service\app\aigc_product_detail\{DetailAdministration, DetailCreationForm, DetailError, DetailMarketConfig, DetailPanelMarket, DetailPlan, DetailSettings, Projects, ProjectWorker};
 use app\common\service\power\MarketTextModelRuntimeService;
 use think\facade\Db;
 
@@ -71,13 +71,26 @@ final class HeadphoneImageFixture
 
     public static function marketModelOptions(int $tenant): array
     {
-        return [['id' => 'image-fixture', 'name' => 'Image fixture', 'available' => true, 'ratio_options' => ['16:9'],
-            'supports_reference_images' => true, 'default_quality' => 'standard']];
+        return [['id' => 'image-fixture', 'name' => 'Image fixture', 'available' => true,
+            'ratio_options' => ['16:9', '9:16', '3:4'], 'supports_reference_images' => true, 'default_quality' => '1k',
+            'resolution_options' => [
+                ['value' => '1k', 'label' => '1K'], ['value' => '2k', 'label' => '2K'], ['value' => '4k', 'label' => '4K'],
+            ],
+            'skus' => [
+                ['quality_options' => ['1k'], 'ratio_options' => ['16:9', '9:16']],
+                ['quality_options' => ['2k'], 'ratio_options' => ['16:9', '3:4']],
+                ['quality_options' => ['4k'], 'ratio_options' => ['3:4']],
+            ],
+        ]];
     }
 
     public static function estimateMarketModel(int $tenant, array $params, array $options, string $app): array
     {
-        return ['billing_unit' => 'image', 'market_sku_id' => 3, 'user_charge_points' => 0, 'tenant_cost_points' => 0];
+        return match ($params['quality']) {
+            '2k' => ['billing_unit' => 'image', 'market_sku_id' => 4, 'user_charge_points' => 7, 'tenant_cost_points' => 5],
+            '4k' => ['billing_unit' => 'token', 'market_sku_id' => 5, 'user_charge_points' => 0, 'tenant_cost_points' => 0],
+            default => ['billing_unit' => 'image', 'market_sku_id' => 3, 'user_charge_points' => 0, 'tenant_cost_points' => 0],
+        };
     }
 
     public static function existingMarketSubmission(int $tenant, int $user, array $params, string $app): ?array
@@ -152,6 +165,36 @@ try {
         'enabled' => true, 'planning_model' => 'vision-fixture', 'background_model' => 'image-fixture',
     ]));
     $projects = new Projects($tenant, $user);
+    $auto = DetailMarketConfig::effective($tenant);
+    $autoQuote = $projects->creationPricing('16:9', 'generated', 2);
+    expectHeadphone($auto['panel_resolution'] === 'auto' && $autoQuote['background']['user_points'] === 0.0,
+        'Existing settings should quote the model default');
+    expectHeadphone(array_column(DetailMarketConfig::admin($tenant)['background_models'][0]['resolution_options'], 'value') === ['1k', '2k'],
+        'Token-based tiers should not appear for A+ panels');
+    DetailMarketConfig::save($tenant, array_replace($auto, ['panel_resolution' => '2k']));
+    $configured = DetailSettings::options($tenant)['creation_form'];
+    $explicitQuote = $projects->creationPricing('16:9', 'generated', 2);
+    $explicitPanel = DetailPanelMarket::quote($tenant, '3:4', 2);
+    expectHeadphone(array_diff(['16:9', '3:4'], array_column($configured['options']['aspect_ratio'], 'value')) === []
+        && count($configured['options']['aspect_ratio']) === 2 && $configured['defaults']['aspect_ratio'] !== '9:16',
+        'Only ratios supported by the selected tier should be available');
+    expectHeadphone($explicitQuote['background']['user_points'] === 14.0 && $explicitQuote['quote_key'] !== $autoQuote['quote_key']
+        && $explicitPanel['params']['market_sku_id'] === 4 && $explicitPanel['params']['quality'] === '2k',
+        'Selected resolution must control the quote key, SKU and points');
+    expectHeadphone(DetailCreationForm::dimensions('3:4') === [1080, 1440], 'Resolution must not change the export size');
+    try {
+        $projects->creationPricing('9:16', 'generated', 2);
+        throw new RuntimeException('An unsupported ratio received a quote');
+    } catch (DetailError $error) {
+        expectHeadphone($error->errorCode === 'MODEL_UNAVAILABLE', 'Unexpected unsupported-ratio error');
+    }
+    try {
+        DetailMarketConfig::save($tenant, array_replace($auto, ['panel_resolution' => '4k']));
+        throw new RuntimeException('An incompatible resolution was saved');
+    } catch (DetailError $error) {
+        expectHeadphone($error->errorCode === 'MODEL_UNAVAILABLE', 'Unexpected resolution validation error');
+    }
+    DetailMarketConfig::save($tenant, $auto);
     $start = static function (int $count, string $sellingPoints = '降噪、立体环绕音', string $tag = '', string $language = 'zh') use ($projects, $uri): array {
         $quote = $projects->creationPricing('16:9', 'generated', $count);
         expectHeadphone($quote['background']['user_points'] == 0, 'Expected zero-cost testing');

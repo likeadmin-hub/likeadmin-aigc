@@ -15,7 +15,7 @@ final class DetailSettings
 
     public static function options(?int $tenant = null): array
     {
-        return [
+        $options = [
             'template' => DetailPlan::TEMPLATE,
             'output_profile_code' => DetailPlan::OUTPUT,
             'languages' => self::LANGUAGES,
@@ -25,6 +25,29 @@ final class DetailSettings
             'creation_form' => DetailCreationForm::schema(),
             ...$tenant !== null ? ['generated_image_limits' => self::modelImageLimits($tenant)] : [],
         ];
+        if ($tenant === null) {
+            return $options;
+        }
+        $config = DetailMarketConfig::effective($tenant);
+        if (!$config['enabled'] || $config['background_model'] === '') {
+            return $options;
+        }
+        try {
+            $ratios = DetailPanelMarket::availableRatios($tenant, $config);
+        } catch (DetailError) {
+            $ratios = [];
+        }
+        $form = &$options['creation_form'];
+        $form['options']['aspect_ratio'] = array_values(array_filter(
+            $form['options']['aspect_ratio'], static fn(array $option): bool => in_array($option['value'], $ratios, true)
+        ));
+        if (!in_array($form['defaults']['aspect_ratio'], $ratios, true)) {
+            $form['defaults']['aspect_ratio'] = $ratios[0] ?? '';
+        }
+        if ($ratios === []) {
+            $options['panel_generation_error'] = '当前分屏生图分辨率暂无可用的画面比例，请联系管理员。';
+        }
+        return $options;
     }
 
     public static function modelImageLimits(int $tenant): array

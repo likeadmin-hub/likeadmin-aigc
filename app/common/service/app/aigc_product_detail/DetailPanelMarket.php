@@ -33,31 +33,8 @@ PROMPT;
     public static function quote(int $tenant, string $ratio, int $count): array
     {
         $settings = DetailMarketConfig::planning($tenant);
-        $models = array_column(AigcImageService::marketModelOptions($tenant), null, 'id');
-        $model = $models[$settings['background_model']] ?? [];
-        if (empty($model['available']) || empty($model['supports_reference_images'])) {
-            throw new DetailError('MODEL_UNAVAILABLE', '请管理员配置支持商品参考图的 A+ 分屏生图模型');
-        }
-        if (!in_array($ratio, $model['ratio_options'], true)) {
-            throw new DetailError('MODEL_UNAVAILABLE', '当前分屏生图模型不支持此画面比例，请调整比例或联系管理员');
-        }
-        $params = [
-            'model_id' => (string)$model['id'], 'quality' => (string)$model['default_quality'],
-            'ratio' => $ratio, 'quantity' => 1,
-        ];
-        try {
-            // Quote preparation validates the reference slot, without submitting or downloading the image.
-            $estimate = AigcImageService::estimateMarketModel($tenant, $params + [
-                'prompt' => 'E-commerce product detail panel',
-                'reference_images' => ['https://example.invalid/aplus-reference.png'],
-            ], [], Projects::APP);
-        } catch (\Exception $error) {
-            throw new DetailError('MODEL_UNAVAILABLE', '当前生图模型无法为带商品参考图的分屏报价');
-        }
-        if (str_contains(strtolower($estimate['billing_unit']), 'token') || !empty($estimate['bills_reference_images'])) {
-            throw new DetailError('MODEL_UNAVAILABLE', '请配置支持固定单张报价的参考图生图规格');
-        }
-        $params['market_sku_id'] = (int)$estimate['market_sku_id'];
+        $model = self::configuredModel($tenant, $settings);
+        [$params, $estimate] = self::panelEstimate($tenant, $model, self::quality($settings, $model), $ratio);
         return [
             'purpose' => 'panels', 'model_name' => $model['name'], 'params' => $params, 'count' => $count,
             'guidance' => $settings['panel_prompt'],
@@ -66,6 +43,107 @@ PROMPT;
             'user_points' => round($estimate['user_charge_points'] * $count, 2),
             'tenant_points' => round($estimate['tenant_cost_points'] * $count, 2),
         ];
+    }
+
+    public static function resolutionOptions(int $tenant, array $model): array
+    {
+        if (empty($model['available']) || empty($model['supports_reference_images'])) {
+            return [];
+        }
+        $options = [];
+        foreach ($model['resolution_options'] ?? [] as $option) {
+            $quality = (string)$option['value'];
+            if ($quality === '' || $quality === 'auto') {
+                continue;
+            }
+            foreach (self::candidateRatios($model, $quality) as $ratio) {
+                try {
+                    self::panelEstimate($tenant, $model, $quality, $ratio);
+                    $options[] = ['value' => $quality, 'label' => (string)$option['label']];
+                    break;
+                } catch (DetailError) {
+                    // Another ratio may have an eligible fixed-price reference-image SKU.
+                }
+            }
+        }
+        return $options;
+    }
+
+    public static function availableRatios(int $tenant, array $settings): array
+    {
+        $model = self::configuredModel($tenant, $settings);
+        $quality = self::quality($settings, $model);
+        $ratios = [];
+        foreach (self::candidateRatios($model, $quality) as $ratio) {
+            try {
+                self::panelEstimate($tenant, $model, $quality, $ratio);
+                $ratios[] = $ratio;
+            } catch (DetailError) {
+                // Only expose ratios that can be quoted with a product reference.
+            }
+        }
+        return $ratios;
+    }
+
+    private static function configuredModel(int $tenant, array $settings): array
+    {
+        $models = array_column(AigcImageService::marketModelOptions($tenant), null, 'id');
+        $model = $models[$settings['background_model']] ?? [];
+        if (empty($model['available']) || empty($model['supports_reference_images'])) {
+            throw new DetailError('MODEL_UNAVAILABLE', '请管理员配置支持商品参考图的 A+ 分屏生图模型');
+        }
+        return $model;
+    }
+
+    private static function quality(array $settings, array $model): string
+    {
+        $configured = $settings['panel_resolution'];
+        if ($configured === 'auto') {
+            return (string)$model['default_quality'];
+        }
+        if (!in_array($configured, array_column($model['resolution_options'] ?? [], 'value'), true)) {
+            throw new DetailError('MODEL_UNAVAILABLE', '配置的分屏生图分辨率已不可用，请管理员重新选择');
+        }
+        return $configured;
+    }
+
+    private static function candidateRatios(array $model, string $quality): array
+    {
+        $schemaRatios = array_column(DetailCreationForm::schema()['options']['aspect_ratio'], 'value');
+        $skus = $model['skus'] ?? [];
+        if ($skus === []) {
+            return array_values(array_intersect($schemaRatios, $model['ratio_options']));
+        }
+        $ratios = [];
+        foreach ($skus as $sku) {
+            if ($quality === '' || empty($sku['quality_options']) || in_array($quality, $sku['quality_options'], true)) {
+                $ratios = array_merge($ratios, $sku['ratio_options'] ?? $model['ratio_options']);
+            }
+        }
+        return array_values(array_intersect($schemaRatios, $ratios));
+    }
+
+    private static function panelEstimate(int $tenant, array $model, string $quality, string $ratio): array
+    {
+        if (!in_array($ratio, self::candidateRatios($model, $quality), true)) {
+            throw new DetailError('MODEL_UNAVAILABLE', '当前分屏生图分辨率不支持此画面比例，请调整比例或联系管理员');
+        }
+        $params = ['model_id' => (string)$model['id'], 'quality' => $quality, 'ratio' => $ratio, 'quantity' => 1];
+        try {
+            // Quote preparation validates the reference slot without submitting or downloading an image.
+            $estimate = AigcImageService::estimateMarketModel($tenant, $params + [
+                'prompt' => 'E-commerce product detail panel',
+                'reference_images' => ['https://example.invalid/aplus-reference.png'],
+            ], [], Projects::APP);
+        } catch (\Exception) {
+            throw new DetailError('MODEL_UNAVAILABLE', '当前分屏生图分辨率或画面比例无法为带商品参考图的分屏报价');
+        }
+        if (str_contains(strtolower($estimate['billing_unit']), 'token') || !empty($estimate['bills_reference_images'])
+            || ($estimate['settlement_mode'] ?? 'reserved') !== 'reserved') {
+            throw new DetailError('MODEL_UNAVAILABLE', '请配置支持固定单张报价的参考图生图规格');
+        }
+        $params['market_sku_id'] = (int)$estimate['market_sku_id'];
+        return [$params, $estimate];
     }
 
     public static function directions(array $profile): array

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_product_detail;
 
 use app\common\service\app\aigc_image\AigcImageService;
+use app\common\service\power\MarketCatalogReadScope;
 use app\common\service\power\MarketTextModelRuntimeService;
 use think\facade\Db;
 
@@ -15,6 +16,7 @@ final class DetailMarketConfig
         'planning_model' => '',
         'planning_prompt' => '策划一组有统一叙事和视觉风格的电商详情页。以商品原始素材及已提供卖点为依据，用目标语言组织内容。',
         'background_model' => '',
+        'panel_resolution' => 'auto',
         'background_prompt' => '创作适合该商品和目标市场的无字电商背景。保持品牌风格统一，并给商品原图和排版留出干净空间。',
         'panel_prompt' => '创作电商详情页，布光、色彩、构图与信息层级应符合品牌商品摄影。每屏有明确主题，完整呈现为可独立发布的设计。',
     ];
@@ -26,14 +28,17 @@ final class DetailMarketConfig
 
     public static function admin(int $tenant): array
     {
-        return [
+        return MarketCatalogReadScope::run(static fn(): array => [
             'generation_config' => self::effective($tenant),
             'vision_models' => array_map(self::modelChoice(...), MarketTextModelRuntimeService::mediaOptions($tenant)),
-            'background_models' => array_values(array_map(self::modelChoice(...), array_filter(
-                AigcImageService::marketModelOptions($tenant), static fn(array $item): bool => !empty($item['available'])
+            'background_models' => array_values(array_map(static fn(array $model): array => self::modelChoice($model) + [
+                'resolution_options' => DetailPanelMarket::resolutionOptions($tenant, $model),
+            ], array_filter(
+                AigcImageService::marketModelOptions($tenant),
+                static fn(array $model): bool => !empty($model['available']) && !empty($model['supports_reference_images'])
             ))),
             'inheriting' => $tenant > 0 && self::saved($tenant) === null,
-        ];
+        ]);
     }
 
     public static function save(int $tenant, mixed $payload): void
@@ -50,17 +55,25 @@ final class DetailMarketConfig
             }
             $saved[$key] = trim($value);
         }
+        $previous = self::effective($tenant);
+        $resolution = array_key_exists('panel_resolution', $payload) ? $payload['panel_resolution']
+            : ($saved['background_model'] === $previous['background_model'] ? $previous['panel_resolution'] : 'auto');
+        if (!is_string($resolution) || !mb_check_encoding($resolution, 'UTF-8') || mb_strlen($resolution) > 80) {
+            throw new DetailError('INPUT_INVALID', '生图分辨率配置无效');
+        }
+        $saved['panel_resolution'] = $saved['background_model'] === '' ? 'auto' : (strtolower(trim($resolution)) ?: 'auto');
         if ($saved['enabled'] && (($saved['planning_model'] === '' && $saved['background_model'] === '')
             || ($saved['planning_model'] !== '' && $saved['planning_prompt'] === '')
             || ($saved['background_model'] !== '' && $saved['panel_prompt'] === ''))) {
             throw new DetailError('INPUT_INVALID', '请至少选择一个模型，并填写启用阶段的提示词');
         }
         if ($saved['enabled']) {
-            $options = self::admin($tenant);
-            foreach (['planning_model' => 'vision_models', 'background_model' => 'background_models'] as $key => $list) {
-                if ($saved[$key] !== '' && !in_array($saved[$key], array_column($options[$list], 'id'), true)) {
-                    throw new DetailError('MODEL_UNAVAILABLE', '所选算力市场模型不可用，请重新选择');
-                }
+            if ($saved['planning_model'] !== ''
+                && !in_array($saved['planning_model'], array_map('strval', array_column(MarketTextModelRuntimeService::mediaOptions($tenant), 'id')), true)) {
+                throw new DetailError('MODEL_UNAVAILABLE', '所选视觉策划模型不可用，请重新选择');
+            }
+            if ($saved['background_model'] !== '' && DetailPanelMarket::availableRatios($tenant, $saved) === []) {
+                throw new DetailError('MODEL_UNAVAILABLE', '所选生图分辨率暂无可用的分屏规格，请重新选择');
             }
         }
         Db::execute(
