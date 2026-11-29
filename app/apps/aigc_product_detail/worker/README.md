@@ -17,7 +17,7 @@ python tests/product-detail/six-screen.py \
 
 后台进程配置 `AIGC_PRODUCT_DETAIL_PYTHON` 指向虚拟环境中的 Python 可执行文件，`AIGC_PRODUCT_DETAIL_FONTS` 指向字体目录。PHP 渲染桥接器仅接收服务端准备的私有目录，返回经核验的产物回执。项目服务负责校验素材归属、托管文件和保存当前渲染指纹，再按项目权限提供下载。
 
-AI 分屏的标题与文案由渲染器绘制。安装 Tesseract 和英语识别数据以检查生图是否残留文字，另按支持的创作语言安装所需识别包。可用 `AIGC_PRODUCT_DETAIL_TESSERACT` 指定可执行文件，默认通过 worker 的 `PATH` 查找 `tesseract`。识别发现文字或识别环境不可用时，使用对应的已校验商品原图排版。该流程不额外调用算力。
+新建的 AI 分屏先策划并校验目标语言文案，由生图模型共同设计文字和画面，渲染器按顺序拼接分屏。采用服务器文字排版的历史任务继续按原方案完成。该方案使用 Tesseract 检查生图是否残留文字，可用 `AIGC_PRODUCT_DETAIL_TESSERACT` 指定可执行文件，默认通过 worker 的 `PATH` 查找 `tesseract`。
 
 ```sh
 php tests/product-detail/runtime.php /path/to/output/<render-hash>/copy.json \

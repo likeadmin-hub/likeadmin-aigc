@@ -274,7 +274,7 @@ try {
         'status' => 'ready',
         'style' => 'A unified studio art direction',
         'panels' => [
-            ['module' => 'hero', 'product_reference' => 2, 'focus' => 'Product overview',
+            ['module' => 'hero', 'product_reference' => 2, 'focus' => 'Product overview', 'title' => 'Raspberry Pi Single-Board Computer',
                 'prompt' => 'A full product view with soft studio lighting'],
             ['module' => 'scene', 'product_reference' => 1, 'focus' => 'Desk arrangement',
                 'title' => 'At the workbench', 'prompt' => 'Copper light and a grounded product scene',
@@ -290,11 +290,32 @@ try {
     $packReply['panels'][1]['title'] = '3-Piece Set With Pillowcases';
     $packReply['panels'][1]['copy'] = 'Includes 1 Comforter';
     $pack = DetailPanelMarket::planDirections($packProfile, DetailPlan::encode($packReply))['sections'][1];
-    checkDetail($pack['title'] === '3-Piece Set' && $pack['blocks'][0]['copy'] === [] && $pack['server_copy'],
+    checkDetail($pack['title'] === '3-Piece Set' && $pack['blocks'][0]['copy'] === [] && empty($pack['server_copy']),
         'A seller-supplied pack count must not authorize model-added item names');
     checkDetail($marketPlan['sections'][0]['composition'] === 'cover'
         && $marketPlan['sections'][0]['direction'] === $directions['panels'][0]['prompt']
         && $marketPlan['sections'][1]['title'] === 'At the workbench', 'Whole-page model output lost its reading order');
+    $localizedProfile = $profile;
+    $localizedProfile['creation']['product_name'] = 'Raspberry Pi 单板计算机';
+    $localized = DetailPanelMarket::planDirections($localizedProfile, DetailPlan::encode($directions));
+    checkDetail($localized['sections'][0]['title'] === 'Raspberry Pi Single-Board Computer'
+        && empty($localized['sections'][0]['server_copy']), 'The checked English cover must be used for integrated design');
+    $wrongLanguage = $directions;
+    $wrongLanguage['panels'][0]['title'] = 'Raspberry Pi 单板计算机';
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::planDirections($localizedProfile, DetailPlan::encode($wrongLanguage)));
+    $wrongLanguage = $directions;
+    $wrongLanguage['panels'][1]['copy'] = '桌面使用场景';
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($localizedProfile, DetailPlan::encode($wrongLanguage)));
+    $shortEnglishReply = $packReply;
+    $shortEnglishReply['panels'] = [$directions['panels'][0]];
+    $localizedFacts = $localizedProfile;
+    $localizedFacts['creation']['selling_points'] = '带拉链封口';
+    $shortEnglishReply['fact_headlines'] = ['e01' => 'Zipper Closure'];
+    $recoveredEnglish = DetailPanelMarket::planDirections($localizedFacts, DetailPlan::encode($shortEnglishReply));
+    checkDetail($recoveredEnglish['sections'][1]['title'] === 'Zipper Closure' && !isset($recoveredEnglish['sections'][1]['seller_fact']),
+        'Only a language-checked title can recover a short answer');
+    unset($shortEnglishReply['fact_headlines']);
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::planDirections($localizedFacts, DetailPlan::encode($shortEnglishReply)));
     $wrongModule = $directions;
     $wrongModule['panels'][1]['module'] = 'cover';
     rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($wrongModule)));

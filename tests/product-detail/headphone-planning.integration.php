@@ -85,7 +85,8 @@ final class HeadphoneImageFixture
             self::$rejectBeforeCreate = false;
             throw new RuntimeException('Simulated image submit refusal');
         }
-        expectHeadphone(str_contains($params['prompt'], '文案将在服务器排版'), 'Only artwork may be sent for image generation');
+        expectHeadphone(str_contains($params['prompt'], '商品和文字构成完整画面')
+            && !str_contains($params['prompt'], '文案将在服务器排版'), 'Copy and artwork must be designed together');
         self::$requests[] = DetailPlan::decode(substr($params['prompt'], strrpos($params['prompt'], "\n") + 1));
         $task = count(self::$requests);
         $onCreated(['id' => $task]);
@@ -222,8 +223,9 @@ try {
     $titles = array_column($plan['panels'], 'title');
     expectHeadphone($generating['status'] === 'ready' && $generating['section_count'] === 5
         && array_column($generating['sections'], 'title') === $titles, 'The five distinct headphone panels did not publish');
-    expectHeadphone(array_column(HeadphoneImageFixture::$requests, 'authorized_visible_text') === [],
-        'Market images must not be asked to render seller copy');
+    expectHeadphone(array_column(HeadphoneImageFixture::$requests, 'authorized_visible_text') === array_map(
+        static fn(string $title): array => [$title], $titles
+    ), 'Each image must receive its own checked copy');
     expectHeadphone(array_column(HeadphoneImageFixture::$requests, 'image_observation') === array_column(array_slice($plan['panels'], 3), 'image_observation'),
         'Extracted visual observations must accompany their respective image requests');
     $long = getimagesize($projects->preview($generating['id'], $generating['render_hash']));
@@ -265,10 +267,10 @@ try {
     $recovered = $generate($start(3, '降噪、立体环绕音', '-short-reply'));
     $recoveredRequests = array_slice(HeadphoneImageFixture::$requests, 10);
     expectHeadphone($recovered['status'] === 'ready' && $recovered['section_count'] === 3
-        && array_column($recoveredRequests, 'seller_fact') === ['降噪', '立体环绕音']
+        && array_column($recoveredRequests, 'authorized_visible_text') === [['头戴式耳机'], ['专注聆听'], ['立体环绕音']]
         && !str_contains(DetailPlan::encode($recoveredRequests), '40 dB'),
         'A short reply must recover from independent seller facts without passing invented specifications to image generation');
-    echo "PASS five image-backed headphone panels, image-only submission, no duplicate image submit, terminal receipt failures and partial downloads at zero points\n";
+    echo "PASS five image-backed headphone panels, integrated copy, no duplicate image submit, terminal receipt failures and partial downloads at zero points\n";
     echo "PASS short planner reply recovered without additional planner requests or invented specifications\n";
 } finally {
     Db::rollback();
