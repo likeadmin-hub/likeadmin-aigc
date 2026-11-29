@@ -6,9 +6,8 @@ use app\common\model\app\aigc_pic_lipsync\AigcPicLipsyncConfig;
 use app\common\model\app\aigc_pic_lipsync\AigcPicLipsyncResult;
 use app\common\model\app\aigc_pic_lipsync\AigcPicLipsyncTask;
 use app\common\model\ai\AiConsumptionLog;
-use app\common\service\ai\AiTaskJobService;
-use app\common\service\app\aigc_digital_human\AigcDigitalHumanService;
 use app\common\service\app\aigc_digital_human\AvatarGenerationDurationService;
+use app\common\service\AudioDurationService;
 use app\common\service\FileService;
 use app\common\service\app\AppAccessService;
 use app\common\service\app\AppDisplayConfigService;
@@ -20,7 +19,6 @@ use app\common\model\app\aigc_music\AigcMusicAsset;
 use app\common\service\app\aigc_music\AigcMusicAssetService;
 use app\common\service\MediaDurationService;
 use Exception;
-use think\facade\Db;
 
 class AigcPicLipsyncService
 {
@@ -94,20 +92,9 @@ class AigcPicLipsyncService
         }
         try {
             $sharedRuntime = \app\common\service\power\MarketGenerationRuntime::selection('application',$prepared['selection']);
-            $synthesizeVoice = !empty($prepared['request']['synthesize_voice']);
-            $reserveTask = static function () use ($tenantId, $userId, $task, $prepared, $quote, $synthesizeVoice, $sharedRuntime) {
-                $reserve = $sharedRuntime->reserve($tenantId,$userId,self::APP_CODE,self::UPSTREAM_API_CODE,'aigc_pic_lipsync_task',(string)$task['id'],$prepared['request'],$prepared['duration']);
-                $task->save(['app_task_id' => (int)$reserve['app_task_id'], 'consumption_id' => (int)$reserve['consumption_id'], 'market_product_id' => (int)($reserve['market_snapshot']['product_id'] ?? $quote['market_product_id']), 'market_sku_id' => (int)($reserve['market_snapshot']['sku_id'] ?? $quote['market_sku_id']), 'pricing_snapshot' => $reserve['market_snapshot'], 'status' => 'running', 'update_time' => time()]);
-                $sharedRuntime->bind((int)$reserve['app_task_id'],(int)$task['id'],$tenantId,$userId);
-                if ($synthesizeVoice) {
-                    AiTaskJobService::enqueue(AiTaskJobService::TYPE_PIC_LIPSYNC_SPEECH, (int)$reserve['consumption_id']);
-                }
-                return $reserve;
-            };
-            $reserve = $synthesizeVoice ? Db::transaction($reserveTask) : $reserveTask();
-            if ($synthesizeVoice) {
-                return self::response($task, $quote);
-            }
+            $reserve = $sharedRuntime->reserve($tenantId,$userId,self::APP_CODE,self::UPSTREAM_API_CODE,'aigc_pic_lipsync_task',(string)$task['id'],$prepared['request'],$prepared['duration']);
+            $task->save(['app_task_id' => (int)$reserve['app_task_id'], 'consumption_id' => (int)$reserve['consumption_id'], 'market_product_id' => (int)($reserve['market_snapshot']['product_id'] ?? $quote['market_product_id']), 'market_sku_id' => (int)($reserve['market_snapshot']['sku_id'] ?? $quote['market_sku_id']), 'pricing_snapshot' => $reserve['market_snapshot'], 'status' => 'running', 'update_time' => time()]);
+            $sharedRuntime->bind((int)$reserve['app_task_id'],(int)$task['id'],$tenantId,$userId);
             $result = $sharedRuntime->submit((int)$reserve['consumption_id'],$prepared['request'],$tenantId,$userId);
             $task->save(['provider_task_id' => (string)($result['provider_task_id'] ?? ''), 'status' => (string)($result['status'] ?? 'running'), 'update_time' => time()]);
             self::syncConsumption((int)$task['id']);
@@ -205,14 +192,8 @@ class AigcPicLipsyncService
         $duration = $audio->isEmpty() ? 0 : (float)$audio['duration'];
         $audioUri = $audio->isEmpty() ? '' : (string)$audio['uri'];
         $voiceDurationKey = '';
-        $synthesizeVoice = $mode === 'text' && $voice !== null
-            && AigcDigitalHumanService::requiresClonedSpeech($voice->toArray());
-        if ($synthesizeVoice) {
-            AigcDigitalHumanService::assertClonedSpeechReady($voice->toArray());
-            $audioId = 0;
-            $audioUrl = '';
-            $duration = 0.0;
-        } elseif ($voice !== null) {
+        if ($voice !== null) {
+            // Text drive sends this sample with the script for upstream synthesis.
             $audioUri = trim((string)$voice['audio_uri']) ?: trim((string)$voice['preview_audio_uri']);
             if ($audioUri === '') throw new Exception('所选音色缺少参考音频，请更换音色');
             $audioUrl = FileService::getFileUrlByStorage($audioUri, (string)$voice['storage_scope'], (string)$voice['storage_engine'], (string)$voice['storage_domain']);
@@ -222,12 +203,16 @@ class AigcPicLipsyncService
             $duration = (float)\think\facade\Cache::get($voiceDurationKey, 0);
             $audioId = 0;
         }
-        if (!$synthesizeVoice && ($required || $voice !== null) && $duration <= 0) {
-            $path = public_path() . ltrim($audioUri, '/');
-            $duration = is_file($path) ? MediaDurationService::detect($path) : 0;
-            if ($duration <= 0 && $audioUrl !== '') {
-                $stored = AigcMusicAssetService::persistGeneratedAudio($audioUrl, $tenantId, $userId);
-                $duration = (float)($stored['duration'] ?? 0);
+        if (($required || $voice !== null) && $duration <= 0) {
+            if ($mode === 'text' && $voice !== null) {
+                $duration = AudioDurationService::detect($audioUri, $tenantId, $voice->toArray());
+            } else {
+                $path = public_path() . ltrim($audioUri, '/');
+                $duration = is_file($path) ? MediaDurationService::detect($path) : 0;
+                if ($duration <= 0 && $audioUrl !== '') {
+                    $stored = AigcMusicAssetService::persistGeneratedAudio($audioUrl, $tenantId, $userId);
+                    $duration = (float)($stored['duration'] ?? 0);
+                }
             }
             if ($duration <= 0) throw new Exception('无法检测音频时长，请重新上传可播放的音频');
             if ($voice !== null) \think\facade\Cache::set($voiceDurationKey, $duration, 600);
@@ -242,8 +227,7 @@ class AigcPicLipsyncService
             $request['reference_sample_seconds'] = $referenceSampleSeconds;
         }
         if ($voice !== null) $request[$mode === 'text' ? 'voice_id' : 'driver_voice_id'] = $voiceId;
-        if ($synthesizeVoice) $request['synthesize_voice'] = true;
-        if ($required) MarketPicLipsyncAppRuntimeService::validateReservation(['locked_params' => $selected['locked_params']], $request);
+        if ($required) MarketPicLipsyncAppRuntimeService::buildPayload(['locked_params' => $selected['locked_params']], $request);
         return ['selection' => $selected, 'request' => $request, 'avatar_id' => $avatarId, 'audio_asset_id' => $audioId, 'duration' => $duration, 'reference_sample_seconds' => $referenceSampleSeconds];
     }
 

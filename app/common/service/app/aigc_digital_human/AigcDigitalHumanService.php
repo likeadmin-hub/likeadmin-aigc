@@ -636,12 +636,6 @@ class AigcDigitalHumanService
         throw new Exception($lastError !== '' ? self::friendlyStageMessage($lastError) : '试听合成仍在处理中，请稍后重试');
     }
 
-    public static function requiresClonedSpeech(array $voice): bool
-    {
-        return ($voice['source'] ?? '') === 'mine'
-            || (self::isXhadminProvider((string)($voice['provider'] ?? '')) && !empty($voice['provider_asset_id']));
-    }
-
     public static function assertClonedSpeechReady(array $voice): void
     {
         if (!self::isVoiceReady($voice)) {

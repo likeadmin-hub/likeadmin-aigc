@@ -2,6 +2,7 @@
 namespace Tests\Feature;
 
 use app\common\model\app\aigc_digital_human\AigcDigitalHumanVoice;
+use app\common\model\app\aigc_music\AigcMusicAsset;
 use app\common\model\app\image_human\ImageHumanAvatar;
 use app\common\service\app\aigc_pic_lipsync\AigcPicLipsyncService;
 use app\common\service\power\MarketPicLipsyncAppRuntimeService;
@@ -66,7 +67,7 @@ class PicLipsyncReferenceVoiceTest extends TestCase
         }
     }
 
-    public function testReadyCloneQueuesSynthesisWithoutSampleAudio(): void
+    public function testReadyCloneSubmitsItsReferenceSampleWithTheScript(): void
     {
         AigcDigitalHumanVoice::where('id', $this->voice['id'])->update([
             'status' => 'ready',
@@ -75,18 +76,22 @@ class PicLipsyncReferenceVoiceTest extends TestCase
             'preview_audio_uri' => 'uploads/fixture-preview.mp3',
         ]);
         $prepared = $this->prepare(['mode' => 'text', 'voice_id' => $this->voice['id']]);
-        self::assertTrue($prepared['request']['synthesize_voice']);
+        $payload = MarketPicLipsyncAppRuntimeService::buildPayload(['locked_params' => $prepared['selection']['locked_params']], $prepared['request']);
+        self::assertArrayNotHasKey('synthesize_voice', $prepared['request']);
         self::assertSame($this->voice['id'], $prepared['request']['voice_id']);
-        self::assertSame('', $prepared['request']['audio_url']);
-        self::assertSame('直接朗读这段文案', $prepared['request']['content']);
+        self::assertSame('text', $payload['mode']);
+        self::assertSame('直接朗读这段文案', $payload['content']);
+        self::assertStringEndsWith($this->uri, $payload['audio_url']);
         self::assertSame(2.0, $prepared['duration']);
-        self::assertSame(0.0, $prepared['reference_sample_seconds']);
+        self::assertEqualsWithDelta(1.25, $prepared['reference_sample_seconds'], 0.001);
     }
 
-    public function testCloneStillRunningCannotFallBackToItsSample(): void
+    public function testAvailableReferenceSampleDoesNotDependOnSeparateCloneStatus(): void
     {
-        $this->expectExceptionMessage('当前音色未完成克隆，无法合成');
-        $this->prepare(['mode' => 'text', 'voice_id' => $this->voice['id']]);
+        $prepared = $this->prepare(['mode' => 'text', 'voice_id' => $this->voice['id']]);
+        $payload = MarketPicLipsyncAppRuntimeService::buildPayload(['locked_params' => $prepared['selection']['locked_params']], $prepared['request']);
+        self::assertSame('text', $payload['mode']);
+        self::assertStringEndsWith($this->uri, $payload['audio_url']);
     }
 
     public function testHistorySampleCanBeExplicitAudioDriveWithoutText(): void
@@ -96,6 +101,21 @@ class PicLipsyncReferenceVoiceTest extends TestCase
         self::assertSame('audio', $payload['mode']);
         self::assertArrayNotHasKey('content', $payload);
         self::assertStringEndsWith($this->uri, $payload['audio_url']);
+    }
+
+    public function testUploadedAudioRemainsTheDrivingAudio(): void
+    {
+        $asset = AigcMusicAsset::create([
+            'tenant_id' => 1, 'user_id' => 701, 'asset_type' => 'pic_lipsync_audio',
+            'uri' => $this->uri, 'storage_scope' => 'tenant', 'storage_engine' => 'local',
+            'storage_domain' => 'http://fixture.invalid', 'duration' => 1.25, 'delete_time' => 0,
+        ]);
+        $prepared = $this->prepare(['mode' => 'audio', 'audio_asset_id' => (int)$asset['id']]);
+        $payload = MarketPicLipsyncAppRuntimeService::buildPayload(['locked_params' => $prepared['selection']['locked_params']], $prepared['request']);
+        self::assertSame('audio', $payload['mode']);
+        self::assertArrayNotHasKey('content', $payload);
+        self::assertStringEndsWith($this->uri, $payload['audio_url']);
+        self::assertSame(1.25, $prepared['duration']);
     }
 
     public function testAnotherUsersVoiceIsRejected(): void
