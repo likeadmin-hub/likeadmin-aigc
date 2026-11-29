@@ -24,6 +24,34 @@ class PicLipsyncContractTest extends TestCase
         $this->expectException(\Exception::class);
         Runtime::buildPayload(['locked_params' => ['quality' => 'standard']], ['mode' => 'text', 'content' => '文案', 'image_url' => 'https://fixture.invalid/person.jpg']);
     }
+    public function testClonedSpeechCannotSubmitTheOriginalReference(): void
+    {
+        $sku = ['locked_params' => ['quality' => 'standard']];
+        $request = [
+            'mode' => 'text',
+            'synthesize_voice' => true,
+            'content' => '本次口播文案',
+            'image_url' => 'https://fixture.invalid/person.jpg',
+        ];
+        Runtime::validateReservation($sku, $request);
+        $this->expectExceptionMessage('口播音频尚未生成');
+        Runtime::buildPayload($sku, $request + ['audio_url' => 'https://fixture.invalid/reference.wav']);
+    }
+
+    public function testClonedSpeechSubmitsGeneratedAudioWithoutText(): void
+    {
+        $payload = Runtime::buildPayload(['locked_params' => ['quality' => 'max']], [
+            'mode' => 'audio',
+            'synthesize_voice' => true,
+            'content' => '本次口播文案',
+            'image_url' => 'https://fixture.invalid/person.jpg',
+            'audio_url' => 'https://fixture.invalid/generated-speech.mp3',
+            'synthesized_audio_seconds' => 3.625,
+        ]);
+        self::assertSame('audio', $payload['mode']);
+        self::assertSame('https://fixture.invalid/generated-speech.mp3', $payload['audio_url']);
+        self::assertArrayNotHasKey('content', $payload);
+    }
     public function testMotionPromptCannotReplaceSpokenContent(): void
     {
         $this->expectException(\Exception::class);

@@ -604,25 +604,7 @@ class AigcDigitalHumanService
         }
         $text = mb_substr($text, 0, 80);
 
-        // Voice previews use the existing TTS configuration, independently of video SKU availability.
-        $selection = AigcDigitalHumanChannelService::resolveLegacySelection($tenantId, []);
-        $request = new AigcDigitalHumanGenerateRequest(
-            $text,
-            '',
-            $selection['channel']['code'],
-            $selection['spec']['quality'],
-            $selection['spec']['ratio'],
-            [],
-            self::formatVoice($voice),
-            $selection['spec'],
-            $selection['spec']['provider_params_json'] ?? [],
-            array_merge($selection['channel']['config_json'] ?? [], [
-                'model' => $selection['channel']['model'],
-                'tenant_id' => $tenantId,
-                'user_id' => $userId,
-            ])
-        );
-
+        $request = self::voiceTtsRequest($tenantId, $userId, $voice, $text);
         $provider = new XhadminAigcDigitalHumanProvider();
         $submit = $provider->submitTts($request);
         $taskId = (string)($submit['task_id'] ?? '');
@@ -652,6 +634,63 @@ class AigcDigitalHumanService
         }
 
         throw new Exception($lastError !== '' ? self::friendlyStageMessage($lastError) : '试听合成仍在处理中，请稍后重试');
+    }
+
+    public static function requiresClonedSpeech(array $voice): bool
+    {
+        return ($voice['source'] ?? '') === 'mine'
+            || (self::isXhadminProvider((string)($voice['provider'] ?? '')) && !empty($voice['provider_asset_id']));
+    }
+
+    public static function assertClonedSpeechReady(array $voice): void
+    {
+        if (!self::isVoiceReady($voice)) {
+            throw new Exception('当前音色未完成克隆，无法合成');
+        }
+    }
+
+    public static function clonedVoiceTtsRequest(
+        int $tenantId,
+        int $userId,
+        int $voiceId,
+        string $text,
+        string $taskKey
+    ): AigcDigitalHumanGenerateRequest {
+        $voice = self::findUserVoice($tenantId, $userId, $voiceId);
+        self::assertClonedSpeechReady($voice);
+        $request = self::voiceTtsRequest($tenantId, $userId, $voice, $text);
+        // These values belong to the chosen voice and this task, even when a channel has defaults.
+        $request->providerParams['tts_payload'] = array_replace($request->providerParams['tts_payload'] ?? [], [
+            'text' => $text,
+            'format' => 'mp3',
+            'reference_id' => trim((string)$voice['provider_asset_id']),
+            'references' => null,
+            'client_task_id' => $taskKey,
+            'idempotency_key' => hash('sha256', $taskKey),
+        ]);
+        return $request;
+    }
+
+    private static function voiceTtsRequest(int $tenantId, int $userId, array $voice, string $text): AigcDigitalHumanGenerateRequest
+    {
+        // Voice synthesis uses the shared TTS configuration independently of video SKU availability.
+        $selection = AigcDigitalHumanChannelService::resolveLegacySelection($tenantId, []);
+        return new AigcDigitalHumanGenerateRequest(
+            $text,
+            '',
+            $selection['channel']['code'],
+            $selection['spec']['quality'],
+            $selection['spec']['ratio'],
+            [],
+            $voice,
+            $selection['spec'],
+            $selection['spec']['provider_params_json'] ?? [],
+            array_merge($selection['channel']['config_json'] ?? [], [
+                'model' => $selection['channel']['model'],
+                'tenant_id' => $tenantId,
+                'user_id' => $userId,
+            ])
+        );
     }
 
     public static function publicAvatarLists(int $tenantId, array $params = []): array

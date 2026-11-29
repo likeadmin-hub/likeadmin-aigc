@@ -45,8 +45,14 @@ class PicLipsyncReferenceVoiceTest extends TestCase
         return $method->invoke(null, 1, array_merge(['avatar_id'=>$this->avatarId, 'quality'=>'standard', 'content'=>'直接朗读这段文案', 'prompt'=>'自然微笑'], $params), true, $userId);
     }
 
-    public function testVoiceSampleDrivesTextDirectlyForAllQualities(): void
+    public function testPublicReferenceSampleDrivesTextDirectlyForAllQualities(): void
     {
+        AigcDigitalHumanVoice::where('id', $this->voice['id'])->update([
+            'source' => 'official',
+            'user_id' => 0,
+            'provider' => 'pic_lipsync_sample',
+            'status' => 'ready',
+        ]);
         foreach (['fast', 'standard', 'max'] as $quality) {
             $prepared = $this->prepare(['quality'=>$quality, 'mode'=>'text', 'voice_id'=>$this->voice['id']]);
             $payload = MarketPicLipsyncAppRuntimeService::buildPayload(['locked_params'=>$prepared['selection']['locked_params']], $prepared['request']);
@@ -58,6 +64,29 @@ class PicLipsyncReferenceVoiceTest extends TestCase
             self::assertEqualsWithDelta(1.25, $prepared['reference_sample_seconds'], 0.001);
             self::assertArrayNotHasKey('voice_id', $payload);
         }
+    }
+
+    public function testReadyCloneQueuesSynthesisWithoutSampleAudio(): void
+    {
+        AigcDigitalHumanVoice::where('id', $this->voice['id'])->update([
+            'status' => 'ready',
+            'provider' => 'xhadmin',
+            'provider_asset_id' => 'fixture-clone',
+            'preview_audio_uri' => 'uploads/fixture-preview.mp3',
+        ]);
+        $prepared = $this->prepare(['mode' => 'text', 'voice_id' => $this->voice['id']]);
+        self::assertTrue($prepared['request']['synthesize_voice']);
+        self::assertSame($this->voice['id'], $prepared['request']['voice_id']);
+        self::assertSame('', $prepared['request']['audio_url']);
+        self::assertSame('直接朗读这段文案', $prepared['request']['content']);
+        self::assertSame(2.0, $prepared['duration']);
+        self::assertSame(0.0, $prepared['reference_sample_seconds']);
+    }
+
+    public function testCloneStillRunningCannotFallBackToItsSample(): void
+    {
+        $this->expectExceptionMessage('当前音色未完成克隆，无法合成');
+        $this->prepare(['mode' => 'text', 'voice_id' => $this->voice['id']]);
     }
 
     public function testHistorySampleCanBeExplicitAudioDriveWithoutText(): void
