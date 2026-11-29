@@ -43,9 +43,11 @@ final class HeadphoneVisionFixture
         $sources = $request['request']['selling_points'] === '' ? [] : ['e01' => '降噪', 'e02' => '立体环绕音'];
         expectHeadphone(!isset($request['panels']) && $request['evidence_sources'] === $sources,
             'The vision fixture must receive the original facts without a preset screen sequence');
-        expectHeadphone($correcting ? $params['reference_images'] === [] && self::$correctedReply !== null
-            : count($params['reference_images']) === 1 && str_starts_with($params['reference_images'][0], 'data:image/'),
-            'Only the first planning call should receive the original product image');
+        $usesPhotos = !$correcting || $request['screens_to_design'] !== [];
+        expectHeadphone($usesPhotos
+            ? count($params['reference_images']) === 1 && str_starts_with($params['reference_images'][0], 'data:image/')
+            : $params['reference_images'] === [], 'Visual replanning should use the photos and text-only repair should omit them');
+        expectHeadphone(!$correcting || self::$correctedReply !== null, 'Unexpected repair call');
         expectHeadphone(str_contains($params['system_prompt'], 'Every panel answers a different shopper question'), 'Whole-page planning instruction missing');
         expectHeadphone(str_contains($params['system_prompt'], 'inspect all the product photos'), 'Visual evidence fallback missing');
         expectHeadphone(str_contains($copyRule, $request['visible_copy_language']), 'The requested copy language must be explicit');
@@ -92,8 +94,9 @@ final class HeadphoneImageFixture
             self::$rejectBeforeCreate = false;
             throw new RuntimeException('Simulated image submit refusal');
         }
-        expectHeadphone(str_contains($params['prompt'], '商品和文字构成完整画面')
-            && !str_contains($params['prompt'], '文案将在服务器排版'), 'Copy and artwork must be designed together');
+        expectHeadphone(str_starts_with($params['prompt'], 'Design one full-bleed product detail panel')
+            && str_contains($params['prompt'], 'Render authorized_visible_text verbatim')
+            && !str_contains($params['prompt'], '文案将在服务器排版'), 'Lead with the planned artwork and render its copy together');
         self::$requests[] = DetailPlan::decode(substr($params['prompt'], strrpos($params['prompt'], "\n") + 1));
         $task = count(self::$requests);
         $onCreated(['id' => $task]);
@@ -174,35 +177,47 @@ try {
     expectHeadphone(Db::name(Projects::JOB)->where('project_id', $insufficient['id'])->count() === 1
         && HeadphoneImageFixture::$requests === [], 'Insufficient material must not enqueue or submit image jobs');
 
-    $panel = static fn(string $module, string $focus, string $title, string $prompt, string $evidence = '', string $observation = ''): array => [
+    $panel = static fn(string $module, string $focus, string $title, string $shot, string $feature, string $zone,
+        string $evidence = '', string $observation = ''): array => [
         'module' => $module, 'product_reference' => 1, 'focus' => $focus, 'title' => $title,
-        'prompt' => $prompt, 'evidence_id' => $evidence, 'image_observation' => $observation,
+        'shot' => $shot, 'feature_visual' => $feature, 'text_zone' => $zone,
+        'evidence_id' => $evidence, 'image_observation' => $observation,
     ];
     $plan = ['status' => 'ready', 'style' => '黑橙配色，保留原商品结构与实际颜色', 'panels' => [
-        $panel('cover', '商品全貌', '头戴式耳机', '用完整的耳机轮廓介绍商品'),
-        $panel('hero', '听音时的降噪', '专注聆听', '用背景强弱对比视觉化降噪', 'e01'),
-        $panel('hero', '立体声音体验', '立体环绕音', '用环绕的声音轨迹示意听音体验', 'e02'),
-        $panel('details', '耳罩外形', '包耳式耳罩', '特写呈现耳罩轮廓', '', '耳罩呈椭圆形，外缘有黑色软垫'),
-        $panel('hero', '头梁外观', '弧形头梁', '从上方突出头梁轮廓', '', '弧形头梁连接两侧耳罩'),
+        $panel('cover', '商品全貌', '头戴式耳机', 'Three-quarter studio shot of the complete silhouette', 'A soft rim light reveals the headband outline', 'left'),
+        $panel('hero', '听音时的降噪', '专注聆听', 'Eye-level centered portrait against an unfocused city', 'Use background contrast to visualize a quiet listening space', 'top', 'e01'),
+        $panel('hero', '立体声音体验', '立体环绕音', 'Low three-quarter angle with a tilt in the left half', 'Curved sound trails surround the product', 'right', 'e02'),
+        $panel('details', '耳罩外形', '包耳式耳罩', 'An oblique macro crop of the ear pads', 'Side lighting picks out the curve of the padding', 'bottom', '', '耳罩呈椭圆形，外缘有黑色软垫'),
+        $panel('hero', '头梁外观', '弧形头梁', 'An overhead shot cropped to one side of the arch', 'The outline arcs against contrasting orange', 'right', '', '弧形头梁连接两侧耳罩'),
     ]];
     $invalid = $plan;
     $invalid['panels'][2]['evidence_id'] = 'e01';
     $profile = $insufficient['profile'];
     $profile['creation']['section_count'] = 5;
-    expectHeadphone(DetailPanelMarket::validateDirections($profile, DetailPlan::encode($invalid)) === ['suggested_section_count' => 4],
-        'Repeated source facts must not be accepted even when rewritten');
+    $rejectPlan = static function (array $draft) use ($profile): void {
+        try {
+            DetailPanelMarket::planDirections($profile, DetailPlan::encode($draft));
+        } catch (DetailError $error) {
+            expectHeadphone($error->errorCode === 'PLAN_INVALID', 'Unexpected planning rejection');
+            return;
+        }
+        throw new RuntimeException('An invalid plan was accepted');
+    };
+    $rejectPlan($invalid);
     $repeatedObservation = $plan;
     $repeatedObservation['panels'][4]['image_observation'] = $plan['panels'][3]['image_observation'];
-    expectHeadphone(DetailPanelMarket::validateDirections($profile, DetailPlan::encode($repeatedObservation)) === ['suggested_section_count' => 4],
-        'Repeated visual evidence cannot fill additional screens');
+    $rejectPlan($repeatedObservation);
     $invalid = $plan;
     $invalid['panels'][1]['copy'] = '降噪深度 40 dB';
-    try {
-        DetailPanelMarket::validateDirections($profile, DetailPlan::encode($invalid));
-        throw new RuntimeException('Invented specification was accepted');
-    } catch (DetailError $error) {
-        expectHeadphone($error->errorCode === 'PLAN_INVALID', 'Unexpected error for invented specification');
+    $rejectPlan($invalid);
+    $uniform = $plan;
+    foreach ($uniform['panels'] as &$screen) {
+        $screen['text_zone'] = 'top';
     }
+    unset($screen);
+    $rejectPlan($uniform);
+    expectHeadphone(array_keys(DetailPanelMarket::repairDraft($profile, DetailPlan::encode($uniform))['locked_panels']) === [1, 2, 3],
+        'Uniform typography should leave enough screens unlocked to restore three regions');
 
     $generate = static function (array $project) use ($projects): array {
         expectHeadphone($project['status'] === 'generating' && $project['job']['phase'] === 'generate',
@@ -271,32 +286,39 @@ try {
     $unsafe = $plan['panels'][1];
     $unsafe['copy'] = '深度降噪 40 dB';
     HeadphoneVisionFixture::$reply['panels'] = [$plan['panels'][0], $unsafe];
+    HeadphoneVisionFixture::$correctedReply = array_replace($plan, ['panels' => array_slice($plan['panels'], 0, 3)]);
+    HeadphoneVisionFixture::$correctedReply['panels'][1]['shot'] = 'Unwanted replacement shot in the repair reply';
     $recovered = $generate($start(3, '降噪、立体环绕音', '-short-reply'));
     $recoveredRequests = array_slice(HeadphoneImageFixture::$requests, 10);
     expectHeadphone($recovered['status'] === 'ready' && $recovered['section_count'] === 3
         && array_column($recoveredRequests, 'authorized_visible_text') === [['头戴式耳机'], ['专注聆听'], ['立体环绕音']]
+        && str_contains($recoveredRequests[1]['visual_direction'], $plan['panels'][1]['shot'])
+        && str_contains($recoveredRequests[2]['visual_direction'], $plan['panels'][2]['feature_visual'])
         && !str_contains(DetailPlan::encode($recoveredRequests), '40 dB'),
-        'A short reply must recover from independent seller facts without passing invented specifications to image generation');
+        'Replan the missing visual and preserve a valid composition while removing incorrect copy');
     HeadphoneVisionFixture::$reply = array_replace($plan, ['panels' => [$plan['panels'][0], $plan['panels'][3], $plan['panels'][4]]]);
     HeadphoneVisionFixture::$correctedReply = HeadphoneVisionFixture::$reply;
     $englishTitles = ['Over-Ear Headphones', 'Padded Ear Cups', 'Curved Headband'];
     foreach ($englishTitles as $index => $title) {
-        HeadphoneVisionFixture::$correctedReply['panels'][$index]['title'] = $title;
+        HeadphoneVisionFixture::$correctedReply['panels'][$index] = ['title' => $title];
     }
+    HeadphoneVisionFixture::$correctedReply['style'] = 'Unwanted style change';
     $before = count(HeadphoneImageFixture::$requests);
     $localized = $generate($start(3, '', '-locale-correction', 'en'));
-    expectHeadphone($localized['status'] === 'ready' && HeadphoneVisionFixture::$corrections === 1
-        && array_column(array_slice(HeadphoneImageFixture::$requests, $before), 'authorized_visible_text')
-            === array_map(static fn(string $title): array => [$title], $englishTitles),
-        'The original wrong-language reply must be corrected and revalidated before images are submitted');
+    $localizedRequests = array_slice(HeadphoneImageFixture::$requests, $before);
+    expectHeadphone($localized['status'] === 'ready' && HeadphoneVisionFixture::$corrections === 2
+        && array_column($localizedRequests, 'authorized_visible_text') === array_map(static fn(string $title): array => [$title], $englishTitles)
+        && array_column($localizedRequests, 'consistent_style') === array_fill(0, 3, $plan['style'])
+        && $localizedRequests[1]['visual_direction'] === HeadphoneImageFixture::$requests[3]['visual_direction'],
+        'Wrong-language reply must keep the original validated composition and style');
     HeadphoneVisionFixture::$correctedReply = HeadphoneVisionFixture::$reply;
     $before = count(HeadphoneImageFixture::$requests);
     $failedLocale = $start(3, '', '-locale-rejected', 'en');
     expectHeadphone($failedLocale['status'] === 'failed' && $failedLocale['error_code'] === 'PLANNING_FAILED'
-        && HeadphoneVisionFixture::$corrections === 2 && count(HeadphoneImageFixture::$requests) === $before,
+        && HeadphoneVisionFixture::$corrections === 3 && count(HeadphoneImageFixture::$requests) === $before,
         'A second invalid copy reply must end the job before image submission');
     echo "PASS five image-backed headphone panels, integrated copy, no duplicate image submit, terminal receipt failures and partial downloads at zero points\n";
-    echo "PASS short planner reply recovered without additional planner requests or invented specifications\n";
+    echo "PASS missing visuals replanned with photos, and copy-only repair preserves the original composition\n";
 } finally {
     Db::rollback();
     unlink($file);

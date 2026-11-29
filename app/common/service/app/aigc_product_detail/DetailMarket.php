@@ -123,6 +123,8 @@ final class DetailMarket
         }
         $parsed = null;
         $invalidDraft = null;
+        $invalidReason = null;
+        $preserved = [];
         $params = [
             'content' => $content, 'system_prompt' => $instruction, 'reference_images' => $images,
             'model_selection' => $quote['model_id'], 'max_tokens' => 5200, 'request_timeout_seconds' => 120,
@@ -130,7 +132,7 @@ final class DetailMarket
             'business_table' => Projects::JOB, 'business_id' => (int)$job['id'],
             '_disable_model_fallback' => true, '_disable_transient_retry' => true, '_disable_compatibility_retry' => true,
             '_require_final_content' => true,
-            '_result_validator' => static function (array $response) use ($profile, $generated, &$parsed, &$invalidDraft): void {
+            '_result_validator' => static function (array $response) use ($profile, $generated, &$parsed, &$invalidDraft, &$invalidReason, &$preserved): void {
                 $text = (string)($response['content'] ?? '');
                 $refused = in_array($response['finish_reason'] ?? '', ['content_filter', 'refusal', 'safety'], true);
                 try {
@@ -138,7 +140,7 @@ final class DetailMarket
                         if ($refused) {
                             throw new DetailError('PLAN_INVALID', '视觉策划未返回可用内容');
                         }
-                        $parsed = DetailPanelMarket::planDirections($profile, $text);
+                        $parsed = DetailPanelMarket::planDirections($profile, $text, $preserved);
                     } else {
                         $parsed = self::validatePlan($profile, $text);
                     }
@@ -149,6 +151,7 @@ final class DetailMarket
                     )) {
                         // Bill the actual planner reply normally. Only the validated plan may enqueue images.
                         $invalidDraft = $text;
+                        $invalidReason = $error->getMessage();
                         return;
                     }
                     throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE', 0, $error);
@@ -163,13 +166,26 @@ final class DetailMarket
         $result = MarketTextModelRuntimeService::generate($tenant, (int)$job['user_id'], $params, $onEvent);
         $points = (float)($result['billing']['user_charge_points'] ?? 0);
         if ($invalidDraft !== null && ($result['billing']['billing_status'] ?? '') === 'settled') {
-            $record(['initial_consumption_id' => (int)$result['consumption_id']]);
-            $repair = DetailPanelMarket::directions($profile) + ['previous_draft' => $invalidDraft];
+            $preserved = DetailPanelMarket::repairDraft($profile, $invalidDraft);
+            $missingScreens = array_values(array_diff(range(1, $count), array_keys($preserved['locked_panels'])));
+            $record([
+                'initial_consumption_id' => (int)$result['consumption_id'],
+                'initial_plan_issue' => $invalidReason,
+                'replanned_screens' => $missingScreens,
+            ]);
+            $repair = DetailPanelMarket::directions($profile) + $preserved + [
+                'screens_to_design' => $missingScreens, 'previous_draft' => $invalidDraft,
+            ];
+            $repairRule = 'Fit the exact localized title and optional copy to every locked panel, in its existing region. '
+                . 'Preserve locked_style and locked_panels exactly. If a panel is locked, return its corrected title and copy in its same position.';
+            if ($missingScreens !== []) {
+                $repairRule .= ' Use the attached photos and supplied facts to design every screen in screens_to_design. '
+                    . 'Return each missing shot, feature treatment and text zone. Choose text zones that meet the overall variety requirement when combined with the locked panels.';
+            }
             $result = MarketTextModelRuntimeService::generate($tenant, (int)$job['user_id'], array_replace($params, [
                 'content' => $copyRule . "\n" . DetailPlan::encode($repair),
-                'system_prompt' => $instruction . "\n" . 'Correct the previous plan. Use the seller facts and only the draft observations for visual evidence. '
-                    . 'Preserve valid photographic directions and reference choices. Check the requested language in every title and copy field.',
-                'reference_images' => [],
+                'system_prompt' => $instruction . "\n" . $repairRule,
+                'reference_images' => $missingScreens === [] ? [] : $images,
                 'parent_app_task_id' => (int)$result['app_task_id'],
             ]), $onEvent);
             $points += (float)($result['billing']['user_charge_points'] ?? 0);
@@ -178,6 +194,7 @@ final class DetailMarket
             throw new DetailError('MARKET_REVIEW', '策划任务的结果或积分回执待核对，请查看创作记录');
         }
         if (!$parsed) {
+            $record(['final_plan_issue' => $invalidReason]);
             throw new DetailError('PLANNING_FAILED', '未能生成符合创作语言和资料的分屏文案');
         }
         return $parsed + [
@@ -192,7 +209,11 @@ final class DetailMarket
         if (preg_match('/\\A```(?:json)?\\s*(.*?)\\s*```\\z/is', $text, $match)) {
             $text = $match[1];
         }
-        return DetailPlan::decode($text);
+        $reply = json_decode($text, true, 32, JSON_THROW_ON_ERROR);
+        if (!is_array($reply)) {
+            throw new DetailError('PLAN_INVALID', '策划未返回有效方案');
+        }
+        return $reply;
     }
 
     public static function validatePlan(array $profile, string $text): array

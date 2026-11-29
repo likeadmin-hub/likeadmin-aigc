@@ -275,13 +275,15 @@ try {
         'style' => 'A unified studio art direction',
         'panels' => [
             ['module' => 'hero', 'product_reference' => 2, 'focus' => 'Product overview', 'title' => 'Raspberry Pi Single-Board Computer',
-                'prompt' => 'A full product view with soft studio lighting'],
+                'shot' => 'A wide front view with the whole board on the right',
+                'feature_visual' => 'Use soft studio lighting to show the entire board', 'text_zone' => 'left'],
             ['module' => 'scene', 'product_reference' => 1, 'focus' => 'Desk arrangement',
-                'title' => 'At the workbench', 'prompt' => 'Copper light and a grounded product scene',
+                'title' => 'At the workbench', 'shot' => 'Overhead view with the board near the top edge',
+                'feature_visual' => 'Copper light and a grounded workbench with the connectors in view', 'text_zone' => 'bottom',
                 'image_observation' => 'A flat, compact board with visible external connectors'],
         ],
     ];
-    $marketPlan = DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions));
+    $marketPlan = DetailPanelMarket::planDirections($profile, DetailPlan::encode($directions));
     $packProfile = $profile;
     $packProfile['creation']['language'] = 'en';
     $packProfile['creation']['selling_points'] = '三件套';
@@ -293,7 +295,7 @@ try {
     checkDetail($pack['title'] === '3-Piece Set' && $pack['blocks'][0]['copy'] === [] && empty($pack['server_copy']),
         'A seller-supplied pack count must not authorize model-added item names');
     checkDetail($marketPlan['sections'][0]['composition'] === 'cover'
-        && $marketPlan['sections'][0]['direction'] === $directions['panels'][0]['prompt']
+        && str_contains($marketPlan['sections'][0]['direction'], $directions['panels'][0]['shot'])
         && $marketPlan['sections'][1]['title'] === 'At the workbench', 'Whole-page model output lost its reading order');
     $localizedProfile = $profile;
     $localizedProfile['creation']['product_name'] = 'Raspberry Pi 单板计算机';
@@ -305,20 +307,19 @@ try {
     rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::planDirections($localizedProfile, DetailPlan::encode($wrongLanguage)));
     $wrongLanguage = $directions;
     $wrongLanguage['panels'][1]['copy'] = '桌面使用场景';
-    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($localizedProfile, DetailPlan::encode($wrongLanguage)));
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::planDirections($localizedProfile, DetailPlan::encode($wrongLanguage)));
     $shortEnglishReply = $packReply;
     $shortEnglishReply['panels'] = [$directions['panels'][0]];
     $localizedFacts = $localizedProfile;
     $localizedFacts['creation']['selling_points'] = '带拉链封口';
     $shortEnglishReply['fact_headlines'] = ['e01' => 'Zipper Closure'];
-    $recoveredEnglish = DetailPanelMarket::planDirections($localizedFacts, DetailPlan::encode($shortEnglishReply));
-    checkDetail($recoveredEnglish['sections'][1]['title'] === 'Zipper Closure' && !isset($recoveredEnglish['sections'][1]['seller_fact']),
-        'Only a language-checked title can recover a short answer');
-    unset($shortEnglishReply['fact_headlines']);
     rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::planDirections($localizedFacts, DetailPlan::encode($shortEnglishReply)));
+    $preserved = DetailPanelMarket::repairDraft($localizedFacts, DetailPlan::encode($shortEnglishReply));
+    checkDetail(array_keys($preserved['locked_panels']) === [1] && $preserved['locked_style'] === $directions['style'],
+        'A valid cover may be locked but a fact title cannot replace a missing composition');
     $wrongModule = $directions;
     $wrongModule['panels'][1]['module'] = 'cover';
-    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($wrongModule)));
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::planDirections($profile, DetailPlan::encode($wrongModule)));
     $request = DetailPanelMarket::directions($profile);
     checkDetail($request['reference_product_count'] === 2 && !isset($request['panels']) && $request['evidence_sources']
         && $marketPlan['sections'][0]['photo']['file'] === 'product-2.img',
@@ -341,14 +342,14 @@ try {
     $coverSummary['panels'][0]['evidence_id'] = 'e03';
     $coverSummary['panels'][1]['evidence_id'] = 'e03';
     $coverSummary['panels'][1]['title'] = 'Enjoy your playlist around the workbench';
-    $acceptedSummary = DetailPanelMarket::validateDirections($inlineProfile, DetailPlan::encode($coverSummary));
+    $acceptedSummary = DetailPanelMarket::planDirections($inlineProfile, DetailPlan::encode($coverSummary));
     checkDetail(count($acceptedSummary['sections']) === 2 && mb_strlen($acceptedSummary['sections'][0]['style']) <= 240,
         'The cover can summarize facts and the later panels may explain them');
     $coverSummary['panels'][0]['copy'] = 'Up to 20 hours of playback';
-    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($inlineProfile, DetailPlan::encode($coverSummary)));
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::planDirections($inlineProfile, DetailPlan::encode($coverSummary)));
     $invalidReference = $directions;
     $invalidReference['panels'][1]['product_reference'] = 3;
-    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::validateDirections($profile, DetailPlan::encode($invalidReference)));
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::planDirections($profile, DetailPlan::encode($invalidReference)));
     $orderedProfile = $profile;
     $orderedProfile['assets'] = [['sha256' => str_repeat('f', 64)], ['sha256' => str_repeat('0', 64)]];
     $ordered = \app\common\service\app\aigc_product_detail\DetailComposition::plan($orderedProfile);
@@ -357,8 +358,7 @@ try {
     checkDetail($ordered[0]['photo']['file'] === 'product-2.img' && $reversed[0]['photo']['file'] === 'product-1.img',
         'Local preview should choose the same photo when upload order changes');
     $directions['panels'][1]['focus'] = 'Product overview!';
-    checkDetail(DetailPanelMarket::validateDirections($profile, DetailPlan::encode($directions)) === ['suggested_section_count' => 1],
-        'A repeated focus must return guidance instead of starting image generation');
+    rejectsDetail('PLAN_INVALID', fn() => DetailPanelMarket::planDirections($profile, DetailPlan::encode($directions)));
     $marketRow['profile_json'] = DetailPlan::encode($profile);
     $projects->completeAnalysis($marketRow, $marketPlan, ['key' => 'mock-generated-direction', 'background_quote' => ['purpose' => 'panels']]);
     $renderJob = $projects->detail($mockMarket['id'])['job']['job_id'];
