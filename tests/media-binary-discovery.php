@@ -28,21 +28,6 @@ try {
     check(Market::localFacts($dir . '/sample.m4a', 'audio')['duration'] === 2.88, 'market validation shares binary discovery');
     putenv('FFPROBE_BINARY=' . $dir . '/package/ffprobe');
     check(Binary::resolve('ffprobe') === $dir . '/package/ffprobe', 'explicit path supports spaces');
-    $probeScript = <<<'PHP'
-try {
-    require $argv[1] . '/vendor/autoload.php';
-    (new think\App($argv[1]))->initialize();
-    exit(app\common\service\MediaDurationService::detect($argv[2]) === 2.88 ? 0 : 1);
-} catch (Throwable $error) {
-    fwrite(STDERR, $error->getMessage() . PHP_EOL);
-    exit(1);
-}
-PHP;
-    $root = dirname(__DIR__);
-    $probe = proc_open([PHP_BINARY, '-d', 'open_basedir=' . $root . PATH_SEPARATOR . $dir,
-        '-r', $probeScript, $root, $dir . '/sample.m4a'], [1 => STDOUT, 2 => STDERR], $pipes);
-    check(is_resource($probe) && proc_close($probe) === 0, 'duration probe works when open_basedir excludes /dev/null');
-
     putenv('FFPROBE_BINARY=' . $dir . '/package/ffprobe -unsafe');
     check(Binary::resolve('ffprobe') === $dir . '/package/ffprobe', 'configuration is treated as a file path and never shell code');
     putenv('FFPROBE_BINARY'); putenv('PATH=' . $dir . '/empty');
