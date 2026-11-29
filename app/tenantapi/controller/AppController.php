@@ -14,6 +14,7 @@ use app\common\service\app\AppRegistryService;
 use app\common\service\app\AppFrontendManifestService;
 use app\common\service\app\AppPlanService;
 use app\common\service\app\DefaultAppService;
+use app\common\service\app\TenantToolCatalogue;
 use app\common\service\FileService;
 use Exception;
 
@@ -273,6 +274,24 @@ class AppController extends BaseAdminController
     {
         $terminal = (string)$this->request->get('terminal', 'tenant');
         return $this->success('获取成功', AppFrontendManifestService::tenantEntries($this->tenantId, $terminal));
+    }
+
+    public function toolCatalogue()
+    {
+        return $this->success('获取成功', TenantToolCatalogue::forAdmin((int)$this->tenantId));
+    }
+
+    public function saveToolCatalogue()
+    {
+        if (!$this->request->isPost()) {
+            return $this->fail('请使用 POST 保存工具分类');
+        }
+        try {
+            $data = TenantToolCatalogue::save((int)$this->tenantId, $this->request->post());
+            return $this->success('分类已保存', $data, 1, 1);
+        } catch (\InvalidArgumentException $error) {
+            return $this->fail($error->getMessage());
+        }
     }
 
     private function isDefaultOpenedApp(string $appCode): bool

@@ -58,13 +58,15 @@ class AuthMiddleware
         $accessUri = strtolower($request->controller() . '/' . $request->action());
         $marketPricingAction = in_array($accessUri, ['power.market/pricingrules', 'power.market/previewpricing', 'power.market/applypricing'], true);
         if ($marketPricingAction) $accessUri = 'power.market/saveprices';
+        $toolCatalogueAction = in_array($accessUri, ['app/toolcatalogue', 'app/savetoolcatalogue'], true);
+        if ($toolCatalogueAction) $accessUri = 'app/market';
         // Vault generation changes the same tenant payment configuration and uses its save permission.
         if ($accessUri === 'finance.virtualpay/generatevault') $accessUri = 'finance.virtualpay/save';
         // 全部路由
         $allUri = $this->formatUrl($adminAuthCache->getAllUri());
 
         // 判断该当前访问的uri是否存在，不存在无需验证
-        if (!$marketPricingAction && !str_starts_with($accessUri, 'app.aigc_copywriting.') && !str_starts_with($accessUri, 'distribution.poster/') && !in_array($accessUri, $allUri)) {
+        if (!$marketPricingAction && !$toolCatalogueAction && !str_starts_with($accessUri, 'app.aigc_copywriting.') && !str_starts_with($accessUri, 'distribution.poster/') && !in_array($accessUri, $allUri)) {
             return $next($request);
         }
 
