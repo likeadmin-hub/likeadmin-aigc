@@ -117,22 +117,25 @@ final class DetailMarket
             'allowed_secondary_roles' => array_keys(array_filter(self::ROLE_MODULE, static fn(string $module): bool => in_array($module, $creation['modules'], true))),
         ]);
         if ($generated) {
-            $instruction = $quote['prompt'] . "\n" . DetailPanelMarket::PLANNING_INSTRUCTION;
-            $content = DetailPlan::encode(DetailPanelMarket::directions($profile));
+            $copyRule = DetailPanelMarket::copyRule($creation['language']);
+            $instruction = $copyRule . "\n" . $quote['prompt'] . "\n" . DetailPanelMarket::PLANNING_INSTRUCTION . "\n" . $copyRule;
+            $content = $copyRule . "\n" . DetailPlan::encode(DetailPanelMarket::directions($profile));
         }
         $parsed = null;
-        $result = MarketTextModelRuntimeService::generate($tenant, (int)$job['user_id'], [
+        $invalidDraft = null;
+        $params = [
             'content' => $content, 'system_prompt' => $instruction, 'reference_images' => $images,
             'model_selection' => $quote['model_id'], 'max_tokens' => 5200, 'request_timeout_seconds' => 120,
             'action_code' => 'detail_plan', 'source_app_code' => Projects::APP,
             'business_table' => Projects::JOB, 'business_id' => (int)$job['id'],
             '_disable_model_fallback' => true, '_disable_transient_retry' => true, '_disable_compatibility_retry' => true,
             '_require_final_content' => true,
-            '_result_validator' => static function (array $response) use ($profile, $generated, &$parsed): void {
+            '_result_validator' => static function (array $response) use ($profile, $generated, &$parsed, &$invalidDraft): void {
+                $text = (string)($response['content'] ?? '');
+                $refused = in_array($response['finish_reason'] ?? '', ['content_filter', 'refusal', 'safety'], true);
                 try {
-                    $text = (string)($response['content'] ?? '');
                     if ($generated) {
-                        if (in_array($response['finish_reason'] ?? '', ['content_filter', 'refusal', 'safety'], true)) {
+                        if ($refused) {
                             throw new DetailError('PLAN_INVALID', '视觉策划未返回可用内容');
                         }
                         $parsed = DetailPanelMarket::planDirections($profile, $text);
@@ -140,20 +143,46 @@ final class DetailMarket
                         $parsed = self::validatePlan($profile, $text);
                     }
                 } catch (\Throwable $error) {
+                    if ($generated && !$refused && (
+                        $error instanceof \JsonException || ($error instanceof DetailError
+                            && in_array($error->errorCode, ['INPUT_INVALID', 'PLAN_INVALID'], true))
+                    )) {
+                        // Bill the actual planner reply normally. Only the validated plan may enqueue images.
+                        $invalidDraft = $text;
+                        return;
+                    }
                     throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE', 0, $error);
                 }
             },
-        ], static function (string $event, array $data) use ($record): void {
+        ];
+        $onEvent = static function (string $event, array $data) use ($record): void {
             if ($event === 'app_task') {
                 $record(['market_app_task_id' => (int)$data['app_task_id'], 'consumption_id' => (int)$data['consumption_id']]);
             }
-        });
-        if (!$parsed || ($result['billing']['billing_status'] ?? '') !== 'settled') {
+        };
+        $result = MarketTextModelRuntimeService::generate($tenant, (int)$job['user_id'], $params, $onEvent);
+        $points = (float)($result['billing']['user_charge_points'] ?? 0);
+        if ($invalidDraft !== null && ($result['billing']['billing_status'] ?? '') === 'settled') {
+            $record(['initial_consumption_id' => (int)$result['consumption_id']]);
+            $repair = DetailPanelMarket::directions($profile) + ['previous_draft' => $invalidDraft];
+            $result = MarketTextModelRuntimeService::generate($tenant, (int)$job['user_id'], array_replace($params, [
+                'content' => $copyRule . "\n" . DetailPlan::encode($repair),
+                'system_prompt' => $instruction . "\n" . 'Correct the previous plan. Use the seller facts and only the draft observations for visual evidence. '
+                    . 'Preserve valid photographic directions and reference choices. Check the requested language in every title and copy field.',
+                'reference_images' => [],
+                'parent_app_task_id' => (int)$result['app_task_id'],
+            ]), $onEvent);
+            $points += (float)($result['billing']['user_charge_points'] ?? 0);
+        }
+        if (($result['billing']['billing_status'] ?? '') !== 'settled') {
             throw new DetailError('MARKET_REVIEW', '策划任务的结果或积分回执待核对，请查看创作记录');
+        }
+        if (!$parsed) {
+            throw new DetailError('PLANNING_FAILED', '未能生成符合创作语言和资料的分屏文案');
         }
         return $parsed + [
             'market_app_task_id' => (int)$result['app_task_id'], 'consumption_id' => (int)$result['consumption_id'],
-            'points' => (float)$result['billing']['user_charge_points'],
+            'points' => $points,
         ];
     }
 

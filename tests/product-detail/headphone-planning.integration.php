@@ -17,6 +17,8 @@ function expectHeadphone(bool $condition, string $message): void
 final class HeadphoneVisionFixture
 {
     public static array $reply;
+    public static ?array $correctedReply = null;
+    public static int $corrections = 0;
     public static bool $settled = true;
 
     public static function mediaOptions(int $tenant): array
@@ -35,18 +37,23 @@ final class HeadphoneVisionFixture
 
     public static function generate(int $tenant, int $user, array $params, callable $onEvent): array
     {
-        $request = DetailPlan::decode($params['content']);
+        [$copyRule, $content] = explode("\n", $params['content'], 2);
+        $request = DetailPlan::decode($content);
+        $correcting = isset($request['previous_draft']);
         $sources = $request['request']['selling_points'] === '' ? [] : ['e01' => '降噪', 'e02' => '立体环绕音'];
         expectHeadphone(!isset($request['panels']) && $request['evidence_sources'] === $sources,
             'The vision fixture must receive the original facts without a preset screen sequence');
-        expectHeadphone(count($params['reference_images']) === 1 && str_starts_with($params['reference_images'][0], 'data:image/'),
-            'The vision fixture must receive the original product image');
-        expectHeadphone(str_contains($params['system_prompt'], '每屏要回答一个不同的买家问题'), 'Whole-page planning instruction missing');
-        expectHeadphone(str_contains($params['system_prompt'], '主动查看所有商品图'), 'Visual evidence fallback missing');
+        expectHeadphone($correcting ? $params['reference_images'] === [] && self::$correctedReply !== null
+            : count($params['reference_images']) === 1 && str_starts_with($params['reference_images'][0], 'data:image/'),
+            'Only the first planning call should receive the original product image');
+        expectHeadphone(str_contains($params['system_prompt'], 'Every panel answers a different shopper question'), 'Whole-page planning instruction missing');
+        expectHeadphone(str_contains($params['system_prompt'], 'inspect all the product photos'), 'Visual evidence fallback missing');
+        expectHeadphone(str_contains($copyRule, $request['visible_copy_language']), 'The requested copy language must be explicit');
         $receipt = ['app_task_id' => 1, 'consumption_id' => 1,
             'billing' => ['billing_status' => self::$settled ? 'settled' : 'settlement_failed', 'user_charge_points' => 0]];
         $onEvent('app_task', $receipt);
-        $params['_result_validator'](['content' => DetailPlan::encode(self::$reply)]);
+        self::$corrections += (int)$correcting;
+        $params['_result_validator'](['content' => DetailPlan::encode($correcting ? self::$correctedReply : self::$reply)]);
         return $receipt;
     }
 }
@@ -142,13 +149,13 @@ try {
         'enabled' => true, 'planning_model' => 'vision-fixture', 'background_model' => 'image-fixture',
     ]));
     $projects = new Projects($tenant, $user);
-    $start = static function (int $count, string $sellingPoints = '降噪、立体环绕音', string $tag = '') use ($projects, $uri): array {
+    $start = static function (int $count, string $sellingPoints = '降噪、立体环绕音', string $tag = '', string $language = 'zh') use ($projects, $uri): array {
         $quote = $projects->creationPricing('16:9', 'generated', $count);
         expectHeadphone($quote['background']['user_points'] == 0, 'Expected zero-cost testing');
         $queued = $projects->start(0, 0, 'headphone-fixture-' . $count . $tag, $quote['quote_key'], [
             'images' => [['uri' => $uri]],
             'creation' => [
-                'product_name' => '头戴式耳机', 'selling_points' => $sellingPoints, 'aspect_ratio' => '16:9',
+                'product_name' => '头戴式耳机', 'selling_points' => $sellingPoints, 'aspect_ratio' => '16:9', 'language' => $language,
                 'modules' => ['brand', 'hero', 'details', 'scene', 'specification'], 'scene_mode' => 'generated', 'section_count' => $count,
             ],
         ]);
@@ -270,6 +277,24 @@ try {
         && array_column($recoveredRequests, 'authorized_visible_text') === [['头戴式耳机'], ['专注聆听'], ['立体环绕音']]
         && !str_contains(DetailPlan::encode($recoveredRequests), '40 dB'),
         'A short reply must recover from independent seller facts without passing invented specifications to image generation');
+    HeadphoneVisionFixture::$reply = array_replace($plan, ['panels' => [$plan['panels'][0], $plan['panels'][3], $plan['panels'][4]]]);
+    HeadphoneVisionFixture::$correctedReply = HeadphoneVisionFixture::$reply;
+    $englishTitles = ['Over-Ear Headphones', 'Padded Ear Cups', 'Curved Headband'];
+    foreach ($englishTitles as $index => $title) {
+        HeadphoneVisionFixture::$correctedReply['panels'][$index]['title'] = $title;
+    }
+    $before = count(HeadphoneImageFixture::$requests);
+    $localized = $generate($start(3, '', '-locale-correction', 'en'));
+    expectHeadphone($localized['status'] === 'ready' && HeadphoneVisionFixture::$corrections === 1
+        && array_column(array_slice(HeadphoneImageFixture::$requests, $before), 'authorized_visible_text')
+            === array_map(static fn(string $title): array => [$title], $englishTitles),
+        'The original wrong-language reply must be corrected and revalidated before images are submitted');
+    HeadphoneVisionFixture::$correctedReply = HeadphoneVisionFixture::$reply;
+    $before = count(HeadphoneImageFixture::$requests);
+    $failedLocale = $start(3, '', '-locale-rejected', 'en');
+    expectHeadphone($failedLocale['status'] === 'failed' && $failedLocale['error_code'] === 'PLANNING_FAILED'
+        && HeadphoneVisionFixture::$corrections === 2 && count(HeadphoneImageFixture::$requests) === $before,
+        'A second invalid copy reply must end the job before image submission');
     echo "PASS five image-backed headphone panels, integrated copy, no duplicate image submit, terminal receipt failures and partial downloads at zero points\n";
     echo "PASS short planner reply recovered without additional planner requests or invented specifications\n";
 } finally {
