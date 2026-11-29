@@ -279,7 +279,9 @@ class MarketPicLipsyncAppRuntimeService
                 $row->save($changes);
                 self::event((int)$row['id'], 'submit', 'success', ['upstream_task_id' => $taskId]);
             });
-            AiTaskJobService::enqueueQueryResult($consumptionId);
+            if (empty($request['synthesize_voice'])) {
+                AiTaskJobService::enqueueQueryResult($consumptionId);
+            }
             return ['status' => 'running', 'provider_task_id' => $taskId, 'videos' => []];
         } catch (\Throwable $e) {
             self::fail($consumptionId, $e->getMessage(), 'submit_failed');

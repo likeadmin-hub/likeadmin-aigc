@@ -100,7 +100,7 @@ class AigcPicLipsyncService
                 $task->save(['app_task_id' => (int)$reserve['app_task_id'], 'consumption_id' => (int)$reserve['consumption_id'], 'market_product_id' => (int)($reserve['market_snapshot']['product_id'] ?? $quote['market_product_id']), 'market_sku_id' => (int)($reserve['market_snapshot']['sku_id'] ?? $quote['market_sku_id']), 'pricing_snapshot' => $reserve['market_snapshot'], 'status' => 'running', 'update_time' => time()]);
                 $sharedRuntime->bind((int)$reserve['app_task_id'],(int)$task['id'],$tenantId,$userId);
                 if ($synthesizeVoice) {
-                    AiTaskJobService::enqueueQueryResult((int)$reserve['consumption_id']);
+                    AiTaskJobService::enqueue(AiTaskJobService::TYPE_PIC_LIPSYNC_SPEECH, (int)$reserve['consumption_id']);
                 }
                 return $reserve;
             };

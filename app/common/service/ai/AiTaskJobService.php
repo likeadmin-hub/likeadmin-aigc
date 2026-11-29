@@ -17,6 +17,7 @@ class AiTaskJobService
     public const TYPE_MUSIC_OPERATION = 'music_operation';
     public const TYPE_MOTION_SYNC_SUBMIT = 'motion_sync_submit';
     public const TYPE_ANIMATE_REPLACE_SUBMIT = 'animate_replace_submit';
+    public const TYPE_PIC_LIPSYNC_SPEECH = 'pic_lipsync_speech';
     public const TYPE_STORY_COMMERCE = 'story_commerce';
     public const TYPE_STORE_VISIT = 'store_visit';
     public const TYPE_SMART_CLIP = 'native_smart_clip';
@@ -187,7 +188,7 @@ class AiTaskJobService
                     })->whereOr(function ($expired) use ($now) {
                         $expired->where('status', 'running')->where('lease_expire_time', '<=', $now);
                     });
-                })->whereIn('job_type', [self::TYPE_QUERY_RESULT, self::TYPE_IMAGE_SUBMIT_RETRY, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PROCESS_RESULT, self::TYPE_TRANSFER_RESULT, self::TYPE_SETTLE, self::TYPE_REFUND, self::TYPE_ADMIN_ACTION])
+                })->whereIn('job_type', [self::TYPE_QUERY_RESULT, self::TYPE_IMAGE_SUBMIT_RETRY, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PROCESS_RESULT, self::TYPE_TRANSFER_RESULT, self::TYPE_SETTLE, self::TYPE_REFUND, self::TYPE_ADMIN_ACTION])
                     ->when($appCode !== '', function ($query) use ($appCode) {
                         $query->where(function ($owned) use ($appCode) {
                             $owned->whereIn('app_task_id', Db::raw(AiAppTask::where('app_code', $appCode)->field('id')->buildSql()));
@@ -278,7 +279,7 @@ class AiTaskJobService
             'job_id' => (int)$job['id'],
             'job_type' => $type,
         ], (int)$job['attempts']);
-        if ($type === self::TYPE_QUERY_RESULT) {
+        if (in_array($type, [self::TYPE_QUERY_RESULT, self::TYPE_PIC_LIPSYNC_SPEECH], true)) {
             return self::queryResult((int)$job['consumption_id'], (int)$job['attempts']);
         }
         if ($type === self::TYPE_MOTION_SYNC_SUBMIT) return \app\common\service\app\aigc_motion_sync\MotionSyncJobs::run((int)$job['consumption_id']);
@@ -414,7 +415,7 @@ class AiTaskJobService
 
     private static function rescheduleDelay(array $job, int $delay): int
     {
-        if (!in_array((string)($job['job_type'] ?? ''), [self::TYPE_QUERY_RESULT, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PROCESS_RESULT], true)) {
+        if (!in_array((string)($job['job_type'] ?? ''), [self::TYPE_QUERY_RESULT, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PROCESS_RESULT], true)) {
             return max(1, $delay);
         }
 

@@ -13,7 +13,7 @@ use app\common\service\power\MarketPicLipsyncAppRuntimeService;
 use app\common\service\SubmitLockService;
 use think\facade\Db;
 
-/** Continues the speech stage through the existing picture lip-sync query job. */
+/** Advances the speech stage before the picture lip-sync job can submit a video. */
 final class AigcPicLipsyncSpeechService
 {
     private const SUBMIT_TIMEOUT = 180;
@@ -65,7 +65,7 @@ final class AigcPicLipsyncSpeechService
             }
             return;
         }
-        if (time() - (int)$task['create_time'] >= self::SPEECH_TIMEOUT) {
+        if (time() - (int)$task->getData('create_time') >= self::SPEECH_TIMEOUT) {
             MarketPicLipsyncAppRuntimeService::fail($id, '口播音频合成超时，请重试', 'speech_timeout');
             return;
         }
