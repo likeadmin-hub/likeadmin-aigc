@@ -33,8 +33,10 @@ class MediaDurationService
         $args = [$binary, '-v', 'error', '-protocol_whitelist', 'file', '-format_whitelist',
             'mov,matroska,webm,mp3,wav,ogg,flac,aac,avi', '-show_entries', 'format=duration',
             '-of', 'default=noprint_wrappers=1:nokey=1', $filePath];
-        $process = proc_open($args, [0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['pipe','w']], $pipes);
+        $process = proc_open($args, [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']], $pipes);
         if (!is_resource($process)) return 0;
+        // Signal EOF without opening /dev/null under PHP's open_basedir.
+        fclose($pipes[0]);
         stream_set_blocking($pipes[1], false); stream_set_blocking($pipes[2], false);
         $started = microtime(true); $out = ''; $errors = ''; $code = -1;
         try {
