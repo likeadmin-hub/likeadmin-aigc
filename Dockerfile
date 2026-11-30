@@ -60,6 +60,27 @@ CMD ["fpm"]
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
     CMD ["php", "/usr/local/bin/likeadmin-healthcheck.php"]
 
+FROM app AS product-detail-worker
+
+ENV AIGC_PRODUCT_DETAIL_PYTHON=/opt/aigc-product-detail/bin/python \
+    AIGC_PRODUCT_DETAIL_FONTS=/opt/aigc-product-detail/fonts
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        fonts-noto-cjk fonts-noto-core python3-venv \
+        tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr-chi-tra \
+        tesseract-ocr-jpn tesseract-ocr-kor tesseract-ocr-rus \
+        tesseract-ocr-ara tesseract-ocr-hin tesseract-ocr-tha; \
+    python3 -m venv /opt/aigc-product-detail; \
+    "$AIGC_PRODUCT_DETAIL_PYTHON" -m pip install --no-cache-dir -r app/apps/aigc_product_detail/worker/requirements.txt; \
+    "$AIGC_PRODUCT_DETAIL_PYTHON" docker/php/prepare-product-detail-fonts.py; \
+    rm -rf /var/lib/apt/lists/*
+
+HEALTHCHECK NONE
+STOPSIGNAL SIGTERM
+CMD ["php", "think", "product-detail:worker"]
+
 FROM nginx:1.27-alpine AS web
 
 COPY --from=app /var/www/html/public /var/www/html/public

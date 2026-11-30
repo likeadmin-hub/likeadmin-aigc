@@ -3,6 +3,7 @@
 namespace app\api\controller\app\aigc_pic_lipsync;
 
 use app\api\controller\BaseApiController;
+use app\common\service\app\aigc_digital_human\AigcDigitalHumanService;
 use app\common\service\app\image_human\ImageHumanService;
 use Exception;
 
@@ -60,13 +61,15 @@ class VoiceController extends BaseApiController
 
     public function preview()
     {
-        $id = (int)$this->request->post('voice_id', $this->request->post('id', 0));
-        foreach (ImageHumanService::voiceLists((int)$this->request->tenantId, $this->userId) as $voice) {
-            if ((int)$voice['id'] === $id && !empty($voice['audio_url'])) {
-                return $this->success('获取成功', ['audio_url' => $voice['audio_url'], 'audio_uri' => $voice['audio_uri']]);
-            }
+        try {
+            return $this->success('获取成功', AigcDigitalHumanService::previewVoice(
+                (int)$this->request->tenantId,
+                $this->userId,
+                ['voice_id' => (int)$this->request->post('voice_id', $this->request->post('id', 0))]
+            ));
+        } catch (Exception $e) {
+            return $this->fail($e->getMessage());
         }
-        return $this->fail('音色不存在或缺少参考音频');
     }
 
     public function trim()

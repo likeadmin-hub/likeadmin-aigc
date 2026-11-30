@@ -1,0 +1,70 @@
+{
+  "code": "aigc_product_detail",
+  "name": "A+ 详情页",
+  "version": "1.6.3",
+  "require_core": ">=1.0.454",
+  "description": "用真实商品素材与确认的文案排版商品分屏并导出详情长图。",
+  "category": "aigc",
+  "is_builtin": 0,
+  "expire_policy": "block",
+  "sort": 84,
+  "api_prefix": "/app/aigc_product_detail",
+  "migrations": "migrations",
+  "frontends": [
+    "platform",
+    "tenant",
+    "pc",
+    "uniapp"
+  ],
+  "frontend_entries": [
+    {
+      "terminal": "pc",
+      "entry_key": "aigc_product_detail",
+      "name": "A+ 详情页",
+      "path": "/ai/tools/aigc_product_detail",
+      "icon": "resource/image/common/menu_generator.png",
+      "sort": 84,
+      "status": 1
+    },
+    {
+      "terminal": "uniapp",
+      "entry_key": "aigc_product_detail",
+      "name": "A+ 详情页",
+      "path": "/apps/aigc_product_detail/pages/creator/index",
+      "icon": "resource/image/common/menu_generator.png",
+      "sort": 84,
+      "status": 1,
+      "meta": {
+        "pages": [
+          {
+            "name": "A+ 详情页",
+            "path": "/apps/aigc_product_detail/pages/creator/index"
+          }
+        ]
+      }
+    },
+    {
+      "terminal": "platform",
+      "entry_key": "aigc_product_detail_admin",
+      "name": "A+ 详情页",
+      "path": "/aigc-product-detail/config",
+      "icon": "el-icon-Picture",
+      "sort": 84,
+      "status": 1
+    },
+    {
+      "terminal": "tenant",
+      "entry_key": "aigc_product_detail_admin",
+      "name": "A+ 详情页",
+      "path": "/aigc-product-detail/config",
+      "icon": "el-icon-Picture",
+      "sort": 84,
+      "status": 1
+    }
+  ],
+  "dependencies": [],
+  "icon": "resource/image/common/menu_generator.png",
+  "changelog": "1. 智能创作启用前校验视觉策划和分屏生图配置。2. 容器部署自动处理详情页生成与导出任务。",
+  "menus": "menus/tenant.json",
+  "permissions": "permissions/tenant.json"
+}

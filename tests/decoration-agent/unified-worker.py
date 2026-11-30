@@ -10,7 +10,9 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED = {'ai:task-worker', 'short-drama:episode-worker', 'short-drama:planning-worker',
-            'short-drama:canvas-agent-worker', 'decoration:agent-worker', 'brand:worker', 'home-agent:worker', 'micro-video:worker', 'copywriting:worker'}
+            'short-drama:canvas-agent-worker', 'decoration:agent-worker', 'brand:worker',
+            'home-agent:worker', 'product-video:worker', 'product-video:worker/replication',
+            'depth-replication:worker', 'product-detail:worker', 'copywriting:worker'}
 
 def until(check, label):
     deadline = time.monotonic() + 8
@@ -36,6 +38,8 @@ if sys.argv[1]=='-d':del sys.argv[1:3]
 root=Path(sys.argv[1]).parent
 command=sys.argv[2]
 if command=='virtualpay:maintain': sys.exit(0)
+if command=='product-video:worker' and '--replication' in sys.argv:
+    command += '/replication'
 with (root/'runtime/started').open('a') as f: f.write(f'{os.getpid()} {command}\\n')
 def stop(*args):
     with (root/'runtime/stopped').open('a') as f: f.write(command+'\\n')

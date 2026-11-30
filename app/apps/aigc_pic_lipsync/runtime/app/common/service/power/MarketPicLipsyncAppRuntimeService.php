@@ -13,6 +13,7 @@ use app\common\service\ai\AiTaskLifecycleEventService;
 use app\common\service\ai\AiTaskResultUrlService;
 use app\common\service\ai\MarketAppGateService;
 use app\common\service\ai\UpstreamErrorMessageService;
+use app\common\service\app\aigc_pic_lipsync\AigcPicLipsyncSpeechService;
 use app\common\service\app\aigc_video\AigcVideoAssetService;
 use app\common\service\point\PointService;
 use app\common\service\update\UpdateSourceClient;
@@ -131,7 +132,7 @@ class MarketPicLipsyncAppRuntimeService
         }
         $market = self::resolve($tenantId, $selection);
         if ($quantity <= 0) throw new Exception('无法确认输入音频时长');
-        self::payload(self::snapshot($market), $request, $businessTaskId);
+        static::validateReservation(self::snapshot($market), $request);
         $deferred = false;
         $tenantCost = $deferred ? 0 : self::cost((float)$market['sku']['sale_points'], $quantity, $market['sku']);
         $userPrice = $deferred ? 0 : self::cost((float)$market['tenant_price'], $quantity, $market['sku']);
@@ -264,15 +265,23 @@ class MarketPicLipsyncAppRuntimeService
                 if (!in_array((string)$row['billing_status'], ['reserved', 'pending_usage'], true)) {
                     return;
                 }
-                $row->save([
+                $changes = [
                     'run_status' => 'running',
                     'upstream_task_id' => $taskId,
                     'upstream_request_id' => $requestId,
                     'update_time' => time(),
-                ]);
+                ];
+                $summary = self::arrayValue($row['response_summary'] ?? []);
+                if (($summary['speech']['stage'] ?? '') === 'video_submitting') {
+                    $summary['speech']['stage'] = 'video_submitted';
+                    $changes['response_summary'] = $summary;
+                }
+                $row->save($changes);
                 self::event((int)$row['id'], 'submit', 'success', ['upstream_task_id' => $taskId]);
             });
-            AiTaskJobService::enqueueQueryResult($consumptionId);
+            if (empty($request['synthesize_voice'])) {
+                AiTaskJobService::enqueueQueryResult($consumptionId);
+            }
             return ['status' => 'running', 'provider_task_id' => $taskId, 'videos' => []];
         } catch (\Throwable $e) {
             self::fail($consumptionId, $e->getMessage(), 'submit_failed');
@@ -295,6 +304,10 @@ class MarketPicLipsyncAppRuntimeService
         $created = self::timestamp($consumption['create_time'] ?? 0);
         $timedOut = $created > 0 && time() - $created >= self::MAX_RUNNING_SECONDS;
         if ($taskId === '') {
+            if (!empty($consumption['request_summary']['synthesize_voice'])) {
+                AigcPicLipsyncSpeechService::advance($consumption, $context['app_task']);
+                return self::response(AiConsumptionLog::findOrEmpty($consumptionId)->toArray());
+            }
             if ($timedOut) {
                 self::fail($consumptionId, '图片数字人任务未返回上游任务号', 'timeout');
                 return self::failureResponse('', '图片数字人任务未返回上游任务号');
@@ -402,7 +415,11 @@ class MarketPicLipsyncAppRuntimeService
                 return;
             }
             $snapshot = self::arrayValue($consumption['price_snapshot'] ?? []);
-            $quantity = self::inputSeconds($response) ?: (float)$consumption['quantity'];
+            $quantity = self::inputSeconds($response);
+            if ($quantity <= 0) {
+                $request = self::arrayValue($consumption['request_summary'] ?? []);
+                $quantity = !empty($request['synthesize_voice']) ? (float)($request['synthesized_audio_seconds'] ?? 0) : (float)$consumption['quantity'];
+            }
             if ($quantity <= 0) throw new Exception('图片数字人任务缺少输入音频用量');
             $tenant = self::cost((float)($snapshot['platform_price'] ?? 0), $quantity, $snapshot);
             $user = self::cost((float)($snapshot['tenant_price'] ?? 0), $quantity, $snapshot);
@@ -415,7 +432,7 @@ class MarketPicLipsyncAppRuntimeService
                 'upstream_task_id' => $taskId,
                 'quantity' => $quantity,
                 'usage_snapshot' => ['input_audio_seconds' => $quantity],
-                'response_summary' => ['videos' => $items],
+                'response_summary' => array_replace(self::arrayValue($consumption['response_summary'] ?? []), ['videos' => $items]),
                 'actual_tenant_cost' => $tenant,
                 'actual_user_price' => $user,
                 'finish_time' => $now,
@@ -496,7 +513,21 @@ class MarketPicLipsyncAppRuntimeService
         ];
     }
 
+    public static function validateReservation(array $snapshot, array $request): void
+    {
+        if (!empty($request['synthesize_voice'])) {
+            self::buildPicturePayload($snapshot, $request, true);
+            return;
+        }
+        static::buildPayload($snapshot, $request);
+    }
+
     public static function buildPayload(array $snapshot, array $request): array
+    {
+        return self::buildPicturePayload($snapshot, $request, false);
+    }
+
+    private static function buildPicturePayload(array $snapshot, array $request, bool $awaitingSpeech): array
     {
         $locked = self::arrayValue($snapshot['locked_params'] ?? []);
         $quality = (string)($locked['quality'] ?? '');
@@ -504,8 +535,13 @@ class MarketPicLipsyncAppRuntimeService
         if (isset($request['quality']) && $request['quality'] !== $quality) throw new Exception('质量模式与所选市场规格不一致');
         $mode = (string)($request['mode'] ?? 'audio');
         if (!in_array($mode, ['audio', 'text'], true)) throw new Exception('驱动模式无效');
+        if (!empty($request['synthesize_voice']) && !$awaitingSpeech
+            && ($mode !== 'audio' || (float)($request['synthesized_audio_seconds'] ?? 0) <= 0)) {
+            throw new Exception('克隆音色的口播音频尚未生成');
+        }
         $payload = ['model' => 'super-lipsync-pro', 'quality' => $quality, 'mode' => $mode];
         foreach (['image_url', 'audio_url'] as $field) {
+            if ($awaitingSpeech && $field === 'audio_url') continue;
             $value = trim((string)($request[$field] ?? ''));
             if (!self::validUrl($value)) throw new Exception($field === 'image_url' ? '请上传人物图片' : '请上传驱动音频或参考音色');
             $payload[$field] = $value;
@@ -785,7 +821,8 @@ class MarketPicLipsyncAppRuntimeService
 
     private static function requestSummary(array $request): array
     {
-        return ['mode' => (string)($request['mode'] ?? 'audio'), 'quality' => (string)($request['quality'] ?? ''),
+        $speech = !empty($request['synthesize_voice']) ? ['synthesize_voice' => true] : [];
+        return $speech + ['mode' => (string)($request['mode'] ?? 'audio'), 'quality' => (string)($request['quality'] ?? ''),
             'content_length' => mb_strlen((string)($request['content'] ?? '')), 'has_image' => !empty($request['image_url']), 'has_audio' => !empty($request['audio_url'])];
     }
 

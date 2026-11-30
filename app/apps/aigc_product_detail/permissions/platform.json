@@ -1,0 +1,34 @@
+[
+  {
+    "api_path": "app.aigc_product_detail.config/detail",
+    "api_method": "GET",
+    "permission_key": "aigc_product_detail:config:detail",
+    "scene": "platform_admin",
+    "need_login": 1,
+    "need_role_permission": 1
+  },
+  {
+    "api_path": "app.aigc_product_detail.task/lists",
+    "api_method": "GET",
+    "permission_key": "aigc_product_detail:task:lists",
+    "scene": "platform_admin",
+    "need_login": 1,
+    "need_role_permission": 1
+  },
+  {
+    "api_path": "app.aigc_product_detail.task/detail",
+    "api_method": "GET",
+    "permission_key": "aigc_product_detail:task:detail",
+    "scene": "platform_admin",
+    "need_login": 1,
+    "need_role_permission": 1
+  },
+  {
+    "api_path": "app.aigc_product_detail.config/setup",
+    "api_method": "POST",
+    "permission_key": "aigc_product_detail:config:setup",
+    "scene": "platform_admin",
+    "need_login": 1,
+    "need_role_permission": 1
+  }
+]

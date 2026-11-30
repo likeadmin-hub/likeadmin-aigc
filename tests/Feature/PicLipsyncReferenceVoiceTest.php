@@ -2,6 +2,7 @@
 namespace Tests\Feature;
 
 use app\common\model\app\aigc_digital_human\AigcDigitalHumanVoice;
+use app\common\model\app\aigc_music\AigcMusicAsset;
 use app\common\model\app\image_human\ImageHumanAvatar;
 use app\common\service\app\aigc_pic_lipsync\AigcPicLipsyncService;
 use app\common\service\power\MarketPicLipsyncAppRuntimeService;
@@ -45,8 +46,14 @@ class PicLipsyncReferenceVoiceTest extends TestCase
         return $method->invoke(null, 1, array_merge(['avatar_id'=>$this->avatarId, 'quality'=>'standard', 'content'=>'直接朗读这段文案', 'prompt'=>'自然微笑'], $params), true, $userId);
     }
 
-    public function testVoiceSampleDrivesTextDirectlyForAllQualities(): void
+    public function testPublicReferenceSampleDrivesTextDirectlyForAllQualities(): void
     {
+        AigcDigitalHumanVoice::where('id', $this->voice['id'])->update([
+            'source' => 'official',
+            'user_id' => 0,
+            'provider' => 'pic_lipsync_sample',
+            'status' => 'ready',
+        ]);
         foreach (['fast', 'standard', 'max'] as $quality) {
             $prepared = $this->prepare(['quality'=>$quality, 'mode'=>'text', 'voice_id'=>$this->voice['id']]);
             $payload = MarketPicLipsyncAppRuntimeService::buildPayload(['locked_params'=>$prepared['selection']['locked_params']], $prepared['request']);
@@ -60,6 +67,33 @@ class PicLipsyncReferenceVoiceTest extends TestCase
         }
     }
 
+    public function testReadyCloneSubmitsItsReferenceSampleWithTheScript(): void
+    {
+        AigcDigitalHumanVoice::where('id', $this->voice['id'])->update([
+            'status' => 'ready',
+            'provider' => 'xhadmin',
+            'provider_asset_id' => 'fixture-clone',
+            'preview_audio_uri' => 'uploads/fixture-preview.mp3',
+        ]);
+        $prepared = $this->prepare(['mode' => 'text', 'voice_id' => $this->voice['id']]);
+        $payload = MarketPicLipsyncAppRuntimeService::buildPayload(['locked_params' => $prepared['selection']['locked_params']], $prepared['request']);
+        self::assertArrayNotHasKey('synthesize_voice', $prepared['request']);
+        self::assertSame($this->voice['id'], $prepared['request']['voice_id']);
+        self::assertSame('text', $payload['mode']);
+        self::assertSame('直接朗读这段文案', $payload['content']);
+        self::assertStringEndsWith($this->uri, $payload['audio_url']);
+        self::assertSame(2.0, $prepared['duration']);
+        self::assertEqualsWithDelta(1.25, $prepared['reference_sample_seconds'], 0.001);
+    }
+
+    public function testAvailableReferenceSampleDoesNotDependOnSeparateCloneStatus(): void
+    {
+        $prepared = $this->prepare(['mode' => 'text', 'voice_id' => $this->voice['id']]);
+        $payload = MarketPicLipsyncAppRuntimeService::buildPayload(['locked_params' => $prepared['selection']['locked_params']], $prepared['request']);
+        self::assertSame('text', $payload['mode']);
+        self::assertStringEndsWith($this->uri, $payload['audio_url']);
+    }
+
     public function testHistorySampleCanBeExplicitAudioDriveWithoutText(): void
     {
         $prepared = $this->prepare(['mode'=>'audio', 'driver_voice_id'=>$this->voice['id']]);
@@ -67,6 +101,21 @@ class PicLipsyncReferenceVoiceTest extends TestCase
         self::assertSame('audio', $payload['mode']);
         self::assertArrayNotHasKey('content', $payload);
         self::assertStringEndsWith($this->uri, $payload['audio_url']);
+    }
+
+    public function testUploadedAudioRemainsTheDrivingAudio(): void
+    {
+        $asset = AigcMusicAsset::create([
+            'tenant_id' => 1, 'user_id' => 701, 'asset_type' => 'pic_lipsync_audio',
+            'uri' => $this->uri, 'storage_scope' => 'tenant', 'storage_engine' => 'local',
+            'storage_domain' => 'http://fixture.invalid', 'duration' => 1.25, 'delete_time' => 0,
+        ]);
+        $prepared = $this->prepare(['mode' => 'audio', 'audio_asset_id' => (int)$asset['id']]);
+        $payload = MarketPicLipsyncAppRuntimeService::buildPayload(['locked_params' => $prepared['selection']['locked_params']], $prepared['request']);
+        self::assertSame('audio', $payload['mode']);
+        self::assertArrayNotHasKey('content', $payload);
+        self::assertStringEndsWith($this->uri, $payload['audio_url']);
+        self::assertSame(1.25, $prepared['duration']);
     }
 
     public function testAnotherUsersVoiceIsRejected(): void
