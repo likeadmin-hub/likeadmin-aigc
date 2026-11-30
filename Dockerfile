@@ -78,6 +78,7 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 HEALTHCHECK NONE
+STOPSIGNAL SIGTERM
 CMD ["php", "think", "product-detail:worker"]
 
 FROM nginx:1.27-alpine AS web
