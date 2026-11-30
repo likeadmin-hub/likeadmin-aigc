@@ -58,3 +58,10 @@ CREATE TABLE IF NOT EXISTS `la_aigc_product_detail_job` (
   KEY `idx_queue` (`state`, `lease_until`, `id`),
   KEY `idx_project` (`tenant_id`, `user_id`, `project_id`, `id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='A+ 详情页后台任务';
+
+CREATE TABLE IF NOT EXISTS `la_aigc_product_detail_creation_config` (
+  `tenant_id` int unsigned NOT NULL,
+  `config_json` mediumtext NOT NULL,
+  `update_time` int unsigned NOT NULL,
+  PRIMARY KEY (`tenant_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='A+ 详情页算力和提示词配置';

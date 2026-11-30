@@ -1,0 +1,1 @@
+<app-access-gate wx:if="{{a}}" class="vsK7k4KQ" u-s="{{['d']}}" u-i="2bb93829-0" bind:__l="__l" u-p="{{a}}"><view class="h5-only vsK7k4KQ">请在手机浏览器打开 A+ 详情页工作台。</view></app-access-gate><mp-privacy-popup class="vsK7k4KQ" u-i="2bb93829-1" bind:__l="__l"/>
