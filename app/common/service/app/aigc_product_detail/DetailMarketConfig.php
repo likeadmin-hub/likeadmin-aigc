@@ -62,17 +62,19 @@ final class DetailMarketConfig
             throw new DetailError('INPUT_INVALID', '生图分辨率配置无效');
         }
         $saved['panel_resolution'] = $saved['background_model'] === '' ? 'auto' : (strtolower(trim($resolution)) ?: 'auto');
-        if ($saved['enabled'] && (($saved['planning_model'] === '' && $saved['background_model'] === '')
-            || ($saved['planning_model'] !== '' && $saved['planning_prompt'] === '')
-            || ($saved['background_model'] !== '' && $saved['panel_prompt'] === ''))) {
-            throw new DetailError('INPUT_INVALID', '请至少选择一个模型，并填写启用阶段的提示词');
-        }
         if ($saved['enabled']) {
-            if ($saved['planning_model'] !== ''
-                && !in_array($saved['planning_model'], array_map('strval', array_column(MarketTextModelRuntimeService::mediaOptions($tenant), 'id')), true)) {
+            if ($saved['planning_model'] === '' || $saved['background_model'] === '') {
+                throw new DetailError('INPUT_INVALID', '启用智能生成需要选择视觉策划和分屏生图模型');
+            }
+            if ($saved['planning_prompt'] === '' || $saved['panel_prompt'] === '') {
+                throw new DetailError('INPUT_INVALID', '请填写视觉策划和分屏生图提示词');
+            }
+            try {
+                MarketTextModelRuntimeService::resolveModel($tenant, $saved['planning_model'], true);
+            } catch (\Exception) {
                 throw new DetailError('MODEL_UNAVAILABLE', '所选视觉策划模型不可用，请重新选择');
             }
-            if ($saved['background_model'] !== '' && DetailPanelMarket::availableRatios($tenant, $saved) === []) {
+            if (DetailPanelMarket::availableRatios($tenant, $saved) === []) {
                 throw new DetailError('MODEL_UNAVAILABLE', '所选生图分辨率暂无可用的分屏规格，请重新选择');
             }
         }

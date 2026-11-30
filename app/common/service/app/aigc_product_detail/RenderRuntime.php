@@ -196,10 +196,11 @@ final class RenderRuntime
 
     private static function run(array $command): string
     {
-        $process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
             throw new RuntimeException('详情页渲染进程无法启动');
         }
+        fclose($pipes[0]);
         $stdout = '';
         $stderr = '';
         $deadline = hrtime(true) + self::TIMEOUT_SECONDS * 1_000_000_000;

@@ -19,6 +19,7 @@ from pathlib import Path
 if sys.argv[1]=='-r':sys.exit(0)
 if sys.argv[1]=='-d':del sys.argv[1:3]
 r=Path(sys.argv[1]).parent/'runtime';cmd=sys.argv[2]
+if cmd=='product-video:worker' and '--replication' in sys.argv:cmd+='/replication'
 with (r/'started').open('a') as f:f.write(f'{os.getpid()} {cmd}\\n')
 if cmd=='virtualpay:maintain':
  if not (r/'failed_once').exists():(r/'failed_once').touch();sys.exit(7)
@@ -36,7 +37,7 @@ while True:time.sleep(.05)
  env=dict(os.environ,PHP_BIN=str(fake),PATH=tmp+':'+os.environ['PATH'])
  p=subprocess.Popen(['/bin/dash' if '--dash' in sys.argv else '/bin/sh',str(site/'scripts/start-ai-task-worker.sh')],env=env,start_new_session=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
  def entries():return (site/'runtime/started').read_text().splitlines() if (site/'runtime/started').exists() else []
- expected={'ai:task-worker','short-drama:episode-worker','short-drama:planning-worker','short-drama:canvas-agent-worker','decoration:agent-worker','brand:worker','home-agent:worker','micro-video:worker','copywriting:worker'}
+ expected={'ai:task-worker','short-drama:episode-worker','short-drama:planning-worker','short-drama:canvas-agent-worker','decoration:agent-worker','brand:worker','home-agent:worker','product-video:worker','product-video:worker/replication','depth-replication:worker','product-detail:worker','copywriting:worker'}
  try:
   until(lambda:(site/'runtime/active').exists(),'unified entry did not recover virtual maintenance after a failed iteration')
   rows=entries();ai=[r for r in rows if not r.endswith('virtualpay:maintain')]

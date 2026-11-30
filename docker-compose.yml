@@ -134,6 +134,22 @@ services:
         condition: service_healthy
     stop_grace_period: 120s
 
+  product-detail-worker:
+    build:
+      context: .
+      target: product-detail-worker
+    restart: unless-stopped
+    init: true
+    read_only: true
+    environment: *app-environment
+    volumes: *app-volumes
+    tmpfs:
+      - /tmp
+    depends_on:
+      app:
+        condition: service_healthy
+    stop_grace_period: 360s
+
   scheduler:
     build:
       context: .

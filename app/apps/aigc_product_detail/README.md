@@ -2,11 +2,15 @@
 
 安装应用 code 为 `aigc_product_detail`。通过应用中心安装本地源码，创建项目、分屏和任务表，注册权限以及 PC 和 UniApp 前端入口。租户单独开通、启用并上架后，用户才能在 PC 和 H5 使用。支持 H5 浏览器，原生小程序入口提示使用 H5。
 
+应用安装要求系统版本至少为 1.0.454，且系统已经包含 A+ 的控制器、渲染进程和前端入口。先部署包含这些组件的系统，再安装应用。
+
 ## 渲染与部署
 
-在 PHP CLI worker 环境设置 `AIGC_PRODUCT_DETAIL_PYTHON` 和 `AIGC_PRODUCT_DETAIL_FONTS`。详见 [渲染环境与字体许可](worker/README.md)。为 worker 和 Web PHP 配置同一个可访问的私有 `runtime/aigc-product-detail` 路径，并与其他运行数据一起备份。应用当前使用共享本机磁盘，要求 worker 与 Web 服务能看到同一份产物。Amazon 素材包使用 PHP GD 和 ZipArchive，分屏 ZIP 使用 ZipArchive。
+Docker Compose 默认启动 `product-detail-worker`，镜像包含渲染依赖、Noto 字体和 OCR。它与 Web PHP 共用私有 `runtime`、上传和存储卷。通用 `ai-worker` 继续处理上游生图结果、资源转存和积分结算。
 
-常驻进程运行 `php think product-detail:worker`。`--once` 处理一项可领取的任务。项目使用租户和用户上传凭据校验原图归属，并在后台重新比对原图摘要。预览和下载需要用户登录和项目归属。导出绑定当前渲染版本且下载记录在 30 分钟后过期。
+宝塔使用现有的统一 AI 守护进程启动 A+ worker。在该守护进程的 PHP CLI 环境设置 `AIGC_PRODUCT_DETAIL_PYTHON` 和 `AIGC_PRODUCT_DETAIL_FONTS`，详见 [渲染环境与字体许可](worker/README.md)。如果此前手动运行了 A+ worker，先等当前任务结束并停止手动实例，再重载统一守护进程。自定义进程管理器可运行 `php think product-detail:worker`，附加 `--once` 时只处理一项可领取任务。worker 和 Web PHP 需要访问同一份私有 `runtime/aigc-product-detail` 产物。Amazon 素材包使用 PHP GD 和 ZipArchive，分屏 ZIP 使用 ZipArchive。
+
+项目使用租户和用户上传凭据校验原图归属，并在后台重新比对原图摘要。预览和下载需要用户登录和项目归属。导出绑定当前渲染版本且下载记录在 30 分钟后过期。
 
 ## 用户接口
 
@@ -27,7 +31,7 @@
 | POST | export/create | `project_id`、`expected_revision`、`render_hash`、`format`、`idempotency_key`。Amazon 素材包还需 `alt_text`。 |
 | GET | export/detail 或 export/download | `project_id`、`job_id` |
 
-现有流程允许手动填写商品事实和分屏方案，生成及编辑重排使用原图和固定模板。该流程无模型服务调用与模型积分账单。付费分析和视觉生成需具备按报价锁价、预算上限、调用回执恢复和结算对账的能力后启用。
+原图排版流程支持手动填写商品事实和分屏方案，生成及编辑重排使用原图和固定模板，免模型积分。智能创作先策划整页，再逐屏生成并合成长图。
 
 ## 后台管理
 
@@ -41,6 +45,6 @@
 
 ## 算力市场创作
 
-- 平台端「创作配置」可保存默认模型及提示词，租户未单独保存时继承平台配置。选择租户算力市场可用的视觉策划模型，可选按张报价的背景模型。
-- 策划按市场输入、输出 Token 单价和实际回执结算。背景在方案确认后独立报价。排版、文案重排和导出复用原图和已有背景。
+- 平台端「创作配置」可保存默认配置，租户未单独保存时继承平台配置。启用智能生成时需要同时填写视觉策划模型、分屏生图模型及各自的提示词。选定的生图分辨率至少要有一个支持商品参考图、可按张报价的画面比例。
+- 策划按市场输入和输出 Token 的实际用量结算。生图按配置的分辨率、画面比例和屏数报价。
 - 复杂文字需要 Pillow RAQM 和对应本地字体。阿拉伯语、印地语、泰语分别使用 `NotoSansArabic`、`NotoSansDevanagari`、`NotoSansThai` 的 Regular/Bold 字重。可补充各语言 Noto Sans 字体用于缺失字形的环境。

@@ -304,7 +304,7 @@ docker compose --env-file .env.docker ps -a
 3. 运行一次性 `initialize` 服务，按配置创建平台管理员。
 4. 数据库和初始化检查通过后，再启动 PHP-FPM、Nginx、AI Worker 和定时任务。
 
-正常情况下，`mysql`、`redis`、`app`、`web`、`ai-worker`、`canvas-worker`、`scheduler` 会显示 `Up` 或 `healthy`；一次性服务 `initialize` 显示 `Exited (0)` 是正常状态。
+正常情况下，`mysql`、`redis`、`app`、`web`、`ai-worker`、`product-detail-worker`、`canvas-worker`、`scheduler` 会显示 `Up` 或 `healthy`；一次性服务 `initialize` 显示 `Exited (0)` 是正常状态。
 
 `initialize` 在已有管理员时不会重置账号或密码。数据库卷创建完成后，再修改 `.env.docker` 中的 `PLATFORM_ADMIN_USER` 或 `PLATFORM_ADMIN_PASSWORD`，不会修改数据库里的现有管理员。
 
@@ -314,7 +314,7 @@ docker compose --env-file .env.docker ps -a
 
 ```bash
 docker compose --env-file .env.docker ps -a
-docker compose --env-file .env.docker logs --tail=200 mysql initialize app web ai-worker canvas-worker scheduler
+docker compose --env-file .env.docker logs --tail=200 mysql initialize app web ai-worker product-detail-worker canvas-worker scheduler
 ```
 
 常见问题：
@@ -356,6 +356,7 @@ docker compose --env-file .env.docker up -d --force-recreate
 | `mysql`         | MySQL 8.0 数据库             |
 | `redis`         | 共享缓存                      |
 | `ai-worker`     | 异步查询 AI 任务结果、资源转存、结算和退款   |
+| `product-detail-worker` | A+ 详情页策划、逐屏生图、长图合成和导出 |
 | `canvas-worker` | 处理画布 Agent 子任务            |
 | `scheduler`     | 每分钟触发一次系统统一定时调度           |
 | `initialize`    | 首次数据库初始化，成功后退出            |
@@ -374,10 +375,10 @@ Windows 克隆时，仓库的 `.gitattributes` 会将 Shell 脚本及 Dockerfile
 docker compose --env-file .env.docker ps -a
 
 # 查看应用与后台任务日志
-docker compose --env-file .env.docker logs -f app web ai-worker canvas-worker scheduler
+docker compose --env-file .env.docker logs -f app web ai-worker product-detail-worker canvas-worker scheduler
 
 # 重启应用服务
-docker compose --env-file .env.docker restart app web ai-worker canvas-worker scheduler
+docker compose --env-file .env.docker restart app web ai-worker product-detail-worker canvas-worker scheduler
 
 # 停止服务但保留所有数据卷
 docker compose --env-file .env.docker down
@@ -402,7 +403,7 @@ docker compose --env-file .env.docker exec -T mysql \
 使用域名后同步修改 `.env.docker` 中的 `PROJECT_HTTP_HOST` 并重新创建应用容器：
 
 ```bash
-docker compose --env-file .env.docker up -d --force-recreate app ai-worker canvas-worker scheduler web
+docker compose --env-file .env.docker up -d --force-recreate app ai-worker product-detail-worker canvas-worker scheduler web
 ```
 
 

@@ -37,7 +37,14 @@ function rejectsDetail(string $code, callable $action): void
     throw new RuntimeException("Expected rejection $code");
 }
 
-AppRegistryService::installFromLocalWithResult(Projects::APP);
+try {
+    AppRegistryService::installFromLocalWithResult(Projects::APP, '1.0.453');
+    throw new LogicException('A+ installation was accepted on the released core without its runtime');
+} catch (RuntimeException $error) {
+    checkDetail(str_contains($error->getMessage(), '不满足应用 ' . Projects::APP . ' 的系统版本要求'),
+        'The old core must be rejected by the compatibility check before migrations');
+}
+AppRegistryService::installFromLocalWithResult(Projects::APP, '1.0.454');
 checkDetail(AppRegistryService::isInstalled(Projects::APP), 'Application installation failed');
 
 $entries = Db::name('app_frontend_entry')->where('app_code', Projects::APP)->column('path', 'terminal');

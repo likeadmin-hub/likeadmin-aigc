@@ -1,8 +1,8 @@
 {
   "code": "aigc_product_detail",
   "name": "A+ 详情页",
-  "version": "1.6.2",
-  "require_core": ">=1.0.453",
+  "version": "1.6.3",
+  "require_core": ">=1.0.454",
   "description": "用真实商品素材与确认的文案排版商品分屏并导出详情长图。",
   "category": "aigc",
   "is_builtin": 0,
@@ -64,7 +64,7 @@
   ],
   "dependencies": [],
   "icon": "resource/image/common/menu_generator.png",
-  "changelog": "1. 商品图片支持多选，逐屏生图按所配模型限制上传张数。2. 商品图片按分屏需要选用。",
+  "changelog": "1. 智能创作启用前校验视觉策划和分屏生图配置。2. 容器部署自动处理详情页生成与导出任务。",
   "menus": "menus/tenant.json",
   "permissions": "permissions/tenant.json"
 }

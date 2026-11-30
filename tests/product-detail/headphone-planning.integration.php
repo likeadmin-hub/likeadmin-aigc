@@ -166,6 +166,29 @@ try {
     ]));
     $projects = new Projects($tenant, $user);
     $auto = DetailMarketConfig::effective($tenant);
+    foreach ([
+        ['planning_model' => ''],
+        ['background_model' => ''],
+        ['planning_prompt' => '   '],
+        ['panel_prompt' => '   '],
+    ] as $incomplete) {
+        try {
+            DetailMarketConfig::save($tenant, array_replace($auto, $incomplete));
+            throw new RuntimeException('Incomplete AI configuration was enabled');
+        } catch (DetailError $error) {
+            expectHeadphone($error->errorCode === 'INPUT_INVALID'
+                && DetailMarketConfig::effective($tenant) === $auto, 'Rejected settings must preserve the saved configuration');
+        }
+    }
+    $disabled = array_replace($auto, ['enabled' => false, 'background_model' => '']);
+    DetailMarketConfig::save($tenant, $disabled);
+    expectHeadphone(DetailMarketConfig::effective($tenant) === $disabled, 'An administrator must still be able to save disabled settings');
+    Db::name('aigc_product_detail_creation_config')->where('tenant_id', $tenant)
+        ->update(['config_json' => DetailPlan::encode(array_replace($disabled, ['enabled' => true]))]);
+    $legacy = DetailSettings::options($tenant);
+    expectHeadphone(!empty($legacy['panel_generation_error']) && $legacy['creation_form']['options']['aspect_ratio'] === [],
+        'A previously saved partial configuration must explain that AI creation is unavailable');
+    DetailMarketConfig::save($tenant, $auto);
     $autoQuote = $projects->creationPricing('16:9', 'generated', 2);
     expectHeadphone($auto['panel_resolution'] === 'auto' && $autoQuote['background']['user_points'] === 0.0,
         'Existing settings should quote the model default');

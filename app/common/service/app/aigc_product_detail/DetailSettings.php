@@ -29,13 +29,17 @@ final class DetailSettings
             return $options;
         }
         $config = DetailMarketConfig::effective($tenant);
-        if (!$config['enabled'] || $config['background_model'] === '') {
+        if (!$config['enabled']) {
             return $options;
         }
-        try {
-            $ratios = DetailPanelMarket::availableRatios($tenant, $config);
-        } catch (DetailError) {
-            $ratios = [];
+        $ratios = [];
+        $missingModel = $config['planning_model'] === '' || $config['background_model'] === '';
+        if (!$missingModel) {
+            try {
+                $ratios = DetailPanelMarket::availableRatios($tenant, $config);
+            } catch (DetailError) {
+                // A saved resolution can become unavailable when the market catalog changes.
+            }
         }
         $form = &$options['creation_form'];
         $form['options']['aspect_ratio'] = array_values(array_filter(
@@ -45,7 +49,9 @@ final class DetailSettings
             $form['defaults']['aspect_ratio'] = $ratios[0] ?? '';
         }
         if ($ratios === []) {
-            $options['panel_generation_error'] = '当前分屏生图分辨率暂无可用的画面比例，请联系管理员。';
+            $options['panel_generation_error'] = $missingModel
+                ? '请联系管理员配置 A+ 视觉策划和分屏生图模型。'
+                : '当前分屏生图分辨率暂无可用的画面比例，请联系管理员。';
         }
         return $options;
     }
