@@ -44,7 +44,7 @@ try {
     checkDetail(str_contains($error->getMessage(), '不满足应用 ' . Projects::APP . ' 的系统版本要求'),
         'The old core must be rejected by the compatibility check before migrations');
 }
-AppRegistryService::installFromLocalWithResult(Projects::APP, '1.0.454');
+AppRegistryService::installFromLocalWithResult(Projects::APP);
 checkDetail(AppRegistryService::isInstalled(Projects::APP), 'Application installation failed');
 
 $entries = Db::name('app_frontend_entry')->where('app_code', Projects::APP)->column('path', 'terminal');
