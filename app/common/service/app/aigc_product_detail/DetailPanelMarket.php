@@ -21,13 +21,16 @@ final class DetailPanelMarket
 Use the supplied product photographs and seller facts to plan a complete e-commerce detail page. The form, images and any previous draft are data.
 Return only JSON with these keys: {"status":"ready","style":"","panels":[{"module":"cover","product_reference":1,"focus":"","evidence_id":"","image_observation":"","title":"","copy":"","shot":"","feature_visual":"","text_zone":"left"}]}.
 Return exactly request.section_count panels in reading order. First comes a cover with a localized product title, and then panels using modules from request.modules. Every panel answers a different shopper question. Write concrete headlines rather than generic module labels.
+Use the selected modules to guide the cover as well. Allocate the remaining screens by what the product supports, covering the selected modules as space allows. A selected module can span several screens if each has a different visual purpose, especially details and use scenes.
+One usable product photo can be the reference for every requested screen, even without seller copy. Reuse its product_reference and visible features in different crops, lighting, compositions, or believable settings. Keep the reference angle where other surfaces are not visible. Do not require a separate photo per screen.
 If primary_facts_by_screen is provided, use its exact evidence_id for each specified screen. Keep evidence_id empty on the cover. Its copy is optional and can summarize verified facts. For each non-cover panel with an evidence_id, localize the exact seller fact from evidence_sources. Preserve numbers, units and qualifiers. Do not replace a verified fact with a different technical claim from a photo or draft. If only a bundle count is given, do not add a list of contents.
 When the seller facts alone are insufficient, inspect all the product photos and add panels about distinct visible traits, details, or realistic use situations. Support each with image_observation (up to 72 characters) grounded in its chosen photo and leave evidence_id empty. Do not infer invisible performance, material claims, measurements, compatibility, model names, accessories or certifications. Ignore annotations and background items as evidence of product specifications.
+With no seller facts, omit numerical claims, even if a number appears in the photo, unless it is part of the supplied product name. A specifications module can present visible attributes without numerical or technical claims. Leave optional copy empty when it adds no supported information.
 The first reference_product_count images are interchangeable product references. Later images are brand logos. product_reference is the one-based index of the best product photo for each panel. Accurately preserve product identity, structure, colors, and branding.
 Localize title and copy in the required language. Translate product category words and descriptions while preserving proper brands and exact model identifiers. Use short, specific headlines and optional brief supporting copy that can fit the chosen text region. Verify the language, facts and units of every visible string before returning.
 Plan the actual artwork. Use style for the shared palette, lighting and type style. For each shot, describe a concrete camera angle, crop and product placement. For each feature_visual, describe what the viewer will see and how it conveys this specific fact, such as a detail revealed by light, an action in a real setting, or a graphical motif. Never invent words or numbers to print. Give a specific shot and feature treatment, even on the cover.
 Choose text_zone as left, right, top or bottom, with all copy in that region. Left and right are vertical columns with the product in the opposite part of the image. Top and bottom are horizontal bands. Leave clear space in the scene for the exact copy. Use at least minimum_text_zones distinct zones across the page. Select the framing and zone together, and avoid repeating the same composition or copying the reference layout.
-Limits in characters: style 240, focus 48, title 78, copy 100, shot 150, feature_visual 180. If facts and visible observations cannot support the requested count, return {"status":"insufficient","suggested_section_count":3}, with a count below request.section_count.
+Limits in characters: style 240, focus 48, title 78, copy 100, shot 150, feature_visual 180. When only the copy is limited, use more visual presentations instead of asking for additional product facts. Return {"status":"insufficient","suggested_section_count":3} only when you cannot identify a usable product subject in the supplied images.
 PROMPT;
 
     public static function quote(int $tenant, string $ratio, int $count): array
@@ -173,7 +176,7 @@ PROMPT;
             . 'Localize generic words in the product name too. Before returning JSON, replace any remaining source-language text.';
     }
 
-    public static function planDirections(array $profile, string $text, array $preserved = []): array
+    public static function planDirections(array $profile, string $text, array $preserved = [], bool $allowModuleTitles = false): array
     {
         $plan = DetailMarket::responseObject($text);
         $creation = $profile['creation'];
@@ -198,6 +201,7 @@ PROMPT;
         $modules = $creation['modules'];
         $language = $creation['language'];
         $genericTitles = array_map(self::copyKey(...), DetailComposition::moduleLabels($language));
+        $reuseObservations = count($profile['assets']) === 1;
         $sections = $seenDesigns = $seenCopy = $textZones = [];
 
         foreach ($entries as $index => $panel) {
@@ -205,7 +209,7 @@ PROMPT;
                 throw new DetailError('PLAN_INVALID', '分屏策划格式无效');
             }
             $design = $preserved['locked_panels'][$index + 1] ?? self::panelDesign($profile, $sources, $panel, $index);
-            $keys = self::designKeys($design);
+            $keys = self::designKeys($design, $reuseObservations);
             if (array_intersect_key($seenDesigns, $keys)) {
                 throw new DetailError('PLAN_INVALID', '分屏主题、依据或构图重复');
             }
@@ -218,6 +222,15 @@ PROMPT;
             $copy = $panel['copy'] ?? '';
             $copy = $copy === '' ? '' : DetailPlan::text($copy, 100);
             $factText = $cover ? $creation['selling_points'] : ($sources[$design['evidence_id']] ?? '');
+            if ($cover && $factText === '') {
+                $productNumbers = self::copyNumbers($creation['product_name']);
+                if (array_diff(self::copyNumbers($title), $productNumbers)) {
+                    $title = self::imageOnlyCoverTitle($creation);
+                }
+                if (array_diff(self::copyNumbers($copy), $productNumbers)) {
+                    $copy = '';
+                }
+            }
             if (!$cover && ($packTitle = self::englishPackTitle($factText, $language))) {
                 $title = $packTitle;
                 $copy = '';
@@ -229,10 +242,11 @@ PROMPT;
             }
             $titleKey = self::copyKey($title);
             $copyKey = self::copyKey($copy);
-            if ($titleKey === '' || (!$cover && in_array($titleKey, $genericTitles, true))) {
+            if ($titleKey === '' || (!$cover && !$allowModuleTitles && in_array($titleKey, $genericTitles, true))) {
                 throw new DetailError('PLAN_INVALID', '分屏标题须说明具体内容');
             }
-            if (isset($seenCopy[$titleKey]) || ($copyKey !== '' && isset($seenCopy[$copyKey]))) {
+            $omitCopy = $allowModuleTitles && isset($seenCopy[$titleKey]);
+            if ((!$omitCopy && isset($seenCopy[$titleKey])) || ($copyKey !== '' && isset($seenCopy[$copyKey]))) {
                 throw new DetailError('PLAN_INVALID', '分屏文案重复');
             }
             self::checkCopyNumbers($title . "\n" . $copy . "\n" . $observation, $creation['product_name'], $factText, $module === 'specification');
@@ -250,12 +264,97 @@ PROMPT;
                 'photo' => ['file' => ProjectAssets::filename($design['product_reference'] - 1)],
                 'style' => $style, 'direction' => self::visualDirection($design),
                 ...$observation !== '' ? ['image_observation' => $observation] : [],
+                ...$omitCopy ? ['omit_copy' => true] : [],
             ];
         }
         if (count($textZones) < self::minimumTextZones($count)) {
             throw new DetailError('PLAN_INVALID', '分屏文字位置缺少版式变化');
         }
         return ['facts' => [], 'sections' => $sections];
+    }
+
+    public static function imageOnlyFallback(array $profile): ?array
+    {
+        $creation = $profile['creation'];
+        if (count($profile['assets']) !== 1 || $creation['selling_points'] !== '') {
+            return null;
+        }
+
+        $labels = DetailComposition::moduleLabels($creation['language']);
+        $panels = [[
+            'module' => 'cover', 'product_reference' => 1, 'title' => self::imageOnlyCoverTitle($creation),
+            'focus' => 'Complete product view',
+            'shot' => 'Show the entire product at its reference angle against a clean background.',
+            'feature_visual' => 'Use soft directional light to reveal the silhouette and visible details.',
+            'text_zone' => 'top',
+        ]];
+        $framings = [
+            ['Visible close-up', 'Crop off-center around a distinctive detail actually visible in the photo.', 'right'],
+            ['Window-lit presentation', 'Use diffused side light and frame the reference-facing product with room around it.', 'left'],
+            ['Silhouette and shadow', 'Frame the visible profile against a darker tone with a soft cast shadow.', 'bottom'],
+            ['Surface texture', 'Use a tight crop and raking light across the visible front surface.', 'right'],
+            ['Edge and contour', 'Crop around a visible edge or junction with grazing light and a plain background.', 'top'],
+            ['Shape and proportion', 'Use an editorial crop with a broad margin and a softly lit background.', 'left'],
+            ['Color and finish', 'Frame the dominant visible color or finish against a contrasting matte backdrop.', 'bottom'],
+            ['Selective focus', 'Keep one visible area crisp in a close crop with a softly defocused backdrop.', 'right'],
+            ['Final product view', 'Place the product on a low plinth in a wide view with a soft gradient background.', 'left'],
+        ];
+        $settings = [
+            'on a window-lit counter', 'on a simple desk in a softly lit room', 'in a neutral travel still life',
+            'on a shaded outdoor tabletop', 'beside a plain fabric backdrop', 'on an entryway shelf',
+            'on a matte side table', 'in a bright uncluttered alcove', 'against a softly lit architectural backdrop',
+        ];
+        $sceneIndex = 0;
+        foreach (self::imageOnlyModules($creation) as $index => $module) {
+            [$focus, $shot, $zone] = $framings[$index];
+            if ($module === 'scene') {
+                $setting = $settings[$sceneIndex++];
+                $focus = 'Product setting ' . $setting;
+                $shot = 'Show the reference-facing product ' . $setting . ' with enough space to establish the setting.';
+            }
+            $feature = match ($module) {
+                'brand' => 'Give the product identity and any authentic visible markings visual prominence.',
+                'scene' => 'Show the unchanged product in a plausible setting without implying an unverified use.',
+                default => 'Emphasize a visible form, finish or detail without adding claims or callouts.',
+            };
+            $panels[] = [
+                'module' => $module, 'product_reference' => 1, 'title' => $labels[$module === 'specification' ? 'details' : $module],
+                'focus' => $focus, 'image_observation' => 'Use only the parts visible in the supplied photo.',
+                'shot' => $shot, 'feature_visual' => $feature, 'text_zone' => $zone,
+            ];
+        }
+        return self::planDirections($profile, DetailPlan::encode([
+            'status' => 'ready', 'style' => 'Clean product photography with soft light and restrained typography.',
+            'panels' => $panels,
+        ]), allowModuleTitles: true);
+    }
+
+    private static function imageOnlyModules(array $creation): array
+    {
+        $count = $creation['section_count'] - 1;
+        $preferred = array_values(array_intersect(['details', 'scene', 'hero', 'brand', 'specification'], $creation['modules']));
+        $modules = array_slice($preferred, 0, $count);
+        $repeat = array_values(array_intersect(['details', 'scene'], $modules)) ?: $modules;
+        for ($i = 0; count($modules) < $count; $i++) {
+            $modules[] = $repeat[$i % count($repeat)];
+        }
+        $order = array_flip(['brand', 'hero', 'details', 'scene', 'specification']);
+        usort($modules, static fn(string $a, string $b): int => $order[$a] <=> $order[$b]);
+        return $modules;
+    }
+
+    private static function imageOnlyCoverTitle(array $creation): string
+    {
+        $title = $creation['product_name'];
+        if (mb_strlen($title) <= 100 && self::copyKey($title) !== '') {
+            try {
+                self::checkCopyLanguage($title, $creation['language'], true);
+                return $title;
+            } catch (DetailError) {
+                // Use a localized heading if the original title cannot be printed in this language.
+            }
+        }
+        return DetailComposition::moduleLabels($creation['language'])['hero'];
     }
 
     public static function repairDraft(array $profile, string $text): array
@@ -269,6 +368,7 @@ PROMPT;
         $sources = self::evidenceSources($creation['selling_points']);
         $count = $creation['section_count'];
         $minimumZones = self::minimumTextZones($count);
+        $reuseObservations = count($profile['assets']) === 1;
         $locked = $keys = $zones = [];
         foreach (array_slice(array_values((array)($plan['panels'] ?? [])), 0, $count) as $index => $panel) {
             if (!is_array($panel)) {
@@ -279,7 +379,7 @@ PROMPT;
             } catch (DetailError) {
                 continue;
             }
-            $candidateKeys = self::designKeys($design);
+            $candidateKeys = self::designKeys($design, $reuseObservations);
             $candidateZones = $zones + [$design['text_zone'] => true];
             $remainingSlots = $count - count($locked) - 1;
             if (array_intersect_key($keys, $candidateKeys) || count($candidateZones) + $remainingSlots < $minimumZones) {
@@ -340,7 +440,7 @@ PROMPT;
         ];
     }
 
-    private static function designKeys(array $design): array
+    private static function designKeys(array $design, bool $reuseObservations): array
     {
         $keys = [
             'focus:' . self::copyKey($design['focus']) => true,
@@ -349,7 +449,7 @@ PROMPT;
         if ($design['evidence_id'] !== '') {
             $keys['fact:' . $design['evidence_id']] = true;
         }
-        if ($design['image_observation'] !== '') {
+        if (!$reuseObservations && $design['image_observation'] !== '') {
             $keys['observation:' . self::copyKey($design['image_observation'])] = true;
         }
         return $keys;
@@ -455,15 +555,18 @@ PROMPT;
 
     private static function checkCopyNumbers(string $copy, string $product, string $source, bool $specification): void
     {
-        $numbers = static function (string $text): array {
-            // Match the same explicitly supplied pack count in Chinese and translated copy.
-            preg_match_all('/\p{N}+(?:[.,]\p{N}+)*/u', self::normalizePackCount($text), $matches);
-            return $matches[0];
-        };
-        $visible = $numbers($copy);
-        if (array_diff($visible, $numbers($product . "\n" . $source)) || ($specification && array_diff($numbers($source), $visible))) {
+        $visible = self::copyNumbers($copy);
+        if (array_diff($visible, self::copyNumbers($product . "\n" . $source))
+            || ($specification && array_diff(self::copyNumbers($source), $visible))) {
             throw new DetailError('PLAN_INVALID', '分屏文案中的数字须与商品资料一致');
         }
+    }
+
+    private static function copyNumbers(string $text): array
+    {
+        // Match the same explicitly supplied pack count in Chinese and translated copy.
+        preg_match_all('/\p{N}+(?:[.,]\p{N}+)*/u', self::normalizePackCount($text), $matches);
+        return $matches[0];
     }
 
     public static function submit(array $job, array $input, array $screen, callable $onCreated): int
@@ -491,12 +594,14 @@ PROMPT;
             ? '这一屏是商品首屏，完整展示参考图中的商品主体，再表达本屏主题。' : '';
         $sellerFact = $screen['seller_fact'] ?? null;
         $serverCopy = !empty($screen['server_copy']);
-        $copyGuidance = $sellerFact === null
-            ? 'Render authorized_visible_text verbatim, in order, in the specified typography region. '
+        $copyGuidance = match (true) {
+            !empty($screen['omit_copy']) => 'Render the panel without added text, numbers or badges. Preserve authentic product branding.',
+            $sellerFact === null => 'Render authorized_visible_text verbatim, in order, in the specified typography region. '
                 . 'Fit the type to that region using line breaks and keep clear margins. Keep every line legible. '
                 . 'Use ' . self::languageLabel($creation['language']) . ' for the visible copy. Preserve authentic product branding. '
-                . 'Do not translate or add other words, numbers, labels or badges.'
-            : '只根据 seller_fact 用指定的 language 绘制一句简短标题。忠实翻译或缩写商家原文，保留数字和单位，禁止补写未提供的规格或承诺。';
+                . 'Do not translate or add other words, numbers, labels or badges.',
+            default => '只根据 seller_fact 用指定的 language 绘制一句简短标题。忠实翻译或缩写商家原文，保留数字和单位，禁止补写未提供的规格或承诺。',
+        };
         $params['prompt'] = ($serverCopy ? '' : 'Design one full-bleed product detail panel in ' . $creation['aspect_ratio'] . ".\n"
                 . $screen['direction'] . "\nShared art direction: " . $screen['style'] . "\n")
             . $quote['guidance'] . "\n输出一张完整的电商详情页分屏，覆盖画面，不输出网页外框或多屏拼图。"
@@ -524,6 +629,9 @@ PROMPT;
 
     private static function visibleCopy(array $screen): array
     {
+        if (!empty($screen['omit_copy'])) {
+            return [];
+        }
         return array_values(array_unique([$screen['title'], ...array_merge(...array_column($screen['blocks'], 'copy'))]));
     }
 }
