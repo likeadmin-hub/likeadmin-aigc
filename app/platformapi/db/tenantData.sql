@@ -1310,3 +1310,6 @@ CREATE TABLE IF NOT EXISTS `la_distribution_poster_version` (
 
 INSERT INTO `la_tenant_system_menu_{tenantSn}` (tenant_id,pid,type,name,icon,sort,perms,paths,component,selected,params,is_cache,is_show,is_disable,app_code,source,source_menu_key,is_core,create_time,update_time)
 VALUES ({tenantId},@core_tenant_task_log_id,'C','数据统计','el-icon-TrendCharts',110,'ai_consumption/statistics','statistics','consumer/task/statistics','','',0,1,0,'','core','core_task_statistics_tenant',1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
+
+-- The standard tenant bootstrap also synchronizes bundled app menus.
+INSERT IGNORE INTO `la_tenant_app` (`tenant_id`,`app_code`,`version`,`buy_status`,`shelf_status`,`enable_status`,`expire_time`,`create_time`,`update_time`) VALUES ({tenantId},'aigc_poster_remake','1.0.0','paid','on','enabled',0,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
