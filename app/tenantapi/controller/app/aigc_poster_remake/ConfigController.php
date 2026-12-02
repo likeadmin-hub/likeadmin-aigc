@@ -9,13 +9,13 @@ class ConfigController extends BaseAdminController
 {
     public function detail()
     {
-        return $this->success('获取成功', Service::config($this->tenantId));
+        return $this->success('获取成功', Service::config($this->tenantId, true));
     }
 
     public function setup()
     {
         try {
-            \app\common\service\app\AppDisplayConfigService::saveFromConfigPayload($this->tenantId, Service::APP, $this->request->post());
+            Service::saveConfig($this->tenantId, $this->request->post());
         } catch (\InvalidArgumentException $e) {
             return $this->fail($e->getMessage());
         }

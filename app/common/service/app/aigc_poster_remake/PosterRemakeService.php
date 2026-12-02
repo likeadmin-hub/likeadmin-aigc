@@ -9,27 +9,138 @@ use app\common\service\app\AppAccessService;
 use app\common\service\app\AppDisplayConfigService;
 use app\common\service\app\aigc_image\AigcImageService;
 use InvalidArgumentException;
+use think\facade\Db;
 
 final class PosterRemakeService
 {
     public const APP = 'aigc_poster_remake';
     public const STYLE = 'poster_remake';
     private const SNAPSHOT = '_poster_remake';
-    private const TEMPLATE = ['id' => 'pop_print', 'version' => 1, 'name' => '波普印刷拼贴', 'ratio' => '3:4'];
-    private const PROMPT_VERSION = 1;
+    private const TEMPLATES = [
+        'pop_print' => ['id' => 'pop_print', 'version' => 1, 'name' => '波普印刷拼贴', 'ratio' => '3:4'],
+        'studio_still_life' => ['id' => 'studio_still_life', 'version' => 1, 'name' => '极简静物', 'ratio' => '3:4'],
+        'pace_shift' => ['id' => 'pace_shift', 'version' => 1, 'name' => '运动活力', 'ratio' => '3:4'],
+    ];
+    private const PROMPT_VERSION = 2;
+    private const DEFAULT_QUALITY = '2k';
+    private const MAX_PRODUCTS = 9;
+    private const REFERENCE_PROMPT = <<<'PROMPT'
+先从参考海报提取版式规则：明确主次结构、商品的位置和占比、标题与正文的相对字号和对齐方式、留白、配色、光影、背景纹理以及装饰的位置与遮挡顺序。根据这组规则重建整幅画面，完整替换原海报中的商品。
+保持主商品可辨识的真实轮廓、比例、颜色、材质、包装标识及关键文字。辅助商品按输入顺序安排，体量小于主商品，不遮挡主商品的关键信息。同一商品有不同视图时，用其共同特征确认包装与外观。
+仅借用参考海报的设计关系。清除参考海报原有的商标、价格、活动日期、广告语、水印、签名和二维码。文案按用户提供的原文重排，文案缺失时可根据可见商品信息生成简短且准确的文字，或保留版式留白。控制画面边缘和文字安全区，保持标题、商品与装饰之间的层级和对比。
+PROMPT;
+    private const PRESET_PROMPT = <<<'PROMPT'
+创作一张有复古丝网印刷和纸质拼贴质感的商品海报。主商品位于中下部，完整保留其真实轮廓、结构、比例、包装文字和可辨识标志。用黑白灰三色网点的大小与密度重建表面明暗，让商品呈现平面的印刷效果。可在少量结构区域使用贴合形状的哑光粉色色块。
+顶部用一至三个贴合商品的全大写英文单词排成横跨画面的超粗无衬线标题。用一行倾斜的手写英文短语沿对角线穿过主标题，保留两层文字的可读性。商品周围放少量英文贴纸与短句，采用不对称但有节奏的编排，避开商品的标志和关键信息。
+在商品后方与边缘放哑光粉色半调网点，靠近商品处密、外围疏，以实体网点模拟层次。用少量同色折线衬托商品；使用黑白灰、哑光粉与纸色保持统一。避免霓虹、平滑数字渐变、光晕、镜面高光、写实投影或普通灰阶照片效果。
+新增标题、副标题和贴纸均使用自然、准确的英文。产品本身的商标和包装文字保持原语言。只有用户提供了真实署名时才在底部小字标注。省略未知日期、价格、功效、账号、二维码或其它无关品牌。文字避免拼写错误、乱码和随机字符，禁止水印。最终保持产品形状准确、英文字层清楚、黑白灰与哑光粉对比鲜明。
+PROMPT;
     private const IMAGE_LIMITS = [
         'max_mb' => 10, 'mimes' => ['image/jpeg', 'image/png', 'image/webp'],
         'min_pixels' => 196, 'max_pixels' => 36000000, 'max_ratio' => 16,
     ];
+    private const TEMPLATE_PROMPTS = [
+        'pop_print' => self::PRESET_PROMPT,
+        'studio_still_life' => '制作极简静物海报。以低饱和鼠尾草绿与暖白为基调，在柔和侧光下把商品居中置于低矮石台。上方留出细衬线主标题和小号说明，下方用细线分隔商品信息。色彩衬托商品真实材质，避免无关图形和臆造信息。',
+        'pace_shift' => '制作运动感强的商品海报。用深墨色背景、亮黄绿切角色带和平行运动线形成对角构图。产品处于中部，角度富有动势且保持真实外轮廓。顶部用短而醒目的标题，底部留一行说明。背景避开商品关键部位，避免添加虚构认证、性能和参数。',
+    ];
     private const RATIOS = ['1:1', '2:3', '3:4', '4:5', '4:3', '3:2', '16:9', '9:16'];
 
-    public static function config(int $tenant): array
+    public static function config(int $tenant, bool $admin = false): array
     {
-        return [
+        $models = self::models($tenant);
+        $settings = self::settings($tenant);
+        $data = [
             'display_config' => AppDisplayConfigService::detail($tenant, self::APP),
-            'templates' => [self::TEMPLATE],
-            'models' => self::models($tenant),
+            'templates' => array_values(array_map(static fn(array $template): array => $template
+                + ['quality' => self::DEFAULT_QUALITY, 'product_limit' => 1, 'copy_enabled' => false], self::TEMPLATES)),
+            'models' => $models,
+            'default_model_id' => self::defaultModelId($models, $settings['model_id']),
+            'preset_model_id' => self::defaultModelId($models, $settings['model_id'], true),
+            'default_quality' => self::DEFAULT_QUALITY,
+            'max_products' => self::MAX_PRODUCTS,
         ];
+        if ($admin) $data['generation_config'] = $settings;
+        return $data;
+    }
+
+    public static function saveConfig(int $tenant, array $params): void
+    {
+        $generation = $params['generation_config'] ?? null;
+        if ($generation !== null && !is_array($generation)) {
+            throw new InvalidArgumentException('创作配置格式不正确');
+        }
+        Db::transaction(function () use ($tenant, $params, $generation): void {
+            if ($generation !== null) {
+                $scope = self::configScope($tenant);
+                Db::name('tenant')->where('id', $tenant)->lock(true)->find();
+                $row = Db::name('tenant_config')->where($scope)->find();
+                $settings = self::decodeSettings((string)($row['value'] ?? ''));
+                $modelId = self::text($generation + $settings, 'model_id', 100);
+                if ($modelId !== '' && !in_array($modelId, array_column(self::configuredModels(self::models($tenant)), 'id'), true)) {
+                    throw new InvalidArgumentException('请选择支持参考海报及商品图的已上架模型');
+                }
+                $templatePrompts = $generation['template_prompts'] ?? $settings['template_prompts'];
+                if (!is_array($templatePrompts)) throw new InvalidArgumentException('模板提示词配置格式不正确');
+                foreach (self::TEMPLATE_PROMPTS as $id => $default) {
+                    $settings['template_prompts'][$id] = self::text($templatePrompts + $settings['template_prompts'], $id, 4000) ?: $default;
+                }
+                $settings = [
+                    'model_id' => $modelId,
+                    'reference_prompt' => self::text($generation + $settings, 'reference_prompt', 4000) ?: self::REFERENCE_PROMPT,
+                    'template_prompts' => $settings['template_prompts'],
+                ];
+                $value = json_encode($settings, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+                if (strlen($value) > 65535) throw new InvalidArgumentException('创作配置总长度超出限制');
+                $data = ['value' => $value, 'update_time' => time()];
+                if ($row) Db::name('tenant_config')->where('id', $row['id'])->update($data);
+                else Db::name('tenant_config')->insert($scope + $data + ['create_time' => time()]);
+            }
+            AppDisplayConfigService::saveFromConfigPayload($tenant, self::APP, $params);
+        });
+    }
+
+    private static function configScope(int $tenant): array
+    {
+        return ['tenant_id' => $tenant, 'type' => self::APP, 'name' => 'generation'];
+    }
+
+    private static function settings(int $tenant): array
+    {
+        return self::decodeSettings((string)Db::name('tenant_config')->where(self::configScope($tenant))->value('value'));
+    }
+
+    private static function decodeSettings(string $value): array
+    {
+        $stored = json_decode($value, true);
+        $settings = [
+            'model_id' => (string)($stored['model_id'] ?? ''),
+            'reference_prompt' => (string)($stored['reference_prompt'] ?? self::REFERENCE_PROMPT),
+            'template_prompts' => self::TEMPLATE_PROMPTS,
+        ];
+        foreach ((array)($stored['template_prompts'] ?? []) as $id => $prompt) {
+            if (isset(self::TEMPLATE_PROMPTS[$id]) && is_string($prompt)) $settings['template_prompts'][$id] = $prompt;
+        }
+        return $settings;
+    }
+
+    private static function configuredModels(array $models): array
+    {
+        return array_values(array_filter($models, static fn(array $model): bool => $model['max_references'] >= 2));
+    }
+
+    private static function defaultModelId(array $models, string $preferred, bool $preset = false): string
+    {
+        $ratio = self::TEMPLATES['pop_print']['ratio'];
+        $eligible = $preset ? array_values(array_filter($models, static fn(array $model): bool =>
+            in_array($ratio, array_column($model['specs'], 'ratio'), true))) : self::configuredModels($models);
+        if (in_array($preferred, array_column($eligible, 'id'), true)) return $preferred;
+        foreach ($eligible as $model) {
+            foreach ($model['specs'] as $spec) {
+                if ($spec['ratio'] === $ratio && strtolower($spec['quality']) === self::DEFAULT_QUALITY) return $model['id'];
+            }
+        }
+        return $eligible[0]['id'] ?? '';
     }
 
     private static function models(int $tenant): array
@@ -105,21 +216,28 @@ final class PosterRemakeService
         if (!in_array($mode, ['reference', 'preset'], true)) {
             throw new InvalidArgumentException('请选择海报创作方式');
         }
-        $template = $mode === 'preset' ? self::TEMPLATE : null;
-        if ($template && (($params['template_id'] ?? '') !== $template['id'] || (int)($params['template_version'] ?? 0) !== $template['version'])) {
+        $template = $mode === 'preset' ? (self::TEMPLATES[self::text($params, 'template_id', 100)] ?? null) : null;
+        if ($mode === 'preset' && (!$template || (int)($params['template_version'] ?? 0) !== $template['version'])) {
             throw new InvalidArgumentException('海报模板已更新，请重新选择');
         }
         $source = $mode === 'reference' ? self::text($params, 'reference_image', 1000) : '';
-        $product = self::text($params, 'product_image', 1000);
-        if ($product === '' || ($mode === 'reference' && $source === '')) {
+        $products = $params['product_images'] ?? [self::text($params, 'product_image', 1000)];
+        $maxProducts = $mode === 'reference' ? self::MAX_PRODUCTS : 1;
+        if (!is_array($products) || !array_is_list($products) || count($products) > $maxProducts) {
+            throw new InvalidArgumentException('商品图数量超出限制');
+        }
+        $products = array_map(static fn($value): string => self::text(['product' => $value], 'product', 1000), $products);
+        if (!$products || in_array('', $products, true) || ($mode === 'reference' && $source === '')) {
             throw new InvalidArgumentException('请补齐海报和商品素材');
         }
-        $input = $mode === 'reference' ? [$source, $product] : [$product];
-        $modelId = self::text($params, 'model_id', 100);
+        $input = $mode === 'reference' ? [$source, ...$products] : $products;
+        $settings = self::settings($tenant);
+        $models = self::models($tenant);
+        $modelId = self::text($params, 'model_id', 100) ?: self::defaultModelId($models, $settings['model_id'], $mode === 'preset');
         $sku = (int)($params['sku_id'] ?? 0);
         $quality = self::text($params, 'quality', 32);
         $ratio = self::text($params, 'ratio', 12);
-        $model = array_column(self::models($tenant), null, 'id')[$modelId] ?? null;
+        $model = array_column($models, null, 'id')[$modelId] ?? null;
         $spec = ['sku_id' => $sku, 'quality' => $quality, 'ratio' => $ratio];
         if (!$model || $model['max_references'] < count($input) || !in_array($spec, $model['specs'], true)
             || ($template && $ratio !== $template['ratio'])) {
@@ -131,7 +249,7 @@ final class PosterRemakeService
         );
         $uris = array_column($images, 'uri');
         if (count(array_unique($uris)) !== count($uris)) {
-            throw new InvalidArgumentException('参考海报和商品图须为不同素材');
+            throw new InvalidArgumentException('请勿重复添加相同素材');
         }
         $snapshot = [
             'mode' => $mode, 'template' => $template, 'title' => self::text($params, 'title', 40),
@@ -139,12 +257,18 @@ final class PosterRemakeService
             'model_id' => $modelId, 'sku_id' => $sku, 'quality' => $quality, 'ratio' => $ratio,
             'parent_task_id' => max(0, (int)($params['parent_task_id'] ?? 0)), 'prompt_version' => self::PROMPT_VERSION,
         ];
-        $prompt = self::prompt($snapshot);
+        $requirements = self::text($params, 'requirements', 600);
+        if ($template && $requirements !== '') {
+            throw new InvalidArgumentException('当前模板不支持补充要求');
+        }
+        if ($requirements !== '') $snapshot['requirements'] = $requirements;
+        $prompt = self::prompt($snapshot, $settings, count($products));
         if ($snapshot['parent_task_id']) {
             $parent = self::ownedTask($tenant, $user, $snapshot['parent_task_id']);
             $previous = (array)($parent['provider_params_json'][self::SNAPSHOT] ?? []);
             $comparable = array_diff_key($snapshot, ['parent_task_id' => true, 'prompt_version' => true]);
-            if ($comparable !== array_intersect_key($previous, $comparable) || $uris !== (array)$parent['reference_images']) {
+            if ($comparable !== array_intersect_key($previous, $comparable)
+                || ($snapshot['requirements'] ?? '') !== ($previous['requirements'] ?? '') || $uris !== (array)$parent['reference_images']) {
                 throw new InvalidArgumentException('历史素材或规格已变化，请重新编辑');
             }
             $snapshot['prompt_version'] = (int)$previous['prompt_version'];
@@ -166,14 +290,24 @@ final class PosterRemakeService
         return trim($value);
     }
 
-    private static function prompt(array $snapshot): string
+    private static function prompt(array $snapshot, array $settings, int $productCount): string
     {
-        $instruction = $snapshot['mode'] === 'reference'
-            ? '图1是参考海报，图2是新商品。只从图1继承构图、视觉层级、主色、留白和字体风格。用图2替换原商品。移除图1的品牌、文字、价格、日期和二维码。'
-            : '图1是新商品。制作复古印刷拼贴海报，顶部粗体标题，中部保留商品原色与包装，背后用石榴红网点和奶油白纸纹，辅以两处错位的几何色块。';
-        $copy = json_encode(['标题' => $snapshot['title'], '卖点' => $snapshot['selling_points']], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
-        return '生成一张画幅为'.$snapshot['ratio'].'的商品广告海报。'.$instruction
-            .'保留新商品轮廓、比例、包装与标识。只排版以下文案对象中非空的原文，空字段留白。勿编造价格、活动、功效或署名。文案对象：'.$copy;
+        $reference = $snapshot['mode'] === 'reference';
+        $roles = $reference ? '图1是参考海报。图2是主商品。' : '图1是主商品（商品槽位1）。';
+        if ($reference && $productCount > 1) {
+            $roles .= $productCount === 2 ? '图3是辅助商品。' : '图3至图'.($productCount + 1).'按顺序为辅助商品。';
+        }
+        $copy = array_filter([
+            '标题' => $snapshot['title'], '卖点' => $snapshot['selling_points'], '补充要求' => $snapshot['requirements'] ?? '',
+        ], static fn(string $value): bool => $value !== '');
+        $instruction = $reference ? $settings['reference_prompt'] : $settings['template_prompts'][$snapshot['template']['id']];
+        $prompt = "生成一张画幅为{$snapshot['ratio']}的商品广告海报。\n{$roles}\n{$instruction}\n"
+            .'保留当前商品的包装及真实标识。商品原有包装文字保持原样，正文清晰可读。文案依据可见商品及用户提供的事实，避免虚构品牌、功效、价格、时间、署名和二维码。';
+        if ($copy) {
+            $prompt .= "\n将以下内容作为当前商品的新文案和排版要求，保留明确提供的原文及语言："
+                .json_encode($copy, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        }
+        return $prompt;
     }
 
     public static function tasks(int $tenant, int $user, array $params): array
