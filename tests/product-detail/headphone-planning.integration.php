@@ -50,6 +50,8 @@ final class HeadphoneVisionFixture
         expectHeadphone(!$correcting || self::$correctedReply !== null, 'Unexpected repair call');
         expectHeadphone(str_contains($params['system_prompt'], 'Every panel answers a different shopper question'), 'Whole-page planning instruction missing');
         expectHeadphone(str_contains($params['system_prompt'], 'inspect all the product photos'), 'Visual evidence fallback missing');
+        expectHeadphone(str_contains($params['system_prompt'], 'Use the selected modules to guide the cover')
+            && str_contains($params['system_prompt'], 'Do not require a separate photo per screen'), 'Single-photo module guidance missing');
         expectHeadphone(str_contains($copyRule, $request['visible_copy_language']), 'The requested copy language must be explicit');
         $receipt = ['app_task_id' => 1, 'consumption_id' => 1,
             'billing' => ['billing_status' => self::$settled ? 'settled' : 'settlement_failed', 'user_charge_points' => 0]];
@@ -383,8 +385,35 @@ try {
     expectHeadphone($failedLocale['status'] === 'failed' && $failedLocale['error_code'] === 'PLANNING_FAILED'
         && HeadphoneVisionFixture::$corrections === 3 && count(HeadphoneImageFixture::$requests) === $before,
         'A second invalid copy reply must end the job before image submission');
+
+    HeadphoneVisionFixture::$reply = ['status' => 'ready', 'style' => $plan['style'], 'panels' => [
+        array_replace($plan['panels'][0], ['title' => '50 小时续航', 'copy' => '支持蓝牙 5.3']),
+    ]];
+    $cover = $generate($start(1, '', '-image-only-cover'));
+    expectHeadphone($cover['status'] === 'ready' && $cover['section_count'] === 1 && HeadphoneVisionFixture::$corrections === 3
+        && HeadphoneImageFixture::$requests[$before]['authorized_visible_text'] === ['头戴式耳机']
+        && str_contains(HeadphoneImageFixture::$requests[$before]['visual_direction'], $plan['panels'][0]['shot']),
+        'A single-photo cover should preserve the artwork direction and discard unsupported specifications without a repair call');
+
+    HeadphoneVisionFixture::$reply = ['status' => 'insufficient', 'suggested_section_count' => 1];
+    $photoOnly = $generate($start(2, '', '-image-only-two'));
+    $photoOnlyRequests = array_slice(HeadphoneImageFixture::$requests, $before + 1);
+    expectHeadphone($photoOnly['status'] === 'ready' && $photoOnly['section_count'] === 2
+        && HeadphoneVisionFixture::$corrections === 3
+        && array_column($photoOnly['sections'], 'composition') === ['cover', 'details']
+        && array_column($photoOnlyRequests, 'authorized_visible_text') === [['头戴式耳机'], ['细节展示']]
+        && $photoOnlyRequests[0]['visual_direction'] !== $photoOnlyRequests[1]['visual_direction'],
+        'A single photo must support both a product cover and a selected detail module if the planner reports insufficient material');
+
+    HeadphoneVisionFixture::$reply = ['status' => 'ready', 'style' => $plan['style'], 'panels' => [$plan['panels'][0]]];
+    HeadphoneVisionFixture::$correctedReply = HeadphoneVisionFixture::$reply;
+    $localizedCover = $generate($start(1, '', '-image-only-locale', 'en'));
+    expectHeadphone($localizedCover['status'] === 'ready' && $localizedCover['section_count'] === 1
+        && HeadphoneImageFixture::$requests[$before + 3]['authorized_visible_text'] === ['Highlights'],
+        'A one-photo fallback must retain the requested text language after an invalid repair reply');
     echo "PASS five image-backed headphone panels, integrated copy, no duplicate image submit, terminal receipt failures and partial downloads at zero points\n";
     echo "PASS missing visuals replanned with photos, and copy-only repair preserves the original composition\n";
+    echo "PASS single-photo cover and selected detail module generate without seller copy or unsupported numbers\n";
 } finally {
     Db::rollback();
     unlink($file);

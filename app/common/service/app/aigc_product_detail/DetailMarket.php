@@ -193,6 +193,13 @@ final class DetailMarket
         if (($result['billing']['billing_status'] ?? '') !== 'settled') {
             throw new DetailError('MARKET_REVIEW', '策划任务的结果或积分回执待核对，请查看创作记录');
         }
+        if ($generated && (!$parsed || isset($parsed['suggested_section_count']))) {
+            $fallback = DetailPanelMarket::imageOnlyFallback($profile);
+            if ($fallback !== null) {
+                $record(['used_image_only_plan' => true]);
+                $parsed = $fallback;
+            }
+        }
         if (!$parsed) {
             $record(['final_plan_issue' => $invalidReason]);
             throw new DetailError('PLANNING_FAILED', '未能生成符合创作语言和资料的分屏文案');
