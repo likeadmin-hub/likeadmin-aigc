@@ -247,7 +247,7 @@ final class ProjectWorker
         try {
             if ($generated) {
                 foreach ($input['layout']['sections'] as &$section) {
-                    unset($section['image_observation'], $section['seller_fact'], $section['server_copy']);
+                    unset($section['image_observation'], $section['seller_fact'], $section['server_copy'], $section['omit_copy']);
                 }
                 unset($section);
                 foreach ($generated as $key => $record) {

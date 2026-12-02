@@ -50,8 +50,9 @@ final class HeadphoneVisionFixture
         expectHeadphone(!$correcting || self::$correctedReply !== null, 'Unexpected repair call');
         expectHeadphone(str_contains($params['system_prompt'], 'Every panel answers a different shopper question'), 'Whole-page planning instruction missing');
         expectHeadphone(str_contains($params['system_prompt'], 'inspect all the product photos'), 'Visual evidence fallback missing');
-        expectHeadphone(str_contains($params['system_prompt'], 'Use the selected modules to guide the cover')
-            && str_contains($params['system_prompt'], 'Do not require a separate photo per screen'), 'Single-photo module guidance missing');
+        expectHeadphone(str_contains($params['system_prompt'], 'A selected module can span several screens')
+            && str_contains($params['system_prompt'], 'One usable product photo can be the reference for every requested screen'),
+            'Single-photo module guidance missing');
         expectHeadphone(str_contains($copyRule, $request['visible_copy_language']), 'The requested copy language must be explicit');
         $receipt = ['app_task_id' => 1, 'consumption_id' => 1,
             'billing' => ['billing_status' => self::$settled ? 'settled' : 'settlement_failed', 'user_charge_points' => 0]];
@@ -109,10 +110,13 @@ final class HeadphoneImageFixture
             self::$rejectBeforeCreate = false;
             throw new RuntimeException('Simulated image submit refusal');
         }
+        $request = DetailPlan::decode(substr($params['prompt'], strrpos($params['prompt'], "\n") + 1));
+        $copyInstruction = $request['authorized_visible_text'] === [] ? 'Render the panel without added text'
+            : 'Render authorized_visible_text verbatim';
         expectHeadphone(str_starts_with($params['prompt'], 'Design one full-bleed product detail panel')
-            && str_contains($params['prompt'], 'Render authorized_visible_text verbatim')
+            && str_contains($params['prompt'], $copyInstruction)
             && !str_contains($params['prompt'], '文案将在服务器排版'), 'Lead with the planned artwork and render its copy together');
-        self::$requests[] = DetailPlan::decode(substr($params['prompt'], strrpos($params['prompt'], "\n") + 1));
+        self::$requests[] = $request;
         $task = count(self::$requests);
         $onCreated(['id' => $task]);
         if (self::$interruptAfterCreate) {
@@ -411,9 +415,21 @@ try {
     expectHeadphone($localizedCover['status'] === 'ready' && $localizedCover['section_count'] === 1
         && HeadphoneImageFixture::$requests[$before + 3]['authorized_visible_text'] === ['Highlights'],
         'A one-photo fallback must retain the requested text language after an invalid repair reply');
+
+    $before = count(HeadphoneImageFixture::$requests);
+    HeadphoneVisionFixture::$reply = ['status' => 'insufficient', 'suggested_section_count' => 2];
+    $tenPanels = $generate($start(10, '', '-image-only-ten'));
+    $tenRequests = array_slice(HeadphoneImageFixture::$requests, $before);
+    $moduleCounts = array_count_values(array_column($tenPanels['sections'], 'composition'));
+    expectHeadphone($tenPanels['status'] === 'ready' && $tenPanels['section_count'] === 10
+        && count($tenRequests) === 10 && count(array_unique(array_column($tenRequests, 'visual_direction'))) === 10
+        && $moduleCounts['cover'] === 1 && $moduleCounts['details'] > 1 && $moduleCounts['scene'] > 1
+        && $moduleCounts['hero'] === 1 && $moduleCounts['brand'] === 1
+        && in_array([], array_column($tenRequests, 'authorized_visible_text'), true),
+        'One photo must support ten distinct compositions without duplicated headlines or invented product facts');
     echo "PASS five image-backed headphone panels, integrated copy, no duplicate image submit, terminal receipt failures and partial downloads at zero points\n";
     echo "PASS missing visuals replanned with photos, and copy-only repair preserves the original composition\n";
-    echo "PASS single-photo cover and selected detail module generate without seller copy or unsupported numbers\n";
+    echo "PASS one photo supports one, two and ten screens with separate compositions and no invented copy\n";
 } finally {
     Db::rollback();
     unlink($file);
