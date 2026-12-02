@@ -395,10 +395,10 @@ try {
         'Wrong-language reply must keep the original validated composition and style');
     HeadphoneVisionFixture::$correctedReply = HeadphoneVisionFixture::$reply;
     $before = count(HeadphoneImageFixture::$requests);
-    $failedLocale = $start(3, '', '-locale-rejected', 'en');
+    $failedLocale = $start(3, '降噪、立体环绕音', '-locale-rejected', 'en');
     expectHeadphone($failedLocale['status'] === 'failed' && $failedLocale['error_code'] === 'PLANNING_FAILED'
         && HeadphoneVisionFixture::$corrections === 3 && count(HeadphoneImageFixture::$requests) === $before,
-        'A second invalid copy reply must end the job before image submission');
+        'A second invalid reply must not discard seller facts or submit untranslated copy');
 
     HeadphoneVisionFixture::$reply = ['status' => 'ready', 'style' => $plan['style'], 'panels' => [
         array_replace($plan['panels'][0], ['title' => '50 小时续航', 'copy' => '支持蓝牙 5.3']),
