@@ -1,1 +1,1 @@
-<app-access-gate wx:if="{{a}}" class="vsK7k4KQ" u-s="{{['d']}}" u-i="2bb93829-0" bind:__l="__l" u-p="{{a}}"><view class="h5-only vsK7k4KQ">请在手机浏览器打开 A+ 详情页工作台。</view></app-access-gate><mp-privacy-popup class="vsK7k4KQ" u-i="2bb93829-1" bind:__l="__l"/>
+<page-meta page-style="{{c}}"><navigation-bar front-color="{{a}}" background-color="{{b}}"/></page-meta><app-access-gate wx:if="{{d}}" u-s="{{['d']}}" u-i="28e557f4-0" bind:__l="__l" u-p="{{d}}"><page-content u-i="28e557f4-1,28e557f4-0" bind:__l="__l"/></app-access-gate><mp-privacy-popup u-i="28e557f4-2" bind:__l="__l"/>

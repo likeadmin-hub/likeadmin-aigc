@@ -1,0 +1,1 @@
+"use strict";const e=require("../../common/vendor.js");Math||o();const o=()=>"./StudioIcon.js",n=e.defineComponent({__name:"StudioBackButton",props:{label:null,mode:null,tone:null},emits:["back"],setup:o=>(n,t)=>({a:e.p({name:"chevron",mode:o.mode,tone:o.tone}),b:o.label||"返回",c:e.o((e=>n.$emit("back")))})}),t=e._export_sfc(n,[["__scopeId","vsf1oVPg"]]);wx.createComponent(t);

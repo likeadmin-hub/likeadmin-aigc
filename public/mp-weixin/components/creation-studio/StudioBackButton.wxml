@@ -1,0 +1,1 @@
+<button class="studio-back vsf1oVPg" aria-label="{{b}}" bindtap="{{c}}"><view class="studio-back__mark vsf1oVPg" aria-hidden="true"><studio-icon wx:if="{{a}}" class="vsf1oVPg" u-i="7f5a153e-0" bind:__l="__l" u-p="{{a}}"/></view></button>

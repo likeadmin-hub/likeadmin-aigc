@@ -1,1 +1,0 @@
-import{aI as e,p as a,cE as o}from"./index-aa51752a.js";import{u as r}from"./page-content-lifecycle.7eb50c16.js";function t(){const t=e(),f=a((()=>t.appearanceMode)),c=a((()=>o[f.value]));return r((()=>({frontColor:"dark"===f.value?"#ffffff":"#000000",backgroundColor:c.value["--pc-theme-page"]}))),{mode:f,paletteStyle:c}}export{t as u};

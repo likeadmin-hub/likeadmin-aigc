@@ -1,1 +1,1 @@
-<decoration-tab-page u-s="{{['d']}}" u-i="34d4ba54-0" bind:__l="__l"><tool-workbench wx:if="{{a}}" u-i="34d4ba54-1,34d4ba54-0" bind:__l="__l" u-p="{{a}}"/></decoration-tab-page>
+<decoration-tab-page u-s="{{['d']}}" u-i="1ae1fcdd-0" bind:__l="__l"><tool-workbench wx:if="{{a}}" u-i="1ae1fcdd-1,1ae1fcdd-0" bind:__l="__l" u-p="{{a}}"/></decoration-tab-page>

@@ -1,1 +1,1 @@
-"use strict";require("../common/vendor.js");
+"use strict";const e=require("../common/vendor.js"),r=require("./tenant.js"),t=require("./workspace-work-feed.js");exports.assetCenterTarget=function(r){const o=e.assetCenterTarget(r);if("all"!==o.tool)return o;try{const e=decodeURIComponent(String((null==r?void 0:r.tool)||""));if(t.EXTRA_WORK_SOURCES.some((r=>r.appCode===e)))return{...o,tool:e}}catch{}return o},exports.myWorksUrl=function(t){return r.appendTenantIdToUrl(e.assetCenterUrl(t,!0))};

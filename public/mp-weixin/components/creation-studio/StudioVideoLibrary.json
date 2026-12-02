@@ -1,1 +1,1 @@
-{"component":true,"usingComponents":{"studio-close":"./StudioClose","studio-icon":"./StudioIcon"}}
+{"component":true,"usingComponents":{"studio-back-button":"./StudioBackButton","studio-close":"./StudioClose","asset-thumbnail":"./AssetThumbnail"}}

@@ -1,0 +1,1 @@
+<studio-video-template-browser wx:if="{{d}}" bindupdateOpen="{{a}}" bindselect="{{b}}" bindload="{{c}}" u-i="2dc252dc-0" bind:__l="__l" u-p="{{d}}"/>

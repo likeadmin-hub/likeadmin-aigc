@@ -1,1 +1,1 @@
-{"component":true,"usingComponents":{"studio-icon":"./StudioIcon","studio-close":"./StudioClose"}}
+{"component":true,"usingComponents":{"studio-empty-upload":"./StudioEmptyUpload","studio-icon":"./StudioIcon"}}

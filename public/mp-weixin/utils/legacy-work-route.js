@@ -1,0 +1,1 @@
+"use strict";const e=require("../common/vendor.js"),r=require("./asset-location.js"),o=require("./workspace-work-feed.js");exports.useLegacyWorkRoute=function(s){const t=e.ref(!1),u=e.ref(!1),a=()=>e.index.redirectTo({url:r.myWorksUrl(s),fail:()=>{u.value=!0}});return e.onLoad((e=>{t.value=o.hasLegacyWorkId(e||{}),t.value||a()})),{showDetail:t,routeError:u,redirect:a}};

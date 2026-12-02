@@ -1,1 +1,1 @@
-.customer-service-page.vsZ6AlOQ{min-height:100vh}.page-empty.vsZ6AlOQ{padding:80rpx 32rpx;text-align:center;color:var(--tool-text-muted, #999)}
+.customer-service-page.vsdnJerA{min-height:100vh;background:var(--tool-page)}.service-section.vsdnJerA{max-width:560px}.page-empty.vsdnJerA{padding:80rpx 32rpx;text-align:center;color:var(--tool-text-muted, #999)}
