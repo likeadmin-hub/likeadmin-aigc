@@ -5,6 +5,7 @@ namespace app\common\service\app\aigc_product_detail;
 
 use app\common\service\ai\StudioMediaInputService;
 use app\common\service\open_platform\{OpenException, OpenSafeHttp};
+use app\common\service\storage\ManagedStorageReader;
 
 final class ProjectAssets
 {
@@ -94,18 +95,32 @@ final class ProjectAssets
 
     private static function bytes(array $owned, float $deadline): string
     {
-        // Revalidate tenant/user ownership and resolve a fresh signed storage URL.
+        // Revalidate the stored owner, file ID, and storage metadata before reading.
         [$input] = StudioMediaInputService::visionInputs([$owned]);
         if (str_starts_with($input, 'data:image/')) {
             $comma = strpos($input, ',');
             $bytes = $comma === false ? false : base64_decode(substr($input, $comma + 1), true);
         } else {
-            $bytes = self::download($input, $deadline);
+            $bytes = self::downloadCloud($input, $owned, $deadline);
         }
         if (!is_string($bytes) || $bytes === '' || strlen($bytes) > self::MAX_BYTES) {
             throw new DetailError('ASSET_TRANSFER_FAILED', '商品素材读取失败或超过 10 MB');
         }
         return $bytes;
+    }
+
+    private static function downloadCloud(string $url, array $owned, float $deadline): string
+    {
+        $remaining = (int)($deadline - microtime(true));
+        if (($owned['storage_engine'] ?? '') === 'qcloud' && $remaining >= 1) {
+            try {
+                // The COS hostname can resolve to a link-local endpoint on Tencent Cloud.
+                return ManagedStorageReader::read($owned, (int)$owned['tenant_id'], self::MAX_BYTES, min(12, $remaining));
+            } catch (\Exception) {
+                // Older receipts and read-restricted bucket credentials may still have a valid public URL.
+            }
+        }
+        return self::download($url, $deadline);
     }
 
     private static function download(string $url, float $deadline): string
