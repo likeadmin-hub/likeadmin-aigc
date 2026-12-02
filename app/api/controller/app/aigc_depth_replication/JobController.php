@@ -3,6 +3,7 @@ namespace app\api\controller\app\aigc_depth_replication;
 
 use app\common\service\app\aigc_depth_replication\DepthJobs;
 use app\common\service\app\aigc_depth_replication\Lighting;
+use app\common\service\app\AppDisplayConfigService;
 use app\api\controller\BaseApiController;
 
 class JobController extends BaseApiController
@@ -12,7 +13,12 @@ class JobController extends BaseApiController
 
     public function config()
     {
-        return $this->respond(fn() => DepthJobs::config((int)$this->request->tenantId));
+        return $this->respond(function () {
+            $tenantId = (int)$this->request->tenantId;
+            return DepthJobs::config($tenantId) + [
+                'display_config' => AppDisplayConfigService::skillPreview($tenantId, DepthJobs::APP),
+            ];
+        });
     }
 
     public function create()

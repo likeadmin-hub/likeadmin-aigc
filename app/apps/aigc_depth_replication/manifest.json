@@ -32,6 +32,23 @@
       "status": 1
     },
     {
+      "terminal": "uniapp",
+      "entry_key": "aigc_depth_replication",
+      "name": "深度复刻",
+      "path": "/apps/aigc_depth_replication/pages/creator/index",
+      "icon": "resource/image/apps/aigc_depth_replication/cover.webp",
+      "sort": 84,
+      "status": 1,
+      "meta": {
+        "pages": [
+          {
+            "name": "深度复刻",
+            "path": "/apps/aigc_depth_replication/pages/creator/index"
+          }
+        ]
+      }
+    },
+    {
       "terminal": "tenant",
       "entry_key": "aigc_depth_replication_admin",
       "name": "深度复刻",

@@ -46,6 +46,23 @@
       "status": 1
     },
     {
+      "terminal": "uniapp",
+      "entry_key": "aigc_video_replication",
+      "name": "视频复刻",
+      "path": "/apps/aigc_video_replication/pages/creator/index",
+      "icon": "resource/image/common/menu_generator.png",
+      "sort": 84,
+      "status": 1,
+      "meta": {
+        "pages": [
+          {
+            "name": "视频复刻",
+            "path": "/apps/aigc_video_replication/pages/creator/index"
+          }
+        ]
+      }
+    },
+    {
       "terminal": "tenant",
       "entry_key": "aigc_video_replication_admin",
       "name": "视频复刻",

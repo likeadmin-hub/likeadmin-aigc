@@ -46,6 +46,23 @@
       "status": 1
     },
     {
+      "terminal": "uniapp",
+      "entry_key": "aigc_sale_video",
+      "name": "带货视频",
+      "path": "/apps/aigc_sale_video/pages/creator/index",
+      "icon": "resource/image/common/menu_generator.png",
+      "sort": 84,
+      "status": 1,
+      "meta": {
+        "pages": [
+          {
+            "name": "带货视频",
+            "path": "/apps/aigc_sale_video/pages/creator/index"
+          }
+        ]
+      }
+    },
+    {
       "terminal": "tenant",
       "entry_key": "aigc_sale_video_admin",
       "name": "带货视频",
