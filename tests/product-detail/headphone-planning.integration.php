@@ -277,7 +277,17 @@ try {
     };
     $rejectPlan($invalid);
     $repeatedObservation = $plan;
-    $repeatedObservation['panels'][4]['image_observation'] = $plan['panels'][3]['image_observation'];
+    $repeatedObservation['panels'][4] = $panel(
+        'scene', '桌面陈列', '桌面一角', 'Wide side view of the product on a clear tabletop',
+        'Soft window light picks out the visible padding in a wider setting', 'right',
+        '', $plan['panels'][3]['image_observation'],
+    );
+    $reused = DetailPanelMarket::planDirections($profile, DetailPlan::encode($repeatedObservation));
+    expectHeadphone(count($reused['sections']) === 5 && $reused['sections'][4]['composition'] === 'scene',
+        'A distinct scene may reuse a visible product feature from the only photo');
+    $repeatedObservation['panels'][4] = array_replace($repeatedObservation['panels'][4], array_intersect_key(
+        $plan['panels'][3], array_flip(['shot', 'feature_visual'])
+    ));
     $rejectPlan($repeatedObservation);
     $invalid = $plan;
     $invalid['panels'][1]['copy'] = '降噪深度 40 dB';
