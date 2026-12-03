@@ -8,11 +8,12 @@ require __DIR__ . '/runtime-loader.php';
 
 // Existing periodic commands can complete a site-local worker reload after the upgrade lock is released.
 if (in_array($argv[1] ?? '', ['crontab', 'virtualpay:maintain'], true)
-    && is_file(__DIR__ . '/runtime/product-detail-worker-reload.json')) {
+    && (is_file(__DIR__ . '/runtime/product-detail-worker-reload.json')
+        || is_file(__DIR__ . '/runtime/depth-replication-worker-reload.json'))) {
     try {
-        \app\common\service\update\ProductDetailWorkerReload::processPending(__DIR__);
+        \app\common\service\update\MediaWorkerReload::processPending(__DIR__);
     } catch (\Throwable $error) {
-        error_log('A+ worker reload: ' . $error->getMessage());
+        error_log('Media worker reload: ' . $error->getMessage());
     }
 }
 

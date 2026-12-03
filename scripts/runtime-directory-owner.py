@@ -1,4 +1,4 @@
-"""Transfer old root-owned A+ output to the site's existing PHP user."""
+"""Transfer old root-owned private files to the site's existing PHP user."""
 
 import os
 import stat

@@ -126,7 +126,7 @@ if [ "$(id -u)" = 0 ] && [ "${1:-}" != --site-user ]; then
     # Older root workers published private files. Preserve those files and their access modes.
     # Run ownership repair with system Python, never a tenant-configured executable.
     if [ -x /usr/bin/python3 ]; then
-        /usr/bin/python3 -IB "$worker/runtime-owner.py" "$output" "$worker_uid" "$worker_gid"
+        /usr/bin/python3 -IB "$site/scripts/runtime-directory-owner.py" "$output" "$worker_uid" "$worker_gid"
     fi
     [ "$stopping" -eq 0 ] || exit 0
     exec setpriv --reuid="$worker_uid" --regid="$worker_gid" --init-groups env PHP_BIN="$actual_php" sh "$0" --site-user

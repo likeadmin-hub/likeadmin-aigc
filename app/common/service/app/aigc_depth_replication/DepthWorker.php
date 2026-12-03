@@ -10,6 +10,23 @@ use think\facade\Log;
 
 final class DepthWorker
 {
+    public static function verifyRuntime(): void
+    {
+        $python = DepthRuntime::python();
+        $dir = dirname(DepthJobs::folder(0)) . '/.probe-' . bin2hex(random_bytes(8));
+        if (!mkdir($dir, 0770, true) && !is_dir($dir)) throw new RuntimeException('深度缓存目录不可写');
+        try {
+            self::run([$python, self::pipeline(), 'check-runtime'], $dir, 180, false);
+        } finally {
+            self::remove($dir);
+        }
+    }
+
+    private static function pipeline(): string
+    {
+        return base_path() . 'apps/' . DepthJobs::APP . '/worker/pipeline.py';
+    }
+
     private static function remove(string $dir): void
     {
         if (!is_dir($dir)) return;
@@ -54,9 +71,7 @@ final class DepthWorker
 
     private static function process(array $row): array
     {
-        $home = getenv('DEPTH_MODEL_HOME') ?: '/opt/likeadmin-depth';
-        $python = getenv('DEPTH_PYTHON') ?: $home.'/venv/bin/python';
-        if (!is_executable($python) || !is_readable($home.'/small.pth')) throw new \InvalidArgumentException('深度模型服务尚未安装，请联系管理员');
+        $python = DepthRuntime::python();
         $folder = DepthJobs::folder((int)$row['id']);
         if (!is_dir($folder)) mkdir($folder,0770,true);
         $work = $folder.'/attempt-'.bin2hex(random_bytes(8));
@@ -64,7 +79,7 @@ final class DepthWorker
         $asset = json_decode($row['source_json'],true);
         $tenant = (int)$row['tenant_id']; $user = (int)$row['user_id'];
         try {
-            $script = base_path().'apps/'.DepthJobs::APP.'/worker/pipeline.py';
+            $script = self::pipeline();
             if ($row['kind']==='analyze') {
                 $cache = $folder.'/cache';
                 if (!is_file($cache.'/index.json')) {
@@ -90,7 +105,7 @@ final class DepthWorker
         } finally { self::remove($work); }
     }
 
-    private static function run(array $args, string $dir): string
+    private static function run(array $args, string $dir, int $timeout = 900, bool $heartbeat = true): string
     {
         $env = getenv();
         foreach (['ffmpeg','ffprobe'] as $tool) {
@@ -100,11 +115,12 @@ final class DepthWorker
         }
         $process = proc_open($args,[0=>['file','/dev/null','r'],1=>['file',$dir.'/report','w'],2=>['file',$dir.'/log','w']],$pipes,null,$env);
         if (!is_resource($process)) throw new RuntimeException('无法启动深度处理');
-        $deadline = time()+900;
+        $deadline = time()+$timeout;
         do {
             usleep(200000);
             $state = proc_get_status($process);
             if (!$state['running']) break;
+            if ($heartbeat) DepthRuntime::heartbeat();
             if (time() > $deadline) { proc_terminate($process,9); break; }
         } while (true);
         $closed = proc_close($process);

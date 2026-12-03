@@ -14,4 +14,6 @@ curl --fail --location https://huggingface.co/depth-anything/Video-Depth-Anythin
 echo '13379300b739e659f076a59d52e9801bd8d38c541a7e71f73bbca4dcfb013609  /opt/likeadmin-depth/small.pth' | sha256sum -c -
 ```
 
-`DEPTH_MODEL_HOME` 可指定包含 `model/`、`small.pth` 和 `venv/` 的目录，`DEPTH_PYTHON` 可单独指定解释器。模型加载时只读取本地权重。安装应用后由项目的 AI worker 入口启动消费者。PHP-FPM 与消费者应共享 `runtime/depth_replication/` 并具有缓存读权限。例如在 Linux 上预建该目录，指定 PHP-FPM 的组，目录模式设为 `2770`。分析缓存保留七天，导出文件由租户素材存储管理。
+`DEPTH_MODEL_HOME` 可指定包含 `model/`、`small.pth` 和 `venv/` 的目录，`DEPTH_PYTHON` 可单独指定解释器。守护进程优先使用已有配置或完整的 `/opt/likeadmin-depth`。没有现成配置的站点由统一 AI worker 在 `runtime/depth-models/` 准备 CPU 环境，校验固定版本的源码和权重后发布。首次安装需要访问 PyPI、PyTorch CPU wheel 源、GitHub 和 Hugging Face。还需要 Python 3.11、ffmpeg 和 ffprobe。有权限的现有站点守护进程可从系统现有的 apt 或 dnf 仓库补装缺少的主机依赖。
+
+PHP-FPM 与消费者共享 `runtime/depth_replication/`。新分析与导出在 worker 校验通过后开放提交。已排队任务等待就绪，历史中的失败记录可在就绪后重新分析。分析缓存保留七天，导出文件由租户素材存储管理。

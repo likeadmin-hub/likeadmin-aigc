@@ -141,7 +141,11 @@ AGENT_PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/home-agent-php.sh" "$SERVER_DIR
 pids="$pids $!"
 AGENT_PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/home-agent-php.sh" "$SERVER_DIR/think" product-video:worker --replication >> "$LOG_FILE" 2>&1 &
 pids="$pids $!"
-AGENT_PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/home-agent-php.sh" "$SERVER_DIR/think" depth-replication:worker >> "$LOG_FILE" 2>&1 &
+if [ -f "$SERVER_DIR/scripts/start-depth-replication-worker.sh" ]; then
+    PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/start-depth-replication-worker.sh" >> "$LOG_FILE" 2>&1 &
+else
+    AGENT_PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/home-agent-php.sh" "$SERVER_DIR/think" depth-replication:worker >> "$LOG_FILE" 2>&1 &
+fi
 pids="$pids $!"
 if [ -f "$SERVER_DIR/scripts/start-product-detail-worker.sh" ]; then
     PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/start-product-detail-worker.sh" >> "$LOG_FILE" 2>&1 &
