@@ -42,8 +42,8 @@ final class CaseProductVision
         $readDeadline = microtime(true) + 25;
         foreach ($ids as $id) {
             if (!is_string($id) || $id === '' || strlen($id) > 100) throw new InvalidArgumentException('请选择已上传的商品图片');
-            if ($id === 'template') {
-                $asset = CaseRemixTemplates::visionReference($tenant, $template);
+            if ($id === 'template' || $id === 'template:model') {
+                $asset = CaseRemixTemplates::visionReference($tenant, $template, $id === 'template' ? 'product' : 'model');
             } else {
                 $asset = WorkspaceMediaPickerService::resolve($tenant, $user, $id);
                 if ($asset['type'] !== 'image') throw new InvalidArgumentException('请选择商品图片');
@@ -59,7 +59,8 @@ final class CaseProductVision
             $images[] = self::visionInput($bytes, $info, intdiv(self::LIMIT, count($ids)));
             unset($bytes);
         }
-        $schema = self::FIELDS + array_column($template['variables'], 'label', 'key');
+        $schema = array_column($template['variables'], 'label', 'key');
+        if (!$template['poster_layout']) $schema = self::FIELDS + $schema;
         if (($input['enhance_brief'] ?? false) === true) {
             // Part of the same visual analysis and receipt; the direction is never a product fact.
             $schema['_remix_direction'] = '依照用户意图，用一句具体的构图、布光或材质表现建议增强画面描述，保留已有商品事实和镜头安排，最多120字';

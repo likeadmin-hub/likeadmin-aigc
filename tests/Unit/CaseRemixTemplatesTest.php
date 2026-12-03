@@ -136,9 +136,9 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选'], array_column(Templates::rows(1, true), 'category'));
-        self::assertSame(['图片','视频','商品展示'], array_column(Templates::listing(2, false)['categories'], 'name'));
+        self::assertSame(['礼盒精选','礼盒精选','品牌广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['图片','视频','商品展示','品牌广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
         self::assertSame(['image'=>'摄影','video'=>'影片'], Templates::listing(1, true)['media_categories']);
@@ -178,7 +178,42 @@ final class CaseRemixTemplatesTest extends TestCase
         unset($edit['category_id']);
         Templates::save(1, array_replace($edit, ['category'=>'秋日精选']));
         self::assertSame('秋日精选', Templates::rows(1, true)[0]['category']);
-        self::assertCount(6, Templates::listing(1, false)['categories']);
+        self::assertCount(7, Templates::listing(1, false)['categories']);
+    }
+
+    public function testShoesAndModelKeepTheirOwnSlotsAcrossTenantsAndAfterRemoval(): void
+    {
+        $this->createCatalogDatabase('remix_sneaker_test');
+        $id = 'low-angle-sneaker';
+        $poster = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame(['主体','商品细节','卖点'], array_column($poster['variables'], 'label'));
+        self::assertSame('品牌广告', $poster['category']);
+        self::assertSame('', $poster['story']);
+        foreach (['reference_url'=>'sneaker.jpg', 'model_reference_url'=>'model.jpg', 'preview_url'=>'poster.jpg'] as $field => $name) {
+            self::assertStringEndsWith('/sneaker-poster/'.$name, $poster[$field]);
+            self::assertFileExists(public_path().'resource/image/case-gallery/sneaker-poster/'.$name);
+        }
+        $input = ['id'=>$id, 'version'=>1, 'values'=>[], 'brief_text'=>'春季球鞋', 'brief_parts'=>'["春季球鞋"]',
+            'asset_ids'=>['template','template:model']];
+        $args = ['case_remix'=>$input, 'reference_images'=>['client-shoe','client-model']];
+        $result = Templates::generation(1, 'image', $args, false, $brief);
+        self::assertSame('春季球鞋', $brief);
+        self::assertStringContainsString('镜头与构图设计', $result['prompt']);
+        self::assertSame([$poster['reference_url'], $poster['model_reference_url']], $result['reference_images']);
+        $args['case_remix']['asset_ids'] = ['template:model'];
+        $args['reference_images'] = ['client-model'];
+        self::assertSame([$poster['model_reference_url']], Templates::generation(1, 'image', $args)['reference_images']);
+
+        $row = Templates::defaults()[$id];
+        Db::name('tenant_file')->insert(['id'=>4,'tenant_id'=>1,'source'=>0,'type'=>10,'uri'=>'uploads/model2.jpg','storage_scope'=>'tenant','storage_engine'=>'local','storage_domain'=>'','delete_time'=>0]);
+        Templates::save(1, array_replace($row, ['model_reference_file_id'=>4, 'use_builtin_preview'=>0]));
+        $edited = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame('', $edited['preview_url']);
+        self::assertStringEndsWith('/uploads/model2.jpg', $edited['model_reference_url']);
+        self::assertStringEndsWith('/model2.jpg', Templates::visionReference(1, Templates::visionTemplate(1, $edited), 'model')['url']);
+        self::assertSame($poster, array_column(Templates::rows(2, true), null, 'id')[$id]);
+        $this->expectException(InvalidArgumentException::class);
+        Templates::save(2, array_replace($row, ['model_reference_file_id'=>4]));
     }
 
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
@@ -279,8 +314,8 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('Timestamped prompts', $quoted['prompt']);
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
-        self::assertSame([], Templates::rows(1, true));
-        self::assertCount(1, Templates::rows(2, true));
+        self::assertSame(['low-angle-sneaker'], array_column(Templates::rows(1, true), 'id'));
+        self::assertCount(2, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

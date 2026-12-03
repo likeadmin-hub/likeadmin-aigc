@@ -14,14 +14,27 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 {
     protected const TYPE = 'case_gallery_remix';
     private const BUILTIN = 'osmanthus-gift';
-    private const ART = 'resource/image/case-gallery/cherry-blossom-pastries.png';
+    private const SNEAKER = 'low-angle-sneaker';
+    private const MEDIA = [
+        self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
+        self::SNEAKER => [
+            'product'=>'resource/image/case-gallery/sneaker-poster/sneaker.jpg',
+            'model'=>'resource/image/case-gallery/sneaker-poster/model.jpg',
+            'preview'=>'resource/image/case-gallery/sneaker-poster/poster.jpg',
+        ],
+    ];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
 
     public static function defaults(): array
     {
-        static $row;
-        $row ??= json_decode(file_get_contents(__DIR__.'/templates/osmanthus-gift.json'), true, 512, JSON_THROW_ON_ERROR);
-        return [self::BUILTIN => $row];
+        static $rows;
+        if ($rows === null) {
+            $rows = [];
+            foreach (array_keys(self::MEDIA) as $id) {
+                $rows[$id] = json_decode(file_get_contents(__DIR__.'/templates/'.$id.'.json'), true, 512, JSON_THROW_ON_ERROR);
+            }
+        }
+        return $rows;
     }
 
     public static function rows(int $tenant, bool $public): array
@@ -35,18 +48,22 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $rows = static::catalog($tenant, $defaults);
         if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
         $categories = CaseRemixCategories::names($tenant, $rows);
-        $ids = array_filter(array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'preview_file_id')));
+        $ids = array_filter(array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'model_reference_file_id'), array_column($rows, 'preview_file_id')));
         $files = $ids ? self::mediaFiles($tenant)->whereIn('id', $ids)->column('uri,storage_scope,storage_engine,storage_domain', 'id') : [];
         foreach ($rows as &$row) {
             $row = self::currentRecipe($row, $defaults);
             $row['category_id'] = CaseRemixCategories::templateCategoryId($row);
             $row['category'] = $categories[$row['category_id']];
-            $file = $files[$row['reference_file_id']] ?? null;
-            $preview = $files[$row['preview_file_id'] ?? 0] ?? null;
-            $row['preview_url'] = $preview ? FileService::getFileUrlByStorage($preview['uri'], $preview['storage_scope'], $preview['storage_engine'], $preview['storage_domain'], $tenant) : '';
-            $row['builtin'] = $row['id'] === self::BUILTIN;
-            $row['reference_url'] = $file ? FileService::getFileUrlByStorage($file['uri'], $file['storage_scope'], $file['storage_engine'], $file['storage_domain'], $tenant)
-                : ($row['builtin'] && !$row['reference_file_id'] ? FileService::getFileUrlByStorage(self::ART, 'platform', 'local', '', $tenant) : '');
+            $row['builtin'] = isset($defaults[$row['id']]);
+            $media = self::MEDIA[$row['id']] ?? [];
+            foreach (['reference'=>'product', 'model_reference'=>'model', 'preview'=>'preview'] as $field => $role) {
+                $id = $row[$field.'_file_id'] ?? 0;
+                $asset = $files[$id] ?? null;
+                $uri = $media[$role] ?? '';
+                if ($role === 'preview' && (empty($row['use_builtin_preview']) || $row['preview_kind'] !== 'image')) $uri = '';
+                $row[$field.'_url'] = $asset ? self::fileUrl($tenant, $asset)
+                    : (!$id && $uri !== '' ? FileService::getFileUrlByStorage($uri, 'platform', 'local', '', $tenant) : '');
+            }
             if ($public) {
                 if (self::usesProductRecipe($row, $defaults)) {
                     $row['product_adaptation'] = [
@@ -86,17 +103,24 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             throw new InvalidArgumentException('当前模板不支持商品图识别');
         }
         return ['kind'=>$row['kind'], 'variables'=>self::briefVariables($row), 'id'=>$row['id'],
-            'version'=>$row['version'], 'reference_file_id'=>$row['reference_file_id']];
+            'version'=>$row['version'], 'poster_layout'=>$row['id'] === self::SNEAKER, 'reference_file_id'=>$row['reference_file_id'],
+            'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0];
     }
 
-    public static function visionReference(int $tenant, array $template): array
+    private static function fileUrl(int $tenant, array $file): string
     {
-        if ($template['reference_file_id']) {
-            $file = self::files($tenant)->where('id', $template['reference_file_id'])->find();
-            if ($file) return $file + ['url'=>FileService::getFileUrlByStorage(
-                $file['uri'], $file['storage_scope'], $file['storage_engine'], $file['storage_domain'], $tenant)];
-        } elseif ($template['id'] === self::BUILTIN) {
-            return ['builtin_file'=>public_path().self::ART];
+        return FileService::getFileUrlByStorage($file['uri'], $file['storage_scope'], $file['storage_engine'], $file['storage_domain'], $tenant);
+    }
+
+    public static function visionReference(int $tenant, array $template, string $role = 'product'): array
+    {
+        if (!in_array($role, ['product','model'], true)) throw new InvalidArgumentException('请核对参考素材');
+        $id = $template[$role === 'model' ? 'model_reference_file_id' : 'reference_file_id'] ?? 0;
+        if ($id) {
+            $file = self::files($tenant)->where('id', $id)->find();
+            if ($file) return $file + ['url'=>self::fileUrl($tenant, $file)];
+        } elseif ($uri = self::MEDIA[$template['id']][$role] ?? '') {
+            return ['builtin_file'=>public_path().$uri, 'builtin_uri'=>$uri];
         }
         throw new InvalidArgumentException('模板商品参考图已失效，请替换图片');
     }
@@ -151,9 +175,16 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $fields['preview_kind'] = self::text($params, 'preview_kind', 8);
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
         $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story']);
-        return self::write($tenant, $id, $params, self::defaults(), static function () use ($tenant, $id, $fields, $params) {
+        return self::write($tenant, $id, $params, self::defaults(), static function (?array $current) use ($tenant, $id, $fields, $params) {
             $ref = $fields['reference_file_id'];
-            if ($ref ? !self::files($tenant)->where('id', $ref)->find() : $id !== self::BUILTIN) throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
+            if ($ref ? !self::files($tenant)->where('id', $ref)->find() : !isset(self::MEDIA[$id]['product'])) throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
+            $fields['model_reference_file_id'] = self::integer($params + ($current ?? []), 'model_reference_file_id', 0, PHP_INT_MAX);
+            if ($fields['model_reference_file_id'] && !self::files($tenant)->where('id', $fields['model_reference_file_id'])->find()) {
+                throw new InvalidArgumentException('请选择本站素材库中的模特参考图');
+            }
+            if (isset($current['quality'])) $fields['quality'] = $current['quality'];
+            $fields['use_builtin_preview'] = isset(self::MEDIA[$id]['preview'])
+                ? self::integer($params + ($current ?? []), 'use_builtin_preview', 0, 1) : 0;
             $preview = $fields['preview_file_id'];
             $type = $fields['preview_kind'] === 'video' ? FileEnum::VIDEO_TYPE : FileEnum::IMAGE_TYPE;
             if ($preview && !self::mediaFiles($tenant)->where(['id'=>$preview, 'type'=>$type])->find()) throw new InvalidArgumentException('请选择本站素材库中对应类型的预览素材');
@@ -310,19 +341,22 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $displayBrief ??= $defaultBrief;
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
-        // Older clients submitted a single default reference with a boolean flag.
-        if ($templateReference) {
-            $index = self::integer($input, 'template_reference_index', 0, 99);
-            if ($row['reference_file_id']) {
-                $file = self::files($tenant)->where('id', $row['reference_file_id'])->find();
-                if (!$file) throw new InvalidArgumentException('模板商品参考图已失效，请替换图片');
-                $uri = FileService::getFileUrlByStorage($file['uri'], $file['storage_scope'], $file['storage_engine'], $file['storage_domain'], $tenant);
-            } elseif ($row['id'] === self::BUILTIN) {
-                $uri = $submit ? BuiltinReferenceImage::providerUrl($tenant, self::ART, 'uploads/builtin/case_gallery', 'case-remix-art:', '内置商品参考图暂时无法同步至存储')
-                    : FileService::getFileUrlByStorage(self::ART, 'platform', 'local', '', $tenant);
-            } else {
-                throw new InvalidArgumentException('模板商品参考图已失效，请替换图片');
+        // Slot identities follow the assets through removal and replacement in the editor.
+        $positions = [];
+        if ($analyze) {
+            foreach ($input['asset_ids'] as $index => $assetId) {
+                if ($assetId === 'template') $positions[$index] = 'product';
+                if ($assetId === 'template:model') $positions[$index] = 'model';
             }
+        } else {
+            if ($templateReference) $positions[self::integer($input, 'template_reference_index', 0, 99)] = 'product';
+            if (isset($input['model_reference_index'])) $positions[self::integer($input, 'model_reference_index', 0, 99)] = 'model';
+        }
+        foreach ($positions as $index => $role) {
+            $ref = self::visionReference($tenant, $row, $role);
+            $uri = $ref['url'] ?? ($submit
+                ? BuiltinReferenceImage::providerUrl($tenant, $ref['builtin_uri'], 'uploads/builtin/case_gallery', 'case-remix-art:', '内置参考图暂时无法同步至存储')
+                : FileService::getFileUrlByStorage($ref['builtin_uri'], 'platform', 'local', '', $tenant));
             $images = $params['reference_images'] ?? [];
             if (!is_array($images) || !array_is_list($images) || ($index > 0 && !isset($images[$index]))) throw new InvalidArgumentException('请核对参考素材顺序');
             $images[$index] = $uri;
