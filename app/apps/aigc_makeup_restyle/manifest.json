@@ -1,0 +1,69 @@
+{
+  "code": "aigc_makeup_restyle",
+  "name": "妆造焕新",
+  "version": "1.0.0",
+  "require_core": ">=1.0.454",
+  "description": "将参考图的妆容、发型、服装和配饰应用到你的人物照片。",
+  "changelog": "1. 新增人物妆造迁移、灵感模板和创作记录。",
+  "icon": "resource/image/apps/aigc_makeup_restyle/terracotta.webp",
+  "category": "aigc",
+  "is_builtin": 1,
+  "expire_policy": "allow",
+  "sort": 846,
+  "frontends": [
+    "tenant",
+    "pc",
+    "uniapp"
+  ],
+  "api_prefix": "/app/aigc_makeup_restyle",
+  "menus": "menus/tenant.json",
+  "permissions": "permissions/tenant.json",
+  "billing": {
+    "provider": "power_market",
+    "actions": [
+      "generate"
+    ],
+    "currency": "points"
+  },
+  "frontend_entries": [
+    {
+      "terminal": "pc",
+      "entry_key": "aigc_makeup_restyle",
+      "name": "妆造焕新",
+      "path": "/ai/tools/aigc_makeup_restyle",
+      "icon": "resource/image/apps/aigc_makeup_restyle/terracotta.webp",
+      "sort": 846,
+      "status": 1
+    },
+    {
+      "terminal": "tenant",
+      "entry_key": "aigc_makeup_restyle_admin",
+      "name": "妆造焕新",
+      "path": "/aigc-makeup-restyle/config",
+      "icon": "el-icon-Picture",
+      "sort": 846,
+      "status": 1
+    },
+    {
+      "terminal": "uniapp",
+      "entry_key": "aigc_makeup_restyle",
+      "name": "妆造焕新",
+      "path": "/apps/aigc_makeup_restyle/pages/creator/index",
+      "icon": "resource/image/apps/aigc_makeup_restyle/terracotta.webp",
+      "sort": 846,
+      "status": 1,
+      "meta": {
+        "pages": [
+          {
+            "name": "妆造焕新",
+            "path": "/apps/aigc_makeup_restyle/pages/creator/index"
+          },
+          {
+            "name": "妆造创作记录",
+            "path": "/apps/aigc_makeup_restyle/pages/tasks/index"
+          }
+        ]
+      }
+    }
+  ]
+}

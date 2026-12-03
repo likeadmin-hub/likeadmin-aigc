@@ -1313,3 +1313,4 @@ VALUES ({tenantId},@core_tenant_task_log_id,'C','数据统计','el-icon-TrendCha
 
 -- The standard tenant bootstrap also synchronizes bundled app menus.
 INSERT IGNORE INTO `la_tenant_app` (`tenant_id`,`app_code`,`version`,`buy_status`,`shelf_status`,`enable_status`,`expire_time`,`create_time`,`update_time`) VALUES ({tenantId},'aigc_poster_remake','1.0.1','paid','on','enabled',0,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
+INSERT IGNORE INTO `la_tenant_app` (`tenant_id`,`app_code`,`version`,`buy_status`,`shelf_status`,`enable_status`,`expire_time`,`create_time`,`update_time`) VALUES ({tenantId},'aigc_makeup_restyle','1.0.0','paid','on','enabled',0,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
