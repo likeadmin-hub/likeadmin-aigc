@@ -14,7 +14,7 @@ final class OpenGateway
     {
         $key=OpenKeyService::authenticate($request);OpenRateLimiter::admit($key);$method=strtoupper($request->method());$params=$method==='GET'?$request->get():$request->post();$params=(array)$params;
         $contentType=strtolower((string)$request->header('content-type',''));if($method!=='GET'&&str_contains($contentType,'application/json')){if(strlen($request->getInput())>(int)OpenStore::limits((int)$key['tenant_id'])['body_limit'])throw new OpenException('payload_too_large','请求过大',413);$decoded=json_decode($request->getInput(),false,64);if(!str_starts_with(ltrim($request->getInput()),'{')||json_last_error()!==JSON_ERROR_NONE||!($decoded instanceof \stdClass))throw new OpenException('invalid_request','请求必须是 JSON 对象');$params=(array)$decoded;}
-        OpenPolicy::validateInput($params);$originalParams=$params;
+        OpenPolicy::validateInput($params);OpenPolicy::assertCallbackHeader($params);$originalParams=$params;
         $normalize=$method==='GET'||str_contains($contentType,'multipart/form-data');
         $debug=(string)$request->header('x-open-debug','')==='1';
         $expectedCode=$debug?(string)$request->header('x-open-operation-code',''):'';
@@ -37,7 +37,6 @@ final class OpenGateway
                 $op['scope'] = (string)($ownerSnapshot['product_id'] ?? $ownerSnapshot['contract']['product_id'] ?? 'market');
             }
         }
-        if(isset($params['callback_url'])||isset($params['webhook_url']))throw new OpenException('invalid_callback','请通过 X-Open-Callback-URL 设置客户通知地址');
         OpenMaterials::checkUrls((int)$key['tenant_id'], (int)$key['user_id'], $params);
         $callback=(string)$request->header('x-open-callback-url','');if($callback!==''){if((empty(OpenStore::settings((int)$key['tenant_id'])['features']['webhooks'])||empty(OpenStore::settings(0)['features']['webhooks'])))throw new OpenException('feature_disabled','客户回调已关闭',403);OpenSafeHttp::resolve($callback);$secret=(string)$request->header('x-open-callback-secret','');if(strlen($secret)<32||strlen($secret)>256)throw new OpenException('invalid_callback','回调签名密钥须为 32 至 256 个字符');$budget['snapshot']['customer_callback']=['url'=>$callback,'secret_blob'=>OpenVault::seal($secret)];}
         if(isset($op['input']))$originalParams=OpenContracts::parameters($originalParams,$op,$normalize);

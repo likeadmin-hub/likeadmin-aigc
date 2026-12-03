@@ -292,10 +292,10 @@ class MarketVideoRuntimeService
     }
 
     /** Internal admission capture; never returned by public estimate endpoints. */
-    public static function openPlatformAdmissionQuote(int $tenantId,array $selection,?int $userId=null): array
+    public static function openPlatformAdmissionQuote(int $tenantId,array $selection,?int $userId=null,string $nativeAppModel=''): array
     {
         $market=self::resolve($tenantId,$selection);
-        self::assertAssets($market,$selection);self::assertTextToVideoRatio($market,$selection);
+        self::assertAssets($market,$selection,null,$nativeAppModel);self::assertTextToVideoRatio($market,$selection);
         if(self::isDeferredUsageSku($market['sku']))throw new \app\common\service\open_platform\OpenException('pricing_unavailable','当前视频规格缺少可信的实际用量额度边界',503);
         $quantity = self::prepareQuantity($market, $selection, $tenantId, $userId ?? (int)(request()->userId ?? 0));
         return ['market'=>$market,'quote'=>self::quoteMarket($market,$quantity)];
@@ -1925,7 +1925,7 @@ class MarketVideoRuntimeService
         return $result;
     }
 
-    private static function assertAssets(array $market, array $request, ?array $frozenMetadata = null): void
+    private static function assertAssets(array $market, array $request, ?array $frozenMetadata = null, string $nativeAppModel = ''): void
     {
         $product = $market['product']; $metadata = $frozenMetadata ?? self::metadata($product);
         if (($product['resource_type'] ?? '') === 'model' && MarketGenerationMaterials::modes($metadata) !== []) {
@@ -1968,7 +1968,7 @@ class MarketVideoRuntimeService
             } elseif ($app === 'seedance') {
                 AigcVideoReferenceAssetService::assertSeedanceSupported($referenceAssets);
             } elseif ($app === 'happy_horse') {
-                self::assertHappyHorseAssets($market, $assets, $generationMethod);
+                self::assertHappyHorseAssets($market, $assets, $generationMethod, $nativeAppModel);
             }
         }
         if (self::isFullVideoProduct($product) && (string)($product['resource_type'] ?? '') === PowerMarketService::TYPE_APP_API) {
@@ -2101,13 +2101,14 @@ class MarketVideoRuntimeService
         }
     }
 
-    private static function assertHappyHorseAssets(array $market, array $assets, string $generationMethod): void
+    private static function assertHappyHorseAssets(array $market, array $assets, string $generationMethod, string $nativeModel = ''): void
     {
         $model = self::happyHorseModel(
             self::arrayValue($market['sku']['locked_params'] ?? []),
             $assets,
             $generationMethod
         );
+        if ($nativeModel !== '' && $model !== $nativeModel) throw new Exception('Happy Horse 型号与当前素材和生成方式不匹配');
         $images = count($assets['image']);
         $videos = count($assets['video']);
         if ($assets['audio'] !== []) throw new Exception('Happy Horse does not accept reference audio');

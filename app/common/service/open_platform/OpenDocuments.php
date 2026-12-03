@@ -58,6 +58,7 @@ final class OpenDocuments
             }
             $variant=['code'=>$row['code'],'version'=>$row['version'],'product_id'=>$row['product_id'],'model'=>$c['model']??null,'when'=>$c['when']??[],'operation'=>$op];
             if (!(int)$row['id']) {
+                $variant['operation']['x-sku-title'] = $row['sku_title'];
                 $variant = OpenDocumentationCatalog::sanitize($variant);
                 $op = $variant['operation'];
             }

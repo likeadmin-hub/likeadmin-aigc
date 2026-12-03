@@ -282,6 +282,7 @@ final class OpenManagement
         $settings=OpenStore::requireEnabled($tenantId);
         if(empty($settings['features']['playground'])||empty(OpenStore::settings(0)['features']['playground']))throw new OpenException('feature_disabled','在线调试已关闭',403);
         try{OpenPolicy::validateInput($params);}catch(\InvalidArgumentException $e){throw new OpenException('invalid_request',$e->getMessage());}
+        OpenPolicy::assertCallbackHeader($params);
         [$op, $params] = OpenContracts::forQuote($code, $params, $tenantId);
         OpenSchema::validateRequest($params, $op['input'], $op['method'] !== 'GET' && OpenContracts::contentType($op) === 'application/json');
         OpenMaterials::checkUrls($tenantId, $userId, $params);

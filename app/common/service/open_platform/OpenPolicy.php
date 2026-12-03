@@ -61,6 +61,15 @@ final class OpenPolicy
             '2001::/23', '2001:db8::/32', '2002::/16', '3fff::/20',
         ]);
     }
+    public const CALLBACK_FIELDS = ['callback_url'=>true,'callbackUrl'=>true,'webhook_url'=>true,'webhookUrl'=>true];
+
+    public static function assertCallbackHeader(array $params): void
+    {
+        if (array_intersect_key($params, self::CALLBACK_FIELDS)) {
+            throw new OpenException('invalid_callback','请通过 X-Open-Callback-URL 设置客户通知地址');
+        }
+    }
+
     public static function validateInput(array $input, int $depth = 0): void
     {
         if ($depth > 32 || count($input) > 10000) throw new \InvalidArgumentException('请求结构超出限制');

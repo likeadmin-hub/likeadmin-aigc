@@ -49,9 +49,16 @@ final class OpenNativeMarketPricing
             $selection['prompt']=$prompt;
         }
         $locked = self::object($sku['locked_params'] ?? []);
+        $app = $product['resource_type'] === 'app_api' ? ($product['upstream_app_code'] ?? '') : '';
         foreach (['model' => 'upstream_model_code', 'channel' => 'upstream_channel_code'] as $name => $column) {
             $value = self::alias($raw, [$name]);
             $expected = $name === 'model' && $product['resource_type'] === 'app_api' ? ($locked['model'] ?? $product[$column] ?? '') : ($product[$column] ?? '');
+            if ($name === 'model' && $value !== null && $expected === ''
+                && $app === 'happy_horse') {
+                if (!is_string($value)) throw new OpenException('invalid_sku', '模型与所选商品不一致');
+                $selection['open_platform_native_model'] = $value;
+                continue;
+            }
             if ($value !== null && (string)$value !== (string)$expected) throw new OpenException('invalid_sku', '模型或渠道与所选商品不一致');
         }
         // These fields can be independent wire dimensions (quality=high, resolution=2k).
@@ -96,6 +103,27 @@ final class OpenNativeMarketPricing
         foreach (['video_urls', 'audio_urls', 'reference_assets', 'first_frame_image', 'last_frame_image', 'generation_method', 'generationMethod'] as $name) {
             $value = self::alias($raw, [$name], false, true);
             if ($value !== null) $selection[$name] = $value;
+        }
+        if ($app === 'wan' && array_key_exists('image_with_roles', $raw)) {
+            if (!is_array($raw['image_with_roles']) || !array_is_list($raw['image_with_roles'])
+                || isset($selection['reference_images']) || isset($selection['reference_assets'])) {
+                throw new OpenException('invalid_request', '请使用单一的参考图片列表');
+            }
+            foreach ($raw['image_with_roles'] as $item) {
+                $entry = (array)$item;
+                $role = match ($entry['role'] ?? 'reference_image') {
+                    'reference_image'=>'reference_image', 'first_frame'=>'first_frame_image',
+                    'last_frame'=>'last_frame_image', default=>'',
+                };
+                if ($role === '' || !is_string($entry['url'] ?? null) || trim($entry['url']) === '') {
+                    throw new OpenException('invalid_request', '图片需要有效地址和支持的参考角色');
+                }
+                $selection['reference_assets'][] = ['type'=>'image','role'=>$role,'url'=>$entry['url']];
+            }
+        }
+        if (($selection['open_platform_native_model'] ?? '') === 'happyhorse-1.1-r2v'
+            && empty($selection['generation_method']) && empty($selection['generationMethod'])) {
+            $selection['generation_method'] = 'image_reference';
         }
         // Structured task inputs carry typed references inside messages.
         $input = self::object($raw['input'] ?? []);
@@ -164,10 +192,15 @@ final class OpenNativeMarketPricing
             $projection = array_replace($projection, array_intersect_key($raw,['model'=>true,'channel'=>true]));
         }
         $bound = self::bind($product, $projection, $skuId, $skuData);
+        if (OpenMoyinH3Request::supports($product)) {
+            $bound['selection'] = OpenMoyinH3Request::applyPricingSelection($bound['selection'], $raw);
+        }
+        $appModel = $bound['selection']['open_platform_native_model'] ?? '';
+        unset($bound['selection']['open_platform_native_model']);
         try {
             $captured = $bound['kind'] === 'image'
                 ? (self::isNano($product)?Nano::openPlatformAdmissionQuote($tenantId,$bound['selection'],$bound['selection']['quantity']):Images::openPlatformAdmissionQuote($tenantId, $bound['selection'], $bound['selection']['quantity']))
-                : (self::isFull($product)?Videos::openPlatformFullVideoAdmissionQuote($tenantId,$bound['selection'],$raw):Videos::openPlatformAdmissionQuote($tenantId, $bound['selection']));
+                : (self::isFull($product)?Videos::openPlatformFullVideoAdmissionQuote($tenantId,$bound['selection'],$raw):Videos::openPlatformAdmissionQuote($tenantId, $bound['selection'], $user, $appModel));
         } catch (OpenException $e) { throw $e; }
         catch (\Exception $e) { throw new OpenException('invalid_sku', $e->getMessage()); }
         if ((int)$captured['market']['product']['id'] !== (int)$product['id'] || (int)$captured['market']['sku']['id'] !== $skuId) throw new OpenException('invalid_sku', '参数不能改选契约绑定的 SKU');

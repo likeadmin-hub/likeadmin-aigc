@@ -20,3 +20,26 @@ checkPublic(D::publicResponses(['responses'=>$reviewed['responses']])===$reviewe
 foreach([['usage_unit'=>'per_call','usage_unit_size'=>1,'source_payload'=>['usage_unit'=>'output_second','usage_unit_size'=>1]],['usage_unit'=>'character','usage_unit_size'=>1000,'source_payload'=>['usage_unit'=>'character','usage_unit_size'=>1]]] as $mismatch){try{app\common\service\open_platform\OpenSkuConsistency::assert($mismatch);throw new RuntimeException('Mismatched upstream unit accepted');}catch(OpenException $e){checkPublic($e->errorType==='pricing_spec_mismatch','Wrong unit mismatch rejection');}}
 app\common\service\open_platform\OpenSkuConsistency::assert(['usage_unit'=>'per_call','usage_unit_size'=>1,'source_payload'=>['usage_unit'=>'per_call','usage_unit_size'=>1]]);
 echo "PASS optional documented defaults and unique model SDK routing, ambiguous channel fence, immutable public response projection and user integration guide\n";
+
+$modeProduct = $product;
+$modeProduct['source_payload']['market_metadata']['params_schema'] = [
+    'generation_type'=>['type'=>'string','enum'=>['text_to_image','image_to_image']],
+    'prompt'=>['type'=>'string','required'=>true],
+    'image_url'=>['type'=>'string','pattern'=>'^https?://'],
+];
+$modeProduct['source_payload']['market_metadata']['developer_doc_content'] = <<<'DOC'
+```json
+{"model":"fixture","generation_type":"text_to_image","prompt":"Draw a boat"}
+```
+```json
+{"model":"fixture","generation_type":"image_to_image","prompt":"Repaint the boat","image_url":"<UPLOADED_FILE_URL>"}
+```
+```json
+{"code":1,"data":{"task_id":"fixture-task"}}
+```
+DOC;
+$modeProduct['skus'][0]['locked_params'] = ['generation_type'=>'image_to_image'];
+$mode = Compiler::compileProduct($modeProduct)['drafts'][0]['config'];
+checkPublic(($mode['example']['image_url'] ?? '') === 'https://example.com/resource'
+    && $mode['example']['prompt'] === 'Repaint the boat', 'Image-edit SKU used the text-generation example');
+echo "PASS SKU-specific model examples retain required media placeholders\n";

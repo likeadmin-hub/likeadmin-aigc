@@ -95,6 +95,7 @@ final class OpenDocumentationCatalog
     {
         $config=OpenContracts::decodeConfig($row['config']);$op=self::reference($row['code'],$config['title']??$row['code'],$config['input'],$config['example']??[],OpenDocuments::publicResponses($config));
         $type=OpenContracts::contentType($config);$body=reset($op['requestBody']['content']);$op['requestBody']['content']=[$type=>$body];$op['description']=$config['description']??'';$op['x-billable']=(bool)($config['billable']??false);$op['x-published']=true;$op['x-market-managed']=empty($row['id']) && empty($row['version']);$op['x-contract-version']=(int)$row['version'];$op['x-billing-description']=$config['billing_description']??'';$op['x-sku-ids']=array_column($config['billing']??[],'sku_id');
+        if (!empty($row['sku_title'])) $op['x-sku-title'] = $row['sku_title'];
         if($row['method']==='GET'){unset($op['requestBody']);foreach($config['input']['properties']??[] as $name=>$field)$op['parameters'][]=['name'=>$name,'in'=>'query','required'=>in_array($name,$config['input']['required']??[],true),'schema'=>$field,'description'=>$field['description']??'','example'=>$config['example'][$name]??$field['example']??$field['default']??null];}
         preg_match_all('/\{([a-z_]+)\}/',$row['path'],$captures);foreach($captures[1] as $name)$op['parameters'][]=['name'=>$name,'in'=>'path','required'=>true,'schema'=>['type'=>'string']];
         return $op;

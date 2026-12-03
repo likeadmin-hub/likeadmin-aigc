@@ -63,6 +63,13 @@ final class OpenMarketContractCompiler
             && is_array($imageExample) && $imageExample && count(array_filter($imageExample, 'is_string')) === count($imageExample)) {
             $input['properties']['image_urls']['items'] = $imageItems['item'];
         }
+        if (OpenMoyinH3Request::supports($product) && !isset($review['input'])) {
+            $input = OpenMoyinH3Request::schema($input);
+        }
+        if (!isset($review['input'])) {
+            $input['properties'] = array_diff_key($input['properties'] ?? [], OpenPolicy::CALLBACK_FIELDS);
+            if (isset($input['required'])) $input['required'] = array_values(array_diff($input['required'], array_keys(OpenPolicy::CALLBACK_FIELDS)));
+        }
         $defaults = (array)($meta['default_params'] ?? $requestDefinition['default_params'] ?? []);
         $schemaSources = $requestDefinition ? ['input' => $requestDefinition['trace']] : [];
         $doc = (string)($meta['developer_doc_content'] ?? ''); $jsonExamples = self::documentExamples($doc);
@@ -100,7 +107,9 @@ final class OpenMarketContractCompiler
             $input['required'] = array_values(array_unique(array_merge($input['required'] ?? [], ['model'])));
             if (!empty($product['upstream_channel_code'])) { $input['properties']['channel'] = ['type' => 'string', 'const' => (string)$product['upstream_channel_code']]; if($requireChannel)$input['required'][] = 'channel'; }
         }
-        $example = $review['example'] ?? ($requestDefinition['request_example'] ?? self::requestExample($input, $defaults, $jsonExamples));
+        $example = $review['example'] ?? array_diff_key(
+            $requestDefinition['request_example'] ?? self::requestExample($input, $defaults, $jsonExamples), OpenPolicy::CALLBACK_FIELDS
+        );
         $responseSamples = array_values(array_filter($jsonExamples, static fn($sample) => isset($sample['code']) && $sample['code'] === 1 || isset($sample['choices']) || isset($sample['task_id'])));
         $responses = OpenMarketResponse::retailSchemas($review['responses'] ?? self::responses($responseSamples));
         $responseDefinition = !$responses && !array_key_exists('responses', $review) && $model && in_array($product['model_type'] ?? '', ['image', 'video'], true)
@@ -126,16 +135,26 @@ final class OpenMarketContractCompiler
         if (!$protocolInputs && $callType === 2 && !$hasTask && !isset($responses['200']['content']['application/json']['schema']['properties']['data']['properties']['task_id']) && !isset($responses['200']['content']['application/json']['schema']['properties']['task_id'])) $base[] = self::block('task_response_missing', '异步操作缺少任务 ID 响应声明');
         $taskRoot = isset($responses['200']['content']['application/json']['schema']['properties']['task_id']);
         $nativeMedia = OpenNativeMarketPricing::supports($product);
+        $materialModes = $nativeMedia && !$review
+            ? \app\common\service\power\MarketGenerationMaterials::modes($meta) : [];
         $skus = []; $candidates = []; $drafts = []; $signatures = [];
         foreach ($product['skus'] ?? [] as $sku) { if (empty($sku['sale_status'])) continue; $key = OpenPolicy::fingerprint(OpenStore::json($sku['locked_params'] ?? [])); $signatures[$key] = ($signatures[$key] ?? 0) + 1; }
         foreach ($product['skus'] ?? [] as $sku) {
             $locked = OpenStore::json($sku['locked_params'] ?? []);
             $character=OpenCharacterInputPricing::supports($product,$sku);
             $nativeItems=OpenNativeImageItems::binding($product,$sku);
-            $skus[] = ['sku_id' => (int)$sku['id'], 'sku_key' => (string)$sku['sku_key'], 'usage_unit' => (string)$sku['usage_unit'], 'usage_unit_size' => (float)$sku['usage_unit_size'], 'sale_points' => (float)$sku['sale_points'], 'sale_status' => (bool)$sku['sale_status'], 'locked_params' => OpenPolicy::publicData($locked)];
+            $skus[] = ['sku_id' => (int)$sku['id'], 'sku_key' => (string)$sku['sku_key'], 'title' => (string)($sku['title'] ?? ''), 'usage_unit' => (string)$sku['usage_unit'], 'usage_unit_size' => (float)$sku['usage_unit_size'], 'sale_points' => (float)$sku['sale_points'], 'sale_status' => (bool)$sku['sale_status'], 'locked_params' => OpenPolicy::publicData($locked)];
             if ($nativeItems !== null) $skus[array_key_last($skus)]['native_meter'] = $nativeItems;
             foreach ($paths as $route) {
                 $issues = $base; $candidateInput = $input; $candidateExample = $example; $when = []; $whenDefaults=[]; $parameterPaths=[];
+                $mode = $locked['generation_type'] ?? null;
+                $exampleSelectors = array_intersect_key($locked, array_flip($model ? ['generation_type'] : ['generation_type','model']));
+                foreach ($exampleSelectors as $field => $value) {
+                    if (($candidateExample[$field] ?? null) === $value) continue;
+                    if (!isset($review['example'])) $candidateExample = self::requestExample($input, $defaults, $jsonExamples, $exampleSelectors);
+                    break;
+                }
+                if (is_string($mode) && $materialModes) self::applyModeFields($candidateInput, $candidateExample, $materialModes, $mode);
                 $candidateSources = $schemaSources;
                 $textDefinition = $model && ($product['model_type'] ?? '') === 'text' ? OpenMarketProtocolSchemas::definition($route['protocol']) : null;
                 $candidateResponses = $textDefinition ? ($review['responses'] ?? $textDefinition['submit_responses']) : $responses;
@@ -282,20 +301,69 @@ final class OpenMarketContractCompiler
         // Only the request root becomes an array. Nested objects stay typed.
         return $examples;
     }
-    private static function requestExample(array $input, array $defaults, array $examples): array
+    private static function requestExample(array $input, array $defaults, array $examples, array $selectors = []): array
     {
         foreach ($examples as $example) {
             if (isset($example['code']) || isset($example['error']) || isset($example['choices'])) continue;
+            foreach ($selectors as $field => $expected) if (($example[$field] ?? null) !== $expected) continue 2;
+            $example = self::publicMediaPlaceholders(array_diff_key($example, OpenPolicy::CALLBACK_FIELDS));
             try { OpenPolicy::validateInput($example); OpenSchema::validate((object)$example, $input,'$',0,null,true); if ($example || empty($input['required'])) return $example; } catch (\Throwable) {}
         }
         $example = [];
         foreach ($input['properties'] ?? [] as $name => $field) {
-            if (in_array($name, ['callback_url', 'webhook_url', 'callbackUrl'], true)) continue;
+            if (isset(OpenPolicy::CALLBACK_FIELDS[$name])) continue;
             foreach (['const', 'example', 'default'] as $key) if (array_key_exists($key, $field)) { $example[$name] = $field[$key]; continue 2; }
             if (array_key_exists($name, $defaults)) $example[$name] = $defaults[$name];
         }
-        return $example;
+        return self::publicMediaPlaceholders($example);
     }
+
+    /** Mandatory flat fields come from the native mode declaration that also drives admission. */
+    private static function applyModeFields(array &$input, array &$example, array $modes, string $selected): void
+    {
+        $matching = array_values(array_filter($modes, static fn($mode) => $mode['native_mode'] === $selected));
+        if (!$matching) return;
+        $required = (array)($matching[0]['parameter_schema']['required'] ?? []);
+        $minimums = null;
+        foreach ($matching as $mode) {
+            $required = array_intersect($required, (array)($mode['parameter_schema']['required'] ?? []));
+            $fields = array_filter($mode['fields'], static fn($field) => !empty($field['required']));
+            $counts = [];
+            foreach ($fields as $field) $counts[$field['field']] = max(1, (int)($field['minimum'] ?? 0));
+            if ($minimums === null) {
+                $minimums = $counts;
+                continue;
+            }
+            $minimums = array_intersect_key($minimums, $counts);
+            foreach ($minimums as $name => &$minimum) $minimum = min($minimum, $counts[$name]);
+            unset($minimum);
+        }
+        foreach ($minimums as $name => $minimum) {
+            $definition = $input['properties'][$name] ?? [];
+            if (!$definition) continue;
+            $required[] = $name;
+            if (array_key_exists($name, $example)) continue;
+            if (($definition['type'] ?? '') === 'string') $example[$name] = 'https://example.com/resource';
+            if (($definition['type'] ?? '') === 'array' && ($definition['items']['type'] ?? '') === 'string') {
+                $count = max(1, $minimum, (int)($definition['minItems'] ?? 0));
+                if ($count <= 20) $example[$name] = array_fill(0, $count, 'https://example.com/resource');
+            }
+        }
+        $required = array_intersect($required, array_keys($input['properties'] ?? []));
+        if (in_array('prompt', $required, true) && empty($example['prompt']) && ($input['properties']['prompt']['type'] ?? '') === 'string') {
+            $example['prompt'] = 'A red paper boat floats along a quiet stream.';
+        }
+        $input['required'] = array_values(array_unique([...($input['required'] ?? []), ...$required]));
+    }
+
+    private static function publicMediaPlaceholders(mixed $value): mixed
+    {
+        if ($value instanceof \stdClass) return (object)self::publicMediaPlaceholders((array)$value);
+        if (is_array($value)) return array_map([self::class, 'publicMediaPlaceholders'], $value);
+        return is_string($value) && preg_match('/^<UPLOADED_(?:FILE|IMAGE|VIDEO|AUDIO)_URL>$/D', $value)
+            ? 'https://example.com/resource' : $value;
+    }
+
     private static function responses(array $samples): array
     {
         if (!$samples) return [];

@@ -15,6 +15,7 @@ final class OpenMarketOperations
     public static function rows(array $compiled, array $published): array
     {
         $rows = [];
+        $skus = array_column($compiled['skus'], null, 'sku_id');
         foreach ($compiled['drafts'] as $draft) {
             foreach ($published as $row) {
                 if ($row['method'] === $draft['method'] && $row['path'] === $draft['path']
@@ -22,8 +23,9 @@ final class OpenMarketOperations
                     continue 2;
                 }
             }
+            $sku = $skus[$draft['config']['billing'][0]['sku_id']];
             $draft['config'] = OpenContracts::encodeConfig($draft['config']);
-            $rows[] = $draft + ['id'=>0, 'version'=>0];
+            $rows[] = $draft + ['id'=>0, 'version'=>0, 'sku_title'=>$sku['title'] ?: $sku['sku_key']];
         }
         return $rows;
     }
