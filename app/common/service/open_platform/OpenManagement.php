@@ -284,7 +284,7 @@ final class OpenManagement
         try{OpenPolicy::validateInput($params);}catch(\InvalidArgumentException $e){throw new OpenException('invalid_request',$e->getMessage());}
         [$op, $params] = OpenContracts::forQuote($code, $params);
         OpenSchema::validateRequest($params, $op['input'], $op['method'] !== 'GET' && OpenContracts::contentType($op) === 'application/json');
-        OpenSafeHttp::checkInputs($params);
+        OpenMaterials::checkUrls($tenantId, $userId, $params);
         // Directory and history do not reserve a new generation budget.
         if(($op['executor']??'')==='directory'||empty($op['billable']))return ['billable'=>false,'reserved_points'=>0.,'pricing_mode'=>'free','items'=>[],'currency'=>'points'];
         if(!in_array($op['role'],['submit','resource'],true))throw new OpenException('invalid_request','任务操作请查询原任务账单');

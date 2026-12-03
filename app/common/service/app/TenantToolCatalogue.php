@@ -19,7 +19,7 @@ final class TenantToolCatalogue
             'aigc_person_replacement', 'aigc_video_replication', 'aigc_watermark_removal', 'aigc_video_enhance']],
         'audio' => ['音频创作', ['aigc_music', 'aigc_music_cover']],
         'avatar' => ['数字人', ['aigc_digital_human', 'aigc_pic_lipsync', 'image_human']],
-        'commerce' => ['电商商务', ['aigc_product_image', 'aigc_product_detail', 'aigc_product_suite', 'aigc_product_multi_angle',
+        'commerce' => ['电商商务', ['aigc_product_image', 'aigc_poster_remake', 'aigc_product_detail', 'aigc_product_suite', 'aigc_product_multi_angle',
             'aigc_fashion_lookbook', 'aigc_model_wear', 'aigc_fitting', 'aigc_product_promo_video', 'aigc_product_video',
             'aigc_sale_video', 'aigc_story_commerce', 'aigc_store_visit', 'aigc_geo']],
         'portrait' => ['人像摄影', ['aigc_hairstyle']],

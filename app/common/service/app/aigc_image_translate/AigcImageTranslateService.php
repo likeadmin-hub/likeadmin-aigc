@@ -118,10 +118,10 @@ class AigcImageTranslateService
         self::saveConfig($tenantId, $config);
     }
 
-    public static function estimate(int $tenantId, array $params): array
+    public static function estimate(int $tenantId, array $params, int $userId = 0): array
     {
         self::assertAvailable($tenantId);
-        $prepared = self::prepareGeneratePayload($tenantId, $params, false);
+        $prepared = self::prepareGeneratePayload($tenantId, $params, false, $userId);
         $imageEstimate = AigcImageService::estimate($tenantId, $prepared['image_payload']);
         return self::buildEstimate($prepared, $imageEstimate);
     }
@@ -130,7 +130,7 @@ class AigcImageTranslateService
     public static function openPlatformAdmission(int $tenantId, int $userId, array $params): array
     {
         self::assertAvailable($tenantId);
-        $prepared = self::prepareGeneratePayload($tenantId, $params, true);
+        $prepared = self::prepareGeneratePayload($tenantId, $params, true, $userId);
         $imageEstimate = AigcImageService::estimate($tenantId, $prepared['image_payload']);
         $estimate = self::buildEstimate($prepared, $imageEstimate);
         return ['prepared' => $prepared, 'estimate' => $estimate];
@@ -144,7 +144,7 @@ class AigcImageTranslateService
             $prepared = $frozen['prepared'];
             $estimate = $frozen['estimate'];
         } else {
-            $prepared = self::prepareGeneratePayload($tenantId, $params, true);
+            $prepared = self::prepareGeneratePayload($tenantId, $params, true, $userId);
             $imageEstimate = AigcImageService::estimate($tenantId, $prepared['image_payload']);
             $estimate = self::buildEstimate($prepared, $imageEstimate);
         }
@@ -324,7 +324,7 @@ class AigcImageTranslateService
         }
     }
 
-    private static function prepareGeneratePayload(int $tenantId, array $params, bool $requireImage): array
+    private static function prepareGeneratePayload(int $tenantId, array $params, bool $requireImage, int $userId): array
     {
         $config = self::config($tenantId);
         $sourceImage = self::normalizeImage($params['source_image'] ?? $params['image'] ?? '');
@@ -339,7 +339,7 @@ class AigcImageTranslateService
         $quality = (string)$package['quality'];
         $ratio = self::resolvePackageRatio(
             $package,
-            self::resolveSourceImageRatio($sourceImage, trim((string)($config['default_ratio'] ?? '')))
+            self::resolveSourceImageRatio($sourceImage, trim((string)($config['default_ratio'] ?? '')), $tenantId, $userId)
         );
         $userPrompt = trim((string)($params['prompt'] ?? $params['user_prompt'] ?? ''));
         $imagePayload = [
@@ -846,9 +846,9 @@ class AigcImageTranslateService
         return $bestRatio ?: $values[0];
     }
 
-    private static function resolveSourceImageRatio(string $sourceImage, string $fallback = ''): string
+    private static function resolveSourceImageRatio(string $sourceImage, string $fallback, int $tenant, int $user): string
     {
-        [$width, $height] = self::sourceImageSize($sourceImage);
+        [$width, $height] = self::sourceImageSize($sourceImage, $tenant, $user);
         if ($width <= 0 || $height <= 0) {
             return $fallback;
         }
@@ -856,10 +856,23 @@ class AigcImageTranslateService
         return (int)($width / $gcd) . ':' . (int)($height / $gcd);
     }
 
-    private static function sourceImageSize(string $sourceImage): array
+    private static function sourceImageSize(string $sourceImage, int $tenant = 0, int $user = 0): array
     {
         if ($sourceImage === '') {
             return [0, 0];
+        }
+        $receipt = \app\common\service\ai\StudioMediaInputService::ownedCosSource(
+            $tenant, $user, $sourceImage, [\app\common\enum\FileEnum::IMAGE_TYPE]
+        ) ?? \app\common\service\open_platform\OpenAssets::ownedCosReceipt($tenant, $user, $sourceImage);
+        if ($receipt) {
+            try {
+                $content = \app\common\service\storage\ManagedStorageReader::readCloud($receipt, $tenant, 4 * 1024 * 1024, 3);
+            } catch (\RuntimeException $error) {
+                \app\common\service\open_platform\OpenCallContext::rethrowLostAuthority($error);
+                return [0, 0];
+            }
+            $size = @getimagesizefromstring($content) ?: [];
+            return [(int)($size[0] ?? 0), (int)($size[1] ?? 0)];
         }
         $path = '';
         if (!preg_match('/^https?:\/\//', $sourceImage)) {
@@ -877,7 +890,9 @@ class AigcImageTranslateService
         }
         if (preg_match('/^https?:\/\//', $sourceImage)) {
             $context = stream_context_create(['http' => ['timeout' => 3], 'https' => ['timeout' => 3]]);
-            $content = \app\common\service\open_platform\OpenCallContext::active()?\app\common\service\open_platform\OpenSafeHttp::get($sourceImage,4*1024*1024,3)['body']:@file_get_contents($sourceImage, false, $context, 0, 1024 * 1024 * 4);
+            $content = \app\common\service\open_platform\OpenCallContext::active()
+                ? \app\common\service\open_platform\OpenSafeHttp::get($sourceImage, 4 * 1024 * 1024, 3)['body']
+                : @file_get_contents($sourceImage, false, $context, 0, 4 * 1024 * 1024);
             if (is_string($content) && $content !== '') {
                 $size = @getimagesizefromstring($content) ?: [];
                 return [(int)($size[0] ?? 0), (int)($size[1] ?? 0)];

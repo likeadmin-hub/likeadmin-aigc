@@ -8,6 +8,7 @@ use app\common\service\app\aigc_video\AigcVideoAssetService;
 use app\common\service\FileService;
 use app\common\service\open_platform\OpenCallContext;
 use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\storage\ManagedStorageReader;
 use app\common\service\storage\StorageConfigService;
 use app\common\service\storage\StorageSignedUrlService;
 use InvalidArgumentException;
@@ -42,7 +43,8 @@ final class StudioMediaInputService
             }
             if ($limits !== null) {
                 $path = $storage['storage_engine'] === 'local' ? self::localPath($uri) : null;
-                self::validateImageLimits($path, $url, [$tenant, $user, $file['id'], $uri, $file['update_time'] ?? 0, $storage], $limits);
+                self::validateImageLimits($path, $url, ['uri' => $uri] + $storage, $tenant,
+                    [$tenant, $user, $file['id'], $uri, $file['update_time'] ?? 0, $storage], $limits);
             } elseif ($storage['storage_engine'] === 'local') {
                 self::imageData(self::localPath($uri));
             }
@@ -59,7 +61,7 @@ final class StudioMediaInputService
         return $result;
     }
 
-    private static function validateImageLimits(?string $path, string $url, array $identity, array $limits): void
+    private static function validateImageLimits(?string $path, string $url, array $receipt, int $tenant, array $identity, array $limits): void
     {
         $maxBytes = $limits['max_mb'] * 1024 * 1024;
         $key = 'studio_image_probe_v1:' . hash('sha256', json_encode([$identity, $maxBytes], JSON_THROW_ON_ERROR));
@@ -70,7 +72,7 @@ final class StudioMediaInputService
             try { $facts = Cache::get($key); } catch (\Throwable) { $facts = null; }
             if (!is_array($facts)) {
                 try {
-                    $body = OpenSafeHttp::get($url, $maxBytes, 20)['body'];
+                    $body = ManagedStorageReader::readCloud($receipt, $tenant, $maxBytes, 20, $url);
                 } catch (\RuntimeException $error) {
                     OpenCallContext::rethrowLostAuthority($error);
                     throw new InvalidArgumentException('参考图片读取失败或超过 '.$limits['max_mb'].' MB，请重新选择', 0, $error);
@@ -187,6 +189,31 @@ final class StudioMediaInputService
     public static function copyOwnedVideo(int $tenant, int $user, string $uri, string $target): void
     {
         self::materialize(self::canonicalUri($uri), $target, $tenant, $user);
+    }
+
+    /** Resolve a stored key or exact preview URL against this user's active upload. */
+    public static function ownedCosSource(int $tenant, int $user, string $source, array $types): ?array
+    {
+        if ($tenant <= 0 || $user <= 0 || !str_starts_with(ltrim((string)parse_url($source, PHP_URL_PATH), '/'), 'uploads/')) {
+            return null;
+        }
+        $isUrl = preg_match('#^https?://#i', $source) === 1;
+        if (($isUrl && !ManagedStorageReader::hasOnlyCosSigningParameters($source))
+            || (!$isUrl && str_contains($source, '?'))) return null;
+        try {
+            if ($isUrl) self::assertStoredCloudUrl($source);
+            $uri = self::canonicalUri($source);
+        } catch (RuntimeException) {
+            return null;
+        }
+        $file = Db::name('tenant_file')->where([
+            'tenant_id' => $tenant, 'source_id' => $user, 'source' => FileEnum::SOURCE_USER,
+            'uri' => $uri, 'storage_engine' => 'qcloud',
+        ])->whereIn('type', $types)->whereRaw('(delete_time IS NULL OR delete_time = 0)')->order('id', 'desc')->find();
+        if (!$file) return null;
+        $storage = self::storage($file, $tenant);
+        if ($isUrl && !self::sameObjectUrl($source, self::managedUrl($uri, $storage, $tenant))) return null;
+        return ['uri' => $uri] + $storage;
     }
 
     public static function videoInput(array $asset): string
@@ -345,8 +372,7 @@ final class StudioMediaInputService
      * This URL was rebuilt from an owned tenant_file receipt and server storage
      * configuration. Constructing a reference is not an outbound HTTP request:
      * resolving DNS here makes a draft save depend on a workstation proxy's
-     * fake-IP answers. Actual downloads still use OpenSafeHttp::get, which pins
-     * public IPs and revalidates every redirect before sending any bytes.
+     * fake-IP answers. Downloads use the storage receipt or the guarded HTTP reader.
      */
     private static function assertStoredCloudUrl(string $url): void
     {
@@ -414,21 +440,22 @@ final class StudioMediaInputService
                 if (filesize($local) > self::MAX_VIDEO_BYTES || !copy($local, $target)) throw new RuntimeException('视频片段读取失败或过大');
                 return;
             }
-            $response = OpenSafeHttp::get($uri, self::MAX_VIDEO_BYTES, 120);
-            if ((int)$response['status'] < 200 || (int)$response['status'] >= 300) throw new RuntimeException('视频下载失败');
-            $bytes = $response['body'];
+            $receipt = self::ownedCosSource($tenant, $user, $uri, [$fileType]);
+            $bytes = $receipt
+                ? ManagedStorageReader::readCloud($receipt, $tenant, self::MAX_VIDEO_BYTES, 120, $uri)
+                : OpenSafeHttp::get($uri, self::MAX_VIDEO_BYTES, 120)['body'];
         } else {
             $canonical = self::canonicalUri($uri);
             $file = self::ownedFile($tenant, $user, $canonical, $fileType);
             $storage = self::storage($file, $tenant);
             if ($storage['storage_engine'] !== 'local') {
-                $response = OpenSafeHttp::get(self::managedUrl($canonical,$storage,$tenant),self::MAX_VIDEO_BYTES,120);
-                if ((int)$response['status'] < 200 || (int)$response['status'] >= 300 || $response['body'] === '' || file_put_contents($target,$response['body']) !== strlen($response['body'])) throw new RuntimeException('媒体文件下载失败');
+                $bytes = ManagedStorageReader::readCloud(['uri' => $canonical] + $storage, $tenant, self::MAX_VIDEO_BYTES, 120,
+                    self::managedUrl($canonical, $storage, $tenant));
+            } else {
+                $path = self::localPath($canonical);
+                if (filesize($path) > self::MAX_VIDEO_BYTES || !copy($path, $target)) throw new RuntimeException('视频片段读取失败或过大');
                 return;
             }
-            $path = self::localPath($canonical);
-            if (filesize($path) > self::MAX_VIDEO_BYTES || !copy($path, $target)) throw new RuntimeException('视频片段读取失败或过大');
-            return;
         }
         if ($bytes === '' || strlen($bytes) > self::MAX_VIDEO_BYTES || file_put_contents($target, $bytes) !== strlen($bytes)) throw new RuntimeException('视频片段下载失败或过大');
     }
@@ -456,8 +483,11 @@ final class StudioMediaInputService
 
     private static function run(array $command, int $timeout): string
     {
-        $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, null, ['bypass_shell' => true]);
-        if (!is_resource($process)) throw new RuntimeException('视频处理程序启动失败');
+        foreach (['proc_open', 'proc_get_status', 'proc_terminate', 'proc_close'] as $function) {
+            if (!function_exists($function)) throw new MediaToolUnavailable($function);
+        }
+        $process = @proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, null, ['bypass_shell' => true]);
+        if (!is_resource($process)) throw new MediaToolUnavailable('FFmpeg/FFprobe 执行权限');
         fclose($pipes[0]); stream_set_blocking($pipes[1], false); stream_set_blocking($pipes[2], false);
         $started = microtime(true); $output = ''; $error = ''; $code = -1;
         try {
@@ -474,6 +504,7 @@ final class StudioMediaInputService
             if ($code < 0) { proc_terminate($process); usleep(100000); $status = proc_get_status($process); if ($status['running']) proc_terminate($process, 9); }
             fclose($pipes[1]); fclose($pipes[2]); $closed = proc_close($process); if ($code < 0) $code = $closed;
         }
+        if (in_array($code, [126, 127], true)) throw new MediaToolUnavailable('FFmpeg/FFprobe 执行环境');
         if ($code !== 0) throw new RuntimeException('视频处理失败：' . mb_substr(trim($error), 0, 1000));
         return $output;
     }

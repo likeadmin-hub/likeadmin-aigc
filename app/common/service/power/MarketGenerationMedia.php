@@ -2,7 +2,11 @@
 namespace app\common\service\power;
 
 use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\open_platform\OpenAssets;
 use app\common\service\FileService;
+use app\common\enum\FileEnum;
+use app\common\service\ai\StudioMediaInputService;
+use app\common\service\storage\ManagedStorageReader;
 use InvalidArgumentException;
 use think\facade\Db;
 
@@ -10,6 +14,18 @@ use think\facade\Db;
 final class MarketGenerationMedia
 {
     private static array $storedVideoSeconds = [];
+    private static array $owner = [0, 0];
+
+    public static function withOwner(int $tenant, int $user, callable $operation): mixed
+    {
+        $previous = self::$owner;
+        self::$owner = [$tenant, $user];
+        try {
+            return $operation();
+        } finally {
+            self::$owner = $previous;
+        }
+    }
 
     /** Use measured result metadata only for this owner's resolved video references
      * during this operation. Other URLs retain the normal remote probe. */
@@ -41,7 +57,7 @@ final class MarketGenerationMedia
         $previous = self::$storedVideoSeconds;
         self::$storedVideoSeconds = $seconds;
         try {
-            return $operation();
+            return self::withOwner($tenantId,$userId,$operation);
         } finally {
             self::$storedVideoSeconds = $previous;
         }
@@ -95,19 +111,42 @@ final class MarketGenerationMedia
 
     private static function probeFacts(string $url,string $kind): array
     {
-        static $cache=[];$key=$kind.':'.hash('sha256',$url);
+        static $cache=[];
+        [$tenant, $user] = self::$owner;
+        $types = match ($kind) {
+            'video' => [FileEnum::VIDEO_TYPE],
+            'audio' => [FileEnum::FILE_TYPE],
+            default => [FileEnum::IMAGE_TYPE, FileEnum::VIDEO_TYPE],
+        };
+        $receipt = StudioMediaInputService::ownedCosSource($tenant, $user, $url, $types)
+            ?? OpenAssets::ownedCosReceipt($tenant, $user, $url);
+        $identity = $receipt ? [$tenant, $user, $receipt, $url] : [$url];
+        $hash = hash('sha256', serialize($identity));
+        $key = $kind . ':' . $hash;
         if(isset($cache[$key]))return $cache[$key];
+        $facts = self::readFacts($url, $kind, $receipt, $tenant);
+        return $cache[$key] = $cache[$facts['kind'] . ':' . $hash] = $facts;
+    }
+
+    public static function storedVideoFacts(array $receipt, int $tenant): array
+    {
+        return self::readFacts('', 'video', $receipt, $tenant);
+    }
+
+    private static function readFacts(string $url, string $kind, ?array $receipt, int $tenant): array
+    {
         $binary=\app\common\service\MediaBinaryService::resolve('ffprobe');
         if($binary==='' || !function_exists('proc_open'))throw new InvalidArgumentException('媒体时长校验组件未配置，请联系管理员');
         $path=tempnam(sys_get_temp_dir(),'market-media-');
         if($path===false)throw new InvalidArgumentException('无法准备素材时长校验');
         try {
-            $body=OpenSafeHttp::get($url,($kind==='audio'?20:200)*1024*1024,30)['body'];
-            if($kind==='visual'&&($image=@getimagesizefromstring($body))!==false&&$image[0]>0&&$image[1]>0)return $cache[$key]=['kind'=>'image','duration'=>0.0];
+            $limit = ($kind==='audio'?20:200)*1024*1024;
+            $body = $receipt ? ManagedStorageReader::readCloud($receipt, $tenant, $limit, 30, $url ?: null)
+                : OpenSafeHttp::get($url, $limit, 30)['body'];
+            if($kind==='visual'&&($image=@getimagesizefromstring($body))!==false&&$image[0]>0&&$image[1]>0)return ['kind'=>'image','duration'=>0.0];
             if(file_put_contents($path,$body)!==strlen($body))throw new InvalidArgumentException('素材读取失败');
             unset($body);
-            $facts=self::localFacts($path,$kind);
-            return $cache[$key]=$cache[$facts['kind'].':'.hash('sha256',$url)]=$facts;
+            return self::localFacts($path,$kind);
         }finally{@unlink($path);}
     }
 

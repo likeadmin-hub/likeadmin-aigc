@@ -97,8 +97,7 @@ class AiTaskResultAssetService
         if($path!==false && $public!==false && str_starts_with($path,$public.DIRECTORY_SEPARATOR))
             $facts=\app\common\service\power\MarketGenerationMedia::localFacts($path);
         else {
-            $url=\app\common\service\FileService::getFileUrlByStorage($uri,(string)$asset['storage_scope'],$engine,(string)$asset['storage_domain']);
-            $facts=\app\common\service\power\MarketGenerationMedia::videoFacts($url);
+            $facts=\app\common\service\power\MarketGenerationMedia::storedVideoFacts(['uri'=>$uri]+$identity,$tenantId);
         }
         \think\facade\Db::transaction(function()use($owner,$identity,$facts,$consumptionId){
             $current=AiTaskResultAsset::where($owner)->lock(true)->findOrEmpty();

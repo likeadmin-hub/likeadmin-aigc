@@ -4,6 +4,8 @@ namespace app\common\service;
 use app\common\model\file\File as UploadFile;
 use app\common\model\file\TenantFile;
 use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\open_platform\OpenCallContext;
+use app\common\service\storage\ManagedStorageReader;
 
 /** Measure audio bytes using immutable storage metadata; client durations are never evidence. */
 final class AudioDurationService
@@ -14,13 +16,23 @@ final class AudioDurationService
         $remote = preg_match('~^https?://~i', $uri) === 1;
         if (!$remote && $storage === []) {
             $key = ltrim($uri, '/');
-            $row = TenantFile::where(['tenant_id'=>$tenantId, 'uri'=>$key])->findOrEmpty();
+            $row = TenantFile::where(['tenant_id'=>$tenantId, 'uri'=>$key])
+                ->whereRaw('(delete_time IS NULL OR delete_time = 0)')->findOrEmpty();
             if ($row->isEmpty()) $row = UploadFile::where(['uri'=>$key])->findOrEmpty();
             if (!$row->isEmpty()) $storage = $row->toArray();
         }
         // A stale local file with the same key must not shadow an explicitly stored cloud object.
         $engine = (string)($storage['storage_engine'] ?? '');
         $cloud = ($engine !== '' && $engine !== 'local') || ($engine === '' && !empty($storage['storage_domain']));
+        if ($engine === 'qcloud' && (!$remote || !empty($storage['uri']))) {
+            $receipt = $storage + ['uri' => ltrim($uri, '/')];
+            try {
+                return self::probeBytes(ManagedStorageReader::readCloud($receipt, $tenantId, 52428800, 25), (string)$receipt['uri']);
+            } catch (\Throwable $error) {
+                OpenCallContext::rethrowLostAuthority($error);
+                return 0;
+            }
+        }
         if (!$cloud && (!$remote || $storage === [])) {
             $seconds = self::detectUri($uri);
             if ($seconds > 0 || $remote) return $seconds;
@@ -43,9 +55,18 @@ final class AudioDurationService
             }
             return 0;
         }
+        try {
+            return self::probeBytes(OpenSafeHttp::get($uri, 52428800, 25)['body'], $uri);
+        } catch (\Throwable $error) {
+            OpenCallContext::rethrowLostAuthority($error);
+            return 0;
+        }
+    }
+
+    private static function probeBytes(string $body, string $uri): float
+    {
         $path = null;
         try {
-            $body = OpenSafeHttp::get($uri, 52428800, 25)['body'];
             $ext = strtolower(pathinfo((string)parse_url($uri, PHP_URL_PATH), PATHINFO_EXTENSION));
             if (substr($body, 0, 4) === 'RIFF' && substr($body, 8, 4) === 'WAVE') $ext = 'wav';
             $temp = tempnam(sys_get_temp_dir(), 'audio-duration-');
@@ -54,7 +75,7 @@ final class AudioDurationService
             if (!rename($temp, $path)) { @unlink($temp); return 0; }
             if (file_put_contents($path, $body) !== strlen($body)) return 0;
             return self::valid(MediaDurationService::detect($path));
-        } catch (\Throwable) { return 0; }
+        }
         finally { if ($path !== null) @unlink($path); }
     }
 

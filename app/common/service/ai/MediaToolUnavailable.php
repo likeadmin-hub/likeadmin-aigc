@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace app\common\service\ai;
 
-final class MediaToolUnavailable extends \RuntimeException
+final class MediaToolUnavailable extends \InvalidArgumentException
 {
     public function __construct(string $binary)
     {

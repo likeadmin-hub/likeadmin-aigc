@@ -5,7 +5,8 @@ namespace app\common\service\app\aigc_canvas;
 use app\common\enum\FileEnum;
 use app\common\service\FileService;
 use app\common\service\app\aigc_llm\agent\{AgentWorkspaceScope as Scope,AgentStore,AgentSubjectReferences};
-use app\common\service\open_platform\{OpenAssets,OpenStore,OpenSafeHttp};
+use app\common\service\open_platform\{OpenAssets,OpenStore};
+use app\common\service\storage\ManagedStorageReader;
 use think\facade\Db;
 
 /** References are selected from an owned project, never from an account-wide library. */
@@ -201,8 +202,7 @@ final class CanvasProjectReferenceService
                 return self::item('asset',(string)$existing['id'],$existing['title'],(string)(AgentStore::json($existing['meta_json'])['description']??''),$file,true);
             }
             $source=AgentSubjectReferences::source($tenant,$user,$id);$uri=(string)$source['image_uri'];
-            $url=FileService::getFileUrlByStorage($uri,$source['storage_scope'],$source['storage_engine'],$source['storage_domain']);
-            $bytes=self::sourceBytes($uri,$source['storage_engine'],$url);
+            $bytes=self::sourceBytes(['uri'=>$uri]+$source,$tenant);
             $image=@getimagesizefromstring($bytes);$ext=match($image['mime']??''){'image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','image/gif'=>'gif',default=>throw new \InvalidArgumentException('主体图片内容无效或不受支持')};
             $stored=self::storeBytes($tenant,$user,(int)$project['id'],$bytes,$ext,FileEnum::IMAGE_TYPE);
             $asset=CanvasAssetService::registerAsset($tenant,$user,$stored+['project_id'=>$project['id'],'task_id'=>'subject-import:'.$request,'asset_type'=>'subject','title'=>$source['name'],'mime_type'=>$image['mime'],'file_size'=>strlen($bytes),'width'=>$image[0],'height'=>$image[1],
@@ -210,14 +210,15 @@ final class CanvasProjectReferenceService
             return self::item('asset',(string)$asset['id'],$source['name'],$source['description'],$stored+['mime'=>$image['mime']],true);
         });
     }
-    private static function sourceBytes(string $uri,string $engine,string $url): string
+    private static function sourceBytes(array $receipt,int $tenant): string
     {
-        if($engine==='local'&&!preg_match('#^https?://#i',$uri)){
+        $uri=(string)$receipt['uri'];
+        if($receipt['storage_engine']==='local'&&!preg_match('#^https?://#i',$uri)){
             $root=realpath(public_path());$path=realpath(public_path().ltrim($uri,'/'));
             if(!$root||!$path||!str_starts_with($path,$root.DIRECTORY_SEPARATOR)||!is_file($path)||filesize($path)>20971520)throw new \InvalidArgumentException('主体图片不可读取');
             $bytes=file_get_contents($path);if($bytes===false)throw new \InvalidArgumentException('主体图片读取失败');return $bytes;
         }
-        return OpenSafeHttp::get($url,20971520,25)['body'];
+        return ManagedStorageReader::readCloud($receipt,$tenant,20971520,25);
     }
     private static function storeBytes(int $tenant,int $user,int $project,string $bytes,string $extension,int $type): array
     {

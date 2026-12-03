@@ -33,8 +33,17 @@ final class OpenSafeHttp
         if(str_starts_with($location,'?'))return $origin.($p['path']??'/').$location;
         $path=str_starts_with($location,'/')?$location:dirname($p['path']??'/').'/'.$location;$query='';if(str_contains($path,'?'))[$path,$query]=explode('?',$path,2);$segments=[];foreach(explode('/',$path) as $s){if($s==='..')array_pop($segments);elseif($s!==''&&$s!=='.')$segments[]=$s;}return $origin.'/'.implode('/',$segments).($query!==''?'?'.$query:'');
     }
-    public static function checkInputs(array $params,string $context=''): void
+    public static function checkInputs(array $params,string $context='',?callable $ownedMedia=null): void
     {
-        foreach($params as $key=>$value){if(is_array($value)||$value instanceof \stdClass){self::checkInputs((array)$value,is_numeric($key)?$context:(string)$key);continue;}if(is_string($value)&&preg_match('#^https?://#i',$value)&&preg_match('/(?:url|uri|image|video|audio|material)/i',(is_numeric($key)?$context:(string)$key)))self::resolve($value,false);}
+        foreach ($params as $key => $value) {
+            $field = is_numeric($key) ? $context : (string)$key;
+            $mediaCheck = $ownedMedia !== null && !preg_match('/callback|webhook/i', $field) ? $ownedMedia : null;
+            if (is_array($value) || $value instanceof \stdClass) {
+                self::checkInputs((array)$value, $field, $mediaCheck);
+                continue;
+            }
+            if (is_string($value) && preg_match('#^https?://#i', $value) && preg_match('/(?:url|uri|image|video|audio|material)/i', $field)
+                && !($mediaCheck !== null && $mediaCheck($value))) self::resolve($value, false);
+        }
     }
 }

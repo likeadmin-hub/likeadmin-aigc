@@ -5,7 +5,7 @@ use app\common\service\app\AppAccessService;
 use app\common\service\app\aigc_llm\AigcLlmService;
 use app\common\service\app\aigc_image\AigcImageService;
 use app\common\service\app\aigc_video\AigcVideoService;
-use app\common\service\open_platform\{OpenToolPricing,OpenSchema,OpenMaterials,OpenPolicy,OpenSafeHttp,OpenImagePricing,OpenToolAdapter,OpenToolRequest,OpenVault,OpenStore};
+use app\common\service\open_platform\{OpenToolPricing,OpenSchema,OpenMaterials,OpenPolicy,OpenImagePricing,OpenToolAdapter,OpenToolRequest,OpenVault,OpenStore};
 
 /** Reviewed native adapters. Public API publication and API keys are separate from logged-in users. */
 final class AgentCapabilityCatalog
@@ -119,7 +119,7 @@ final class AgentCapabilityCatalog
         $params=array_replace($params,AgentComposerSettings::parameters(AgentStore::json($run['preferences']),$code));
         OpenSchema::validateRequest($params,self::schema($code),true);
         OpenPolicy::validateInput($params);$inputs=$params;
-        $params=OpenMaterials::resolve($tenant,$user,$params);OpenSafeHttp::checkInputs($params);
+        $params=OpenMaterials::resolve($tenant,$user,$params);OpenMaterials::checkUrls($tenant,$user,$params);
         $type=self::TYPES[$code];$model=self::selection($run,$type);
         if($model==='')throw new \InvalidArgumentException($type==='music'?'音乐生成服务暂不可用，请联系管理员配置默认渠道':'请先在模型偏好中选择'.$type.'模型');
         $params['model_id']=$model;$params['channel']=$model;
@@ -133,7 +133,7 @@ final class AgentCapabilityCatalog
         }
         elseif($code==='aigc_image')$quote=OpenImagePricing::applicationBudget($tenant,$user,$params);
         else{
-            $capture=AigcVideoService::openPlatformAdmission($tenant,$params);
+            $capture=AigcVideoService::openPlatformAdmission($tenant,$params,$user);
             $fixed=AgentComposerSettings::parameters(AgentStore::json($run['preferences']),$code);
             if(isset($fixed['duration'])&&(int)$capture['params']['duration']!==(int)$fixed['duration'])throw new \InvalidArgumentException('所选视频模型不支持指定时长，请调整生成偏好');
             $quote=OpenToolAdapter::estimateBudget($capture['quote']);

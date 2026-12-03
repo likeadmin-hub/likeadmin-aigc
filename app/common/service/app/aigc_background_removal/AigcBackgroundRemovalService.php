@@ -470,7 +470,7 @@ class AigcBackgroundRemovalService
                 }
                 try {
                     $sourceUrl = self::resultImageSource($result);
-                    $stored = self::persistTransparentPng($sourceUrl, $tenantId, $userId);
+                    $stored = self::persistTransparentPng($sourceUrl, $tenantId, $userId, $result);
                     AigcBackgroundRemovalResult::create([
                         'tenant_id' => $tenantId,
                         'task_id' => (int)$task['id'],
@@ -574,12 +574,16 @@ class AigcBackgroundRemovalService
         return '';
     }
 
-    private static function persistTransparentPng(string $url, int $tenantId, int $userId): array
+    private static function persistTransparentPng(string $url, int $tenantId, int $userId, array $result): array
     {
         if ($url === '') {
             throw new Exception(self::TRANSPARENT_RESULT_ERROR);
         }
-        $content = self::readImageContent($url);
+        $content = ($result['storage_engine'] ?? '') === 'qcloud' && !empty($result['image_uri'])
+            ? \app\common\service\storage\ManagedStorageReader::readCloud(
+                ['uri' => $result['image_uri']] + $result, $tenantId, 20 * 1024 * 1024, 25, $url
+            )
+            : self::readImageContent($url);
         if ($content === '') {
             throw new Exception(self::TRANSPARENT_RESULT_ERROR);
         }

@@ -9,7 +9,7 @@ use app\common\model\file\TenantFile;
 use app\common\service\ai\AiTaskResultAssetService;
 use app\common\service\decorate\DecorateDataSourceService;
 use app\common\service\FileService;
-use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\storage\ManagedStorageReader;
 use app\common\service\power\MarketImageModelRuntimeService;
 use app\common\service\storage\StorageSignedUrlService;
 use Exception;
@@ -38,7 +38,7 @@ final class DecorationAgentMediaService
             $row = $file->isEmpty() ? [] : $file->toArray();
             self::assertAttachmentRow($tenantId, $row);
             $url = self::fileUrl($row);
-            $bytes=self::readImage($row,$url);
+            $bytes=self::readImage($tenantId,$row,$url);
             [$width, $height] = self::inspectImage($bytes);
             $uses = $attachment['uses'] ?? ['asset'];
             if (is_string($uses)) $uses = [$uses];
@@ -60,7 +60,7 @@ final class DecorationAgentMediaService
             $file = TenantFile::where(['tenant_id' => $tenantId, 'id' => $attachment['file_id'], 'source' => FileEnum::SOURCE_ADMIN, 'type' => FileEnum::IMAGE_TYPE])->findOrEmpty();
             $row = $file->isEmpty() ? [] : $file->toArray();
             self::assertAttachmentRow($tenantId, $row);
-            $bytes = self::readImage($row, self::fileUrl($row));
+            $bytes = self::readImage($tenantId,$row, self::fileUrl($row));
             self::inspectImage($bytes);
             $info = getimagesizefromstring($bytes);
             $references[] = 'data:' . $info['mime'] . ';base64,' . base64_encode($bytes);
@@ -371,7 +371,7 @@ final class DecorationAgentMediaService
         $uri=(string)($asset['image_uri']??'');
         if(!preg_match('#^/?uploads/[a-zA-Z0-9_./-]+\.(?:png|jpe?g|webp)$#iD',$uri)||preg_match('#(?:^|/)\.\.?(/|$)#',$uri))throw new Exception('存储参考图片身份无效');
         $url=DecorationAgentDesignService::assetUrl($tenant,$asset);
-        $bytes=self::readImage(['uri'=>$uri]+$asset,$url);[$width,$height]=self::inspectImage($bytes);$info=getimagesizefromstring($bytes);
+        $bytes=self::readImage($tenant,['uri'=>ltrim($uri,'/')]+$asset,$url);[$width,$height]=self::inspectImage($bytes);$info=getimagesizefromstring($bytes);
         return ['bytes'=>$bytes,'mime_type'=>$info['mime'],'width'=>$width,'height'=>$height,'sha256'=>hash('sha256',$bytes),'url'=>$url];
     }
 
@@ -381,7 +381,7 @@ final class DecorationAgentMediaService
         if (!self::imageExtension((string)($row['uri'] ?? ''))) throw new Exception('附件仅支持JPG、PNG、WEBP图片');
     }
 
-    private static function readImage(array $file, string $url): string
+    private static function readImage(int $tenant, array $file, string $url): string
     {
         if ((string)($file['storage_engine'] ?? '') === 'local') {
             $uri = (string)$file['uri'];
@@ -394,7 +394,7 @@ final class DecorationAgentMediaService
             if ($data === false) throw new Exception('附件读取失败');
             return $data;
         }
-        return OpenSafeHttp::get($url, self::MAX_BYTES, 15)['body'];
+        return ManagedStorageReader::readCloud($file,$tenant,self::MAX_BYTES,15,$url);
     }
 
     private static function inspectImage(string $data): array

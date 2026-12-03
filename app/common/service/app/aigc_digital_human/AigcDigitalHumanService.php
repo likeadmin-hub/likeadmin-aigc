@@ -2535,6 +2535,10 @@ class AigcDigitalHumanService
                 return $duration;
             }
         }
+        $duration = self::detectGenerateAudioDurationFromUri($audioUri, $tenantId);
+        if ($duration > 0) {
+            return max(1, (int)round($duration));
+        }
         $storedUrl = self::storedAudioUrl($audioUri, $tenantId);
         return $storedUrl !== '' ? self::detectRemoteAudioDuration($storedUrl) : 0;
     }

@@ -4,6 +4,7 @@ namespace app\common\service\app\aigc_canvas;
 use app\common\model\file\TenantFile;
 use app\common\service\CanvasPortalService;
 use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\storage\ManagedStorageReader;
 use app\common\service\storage\{Driver,StorageConfigService};
 use InvalidArgumentException;
 
@@ -84,13 +85,13 @@ final class CanvasBuiltinPresetExporter
     private static function build(int $tenant,array $card,array $graph,string $id,int $version,array $config): array
     {
         $copies=[];$total=0;
-        $copy=static function(array $file) use (&$copies,&$total,$config,$id): string {
+        $copy=static function(array $file) use (&$copies,&$total,$config,$id,$tenant): string {
             $checksum=(string)($file['checksum'] ?? '');
             if (!preg_match('/^[a-f0-9]{64}$/D',$checksum)) throw new InvalidArgumentException('预设素材记录不完整，请从画布重新导出');
             if (isset($copies[$checksum])) return $copies[$checksum];
             if (count($copies)>=100) throw new InvalidArgumentException('内置预设最多包含100份素材');
             $image=str_starts_with($file['mime_type'] ?? '','image/');
-            $bytes=OpenSafeHttp::get(CanvasTemplateMediaStorage::resolve($file),$image?20971520:104857600,35)['body'];
+            $bytes=ManagedStorageReader::readCloud($file,$tenant,$image?20971520:104857600,35,CanvasTemplateMediaStorage::resolve($file));
             $total+=strlen($bytes);
             if ($total>268435456) throw new InvalidArgumentException('内置预设媒体总量超过256MB');
             if (!hash_equals($checksum,hash('sha256',$bytes))) throw new InvalidArgumentException('预设素材内容已改变，请从画布重新制作后导出');

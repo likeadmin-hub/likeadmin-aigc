@@ -1,0 +1,99 @@
+[
+  {
+    "source_menu_key": "aigc_poster_remake",
+    "app_code": "aigc_poster_remake",
+    "source": "app",
+    "name": "广告海报复刻",
+    "type": "M",
+    "sort": 847,
+    "paths": "aigc-poster-remake",
+    "component": "",
+    "perms": "",
+    "children": [
+      {
+        "source_menu_key": "aigc_poster_remake_config",
+        "app_code": "aigc_poster_remake",
+        "source": "app",
+        "name": "创作配置",
+        "type": "C",
+        "sort": 20,
+        "paths": "config",
+        "component": "apps/aigc_poster_remake/config",
+        "perms": "app.aigc_poster_remake.config/detail",
+        "children": [
+          {
+            "source_menu_key": "aigc_poster_remake_config_setup",
+            "app_code": "aigc_poster_remake",
+            "source": "app",
+            "name": "保存配置",
+            "type": "A",
+            "sort": 0,
+            "paths": "",
+            "component": "",
+            "perms": "app.aigc_poster_remake.config/setup"
+          }
+        ]
+      },
+      {
+        "source_menu_key": "aigc_poster_remake_task",
+        "app_code": "aigc_poster_remake",
+        "source": "app",
+        "name": "创作记录",
+        "type": "C",
+        "sort": 10,
+        "paths": "task",
+        "component": "apps/aigc_poster_remake/task",
+        "perms": "app.aigc_poster_remake.task/lists",
+        "children": [
+          {
+            "source_menu_key": "aigc_poster_remake_task_detail",
+            "app_code": "aigc_poster_remake",
+            "source": "app",
+            "name": "查看详情",
+            "type": "A",
+            "sort": 0,
+            "paths": "",
+            "component": "",
+            "perms": "app.aigc_poster_remake.task/detail"
+          }
+        ]
+      },
+      {
+        "source_menu_key": "aigc_poster_remake_template_lists",
+        "app_code": "aigc_poster_remake",
+        "source": "app",
+        "name": "灵感模板",
+        "type": "C",
+        "sort": 5,
+        "paths": "template",
+        "component": "apps/aigc_poster_remake/template",
+        "perms": "app.aigc_poster_remake.template/lists",
+        "children": [
+          {
+            "source_menu_key": "aigc_poster_remake_template_save",
+            "app_code": "aigc_poster_remake",
+            "source": "app",
+            "name": "保存灵感模板",
+            "type": "A",
+            "sort": 0,
+            "paths": "",
+            "component": "",
+            "perms": "app.aigc_poster_remake.template/save"
+          },
+          {
+            "source_menu_key": "aigc_poster_remake_template_delete",
+            "app_code": "aigc_poster_remake",
+            "source": "app",
+            "name": "删除灵感模板",
+            "type": "A",
+            "sort": 0,
+            "paths": "",
+            "component": "",
+            "perms": "app.aigc_poster_remake.template/delete"
+          }
+        ]
+      }
+    ],
+    "icon": "el-icon-Picture"
+  }
+]

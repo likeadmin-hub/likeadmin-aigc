@@ -37,7 +37,7 @@ final class MarketMusicOperationRuntimeService
             // Asset registration accepts display metadata. Only an owned upload's
             // immutable storage metadata can select a bucket or sign a private URL.
             $url=\app\common\service\FileService::getFileUrlByStorage((string)$file['uri'],(string)$file['storage_scope'],(string)$file['storage_engine'],(string)$file['storage_domain']);
-            \app\common\service\open_platform\OpenSafeHttp::resolve($url,false);
+            \app\common\service\open_platform\OpenMaterials::checkUrl($tenant,$user,$url);
             return $api==='upload_audio'?['audio_url'=>$url]:['audio_url'=>$url,'name'=>trim($name),'description'=>trim($description)];
         }
         if($api==='persona'){

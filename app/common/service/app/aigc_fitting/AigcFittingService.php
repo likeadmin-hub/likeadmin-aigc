@@ -172,7 +172,7 @@ class AigcFittingService
         self::assertAvailable($tenantId);
         $prepared = self::prepareGeneratePayload($tenantId, $params, true, $userId, false);
         foreach (array_merge($prepared['garment_images'], $prepared['model_images']) as $image) {
-            if (preg_match('#^https?://#i', $image)) \app\common\service\open_platform\OpenSafeHttp::resolve($image, false);
+            if (preg_match('#^https?://#i', $image)) \app\common\service\open_platform\OpenMaterials::checkUrl($tenantId, $userId, $image);
         }
         $imageEstimate = AigcImageService::estimateMarketModel($tenantId, self::singleImagePayload($prepared['image_payload'], 1), AppSalePriceService::imageOverride($prepared['unit_price']));
         return ['prepared' => $prepared, 'estimate' => self::buildFittingEstimate($prepared, $imageEstimate)];

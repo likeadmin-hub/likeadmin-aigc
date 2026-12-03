@@ -1,0 +1,109 @@
+{
+  "app_code": "aigc_poster_remake",
+  "apis": [
+    {
+      "api_path": "app.aigc_poster_remake.config/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_poster_remake:config:detail:user",
+      "scene": "user",
+      "need_login": 0,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_poster_remake.generate/estimate",
+      "api_method": "POST",
+      "permission_key": "aigc_poster_remake:generate:estimate:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_poster_remake.generate/index",
+      "api_method": "POST",
+      "permission_key": "aigc_poster_remake:generate:index:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_poster_remake.task/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_poster_remake:task:lists:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_poster_remake.task/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_poster_remake:task:detail:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_poster_remake.task/delete",
+      "api_method": "POST",
+      "permission_key": "aigc_poster_remake:task:delete:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_poster_remake.config/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_poster_remake:config:detail",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_poster_remake.config/setup",
+      "api_method": "POST",
+      "permission_key": "aigc_poster_remake:config:setup",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_poster_remake.task/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_poster_remake:task:lists",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_poster_remake.task/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_poster_remake:task:detail",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_poster_remake.template/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_poster_remake:template:lists",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_poster_remake.template/save",
+      "api_method": "POST",
+      "permission_key": "aigc_poster_remake:template:save",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_poster_remake.template/delete",
+      "api_method": "POST",
+      "permission_key": "aigc_poster_remake:template:delete",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    }
+  ]
+}
