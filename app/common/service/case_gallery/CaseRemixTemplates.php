@@ -150,10 +150,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($value !== '') $values[$key] = $value;
         }
         $brief = $editedBrief ?? self::substitute($row['brief'], $values);
-        if (self::usesProductRecipe($row, self::defaults())) {
+        $productRecipe = self::usesProductRecipe($row, self::defaults());
+        if ($productRecipe) {
             [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields);
         }
-        return $brief."\n\n".self::substitute($row['story'], $values);
+        $story = self::substitute($row['story'], $values);
+        if ($productRecipe) $story = OsmanthusProductRecipe::voiceover($story, $values['selling_points'], $brief);
+        return $brief."\n\n".$story;
     }
 
     /** Expand only on the ordinary image/video endpoints, before their validation, quote and history snapshot. */

@@ -5,6 +5,8 @@ namespace app\common\service\case_gallery;
 
 final class OsmanthusProductRecipe
 {
+    private const EXTERIOR_ONLY = '/(?:不切|别切|不要切|保持完整|不展示内部|不展示切面|(?:只|仅)(?:拍摄?|展示|看到?)(?:外包装|包装|外盒|外观))/u';
+
     public const FALLBACKS = [
         'product_name' => '参考图中的商品',
         'packaging' => '商品的实际包装',
@@ -23,6 +25,23 @@ final class OsmanthusProductRecipe
 
         if ($newSubject && !$resolvedFields) {
             self::replaceDemoFields($row['brief'], $defaults, $values, $brief);
+        }
+        if ($freeBrief) {
+            foreach (['product_name'=>'商品名称|产品名称', 'packaging'=>'包装细节|包装', 'selling_points'=>'商品卖点|卖点'] as $key => $labels) {
+                if (preg_match('/(?:^|[。；;\n])\s*(?:'.$labels.')[：:]\s*([^。；;\n]+)/u', $brief, $match)) {
+                    $values[$key] = trim($match[1]);
+                    if ($key === 'product_name') $nameMissing = false;
+                }
+            }
+        }
+        if ($nameMissing || $values['product_name'] === self::FALLBACKS['product_name']) $values['product_name'] = '收工，刚刚好';
+        if ($freeBrief && !str_contains($brief, $values['packaging'])) $values['packaging'] = self::FALLBACKS['packaging'];
+        $exteriorOnly = preg_match(self::EXTERIOR_ONLY, $brief);
+        if (!$exteriorOnly && str_contains($values['packaging'], '抽屉') && !preg_match('/(?:无抽屉|非抽屉|未打开|勿开|不要打开|不开)/u', $brief)) {
+            $values['packaging'] .= '，工匠沿抽屉方向缓缓拉开包装';
+        }
+        if (!$newSubject && !$freeBrief && $values['selling_points'] === $defaults['selling_points'] && !$exteriorOnly) {
+            return [$brief, $values];
         }
         $source = $productImage ? '用户说明和商品参考图' : '用户说明';
         $values['botanical'] = "工匠移动一面小反光板，照亮{$source}中有依据的表面细节。只写风味时保留为风味描述，原料和制作过程须有明确依据。";
@@ -47,18 +66,27 @@ final class OsmanthusProductRecipe
         if ($ingredient !== '') $values['botanical'] = '师傅把小灯转向与「'.$ingredient.'」对应的细节，保持实物形态。';
         if ($color !== '') $values['candy_color'] = '用中性柔光呈现「'.$color.'」所指部位的色彩与质感。';
         if ($shape !== '') $values['candy_shape'] = '微距沿「'.$shape.'」的实际外轮廓缓缓移动。';
-        if (preg_match('/(?:不切|别切|不要切|保持完整|不展示内部|不展示切面|仅拍外盒|只拍包装)/u', $brief)) {
+        if ($exteriorOnly) {
             $values['cross_section'] = '保持商品完整，沿外表面纹理移焦。';
         } elseif ($interior !== '') {
+            if (str_contains($values['product_name'], '软糖')) {
+                $values['cutting_tool'] = '两名工匠用细线弓轻轻分开一块软糖，让镜头看到已说明的内部细节。';
+            }
             $values['cross_section'] = '移焦到已说明的「'.$interior.'」，仅展示已有依据的内部细节。';
         }
-        // Free-form edits can remove the labelled chips completely. Never reinsert their old facts.
-        if ($nameMissing || $values['product_name'] === self::FALLBACKS['product_name']) $values['product_name'] = '收工，刚刚好';
-        if ($freeBrief && !str_contains($brief, $values['packaging'])) $values['packaging'] = self::FALLBACKS['packaging'];
-        if (str_contains($values['packaging'], '抽屉') && !preg_match('/(?:未打开|勿开|不要打开|不开|仅拍外盒|只拍包装)/u', $brief)) {
-            $values['packaging'] .= '，工匠沿抽屉方向缓缓拉开包装';
-        }
         return [$brief, $values];
+    }
+
+    /** The eight narration beats are authored separately from the seven product slots. */
+    public static function voiceover(string $story, string $sellingPoints, string $brief): string
+    {
+        if ($sellingPoints === self::FALLBACKS['selling_points'] || !str_contains($brief, $sellingPoints)) return $story;
+        foreach (preg_split('/[，,。；;、\n]+/u', $sellingPoints, -1, PREG_SPLIT_NO_EMPTY) as $phrase) {
+            $phrase = trim($phrase);
+            if ($phrase === '' || mb_strlen($phrase) > 9 || preg_match('/未|未知|猜测|不确定|只拍|仅拍|不要|勿|[「」{}]/u', $phrase)) continue;
+            return preg_replace_callback('/^9-11s \[旁白\].*$/m', static fn() => '9-11s [旁白] 轻声：「'.$phrase.'。」', $story);
+        }
+        return $story;
     }
 
     private static function fact(array $facts, string $pattern): string

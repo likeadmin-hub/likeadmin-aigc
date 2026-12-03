@@ -20,7 +20,16 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringEndsWith('「草莓夹心软糖。」', $prompt);
         self::assertStringNotContainsString('金桂', $prompt);
         self::assertStringNotContainsString('新鲜草莓', $prompt);
-        $values['selling_points'] = '草莓风味，夹心未知，只拍包装';
+        self::assertStringContainsString('用细线弓轻轻分开一块软糖', $prompt);
+        self::assertStringContainsString('9-11s [旁白] 轻声：「草莓风味。」', $prompt);
+        $packagingOnly = Templates::render($row, ['packaging'=>'蓝色抽屉盒']);
+        self::assertStringContainsString('沿抽屉方向缓缓拉开', $packagingOnly);
+        self::assertStringContainsString('半透明的糖体中散着细小的金色花瓣', $packagingOnly);
+        $labelled = Templates::render($row, [], '商品名称：青瓷茶杯。包装：素色纸套。卖点：釉色温润。');
+        self::assertStringContainsString('画面对准素色纸套', $labelled);
+        self::assertStringContainsString('「釉色温润。」', $labelled);
+        self::assertStringEndsWith('「青瓷茶杯。」', $labelled);
+        $values['selling_points'] = '草莓风味，夹心未知，只拍外包装';
         $prompt = Templates::render($row, $values, null, true);
         self::assertStringContainsString('沿外表面纹理移焦', $prompt);
         self::assertStringNotContainsString('拉开包装', $prompt);
@@ -72,6 +81,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $photoPrompt = Templates::generation(1, 'video', $photoOnly)['prompt'];
         self::assertSame($photoPrompt, Templates::generation(1, 'video', $photoOnly, true)['prompt']);
         self::assertStringContainsString('若用户说明和商品参考图已明确展示或描述内部细节', $photoPrompt);
+        self::assertStringContainsString('9-11s [旁白] 轻声：「再近一点。」', $photoPrompt);
         foreach (['桂花','花瓣','细线弓','窗棂','浅琥珀','制糖','软糖','四格'] as $oldFact) {
             self::assertStringNotContainsString($oldFact, $photoPrompt);
         }
