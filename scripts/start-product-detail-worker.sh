@@ -74,7 +74,11 @@ prepare() {
             if [ -n "${previous:-}" ]; then mv -- "$previous/runtime" "$prefix"; fi
             exit 1
         fi
-        verify || exit 1
+        if ! verify; then
+            mv -- "$prefix" "$stage"
+            if [ -n "${previous:-}" ]; then mv -- "$previous/runtime" "$prefix"; fi
+            exit 1
+        fi
         if [ -n "${previous:-}" ]; then rm -rf -- "$previous"; fi
     ) 9> "$runtime/setup.lock"
 }
@@ -152,7 +156,9 @@ start_worker() {
 while [ "$stopping" -eq 0 ]; do
     if run_child sh "$0" --prepare; then
         if [ "$stopping" -eq 0 ]; then
-            run_child start_worker || true
+            if ! run_child start_worker && [ "$stopping" -eq 0 ]; then
+                run_child sleep 120 || true
+            fi
         fi
     else
         echo 'A+ rendering dependency check failed. Work remains queued. Retrying in 120 seconds.' >&2

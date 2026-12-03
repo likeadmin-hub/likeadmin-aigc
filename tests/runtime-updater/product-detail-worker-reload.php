@@ -29,7 +29,7 @@ $launchers = [];
 $driver = <<<'PHP'
 <?php
 pcntl_async_signals(true);
-$path = __DIR__ . '/runtime/' . $argv[2];
+$path = __DIR__ . '/runtime/' . $argv[1];
 pcntl_signal(SIGTERM, static function () use ($path): void {
     file_put_contents($path . '.received', 'TERM');
     while (!file_exists($path . '.finish')) usleep(20000);
