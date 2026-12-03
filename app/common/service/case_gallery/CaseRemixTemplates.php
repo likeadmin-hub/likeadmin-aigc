@@ -1,0 +1,123 @@
+<?php
+declare(strict_types=1);
+
+namespace app\common\service\case_gallery;
+
+use app\common\service\app\TenantImageTemplateCatalog;
+use app\common\service\FileService;
+use app\common\enum\FileEnum;
+use think\facade\Db;
+use InvalidArgumentException;
+
+final class CaseRemixTemplates extends TenantImageTemplateCatalog
+{
+    protected const TYPE = 'case_gallery_remix';
+    private const BUILTIN = 'osmanthus-gift';
+    private const ART = 'resource/image/case-gallery/osmanthus-gift.png';
+    private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
+
+    public static function defaults(): array
+    {
+        $row = json_decode(file_get_contents(__DIR__.'/templates/osmanthus-gift.json'), true, 512, JSON_THROW_ON_ERROR);
+        return [self::BUILTIN => $row];
+    }
+
+    public static function rows(int $tenant, bool $public): array
+    {
+        $rows = static::catalog($tenant, self::defaults());
+        if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
+        $ids = array_filter(array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'preview_file_id')));
+        $files = $ids ? self::mediaFiles($tenant)->whereIn('id', $ids)->column('uri,storage_scope,storage_engine,storage_domain', 'id') : [];
+        foreach ($rows as &$row) {
+            $file = $files[$row['reference_file_id']] ?? null;
+            $preview = $files[$row['preview_file_id'] ?? 0] ?? null;
+            $row['preview_url'] = $preview ? FileService::getFileUrlByStorage($preview['uri'], $preview['storage_scope'], $preview['storage_engine'], $preview['storage_domain'], $tenant) : '';
+            $row['builtin'] = $row['id'] === self::BUILTIN;
+            $row['reference_url'] = $file ? FileService::getFileUrlByStorage($file['uri'], $file['storage_scope'], $file['storage_engine'], $file['storage_domain'], $tenant)
+                : ($row['builtin'] && !$row['reference_file_id'] ? FileService::getFileUrlByStorage(self::ART, 'platform', 'local', '', $tenant) : '');
+        }
+        return array_values($rows);
+    }
+
+    private static function mediaFiles(int $tenant)
+    {
+        return Db::name('tenant_file')->where(['tenant_id'=>$tenant, 'source'=>FileEnum::SOURCE_ADMIN])
+            ->whereIn('type', [FileEnum::IMAGE_TYPE, FileEnum::VIDEO_TYPE])->whereRaw('(delete_time IS NULL OR delete_time = 0)');
+    }
+
+    public static function save(int $tenant, array $params): string
+    {
+        $id = self::text($params, 'id', 60);
+        $fields = [];
+        foreach (['name'=>90, 'category'=>30, 'brief'=>2000, 'story'=>10000, 'kind'=>8, 'ratio'=>12] as $key=>$limit) {
+            $fields[$key] = self::text($params, $key, $limit);
+        }
+        if (!$fields['name'] || !$fields['category'] || !$fields['brief'] || !$fields['story']) throw new InvalidArgumentException('请填写模板名称、分类、短文案和完整分镜');
+        if (!in_array($fields['kind'], ['image','video'], true) || !preg_match('/^[1-9]\d?:[1-9]\d?$/D', $fields['ratio'])) throw new InvalidArgumentException('请选择作品类型和画面比例');
+        $fields['duration'] = $fields['kind'] === 'video' ? self::integer($params, 'duration', 1, 120) : 0;
+        $fields['sort'] = self::integer($params, 'sort', 0, 999999);
+        $fields['status'] = self::integer($params, 'status', 0, 1);
+        $fields['reference_file_id'] = self::integer($params, 'reference_file_id', 0, PHP_INT_MAX);
+        $fields['preview_file_id'] = self::integer($params, 'preview_file_id', 0, PHP_INT_MAX);
+        $fields['preview_kind'] = self::text($params, 'preview_kind', 8);
+        if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
+        $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story']);
+        return self::write($tenant, $id, $params, self::defaults(), static function () use ($tenant, $id, $fields) {
+            $ref = $fields['reference_file_id'];
+            if ($ref ? !self::files($tenant)->where('id', $ref)->find() : $id !== self::BUILTIN) throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
+            $preview = $fields['preview_file_id'];
+            $type = $fields['preview_kind'] === 'video' ? FileEnum::VIDEO_TYPE : FileEnum::IMAGE_TYPE;
+            if ($preview && !self::mediaFiles($tenant)->where(['id'=>$preview, 'type'=>$type])->find()) throw new InvalidArgumentException('请选择本站素材库中对应类型的预览素材');
+            return $fields;
+        });
+    }
+
+    private static function variables($rows, string $source): array
+    {
+        if (!is_array($rows) || count($rows) > 30) throw new InvalidArgumentException('模板最多支持 30 个变量');
+        $variables = [];
+        foreach ($rows as $row) {
+            if (!is_array($row)) throw new InvalidArgumentException('变量格式无效');
+            $key = self::text($row, 'key', 40);
+            $label = self::text($row, 'label', 40);
+            $default = self::text($row, 'default', 500);
+            if (!preg_match('/^[a-z][a-z0-9_]*$/D', $key) || isset($variables[$key]) || $default === '' || $label === '') throw new InvalidArgumentException('请填写唯一的英文变量名、显示名称和默认值');
+            $variables[$key] = compact('key','label','default');
+        }
+        preg_match_all(self::SLOT, $source, $matches);
+        $literal = preg_replace(self::SLOT, '', $source);
+        if (str_contains($literal, '{{') || str_contains($literal, '}}') || array_diff($matches[1], array_keys($variables)) || array_diff(array_keys($variables), $matches[1])) {
+            throw new InvalidArgumentException('请核对短文案和分镜中的变量与变量定义');
+        }
+        return array_values($variables);
+    }
+
+    public static function render(array $row, array $input): string
+    {
+        $values = [];
+        foreach ($row['variables'] as $variable) {
+            $key = $variable['key'];
+            $value = self::text($input, $key, 500);
+            $values[$key] = $value === '' ? $variable['default'] : $value;
+        }
+        return preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($row['brief'])."\n\n".trim($row['story']));
+    }
+
+    /** Expand only on the ordinary image/video endpoints, before their validation, quote and history snapshot. */
+    public static function generation(int $tenant, string $kind, array $params): array
+    {
+        if (!isset($params['case_remix'])) return $params;
+        $input = $params['case_remix'];
+        if (!is_array($input)) throw new InvalidArgumentException('同款模板无效');
+        $row = self::find($tenant, self::text($input, 'id', 60), self::defaults());
+        if (!$row || $row['kind'] !== $kind || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
+            throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
+        }
+        if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
+        $params['prompt'] = self::render($row, $input['values']);
+        $params['ratio'] = $row['ratio'];
+        if ($kind === 'video') $params['duration'] = $row['duration'];
+        unset($params['case_remix']);
+        return $params;
+    }
+}

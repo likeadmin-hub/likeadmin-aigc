@@ -1,0 +1,53 @@
+{
+  "id": "osmanthus-gift",
+  "version": 1,
+  "name": "桂花软糖礼盒 · 花窗糖坊",
+  "category": "商品展示",
+  "kind": "video",
+  "sort": 100,
+  "status": 1,
+  "ratio": "3:4",
+  "duration": 15,
+  "reference_file_id": 0,
+  "brief": "请为{{product_name}}制作一条 15 秒的微缩工坊短片。\n包装细节：{{packaging}}。\n商品卖点：{{selling_points}}。",
+  "story": "Timestamped prompts\n0-2s：斜上方近景。画面沿{{packaging}}的一道窗棂纹缓慢向前，纹样的影子落在桌面。镜头穿过一道方形光斑，显出一座藏在格盘里的微缩糖坊。包装外形、配色和开盒方向依照参考图，盒内展示的是{{product_name}}。\n2-5s：切到与格沿齐平的低机位。一名微缩师傅摇动铜筛，几粒{{botanical}}从筛孔落到温热的糖片上；逆光让薄糖透出{{candy_color}}。焦点随一粒花落下，落点只泛起轻微的涟漪。\n5-10s：微距固定镜头。两名师傅抬起细线弓，缓缓切过冷却的{{candy_shape}}。糖身微微凹陷，细线穿过后边缘回弹。留半秒照清{{cross_section}}，然后沿切口缓慢移焦到后方的一排糖块。\n10-13s：俯拍转为横移。师傅把糖块托上窄木板，沿格沿送到最后一个空位。光影从糖面滑过，能看见刚才落下的{{botanical}}封存在糖里。木板缓缓停住，落定时糖面轻颤。\n13-15s：顺着木板缓缓拉远，糖坊回到礼盒的尺度。完整打开的{{product_name}}居中，盒旁摆一块切开的糖，保留{{cross_section}}。最后一秒静止，窗棂光影停在盒盖边缘，包装文字沿用参考图。\n\nUI / Graphic layout\n画面仅保留实物包装上原有的纹样与字样，四格托盘的朝向在镜头之间保持一致。\n\nColor / Lighting\n以盒盖的橙金与内托的暖金为主色。开场的窗格投影边缘清晰；进入糖坊后换成一束斜后方的柔光，让{{candy_color}}的糖缘透亮。切面上单独留一点反光，让{{botanical}}的细节透出来。末镜柔光回落到包装，保留烫印纹样的层次。\n\nMusic / SFX\n0-15s：轻快的拨弦配疏落的木琴，收尾留一个短延音。\n2-5s：铜筛轻碰两声，花落糖面时拨弦短暂停顿。\n10-12s：木板擦过托盘，糖块落位时留一声柔软的轻响。\n\nDialogue / voice-over\n0-2s [旁白] 轻声，带一点好奇：「推开这扇小花窗。」\n2-4s [旁白] 语气明亮：「一筛花，正好。」\n4-5s [旁白] 轻停：「落。」\n5-7s [旁白] 压低声音：「慢慢切开。」\n7-9s [旁白] 轻快：「花还在里面呢。」\n9-11s [旁白] 微笑：「软软的，轻轻弹。」\n11-13s [旁白] 放缓：「最后一格，满了。」\n13-15s [旁白] 温暖收尾：「{{product_name}}。」",
+  "variables": [
+    {
+      "key": "product_name",
+      "label": "商品名称",
+      "default": "桂花软糖礼盒"
+    },
+    {
+      "key": "packaging",
+      "label": "包装细节",
+      "default": "橙金色方盒、彩色窗棂纹盒盖与四格金色内托"
+    },
+    {
+      "key": "selling_points",
+      "label": "商品卖点",
+      "default": "桂花清香，软糯回弹"
+    },
+    {
+      "key": "botanical",
+      "label": "花材",
+      "default": "金桂小花"
+    },
+    {
+      "key": "candy_color",
+      "label": "糖体颜色",
+      "default": "浅琥珀色"
+    },
+    {
+      "key": "candy_shape",
+      "label": "软糖造型",
+      "default": "圆角方形软糖"
+    },
+    {
+      "key": "cross_section",
+      "label": "产品切面",
+      "default": "半透明的糖体中散着细小的金色花瓣"
+    }
+  ],
+  "preview_kind": "image",
+  "preview_file_id": 0
+}
