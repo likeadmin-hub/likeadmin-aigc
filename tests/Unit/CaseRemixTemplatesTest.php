@@ -59,6 +59,9 @@ final class CaseRemixTemplatesTest extends TestCase
         $input['selling_points'] = '随身携带';
         $prompt = Templates::render($row, $input, null, true, true, $seen);
         foreach ($seen as $fact) self::assertStringContainsString($fact, $prompt);
+        $revised = Templates::render($row, $input, "软糖。\n商品颜色：墨绿", true, true, $seen);
+        self::assertStringContainsString('「墨绿」所指部位', $revised);
+        self::assertStringNotContainsString('「红色」', $revised);
         $exterior = Templates::render($row, $input, null, true, true, []);
         self::assertStringContainsString('保留外观特写', $exterior);
         self::assertStringNotContainsString('切开', $exterior);
@@ -69,6 +72,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $class = \app\common\service\case_gallery\CaseProductVision::class;
         $facts = array_fill_keys(array_keys($class::FIELDS), null);
         $facts['packaging'] = '蓝色纸盒';
+        $facts['cross_section'] = '无法确认';
         self::assertSame(['packaging'=>'蓝色纸盒'], $class::parse(json_encode($facts), $class::FIELDS));
         $this->expectException(RuntimeException::class);
         $class::parse('{"packaging":"不完整"}', $class::FIELDS);

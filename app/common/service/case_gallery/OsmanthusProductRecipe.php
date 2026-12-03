@@ -85,6 +85,14 @@ final class OsmanthusProductRecipe
             if (preg_match('/(?:不含|无添加|不添加|原料未知)/u', $brief)) $ingredient = '';
             $values['cross_section'] = '沿已有依据的外表面移焦，保留外观特写。';
         }
+        // A correction typed in an individual field also survives removal of its source image.
+        $corrected = static function (string $label, string $fallback) use ($brief): string {
+            return preg_match_all('/^'.$label.'[：:]([^\r\n]{1,120})$/mu', $brief, $matches) ? trim(end($matches[1])) : $fallback;
+        };
+        $color = $corrected('商品颜色', $color);
+        $shape = $corrected('商品造型', $shape);
+        $interior = $corrected('可见切面', $interior);
+        $ingredient = $corrected('标注原料', $ingredient);
         if ($ingredient !== '') $values['botanical'] = '师傅把小灯转向与「'.$ingredient.'」对应的细节，保持实物形态。';
         if ($color !== '') $values['candy_color'] = '用中性柔光呈现「'.$color.'」所指部位的色彩与质感。';
         if ($shape !== '') $values['candy_shape'] = '微距沿「'.$shape.'」的实际外轮廓缓缓移动。';

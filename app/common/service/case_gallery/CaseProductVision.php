@@ -52,6 +52,11 @@ final class CaseProductVision
             if ($task && $task['status'] === 'success' && isset($task['result_summary']['fields'])) {
                 return ['fields'=>$task['result_summary']['fields'], 'reused'=>true];
             }
+            // Once this connection holds the same lock, an unfinished preflight with no
+            // consumption receipt cannot have reached the provider.
+            if ($task && $task['status'] === 'running' && !Db::name('ai_consumption_log')->where('app_task_id', $task['id'])->count()) {
+                $task->save(['status'=>'failed','finish_time'=>time(),'update_time'=>time()]);
+            }
             if ($task && $task['status'] !== 'failed') throw new InvalidArgumentException('这张图片的识别仍在处理中，请稍后查看');
             if ($task) {
                 // Keep the failed receipt and its ledger intact for an explicit retry.
@@ -108,7 +113,9 @@ final class CaseProductVision
                 throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE');
             }
             $value = trim($value);
-            if ($value !== '') $facts[$key] = $value;
+            if ($value !== '' && !preg_match('/^(?:未知|不详|不清楚|不确定|未(?:知|标注|显示|展示)|无法(?:判断|确认|识别)|不可见|不适用|unknown|null|n\/a)[。.]?$/iu', $value)) {
+                $facts[$key] = $value;
+            }
         }
         return $facts;
     }
