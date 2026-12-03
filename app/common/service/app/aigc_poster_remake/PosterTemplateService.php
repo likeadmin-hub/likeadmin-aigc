@@ -11,10 +11,12 @@ use think\facade\Db;
 final class PosterTemplateService
 {
     private const TYPE = 'aigc_poster_remake_template';
+    private const LOCAL_COVER_DIR = '/resource/image/apps/aigc_poster_remake/templates/';
+    private const PUBLIC_COVER_ORIGIN = 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com';
     private const COVERS = [
-        'pop_print' => 'pop-print-v2.png',
-        'studio_still_life' => 'studio-still-life.jpg',
-        'pace_shift' => 'pace-shift.jpg',
+        'pop_print' => self::PUBLIC_COVER_ORIGIN.'/poster-templates/pop-print/v3-1322c7adadb1.webp',
+        'studio_still_life' => self::LOCAL_COVER_DIR.'studio-still-life.jpg',
+        'pace_shift' => self::LOCAL_COVER_DIR.'pace-shift.jpg',
     ];
 
     public static function catalog(int $tenant, array $defaults): array
@@ -45,7 +47,7 @@ final class PosterTemplateService
             $bundled = self::COVERS[$row['id']] ?? '';
             $url = $id
                 ? ($file ? FileService::getFileUrlByStorage($file['uri'], (string)$file['storage_scope'], (string)$file['storage_engine'], (string)$file['storage_domain'], $tenant) : '')
-                : ($bundled ? '/resource/image/apps/aigc_poster_remake/templates/'.$bundled : '');
+                : $bundled;
             return $row + ['cover_url' => $url];
         }, $rows);
     }
