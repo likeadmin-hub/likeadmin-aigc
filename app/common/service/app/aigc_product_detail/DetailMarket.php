@@ -3,13 +3,18 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_product_detail;
 
+use app\common\service\FileService;
 use app\common\service\app\aigc_image\AigcImageService;
 use app\common\service\open_platform\OpenSafeHttp;
 use app\common\service\point\PointService;
 use app\common\service\power\{MarketTextModelRuntimeService, MarketUsageSettlementService};
+use app\common\service\storage\ManagedStorageReader;
 
 final class DetailMarket
 {
+    private const MAX_BACKGROUND_BYTES = 20 * 1024 * 1024;
+    private const BACKGROUND_TIMEOUT = 15;
+
     private const ROLE_MODULE = [
         'benefits' => 'hero', 'details' => 'details', 'scene' => 'scene',
         'specifications' => 'specification', 'brand_or_package' => 'brand',
@@ -326,17 +331,13 @@ final class DetailMarket
 
     public static function backgroundBytes(array $asset, int $tenant): string
     {
-        $url = \app\common\service\FileService::getFileUrlByStorage(
-            $asset['image_uri'], $asset['storage_scope'], $asset['storage_engine'], $asset['storage_domain'] ?? '', $tenant
-        );
         if ($asset['storage_engine'] === 'local') {
             $root = realpath(public_path());
             $path = realpath(public_path() . ltrim($asset['image_uri'], '/'));
             $bytes = $path && $root && str_starts_with($path, $root . DIRECTORY_SEPARATOR)
-                && is_file($path) && filesize($path) <= 20 * 1024 * 1024 ? file_get_contents($path) : false;
+                && is_file($path) && filesize($path) <= self::MAX_BACKGROUND_BYTES ? file_get_contents($path) : false;
         } else {
-            $response = OpenSafeHttp::get($url, 20 * 1024 * 1024, 15);
-            $bytes = $response['status'] >= 200 && $response['status'] < 300 ? $response['body'] : false;
+            $bytes = self::cloudBackgroundBytes($asset, $tenant);
         }
         $info = $bytes ? @getimagesizefromstring($bytes) : false;
         if (!$info || $info[0] * $info[1] > 24_000_000
@@ -344,5 +345,26 @@ final class DetailMarket
             throw new DetailError('BACKGROUND_FAILED', '后台无法读取已生成的背景素材');
         }
         return $bytes;
+    }
+
+    private static function cloudBackgroundBytes(array $asset, int $tenant): string
+    {
+        if ($asset['storage_engine'] === 'qcloud') {
+            try {
+                // On Tencent Cloud, the configured COS endpoint can resolve to a link-local address.
+                return ManagedStorageReader::read(
+                    ['uri' => $asset['image_uri']] + $asset,
+                    $tenant,
+                    self::MAX_BACKGROUND_BYTES,
+                    self::BACKGROUND_TIMEOUT
+                );
+            } catch (\Exception) {
+                // Older receipts or public-only credentials may still allow a safe URL download.
+            }
+        }
+        $url = FileService::getFileUrlByStorage(
+            $asset['image_uri'], $asset['storage_scope'], $asset['storage_engine'], $asset['storage_domain'] ?? '', $tenant
+        );
+        return OpenSafeHttp::get($url, self::MAX_BACKGROUND_BYTES, self::BACKGROUND_TIMEOUT)['body'];
     }
 }
