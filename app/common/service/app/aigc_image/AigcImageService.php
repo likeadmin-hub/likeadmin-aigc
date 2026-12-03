@@ -157,9 +157,9 @@ class AigcImageService
         $row->save($data);
     }
 
-    public static function generate(int $tenantId, int $userId, array $params): array
+    public static function generate(int $tenantId, int $userId, array $params, ?string $remixBrief = null): array
     {
-        return self::generateInternal($tenantId, $userId, $params);
+        return self::generateInternal($tenantId, $userId, $params, [], null, $remixBrief);
     }
 
     public static function generateWithBillingOverride(int $tenantId, int $userId, array $params, array $billingOverride, ?callable $onTaskCreated = null): array
@@ -168,12 +168,13 @@ class AigcImageService
     }
 
     /** Submit a business app image task through a market model SKU only. */
-    public static function generateMarketModelWithBillingOverride(int $tenantId, int $userId, array $params, array $billingOverride, string $appCode, ?callable $onTaskCreated = null, array $taskMetadata = []): array
+    public static function generateMarketModelWithBillingOverride(int $tenantId, int $userId, array $params, array $billingOverride, string $appCode, ?callable $onTaskCreated = null, array $taskMetadata = [], ?string $remixBrief = null): array
     {
         $submissionKey = AigcImageSubmission::key($params, $appCode);
         if ($existing = AigcImageSubmission::find($tenantId, $userId, $submissionKey)) {
             return self::buildDuplicateGenerateResponse($existing, $tenantId, $userId);
         }
+        if (is_array($params['provider_params'] ?? null)) unset($params['provider_params']['_case_remix_prompt']);
         $batchMetadata = AigcImageCreationBatch::takeFromRequest($params);
         if ($appCode === MarketLayerDecomposition::APP && isset($params['layer_model_code'])) {
             $batchMetadata['_layer_model_code'] = $params['layer_model_code'];
@@ -191,9 +192,10 @@ class AigcImageService
         }
         PointService::assertCanConsumeAmounts($tenantId, $userId, (float)$estimate['tenant_cost_points'], (float)$estimate['user_charge_points']);
 
+        if ($remixBrief !== null) $batchMetadata['_case_remix_prompt'] = $prompt;
         $claim = AigcImageSubmission::claim([
             'app_task_id' => 0, 'tenant_id' => $tenantId, 'user_id' => $userId,
-            'prompt' => $prompt, 'negative_prompt' => (string)($params['negative_prompt'] ?? ''),
+            'prompt' => $remixBrief ?? $prompt, 'negative_prompt' => (string)($params['negative_prompt'] ?? ''),
             'reference_images' => $referenceImages, 'provider_params_json' => array_merge((array)($params['provider_params'] ?? []), $batchMetadata, $taskMetadata, ['_material_mode'=>(string)($params['material_mode'] ?? ''),'_generation_signature'=>\app\common\service\power\MarketGenerationRequest::parameterSignature($params)]),
             'style' => (string)($params['style'] ?? 'general'),
             'channel' => (string)($params['model_id'] ?? $params['channel'] ?? ''),
@@ -231,7 +233,7 @@ class AigcImageService
         return $task ? self::buildDuplicateGenerateResponse($task, $tenantId, $userId) : null;
     }
 
-    private static function generateInternal(int $tenantId, int $userId, array $params, array $billingOverride = [], ?callable $onTaskCreated = null): array
+    private static function generateInternal(int $tenantId, int $userId, array $params, array $billingOverride = [], ?callable $onTaskCreated = null, ?string $remixBrief = null): array
     {
         if (($params['style'] ?? '') === MarketLayerDecomposition::STYLE) {
             throw new Exception('请在图层分离工具中提交');
@@ -253,7 +255,7 @@ class AigcImageService
         }
         self::checkSensitiveWords($tenantId, $prompt);
         if ((string)($selection['channel']['provider'] ?? '') === 'power_market_app_api') {
-            return self::generateNanoBanana($tenantId, $userId, $params, $selection, $referenceImages, $onTaskCreated, $billingOverride);
+            return self::generateNanoBanana($tenantId, $userId, $params, $selection, $referenceImages, $onTaskCreated, $billingOverride, $remixBrief);
         }
         if ((string)($selection['channel']['provider'] ?? '') === 'power_market_model') {
             return self::generateMarketModelWithBillingOverride(
@@ -270,7 +272,9 @@ class AigcImageService
                 ]),
                 $billingOverride,
                 self::APP_CODE,
-                $onTaskCreated
+                $onTaskCreated,
+                [],
+                $remixBrief
             );
         }
         throw new Exception('图片生成必须选择算力市场模型或应用 API');
@@ -408,7 +412,7 @@ class AigcImageService
     }
 
     /** Submit Nano Banana through its application-API runtime and market SKU. */
-    private static function generateNanoBanana(int $tenantId, int $userId, array $params, array $selection, array $referenceImages, ?callable $onTaskCreated = null, array $billingOverride = []): array
+    private static function generateNanoBanana(int $tenantId, int $userId, array $params, array $selection, array $referenceImages, ?callable $onTaskCreated = null, array $billingOverride = [], ?string $remixBrief = null): array
     {
         $submissionKey = AigcImageSubmission::key($params, self::APP_CODE);
         if ($existing = AigcImageSubmission::find($tenantId, $userId, $submissionKey)) {
@@ -432,11 +436,12 @@ class AigcImageService
             'variant' => (string)($request['variant'] ?? ''),
             'market_sku_id' => (int)($quote['market_sku_id'] ?? 0),
         ];
+        if ($remixBrief !== null) $batchMetadata['_case_remix_prompt'] = (string)$params['prompt'];
         $claim = AigcImageSubmission::claim([
             'app_task_id' => 0,
             'tenant_id' => $tenantId,
             'user_id' => $userId,
-            'prompt' => (string)$params['prompt'],
+            'prompt' => $remixBrief ?? (string)$params['prompt'],
             'negative_prompt' => (string)($params['negative_prompt'] ?? ''),
             'reference_images' => $referenceImages,
             'provider_params_json' => array_merge($providerParams, $batchMetadata),
@@ -742,8 +747,9 @@ class AigcImageService
         if ($task->isEmpty()) {
             throw new Exception('任务不存在');
         }
+        $executionPrompt = $task['provider_params_json']['_case_remix_prompt'] ?? null;
         return self::generate($tenantId, (int)$task['user_id'], [
-            'prompt' => $task['prompt'],
+            'prompt' => $executionPrompt ?? $task['prompt'],
             'negative_prompt' => $task['negative_prompt'],
             'reference_images' => $task['reference_images'] ?: [],
             'style' => $task['style'],
@@ -751,7 +757,7 @@ class AigcImageService
             'quality' => $task['quality'],
             'ratio' => $task['ratio'],
             'quantity' => $task['quantity'],
-        ]);
+        ], $executionPrompt !== null ? (string)$task['prompt'] : null);
     }
 
     public static function deleteTask(int $tenantId, int $taskId, int $userId = 0): void
@@ -930,6 +936,11 @@ class AigcImageService
 
     private static function appendTaskModelDisplay(array &$task): void
     {
+        if (isset($task['provider_params_json']['_case_remix_prompt'])) {
+            unset($task['provider_params_json']['_case_remix_prompt']);
+        } elseif (isset($task['prompt'])) {
+            $task['prompt'] = \app\common\service\case_gallery\CaseRemixTemplates::legacyDisplayBrief((string)$task['prompt']) ?? $task['prompt'];
+        }
         $task['creation_batch'] = AigcImageCreationBatch::fromTask($task);
         $task['model_name'] = AiTaskRecordService::modelDisplayName($task, self::APP_CODE);
         $task['display_model_name'] = AiTaskRecordService::customModelDisplayName($task);

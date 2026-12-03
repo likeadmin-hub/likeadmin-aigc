@@ -167,7 +167,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($text));
     }
 
-    public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false, ?array $observations = null): string
+    public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false, ?array $observations = null, ?string &$editorBrief = null): string
     {
         $public = array_column(self::briefVariables($row), 'default', 'key');
         $defaults = array_column($row['variables'], 'default', 'key');
@@ -177,6 +177,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($value !== '') $values[$key] = $value;
         }
         $brief = $editedBrief ?? self::substitute($row['brief'], $values);
+        $editorBrief = $brief;
         $productRecipe = self::usesProductRecipe($row, self::defaults());
         if ($productRecipe) {
             [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields, $observations);
@@ -186,9 +187,57 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return $brief."\n\n".$story;
     }
 
-    /** Expand only on the ordinary image/video endpoints, before their validation, quote and history snapshot. */
-    public static function generation(int $tenant, string $kind, array $params, bool $submit = false): array
+    /** Strings are user-authored text. Only untouched chips may use a recognized value. */
+    public static function resolveBrief(array $row, array $parts, array $values, array $facts): array
     {
+        $fields = array_column(self::briefVariables($row), 'label', 'key');
+        $text = '';
+        foreach ($parts as $part) {
+            if (is_string($part)) {
+                $text .= $part;
+                continue;
+            }
+            $key = is_array($part) ? ($part['field'] ?? null) : null;
+            if (!is_string($key) || !isset($fields[$key]) || !array_key_exists($key, $values)) {
+                throw new InvalidArgumentException('请核对模板变量');
+            }
+            $values[$key] = $facts[$key] ?? self::text($values, $key, 500);
+            $text .= $values[$key];
+        }
+        // Freeform editing may remove a chip entirely. Keep recognized product facts in the private recipe.
+        foreach ($fields as $key => $label) {
+            if (!array_key_exists($key, $values) && isset($facts[$key])) {
+                $values[$key] = $facts[$key];
+                $text .= "\n".$label.'：'.$facts[$key];
+            }
+        }
+        return [$text, $values];
+    }
+
+    public static function checkDisplayedPrice(array $input, array $quote): void
+    {
+        if (!is_numeric($input['expected_points'] ?? null) || (float)$input['expected_points'] !== (float)$quote['user_charge_points']
+            || !isset($input['expected_sku']) || (int)$input['expected_sku'] !== (int)($quote['market_sku_id'] ?? $quote['sku_id'] ?? $input['expected_sku'])) {
+            throw new InvalidArgumentException('生成报价已更新，请确认后重新提交');
+        }
+    }
+
+    /** Old bundled tasks stored just the compiled prompt. Match the authored scene and narration before splitting. */
+    public static function legacyDisplayBrief(string $prompt): ?string
+    {
+        $offset = strrpos($prompt, "\n\nTimestamped prompts\n0-2s：斜上方近景。");
+        if ($offset === false) return null;
+        $story = substr($prompt, $offset);
+        foreach (["\n\nUI / Graphic layout\n", "\n\nColor / Lighting\n", "\n\nMusic / SFX\n", "\n\nDialogue / voice-over\n0-2s [旁白] 轻声：「靠近一点。」"] as $section) {
+            if (!str_contains($story, $section)) return null;
+        }
+        return substr($prompt, 0, $offset);
+    }
+
+    /** Expand only on the ordinary image/video endpoints, before their validation, quote and history snapshot. */
+    public static function generation(int $tenant, string $kind, array $params, bool $submit = false, ?string &$displayBrief = null, int $user = 0): array
+    {
+        $displayBrief = null;
         if (!isset($params['case_remix'])) return $params;
         $input = $params['case_remix'];
         if (!is_array($input)) throw new InvalidArgumentException('同款模板无效');
@@ -197,7 +246,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!$row || $row['kind'] !== $kind || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
         }
-        if ($kind === 'image') throw new InvalidArgumentException('图片模板识别回填后即完成');
+        $analyze = array_key_exists('asset_ids', $input);
+        if ($kind === 'image' && !$analyze) throw new InvalidArgumentException('图片模板识别回填后即完成');
         if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
         $brief = array_key_exists('brief_text', $input) ? self::text($input, 'brief_text', 10000) : null;
         if ($brief === '') throw new InvalidArgumentException('请填写创作描述');
@@ -207,8 +257,29 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             is_array($params['reference_assets'] ?? null) ? count($params['reference_assets']) : 0
         );
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && !empty($row['reference_file_id']));
-        $params['prompt'] = self::render(self::currentRecipe($row, $defaults), $input['values'], $brief, $productImage, ($input['product_fields_resolved'] ?? false) === true,
-            is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null);
+        $recipe = self::currentRecipe($row, $defaults);
+        $values = $input['values'];
+        $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
+        $displayBrief = array_key_exists('display_brief', $input) ? self::text($input, 'display_brief', 10000) : $brief;
+        if ($analyze) {
+            // The request filter trims every string in nested arrays. JSON preserves spaces adjacent to editable chips.
+            $parts = json_decode(self::text($input, 'brief_parts', 100000), true);
+            if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
+                || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
+            // Validate the editable slots and their text before any billable analysis.
+            [$original] = self::resolveBrief($recipe, $parts, $values, []);
+            if (trim($original) !== $displayBrief) throw new InvalidArgumentException('提交内容已更改，请重新提交');
+            if ($submit) {
+                $facts = CaseProductVision::recognize($tenant, $user, [
+                    'id'=>$row['id'], 'version'=>$row['version'], 'asset_ids'=>$input['asset_ids'], 'brief_text'=>$displayBrief,
+                ])['fields'];
+                [$resolved, $values] = self::resolveBrief($recipe, $parts, $values, $facts);
+                $brief = trim($resolved) ?: $brief;
+            }
+        }
+        $params['prompt'] = self::render($recipe, $values, $brief, $productImage,
+            $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief);
+        $displayBrief ??= $defaultBrief;
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
         // Older clients submitted a single default reference with a boolean flag.

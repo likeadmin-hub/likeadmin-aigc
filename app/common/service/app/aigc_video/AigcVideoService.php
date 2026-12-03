@@ -2,6 +2,7 @@
 
 namespace app\common\service\app\aigc_video;
 
+use app\common\service\case_gallery\CaseRemixTemplates;
 use app\common\service\app\PromptEnhanceModelService;
 use app\common\model\app\aigc_video\AigcVideoConfig;
 use app\common\model\app\aigc_video\AigcVideoBilling;
@@ -143,9 +144,9 @@ class AigcVideoService
         $row->save($data);
     }
 
-    public static function generate(int $tenantId, int $userId, array $params, ?callable $onTaskCreated = null): array
+    public static function generate(int $tenantId, int $userId, array $params, ?callable $onTaskCreated = null, ?string $remixBrief = null): array
     {
-        return self::generateMarketInternal($tenantId, $userId, $params, [], self::APP_CODE, $onTaskCreated);
+        return self::generateMarketInternal($tenantId, $userId, $params, [], self::APP_CODE, $onTaskCreated, $remixBrief);
     }
 
     /**
@@ -163,7 +164,7 @@ class AigcVideoService
         return self::generateMarketInternal($tenantId, $userId, $params, [], $marketAppCode);
     }
 
-    private static function generateMarketInternal(int $tenantId, int $userId, array $params, array $billingOverride = [], string $marketAppCode = self::APP_CODE, ?callable $onTaskCreated = null): array
+    private static function generateMarketInternal(int $tenantId, int $userId, array $params, array $billingOverride = [], string $marketAppCode = self::APP_CODE, ?callable $onTaskCreated = null, ?string $remixBrief = null): array
     {
         $frozen=$marketAppCode===self::APP_CODE?\app\common\service\open_platform\OpenVideoPricing::forRequest($tenantId,$userId):null;
         if($frozen!==null){
@@ -200,6 +201,13 @@ class AigcVideoService
             }
         }
         if (\app\common\service\power\Q4VideoContract::matches((array)$quote['market_snapshot'])) $selection['q4_options'] = \app\common\service\power\Q4VideoContract::options($params);
+        // The existing model snapshot retains the executable prompt for retries. The business task owns the public text.
+        unset($selection['case_remix_task']);
+        if ($remixBrief !== null) {
+            $selection['case_remix_task'] = true;
+            $selection['prompt'] = $params['prompt'];
+            $prompt = $remixBrief;
+        }
         $selection['generation_parameters_signature'] = \app\common\service\power\MarketGenerationRequest::parameterSignature($params);
         $duplicate = self::findRecentMarketDuplicateTask($tenantId, $userId, $prompt, $selection, $params, $marketAppCode);
         if ($duplicate !== null) {
@@ -411,6 +419,8 @@ class AigcVideoService
             if (!in_array((int)$row['app_task_id'],array_map('intval',$owned),true)
                 || !self::matchesSubmissionIntent((array)$row['model_json'],$requestKey)) continue;
             if (($row['model_json']['generation_parameters_signature'] ?? '') !== ($selection['generation_parameters_signature'] ?? '')) continue;
+            if (($row['model_json']['case_remix_task'] ?? false) !== ($selection['case_remix_task'] ?? false)) continue;
+            if (!empty($selection['case_remix_task']) && ($row['model_json']['prompt'] ?? '') !== $selection['prompt']) continue;
             if (($row['model_json']['q4_options'] ?? []) !== ($selection['q4_options'] ?? [])) continue;
             if (($row['model_json']['effect_snapshot']['version'] ?? '') !== ($selection['effect_snapshot']['version'] ?? '')) continue;
             if (in_array((string)$row['status'], ['failed', 'canceled'], true)) {
@@ -796,7 +806,8 @@ class AigcVideoService
             $native=\app\common\service\power\MarketVideoRuntimeService::prepareRequest($snapshot,$params)->nativeInput;
             if(($native['model']??null)!==$params['advanced_params']['model'])throw new Exception('历史生成型号不能被替换，请重新选择');
         }
-        return self::generate($tenantId, (int)$task['user_id'], $params);
+        $brief = !empty($task['model_json']['case_remix_task']) ? (string)$task['prompt'] : CaseRemixTemplates::legacyDisplayBrief((string)$task['prompt']);
+        return self::generate($tenantId, (int)$task['user_id'], $params, null, $brief);
     }
 
     private static function retryRequest(array $task): array
@@ -805,7 +816,7 @@ class AigcVideoService
         $frozen=\app\common\service\power\MarketGenerationSchema::array($task['pricing_snapshot']??[]);
         $params=[
             ...array_intersect_key((array)($model['q4_options'] ?? []), array_flip(\app\common\service\power\Q4VideoContract::OPTIONS)),
-            'prompt' => $task['prompt'],
+            'prompt' => !empty($model['case_remix_task']) ? $model['prompt'] : $task['prompt'],
             'effect_id' => (string)($model['effect_snapshot']['id'] ?? ''),
             ...(!empty($model['effect_snapshot']['instruction']) ? ['effect_prompt'=>$model['effect_snapshot']['instruction']] : []),
             'negative_prompt' => $task['negative_prompt'],
@@ -1051,6 +1062,19 @@ class AigcVideoService
 
     private static function appendTaskModelDisplay(array &$task): void
     {
+        $publicBrief = !empty($task['model_json']['case_remix_task'])
+            ? (string)$task['prompt'] : CaseRemixTemplates::legacyDisplayBrief((string)($task['prompt'] ?? ''));
+        if ($publicBrief !== null) {
+            $task['prompt'] = $publicBrief;
+            // model_json is also read by the history detail and re-edit views.
+            $model = $task['model_json'] ?? [];
+            if (is_array($model)) {
+                $model['prompt'] = $publicBrief;
+                if (isset($model['params']['prompt'])) $model['params']['prompt'] = $publicBrief;
+                if (isset($model['effect_snapshot']['user_prompt'])) $model['effect_snapshot']['user_prompt'] = $publicBrief;
+                $task['model_json'] = $model;
+            }
+        }
         $effect = $task['model_json']['effect_snapshot'] ?? [];
         $task['effect'] = $effect ? array_intersect_key($effect, array_flip(['id', 'name', 'version', 'instruction'])) : null;
         $task['model_name'] = AiTaskRecordService::modelDisplayName($task, self::APP_CODE);

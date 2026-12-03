@@ -48,6 +48,27 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringEndsWith('本站分镜：沿切口移焦，半透明的糖体中散着细小的金色花瓣。', Templates::render($row, $values, null, true));
     }
 
+    public function testDisplayBriefAndPrivateSlotsStaySeparate(): void
+    {
+        $row = Templates::defaults()['osmanthus-gift'];
+        $parts = ['我填写的茶礼。包装：', ['field'=>'packaging'], '。'];
+        $input = ['product_name'=>'我填写的茶礼','packaging'=>'实际包装'];
+        $facts = ['product_name'=>'模型建议名称','packaging'=>'蓝色抽屉盒','selling_points'=>'清香'];
+        [$display] = Templates::resolveBrief($row, $parts, $input, []);
+        [$private, $values] = Templates::resolveBrief($row, $parts, $input, $facts);
+        self::assertSame('我填写的茶礼。包装：实际包装。', $display);
+        self::assertSame('我填写的茶礼', $values['product_name']);
+        self::assertStringContainsString('蓝色抽屉盒', $private);
+        self::assertStringContainsString('清香', $private);
+        $compiled = Templates::render($row, $values, $private, true, true, $facts);
+        self::assertSame($private, Templates::legacyDisplayBrief($compiled));
+        self::assertNull(Templates::legacyDisplayBrief("保留我的分镜\n\nTimestamped prompts\n自写内容"));
+
+        Templates::checkDisplayedPrice(['expected_points'=>'12','expected_sku'=>3], ['user_charge_points'=>12,'sku_id'=>3]);
+        $this->expectExceptionMessage('生成报价已更新');
+        Templates::checkDisplayedPrice(['expected_points'=>10,'expected_sku'=>3], ['user_charge_points'=>12,'sku_id'=>3]);
+    }
+
     public function testRecognitionOnlyFillsUnknownProductDetails(): void
     {
         $row = Templates::defaults()['osmanthus-gift'];
@@ -154,6 +175,12 @@ final class CaseRemixTemplatesTest extends TestCase
                 self::assertSame('图片模板识别回填后即完成', $error->getMessage());
             }
         }
+        $newImage = ['case_remix'=>array_replace($input['case_remix'], [
+            'display_brief'=>'我填写的茶礼','brief_text'=>'我填写的茶礼','brief_parts'=>'["我填写的茶礼"]','asset_ids'=>[],
+        ])];
+        $quoted = Templates::generation(1, 'image', $newImage, false, $displayBrief);
+        self::assertSame('我填写的茶礼', $displayBrief);
+        self::assertStringContainsString('Timestamped prompts', $quoted['prompt']);
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>2], $defaults);
         self::assertSame([], Templates::rows(1, true));

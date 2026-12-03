@@ -25,8 +25,13 @@ class GenerateController extends BaseApiController
     public function index()
     {
         try {
-            $params = CaseRemixTemplates::generation((int)$this->request->tenantId, 'video', $this->request->post(), true);
-            $result = AigcVideoService::generate((int)$this->request->tenantId, $this->userId, $params);
+            $tenant = (int)$this->request->tenantId;
+            $request = $this->request->post();
+            $params = CaseRemixTemplates::generation($tenant, 'video', $request, true, $displayBrief, $this->userId);
+            if (isset($request['case_remix']['expected_points'])) {
+                CaseRemixTemplates::checkDisplayedPrice($request['case_remix'], AigcVideoService::estimate($tenant, $params));
+            }
+            $result = AigcVideoService::generate($tenant, $this->userId, $params, null, $displayBrief);
             return $this->success('生成成功', $result);
         } catch (Throwable $e) {
             return $this->fail($this->formatSubmitError($e));
