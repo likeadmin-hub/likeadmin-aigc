@@ -109,7 +109,7 @@ final class OpenManagement
         $global=OpenStore::settings(0);
         return OpenStore::settings($tenantId)+['platform_enabled'=>$global['enabled'],'platform_models'=>$global['models'],'platform_apps'=>$global['apps']];
     }
-    /** Independent API exposure; never changes price, SKU shelf, or contract publication. */
+    /** Market API exposure is independent from price and SKU shelf settings. */
     public static function setMarketExposure(int $tenantId,array $productIds,bool $enabled,bool $platform,array $appCodes=[]): array
     {
         if($appCodes){
@@ -282,7 +282,7 @@ final class OpenManagement
         $settings=OpenStore::requireEnabled($tenantId);
         if(empty($settings['features']['playground'])||empty(OpenStore::settings(0)['features']['playground']))throw new OpenException('feature_disabled','在线调试已关闭',403);
         try{OpenPolicy::validateInput($params);}catch(\InvalidArgumentException $e){throw new OpenException('invalid_request',$e->getMessage());}
-        [$op, $params] = OpenContracts::forQuote($code, $params);
+        [$op, $params] = OpenContracts::forQuote($code, $params, $tenantId);
         OpenSchema::validateRequest($params, $op['input'], $op['method'] !== 'GET' && OpenContracts::contentType($op) === 'application/json');
         OpenMaterials::checkUrls($tenantId, $userId, $params);
         // Directory and history do not reserve a new generation budget.

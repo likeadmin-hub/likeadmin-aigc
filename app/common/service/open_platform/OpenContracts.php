@@ -135,7 +135,7 @@ final class OpenContracts
     }
 
     /** Reject ambiguous published selectors, including collisions on omitted fields. */
-    private static function selectorsOverlap(array $left, array $right): bool
+    public static function selectorsOverlap(array $left, array $right): bool
     {
         $a = self::selectorConditions($left);
         $b = self::selectorConditions($right);
@@ -210,16 +210,27 @@ final class OpenContracts
         return self::operation($row, $config, $bindings, $registered);
     }
 
-    public static function match(string $method, string $path, array $params, bool $normalize=false): array
+    public static function match(string $method, string $path, array $params, bool $normalize=false, int $tenantId=0): array
+    {
+        $published = self::publishedRows('market', $method, $path);
+        $matched = self::uniqueMatch($published, $method, $path, $params, $normalize);
+        if ($matched === null && $tenantId > 0) {
+            $market = OpenMarketOperations::forRequest($tenantId, $method, $path, $params, $published);
+            $matched = self::uniqueMatch($market, $method, $path, $params, $normalize);
+        }
+        if ($matched === null) throw new OpenException('not_found','接口未开放或没有可调用规格',404);
+        return $matched;
+    }
+
+    private static function uniqueMatch(array $rows, string $method, string $path, array $params, bool $normalize): ?array
     {
         $matched = null;
-        foreach (self::publishedRows('market', $method, $path) as $row) {
+        foreach ($rows as $row) {
             $candidate = self::matchVersion($row, $method, $path, $params, $normalize);
             if ($candidate === null) continue;
             if ($matched !== null) throw self::ambiguous();
             $matched = $candidate;
         }
-        if ($matched === null) throw new OpenException('not_found','接口尚未发布或模型未开放',404);
         return $matched;
     }
 
@@ -230,11 +241,16 @@ final class OpenContracts
         }
     }
 
-    public static function forQuote(string $code, array $params): array
+    public static function forQuote(string $code, array $params, int $tenantId=0): array
     {
         $row = OpenStore::table('contract')->where(['code'=>$code,'kind'=>'market','status'=>'published'])
             ->order('version', 'desc')->find();
-        if (!$row) throw new OpenException('not_found', '请选择已发布的商城接口', 404);
+        if (!$row && $tenantId > 0 && preg_match('/^market\.p([1-9][0-9]*)\.[a-z0-9_]+\.s[1-9][0-9]*$/D', $code, $match)) {
+            $published = OpenStore::table('contract')->where(['kind'=>'market','status'=>'published'])->select()->toArray();
+            $rows = OpenMarketOperations::forTenant($tenantId, $published, [(int)$match[1]]);
+            $row = array_column($rows, null, 'code')[$code] ?? null;
+        }
+        if (!$row) throw new OpenException('not_found', '请选择已开放的商城接口', 404);
         $config = OpenStore::json($row['config']);
         $normalize = $row['method'] === 'GET' || self::contentType($config) === 'multipart/form-data';
         // The console sends URL/form values as text, even when its editor uses JSON.
@@ -245,7 +261,7 @@ final class OpenContracts
             // Historical operations quote zero and use the owned task receipt at execution time.
             $operation = in_array($config['role'], ['query','cancel'], true)
                 ? self::matchVersion($row, $row['method'], $row['path'], $params, $normalize)
-                : self::match($row['method'], $row['path'], $params, $normalize);
+                : self::match($row['method'], $row['path'], $params, $normalize, $tenantId);
         } catch (OpenException $error) {
             if ($error->errorType !== 'not_found') throw $error;
             $operation = null;

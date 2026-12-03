@@ -18,7 +18,7 @@ Db::startTrans();try{
  $items=C::forConsole($tenant,1);$found=$find($items);check(count($found)===1,'Unpublished market product missing from console discovery');$item=$found[0];
  check($item['category_code']==='audio'&&$item['category_name']==='音频生成'&&$item['prices'][0]['price']===29.,'Market classification or effective retail mismatch');
  check($item['marketing_tags']===['recommended'],'Market recommendation missing from console discovery');
- check(!$item['available']&&$item['operations']===[]&&$item['reason']==='接口尚未发布','Discovery implicitly published executable API');
+ check(!$item['available']&&$item['operations']===[]&&$item['reason']==='本站尚未开通此 API','Discovery exposed an unopened API');
  check(!str_contains(S::encode($item),'never_public_fixture')&&!str_contains(S::encode($item),'platform_sale_points'),'Console leaked supplier payload/cost');
  check(count(array_filter($items,fn($item)=>$item['kind']==='tool'&&$item['category_code']==='tools'))===27,'Tools not kept in their own category');
  check(!$find(C::forUser($tenant,1)),'Unpublished console product reached protocol directory');

@@ -27,7 +27,9 @@ final class OpenDirectory
     public static function products(array $key): array
     {
         $tenant=(int)$key['tenant_id'];$local=OpenStore::settings($tenant);$global=OpenStore::settings(0);$scopes=OpenStore::json($key['scopes']);$products=[];
-        foreach(OpenStore::table('contract')->where(['kind'=>'market','status'=>'published'])->where('product_id','>',0)->select()->toArray() as $row){$id=(string)$row['product_id'];if(isset($products[$id])||!in_array($id,$global['models'],true)||!in_array($id,$local['models'],true)||$scopes&&!in_array('market',$scopes,true)&&!in_array($id,$scopes,true))continue;
+        $published=OpenStore::table('contract')->where(['kind'=>'market','status'=>'published'])->select()->toArray();
+        $generated=OpenMarketOperations::forTenant($tenant, $published, $scopes&&!in_array('market',$scopes,true)?$scopes:null);
+        foreach([...$published,...$generated] as $row){$id=(string)$row['product_id'];if(isset($products[$id])||!in_array($id,$global['models'],true)||!in_array($id,$local['models'],true)||$scopes&&!in_array('market',$scopes,true)&&!in_array($id,$scopes,true))continue;
             $product=TenantPowerMarketService::detail($tenant,(int)$id);if(!$product||empty($product['status'])||!array_filter($product['skus'],fn($s)=>!empty($s['sale_status'])))continue;$products[$id]=$product;
         }return $products;
     }
@@ -91,7 +93,21 @@ final class OpenDirectory
     private static function tasks(array $key,array $params): array
     {
         $page=max(1,(int)($params['page']??1));$size=min(100,max(1,(int)($params['per_page']??20)));$q=OpenStore::owner('request',(int)$key['tenant_id'],(int)$key['user_id'])->where('kind','market')->where('upstream_task_id','<>','');
-        $scopes=OpenStore::json($key['scopes']);if($scopes&&!in_array('market',$scopes,true)){$ids=OpenStore::table('contract')->whereIn('product_id',array_values(array_filter($scopes,'ctype_digit')))->column('id');$q->whereIn('contract_id',$ids?:[-1]);}
+        $scopes = OpenStore::json($key['scopes']);
+        if ($scopes && !in_array('market', $scopes, true)) {
+            $productIds = array_values(array_filter(array_map('strval', $scopes), 'ctype_digit'));
+            $contractIds = $productIds ? OpenStore::table('contract')->whereIn('product_id', $productIds)->column('id') : [];
+            $q->where(function ($scope) use ($contractIds, $productIds) {
+                $scope->whereIn('contract_id', $contractIds ?: [-1]);
+                if ($productIds) {
+                    $placeholders = implode(',', array_fill(0, count($productIds), '?'));
+                    $scope->whereOr(function ($generated) use ($placeholders, $productIds) {
+                        $generated->where('contract_id', 0)
+                            ->whereRaw('JSON_UNQUOTE(JSON_EXTRACT(snapshot, ?)) IN (' . $placeholders . ')', ['$.product_id', ...$productIds]);
+                    });
+                }
+            });
+        }
         $states=['pending'=>['accepted','pending_confirmation'],'processing'=>['running','pending_usage'],'completed'=>['success','completed'],'failed'=>['failed'],'cancelled'=>['cancelled','canceled']];if(isset($states[$params['status']??'']))$q->whereIn('status',$states[$params['status']]);
         if(!empty($params['type']))$q->whereRaw('JSON_UNQUOTE(JSON_EXTRACT(snapshot, ?)) = ?', ['$.contract.task_type',(string)$params['type']]);$total=(clone $q)->count();$rows=$q->order('id','desc')->page($page,$size)->select()->toArray();$tasks=[];
         foreach($rows as $row){$snapshot=OpenStore::json($row['snapshot']);$contract=$snapshot['contract']??[];$type=(string)($contract['task_type']??'');if(!empty($params['type'])&&$params['type']!==$type)continue;

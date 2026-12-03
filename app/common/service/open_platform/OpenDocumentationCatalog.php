@@ -6,11 +6,12 @@ use app\common\service\power\{MarketHealth,PowerMarketService,TenantPowerMarketS
 /** Live, read-only references. Discovery does not create contracts or authorize calls. */
 final class OpenDocumentationCatalog
 {
-    public static function build(int $tenantId): array
+    public static function build(int $tenantId, ?array &$marketRows = null): array
     {
         $local=OpenStore::settings($tenantId);$global=OpenStore::settings(0);
         $published=OpenStore::table('contract')->where('status','published')->order('id','asc')->select()->toArray();
-        $byProduct=[];$byTool=[];
+        $byProduct=[];$byTool=[];$marketRows=[];
+        $marketPublished=array_values(array_filter($published,static fn($row)=>$row['kind']==='market'));
         foreach($published as $row){if($row['kind']==='market')$byProduct[(int)$row['product_id']][]=$row;else $byTool[$row['method'].' '.$row['path']]=$row;}
         $products=TenantPowerMarketService::documentationProducts($tenantId);$modelCounts=[];
         $healthOptions = array_map(static fn(array $product): array => ['market_product_id' => (int)$product['id']], $products);
@@ -25,6 +26,13 @@ final class OpenDocumentationCatalog
             $group=$model?$category:(string)($meta['app_name']??$product['upstream_app_code']??'应用接口');
             $selected=in_array((string)$id,$local['models'],true)&&in_array((string)$id,$global['models'],true);
             $compiled=OpenMarketContractCompiler::compileProduct($product,[],[],($modelCounts[$product['upstream_model_code']??'']??0)>1);
+            if ($selected && $local['enabled'] && $global['enabled']) {
+                $generated = OpenMarketOperations::rows($compiled, $marketPublished);
+                foreach ($generated as $row) {
+                    $byProduct[$id][] = $row;
+                    $marketRows[] = $row;
+                }
+            }
             $referenceRoutes=[];foreach($compiled['documentation_routes']??[] as $definition)$referenceRoutes[$definition['method'].' '.$definition['path']]=$definition;
             $routes=array_fill_keys(array_keys($referenceRoutes),[]);foreach($compiled['candidates'] as $candidate){$route=$candidate['method'].' '.$candidate['path'];$routes[$route][]=$candidate;}
             foreach($byProduct[$id]??[] as $row){$route=$row['method'].' '.$row['path'];if(!isset($routes[$route]))$routes[$route]=[];}
@@ -45,7 +53,7 @@ final class OpenDocumentationCatalog
                 $first['summary']=(string)$product['name'];$first['description']=self::text((string)($product['description']??''));
                 $first['protocol_label']=['openai_chat'=>'Chat Completions','openai_completions'=>'Completions','openai_responses'=>'Responses','anthropic_messages'=>'Messages','gemini_contents'=>'Gemini','model_task'=>'异步任务','application_api'=>'应用接口'][$definition['protocol']??'']??'';
                 $first['section']=$model?'模型 API':'应用 API';$first['category']=$category;$first['group']=self::text($group);$first['model']=$compiled['model_code'];
-                $first['x-catalog-entry']=true;$first['x-product-id']=$id;$first['x-api-selected']=$selected;
+                $first['x-catalog-entry']=true;$first['x-market-managed']=empty($first['x-contract-version']);$first['x-product-id']=$id;$first['x-api-selected']=$selected;
                 if (isset($healthByProduct[$id])) $first['x-market-health-24h'] = $healthByProduct[$id];
                 $first['x-contract-variants']=$variants;$first['x-prices']=array_map(static fn($sku)=>['sku_key'=>$sku['sku_key'],'title'=>(string)($sku['title']??''),'price'=>(float)$sku['sale_points'],'unit'=>$sku['usage_unit'],'unit_label'=>$model&&($product['model_type']??'')==='image'&&$sku['usage_unit']==='per_call'?'成功图片':'','unit_size'=>(float)$sku['usage_unit_size'],'sale_status'=>(int)$sku['sale_status']===1]+(isset($sku['token_rates']) ? ['effective_rate_config'=>$sku['token_rates']['sale']] : [])+OpenNativeImageItems::publicPrices($sku)+array_intersect_key($sku,array_flip(['billing_basis','bills_reference_images'])),$product['skus']);
                 $entries[]=self::sanitize($first);
@@ -86,7 +94,7 @@ final class OpenDocumentationCatalog
     private static function published(array $row): array
     {
         $config=OpenContracts::decodeConfig($row['config']);$op=self::reference($row['code'],$config['title']??$row['code'],$config['input'],$config['example']??[],OpenDocuments::publicResponses($config));
-        $type=OpenContracts::contentType($config);$body=reset($op['requestBody']['content']);$op['requestBody']['content']=[$type=>$body];$op['description']=$config['description']??'';$op['x-billable']=(bool)($config['billable']??false);$op['x-published']=true;$op['x-contract-version']=(int)$row['version'];$op['x-billing-description']=$config['billing_description']??'';$op['x-sku-ids']=array_column($config['billing']??[],'sku_id');
+        $type=OpenContracts::contentType($config);$body=reset($op['requestBody']['content']);$op['requestBody']['content']=[$type=>$body];$op['description']=$config['description']??'';$op['x-billable']=(bool)($config['billable']??false);$op['x-published']=true;$op['x-market-managed']=empty($row['id']) && empty($row['version']);$op['x-contract-version']=(int)$row['version'];$op['x-billing-description']=$config['billing_description']??'';$op['x-sku-ids']=array_column($config['billing']??[],'sku_id');
         if($row['method']==='GET'){unset($op['requestBody']);foreach($config['input']['properties']??[] as $name=>$field)$op['parameters'][]=['name'=>$name,'in'=>'query','required'=>in_array($name,$config['input']['required']??[],true),'schema'=>$field,'description'=>$field['description']??'','example'=>$config['example'][$name]??$field['example']??$field['default']??null];}
         preg_match_all('/\{([a-z_]+)\}/',$row['path'],$captures);foreach($captures[1] as $name)$op['parameters'][]=['name'=>$name,'in'=>'path','required'=>true,'schema'=>['type'=>'string']];
         return $op;
@@ -99,7 +107,7 @@ final class OpenDocumentationCatalog
     {
         return preg_replace('#https?://[^\s<>"\x27]+#u','https://example.com/resource',$value)??$value;
     }
-    private static function sanitize(array $data): array
+    public static function sanitize(array $data): array
     {
         $data=OpenPolicy::publicData($data);
         foreach($data as $key=>&$value){if(is_array($value))$value=self::sanitize($value);elseif($value instanceof \stdClass)$value=(object)self::sanitize((array)$value);elseif(is_string($value))$value=self::text($value);}

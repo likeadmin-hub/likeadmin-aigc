@@ -205,14 +205,16 @@ class TenantPowerMarketService
     }
 
     /** Documentation discovery is independent of whether a SKU is currently for sale. */
-    public static function documentationProducts(int $tenantId): array
+    public static function documentationProducts(int $tenantId, ?array $ids = null): array
     {
-        return MarketCatalogReadScope::run(static fn(): array => self::readDocumentationProducts($tenantId));
+        return MarketCatalogReadScope::run(static fn(): array => self::readDocumentationProducts($tenantId, $ids));
     }
 
-    private static function readDocumentationProducts(int $tenantId): array
+    private static function readDocumentationProducts(int $tenantId, ?array $ids): array
     {
-        $products = PowerMarketProduct::where('status', 1)->order('id', 'asc')->select()->toArray();
+        $query = PowerMarketProduct::where('status', 1);
+        if ($ids !== null) $query->whereIn('id', $ids);
+        $products = $query->order('id', 'asc')->select()->toArray();
         if (!$products) return [];
         $skus = PowerMarketSku::whereIn('product_id', array_column($products, 'id'))->where('status', 1)->select()->toArray();
         $skus = self::applyTenantPrices($tenantId, $skus);

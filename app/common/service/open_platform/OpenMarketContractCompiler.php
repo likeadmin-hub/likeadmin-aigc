@@ -53,6 +53,16 @@ final class OpenMarketContractCompiler
         if ($requestDefinition) $requestSource = $requestDefinition['request_schema'];
         $normal = OpenSchemaNormalizer::normalize($requestSource);
         $input = $normal['schema']; $base = $normal['blockers'];
+        // Native image references are URL strings. Some catalogue field maps wrap the string in an item child.
+        $imageUrls = $input['properties']['image_urls'] ?? [];
+        $imageItems = $imageUrls['items']['properties'] ?? [];
+        $imageExample = $imageUrls['example'] ?? $imageUrls['default'] ?? [];
+        if (!isset($review['input']) && ($product['model_type'] ?? '') === 'image'
+            && ($imageUrls['type'] ?? '') === 'array' && is_array($imageItems) && array_keys($imageItems) === ['item']
+            && ($imageItems['item']['type'] ?? '') === 'string'
+            && is_array($imageExample) && $imageExample && count(array_filter($imageExample, 'is_string')) === count($imageExample)) {
+            $input['properties']['image_urls']['items'] = $imageItems['item'];
+        }
         $defaults = (array)($meta['default_params'] ?? $requestDefinition['default_params'] ?? []);
         $schemaSources = $requestDefinition ? ['input' => $requestDefinition['trace']] : [];
         $doc = (string)($meta['developer_doc_content'] ?? ''); $jsonExamples = self::documentExamples($doc);
@@ -117,7 +127,7 @@ final class OpenMarketContractCompiler
         $taskRoot = isset($responses['200']['content']['application/json']['schema']['properties']['task_id']);
         $nativeMedia = OpenNativeMarketPricing::supports($product);
         $skus = []; $candidates = []; $drafts = []; $signatures = [];
-        foreach ($product['skus'] ?? [] as $sku) { $key = OpenPolicy::fingerprint(OpenStore::json($sku['locked_params'] ?? [])); $signatures[$key] = ($signatures[$key] ?? 0) + 1; }
+        foreach ($product['skus'] ?? [] as $sku) { if (empty($sku['sale_status'])) continue; $key = OpenPolicy::fingerprint(OpenStore::json($sku['locked_params'] ?? [])); $signatures[$key] = ($signatures[$key] ?? 0) + 1; }
         foreach ($product['skus'] ?? [] as $sku) {
             $locked = OpenStore::json($sku['locked_params'] ?? []);
             $character=OpenCharacterInputPricing::supports($product,$sku);
