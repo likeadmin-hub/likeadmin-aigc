@@ -1,0 +1,1 @@
+function e(e={}){var t;const r=(null==(t=e.generation_snapshot)?void 0:t.create_time)||e.create_time||e.created_at||e.create_at||e.createTime,a=Number(r);if(Number.isFinite(a)&&a>0)return a>1e11?Math.floor(a/1e3):a;const i="string"==typeof r?Date.parse(r):NaN;return Number.isFinite(i)?Math.floor(i/1e3):0}export{e as a};
