@@ -22,18 +22,24 @@ final class PosterRemakeService
         'pace_shift' => ['id' => 'pace_shift', 'version' => 1, 'name' => '运动活力', 'ratio' => '3:4'],
     ];
     private const PRESET_PROMPT_VERSION = 2;
-    private const REFERENCE_PROMPT_VERSION = 3;
+    private const REFERENCE_PROMPT_VERSION = 4;
     private const DEFAULT_QUALITY = '2k';
     private const MAX_PRODUCTS = 1;
-    private const LEGACY_REFERENCE_DEFAULT_HASH = 'ffc079fb9e5438dd78e0e2955db1e38a78ebd650c2c85c5ee80d8272e66a53d7';
+    private const LEGACY_REFERENCE_DEFAULT_HASHES = [
+        'ffc079fb9e5438dd78e0e2955db1e38a78ebd650c2c85c5ee80d8272e66a53d7',
+        '8233d554bed5c1f4e7db6f0017977b52a883bb0d1991ff2eea01a139f6d285f3',
+    ];
     private const REFERENCE_PROMPT = <<<'PROMPT'
-延续参考海报的画面层级、标题区和正文区的位置、字体层级、对齐方式、留白、光影与背景质感。按新商品的形状和比例适配原主体区域，保持文字安全区。用户没有提供新文案时，可保留留白，或只使用从新商品图可确认的简短文字。
+延续参考海报的画面层级、留白、光影和背景质感。按新主体的形状与比例适配原主体区域，沿用文字与主体之间的图层和遮挡关系。
 PROMPT;
     private const REFERENCE_REPLACEMENT_RULES = <<<'PROMPT'
-图1是待编辑的参考海报，提供场景、构图和原商品位置。图2是唯一的新商品来源。
-原位替换：定位图1的原商品，移除其全部可见部件、包装、残影、旧投影与倒影，修补露出的背景。把图2的商品放在原主体占据的区域，匹配场景透视、占比、遮挡和光线，为新商品重建接触阴影。保留与原商品无关的配景和人物。
-图2商品必须是唯一的广告主体，保持它可辨识的真实外形、颜色、材质与包装标识。原商品不得留在任何位置，不得移到旁边当陪衬、与新商品并排或拼成混合商品。
-同时清除图1原广告的所有品牌字样、标志、商品文案、价格、日期、签名、水印和二维码，包括散落在背景或画面角落的内容。图1上的文字只能提供排版位置，成品文案只可依据图2和用户明确提供的新内容。
+图1是待编辑的海报。图2是替换主体的唯一来源，可以是人物或物品。
+第一步：先判断图1的广告主体是什么，再识别图2要替换进去的主体。结合视觉焦点、清晰度、构图、占比和标题指向确定主体；将背景路人、虚化或局部入镜的人、道具与真正的广告主体区分开。海报以居中模特为视觉焦点时，即使展示模特身上的衣物，也把模特整个人判为主体。
+第二步：按判断结果执行原位替换。
+· 人物主体：移除图1主体的完整人物，包括可见的脸、头发、身体、衣服和配饰。图2有明确人物时，使用图2的整个人物，保持其脸部特征、发型、体型、服装及配饰，适配原主体所在区域的透视、尺度、受光与遮挡。不要保留图1模特的头脸或身体，不做换装、换脸或人物拼接。图2只有物品时，用该物品占据原主体区域，画面中不保留原模特，也不补造新模特。
+· 物品主体：完整移除图1的原物品及其可见部件、投影和倒影，把图2的主体放入原位置。图2的物品应保留可辨识的形状、颜色、材质、包装和标识。保留图1里与主体无关的背景、道具和陪衬人物。
+· 未见明确的视觉主体时，沿用图1版式中留给视觉元素的位置来放置图2主体，保留文字与背景。
+第三步：图1中独立于原主体的可读文字默认原样保留，包括标题、正文和装饰文字。保持原词、大小写、语言、换行、字号层级、颜色、位置以及与主体的前后遮挡。仅在用户明确要求时修改指定的文字。旧主体本身携带的文字和标识随主体一起替换。
 PROMPT;
     private const PRESET_PROMPT = <<<'PROMPT'
 创作一张有复古丝网印刷和纸质拼贴质感的商品海报。主商品位于中下部，完整保留其真实轮廓、结构、比例、包装文字和可辨识标志。用黑白灰三色网点的大小与密度重建表面明暗，让商品呈现平面的印刷效果。可在少量结构区域使用贴合形状的哑光粉色色块。
@@ -175,7 +181,7 @@ PROMPT;
         $stored = json_decode($value, true);
         $referencePrompt = (string)($stored['reference_prompt'] ?? '');
         // The admin form previously persisted the bundled default alongside model changes.
-        if ($referencePrompt === '' || hash('sha256', $referencePrompt) === self::LEGACY_REFERENCE_DEFAULT_HASH) {
+        if ($referencePrompt === '' || in_array(hash('sha256', $referencePrompt), self::LEGACY_REFERENCE_DEFAULT_HASHES, true)) {
             $referencePrompt = self::REFERENCE_PROMPT;
         }
         $settings = [
@@ -383,14 +389,18 @@ PROMPT;
         $copy = array_filter([
             '标题' => $snapshot['title'], '卖点' => $snapshot['selling_points'], '补充要求' => $snapshot['requirements'] ?? '',
         ], static fn(string $value): bool => $value !== '');
-        $prompt = "生成一张画幅为{$snapshot['ratio']}的商品广告海报。\n{$roles}\n{$instruction}\n"
-            .'保留当前商品的包装及真实标识。商品原有包装文字保持原样，正文清晰可读。文案依据可见商品及用户提供的事实，避免虚构品牌、功效、价格、时间、署名和二维码。';
+        $prompt = "生成一张画幅为{$snapshot['ratio']}的商品广告海报。\n{$roles}\n{$instruction}";
+        if (!$reference) {
+            $prompt .= "\n保留当前商品的包装及真实标识。商品原有包装文字保持原样，正文清晰可读。文案依据可见商品及用户提供的事实，避免虚构品牌、功效、价格、时间、署名和二维码。";
+        }
         if ($copy) {
-            $prompt .= "\n将以下内容作为当前商品的新文案和排版要求，保留明确提供的原文及语言："
+            $prompt .= ($reference
+                ? "\n按下列用户要求执行明确指定的改动，未指定修改的原海报文案继续保留："
+                : "\n将以下内容作为当前商品的新文案和排版要求，保留明确提供的原文及语言：")
                 .json_encode($copy, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
         }
         if ($reference) {
-            $prompt .= "\n最终检查（主体替换规则优先于其他要求）：图2商品已原位替换图1的商品，原商品及其品牌、旧文案和残影在整张成品中均不可见；如仍出现，先重做替换，再输出一张完成的海报。";
+            $prompt .= "\n最终检查（主体替换规则优先）：图2主体已经原位替换图1主体，原主体未残留在任何位置。两张图的主体均为人物时，成品的脸、发型、身体及着装均来自图2人物。图1中未要求改动的独立文字仍可读，海报版式和文字层级仍清楚。只输出最终成品图。";
         }
         return $prompt;
     }
