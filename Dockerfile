@@ -62,19 +62,14 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
 
 FROM app AS product-detail-worker
 
-ENV AIGC_PRODUCT_DETAIL_PYTHON=/opt/aigc-product-detail/bin/python \
-    AIGC_PRODUCT_DETAIL_FONTS=/opt/aigc-product-detail/fonts
-
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-        fonts-noto-cjk fonts-noto-core libfribidi0 python3-venv \
+        imagemagick pango1.0-tools fontconfig fonts-noto-cjk fonts-noto-core \
         tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr-chi-tra \
         tesseract-ocr-jpn tesseract-ocr-kor tesseract-ocr-rus \
         tesseract-ocr-ara tesseract-ocr-hin tesseract-ocr-tha; \
-    python3 -m venv /opt/aigc-product-detail; \
-    "$AIGC_PRODUCT_DETAIL_PYTHON" -m pip install --no-cache-dir -r app/apps/aigc_product_detail/worker/requirements.txt; \
-    "$AIGC_PRODUCT_DETAIL_PYTHON" app/apps/aigc_product_detail/worker/prepare-fonts.py; \
+    php app/apps/aigc_product_detail/worker/render.php --check; \
     rm -rf /var/lib/apt/lists/*
 
 HEALTHCHECK NONE

@@ -8,7 +8,7 @@
 
 Docker Compose 默认启动 `product-detail-worker`，镜像包含渲染依赖、Noto 字体和 OCR。它与 Web PHP 共用私有 `runtime`、上传和存储卷。通用 `ai-worker` 继续处理上游生图结果、资源转存和积分结算。
 
-宝塔使用现有的统一 AI 守护进程启动 A+ worker。启动时检查 Python、Pillow 的 RAQM 支持及 Noto 字体。缺少虚拟环境时在本站 `runtime` 中配置，依赖可用后才领取任务。以 root 启动的统一守护可以通过 Debian 或 RHEL 9 的系统仓库补齐宿主机依赖，随后以站点 PHP 用户运行 A+。以站点用户启动时，使用宿主机已安装的 Python、字体和 FriBidi。已有 `AIGC_PRODUCT_DETAIL_PYTHON` 和 `AIGC_PRODUCT_DETAIL_FONTS` 配置通过验证后继续使用。详见 [渲染环境与字体许可](worker/README.md)。
+宝塔使用现有的统一 AI 守护进程启动 A+ Worker。启动时检查 PHP GD、ImageMagick、Pango 和 Noto 字体。以 root 启动的守护可通过系统软件源补齐宿主机依赖，再以站点 PHP 用户运行 A+。已有 `AIGC_PRODUCT_DETAIL_FONTS` 配置可继续使用。Web 和 Worker 共享私有产物目录。详见 [渲染环境与字体](worker/README.md)。
 
 涉及后台代码的系统升级提交后，既有周期命令在更新锁释放后通知本站托管的 A+ worker 收尾并重载。排版环境未就绪时，worker 在统一守护日志记录原因并重试准备。Docker 部署从 `product-detail-worker` 镜像获取依赖，更新时同步更新该服务。
 
@@ -51,4 +51,4 @@ Docker Compose 默认启动 `product-detail-worker`，镜像包含渲染依赖�
 
 - 平台端「创作配置」可保存默认配置，租户未单独保存时继承平台配置。启用智能生成时需要同时填写视觉策划模型、分屏生图模型及各自的提示词。选定的生图分辨率至少要有一个支持商品参考图、可按张报价的画面比例。
 - 策划按市场输入和输出 Token 的实际用量结算。生图按配置的分辨率、画面比例和屏数报价。
-- 复杂文字需要 Pillow RAQM 和对应本地字体。阿拉伯语、印地语、泰语分别使用 `NotoSansArabic`、`NotoSansDevanagari`、`NotoSansThai` 的 Regular/Bold 字重。可补充各语言 Noto Sans 字体用于缺失字形的环境。
+- 多语言排版由 Pango 使用本地字体完成。阿拉伯语、印地语和泰语分别使用 Noto Sans Arabic、Noto Sans Devanagari 和 Noto Sans Thai 的 Regular/Bold 字重。
