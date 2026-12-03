@@ -14,7 +14,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 {
     protected const TYPE = 'case_gallery_remix';
     private const BUILTIN = 'osmanthus-gift';
-    private const ART = 'resource/image/case-gallery/osmanthus-gift.png';
+    private const ART = 'resource/image/case-gallery/cherry-blossom-pastries.png';
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
 
     public static function defaults(): array
@@ -54,6 +54,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return array_values($rows);
     }
 
+    public static function find(int $tenant, string $id, array $defaults): ?array
+    {
+        $row = parent::find($tenant, $id, $defaults);
+        return $row === null ? null : self::currentRecipe($row, $defaults);
+    }
+
     public static function visionTemplate(int $tenant, array $input): array
     {
         $defaults = self::defaults();
@@ -61,7 +67,6 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!$row || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
         }
-        $row = self::currentRecipe($row, $defaults);
         if ($row['kind'] !== 'image' && !self::usesProductRecipe($row, $defaults)) {
             throw new InvalidArgumentException('当前模板不支持商品图识别');
         }
@@ -88,9 +93,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $knownRecipes = [
             '1c0636c61f4ed6d63be955dfb08a459dba0efa6fad3021c3fc79bcc1912ee45a' => 'e577b616310b6746df0f3686aa7d7dbd427dd0c015c37feaed20b5bbb08aa945',
             'a8413293a8d5a9ca4e591d74b7ee80c9bfac0a0d229e918c8320063b6708c362' => '720e54b2753778b1167a949def445e5effb130a11f14e95921bc6b70d5c21e7b',
+            '89f54de893f8e582c757b92485ffb28f8dfa49cb21c5f2e02db93d75c7388591' => '874a3a1e75da98c95b98013c4c1513b241df63fbb8af7d7cece54efb4b8722b6',
+            '1baa02c3169dc0d116b69f7c5f8bd9dc81c459120604f827f0b0e4e94203a36a' => '874a3a1e75da98c95b98013c4c1513b241df63fbb8af7d7cece54efb4b8722b6',
         ];
         if ($row['id'] === self::BUILTIN && isset($row['story'], $row['variables'])
             && ($knownRecipes[hash('sha256', $row['story'])] ?? null) === hash('sha256', json_encode($row['variables'], JSON_UNESCAPED_UNICODE))) {
+            // Invalidate drafts opened with the former sample, including tenant copies saved only to change preview media.
+            $row['version']++;
+            if ($row['name'] === '桂花软糖礼盒 · 花窗糖坊') $row['name'] = $defaults[self::BUILTIN]['name'];
             $row['story'] = $defaults[self::BUILTIN]['story'];
             $row['variables'] = $defaults[self::BUILTIN]['variables'];
         }
@@ -257,7 +267,6 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             is_array($params['reference_assets'] ?? null) ? count($params['reference_assets']) : 0
         );
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && !empty($row['reference_file_id']));
-        $recipe = self::currentRecipe($row, $defaults);
         $values = $input['values'];
         $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
         $displayBrief = array_key_exists('display_brief', $input) ? self::text($input, 'display_brief', 10000) : $brief;
@@ -268,7 +277,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
                 || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             // Validate the editable slots and their text before any billable analysis.
-            [$original] = self::resolveBrief($recipe, $parts, $values, []);
+            [$original] = self::resolveBrief($row, $parts, $values, []);
             if (trim($original) !== $displayBrief) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             if ($submit) {
                 $facts = CaseProductVision::recognize($tenant, $user, [
@@ -277,11 +286,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 ])['fields'];
                 $direction = $facts['_remix_direction'] ?? '';
                 unset($facts['_remix_direction']);
-                [$resolved, $values] = self::resolveBrief($recipe, $parts, $values, $facts);
+                [$resolved, $values] = self::resolveBrief($row, $parts, $values, $facts);
                 $brief = trim($resolved) ?: $brief;
             }
         }
-        $params['prompt'] = self::render($recipe, $values, $brief, $productImage,
+        $params['prompt'] = self::render($row, $values, $brief, $productImage,
             $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
         $displayBrief ??= $defaultBrief;
         $params['ratio'] ??= $row['ratio'];

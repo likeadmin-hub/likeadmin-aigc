@@ -1,7 +1,7 @@
 {
   "id": "osmanthus-gift",
-  "version": 1,
-  "name": "桂花软糖礼盒 · 花窗糖坊",
+  "version": 2,
+  "name": "樱花形夹心点心礼盒 · 微缩点心坊",
   "category": "商品展示",
   "kind": "video",
   "sort": 100,
@@ -15,42 +15,42 @@
     {
       "key": "product_name",
       "label": "商品名称",
-      "default": "桂花软糖礼盒"
+      "default": "樱花形夹心点心礼盒"
     },
     {
       "key": "packaging",
       "label": "包装细节",
-      "default": "橙金色方盒、彩色窗棂纹盒盖与四格金色内托"
+      "default": "浅色木纹方盒，素面盒盖斜放，露出盒内的点心"
     },
     {
       "key": "selling_points",
       "label": "商品卖点",
-      "default": "桂花清香，软糯回弹"
+      "default": "粉色樱花造型，花瓣压纹清晰，掀开的外壳露出棕色内馅"
     },
     {
       "key": "botanical",
       "label": "原料或外观细节",
-      "default": "师傅摇动铜筛，让几粒金桂小花落在温热的糖片上。"
+      "default": "镜头穿过盒边虚焦的花枝，落在沿木纹行走的微缩师傅身上。师傅停在一枚花形点心旁，举起反光板。"
     },
     {
       "key": "candy_color",
       "label": "色彩特写",
-      "default": "逆光透过浅琥珀色的糖片，照亮花瓣。"
+      "default": "柔和的侧光扫过浅粉色外壳，花瓣上的细纹投下浅浅的阴影。"
     },
     {
       "key": "candy_shape",
       "label": "产品造型",
-      "default": "圆角方形软糖的边缘轻轻回弹。"
+      "default": "镜头沿圆润的花瓣边缘绕过半圈，从一条放射状压纹移向花心。"
     },
     {
       "key": "cross_section",
       "label": "细节或切面",
-      "default": "沿切口移焦，半透明的糖体中散着细小的金色花瓣。"
+      "default": "焦点转到画面左上方的白盘，停在那枚已经掀开外壳的点心上，棕色内馅贴着粉色壳边。"
     },
     {
       "key": "cutting_tool",
       "label": "工匠动作与工具",
-      "default": "两名师傅抬起细线弓，缓缓切过冷却的软糖。"
+      "default": "一名工匠把小灯放在木盒边，另一名工匠调整灯头，让光贴着点心表面掠过。"
     }
   ],
   "preview_kind": "image",

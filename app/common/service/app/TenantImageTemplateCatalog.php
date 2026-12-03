@@ -37,7 +37,7 @@ abstract class TenantImageTemplateCatalog
     {
         return Db::transaction(static function () use ($tenant, $id, $params, $defaults, $changes): string {
             Db::name('tenant')->where('id', $tenant)->lock(true)->find();
-            $current = $id !== '' ? self::find($tenant, $id, $defaults) : null;
+            $current = $id !== '' ? static::find($tenant, $id, $defaults) : null;
             if ($id !== '' && (!$current || $current['status'] < 0)) throw new InvalidArgumentException('灵感模板不存在');
             if ($current && self::integer($params, 'version', 1, PHP_INT_MAX) !== $current['version']) {
                 throw new InvalidArgumentException('灵感模板已更新，请刷新后重试');

@@ -11,7 +11,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $row = Templates::defaults()['osmanthus-gift'];
         $sample = Templates::render($row, []);
         self::assertSame(7, preg_match_all('/\{\{\w+\}\}/', $row['story']));
-        foreach (['金桂小花','浅琥珀色','细线弓','金色花瓣','「桂花软糖礼盒。」'] as $fact) self::assertStringContainsString($fact, $sample);
+        foreach (['浅色木纹方盒','浅粉色外壳','放射状压纹','棕色内馅','「樱花形夹心点心礼盒。」'] as $fact) self::assertStringContainsString($fact, $sample);
         $values = ['product_name'=>'草莓夹心软糖', 'packaging'=>'粉色抽屉盒', 'selling_points'=>'草莓风味，红色草莓形，白色夹心'];
         $prompt = Templates::render($row, $values);
         self::assertStringContainsString('粉色抽屉盒，工匠沿抽屉方向缓缓拉开包装', $prompt);
@@ -24,7 +24,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('9-11s [旁白] 轻声：「草莓风味。」', $prompt);
         $packagingOnly = Templates::render($row, ['packaging'=>'蓝色抽屉盒']);
         self::assertStringContainsString('沿抽屉方向缓缓拉开', $packagingOnly);
-        self::assertStringContainsString('半透明的糖体中散着细小的金色花瓣', $packagingOnly);
+        self::assertStringContainsString('棕色内馅贴着粉色壳边', $packagingOnly);
         $labelled = Templates::render($row, [], '商品名称：青瓷茶杯。包装：素色纸套。卖点：釉色温润。');
         self::assertStringContainsString('画面对准素色纸套', $labelled);
         self::assertStringContainsString('「釉色温润。」', $labelled);
@@ -41,11 +41,11 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringNotContainsString('桂花', $freePrompt);
         self::assertStringContainsString('「银色保温杯」', $freePrompt);
         self::assertStringEndsWith('「收工，刚刚好。」', $freePrompt);
-        $picked = ['product_name'=>'桂花软糖礼盒', 'packaging'=>'绿盒', 'selling_points'=>'抹茶风味'];
-        self::assertStringEndsWith('「桂花软糖礼盒。」', Templates::render($row, $picked, null, true, true));
+        $picked = ['product_name'=>'樱花形夹心点心礼盒', 'packaging'=>'绿盒', 'selling_points'=>'抹茶风味'];
+        self::assertStringEndsWith('「樱花形夹心点心礼盒。」', Templates::render($row, $picked, null, true, true));
 
         $row['story'] = '本站分镜：{{cross_section}}';
-        self::assertStringEndsWith('本站分镜：沿切口移焦，半透明的糖体中散着细小的金色花瓣。', Templates::render($row, $values, null, true));
+        self::assertStringEndsWith('本站分镜：'.array_column($row['variables'], 'default', 'key')['cross_section'], Templates::render($row, $values, null, true));
     }
 
     public function testDisplayBriefAndPrivateSlotsStaySeparate(): void
@@ -122,14 +122,38 @@ final class CaseRemixTemplatesTest extends TestCase
         $defaults = Templates::defaults();
         $row = reset($defaults);
         $id = $row['id'];
-        self::assertFileExists(public_path().'resource/image/case-gallery/osmanthus-gift.png');
+        $art = 'resource/image/case-gallery/cherry-blossom-pastries.png';
+        self::assertFileExists(public_path().$art);
         self::assertSame(Templates::rows(1, true)[0]['id'], Templates::rows(2, true)[0]['id']);
         $public = Templates::rows(1, true)[0];
+        self::assertStringEndsWith($art, $public['reference_url']);
+        self::assertSame(public_path().$art, Templates::visionReference(1, Templates::visionTemplate(1, $public))['builtin_file']);
         self::assertSame('', $public['preview_url']);
         self::assertSame('', $public['story']);
         self::assertSame(['product_name','packaging','selling_points'], array_column($public['variables'], 'key'));
         self::assertSame($row['story'], Templates::rows(1, false)[0]['story']);
-        $input = ['case_remix'=>['id'=>$id,'version'=>1,'values'=>['product_name'=>'山茶礼盒','cross_section'=>'晶亮的花瓣','selling_points'=>' ']]];
+        // A site that only customized the old template's preview must receive the new sample and keep its settings.
+        $legacy = array_replace($row, ['version'=>7,'name'=>'桂花软糖礼盒 · 花窗糖坊','category'=>'礼盒精选','sort'=>28]);
+        $oldDefaults = ['桂花软糖礼盒','橙金色方盒、彩色窗棂纹盒盖与四格金色内托','桂花清香，软糯回弹',
+            '师傅摇动铜筛，让几粒金桂小花落在温热的糖片上。','逆光透过浅琥珀色的糖片，照亮花瓣。',
+            '圆角方形软糖的边缘轻轻回弹。','沿切口移焦，半透明的糖体中散着细小的金色花瓣。','两名师傅抬起细线弓，缓缓切过冷却的软糖。'];
+        foreach ($oldDefaults as $index => $oldDefault) $legacy['variables'][$index]['default'] = $oldDefault;
+        Db::name('tenant_config')->insert(['tenant_id'=>2,'type'=>'case_gallery_remix','name'=>$id,'value'=>json_encode($legacy)]);
+        $upgraded = Templates::rows(2, false)[0];
+        self::assertSame([$row['name'],8,'礼盒精选',28,$row['variables']],
+            [$upgraded['name'],$upgraded['version'],$upgraded['category'],$upgraded['sort'],$upgraded['variables']]);
+        self::assertSame(8, Templates::visionTemplate(2, $upgraded)['version']);
+        try {
+            Templates::save(2, $legacy);
+            self::fail('The old editor must refresh before saving');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('灵感模板已更新，请刷新后重试', $error->getMessage());
+        }
+        Templates::save(2, array_replace($upgraded,['name'=>'本站春季礼盒']));
+        self::assertSame(9, Templates::find(2, $id, $defaults)['version']);
+        self::assertSame('本站春季礼盒', Templates::rows(2, true)[0]['name']);
+
+        $input = ['case_remix'=>['id'=>$id,'version'=>$row['version'],'values'=>['product_name'=>'山茶礼盒','cross_section'=>'晶亮的花瓣','selling_points'=>' ']]];
         $request = Templates::generation(1, 'video', $input);
         self::assertSame(15, $request['duration']);
         self::assertGreaterThan(1, substr_count($request['prompt'], '山茶礼盒'));
@@ -137,8 +161,11 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringNotContainsString('半透明的糖体中散着细小的金色花瓣', $request['prompt']);
         self::assertStringNotContainsString('桂花清香，软糯回弹', $request['prompt']);
         self::assertStringNotContainsString('{{', $request['prompt']);
+        foreach (['樱花','粉色壳边','木纹方盒','花瓣压纹'] as $sampleDetail) {
+            self::assertStringNotContainsString($sampleDetail, $request['prompt']);
+        }
         self::assertTrue($public['product_adaptation']['sample_reference']);
-        $photoOnly = ['case_remix'=>['id'=>$id,'version'=>1,'values'=>[]], 'reference_images'=>['uploads/new-product.jpg']];
+        $photoOnly = ['case_remix'=>['id'=>$id,'version'=>$row['version'],'values'=>[]], 'reference_images'=>['uploads/new-product.jpg']];
         $photoPrompt = Templates::generation(1, 'video', $photoOnly)['prompt'];
         self::assertSame($photoPrompt, Templates::generation(1, 'video', $photoOnly, true)['prompt']);
         self::assertStringContainsString('若用户说明和商品参考图已明确展示或描述内部细节', $photoPrompt);
@@ -160,6 +187,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('「山茶礼盒。」', $compiled['prompt']);
         self::assertSame('9:16', $compiled['ratio']);
         self::assertSame(10, $compiled['duration']);
+        self::assertStringEndsWith($art, $compiled['reference_images'][0]);
         self::assertSame('uploads/second.png', $compiled['reference_images'][1]);
         self::assertSame($edited['reference_assets'][1], $compiled['reference_assets'][1]);
         self::assertSame(['prompt'=>'普通提示词'], Templates::generation(1, 'video', ['prompt'=>'普通提示词']));
@@ -168,7 +196,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame('image', Templates::rows(1, true)[0]['kind']);
         self::assertStringEndsWith('demo.mp4', Templates::rows(1, true)[0]['preview_url']);
         self::assertSame('video', Templates::rows(2, true)[0]['kind']);
-        $input['case_remix']['version'] = 2;
+        $input['case_remix']['version'] = $row['version'] + 1;
         self::assertSame('image', Templates::visionTemplate(1, $input['case_remix'])['kind']);
         foreach ([false, true] as $submit) {
             try {
@@ -185,7 +213,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame('我填写的茶礼', $displayBrief);
         self::assertStringContainsString('Timestamped prompts', $quoted['prompt']);
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
-        Templates::remove(1, ['id'=>$id,'version'=>2], $defaults);
+        Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame([], Templates::rows(1, true));
         self::assertCount(1, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
