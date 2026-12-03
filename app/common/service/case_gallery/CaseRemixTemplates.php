@@ -5,6 +5,7 @@ namespace app\common\service\case_gallery;
 
 use app\common\service\app\TenantImageTemplateCatalog;
 use app\common\service\FileService;
+use app\common\service\storage\BuiltinReferenceImage;
 use app\common\enum\FileEnum;
 use think\facade\Db;
 use InvalidArgumentException;
@@ -104,7 +105,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     }
 
     /** Expand only on the ordinary image/video endpoints, before their validation, quote and history snapshot. */
-    public static function generation(int $tenant, string $kind, array $params): array
+    public static function generation(int $tenant, string $kind, array $params, bool $submit = false): array
     {
         if (!isset($params['case_remix'])) return $params;
         $input = $params['case_remix'];
@@ -117,6 +118,23 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $params['prompt'] = self::render($row, $input['values']);
         $params['ratio'] = $row['ratio'];
         if ($kind === 'video') $params['duration'] = $row['duration'];
+        if (!empty($input['template_reference'])) {
+            if ($row['reference_file_id']) {
+                $file = self::files($tenant)->where('id', $row['reference_file_id'])->find();
+                if (!$file) throw new InvalidArgumentException('模板商品参考图已失效，请替换图片');
+                $uri = FileService::getFileUrlByStorage($file['uri'], $file['storage_scope'], $file['storage_engine'], $file['storage_domain'], $tenant);
+            } elseif ($row['id'] === self::BUILTIN) {
+                $uri = $submit ? BuiltinReferenceImage::providerUrl($tenant, self::ART, 'uploads/builtin/case_gallery', 'case-remix-art:', '内置商品参考图暂时无法同步至存储')
+                    : FileService::getFileUrlByStorage(self::ART, 'platform', 'local', '', $tenant);
+            } else {
+                throw new InvalidArgumentException('模板商品参考图已失效，请替换图片');
+            }
+            $params['reference_images'] = [$uri];
+            if ($kind === 'video') {
+                $asset = $params['reference_assets'][0] ?? [];
+                $params['reference_assets'] = [['type'=>'image', 'uri'=>$uri, 'url'=>$uri] + array_intersect_key($asset, array_flip(['role','field','generation_method','reference_slot_id']))];
+            }
+        }
         unset($params['case_remix']);
         return $params;
     }

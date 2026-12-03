@@ -5,11 +5,8 @@ namespace app\common\service\app\aigc_makeup_restyle;
 
 use app\common\service\app\TenantImageTemplateCatalog;
 use app\common\service\FileService;
-use app\common\service\storage\Driver;
-use app\common\service\storage\StorageConfigService;
+use app\common\service\storage\BuiltinReferenceImage;
 use InvalidArgumentException;
-use RuntimeException;
-use think\facade\Cache;
 
 final class MakeupTemplateService extends TenantImageTemplateCatalog
 {
@@ -123,25 +120,8 @@ final class MakeupTemplateService extends TenantImageTemplateCatalog
         if (!$row['reference_url']) throw new InvalidArgumentException('妆造参考图已失效，请重新选择');
         if ($row['reference_file_id']) return $row['reference_url'];
 
-        $uri = $row['reference_uri'];
-
-        $storage = StorageConfigService::getEffectiveConfig($tenant);
-        $engine = $storage['default'];
-        if ($engine === 'local') return FileService::getFileUrlByStorage($uri, 'platform', 'local', '', $tenant);
-
-        $path = public_path().$uri;
-        $checksum = hash_file('sha256', $path);
-        $name = $checksum.'.webp';
-        $dir = 'uploads/builtin/aigc_makeup_restyle';
-        $domain = StorageConfigService::getStorageDomain($storage);
-        $cacheKey = 'makeup-restyle-art:'.hash('sha256', serialize([$tenant, $checksum, $storage]));
-        if (!Cache::get($cacheKey)) {
-            $driver = new Driver($storage);
-            $driver->setUploadFileByReal($path, $name);
-            if (!$driver->uploadManaged($dir, $checksum, filesize($path))) throw new RuntimeException('内置妆造参考图暂时无法同步至存储');
-            Cache::set($cacheKey, true, 86400);
-        }
-        return FileService::getFileUrlByStorage($dir.'/'.$name, $storage['scope'], $engine, $domain, $tenant);
+        return BuiltinReferenceImage::providerUrl($tenant, $row['reference_uri'], 'uploads/builtin/aigc_makeup_restyle',
+            'makeup-restyle-art:', '内置妆造参考图暂时无法同步至存储');
     }
 
     public static function save(int $tenant, array $params, array $defaults, array $outputOptions): string
