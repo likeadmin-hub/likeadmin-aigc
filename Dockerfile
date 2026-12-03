@@ -68,13 +68,13 @@ ENV AIGC_PRODUCT_DETAIL_PYTHON=/opt/aigc-product-detail/bin/python \
 RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends \
-        fonts-noto-cjk fonts-noto-core python3-venv \
+        fonts-noto-cjk fonts-noto-core libfribidi0 python3-venv \
         tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr-chi-tra \
         tesseract-ocr-jpn tesseract-ocr-kor tesseract-ocr-rus \
         tesseract-ocr-ara tesseract-ocr-hin tesseract-ocr-tha; \
     python3 -m venv /opt/aigc-product-detail; \
     "$AIGC_PRODUCT_DETAIL_PYTHON" -m pip install --no-cache-dir -r app/apps/aigc_product_detail/worker/requirements.txt; \
-    "$AIGC_PRODUCT_DETAIL_PYTHON" docker/php/prepare-product-detail-fonts.py; \
+    "$AIGC_PRODUCT_DETAIL_PYTHON" app/apps/aigc_product_detail/worker/prepare-fonts.py; \
     rm -rf /var/lib/apt/lists/*
 
 HEALTHCHECK NONE
