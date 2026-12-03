@@ -21,7 +21,7 @@ final class OsmanthusProductRecipe
         $nameMissing = $freeBrief && !str_contains($brief, $name);
         $newSubject = $productImage || $newName || $nameMissing;
         $detailChanged = $values['packaging'] !== $defaults['packaging'] || $values['selling_points'] !== $defaults['selling_points'];
-        if (!$newSubject && !$detailChanged && !$freeBrief) return [$brief, $values];
+        if (!$newSubject && !$detailChanged && !$freeBrief && $observations === null) return [$brief, $values];
 
         if ($newSubject && !$resolvedFields) {
             self::replaceDemoFields($row['brief'], $defaults, $values, $brief);
@@ -40,7 +40,7 @@ final class OsmanthusProductRecipe
         if (!$exteriorOnly && str_contains($values['packaging'], '抽屉') && !preg_match('/(?:无抽屉|非抽屉|未打开|勿开|不要打开|不开)/u', $brief)) {
             $values['packaging'] .= '，工匠沿抽屉方向缓缓拉开包装';
         }
-        if (!$newSubject && !$freeBrief && $values['selling_points'] === $defaults['selling_points'] && !$exteriorOnly) {
+        if (!$newSubject && !$freeBrief && $values['selling_points'] === $defaults['selling_points'] && !$exteriorOnly && $observations === null) {
             return [$brief, $values];
         }
         $source = $productImage ? '用户说明和商品参考图' : '用户说明';

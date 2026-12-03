@@ -65,7 +65,20 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if ($row['kind'] !== 'image' && !self::usesProductRecipe($row, $defaults)) {
             throw new InvalidArgumentException('当前模板不支持商品图识别');
         }
-        return ['kind'=>$row['kind'], 'variables'=>self::briefVariables($row)];
+        return ['kind'=>$row['kind'], 'variables'=>self::briefVariables($row), 'id'=>$row['id'],
+            'version'=>$row['version'], 'reference_file_id'=>$row['reference_file_id']];
+    }
+
+    public static function visionReference(int $tenant, array $template): array
+    {
+        if ($template['reference_file_id']) {
+            $file = self::files($tenant)->where('id', $template['reference_file_id'])->find();
+            if ($file) return $file + ['url'=>FileService::getFileUrlByStorage(
+                $file['uri'], $file['storage_scope'], $file['storage_engine'], $file['storage_domain'], $tenant)];
+        } elseif ($template['id'] === self::BUILTIN) {
+            return ['builtin_file'=>public_path().self::ART];
+        }
+        throw new InvalidArgumentException('模板商品参考图已失效，请替换图片');
     }
 
     private static function currentRecipe(array $row, array $defaults): array
@@ -195,7 +208,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         );
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && !empty($row['reference_file_id']));
         $params['prompt'] = self::render(self::currentRecipe($row, $defaults), $input['values'], $brief, $productImage, ($input['product_fields_resolved'] ?? false) === true,
-            $productImage && is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null);
+            is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null);
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
         // Older clients submitted a single default reference with a boolean flag.

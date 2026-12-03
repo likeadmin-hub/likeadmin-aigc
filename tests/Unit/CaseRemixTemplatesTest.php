@@ -78,6 +78,13 @@ final class CaseRemixTemplatesTest extends TestCase
         $class::parse('{"packaging":"不完整"}', $class::FIELDS);
     }
 
+    public function testAnUploadAloneDoesNotStartBillableAnalysis(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('请提交创作描述');
+        \app\common\service\case_gallery\CaseProductVision::recognize(1, 1, ['asset_id'=>'upload:result:7']);
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         (new \think\App())->initialize();
