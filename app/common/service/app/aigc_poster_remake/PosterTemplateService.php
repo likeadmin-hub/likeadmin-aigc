@@ -12,7 +12,7 @@ final class PosterTemplateService
 {
     private const TYPE = 'aigc_poster_remake_template';
     private const COVERS = [
-        'pop_print' => 'pop-print.jpg',
+        'pop_print' => 'pop-print-v2.png',
         'studio_still_life' => 'studio-still-life.jpg',
         'pace_shift' => 'pace-shift.jpg',
     ];
