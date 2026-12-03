@@ -115,6 +115,11 @@ try {
         if(bridge&&!bridgePaths.has(p)){coverage.push({path:p,delivery:'deferred-to-functional-step'});continue}
         if(dependency(p)){coverage.push({path:p,delivery:'composer-runtime'});continue}
         if(deleted.has(p)){
+            // The installed updater only deletes runtime paths. This retired helper was used to build the Docker image.
+            if(p==='docker/php/prepare-product-detail-fonts.py'){
+                coverage.push({path:p,delivery:'source-only-or-protected',reason:'retired Docker image build helper'})
+                continue
+            }
             if(/^(app|config|extend|route|upgrade)\//.test(p)||/^public\/(admin|platform|pc|_nuxt|media|mobile|mp-weixin|static)\//.test(p))remove.push(p)
             else fail(`Deletion needs release review: ${p}`)
             coverage.push({path:p,delivery:'delete_files'});continue
