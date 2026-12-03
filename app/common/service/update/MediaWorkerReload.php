@@ -138,12 +138,12 @@ final class MediaWorkerReload
                 continue;
             }
             $process = dirname($file);
-            if (@readlink($process . '/exe') !== realpath(PHP_BINARY)) {
+            if (realpath($process . '/exe') !== realpath(PHP_BINARY)) {
                 continue;
             }
             $entry = $args[$command - 1];
             if (!str_starts_with($entry, '/')) {
-                $cwd = @readlink($process . '/cwd');
+                $cwd = realpath($process . '/cwd');
                 $entry = $cwd ? $cwd . '/' . $entry : '';
             }
             if (realpath($entry) !== $site . '/think') {

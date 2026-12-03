@@ -107,13 +107,10 @@ run_child() {
 }
 
 if [ "$(id -u)" = 0 ] && [ "${1:-}" != --site-user ]; then
+    . "$site/scripts/media-worker-user.sh"
+    resolve_media_worker_user
     # Resolve the actual interpreter before dropping privileges. Some existing sites use a PHP launcher.
     actual_php=$("$php" -r 'echo PHP_BINARY;')
-    [ ! -L "$site/runtime" ] || { echo 'Site runtime directory must not be a symbolic link' >&2; exit 1; }
-    ownership=$(stat -c '%u:%g' "$site/runtime")
-    worker_uid=${ownership%:*}
-    worker_gid=${ownership#*:}
-    [ "$worker_uid" -ne 0 ] || { echo 'A+ requires runtime to be owned by the site PHP user' >&2; exit 1; }
     while [ "$stopping" -eq 0 ] && [ -z "${AIGC_PRODUCT_DETAIL_PYTHON:-}${AIGC_PRODUCT_DETAIL_FONTS:-}" ]; do
         if run_child sh "$0" --install-host; then break; fi
         echo 'A+ host dependencies are unavailable. Retrying in 120 seconds.' >&2

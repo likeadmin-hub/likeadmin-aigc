@@ -98,13 +98,9 @@ fi
 
 worker_uid=$(id -u)
 if [ "$worker_uid" -eq 0 ]; then
-    [ ! -L "$site/runtime" ] || { echo 'Depth runtime must not be a symbolic link' >&2; exit 1; }
-    actual_php=$("$php" -r 'echo PHP_BINARY;')
-    php=$actual_php
-    ownership=$(stat -c '%u:%g' "$site/runtime")
-    worker_uid=${ownership%:*}
-    worker_gid=${ownership#*:}
-    [ "$worker_uid" -ne 0 ] || { echo 'Depth runtime must be owned by the site PHP user' >&2; exit 1; }
+    . "$site/scripts/media-worker-user.sh"
+    resolve_media_worker_user
+    php=$("$php" -r 'echo PHP_BINARY;')
     set -- setpriv --reuid="$worker_uid" --regid="$worker_gid" --init-groups
 else
     set --

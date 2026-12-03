@@ -20,6 +20,8 @@
 
 深度复刻启动时检查模型、Python、ffmpeg 和 ffprobe。站点已有配置优先使用。缺少本地模型时，守护进程以站点 PHP 用户的身份校验和安装固定版本的 CPU 运行环境。应用接口在模型初始化通过并收到 worker 心跳后接收新任务。
 
+A+ 和深度复刻沿用站点运行目录的非 root 所有者。宝塔 PHP 的 root 所有运行目录（例如容器挂载）默认使用宝塔的 `www` 账号。使用其他 PHP-FPM 账号的站点可在现有守护配置中设置 `AIGC_MEDIA_WORKER_USER`。
+
 ## 宝塔守护配置
 
 统一 Worker 首次收到 TERM 后通知并等待子进程收尾；等待阶段忽略重复 TERM/INT，全部结束后才清理当前 PID 文件。以下参数用于用户手动重启时可靠停止整组，不再是升级前的要求。完整示例为 `scripts/ai-task-worker.supervisor.ini.example`。
