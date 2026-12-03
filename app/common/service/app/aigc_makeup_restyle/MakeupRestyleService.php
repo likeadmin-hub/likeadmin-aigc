@@ -40,7 +40,9 @@ final class MakeupRestyleService
     private static function chooseModel(array $models, string $preferred, ?array $preset = null): string
     {
         $available = array_filter($models, static fn(array $model): bool => !$preset || in_array($preset['ratio'], array_column($model['specs'], 'ratio'), true));
-        if (in_array($preferred, array_column($available, 'id'), true)) return $preferred;
+        if ($preferred !== '') {
+            return in_array($preferred, array_column($available, 'id'), true) ? $preferred : '';
+        }
         foreach ($available as $model) {
             foreach ($model['specs'] as $spec) {
                 if ($spec['ratio'] === ($preset['ratio'] ?? '3:4') && strtolower($spec['quality']) === strtolower($preset['quality'] ?? '2k')) return $model['id'];
@@ -53,11 +55,15 @@ final class MakeupRestyleService
     {
         $models = self::models($tenant);
         $settings = self::settings($tenant);
+        $byId = array_column($models, null, 'id');
         $templates = [];
         foreach (self::templates($tenant) as $row) {
             if ($row['status'] !== 1 || !$row['reference_uri'] || !$row['cover_url']) continue;
             $modelId = self::chooseModel($models, $settings['model_id'], $row);
             if (!$modelId) continue;
+            $matching = array_filter($byId[$modelId]['specs'], static fn($spec) => $spec['ratio'] === $row['ratio']);
+            $qualities = array_column($matching, 'quality');
+            if (!in_array($row['quality'], $qualities, true)) $row['quality'] = $qualities[0];
             $templates[] = array_intersect_key($row, array_flip(['id','version','name','description','ratio','quality','copy_enabled','cover_url','reference_url']))
                 + ['model_id' => $modelId];
         }
