@@ -170,7 +170,7 @@ final class VideoEnhanceService
     {
         if ($uri === '') {
             try {
-                return MarketGenerationMedia::videoFacts($url);
+                return MarketGenerationMedia::withOwner($tenant, $user, static fn() => MarketGenerationMedia::videoFacts($url));
             } catch (OpenException $error) {
                 if ($error->errorType !== 'invalid_url') throw $error;
                 throw new \InvalidArgumentException('请输入可从公网直接访问的视频链接', 0, $error);

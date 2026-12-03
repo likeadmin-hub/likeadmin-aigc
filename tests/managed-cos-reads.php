@@ -42,11 +42,15 @@ namespace Qcloud\Cos {
 
 namespace {
     use app\common\service\ai\StudioMediaInputService as Media;
+    use app\common\service\ai\MediaToolUnavailable;
+    use app\common\service\app\aigc_animate_replace\AnimateReplaceService;
     use app\common\service\app\aigc_canvas\CanvasTemplateMediaStorage as CanvasTemplate;
     use app\common\service\app\aigc_depth_replication\DepthJobs;
     use app\common\service\app\aigc_image_translate\AigcImageTranslateService;
     use app\common\service\app\aigc_llm\agent\{AgentDocumentReader, AgentMediaReader};
+    use app\common\service\app\aigc_motion_sync\MotionSyncService;
     use app\common\service\app\aigc_music\AigcMusicExportDownload;
+    use app\common\service\app\aigc_video_enhance\VideoEnhanceService;
     use app\common\service\AudioDurationService;
     use app\common\service\decorate\agent\DecorationAgentMediaService;
     use app\common\service\open_platform\{OpenException, OpenMaterials, OpenSafeHttp, OpenStore};
@@ -108,6 +112,28 @@ namespace {
             Client::$objects[$prefix . $name] = $bytes;
         }
         $videoUrl = $domain . '/' . $prefix . 'clip.mp4';
+        $motionInput = ['image' => ['uri' => $prefix . 'panel.png'], 'video' => ['uri' => $prefix . 'clip.mp4']];
+        $animateInput = ['image_uri' => $prefix . 'panel.png', 'video_uri' => $prefix . 'clip.mp4'];
+        if (in_array('--no-process', $argv, true)) {
+            check(!function_exists('proc_open'), 'Disable proc_open for this test mode');
+            $entryPoints = [
+                'reference source' => fn() => Media::validateVideo($tenant, $user, $videoUrl),
+                'depth replication' => fn() => DepthJobs::create($tenant, $user, ['kind' => 'analyze', 'uri' => $videoUrl,
+                    'request_id' => 'no-process-fixture']),
+                'motion sync' => fn() => MotionSyncService::validateMedia($tenant, $user, $motionInput),
+                'animate replace' => fn() => AnimateReplaceService::media($tenant, $user, $animateInput),
+            ];
+            foreach ($entryPoints as $name => $entryPoint) {
+                try {
+                    $entryPoint();
+                    throw new RuntimeException($name . ' silently accepted the unavailable media toolchain');
+                } catch (MediaToolUnavailable $error) {
+                    check(str_contains($error->getMessage(), 'proc_open'), $name . ' reported the wrong missing dependency');
+                }
+            }
+            echo "PASS all four video entry points report the unavailable PHP process function\n";
+            return;
+        }
         blocked(fn() => OpenSafeHttp::resolve($videoUrl, false));
         check(OpenSafeHttp::resolve('https://public.example.test/clip.mp4', false)[1] === '93.184.216.34',
             'Public-only network checks changed');
@@ -121,12 +147,30 @@ namespace {
 
         $facts = Media::validateVideo($tenant, $user, $prefix . 'clip.mp4', 15);
         check($facts['duration'] > 0, 'Managed source video could not be probed');
+        check(MotionSyncService::validateMedia($tenant, $user, $motionInput)['video']['duration'] === $facts['duration'],
+            'Motion sync did not measure tenant-owned COS media');
+        check(AnimateReplaceService::media($tenant, $user, $animateInput)['video']['duration'] === $facts['duration'],
+            'Animate replace did not measure tenant-owned COS media');
+        $enhanceFacts = new ReflectionMethod(VideoEnhanceService::class, 'videoFacts');
+        check(abs($enhanceFacts->invoke(null, $tenant, $user, '', $videoUrl, 30)['duration'] - $facts['duration']) < 0.01,
+            'Video enhancement did not measure a pasted owned COS URL');
         $task = DepthJobs::create($tenant, $user, ['kind' => 'analyze', 'uri' => $prefix . 'clip.mp4', 'request_id' => 'cos-read-fixture']);
         check($task['status'] === 'queued', 'Deep replication did not accept an owned cloud file');
         $file = tmpfile();
         try {
             Media::copyOwnedVideo($tenant, $user, $prefix . 'clip.mp4', stream_get_meta_data($file)['uri']);
             check(file_get_contents(stream_get_meta_data($file)['uri']) === $media['clip.mp4'][1], 'Worker original changed');
+        } finally {
+            fclose($file);
+        }
+        $materialize = new ReflectionMethod(Media::class, 'materialize');
+        $file = tmpfile();
+        try {
+            $destination = stream_get_meta_data($file)['uri'];
+            $materialize->invoke(null, $videoUrl, $destination, $tenant, $user);
+            check(file_get_contents($destination) === $media['clip.mp4'][1], 'Owned absolute video did not use COS storage');
+            blocked(fn() => $materialize->invoke(null, $videoUrl, $destination, $tenant, $user + 1));
+            blocked(fn() => $materialize->invoke(null, $videoUrl . '?ci-process=snapshot', $destination, $tenant, $user));
         } finally {
             fclose($file);
         }

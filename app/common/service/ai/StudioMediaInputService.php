@@ -440,9 +440,10 @@ final class StudioMediaInputService
                 if (filesize($local) > self::MAX_VIDEO_BYTES || !copy($local, $target)) throw new RuntimeException('视频片段读取失败或过大');
                 return;
             }
-            $response = OpenSafeHttp::get($uri, self::MAX_VIDEO_BYTES, 120);
-            if ((int)$response['status'] < 200 || (int)$response['status'] >= 300) throw new RuntimeException('视频下载失败');
-            $bytes = $response['body'];
+            $receipt = self::ownedCosSource($tenant, $user, $uri, [$fileType]);
+            $bytes = $receipt
+                ? ManagedStorageReader::readCloud($receipt, $tenant, self::MAX_VIDEO_BYTES, 120, $uri)
+                : OpenSafeHttp::get($uri, self::MAX_VIDEO_BYTES, 120)['body'];
         } else {
             $canonical = self::canonicalUri($uri);
             $file = self::ownedFile($tenant, $user, $canonical, $fileType);
@@ -482,8 +483,11 @@ final class StudioMediaInputService
 
     private static function run(array $command, int $timeout): string
     {
-        $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, null, ['bypass_shell' => true]);
-        if (!is_resource($process)) throw new RuntimeException('视频处理程序启动失败');
+        foreach (['proc_open', 'proc_get_status', 'proc_terminate', 'proc_close'] as $function) {
+            if (!function_exists($function)) throw new MediaToolUnavailable($function);
+        }
+        $process = @proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, null, ['bypass_shell' => true]);
+        if (!is_resource($process)) throw new MediaToolUnavailable('FFmpeg/FFprobe 执行权限');
         fclose($pipes[0]); stream_set_blocking($pipes[1], false); stream_set_blocking($pipes[2], false);
         $started = microtime(true); $output = ''; $error = ''; $code = -1;
         try {
@@ -500,6 +504,7 @@ final class StudioMediaInputService
             if ($code < 0) { proc_terminate($process); usleep(100000); $status = proc_get_status($process); if ($status['running']) proc_terminate($process, 9); }
             fclose($pipes[1]); fclose($pipes[2]); $closed = proc_close($process); if ($code < 0) $code = $closed;
         }
+        if (in_array($code, [126, 127], true)) throw new MediaToolUnavailable('FFmpeg/FFprobe 执行环境');
         if ($code !== 0) throw new RuntimeException('视频处理失败：' . mb_substr(trim($error), 0, 1000));
         return $output;
     }
