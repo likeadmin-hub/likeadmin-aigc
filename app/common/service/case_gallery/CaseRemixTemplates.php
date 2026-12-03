@@ -54,6 +54,20 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return array_values($rows);
     }
 
+    public static function visionTemplate(int $tenant, array $input): array
+    {
+        $defaults = self::defaults();
+        $row = self::find($tenant, self::text($input, 'id', 60), $defaults);
+        if (!$row || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
+            throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
+        }
+        $row = self::currentRecipe($row, $defaults);
+        if ($row['kind'] !== 'image' && !self::usesProductRecipe($row, $defaults)) {
+            throw new InvalidArgumentException('当前模板不支持商品图识别');
+        }
+        return ['kind'=>$row['kind'], 'variables'=>self::briefVariables($row)];
+    }
+
     private static function currentRecipe(array $row, array $defaults): array
     {
         // The first editor also saved the unmodified recipe when tenants only changed preview media.
@@ -140,7 +154,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($text));
     }
 
-    public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false): string
+    public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false, ?array $observations = null): string
     {
         $public = array_column(self::briefVariables($row), 'default', 'key');
         $defaults = array_column($row['variables'], 'default', 'key');
@@ -152,7 +166,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $brief = $editedBrief ?? self::substitute($row['brief'], $values);
         $productRecipe = self::usesProductRecipe($row, self::defaults());
         if ($productRecipe) {
-            [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields);
+            [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields, $observations);
         }
         $story = self::substitute($row['story'], $values);
         if ($productRecipe) $story = OsmanthusProductRecipe::voiceover($story, $values['selling_points'], $brief);
@@ -170,6 +184,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!$row || $row['kind'] !== $kind || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
         }
+        if ($kind === 'image') throw new InvalidArgumentException('图片模板识别回填后即完成');
         if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
         $brief = array_key_exists('brief_text', $input) ? self::text($input, 'brief_text', 10000) : null;
         if ($brief === '') throw new InvalidArgumentException('请填写创作描述');
@@ -179,7 +194,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             is_array($params['reference_assets'] ?? null) ? count($params['reference_assets']) : 0
         );
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && !empty($row['reference_file_id']));
-        $params['prompt'] = self::render(self::currentRecipe($row, $defaults), $input['values'], $brief, $productImage, ($input['product_fields_resolved'] ?? false) === true);
+        $params['prompt'] = self::render(self::currentRecipe($row, $defaults), $input['values'], $brief, $productImage, ($input['product_fields_resolved'] ?? false) === true,
+            $productImage && is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null);
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
         // Older clients submitted a single default reference with a boolean flag.

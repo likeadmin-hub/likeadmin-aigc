@@ -48,6 +48,32 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringEndsWith('本站分镜：沿切口移焦，半透明的糖体中散着细小的金色花瓣。', Templates::render($row, $values, null, true));
     }
 
+    public function testRecognitionOnlyFillsUnknownProductDetails(): void
+    {
+        $row = Templates::defaults()['osmanthus-gift'];
+        $input = ['product_name'=>'软糖', 'packaging'=>'粉色抽屉盒', 'selling_points'=>'蓝色球状，无夹心'];
+        $seen = ['candy_color'=>'红色', 'candy_shape'=>'草莓形', 'cross_section'=>'白色内馅', 'botanical'=>'薄荷'];
+        $prompt = Templates::render($row, $input, null, true, true, $seen);
+        self::assertStringContainsString('蓝色球状', $prompt);
+        foreach (['白色内馅','草莓形','红色'] as $removed) self::assertStringNotContainsString($removed, $prompt);
+        $input['selling_points'] = '随身携带';
+        $prompt = Templates::render($row, $input, null, true, true, $seen);
+        foreach ($seen as $fact) self::assertStringContainsString($fact, $prompt);
+        $exterior = Templates::render($row, $input, null, true, true, []);
+        self::assertStringContainsString('保留外观特写', $exterior);
+        self::assertStringNotContainsString('切开', $exterior);
+    }
+
+    public function testVisionResponseSeparatesUnknownsFromConfirmedFacts(): void
+    {
+        $class = \app\common\service\case_gallery\CaseProductVision::class;
+        $facts = array_fill_keys(array_keys($class::FIELDS), null);
+        $facts['packaging'] = '蓝色纸盒';
+        self::assertSame(['packaging'=>'蓝色纸盒'], $class::parse(json_encode($facts), $class::FIELDS));
+        $this->expectException(RuntimeException::class);
+        $class::parse('{"packaging":"不完整"}', $class::FIELDS);
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         (new \think\App())->initialize();
@@ -108,7 +134,16 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringEndsWith('demo.mp4', Templates::rows(1, true)[0]['preview_url']);
         self::assertSame('video', Templates::rows(2, true)[0]['kind']);
         $input['case_remix']['version'] = 2;
-        self::assertSame('3:4', Templates::generation(1, 'image', $input)['ratio']);
+        self::assertSame('image', Templates::visionTemplate(1, $input['case_remix'])['kind']);
+        foreach ([false, true] as $submit) {
+            try {
+                Templates::generation(1, 'image', $input, $submit);
+                self::fail('Image remix must end after recognition');
+            } catch (InvalidArgumentException $error) {
+                self::assertSame('图片模板识别回填后即完成', $error->getMessage());
+            }
+        }
+        self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>2], $defaults);
         self::assertSame([], Templates::rows(1, true));
         self::assertCount(1, Templates::rows(2, true));

@@ -13,7 +13,7 @@ final class OsmanthusProductRecipe
         'selling_points' => '展示可见的商品细节',
     ];
 
-    public static function adapt(array $row, array $values, string $brief, bool $freeBrief, bool $productImage, bool $resolvedFields): array
+    public static function adapt(array $row, array $values, string $brief, bool $freeBrief, bool $productImage, bool $resolvedFields, ?array $observations = null): array
     {
         $defaults = array_column($row['variables'], 'default', 'key');
         $name = $values['product_name'];
@@ -59,10 +59,32 @@ final class OsmanthusProductRecipe
                 $facts[$fact] = $fact;
             }
         }
-        $color = self::fact($facts, '/(?:色|透明|哑光|磨砂|金属光泽)/u');
-        $shape = self::fact($facts, '/(?:[形型]状|[形型]软糖|[形型]糖|[形型]$|球状|方块|圆片)/u');
+        $productFacts = $facts;
+        if ($observations !== null) {
+            // A pink carton does not establish the color of the product inside it.
+            $packaging = $values['packaging'];
+            $productFacts = array_filter($facts, static fn(string $fact): bool => !str_contains($packaging, $fact)
+                && !preg_match('/包装|礼盒|外盒|盒盖|瓶身|罐身/u', $fact));
+        }
+        $color = self::fact($productFacts, '/(?:色|透明|哑光|磨砂|金属光泽)/u');
+        $shape = self::fact($productFacts, '/(?:[形型]状|[形型]软糖|[形型]糖|[形型]$|球状|方块|圆片)/u');
         $interior = self::fact($facts, '/(?:夹心|夹层|内馅|切面)/u');
         $ingredient = self::fact($facts, '/(?:配料[：:]|原料[：:]|内含|加入了)/u');
+        if ($observations !== null) {
+            // Explicit facts and negative instructions in the brief take precedence over image observations.
+            $observed = static function (string $key) use ($observations): string {
+                $value = $observations[$key] ?? '';
+                if (!is_string($value) || mb_strlen($value) > 120) throw new \InvalidArgumentException('识别字段格式或长度不正确');
+                return trim($value);
+            };
+            $color = $color ?: $observed('candy_color');
+            $shape = $shape ?: $observed('candy_shape');
+            $interior = $interior ?: $observed('cross_section');
+            $ingredient = $ingredient ?: $observed('botanical');
+            if (preg_match('/(?:无夹心|没有夹心|实心|无内馅|切面未知)/u', $brief)) $interior = '';
+            if (preg_match('/(?:不含|无添加|不添加|原料未知)/u', $brief)) $ingredient = '';
+            $values['cross_section'] = '沿已有依据的外表面移焦，保留外观特写。';
+        }
         if ($ingredient !== '') $values['botanical'] = '师傅把小灯转向与「'.$ingredient.'」对应的细节，保持实物形态。';
         if ($color !== '') $values['candy_color'] = '用中性柔光呈现「'.$color.'」所指部位的色彩与质感。';
         if ($shape !== '') $values['candy_shape'] = '微距沿「'.$shape.'」的实际外轮廓缓缓移动。';
