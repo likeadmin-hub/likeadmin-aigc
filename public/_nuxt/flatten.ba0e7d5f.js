@@ -1,1 +1,0 @@
-import{fh as b,fn as l,h9 as m,ff as r}from"./entry.20edb985.js";var e=b?b.isConcatSpreadable:void 0;function x(n){return l(n)||m(n)||!!(e&&n&&n[e])}function h(n,i,o,a,f){var t=-1,g=n.length;for(o||(o=x),f||(f=[]);++t<g;){var s=n[t];i>0&&o(s)?i>1?h(s,i-1,o,a,f):r(f,s):a||(f[f.length]=s)}return f}function F(n){var i=n==null?0:n.length;return i?h(n,1):[]}export{h as b,F as f};
