@@ -21,13 +21,19 @@ final class PosterRemakeService
         'studio_still_life' => ['id' => 'studio_still_life', 'version' => 1, 'name' => '极简静物', 'ratio' => '3:4'],
         'pace_shift' => ['id' => 'pace_shift', 'version' => 1, 'name' => '运动活力', 'ratio' => '3:4'],
     ];
-    private const PROMPT_VERSION = 2;
+    private const PRESET_PROMPT_VERSION = 2;
+    private const REFERENCE_PROMPT_VERSION = 3;
     private const DEFAULT_QUALITY = '2k';
-    private const MAX_PRODUCTS = 9;
+    private const MAX_PRODUCTS = 1;
+    private const LEGACY_REFERENCE_DEFAULT_HASH = 'ffc079fb9e5438dd78e0e2955db1e38a78ebd650c2c85c5ee80d8272e66a53d7';
     private const REFERENCE_PROMPT = <<<'PROMPT'
-先从参考海报提取版式规则：明确主次结构、商品的位置和占比、标题与正文的相对字号和对齐方式、留白、配色、光影、背景纹理以及装饰的位置与遮挡顺序。根据这组规则重建整幅画面，完整替换原海报中的商品。
-保持主商品可辨识的真实轮廓、比例、颜色、材质、包装标识及关键文字。辅助商品按输入顺序安排，体量小于主商品，不遮挡主商品的关键信息。同一商品有不同视图时，用其共同特征确认包装与外观。
-仅借用参考海报的设计关系。清除参考海报原有的商标、价格、活动日期、广告语、水印、签名和二维码。文案按用户提供的原文重排，文案缺失时可根据可见商品信息生成简短且准确的文字，或保留版式留白。控制画面边缘和文字安全区，保持标题、商品与装饰之间的层级和对比。
+延续参考海报的画面层级、标题区和正文区的位置、字体层级、对齐方式、留白、光影与背景质感。按新商品的形状和比例适配原主体区域，保持文字安全区。用户没有提供新文案时，可保留留白，或只使用从新商品图可确认的简短文字。
+PROMPT;
+    private const REFERENCE_REPLACEMENT_RULES = <<<'PROMPT'
+图1是待编辑的参考海报，提供场景、构图和原商品位置。图2是唯一的新商品来源。
+原位替换：定位图1的原商品，移除其全部可见部件、包装、残影、旧投影与倒影，修补露出的背景。把图2的商品放在原主体占据的区域，匹配场景透视、占比、遮挡和光线，为新商品重建接触阴影。保留与原商品无关的配景和人物。
+图2商品必须是唯一的广告主体，保持它可辨识的真实外形、颜色、材质与包装标识。原商品不得留在任何位置，不得移到旁边当陪衬、与新商品并排或拼成混合商品。
+同时清除图1原广告的所有品牌字样、标志、商品文案、价格、日期、签名、水印和二维码，包括散落在背景或画面角落的内容。图1上的文字只能提供排版位置，成品文案只可依据图2和用户明确提供的新内容。
 PROMPT;
     private const PRESET_PROMPT = <<<'PROMPT'
 创作一张有复古丝网印刷和纸质拼贴质感的商品海报。主商品位于中下部，完整保留其真实轮廓、结构、比例、包装文字和可辨识标志。用黑白灰三色网点的大小与密度重建表面明暗，让商品呈现平面的印刷效果。可在少量结构区域使用贴合形状的哑光粉色色块。
@@ -58,7 +64,7 @@ PROMPT;
             if ($modelId === '') continue;
             $templates[] = array_intersect_key($template, array_flip([
                 'id', 'version', 'name', 'description', 'ratio', 'quality', 'copy_enabled', 'cover_url',
-            ])) + ['product_limit' => 1, 'model_id' => $modelId];
+            ])) + ['product_limit' => self::MAX_PRODUCTS, 'model_id' => $modelId];
         }
         $data = [
             'display_config' => AppDisplayConfigService::detail($tenant, self::APP),
@@ -167,9 +173,14 @@ PROMPT;
     private static function decodeSettings(string $value): array
     {
         $stored = json_decode($value, true);
+        $referencePrompt = (string)($stored['reference_prompt'] ?? '');
+        // The admin form previously persisted the bundled default alongside model changes.
+        if ($referencePrompt === '' || hash('sha256', $referencePrompt) === self::LEGACY_REFERENCE_DEFAULT_HASH) {
+            $referencePrompt = self::REFERENCE_PROMPT;
+        }
         $settings = [
             'model_id' => (string)($stored['model_id'] ?? ''),
-            'reference_prompt' => (string)($stored['reference_prompt'] ?? self::REFERENCE_PROMPT),
+            'reference_prompt' => $referencePrompt,
             'template_prompts' => self::TEMPLATE_PROMPTS,
         ];
         foreach ((array)($stored['template_prompts'] ?? []) as $id => $prompt) {
@@ -276,6 +287,17 @@ PROMPT;
         if (!in_array($mode, ['reference', 'preset'], true)) {
             throw new InvalidArgumentException('请选择海报创作方式');
         }
+        $source = $mode === 'reference' ? self::text($params, 'reference_image', 1000) : '';
+        $products = $params['product_images'] ?? [$params['product_image'] ?? ''];
+        if (!is_array($products) || !array_is_list($products) || count($products) > self::MAX_PRODUCTS) {
+            throw new InvalidArgumentException('商品图只支持上传一张');
+        }
+        $product = self::text(['product' => $products[0] ?? ''], 'product', 1000);
+        if ($product === '' || ($mode === 'reference' && $source === '')) {
+            throw new InvalidArgumentException('请补齐海报和商品素材');
+        }
+        $input = $mode === 'reference' ? [$source, $product] : [$product];
+
         $settings = self::settings($tenant);
         $parentId = max(0, (int)($params['parent_task_id'] ?? 0));
         $parent = $parentId ? self::ownedTask($tenant, $user, $parentId) : null;
@@ -290,17 +312,6 @@ PROMPT;
                 throw new InvalidArgumentException('海报模板已更新，请重新选择');
             }
         }
-        $source = $mode === 'reference' ? self::text($params, 'reference_image', 1000) : '';
-        $products = $params['product_images'] ?? [self::text($params, 'product_image', 1000)];
-        $maxProducts = $mode === 'reference' ? self::MAX_PRODUCTS : 1;
-        if (!is_array($products) || !array_is_list($products) || count($products) > $maxProducts) {
-            throw new InvalidArgumentException('商品图数量超出限制');
-        }
-        $products = array_map(static fn($value): string => self::text(['product' => $value], 'product', 1000), $products);
-        if (!$products || in_array('', $products, true) || ($mode === 'reference' && $source === '')) {
-            throw new InvalidArgumentException('请补齐海报和商品素材');
-        }
-        $input = $mode === 'reference' ? [$source, ...$products] : $products;
         $models = self::models($tenant);
         $modelId = self::text($params, 'model_id', 100) ?: self::defaultModelId($models, $settings['model_id'], $template);
         $sku = (int)($params['sku_id'] ?? 0);
@@ -324,13 +335,15 @@ PROMPT;
             'mode' => $mode, 'template' => $template ? PosterTemplateService::snapshot($template) : null, 'title' => self::text($params, 'title', 40),
             'selling_points' => self::text($params, 'selling_points', 100),
             'model_id' => $modelId, 'sku_id' => $sku, 'quality' => $quality, 'ratio' => $ratio,
-            'parent_task_id' => $parentId, 'prompt_version' => self::PROMPT_VERSION,
+            'parent_task_id' => $parentId,
+            'prompt_version' => $mode === 'reference' ? self::REFERENCE_PROMPT_VERSION : self::PRESET_PROMPT_VERSION,
         ];
         $requirements = self::text($params, 'requirements', 600);
         if ($template && empty($template['copy_enabled']) && $requirements !== '') {
             throw new InvalidArgumentException('当前模板不支持补充要求');
         }
         if ($requirements !== '') $snapshot['requirements'] = $requirements;
+        $prompt = null;
         if ($parent) {
             $comparable = array_diff_key($snapshot, ['parent_task_id' => true, 'prompt_version' => true]);
             $previousInputs = array_intersect_key($previous, $comparable);
@@ -340,11 +353,13 @@ PROMPT;
                 || ($snapshot['requirements'] ?? '') !== ($previous['requirements'] ?? '') || $uris !== (array)$parent['reference_images']) {
                 throw new InvalidArgumentException('历史素材或规格已变化，请重新编辑');
             }
-            $snapshot['prompt_version'] = (int)$previous['prompt_version'];
-            $prompt = (string)$parent['prompt'];
-        } else {
-            $prompt = self::prompt($snapshot, $template['prompt'] ?? $settings['reference_prompt'], count($products));
+            $previousVersion = (int)($previous['prompt_version'] ?? 0);
+            if ($mode === 'preset' || $previousVersion >= self::REFERENCE_PROMPT_VERSION) {
+                $snapshot['prompt_version'] = $previousVersion;
+                $prompt = (string)$parent['prompt'];
+            }
         }
+        $prompt ??= self::prompt($snapshot, $template['prompt'] ?? $settings['reference_prompt']);
         return [[
             'style' => self::STYLE, 'model_id' => $modelId, 'market_product_id' => $model['product_id'],
             'market_sku_id' => $sku, 'quality' => $quality, 'ratio' => $ratio, 'quantity' => 1,
@@ -361,13 +376,10 @@ PROMPT;
         return trim($value);
     }
 
-    private static function prompt(array $snapshot, string $instruction, int $productCount): string
+    private static function prompt(array $snapshot, string $instruction): string
     {
         $reference = $snapshot['mode'] === 'reference';
-        $roles = $reference ? '图1是参考海报。图2是主商品。' : '图1是主商品（商品槽位1）。';
-        if ($reference && $productCount > 1) {
-            $roles .= $productCount === 2 ? '图3是辅助商品。' : '图3至图'.($productCount + 1).'按顺序为辅助商品。';
-        }
+        $roles = $reference ? self::REFERENCE_REPLACEMENT_RULES : '图1是主商品（商品槽位1）。';
         $copy = array_filter([
             '标题' => $snapshot['title'], '卖点' => $snapshot['selling_points'], '补充要求' => $snapshot['requirements'] ?? '',
         ], static fn(string $value): bool => $value !== '');
@@ -376,6 +388,9 @@ PROMPT;
         if ($copy) {
             $prompt .= "\n将以下内容作为当前商品的新文案和排版要求，保留明确提供的原文及语言："
                 .json_encode($copy, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        }
+        if ($reference) {
+            $prompt .= "\n最终检查（主体替换规则优先于其他要求）：图2商品已原位替换图1的商品，原商品及其品牌、旧文案和残影在整张成品中均不可见；如仍出现，先重做替换，再输出一张完成的海报。";
         }
         return $prompt;
     }
