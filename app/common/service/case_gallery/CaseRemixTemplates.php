@@ -36,6 +36,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $row['builtin'] = $row['id'] === self::BUILTIN;
             $row['reference_url'] = $file ? FileService::getFileUrlByStorage($file['uri'], $file['storage_scope'], $file['storage_engine'], $file['storage_domain'], $tenant)
                 : ($row['builtin'] && !$row['reference_file_id'] ? FileService::getFileUrlByStorage(self::ART, 'platform', 'local', '', $tenant) : '');
+            if ($public) {
+                $row['variables'] = self::briefVariables($row);
+                // Existing PC clients expect a string here. The authored story stays on the server.
+                $row['story'] = '';
+            }
         }
         return array_values($rows);
     }
@@ -93,15 +98,23 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return array_values($variables);
     }
 
-    public static function render(array $row, array $input): string
+    private static function briefVariables(array $row): array
     {
+        preg_match_all(self::SLOT, $row['brief'], $matches);
+        return array_values(array_filter($row['variables'], static fn(array $v): bool => in_array($v['key'], $matches[1], true)));
+    }
+
+    public static function render(array $row, array $input, ?string $editedBrief = null): string
+    {
+        $input = array_intersect_key($input, array_column(self::briefVariables($row), null, 'key'));
         $values = [];
         foreach ($row['variables'] as $variable) {
             $key = $variable['key'];
             $value = self::text($input, $key, 500);
             $values[$key] = $value === '' ? $variable['default'] : $value;
         }
-        return preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($row['brief'])."\n\n".trim($row['story']));
+        $substitute = static fn(string $text): string => preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($text));
+        return ($editedBrief ?? $substitute($row['brief']))."\n\n".$substitute($row['story']);
     }
 
     /** Expand only on the ordinary image/video endpoints, before their validation, quote and history snapshot. */
@@ -115,10 +128,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
         }
         if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
-        $params['prompt'] = self::render($row, $input['values']);
-        $params['ratio'] = $row['ratio'];
-        if ($kind === 'video') $params['duration'] = $row['duration'];
-        if (!empty($input['template_reference'])) {
+        $brief = array_key_exists('brief_text', $input) ? self::text($input, 'brief_text', 10000) : null;
+        if ($brief === '') throw new InvalidArgumentException('请填写创作描述');
+        $params['prompt'] = self::render($row, $input['values'], $brief);
+        $params['ratio'] ??= $row['ratio'];
+        if ($kind === 'video') $params['duration'] ??= $row['duration'];
+        // Older clients submitted a single default reference with a boolean flag.
+        if (isset($input['template_reference_index']) || !empty($input['template_reference'])) {
+            $index = self::integer($input, 'template_reference_index', 0, 99);
             if ($row['reference_file_id']) {
                 $file = self::files($tenant)->where('id', $row['reference_file_id'])->find();
                 if (!$file) throw new InvalidArgumentException('模板商品参考图已失效，请替换图片');
@@ -129,11 +146,17 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             } else {
                 throw new InvalidArgumentException('模板商品参考图已失效，请替换图片');
             }
-            $params['reference_images'] = [$uri];
+            $images = $params['reference_images'] ?? [];
+            if (!is_array($images) || !array_is_list($images) || ($index > 0 && !isset($images[$index]))) throw new InvalidArgumentException('请核对参考素材顺序');
+            $images[$index] = $uri;
+            $params['reference_images'] = $images;
             if ($kind === 'video') {
-                $asset = $params['reference_assets'][0] ?? [];
+                $assets = $params['reference_assets'] ?? [];
+                if (!is_array($assets) || !array_is_list($assets) || ($index > 0 && !isset($assets[$index]))) throw new InvalidArgumentException('请核对参考素材顺序');
+                $asset = $assets[$index] ?? [];
                 if (!is_array($asset)) throw new InvalidArgumentException('请核对参考素材格式');
-                $params['reference_assets'] = [['type'=>'image', 'uri'=>$uri, 'url'=>$uri] + array_intersect_key($asset, array_flip(['role','field','generation_method','reference_slot_id']))];
+                $assets[$index] = ['type'=>'image', 'uri'=>$uri, 'url'=>$uri] + array_intersect_key($asset, array_flip(['role','field','generation_method','reference_slot_id']));
+                $params['reference_assets'] = $assets;
             }
         }
         unset($params['case_remix']);
