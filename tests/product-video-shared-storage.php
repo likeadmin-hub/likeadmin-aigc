@@ -15,7 +15,13 @@ namespace app\common\service\storage {
                     'region' => 'ap-guangzhou',
                 ]]];
             }
-            return ['engine'=>['qiniu'=>['private_access'=>true,'access_key'=>'local-fixture-key','secret_key'=>'local-fixture-secret','domain'=>'https://owned-assets.example.com']]];
+            return ['engine' => [$engine => [
+                'private_access' => $tenant === 88,
+                'access_key' => 'local-fixture-key',
+                'secret_key' => 'local-fixture-secret',
+                'domain' => $engine === 'aliyun' ? 'https://oss-preview.example.test' : 'https://owned-assets.example.com',
+                'bucket' => 'fixture-bucket',
+            ]]];
         }
     }
 }
@@ -69,4 +75,34 @@ namespace {
      throw new RuntimeException('Public COS delivery must remain a direct URL');
  }
  echo "PASS HTTPS private COS previews, legacy signed URLs and exact origin checks\n";
+
+ foreach ([
+     'qiniu' => ['https://owned-assets.example.com', 'e=1&token=expired', 'token'],
+     'aliyun' => ['https://oss-preview.example.test', 'Expires=1&OSSAccessKeyId=fixture&Signature=expired', 'Signature'],
+ ] as $engine => [$domain, $oldQuery, $signature]) {
+     $object = 'uploads/clip.mp4';
+     $legacyUrl = $domain . '/' . $object . '?' . $oldQuery;
+     foreach ([$object, $legacyUrl] as $input) {
+         $url = Signed::resolve($input, 'tenant', $engine, $domain, 88);
+         $parts = parse_url($url);
+         parse_str($parts['query'] ?? '', $query);
+         if (($parts['scheme'] ?? '') !== 'https' || ($parts['host'] ?? '') !== parse_url($domain, PHP_URL_HOST)
+             || ($parts['path'] ?? '') !== '/' . $object || empty($query[$signature]) || $query[$signature] === 'expired') {
+             throw new RuntimeException($engine . ' did not sign the stored object path');
+         }
+     }
+     foreach (['https://other.example.test/' . $object, $legacyUrl . '&image-process=resize',
+         $domain . '/uploads/%2e%2e/secret.mp4'] as $input) {
+         try {
+             Signed::resolve($input, 'tenant', $engine, $domain, 88);
+             throw new LogicException('Unapproved storage URL was signed');
+         } catch (RuntimeException $error) {
+             if ($error->getMessage() !== 'PRIVATE_MEDIA_URL_UNAVAILABLE') throw $error;
+         }
+     }
+     if (Signed::resolve($legacyUrl, 'tenant', $engine, $domain, 89) !== null) {
+         throw new RuntimeException($engine . ' public delivery must remain a direct URL');
+     }
+ }
+ echo "PASS private OSS and Qiniu legacy previews, public URLs and exact origin checks\n";
 }

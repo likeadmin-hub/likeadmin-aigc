@@ -41,6 +41,10 @@ final class StorageSignedUrlService
             throw new RuntimeException('PRIVATE_MEDIA_URL_INVALID');
         }
         try {
+            if (preg_match('#^https?://#i', $key)) {
+                $key = self::keyFromStoredUrl($engine, $storage, $key);
+                $domain = (string)($storage['domain'] ?? '');
+            }
             return match ($engine) {
                 'qiniu' => self::qiniu($storage, $key, $domain),
                 'aliyun' => self::aliyun($storage, $key),
@@ -73,9 +77,6 @@ final class StorageSignedUrlService
 
     private static function qcloud(array $storage, string $key): string
     {
-        if (preg_match('#^https?://#i', $key)) {
-            $key = self::qcloudKeyFromUrl($storage, $key);
-        }
         $client = new QcloudClient([
             'region' => (string)$storage['region'],
             'scheme' => 'https',
@@ -84,16 +85,19 @@ final class StorageSignedUrlService
         return $client->getObjectUrl((string)$storage['bucket'], $key, '+' . self::TTL_SECONDS . ' seconds');
     }
 
-    private static function qcloudKeyFromUrl(array $storage, string $url): string
+    private static function keyFromStoredUrl(string $engine, array $storage, string $url): string
     {
         $source = parse_url($url);
         $path = $source['path'] ?? '';
         if (empty($source['host']) || isset($source['user']) || isset($source['pass']) || isset($source['fragment'])
-            || !ManagedStorageReader::hasOnlyCosSigningParameters($url)) {
+            || !self::hasOnlySigningParameters($engine, $url)) {
             throw new RuntimeException('PRIVATE_MEDIA_URL_INVALID');
         }
-        $native = 'https://' . $storage['bucket'] . '.cos.' . $storage['region'] . '.myqcloud.com';
-        foreach ([$native, (string)($storage['domain'] ?? '')] as $base) {
+        $domains = [(string)($storage['domain'] ?? '')];
+        if ($engine === 'qcloud') {
+            $domains[] = 'https://' . $storage['bucket'] . '.cos.' . $storage['region'] . '.myqcloud.com';
+        }
+        foreach ($domains as $base) {
             $origin = parse_url($base);
             if (strcasecmp($source['host'], $origin['host'] ?? '') !== 0 || ($source['port'] ?? null) !== ($origin['port'] ?? null)) {
                 continue;
@@ -107,6 +111,22 @@ final class StorageSignedUrlService
             }
         }
         throw new RuntimeException('PRIVATE_MEDIA_URL_INVALID');
+    }
+
+    private static function hasOnlySigningParameters(string $engine, string $url): bool
+    {
+        if ($engine === 'qcloud') return ManagedStorageReader::hasOnlyCosSigningParameters($url);
+
+        $allowed = $engine === 'qiniu' ? ['e', 'token'] : [
+            'Expires', 'OSSAccessKeyId', 'Signature', 'security-token', 'x-oss-credential', 'x-oss-date',
+            'x-oss-expires', 'x-oss-signature-version', 'x-oss-signature', 'x-oss-security-token', 'x-oss-additional-headers',
+        ];
+        foreach (explode('&', (string)parse_url($url, PHP_URL_QUERY)) as $parameter) {
+            if ($parameter === '') continue;
+            $name = rawurldecode(explode('=', $parameter, 2)[0]);
+            if (!in_array($name, $allowed, true)) return false;
+        }
+        return true;
     }
 
     private static function url(string $domain, string $key): string
