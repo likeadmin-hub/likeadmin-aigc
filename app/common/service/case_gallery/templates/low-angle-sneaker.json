@@ -15,7 +15,7 @@
   "preview_file_id": 0,
   "use_builtin_preview": 1,
   "brief": "请帮我生成一张低视角球鞋广告海报。\n主体：{{subject}}。\n商品细节：{{product_details}}。\n卖点：{{poster_layout}}。",
-  "story": "视觉描述\n以{{subject}}为主体，遵循本次参考图里的鞋款、鞋面材质、配色、人物五官与服装。模特在户外阶梯上迈出一步，膝盖弯曲，上身略向前探，目光落向低处的镜头。定格运动瞬间，将建筑、人物、商品和文字编排成一张完整的运动广告。\n\n镜头与构图设计\n{{product_details}}。广角机位贴近前脚所在的台阶，鞋尖朝向镜头，鞋底边缘清楚可见。后脚留在较远一级台阶上，明显缩小。让阶梯和清水混凝土墙的斜线引向人物，再向上切入深蓝色天空。\n\n空间布局\n近侧鞋放在画面下方略偏左，肩部与头部落在中上方略偏右，手自然垂到抬起的膝旁。将左侧较大的一块留给竖向标题，右侧窄栏放短句，底部安排小字号商品资料，信息块避开鞋面和模特面部。\n\n排版与图形\n{{poster_layout}}。默认鞋款采用左侧上下分行的 AIR / JORDAN 红色窄体大字，左上配 JORDAN BRAND 2026，右上放商品的白色标志。右侧用三行白字 OWN THE STREETS. / OWN THE MOMENT. / OWN EVERY STEP. 配红色短线；底部用白色数字 4、AIR JORDAN 4、配色资料和 FLIGHT CODE 23 条码标签收尾，边缘安排纤细标线和 AJ4-2026 小字。若用户更换商品或改写文案，按本次输入和商品图替换对应的标题、型号与标志，省略无法确定的信息。\n\n时间与光线\n午后直射阳光从侧上方掠过面部、鞋面和粗糙的台阶，保留明确的投影边界。",
+  "story": "视觉描述\n以{{subject}}为主体。示例的{{model_appearance}}穿{{shoe_style}}，人物与鞋款细节以本次参考图和用户描述为准。模特在户外阶梯上迈出一步，膝盖弯曲，上身略向前探，目光落向低处的镜头。定格运动瞬间，将建筑、人物、商品和文字编排成一张完整的运动广告。\n\n镜头与构图设计\n{{product_details}}。广角机位贴近前脚所在的台阶，鞋尖朝向镜头，鞋底边缘清楚可见。后脚留在较远一级台阶上，明显缩小。让阶梯和清水混凝土墙的斜线引向人物，再向上切入深蓝色天空。\n\n空间布局\n近侧鞋放在画面下方略偏左，肩部与头部落在中上方略偏右，手自然垂到抬起的膝旁。将左侧较大的一块留给竖向标题，右侧窄栏放短句，底部安排{{barcode}}和小字号商品资料，信息块避开鞋面和模特面部。\n\n排版与图形\n{{poster_layout}}。默认鞋款采用左侧上下分行的 AIR / JORDAN 红色窄体大字，左上配 JORDAN BRAND 2026，右上放{{brand_mark}}。右侧用三行白字 OWN THE STREETS. / OWN THE MOMENT. / OWN EVERY STEP. 配{{accent_rule}}；底部用{{edition_number}}、AIR JORDAN 4、配色资料和条码标签 {{code_label}}收尾，边缘安排纤细标线和 AJ4-2026 小字。若用户更换商品或改写文案，按本次输入和商品图替换对应的标题、型号与标志，省略无法确定的信息。\n\n时间与光线\n午后直射阳光从侧上方掠过面部、鞋面和粗糙的台阶，保留明确的投影边界。",
   "variables": [
     {
       "key": "subject",
@@ -31,6 +31,41 @@
       "key": "poster_layout",
       "label": "卖点",
       "default": "大号红色AIR JORDAN堆叠文字、条形码与产品信息排版"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特形象",
+      "default": "年轻模特"
+    },
+    {
+      "key": "shoe_style",
+      "label": "鞋款",
+      "default": "篮球鞋"
+    },
+    {
+      "key": "barcode",
+      "label": "条码图形",
+      "default": "条形码图形"
+    },
+    {
+      "key": "brand_mark",
+      "label": "商品标志",
+      "default": "白色 Jumpman 标志"
+    },
+    {
+      "key": "accent_rule",
+      "label": "标语装饰",
+      "default": "红色短下划线"
+    },
+    {
+      "key": "edition_number",
+      "label": "版面数字",
+      "default": "大号白色数字 4"
+    },
+    {
+      "key": "code_label",
+      "label": "条码标签",
+      "default": "FLIGHT CODE 23"
     }
   ]
 }

@@ -187,6 +187,10 @@ final class CaseRemixTemplatesTest extends TestCase
         $id = 'low-angle-sneaker';
         $poster = array_column(Templates::rows(1, true), null, 'id')[$id];
         self::assertSame(['主体','商品细节','卖点'], array_column($poster['variables'], 'label'));
+        self::assertCount(10, Templates::defaults()[$id]['variables']);
+        $recognized = Templates::render(Templates::defaults()[$id], [], null, true, true, ['shoe_style'=>'白色帆布鞋']);
+        self::assertStringContainsString('穿白色帆布鞋', $recognized);
+        self::assertStringNotContainsString('{{', $recognized);
         self::assertSame('品牌广告', $poster['category']);
         self::assertSame('', $poster['story']);
         foreach (['reference_url'=>'sneaker.jpg', 'model_reference_url'=>'model.jpg', 'preview_url'=>'poster.jpg'] as $field => $name) {

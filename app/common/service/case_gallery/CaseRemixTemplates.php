@@ -23,6 +23,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             'preview'=>'resource/image/case-gallery/sneaker-poster/poster.jpg',
         ],
     ];
+    private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
 
     public static function defaults(): array
@@ -102,7 +103,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if ($row['kind'] !== 'image' && !self::usesProductRecipe($row, $defaults)) {
             throw new InvalidArgumentException('当前模板不支持商品图识别');
         }
-        return ['kind'=>$row['kind'], 'variables'=>self::briefVariables($row), 'id'=>$row['id'],
+        $variables = self::briefVariables($row);
+        if ($row['id'] === self::SNEAKER) {
+            $keys = array_merge(array_column($variables, 'key'), self::POSTER_VISUAL_FIELDS);
+            $variables = array_filter($row['variables'], static fn(array $var): bool => in_array($var['key'], $keys, true));
+        }
+        return ['kind'=>$row['kind'], 'variables'=>array_values($variables), 'id'=>$row['id'],
             'version'=>$row['version'], 'poster_layout'=>$row['id'] === self::SNEAKER, 'reference_file_id'=>$row['reference_file_id'],
             'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0];
     }
@@ -238,6 +244,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if ($productRecipe) {
             [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields, $observations);
         }
+        if ($row['id'] === self::SNEAKER && $observations !== null) {
+            foreach (self::POSTER_VISUAL_FIELDS as $key) {
+                if (isset($defaults[$key], $observations[$key]) && !isset($public[$key])) $values[$key] = $observations[$key];
+            }
+        }
         $story = self::substitute($row['story'], $values);
         if ($productRecipe) $story = OsmanthusProductRecipe::voiceover($story, $values['selling_points'], $brief);
         return $brief.($direction === '' ? '' : "\n".$direction)."\n\n".$story;
@@ -317,6 +328,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
         $displayBrief = array_key_exists('display_brief', $input) ? self::text($input, 'display_brief', 10000) : $brief;
         $direction = '';
+        if ($row['id'] === self::SNEAKER) $facts = null;
         if ($analyze) {
             // The request filter trims every string in nested arrays. JSON preserves spaces adjacent to editable chips.
             $parts = json_decode(self::text($input, 'brief_parts', 100000), true);
