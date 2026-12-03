@@ -74,8 +74,11 @@ class AigcVideoPosterService
         try {
             $sourcePath = self::localPublicFilePath($uri, $storageEngine);
             if ($sourcePath === '') {
-                $url = FileService::getFileUrlByStorage($uri, $storageScope, $storageEngine, $storageDomain);
-                $sourcePath = self::downloadVideo($url, $workDir, pathinfo($uri, PATHINFO_EXTENSION));
+                $url = FileService::getFileUrlByStorage($uri, $storageScope, $storageEngine, $storageDomain, $tenantId);
+                $sourcePath = self::downloadVideo($url, $workDir, pathinfo($uri, PATHINFO_EXTENSION), $tenantId, [
+                    'uri' => $uri, 'storage_scope' => $storageScope, 'storage_engine' => $storageEngine,
+                    'storage_domain' => $storageDomain,
+                ]);
             }
             $framePath = $workDir . 'frame.jpg';
             self::extractFrame($ffmpeg, $sourcePath, $framePath, $seconds);
@@ -115,7 +118,7 @@ class AigcVideoPosterService
         return is_file($path) && is_readable($path) ? $path : '';
     }
 
-    private static function downloadVideo(string $url, string $workDir, string $extension): string
+    private static function downloadVideo(string $url, string $workDir, string $extension, int $tenant = 0, array $receipt = []): string
     {
         if (preg_match('#^https?://#i', $url) !== 1) {
             throw new Exception('视频存储地址不可访问');
@@ -125,6 +128,18 @@ class AigcVideoPosterService
             $extension = 'mp4';
         }
         $target = $workDir . 'source.' . $extension;
+        if (($receipt['storage_engine'] ?? '') === 'qcloud') {
+            try {
+                $bytes = \app\common\service\storage\ManagedStorageReader::read($receipt, $tenant, 268435456, 90);
+            } catch (\Exception $error) {
+                \app\common\service\open_platform\OpenCallContext::rethrowLostAuthority($error);
+                $bytes = null;
+            }
+            if ($bytes !== null) {
+                if (file_put_contents($target, $bytes) !== strlen($bytes)) throw new Exception('视频截帧临时文件创建失败');
+                return $target;
+            }
+        }
         if (\app\common\service\open_platform\OpenCallContext::active()) {
             $bytes=\app\common\service\open_platform\OpenSafeHttp::get($url,268435456,90)['body'];
             if($bytes===''||file_put_contents($target,$bytes)!==strlen($bytes))throw new Exception('视频首帧临时文件创建失败');

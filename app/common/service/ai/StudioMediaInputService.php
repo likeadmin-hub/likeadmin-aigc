@@ -8,6 +8,7 @@ use app\common\service\app\aigc_video\AigcVideoAssetService;
 use app\common\service\FileService;
 use app\common\service\open_platform\OpenCallContext;
 use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\storage\ManagedStorageReader;
 use app\common\service\storage\StorageConfigService;
 use app\common\service\storage\StorageSignedUrlService;
 use InvalidArgumentException;
@@ -42,7 +43,8 @@ final class StudioMediaInputService
             }
             if ($limits !== null) {
                 $path = $storage['storage_engine'] === 'local' ? self::localPath($uri) : null;
-                self::validateImageLimits($path, $url, [$tenant, $user, $file['id'], $uri, $file['update_time'] ?? 0, $storage], $limits);
+                self::validateImageLimits($path, $url, ['uri' => $uri] + $storage, $tenant,
+                    [$tenant, $user, $file['id'], $uri, $file['update_time'] ?? 0, $storage], $limits);
             } elseif ($storage['storage_engine'] === 'local') {
                 self::imageData(self::localPath($uri));
             }
@@ -59,7 +61,7 @@ final class StudioMediaInputService
         return $result;
     }
 
-    private static function validateImageLimits(?string $path, string $url, array $identity, array $limits): void
+    private static function validateImageLimits(?string $path, string $url, array $receipt, int $tenant, array $identity, array $limits): void
     {
         $maxBytes = $limits['max_mb'] * 1024 * 1024;
         $key = 'studio_image_probe_v1:' . hash('sha256', json_encode([$identity, $maxBytes], JSON_THROW_ON_ERROR));
@@ -70,7 +72,7 @@ final class StudioMediaInputService
             try { $facts = Cache::get($key); } catch (\Throwable) { $facts = null; }
             if (!is_array($facts)) {
                 try {
-                    $body = OpenSafeHttp::get($url, $maxBytes, 20)['body'];
+                    $body = ManagedStorageReader::readCloud($receipt, $tenant, $maxBytes, 20, $url);
                 } catch (\RuntimeException $error) {
                     OpenCallContext::rethrowLostAuthority($error);
                     throw new InvalidArgumentException('参考图片读取失败或超过 '.$limits['max_mb'].' MB，请重新选择', 0, $error);
@@ -187,6 +189,29 @@ final class StudioMediaInputService
     public static function copyOwnedVideo(int $tenant, int $user, string $uri, string $target): void
     {
         self::materialize(self::canonicalUri($uri), $target, $tenant, $user);
+    }
+
+    /** Resolve an absolute preview URL only against this user's active managed receipt. */
+    public static function ownedCosUrl(int $tenant, int $user, string $url, array $types): ?array
+    {
+        if ($tenant <= 0 || $user <= 0 || !preg_match('#^https?://#i', $url)
+            || !str_starts_with(ltrim((string)parse_url($url, PHP_URL_PATH), '/'), 'uploads/')
+            || !ManagedStorageReader::hasOnlyCosSigningParameters($url)) {
+            return null;
+        }
+        try {
+            self::assertStoredCloudUrl($url);
+            $uri = self::canonicalUri($url);
+        } catch (RuntimeException) {
+            return null;
+        }
+        $file = Db::name('tenant_file')->where([
+            'tenant_id' => $tenant, 'source_id' => $user, 'source' => FileEnum::SOURCE_USER,
+            'uri' => $uri, 'storage_engine' => 'qcloud',
+        ])->whereIn('type', $types)->whereRaw('(delete_time IS NULL OR delete_time = 0)')->order('id', 'desc')->find();
+        if (!$file) return null;
+        $storage = self::storage($file, $tenant);
+        return self::sameObjectUrl($url, self::managedUrl($uri, $storage, $tenant)) ? ['uri' => $uri] + $storage : null;
     }
 
     public static function videoInput(array $asset): string
@@ -422,13 +447,13 @@ final class StudioMediaInputService
             $file = self::ownedFile($tenant, $user, $canonical, $fileType);
             $storage = self::storage($file, $tenant);
             if ($storage['storage_engine'] !== 'local') {
-                $response = OpenSafeHttp::get(self::managedUrl($canonical,$storage,$tenant),self::MAX_VIDEO_BYTES,120);
-                if ((int)$response['status'] < 200 || (int)$response['status'] >= 300 || $response['body'] === '' || file_put_contents($target,$response['body']) !== strlen($response['body'])) throw new RuntimeException('媒体文件下载失败');
+                $bytes = ManagedStorageReader::readCloud(['uri' => $canonical] + $storage, $tenant, self::MAX_VIDEO_BYTES, 120,
+                    self::managedUrl($canonical, $storage, $tenant));
+            } else {
+                $path = self::localPath($canonical);
+                if (filesize($path) > self::MAX_VIDEO_BYTES || !copy($path, $target)) throw new RuntimeException('视频片段读取失败或过大');
                 return;
             }
-            $path = self::localPath($canonical);
-            if (filesize($path) > self::MAX_VIDEO_BYTES || !copy($path, $target)) throw new RuntimeException('视频片段读取失败或过大');
-            return;
         }
         if ($bytes === '' || strlen($bytes) > self::MAX_VIDEO_BYTES || file_put_contents($target, $bytes) !== strlen($bytes)) throw new RuntimeException('视频片段下载失败或过大');
     }

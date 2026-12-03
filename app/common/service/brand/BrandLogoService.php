@@ -5,7 +5,7 @@ use app\common\enum\FileEnum;
 use app\common\service\FileService;
 use app\common\service\storage\Driver;
 use app\common\service\storage\StorageConfigService;
-use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\storage\ManagedStorageReader;
 use think\facade\Db;
 
 final class BrandLogoService
@@ -22,8 +22,7 @@ final class BrandLogoService
                 if (!$root || !$path || !str_starts_with($path,$root.DIRECTORY_SEPARATOR) || filesize($path)>5242880) throw new BrandUserException('源Logo不存在或超出大小限制，请平台核对');
                 $bytes=file_get_contents($path);
             } else {
-                $url=FileService::getFileUrlByStorage($uri,$asset['storage_scope']??'platform',$asset['storage_engine']??'', $asset['storage_domain']??'');
-                $bytes=OpenSafeHttp::get($url,5242880,10)['body'];
+                $bytes=ManagedStorageReader::readCloud($asset + ['storage_scope'=>'platform'],(int)$order['tenant_id'],5242880,10);
             }
         } finally { request()->source=$source; request()->tenantId=$tenant; }
         $size=@getimagesizefromstring($bytes?:'');

@@ -72,7 +72,11 @@ final class DecorationPortableAssets
                     $entry=null;$body=null;
                     if(($asset&&self::privateAsset($asset,$tenant))||self::signedQuery($url)){
                         $remaining=$deadline-microtime(true);if($remaining<4)throw new RuntimeException('私有素材导出超时');
-                        $body=OpenSafeHttp::get(self::withoutFragment($url),self::MAX_FILE_BYTES,max(1,min(10,(int)floor($remaining/4))))['body'];
+                        $timeout=max(1,min(10,(int)floor($remaining/4)));
+                        $body=($asset['storage_engine']??'')==='qcloud'&&!self::hasTransformQuery((string)parse_url($url,PHP_URL_QUERY))
+                            ? \app\common\service\storage\ManagedStorageReader::readCloud(
+                                ['uri'=>ltrim((string)$asset['image_uri'],'/')]+$asset,$tenant,self::MAX_FILE_BYTES,$timeout,self::withoutFragment($url))
+                            : OpenSafeHttp::get(self::withoutFragment($url),self::MAX_FILE_BYTES,$timeout)['body'];
                         [$body,$mime,$ext]=DecorationPortableMedia::validate($body);$hash=hash('sha256',$body);$entry='assets/'.$hash.'.'.$ext;
                         if(!isset($files[$entry])&&$bytes+strlen($body)>20*1024*1024)throw new RuntimeException('私有素材与模板合计不能超过20MB');
                         $item+=['entry'=>$entry,'sha256'=>$hash,'size'=>strlen($body),'mime'=>$mime];

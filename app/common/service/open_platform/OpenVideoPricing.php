@@ -7,7 +7,7 @@ final class OpenVideoPricing
     {
         $tenant=(int)$request->tenantId;$user=(int)$request->userId;
         OpenToolAdapter::authorize($tenant,$user,'aigc_video');
-        $captured=\app\common\service\app\aigc_video\AigcVideoService::openPlatformAdmission($tenant,$params);
+        $captured=\app\common\service\app\aigc_video\AigcVideoService::openPlatformAdmission($tenant,$params,$user);
         $budget=OpenToolAdapter::estimateBudget($captured['quote']);
         if($budget===null)throw new OpenException('pricing_unavailable','视频生成缺少可靠的计费额度边界',503);
         $budget['snapshot']['native_video_blob']=OpenVault::seal(OpenStore::encode(['tenant_id'=>$tenant,'user_id'=>$user,'app_code'=>'aigc_video']+$captured));

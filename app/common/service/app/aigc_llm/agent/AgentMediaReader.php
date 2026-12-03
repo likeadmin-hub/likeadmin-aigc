@@ -2,8 +2,8 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\FileService;
-use app\common\service\open_platform\{OpenStore,OpenSafeHttp};
+use app\common\service\storage\ManagedStorageReader;
+use app\common\service\open_platform\OpenStore;
 
 /** Local, bounded decoding of authorized attachments. No remote URLs reach a decoder. */
 final class AgentMediaReader
@@ -24,8 +24,7 @@ final class AgentMediaReader
                 if(!$root||!$local||!str_starts_with($local,$root.DIRECTORY_SEPARATOR)||!is_file($local)||filesize($local)>self::MAX_BYTES)throw new \InvalidArgumentException('素材不可读取');
                 if(!copy($local,$path))throw new \RuntimeException('素材读取失败');
             }else{
-                $url=FileService::getFileUrlByStorage($row['uri'],$row['storage_scope'],$row['storage_engine'],$row['storage_domain']);
-                $body=OpenSafeHttp::get($url,self::MAX_BYTES,30)['body'];
+                $body=ManagedStorageReader::readCloud($row,$tenant,self::MAX_BYTES,30);
                 if(file_put_contents($path,$body)!==strlen($body))throw new \RuntimeException('素材下载失败');
             }
             return $read($path,$dir,$row);

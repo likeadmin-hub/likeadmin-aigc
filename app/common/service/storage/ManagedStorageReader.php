@@ -3,27 +3,60 @@ declare(strict_types=1);
 namespace app\common\service\storage;
 
 use app\common\service\FileService;
+use app\common\service\open_platform\OpenCallContext;
 use app\common\service\open_platform\OpenSafeHttp;
 use RuntimeException;
 
 /** Reads an already-authorized database receipt from its exact storage configuration. No browser URLs. */
 final class ManagedStorageReader
 {
+    /** Read an already-authorized cloud receipt. Keep guarded URL reads for legacy receipts and other providers. */
+    public static function readCloud(array $receipt, int $tenant, int $maxBytes, int $timeout, ?string $url = null): string
+    {
+        if (($receipt['storage_engine'] ?? '') === 'qcloud') {
+            $deadline = microtime(true) + $timeout;
+            try {
+                return self::read($receipt, $tenant, $maxBytes, $timeout);
+            } catch (\Exception $error) {
+                OpenCallContext::rethrowLostAuthority($error);
+                $timeout = (int)ceil($deadline - microtime(true));
+                if ($timeout < 1) throw $error;
+                // Legacy public objects can still be read without bucket read credentials.
+            }
+        }
+        $url ??= FileService::getFileUrlByStorage(
+            (string)($receipt['uri'] ?? ''), (string)($receipt['storage_scope'] ?? ''),
+            (string)($receipt['storage_engine'] ?? ''), (string)($receipt['storage_domain'] ?? ''), $tenant
+        );
+        return OpenSafeHttp::get($url, $maxBytes, $timeout)['body'];
+    }
+
+    /** Presentation transformations can change the bytes and must stay on the URL path. */
+    public static function hasOnlyCosSigningParameters(string $url): bool
+    {
+        $allowed = ['q-sign-algorithm', 'q-ak', 'q-sign-time', 'q-key-time', 'q-header-list', 'q-url-param-list',
+            'q-signature', 'x-cos-security-token'];
+        $query = (string)parse_url($url, PHP_URL_QUERY);
+        if ($query === '') return true;
+        foreach (explode('&', $query) as $parameter) {
+            $name = rawurldecode(explode('=', $parameter, 2)[0]);
+            if (!in_array($name, $allowed, true)) return false;
+        }
+        return true;
+    }
+
     public static function read(array $receipt,int $tenant,int $maxBytes,int $timeout=30): string
     {
         $scope=(string)($receipt['storage_scope']??'');$engine=(string)($receipt['storage_engine']??'');$key=(string)($receipt['uri']??'');
         if(!in_array($scope,['tenant','platform'],true)||!in_array($engine,['aliyun','qcloud','qiniu'],true)
-            ||!str_starts_with($key,'uploads/')||str_contains($key,'//')||preg_match('~[\x00-\x20\x7f\\\\%?#:]|(?:^|/)\.\.?(/|$)~',$key)
+            ||!self::validKey($key)
             ||$maxBytes<=0||$maxBytes>268435456)throw new RuntimeException('托管素材身份无效');
         if($scope==='platform'&&($public=\app\common\service\app\SharedInspirationMedia::url($key,$engine,(string)($receipt['storage_domain']??'')))){
             $bytes=OpenSafeHttp::get($public,$maxBytes,$timeout)['body'];
             if(!is_string($bytes)||$bytes===''||strlen($bytes)>$maxBytes)throw new RuntimeException('共享素材读取失败或超出限制');
             return $bytes;
         }
-        $config=StorageConfigService::getStoredFileConfig($tenant,$scope,$engine);
-        $storage=(array)($config['engine'][$engine]??[]);
-        if(($config['scope']??'')!==$scope||($config['default']??'')!==$engine
-            ||rtrim((string)($storage['domain']??''),'/')!==rtrim((string)($receipt['storage_domain']??''),'/'))throw new RuntimeException('素材原存储配置已变化，请重新上传');
+        $storage = self::configuration($receipt, $tenant);
         if($engine==='aliyun'){
             // A configured bucket/key is an owned storage operation, like upload; it is never a URL proxy.
             $client=new \OSS\OssClient((string)$storage['access_key'],(string)$storage['secret_key'],(string)$storage['domain'],true);
@@ -42,13 +75,59 @@ final class ManagedStorageReader
         return $bytes;
     }
 
+    private static function validKey(string $key): bool
+    {
+        return str_starts_with($key, 'uploads/') && !str_contains($key, '//')
+            && !preg_match('~[\x00-\x20\x7f\\\\%?#:]|(?:^|/)\.\.?(/|$)~', $key);
+    }
+
+    private static function configuration(array $receipt, int $tenant): array
+    {
+        $scope = (string)$receipt['storage_scope'];
+        $engine = (string)$receipt['storage_engine'];
+        $config = StorageConfigService::getStoredFileConfig($tenant, $scope, $engine);
+        $storage = (array)($config['engine'][$engine] ?? []);
+        if (($config['scope'] ?? '') !== $scope || ($config['default'] ?? '') !== $engine
+            || rtrim((string)($storage['domain'] ?? ''), '/') !== rtrim((string)($receipt['storage_domain'] ?? ''), '/')) {
+            throw new RuntimeException('素材原存储配置已变化，请重新上传');
+        }
+        return $storage;
+    }
+
+    /** Only the exact native COS URL of an authorized object may skip URL admission DNS checks. */
+    public static function isNativeCosUrl(array $receipt, int $tenant, string $url): bool
+    {
+        if (($receipt['storage_engine'] ?? '') !== 'qcloud' || !in_array($receipt['storage_scope'] ?? '', ['tenant', 'platform'], true)
+            || !self::validKey((string)($receipt['uri'] ?? ''))) {
+            return false;
+        }
+        $parts = parse_url($url);
+        if (!$parts || ($parts['scheme'] ?? '') !== 'https' || isset($parts['port'])
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment']) || !self::hasOnlyCosSigningParameters($url)
+            || rawurldecode($parts['path'] ?? '') !== '/' . $receipt['uri']) {
+            return false;
+        }
+        try {
+            $storage = self::configuration($receipt, $tenant);
+        } catch (RuntimeException $error) {
+            OpenCallContext::rethrowLostAuthority($error);
+            return false;
+        }
+        return self::validCos($storage) && strtolower($parts['host'] ?? '') === $storage['bucket'] . '.cos.' . $storage['region'] . '.myqcloud.com';
+    }
+
+    private static function validCos(array $storage): bool
+    {
+        return preg_match('/^[a-z0-9][a-z0-9-]{0,61}-[1-9][0-9]{4,19}$/D', (string)($storage['bucket'] ?? '')) === 1
+            && preg_match('/^[a-z]{2}(?:-[a-z0-9]+){1,4}$/D', (string)($storage['region'] ?? '')) === 1
+            && !empty($storage['access_key']) && !empty($storage['secret_key']);
+    }
+
     private static function readCos(array $storage, string $key, int $maxBytes, int $timeout): string
     {
         $bucket = (string)($storage['bucket'] ?? '');
         $region = (string)($storage['region'] ?? '');
-        if (!preg_match('/^[a-z0-9][a-z0-9-]{0,61}-[1-9][0-9]{4,19}$/D', $bucket)
-            || !preg_match('/^[a-z]{2}(?:-[a-z0-9]+){1,4}$/D', $region)
-            || empty($storage['access_key']) || empty($storage['secret_key'])) {
+        if (!self::validCos($storage)) {
             throw new RuntimeException('素材原存储配置已变化，请重新上传');
         }
         // Read the owned key from the configured COS bucket, independently of its preview CDN.

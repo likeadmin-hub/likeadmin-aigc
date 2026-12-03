@@ -6,6 +6,7 @@ use app\common\model\file\TenantFile;
 use app\common\service\FileService;
 use app\common\service\storage\{Driver,StorageConfigService};
 use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\storage\ManagedStorageReader;
 use InvalidArgumentException;
 
 /** Publication copies files into immutable, tenant-owned template storage. No provider calls. */
@@ -37,7 +38,7 @@ final class CanvasTemplateMediaStorage
                 $root=realpath(public_path()); $candidate=realpath(public_path().ltrim($file['uri'],'/'));
                 if (!$candidate || !str_starts_with($candidate,$root.DIRECTORY_SEPARATOR)) throw new InvalidArgumentException('来源素材文件不存在');
                 $local=$candidate;
-            } else $url=FileService::getFileUrlByStorage($file['uri'],$file['storage_scope'],$file['storage_engine'],$file['storage_domain']);
+            } else $url=FileService::getFileUrlByStorage($file['uri'],$file['storage_scope'],$file['storage_engine'],$file['storage_domain'],$this->tenant);
         } else {
             if ($path!=='' && !TenantFile::whereIn('uri',[$path,$url])->where('tenant_id','<>',$this->tenant)->findOrEmpty()->isEmpty()) throw new InvalidArgumentException('预设素材不属于当前租户');
             if (!preg_match('#^https?://#i',$url)) throw new InvalidArgumentException('来源素材未保存或不属于当前租户');
@@ -49,6 +50,8 @@ final class CanvasTemplateMediaStorage
             if ($local) {
                 if (filesize($local)>$limit) throw new InvalidArgumentException('预设媒体文件过大');
                 $bytes=file_get_contents($local);
+            } elseif (!$file->isEmpty()) {
+                $bytes=ManagedStorageReader::readCloud($file->toArray(),$this->tenant,$limit,35,$url);
             } else $bytes=OpenSafeHttp::get($url,$limit,35)['body'];
             $this->bytes+=strlen($bytes);
             if ($this->bytes>268435456) throw new InvalidArgumentException('单个预设媒体总量不能超过256MB');

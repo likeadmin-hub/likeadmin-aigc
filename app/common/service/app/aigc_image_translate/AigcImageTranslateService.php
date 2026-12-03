@@ -339,7 +339,7 @@ class AigcImageTranslateService
         $quality = (string)$package['quality'];
         $ratio = self::resolvePackageRatio(
             $package,
-            self::resolveSourceImageRatio($sourceImage, trim((string)($config['default_ratio'] ?? '')))
+            self::resolveSourceImageRatio($sourceImage, trim((string)($config['default_ratio'] ?? '')), $tenantId)
         );
         $userPrompt = trim((string)($params['prompt'] ?? $params['user_prompt'] ?? ''));
         $imagePayload = [
@@ -846,9 +846,9 @@ class AigcImageTranslateService
         return $bestRatio ?: $values[0];
     }
 
-    private static function resolveSourceImageRatio(string $sourceImage, string $fallback = ''): string
+    private static function resolveSourceImageRatio(string $sourceImage, string $fallback = '', int $tenant = 0): string
     {
-        [$width, $height] = self::sourceImageSize($sourceImage);
+        [$width, $height] = self::sourceImageSize($sourceImage, $tenant);
         if ($width <= 0 || $height <= 0) {
             return $fallback;
         }
@@ -856,7 +856,7 @@ class AigcImageTranslateService
         return (int)($width / $gcd) . ':' . (int)($height / $gcd);
     }
 
-    private static function sourceImageSize(string $sourceImage): array
+    private static function sourceImageSize(string $sourceImage, int $tenant = 0): array
     {
         if ($sourceImage === '') {
             return [0, 0];
@@ -877,7 +877,16 @@ class AigcImageTranslateService
         }
         if (preg_match('/^https?:\/\//', $sourceImage)) {
             $context = stream_context_create(['http' => ['timeout' => 3], 'https' => ['timeout' => 3]]);
-            $content = \app\common\service\open_platform\OpenCallContext::active()?\app\common\service\open_platform\OpenSafeHttp::get($sourceImage,4*1024*1024,3)['body']:@file_get_contents($sourceImage, false, $context, 0, 1024 * 1024 * 4);
+            $receipt = \app\common\service\ai\StudioMediaInputService::ownedCosUrl(
+                $tenant, (int)(request()->userId ?? 0), $sourceImage, [\app\common\enum\FileEnum::IMAGE_TYPE]
+            );
+            if ($receipt) {
+                $content = \app\common\service\storage\ManagedStorageReader::readCloud($receipt, $tenant, 4 * 1024 * 1024, 3, $sourceImage);
+            } else {
+                $content = \app\common\service\open_platform\OpenCallContext::active()
+                    ? \app\common\service\open_platform\OpenSafeHttp::get($sourceImage, 4 * 1024 * 1024, 3)['body']
+                    : @file_get_contents($sourceImage, false, $context, 0, 4 * 1024 * 1024);
+            }
             if (is_string($content) && $content !== '') {
                 $size = @getimagesizefromstring($content) ?: [];
                 return [(int)($size[0] ?? 0), (int)($size[1] ?? 0)];

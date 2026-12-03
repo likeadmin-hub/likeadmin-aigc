@@ -287,26 +287,26 @@ class MarketVideoRuntimeService
         // Otherwise an impossible request can receive a misleading price.
         self::assertAssets($market, $selection);
         self::assertTextToVideoRatio($market, $selection);
-        $prepared = self::prepareMarketRequest($market, $selection, $tenantId, (int)(request()->userId ?? 0));
-        $quantity = self::quantity($market, $selection, $prepared);
+        $quantity = self::prepareQuantity($market, $selection, $tenantId, (int)(request()->userId ?? 0));
         return self::quoteMarket($market, $quantity);
     }
 
     /** Internal admission capture; never returned by public estimate endpoints. */
-    public static function openPlatformAdmissionQuote(int $tenantId,array $selection): array
+    public static function openPlatformAdmissionQuote(int $tenantId,array $selection,?int $userId=null): array
     {
         $market=self::resolve($tenantId,$selection);
         self::assertAssets($market,$selection);self::assertTextToVideoRatio($market,$selection);
         if(self::isDeferredUsageSku($market['sku']))throw new \app\common\service\open_platform\OpenException('pricing_unavailable','当前视频规格缺少可信的实际用量额度边界',503);
-        $prepared = self::prepareMarketRequest($market, $selection, $tenantId, (int)(request()->userId ?? 0));
-        return ['market'=>$market,'quote'=>self::quoteMarket($market,self::quantity($market,$selection,$prepared))];
+        $quantity = self::prepareQuantity($market, $selection, $tenantId, $userId ?? (int)(request()->userId ?? 0));
+        return ['market'=>$market,'quote'=>self::quoteMarket($market,$quantity)];
     }
 
     /** Full native bodies retain their own content slots and text items; the UI serializer must not replace them. */
     public static function openPlatformFullVideoAdmissionQuote(int $tenantId,array $selection,array $raw): array
     {
         $market=self::resolve($tenantId,$selection);$snapshot=self::snapshot($market,1);
-        $projection=MarketFullVideoBilling::inspectNativeForAdmission($snapshot,$raw);
+        $projection=MarketGenerationMedia::withOwner($tenantId,(int)(request()->userId??0),
+            static fn()=>MarketFullVideoBilling::inspectNativeForAdmission($snapshot,$raw));
         $market['full_video_native_projection']=$projection;
         return ['market'=>$market,'quote'=>self::quoteMarket($market,(float)$projection['context']['request_duration'])];
     }
@@ -535,8 +535,7 @@ class MarketVideoRuntimeService
         self::assertAssets($market, $request);
         self::assertTextToVideoRatio($market, $request);
         $billingRequest = self::billingRequest($selection, $request);
-        $prepared = self::prepareMarketRequest($market, $billingRequest, $tenantId, $userId);
-        $quantity = self::quantity($market, $billingRequest, $prepared);
+        $quantity = self::prepareQuantity($market, $billingRequest, $tenantId, $userId);
         $quote = self::applyBillingOverride(self::quoteMarket($market, $quantity), $billingOverride);
         $deferredUsage = self::isTokenSku($market['sku']) && !MarketGenerationMeter::boundedToken((array)($market['billing_meter'] ?? []));
         if (self::isTokenSku($market['sku']) && $billingOverride !== []) {
@@ -654,7 +653,9 @@ class MarketVideoRuntimeService
         }
         \app\common\service\open_platform\OpenSubmission::start($consumptionId);
         try {
-            $response = self::submitRequest($snapshot, $request, (string)$context['consumption']['consume_no'], $consumptionId);
+            $consumption = $context['consumption'];
+            $response = MarketGenerationMedia::withOwner((int)$consumption['tenant_id'], (int)$consumption['user_id'],
+                static fn() => self::submitRequest($snapshot, $request, (string)$consumption['consume_no'], $consumptionId));
             $taskId = self::taskId($response);
             \app\common\service\open_platform\OpenSubmission::capture($consumptionId,$response,$taskId,self::requestId($response));
             if ($microSubmission) \app\common\service\ai\MarketVideoSubmissionService::capture($consumptionId,$response,$taskId,self::requestId($response));
@@ -1252,6 +1253,14 @@ class MarketVideoRuntimeService
         MarketGenerationMaterials::assertPreserved($request, $prepared->nativeInput, static fn($asset)=>
             str_starts_with((string)$asset['url'], 'asset://') ? $asset['url'] : AigcVideoReferenceAssetService::publicUrl($asset));
         return $prepared;
+    }
+
+    private static function prepareQuantity(array &$market, array $request, int $tenantId, int $userId): float
+    {
+        return MarketGenerationMedia::withOwner($tenantId, $userId, static function () use (&$market, $request, $tenantId, $userId): float {
+            $prepared = self::prepareMarketRequest($market, $request, $tenantId, $userId);
+            return self::quantity($market, $request, $prepared);
+        });
     }
 
     private static function prepareMarketRequest(array &$market, array $request, int $tenantId, int $userId): PreparedMarketGeneration

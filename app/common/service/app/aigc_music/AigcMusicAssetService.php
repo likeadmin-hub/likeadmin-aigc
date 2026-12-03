@@ -109,15 +109,22 @@ class AigcMusicAssetService
             $engine = (string)$file['storage_engine'];
             $domain = (string)$file['storage_domain'];
         } elseif (preg_match('#^https?://#i', $canonical)) {
-            \app\common\service\open_platform\OpenSafeHttp::resolve($canonical, false);
-            $uri = $canonical;
-            // External public audio is never signed using client-selected storage.
-            $scope = $engine = $domain = '';
+            $owned = \app\common\service\ai\StudioMediaInputService::ownedCosUrl($tenantId, $userId, $canonical, [FileEnum::FILE_TYPE]);
+            if ($owned) {
+                $uri = $owned['uri'];
+                $scope = $owned['storage_scope'];
+                $engine = $owned['storage_engine'];
+                $domain = $owned['storage_domain'];
+            } else {
+                \app\common\service\open_platform\OpenSafeHttp::resolve($canonical, false);
+                $uri = $canonical;
+                $scope = $engine = $domain = '';
+            }
         } else {
             throw new \app\common\service\open_platform\OpenException('not_found', '音频文件不存在或不属于当前用户', 404);
         }
         $duration = \app\common\service\AudioDurationService::detect($uri, $tenantId, [
-            'storage_scope'=>$scope, 'storage_engine'=>$engine, 'storage_domain'=>$domain,
+            'uri'=>$uri, 'storage_scope'=>$scope, 'storage_engine'=>$engine, 'storage_domain'=>$domain,
         ]);
         if ($duration <= 0) throw new Exception('无法检测音频时长，请选择可播放的音频');
         return self::createAsset($tenantId, $userId, [

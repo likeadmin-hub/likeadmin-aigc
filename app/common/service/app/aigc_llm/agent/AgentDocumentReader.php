@@ -2,8 +2,8 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\FileService;
-use app\common\service\open_platform\{OpenStore,OpenSafeHttp,OpenException};
+use app\common\service\storage\ManagedStorageReader;
+use app\common\service\open_platform\{OpenStore,OpenException,OpenCallContext};
 
 /** Bounded, read-only extraction. Call only after session/topic attachment authorization. */
 final class AgentDocumentReader
@@ -42,19 +42,19 @@ final class AgentDocumentReader
         }
         // A remote object can be replaced without changing its database metadata.
         // No immutable version/ETag contract is available here: read the current object.
-        return self::download($row);
+        return self::download($row, $tenant);
     }
 
-    private static function download(array $row): string
+    private static function download(array $row, int $tenant): string
     {
         $temp = tempnam(sys_get_temp_dir(), 'agent-doc-');
         if ($temp === false) throw new \InvalidArgumentException('文档暂时无法读取，请稍后重试');
         try {
-            $url = FileService::getFileUrlByStorage($row['uri'], $row['storage_scope'], $row['storage_engine'], $row['storage_domain']);
-            $response = OpenSafeHttp::get($url, self::MAX_BYTES, 15);
-            if (file_put_contents($temp, $response['body']) !== strlen($response['body'])) throw new \InvalidArgumentException('文档暂时无法读取，请稍后重试');
+            $bytes = ManagedStorageReader::readCloud($row, $tenant, self::MAX_BYTES, 15);
+            if (file_put_contents($temp, $bytes) !== strlen($bytes)) throw new \InvalidArgumentException('文档暂时无法读取，请稍后重试');
             return self::extract($temp, (string)$row['name']);
         } catch (OpenException $e) {
+            OpenCallContext::rethrowLostAuthority($e);
             throw new \InvalidArgumentException('文档下载失败或超过10MB，请重新上传或稍后重试', 0, $e);
         } finally { @unlink($temp); }
     }

@@ -78,7 +78,7 @@ class AigcVideoService
     }
 
     /** Prepare precisely the same video input before gateway admission. */
-    public static function openPlatformAdmission(int $tenantId,array $params): array
+    public static function openPlatformAdmission(int $tenantId,array $params,?int $userId=null): array
     {
         $params = \app\common\service\power\MarketCreationParameters::apply($tenantId, $params, 'video');
         unset($params['effect_snapshot']);
@@ -93,7 +93,7 @@ class AigcVideoService
         $normalized=$runtime::normalizeDurationSelection($tenantId,$selection,(int)($params['duration']??0));
         $params['duration']=(int)$normalized['duration'];$selection=array_replace($selection,$normalized);
         $resolved=$selection+$params;$resolved['resource_type']=$runtime===MarketVideoAppRuntimeService::class?'app_api':'model';
-        $captured=\app\common\service\power\MarketVideoRuntimeService::openPlatformAdmissionQuote($tenantId,$resolved);
+        $captured=\app\common\service\power\MarketVideoRuntimeService::openPlatformAdmissionQuote($tenantId,$resolved,$userId);
         if ($prompt === '' && !\app\common\service\power\Q4VideoContract::matches((array)$captured['quote']['market_snapshot']) && !\app\common\service\power\MarketGenerationRequest::allowsEmptyPrompt((array)$captured['quote']['market_snapshot'],$resolved)) throw new Exception('请输入提示词');
         $effect=VideoEffectService::resolve(VideoEffectService::catalog($tenantId),$params,(int)$captured['quote']['market_product_id']);
         if($effect){

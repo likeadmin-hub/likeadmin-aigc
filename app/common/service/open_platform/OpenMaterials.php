@@ -3,9 +3,37 @@ namespace app\common\service\open_platform;
 use app\common\model\file\TenantFile;
 use app\common\service\FileService;
 use app\common\enum\FileEnum;
+use app\common\service\ai\StudioMediaInputService;
+use app\common\service\storage\ManagedStorageReader;
 /** Local user uploads need ownership; external public URLs remain normal tool inputs. */
 final class OpenMaterials
 {
+    public static function checkUrls(int $tenant, int $user, array $params): void
+    {
+        OpenSafeHttp::checkInputs($params, '', static fn(string $url): bool => self::ownedCosUrl($tenant, $user, $url));
+    }
+
+    public static function checkUrl(int $tenant, int $user, string $url): void
+    {
+        if (!self::ownedCosUrl($tenant, $user, $url)) OpenSafeHttp::resolve($url, false);
+    }
+
+    private static function ownedCosUrl(int $tenant, int $user, string $url): bool
+    {
+        $parts = parse_url($url);
+        $host = $parts['host'] ?? '';
+        if ($tenant <= 0 || $user <= 0 || !preg_match('/^[a-z0-9-]+\.cos\.[a-z0-9-]+\.myqcloud\.com$/iD', $host)) return false;
+        $key = ltrim(rawurldecode($parts['path'] ?? ''), '/');
+        if (!str_starts_with($key, 'uploads/')) return false;
+
+        $receipt = StudioMediaInputService::ownedCosUrl($tenant, $user, $url, [FileEnum::IMAGE_TYPE, FileEnum::VIDEO_TYPE, FileEnum::FILE_TYPE]);
+        if ($receipt !== null) return ManagedStorageReader::isNativeCosUrl($receipt, $tenant, $url);
+
+        $row = OpenStore::owner('file', $tenant, $user)->where(['uri' => $key, 'storage_engine' => 'qcloud'])->find();
+        return $row && \app\common\service\WorkspaceAssetService::isFileVisible($tenant, $user, $row)
+            && ManagedStorageReader::isNativeCosUrl($row, $tenant, $url);
+    }
+
     /** Preserve native fashion CSV aliases, then validate every individual file. */
     public static function nativeInputs(string $app,array $params): array
     {
@@ -31,7 +59,7 @@ final class OpenMaterials
                 $local=ltrim((string)(parse_url($value,PHP_URL_PATH)?:''),'/');
                 if((str_starts_with($local,'uploads/')||str_starts_with($local,'resource/'))&&is_file(public_path().$local))$uri=$local;
                 // The storage service only strips configured local domains, preserving external URLs.
-                if($uri===$value||preg_match('#^https?://#i',$uri)){OpenSafeHttp::resolve($value,false);continue;}
+                if($uri===$value||preg_match('#^https?://#i',$uri)){self::checkUrl($tenantId,$userId,$value);continue;}
             }else $uri=ltrim($value,'/');
             if(str_contains($uri,'..')||str_contains($uri,'\\')||str_contains($uri,':')||preg_match('/[\x00-\x1f]/',$uri))throw new OpenException('invalid_material','本地素材路径无效');
             if(str_starts_with($uri,'resource/')&&preg_match('/\.(?:png|jpe?g|webp|gif|mp4|webm|mov|mp3|wav|m4a)$/i',$uri))continue;
