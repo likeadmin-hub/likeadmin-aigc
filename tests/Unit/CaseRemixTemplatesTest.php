@@ -2,7 +2,7 @@
 use app\common\service\case_gallery\CaseRemixTemplates as Templates;
 use app\common\service\case_gallery\CaseRemixCategories as Categories;
 use app\common\service\case_gallery\CaseProductVision;
-use app\common\service\case_gallery\SneakerPosterRecipe;
+use app\common\service\case_gallery\CaseRemixReferenceRecipe;
 use PHPUnit\Framework\TestCase;
 use think\facade\Config;
 use think\facade\Db;
@@ -223,7 +223,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $editedTemplate = Templates::visionTemplate(1, $edited);
         self::assertTrue($editedTemplate['role_based_references']);
         self::assertStringEndsWith('/model2.jpg', Templates::visionReference(1, $editedTemplate, 'model')['url']);
-        [$schema, $selected] = SneakerPosterRecipe::visionPlan($editedTemplate, ['template','template:model'], ['product','model'], false);
+        [$schema, $selected] = CaseRemixReferenceRecipe::visionPlan($editedTemplate, ['template','template:model'], ['product','model'], false);
         self::assertSame(['model_appearance'], array_keys($schema));
         self::assertSame([1=>'model'], $selected);
         self::assertSame($poster, array_column(Templates::rows(2, true), null, 'id')[$id]);
@@ -235,20 +235,20 @@ final class CaseRemixTemplatesTest extends TestCase
     {
         $row = Templates::defaults()['low-angle-sneaker'];
         $ids = ['upload:result:8', 'template:model', 'upload:result:9'];
-        $roles = SneakerPosterRecipe::referenceRoles($ids, ['product','model','extra']);
-        [$schema, $selected] = SneakerPosterRecipe::visionPlan($row, $ids, $roles, false);
+        $roles = CaseRemixReferenceRecipe::referenceRoles($ids, ['product','model','extra']);
+        [$schema, $selected] = CaseRemixReferenceRecipe::visionPlan($row, $ids, $roles, false);
         self::assertSame(['shoe_style','product_details','brand_mark','product_code'], array_keys($schema));
         self::assertSame(['product'], $selected);
-        [, $enhancedRefs] = SneakerPosterRecipe::visionPlan($row, $ids, $roles, true);
+        [, $enhancedRefs] = CaseRemixReferenceRecipe::visionPlan($row, $ids, $roles, true);
         self::assertSame($roles, $enhancedRefs);
-        [$modelSchema, $selected] = SneakerPosterRecipe::visionPlan($row, ['template','upload:result:8'], ['product','model'], false);
+        [$modelSchema, $selected] = CaseRemixReferenceRecipe::visionPlan($row, ['template','upload:result:8'], ['product','model'], false);
         self::assertSame(['model_appearance'], array_keys($modelSchema));
         self::assertSame([1=>'model'], $selected);
-        self::assertSame([[], []], SneakerPosterRecipe::visionPlan($row, ['upload:result:9'], ['extra'], false));
-        self::assertSame(['extra','model','extra'], SneakerPosterRecipe::referenceRoles($ids, null));
+        self::assertSame([[], []], CaseRemixReferenceRecipe::visionPlan($row, ['upload:result:9'], ['extra'], false));
+        self::assertSame(['extra','model','extra'], CaseRemixReferenceRecipe::referenceRoles($ids, null));
 
         $facts = CaseProductVision::parse('{"shoe_style":"帆布鞋","product_details":"蓝色帆布鞋面","brand_mark":null,"product_code":null}', $schema);
-        $facts = SneakerPosterRecipe::withBriefFacts($facts);
+        $facts = CaseRemixReferenceRecipe::withBriefFacts($facts);
         [$brief, $values] = Templates::resolveBrief($row, [
             '海报文案：周末去冒险。', ['field'=>'product_details'],
         ], ['ad_copy'=>'周末去冒险','product_details'=>'原鞋面'], $facts, false);
@@ -266,7 +266,44 @@ final class CaseRemixTemplatesTest extends TestCase
             self::assertStringNotContainsString($oldCopy, $prompt);
         }
         $this->expectException(InvalidArgumentException::class);
-        SneakerPosterRecipe::referenceRoles(['template:model','upload:result:8'], ['product','model']);
+        CaseRemixReferenceRecipe::referenceRoles(['template:model','upload:result:8'], ['product','model']);
+    }
+
+    public function testSingleProductReferenceRecognizesOnlyVisibleProductDetails(): void
+    {
+        $this->createCatalogDatabase('remix_single_product_test');
+        Db::name('tenant_file')->insert(['id'=>11,'tenant_id'=>1,'source'=>0,'type'=>10,'uri'=>'uploads/drink.jpg',
+            'storage_scope'=>'tenant','storage_engine'=>'local','storage_domain'=>'','delete_time'=>0]);
+        $id = Templates::save(1, [
+            'name'=>'饮品海报','category'=>'品牌广告','kind'=>'image','ratio'=>'3:4','status'=>1,'reference_file_id'=>11,
+            'preview_kind'=>'image','reference_profile'=>'product','brief'=>'{{product_details}}。卖点：{{selling_points}}。',
+            'story'=>'固定夏日构图。标识：{{brand_mark}}。','variables'=>[
+                ['key'=>'product_details','label'=>'商品细节','default'=>'饮品外观以参考图为准'],
+                ['key'=>'selling_points','label'=>'卖点','default'=>'清凉一夏'],
+                ['key'=>'brand_mark','label'=>'商品标识','default'=>'无法确认时留白'],
+            ],
+        ]);
+        $row = Templates::find(1,$id,Templates::defaults());
+        self::assertTrue($row['role_based_references']);
+        self::assertSame('1k',$row['quality']);
+        $request = ['id'=>$id,'version'=>1,'asset_ids'=>['template'],'asset_roles'=>['product'],'brief_text'=>'为参考商品制作广告'];
+        self::assertSame(['fields'=>[], 'reused'=>false], CaseProductVision::recognize(1, 1, $request));
+        $template = Templates::visionTemplate(1,$request);
+        self::assertSame('product',$template['reference_profile']);
+        $ids = ['upload:result:8','upload:result:9'];
+        $roles = CaseRemixReferenceRecipe::referenceRoles($ids,['product','extra'],$template);
+        [$schema,$imageRoles] = CaseRemixReferenceRecipe::visionPlan($template,$ids,$roles,false);
+        self::assertSame(['product_details','brand_mark'],array_keys($schema));
+        self::assertSame(['product'],$imageRoles);
+        $facts = ['product_details'=>'透亮的柠檬饮','brand_mark'=>'已确认的杯身字样'];
+        [$brief,$values] = Templates::resolveBrief($row,[['field'=>'product_details'],'。卖点：',['field'=>'selling_points'],'。'],
+            ['product_details'=>'饮品外观以参考图为准','selling_points'=>'清凉一夏'],$facts,false);
+        self::assertSame('透亮的柠檬饮。卖点：清凉一夏。',$brief);
+        self::assertStringContainsString('固定夏日构图。标识：已确认的杯身字样。',Templates::render($row,$values,$brief,true,true,$facts));
+        Templates::save(1,array_replace($row,['name'=>'夏日饮品海报']));
+        self::assertSame('product',Templates::find(1,$id,Templates::defaults())['reference_profile']);
+        $this->expectException(InvalidArgumentException::class);
+        CaseRemixReferenceRecipe::referenceRoles(['upload:result:8'],['model'],$template);
     }
 
     public function testPortableDefaultsTenantOverridesAndGeneration(): void

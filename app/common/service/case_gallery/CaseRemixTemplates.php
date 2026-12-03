@@ -113,7 +113,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         return ['kind'=>$row['kind'], 'variables'=>array_values($variables), 'id'=>$row['id'],
             'version'=>$row['version'], 'poster_layout'=>$row['id'] === self::SNEAKER, 'reference_file_id'=>$row['reference_file_id'],
-            'role_based_references'=>$roleBased,
+            'role_based_references'=>$roleBased, 'reference_profile'=>$row['reference_profile'] ?? '',
             'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0];
     }
 
@@ -203,7 +203,16 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 throw new InvalidArgumentException('请选择本站素材库中的模特参考图');
             }
             if (isset($current['quality'])) $fields['quality'] = $current['quality'];
-            if (!empty($current['role_based_references'])) $fields['role_based_references'] = true;
+            $profile = !empty($current['role_based_references']) ? ($current['reference_profile'] ?? '') : ($params['reference_profile'] ?? '');
+            if (!in_array($profile, ['',CaseRemixReferenceRecipe::PRODUCT_PROFILE], true)) {
+                throw new InvalidArgumentException('请选择有效的参考图识别方式');
+            }
+            if ($profile === CaseRemixReferenceRecipe::PRODUCT_PROFILE) {
+                if ($fields['model_reference_file_id']) throw new InvalidArgumentException('此识别方式只使用商品参考图');
+                $fields['reference_profile'] = $profile;
+                if ($fields['kind'] === 'image') $fields['quality'] ??= '1k';
+            }
+            if ($profile !== '' || !empty($current['role_based_references'])) $fields['role_based_references'] = true;
             $fields['use_builtin_preview'] = isset(self::MEDIA[$id]['preview'])
                 ? self::integer($params + ($current ?? []), 'use_builtin_preview', 0, 1) : 0;
             $preview = $fields['preview_file_id'];
@@ -259,9 +268,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if ($productRecipe) {
             [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields, $observations);
         }
-        if ($row['id'] === self::SNEAKER && $observations !== null) {
+        if ($observations !== null && ($row['id'] === self::SNEAKER || !empty($row['role_based_references']))) {
             $privateFields = !empty($row['role_based_references'])
-                ? SneakerPosterRecipe::privateFields() : self::POSTER_VISUAL_FIELDS;
+                ? CaseRemixReferenceRecipe::privateFields($row) : self::POSTER_VISUAL_FIELDS;
             foreach ($privateFields as $key) {
                 if (isset($defaults[$key], $observations[$key]) && !isset($public[$key])) $values[$key] = $observations[$key];
             }
@@ -347,14 +356,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
         $displayBrief = array_key_exists('display_brief', $input) ? self::text($input, 'display_brief', 10000) : $brief;
         $direction = '';
-        if ($row['id'] === self::SNEAKER) $facts = null;
         $roleBased = $kind === 'image' && !empty($row['role_based_references']);
+        if ($row['id'] === self::SNEAKER || $roleBased) $facts = null;
         if ($analyze) {
             // The request filter trims every string in nested arrays. JSON preserves spaces adjacent to editable chips.
             $parts = json_decode(self::text($input, 'brief_parts', 100000), true);
             if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
                 || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
-            $roles = $roleBased ? SneakerPosterRecipe::referenceRoles($input['asset_ids'], $input['asset_roles'] ?? null) : null;
+            $roles = $roleBased ? CaseRemixReferenceRecipe::referenceRoles($input['asset_ids'], $input['asset_roles'] ?? null, $row) : null;
             // Validate the editable slots and their text before any billable analysis.
             [$original] = self::resolveBrief($row, $parts, $values, []);
             if (trim($original) !== $displayBrief) throw new InvalidArgumentException('提交内容已更改，请重新提交');
@@ -366,11 +375,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 ])['fields'];
                 $direction = $facts['_remix_direction'] ?? '';
                 unset($facts['_remix_direction']);
-                if ($roleBased) $facts = SneakerPosterRecipe::withBriefFacts($facts);
+                if ($roleBased) $facts = CaseRemixReferenceRecipe::withBriefFacts($facts);
                 [$resolved, $values] = self::resolveBrief($row, $parts, $values, $facts, !$roleBased);
                 $brief = trim($resolved) ?: $brief;
             }
-            if ($roleBased) $direction = trim(SneakerPosterRecipe::referenceGuide($roles)."\n".$direction);
+            if ($roleBased) $direction = trim(CaseRemixReferenceRecipe::referenceGuide($roles, $row)."\n".$direction);
         }
         $params['prompt'] = self::render($row, $values, $brief, $productImage,
             $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
