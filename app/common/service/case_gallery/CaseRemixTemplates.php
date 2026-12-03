@@ -25,11 +25,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     public static function rows(int $tenant, bool $public): array
     {
-        $rows = static::catalog($tenant, self::defaults());
+        $defaults = self::defaults();
+        $rows = static::catalog($tenant, $defaults);
         if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
         $ids = array_filter(array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'preview_file_id')));
         $files = $ids ? self::mediaFiles($tenant)->whereIn('id', $ids)->column('uri,storage_scope,storage_engine,storage_domain', 'id') : [];
         foreach ($rows as &$row) {
+            $row = self::currentRecipe($row, $defaults);
             $file = $files[$row['reference_file_id']] ?? null;
             $preview = $files[$row['preview_file_id'] ?? 0] ?? null;
             $row['preview_url'] = $preview ? FileService::getFileUrlByStorage($preview['uri'], $preview['storage_scope'], $preview['storage_engine'], $preview['storage_domain'], $tenant) : '';
@@ -43,6 +45,19 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
         }
         return array_values($rows);
+    }
+
+    private static function currentRecipe(array $row, array $defaults): array
+    {
+        // The first editor also saved the unmodified recipe when tenants only changed preview media.
+        // Upgrade that exact bundled recipe, preserving tenant-authored text, variables and settings.
+        if ($row['id'] === self::BUILTIN && isset($row['story'], $row['variables'])
+            && hash('sha256', $row['story']) === '1c0636c61f4ed6d63be955dfb08a459dba0efa6fad3021c3fc79bcc1912ee45a'
+            && hash('sha256', json_encode($row['variables'], JSON_UNESCAPED_UNICODE)) === 'e577b616310b6746df0f3686aa7d7dbd427dd0c015c37feaed20b5bbb08aa945') {
+            $row['story'] = $defaults[self::BUILTIN]['story'];
+            $row['variables'] = $defaults[self::BUILTIN]['variables'];
+        }
+        return $row;
     }
 
     private static function mediaFiles(int $tenant)
@@ -123,14 +138,15 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!isset($params['case_remix'])) return $params;
         $input = $params['case_remix'];
         if (!is_array($input)) throw new InvalidArgumentException('同款模板无效');
-        $row = self::find($tenant, self::text($input, 'id', 60), self::defaults());
+        $defaults = self::defaults();
+        $row = self::find($tenant, self::text($input, 'id', 60), $defaults);
         if (!$row || $row['kind'] !== $kind || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
         }
         if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
         $brief = array_key_exists('brief_text', $input) ? self::text($input, 'brief_text', 10000) : null;
         if ($brief === '') throw new InvalidArgumentException('请填写创作描述');
-        $params['prompt'] = self::render($row, $input['values'], $brief);
+        $params['prompt'] = self::render(self::currentRecipe($row, $defaults), $input['values'], $brief);
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
         // Older clients submitted a single default reference with a boolean flag.
