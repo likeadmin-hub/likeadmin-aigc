@@ -55,18 +55,20 @@
             "paths": "",
             "component": "",
             "perms": "app.aigc_poster_remake.task/detail"
-          },
-          {
-            "source_menu_key": "aigc_poster_remake_template_lists",
-            "app_code": "aigc_poster_remake",
-            "source": "app",
-            "name": "查看灵感模板",
-            "type": "A",
-            "sort": 0,
-            "paths": "",
-            "component": "",
-            "perms": "app.aigc_poster_remake.template/lists"
-          },
+          }
+        ]
+      },
+      {
+        "source_menu_key": "aigc_poster_remake_template_lists",
+        "app_code": "aigc_poster_remake",
+        "source": "app",
+        "name": "灵感模板",
+        "type": "C",
+        "sort": 5,
+        "paths": "template",
+        "component": "apps/aigc_poster_remake/template",
+        "perms": "app.aigc_poster_remake.template/lists",
+        "children": [
           {
             "source_menu_key": "aigc_poster_remake_template_save",
             "app_code": "aigc_poster_remake",
