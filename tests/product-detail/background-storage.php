@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 use app\common\service\app\aigc_product_detail\{DetailError, DetailMarket};
 use app\common\service\open_platform\OpenException;
+use app\common\service\storage\ManagedStorageReader;
 
 const COS_DOMAIN = 'https://aigc-fixture-1234567890.cos.ap-guangzhou.myqcloud.com';
 const COS_KEY = 'uploads/ai_result/42/13/panel.png';
@@ -11,26 +12,36 @@ const MAX_BYTES = 20 * 1024 * 1024;
 
 final class BackgroundStorageConfigFixture
 {
+    public static bool $platformUsesDifferentBucket = false;
+
     public static function getStoredFileConfig(int $tenant, string $scope, string $engine): array
     {
         if ($tenant !== 42 || !in_array($scope, ['tenant', 'platform'], true) || $engine !== 'qcloud') {
             throw new LogicException('The result must be read with its original tenant and storage metadata');
         }
+        $different = $scope === 'platform' && self::$platformUsesDifferentBucket;
         return ['scope' => $scope, 'default' => $engine, 'engine' => [$engine => [
-            'domain' => COS_DOMAIN,
-            'bucket' => 'aigc-fixture-1234567890',
+            'domain' => $different ? 'https://other-fixture-1234567890.cos.ap-guangzhou.myqcloud.com' : COS_DOMAIN,
+            'bucket' => $different ? 'other-fixture-1234567890' : 'aigc-fixture-1234567890',
             'region' => 'ap-guangzhou',
             'access_key' => 'fixture-id',
             'secret_key' => 'fixture-key',
         ]]];
     }
+
+    public static function getEffectiveConfig(int $tenant): array
+    {
+        return self::getStoredFileConfig($tenant, 'tenant', 'qcloud');
+    }
 }
 
 final class BackgroundSharedMediaFixture
 {
+    public static ?string $domain = null;
+
     public static function url(string $uri, string $engine, string $domain): ?string
     {
-        return null;
+        return $uri === COS_KEY && $engine === 'qcloud' && $domain === self::$domain ? $domain . '/' . $uri : null;
     }
 }
 
@@ -122,4 +133,27 @@ try {
     }
 }
 
-echo "PASS A+ managed COS reads, safe legacy downloads and image validation\n";
+BackgroundCosFixture::$invalidImage = false;
+BackgroundCosFixture::$reads = 0;
+BackgroundHttpFixture::$urls = [];
+BackgroundSharedMediaFixture::$domain = COS_DOMAIN;
+$shared = ['uri' => COS_KEY] + $platformAsset;
+foreach ([false, true] as $differentPlatformBucket) {
+    BackgroundStorageConfigFixture::$platformUsesDifferentBucket = $differentPlatformBucket;
+    if (ManagedStorageReader::readCloud($shared, 42, MAX_BYTES, 15) !== base64_decode(PNG)) {
+        throw new RuntimeException('An approved shared image in a configured COS bucket needs an authenticated read');
+    }
+}
+if (BackgroundCosFixture::$reads !== 2 || BackgroundHttpFixture::$urls !== []) {
+    throw new RuntimeException('Approved shared COS inputs reached the public DNS guard');
+}
+
+BackgroundSharedMediaFixture::$domain = 'https://shared.example.test';
+$foreign = array_replace($shared, ['storage_domain' => BackgroundSharedMediaFixture::$domain]);
+if (ManagedStorageReader::readCloud($foreign, 42, MAX_BYTES, 15) !== base64_decode(PNG)
+    || BackgroundCosFixture::$reads !== 2
+    || BackgroundHttpFixture::$urls !== [BackgroundSharedMediaFixture::$domain . '/' . COS_KEY]) {
+    throw new RuntimeException('A shared image outside the configured buckets must retain the guarded URL downloader');
+}
+
+echo "PASS A+ and shared managed COS reads, safe public downloads and image validation\n";

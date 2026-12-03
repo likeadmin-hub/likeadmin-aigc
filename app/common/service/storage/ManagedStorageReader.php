@@ -52,7 +52,7 @@ final class ManagedStorageReader
             ||!self::validKey($key)
             ||$maxBytes<=0||$maxBytes>268435456)throw new RuntimeException('托管素材身份无效');
         if($scope==='platform'&&($public=\app\common\service\app\SharedInspirationMedia::url($key,$engine,(string)($receipt['storage_domain']??'')))){
-            $bytes=OpenSafeHttp::get($public,$maxBytes,$timeout)['body'];
+            $bytes=self::readShared($public,$key,$engine,$tenant,$maxBytes,$timeout);
             if(!is_string($bytes)||$bytes===''||strlen($bytes)>$maxBytes)throw new RuntimeException('共享素材读取失败或超出限制');
             return $bytes;
         }
@@ -73,6 +73,34 @@ final class ManagedStorageReader
         }
         if(!is_string($bytes)||$bytes===''||strlen($bytes)>$maxBytes)throw new RuntimeException('素材读取失败或超出限制');
         return $bytes;
+    }
+
+    private static function readShared(string $url, string $key, string $engine, int $tenant, int $maxBytes, int $timeout): string
+    {
+        if ($engine === 'qcloud') {
+            $match = static function (array $config) use ($url, $key): ?array {
+                $storage = (array)($config['engine']['qcloud'] ?? []);
+                if (($config['default'] ?? '') !== 'qcloud' || !self::validCos($storage)) return null;
+                $native = 'https://' . $storage['bucket'] . '.cos.' . $storage['region'] . '.myqcloud.com/' . $key;
+                $configured = rtrim((string)($storage['domain'] ?? ''), '/') . '/' . $key;
+                return $url === $native || $url === $configured ? $storage : null;
+            };
+            // Shared definitions contain public coordinates, but the publishing site's own bucket
+            // may resolve privately. Credentials are used only for the exact configured COS object.
+            $storage = $match(StorageConfigService::getStoredFileConfig($tenant, 'platform', 'qcloud'))
+                ?? $match(StorageConfigService::getEffectiveConfig($tenant));
+            if ($storage !== null) {
+                $deadline = microtime(true) + $timeout;
+                try {
+                    return self::readCos($storage, $key, $maxBytes, $timeout);
+                } catch (\Exception $error) {
+                    OpenCallContext::rethrowLostAuthority($error);
+                    $timeout = (int)ceil($deadline - microtime(true));
+                    if ($timeout < 1) throw $error;
+                }
+            }
+        }
+        return OpenSafeHttp::get($url, $maxBytes, $timeout)['body'];
     }
 
     private static function validKey(string $key): bool
