@@ -138,7 +138,8 @@ namespace {
         $resultUrl = $domain . '/' . $resultUri;
         Client::$objects[$resultUri] = $media['clip.mp4'][1];
         OpenStore::table('file')->insert(['tenant_id' => $tenant, 'user_id' => $user, 'file_id' => 'of_' . bin2hex(random_bytes(16)),
-            'uri' => $resultUri, 'mime' => 'video/mp4'] + $storage);
+            'uri' => $resultUri, 'name' => 'open-result.mp4', 'mime' => 'video/mp4', 'size' => strlen(Client::$objects[$resultUri])]
+            + $storage + OpenStore::timestamp());
         OpenMaterials::checkUrls($tenant, $user, ['reference_video_url' => $resultUrl]);
         $resultDuration = MarketGenerationMedia::withOwner($tenant, $user, fn() => MarketGenerationMedia::seconds(['video_url' => $resultUrl]));
         check(abs($resultDuration - $duration) < 0.01, 'Open API result could not be reused as a measured reference');
