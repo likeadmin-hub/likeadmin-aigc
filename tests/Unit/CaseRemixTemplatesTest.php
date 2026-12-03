@@ -62,6 +62,9 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('清香', $private);
         $compiled = Templates::render($row, $values, $private, true, true, $facts);
         self::assertSame($private, Templates::legacyDisplayBrief($compiled));
+        $enhanced = Templates::render($row, $values, $private, true, true, $facts, $editor, '侧光照亮礼盒纹理。');
+        self::assertSame($private, $editor);
+        self::assertStringContainsString("侧光照亮礼盒纹理。\n\nTimestamped prompts", $enhanced);
         self::assertNull(Templates::legacyDisplayBrief("保留我的分镜\n\nTimestamped prompts\n自写内容"));
 
         Templates::checkDisplayedPrice(['expected_points'=>'12','expected_sku'=>3], ['user_charge_points'=>12,'sku_id'=>3]);

@@ -60,6 +60,10 @@ final class CaseProductVision
             unset($bytes);
         }
         $schema = self::FIELDS + array_column($template['variables'], 'label', 'key');
+        if (($input['enhance_brief'] ?? false) === true) {
+            // Part of the same visual analysis and receipt; the direction is never a product fact.
+            $schema['_remix_direction'] = '依照用户意图，用一句具体的构图、布光或材质表现建议增强画面描述，保留已有商品事实和镜头安排，最多120字';
+        }
         ksort($schema);
         $key = hash('sha256', json_encode([self::ACTION, $tenant, $user, $template['id'], $template['version'], $schema, $brief, $hashes], JSON_THROW_ON_ERROR));
         $lock = 'vision:'.substr($key, 0, 55);

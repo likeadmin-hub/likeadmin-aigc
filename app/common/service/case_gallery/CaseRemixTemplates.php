@@ -167,7 +167,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($text));
     }
 
-    public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false, ?array $observations = null, ?string &$editorBrief = null): string
+    public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false, ?array $observations = null, ?string &$editorBrief = null, string $direction = ''): string
     {
         $public = array_column(self::briefVariables($row), 'default', 'key');
         $defaults = array_column($row['variables'], 'default', 'key');
@@ -184,7 +184,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $story = self::substitute($row['story'], $values);
         if ($productRecipe) $story = OsmanthusProductRecipe::voiceover($story, $values['selling_points'], $brief);
-        return $brief."\n\n".$story;
+        return $brief.($direction === '' ? '' : "\n".$direction)."\n\n".$story;
     }
 
     /** Strings are user-authored text. Only untouched chips may use a recognized value. */
@@ -261,6 +261,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $values = $input['values'];
         $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
         $displayBrief = array_key_exists('display_brief', $input) ? self::text($input, 'display_brief', 10000) : $brief;
+        $direction = '';
         if ($analyze) {
             // The request filter trims every string in nested arrays. JSON preserves spaces adjacent to editable chips.
             $parts = json_decode(self::text($input, 'brief_parts', 100000), true);
@@ -272,13 +273,16 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($submit) {
                 $facts = CaseProductVision::recognize($tenant, $user, [
                     'id'=>$row['id'], 'version'=>$row['version'], 'asset_ids'=>$input['asset_ids'], 'brief_text'=>$displayBrief,
+                    'enhance_brief'=>($input['enhance_brief'] ?? false) === true,
                 ])['fields'];
+                $direction = $facts['_remix_direction'] ?? '';
+                unset($facts['_remix_direction']);
                 [$resolved, $values] = self::resolveBrief($recipe, $parts, $values, $facts);
                 $brief = trim($resolved) ?: $brief;
             }
         }
         $params['prompt'] = self::render($recipe, $values, $brief, $productImage,
-            $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief);
+            $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
         $displayBrief ??= $defaultBrief;
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
