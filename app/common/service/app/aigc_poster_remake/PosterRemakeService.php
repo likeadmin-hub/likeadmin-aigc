@@ -17,7 +17,7 @@ final class PosterRemakeService
     public const STYLE = 'poster_remake';
     private const SNAPSHOT = '_poster_remake';
     private const TEMPLATES = [
-        'pop_print' => ['id' => 'pop_print', 'version' => 2, 'name' => '波普印刷拼贴', 'ratio' => '3:4'],
+        'pop_print' => ['id' => 'pop_print', 'version' => 3, 'name' => '波普印刷拼贴', 'ratio' => '3:4', 'copy_enabled' => true],
         'studio_still_life' => ['id' => 'studio_still_life', 'version' => 1, 'name' => '极简静物', 'ratio' => '3:4'],
         'pace_shift' => ['id' => 'pace_shift', 'version' => 1, 'name' => '运动活力', 'ratio' => '3:4'],
     ];
