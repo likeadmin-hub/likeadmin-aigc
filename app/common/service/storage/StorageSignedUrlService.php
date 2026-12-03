@@ -73,11 +73,40 @@ final class StorageSignedUrlService
 
     private static function qcloud(array $storage, string $key): string
     {
+        if (preg_match('#^https?://#i', $key)) {
+            $key = self::qcloudKeyFromUrl($storage, $key);
+        }
         $client = new QcloudClient([
             'region' => (string)$storage['region'],
+            'scheme' => 'https',
             'credentials' => ['secretId' => (string)$storage['access_key'], 'secretKey' => (string)$storage['secret_key']],
         ]);
         return $client->getObjectUrl((string)$storage['bucket'], $key, '+' . self::TTL_SECONDS . ' seconds');
+    }
+
+    private static function qcloudKeyFromUrl(array $storage, string $url): string
+    {
+        $source = parse_url($url);
+        $path = $source['path'] ?? '';
+        if (empty($source['host']) || isset($source['user']) || isset($source['pass']) || isset($source['fragment'])
+            || !ManagedStorageReader::hasOnlyCosSigningParameters($url)) {
+            throw new RuntimeException('PRIVATE_MEDIA_URL_INVALID');
+        }
+        $native = 'https://' . $storage['bucket'] . '.cos.' . $storage['region'] . '.myqcloud.com';
+        foreach ([$native, (string)($storage['domain'] ?? '')] as $base) {
+            $origin = parse_url($base);
+            if (strcasecmp($source['host'], $origin['host'] ?? '') !== 0 || ($source['port'] ?? null) !== ($origin['port'] ?? null)) {
+                continue;
+            }
+            $prefix = rtrim($origin['path'] ?? '', '/') . '/';
+            if (!str_starts_with($path, $prefix)) continue;
+
+            $key = rawurldecode(substr($path, strlen($prefix)));
+            if ($key !== '' && !str_starts_with($key, '/') && !preg_match('~[\x00-\x1f\x7f\\\\]|(?:^|/)\.{1,2}(?:/|$)~', $key)) {
+                return $key;
+            }
+        }
+        throw new RuntimeException('PRIVATE_MEDIA_URL_INVALID');
     }
 
     private static function url(string $domain, string $key): string
