@@ -66,10 +66,16 @@ trait MarketImageToolTasks
         if (!is_string($params['quote_key'] ?? null) || !hash_equals($quote['quote_key'], $params['quote_key'])) {
             throw new InvalidArgumentException('预计点数已变化，请重新估价后确认');
         }
+        $request = self::prepareDelivery($tenant, $request, $snapshot);
         $result = AigcImageService::generateMarketModelWithBillingOverride(
             $tenant, $user, $request + ['batch_key' => $key], [], self::APP, null, [self::SNAPSHOT => $snapshot]
         );
         return self::submission($result);
+    }
+
+    private static function prepareDelivery(int $tenant, array $request, array $snapshot): array
+    {
+        return $request;
     }
 
     private static function submission(array $result): array

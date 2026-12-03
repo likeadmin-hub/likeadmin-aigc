@@ -5,7 +5,11 @@ namespace app\common\service\app\aigc_makeup_restyle;
 
 use app\common\service\app\TenantImageTemplateCatalog;
 use app\common\service\FileService;
+use app\common\service\storage\Driver;
+use app\common\service\storage\StorageConfigService;
 use InvalidArgumentException;
+use RuntimeException;
+use think\facade\Cache;
 
 final class MakeupTemplateService extends TenantImageTemplateCatalog
 {
@@ -38,6 +42,32 @@ final class MakeupTemplateService extends TenantImageTemplateCatalog
             $row['cover_url'] = $row['cover_file_id'] ? $url($files[$row['cover_file_id']] ?? null) : $row['reference_url'];
         }
         return $rows;
+    }
+
+    /** Resolve after quote confirmation. The model must receive an original at a reachable URL. */
+    public static function providerReference(int $tenant, array $template): string
+    {
+        $row = self::media($tenant, [$template])[0];
+        if (!$row['reference_url']) throw new InvalidArgumentException('妆造参考图已失效，请重新选择');
+        if ($row['reference_uri'] !== self::BUILTIN_URI) return $row['reference_url'];
+
+        $storage = StorageConfigService::getEffectiveConfig($tenant);
+        $engine = $storage['default'];
+        if ($engine === 'local') return FileService::getFileUrlByStorage(self::BUILTIN_URI, 'platform', 'local', '', $tenant);
+
+        $path = public_path().self::BUILTIN_URI;
+        $checksum = hash_file('sha256', $path);
+        $name = $checksum.'.webp';
+        $dir = 'uploads/builtin/aigc_makeup_restyle';
+        $domain = StorageConfigService::getStorageDomain($storage);
+        $cacheKey = 'makeup-restyle-art:'.hash('sha256', serialize([$tenant, $checksum, $storage]));
+        if (!Cache::get($cacheKey)) {
+            $driver = new Driver($storage);
+            $driver->setUploadFileByReal($path, $name);
+            if (!$driver->uploadManaged($dir, $checksum, filesize($path))) throw new RuntimeException('内置妆造参考图暂时无法同步至存储');
+            Cache::set($cacheKey, true, 86400);
+        }
+        return FileService::getFileUrlByStorage($dir.'/'.$name, $storage['scope'], $engine, $domain, $tenant);
     }
 
     public static function save(int $tenant, array $params, array $defaults, array $outputOptions): string

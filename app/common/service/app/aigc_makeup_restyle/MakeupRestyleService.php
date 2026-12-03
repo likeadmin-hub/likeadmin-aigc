@@ -151,7 +151,10 @@ final class MakeupRestyleService
             $requirements === '' ? '' : '用户的妆造调整要求：'.$requirements]));
         if (!empty($params['parent_task_id'])) {
             $parent = self::ownedTask($tenant, $user, (int)$params['parent_task_id']);
-            if ($snapshot != $parent['provider_params_json'][self::SNAPSHOT] || $references !== $parent['reference_images']) {
+            $oldReferences = $parent['reference_images'];
+            // A preset is bound by its version and file ID. Its provider URL may be signed.
+            $sameImages = $preset ? $references[0] === ($oldReferences[0] ?? '') : $references === $oldReferences;
+            if ($snapshot != $parent['provider_params_json'][self::SNAPSHOT] || !$sameImages) {
                 throw new InvalidArgumentException('历史素材或规格已变化，请重新编辑');
             }
             $prompt = (string)$parent['prompt'];
@@ -161,6 +164,14 @@ final class MakeupRestyleService
             'market_sku_id' => $spec['sku_id'], 'quality' => $spec['quality'], 'ratio' => $spec['ratio'], 'quantity' => 1,
             'prompt' => $prompt, 'reference_images' => $references,
         ], $snapshot];
+    }
+
+    private static function prepareDelivery(int $tenant, array $request, array $snapshot): array
+    {
+        if ($snapshot['template']) {
+            $request['reference_images'][1] = MakeupTemplateService::providerReference($tenant, $snapshot['template']);
+        }
+        return $request;
     }
 
     private static function publicTasks(int $tenant, array $tasks, bool $includeUpstreamTaskId): array
@@ -179,6 +190,7 @@ final class MakeupRestyleService
             if (isset($media[$task['id']])) {
                 $template = $media[$task['id']];
                 $data['inputs']['template'] = array_diff_key($template, array_flip(['reference_uri','reference_file_id','cover_file_id']));
+                $data['reference_images'][1] = $template['reference_uri'];
                 $data['reference_image_urls'][1] = $template['reference_url'];
             }
             $data['results'] = array_map(static fn($row) => array_intersect_key($row, array_flip(['id','image_url','width','height'])), $task['results'] ?? []);
