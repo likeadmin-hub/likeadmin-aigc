@@ -224,14 +224,14 @@ final class CaseRemixTemplatesTest extends TestCase
         $id = $row['id'];
         $art = 'resource/image/case-gallery/cherry-blossom-pastries.png';
         self::assertFileExists(public_path().$art);
-        self::assertSame(Templates::rows(1, true)[0]['id'], Templates::rows(2, true)[0]['id']);
-        $public = Templates::rows(1, true)[0];
+        self::assertSame(array_column(Templates::rows(1, true), null, 'id')[$id]['id'], array_column(Templates::rows(2, true), null, 'id')[$id]['id']);
+        $public = array_column(Templates::rows(1, true), null, 'id')[$id];
         self::assertStringEndsWith($art, $public['reference_url']);
         self::assertSame(public_path().$art, Templates::visionReference(1, Templates::visionTemplate(1, $public))['builtin_file']);
         self::assertSame('', $public['preview_url']);
         self::assertSame('', $public['story']);
         self::assertSame(['product_name','packaging','selling_points'], array_column($public['variables'], 'key'));
-        self::assertSame($row['story'], Templates::rows(1, false)[0]['story']);
+        self::assertSame($row['story'], array_column(Templates::rows(1, false), null, 'id')[$id]['story']);
         // A site that only customized the old template's preview must receive the new sample and keep its settings.
         $legacy = array_replace($row, ['version'=>7,'name'=>'桂花软糖礼盒 · 花窗糖坊','category'=>'礼盒精选','sort'=>28]);
         $oldDefaults = ['桂花软糖礼盒','橙金色方盒、彩色窗棂纹盒盖与四格金色内托','桂花清香，软糯回弹',
@@ -239,7 +239,7 @@ final class CaseRemixTemplatesTest extends TestCase
             '圆角方形软糖的边缘轻轻回弹。','沿切口移焦，半透明的糖体中散着细小的金色花瓣。','两名师傅抬起细线弓，缓缓切过冷却的软糖。'];
         foreach ($oldDefaults as $index => $oldDefault) $legacy['variables'][$index]['default'] = $oldDefault;
         Db::name('tenant_config')->insert(['tenant_id'=>2,'type'=>'case_gallery_remix','name'=>$id,'value'=>json_encode($legacy)]);
-        $upgraded = Templates::rows(2, false)[0];
+        $upgraded = array_column(Templates::rows(2, false), null, 'id')[$id];
         self::assertSame([$row['name'],8,'礼盒精选',28,$row['variables']],
             [$upgraded['name'],$upgraded['version'],$upgraded['category'],$upgraded['sort'],$upgraded['variables']]);
         self::assertSame(8, Templates::visionTemplate(2, $upgraded)['version']);
@@ -251,7 +251,7 @@ final class CaseRemixTemplatesTest extends TestCase
         }
         Templates::save(2, array_replace($upgraded,['name'=>'本站春季礼盒']));
         self::assertSame(9, Templates::find(2, $id, $defaults)['version']);
-        self::assertSame('本站春季礼盒', Templates::rows(2, true)[0]['name']);
+        self::assertSame('本站春季礼盒', array_column(Templates::rows(2, true), null, 'id')[$id]['name']);
 
         $input = ['case_remix'=>['id'=>$id,'version'=>$row['version'],'values'=>['product_name'=>'山茶礼盒','cross_section'=>'晶亮的花瓣','selling_points'=>' ']]];
         $request = Templates::generation(1, 'video', $input);
@@ -293,9 +293,9 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['prompt'=>'普通提示词'], Templates::generation(1, 'video', ['prompt'=>'普通提示词']));
         Db::name('tenant_file')->insert(['id'=>7,'tenant_id'=>1,'source'=>0,'type'=>20,'uri'=>'uploads/demo.mp4','storage_engine'=>'local','storage_domain'=>'','storage_scope'=>'tenant','delete_time'=>0]);
         Templates::save(1, array_replace($row,['kind'=>'image','preview_file_id'=>7,'preview_kind'=>'video']));
-        self::assertSame('image', Templates::rows(1, true)[0]['kind']);
-        self::assertStringEndsWith('demo.mp4', Templates::rows(1, true)[0]['preview_url']);
-        self::assertSame('video', Templates::rows(2, true)[0]['kind']);
+        self::assertSame('image', array_column(Templates::rows(1, true), null, 'id')[$id]['kind']);
+        self::assertStringEndsWith('demo.mp4', array_column(Templates::rows(1, true), null, 'id')[$id]['preview_url']);
+        self::assertSame('video', array_column(Templates::rows(2, true), null, 'id')[$id]['kind']);
         $input['case_remix']['version'] = $row['version'] + 1;
         self::assertSame('image', Templates::visionTemplate(1, $input['case_remix'])['kind']);
         foreach ([false, true] as $submit) {
