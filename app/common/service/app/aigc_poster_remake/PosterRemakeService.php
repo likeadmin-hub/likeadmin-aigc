@@ -50,18 +50,72 @@ PROMPT;
     {
         $models = self::models($tenant);
         $settings = self::settings($tenant);
+        $catalog = PosterTemplateService::catalog($tenant, self::templateDefaults($settings));
+        $templates = [];
+        foreach (PosterTemplateService::covers($tenant, $catalog) as $template) {
+            if ($template['status'] !== 1 || $template['cover_url'] === '') continue;
+            $modelId = self::defaultModelId($models, $settings['model_id'], $template);
+            if ($modelId === '') continue;
+            $templates[] = array_intersect_key($template, array_flip([
+                'id', 'version', 'name', 'description', 'ratio', 'quality', 'copy_enabled', 'cover_url',
+            ])) + ['product_limit' => 1, 'model_id' => $modelId];
+        }
         $data = [
             'display_config' => AppDisplayConfigService::detail($tenant, self::APP),
-            'templates' => array_values(array_map(static fn(array $template): array => $template
-                + ['quality' => self::DEFAULT_QUALITY, 'product_limit' => 1, 'copy_enabled' => false], self::TEMPLATES)),
+            'templates' => $templates,
             'models' => $models,
             'default_model_id' => self::defaultModelId($models, $settings['model_id']),
-            'preset_model_id' => self::defaultModelId($models, $settings['model_id'], true),
+            'preset_model_id' => self::defaultModelId($models, $settings['model_id'], self::TEMPLATES['pop_print']),
             'default_quality' => self::DEFAULT_QUALITY,
             'max_products' => self::MAX_PRODUCTS,
         ];
         if ($admin) $data['generation_config'] = $settings;
         return $data;
+    }
+
+    private static function templateDefaults(array $settings): array
+    {
+        $defaults = [];
+        $sort = 30;
+        foreach (self::TEMPLATES as $id => $template) {
+            $defaults[$id] = $template + [
+                'description' => '', 'prompt' => $settings['template_prompts'][$id], 'quality' => self::DEFAULT_QUALITY,
+                'cover_file_id' => 0, 'copy_enabled' => false, 'status' => 1, 'sort' => $sort,
+            ];
+            $sort -= 10;
+        }
+        return $defaults;
+    }
+
+    private static function templateOutputOptions(array $models): array
+    {
+        $options = [];
+        foreach ($models as $model) {
+            foreach ($model['specs'] as $spec) {
+                $options[$spec['ratio']][$spec['quality']] = $spec['quality'];
+            }
+        }
+        return array_map('array_values', $options);
+    }
+
+    public static function templateConfig(int $tenant): array
+    {
+        $catalog = PosterTemplateService::catalog($tenant, self::templateDefaults(self::settings($tenant)));
+        return [
+            'lists' => array_values(PosterTemplateService::covers($tenant, $catalog)),
+            'output_options' => self::templateOutputOptions(self::models($tenant)),
+        ];
+    }
+
+    public static function saveTemplate(int $tenant, array $params): string
+    {
+        return PosterTemplateService::save($tenant, $params, self::templateDefaults(self::settings($tenant)),
+            self::templateOutputOptions(self::models($tenant)));
+    }
+
+    public static function removeTemplate(int $tenant, array $params): void
+    {
+        PosterTemplateService::remove($tenant, $params, self::templateDefaults(self::settings($tenant)));
     }
 
     public static function saveConfig(int $tenant, array $params): void
@@ -129,18 +183,24 @@ PROMPT;
         return array_values(array_filter($models, static fn(array $model): bool => $model['max_references'] >= 2));
     }
 
-    private static function defaultModelId(array $models, string $preferred, bool $preset = false): string
+    private static function defaultModelId(array $models, string $preferred, ?array $template = null): string
     {
-        $ratio = self::TEMPLATES['pop_print']['ratio'];
-        $eligible = $preset ? array_values(array_filter($models, static fn(array $model): bool =>
+        $ratio = $template['ratio'] ?? self::TEMPLATES['pop_print']['ratio'];
+        $quality = strtolower($template['quality'] ?? self::DEFAULT_QUALITY);
+        $eligible = $template ? array_values(array_filter($models, static fn(array $model): bool =>
             in_array($ratio, array_column($model['specs'], 'ratio'), true))) : self::configuredModels($models);
-        if (in_array($preferred, array_column($eligible, 'id'), true)) return $preferred;
+        $configured = array_column($eligible, null, 'id')[$preferred] ?? null;
+        if (!$template && $configured) return $preferred;
+        $firstMatch = '';
         foreach ($eligible as $model) {
             foreach ($model['specs'] as $spec) {
-                if ($spec['ratio'] === $ratio && strtolower($spec['quality']) === self::DEFAULT_QUALITY) return $model['id'];
+                if ($spec['ratio'] === $ratio && strtolower($spec['quality']) === $quality) {
+                    if ($model['id'] === $preferred) return $preferred;
+                    if ($firstMatch === '') $firstMatch = $model['id'];
+                }
             }
         }
-        return $eligible[0]['id'] ?? '';
+        return $firstMatch ?: ($configured['id'] ?? $eligible[0]['id'] ?? '');
     }
 
     private static function models(int $tenant): array
@@ -216,9 +276,19 @@ PROMPT;
         if (!in_array($mode, ['reference', 'preset'], true)) {
             throw new InvalidArgumentException('请选择海报创作方式');
         }
-        $template = $mode === 'preset' ? (self::TEMPLATES[self::text($params, 'template_id', 100)] ?? null) : null;
-        if ($mode === 'preset' && (!$template || (int)($params['template_version'] ?? 0) !== $template['version'])) {
-            throw new InvalidArgumentException('海报模板已更新，请重新选择');
+        $settings = self::settings($tenant);
+        $parentId = max(0, (int)($params['parent_task_id'] ?? 0));
+        $parent = $parentId ? self::ownedTask($tenant, $user, $parentId) : null;
+        $previous = (array)($parent['provider_params_json'][self::SNAPSHOT] ?? []);
+        $template = null;
+        if ($mode === 'preset') {
+            $templateId = self::text($params, 'template_id', 100);
+            $template = $parent ? ($previous['template'] ?? null)
+                : PosterTemplateService::find($tenant, $templateId, self::templateDefaults($settings));
+            if (!$template || (!$parent && $template['status'] !== 1) || $templateId !== $template['id']
+                || (int)($params['template_version'] ?? 0) !== $template['version']) {
+                throw new InvalidArgumentException('海报模板已更新，请重新选择');
+            }
         }
         $source = $mode === 'reference' ? self::text($params, 'reference_image', 1000) : '';
         $products = $params['product_images'] ?? [self::text($params, 'product_image', 1000)];
@@ -231,9 +301,8 @@ PROMPT;
             throw new InvalidArgumentException('请补齐海报和商品素材');
         }
         $input = $mode === 'reference' ? [$source, ...$products] : $products;
-        $settings = self::settings($tenant);
         $models = self::models($tenant);
-        $modelId = self::text($params, 'model_id', 100) ?: self::defaultModelId($models, $settings['model_id'], $mode === 'preset');
+        $modelId = self::text($params, 'model_id', 100) ?: self::defaultModelId($models, $settings['model_id'], $template);
         $sku = (int)($params['sku_id'] ?? 0);
         $quality = self::text($params, 'quality', 32);
         $ratio = self::text($params, 'ratio', 12);
@@ -252,27 +321,29 @@ PROMPT;
             throw new InvalidArgumentException('请勿重复添加相同素材');
         }
         $snapshot = [
-            'mode' => $mode, 'template' => $template, 'title' => self::text($params, 'title', 40),
+            'mode' => $mode, 'template' => $template ? PosterTemplateService::snapshot($template) : null, 'title' => self::text($params, 'title', 40),
             'selling_points' => self::text($params, 'selling_points', 100),
             'model_id' => $modelId, 'sku_id' => $sku, 'quality' => $quality, 'ratio' => $ratio,
-            'parent_task_id' => max(0, (int)($params['parent_task_id'] ?? 0)), 'prompt_version' => self::PROMPT_VERSION,
+            'parent_task_id' => $parentId, 'prompt_version' => self::PROMPT_VERSION,
         ];
         $requirements = self::text($params, 'requirements', 600);
-        if ($template && $requirements !== '') {
+        if ($template && empty($template['copy_enabled']) && $requirements !== '') {
             throw new InvalidArgumentException('当前模板不支持补充要求');
         }
         if ($requirements !== '') $snapshot['requirements'] = $requirements;
-        $prompt = self::prompt($snapshot, $settings, count($products));
-        if ($snapshot['parent_task_id']) {
-            $parent = self::ownedTask($tenant, $user, $snapshot['parent_task_id']);
-            $previous = (array)($parent['provider_params_json'][self::SNAPSHOT] ?? []);
+        if ($parent) {
             $comparable = array_diff_key($snapshot, ['parent_task_id' => true, 'prompt_version' => true]);
-            if ($comparable !== array_intersect_key($previous, $comparable)
+            $previousInputs = array_intersect_key($previous, $comparable);
+            ksort($comparable);
+            ksort($previousInputs);
+            if ($comparable !== $previousInputs
                 || ($snapshot['requirements'] ?? '') !== ($previous['requirements'] ?? '') || $uris !== (array)$parent['reference_images']) {
                 throw new InvalidArgumentException('历史素材或规格已变化，请重新编辑');
             }
             $snapshot['prompt_version'] = (int)$previous['prompt_version'];
             $prompt = (string)$parent['prompt'];
+        } else {
+            $prompt = self::prompt($snapshot, $template['prompt'] ?? $settings['reference_prompt'], count($products));
         }
         return [[
             'style' => self::STYLE, 'model_id' => $modelId, 'market_product_id' => $model['product_id'],
@@ -290,7 +361,7 @@ PROMPT;
         return trim($value);
     }
 
-    private static function prompt(array $snapshot, array $settings, int $productCount): string
+    private static function prompt(array $snapshot, string $instruction, int $productCount): string
     {
         $reference = $snapshot['mode'] === 'reference';
         $roles = $reference ? '图1是参考海报。图2是主商品。' : '图1是主商品（商品槽位1）。';
@@ -300,7 +371,6 @@ PROMPT;
         $copy = array_filter([
             '标题' => $snapshot['title'], '卖点' => $snapshot['selling_points'], '补充要求' => $snapshot['requirements'] ?? '',
         ], static fn(string $value): bool => $value !== '');
-        $instruction = $reference ? $settings['reference_prompt'] : $settings['template_prompts'][$snapshot['template']['id']];
         $prompt = "生成一张画幅为{$snapshot['ratio']}的商品广告海报。\n{$roles}\n{$instruction}\n"
             .'保留当前商品的包装及真实标识。商品原有包装文字保持原样，正文清晰可读。文案依据可见商品及用户提供的事实，避免虚构品牌、功效、价格、时间、署名和二维码。';
         if ($copy) {
@@ -314,14 +384,14 @@ PROMPT;
     {
         $search = array_intersect_key($params, array_flip(['page_no', 'page_size', 'status', 'user_keyword']));
         $data = AigcImageService::taskLists($tenant, $user, $search + ['style' => self::STYLE, 'page_no' => 1, 'page_size' => 20]);
-        $data['lists'] = array_map(self::publicTask(...), $data['lists']);
+        $data['lists'] = self::publicTasks($tenant, $data['lists']);
         return $data;
     }
 
     public static function detail(int $tenant, int $user, int $id): array
     {
         self::ownedTask($tenant, $user, $id);
-        return self::publicTask(AigcImageService::taskDetail($tenant, $id, $user));
+        return self::publicTasks($tenant, [AigcImageService::taskDetail($tenant, $id, $user)])[0];
     }
 
     private static function ownedTask(int $tenant, int $user, int $id): AigcImageTask
@@ -335,13 +405,28 @@ PROMPT;
         return $task;
     }
 
-    private static function publicTask(array $task): array
+    private static function publicTasks(int $tenant, array $tasks): array
+    {
+        $templates = [];
+        foreach ($tasks as $task) {
+            $template = $task['provider_params_json'][self::SNAPSHOT]['template'] ?? null;
+            if ($template) $templates[$task['id']] = $template;
+        }
+        $covers = PosterTemplateService::covers($tenant, $templates);
+        return array_map(static fn(array $task): array => self::publicTask($task, $covers[$task['id']]['cover_url'] ?? ''), $tasks);
+    }
+
+    private static function publicTask(array $task, string $cover): array
     {
         $data = array_intersect_key($task, array_flip([
             'id', 'user_id', 'user_nickname', 'status', 'create_time', 'reference_images', 'reference_image_urls',
             'user_charge_points', 'model_name', 'generation_task',
         ]));
         $data['inputs'] = (array)($task['provider_params_json'][self::SNAPSHOT] ?? []);
+        if (!empty($data['inputs']['template'])) {
+            unset($data['inputs']['template']['cover_file_id']);
+            $data['inputs']['template']['cover_url'] = $cover;
+        }
         $data['results'] = array_map(
             static fn(array $row): array => array_intersect_key($row, array_flip(['id', 'image_url', 'width', 'height'])),
             $task['results'] ?? []
