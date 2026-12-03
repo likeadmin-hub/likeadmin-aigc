@@ -169,12 +169,12 @@ final class CaseRemixTemplatesTest extends TestCase
         $reused = Categories::save(1, ['name'=>'商品展示']);
         self::assertNotSame($builtinCategory, $reused);
         Templates::save(1, $row);
-        $updated = Templates::rows(1, false)[0];
+        $updated = array_column(Templates::rows(1, false), null, 'id')[$row['id']];
         self::assertSame('礼盒精选', $updated['category']);
         Templates::save(1, array_replace($updated, ['category_id'=>$empty, 'category'=>'春日上新']));
         self::assertSame('春日上新', Templates::rows(1, true)[0]['category']);
         // Legacy template editors can still create categories inline by name.
-        $edit = Templates::rows(1, false)[0];
+        $edit = array_column(Templates::rows(1, false), null, 'id')[$row['id']];
         unset($edit['category_id']);
         Templates::save(1, array_replace($edit, ['category'=>'秋日精选']));
         self::assertSame('秋日精选', Templates::rows(1, true)[0]['category']);
