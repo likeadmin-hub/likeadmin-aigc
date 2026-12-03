@@ -19,7 +19,7 @@ class CaseController extends BaseApiController
         } catch (\InvalidArgumentException $error) {
             return $this->fail($error->getMessage());
         } catch (\Throwable $error) {
-            return $this->fail('商品图识别暂未完成，可手动填写或稍后重试');
+            return $this->fail('本次分析未完成，请重新提交');
         }
     }
 

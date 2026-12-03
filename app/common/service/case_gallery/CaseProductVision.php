@@ -39,6 +39,7 @@ final class CaseProductVision
             throw new InvalidArgumentException('当前账号暂未开通商品图识别所需的应用');
         }
         $images = $hashes = [];
+        $readDeadline = microtime(true) + 25;
         foreach ($ids as $id) {
             if (!is_string($id) || $id === '' || strlen($id) > 100) throw new InvalidArgumentException('请选择已上传的商品图片');
             if ($id === 'template') {
@@ -47,13 +48,15 @@ final class CaseProductVision
                 $asset = WorkspaceMediaPickerService::resolve($tenant, $user, $id);
                 if ($asset['type'] !== 'image') throw new InvalidArgumentException('请选择商品图片');
             }
-            $bytes = self::imageBytes($asset, $tenant);
+            $remaining = (int)ceil($readDeadline - microtime(true));
+            if ($remaining < 1) throw new InvalidArgumentException('参考图读取超时，请重新提交');
+            $bytes = self::imageBytes($asset, $tenant, min(18, $remaining));
             $info = @getimagesizefromstring($bytes);
             if (!$info || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true) || $info[0]*$info[1] > 24000000) {
                 throw new InvalidArgumentException('请选择不超过 2400 万像素的 JPG、PNG 或 WebP 图片');
             }
             $hashes[] = hash('sha256', $bytes);
-            $images[] = 'data:'.$info['mime'].';base64,'.base64_encode($bytes);
+            $images[] = self::visionInput($bytes, $info, intdiv(self::LIMIT, count($ids)));
             unset($bytes);
         }
         $schema = self::FIELDS + array_column($template['variables'], 'label', 'key');
@@ -61,7 +64,7 @@ final class CaseProductVision
         $key = hash('sha256', json_encode([self::ACTION, $tenant, $user, $template['id'], $template['version'], $schema, $brief, $hashes], JSON_THROW_ON_ERROR));
         $lock = 'vision:'.substr($key, 0, 55);
         if (!(int)(Db::query('SELECT GET_LOCK(?,2) AS acquired', [$lock])[0]['acquired'] ?? 0)) {
-            throw new InvalidArgumentException('这张图片正在识别，请稍后查看');
+            throw new InvalidArgumentException('本次提交正在分析，请稍后查看');
         }
         try {
             $task = AiAppTask::where(['tenant_id'=>$tenant, 'user_id'=>$user, 'idempotency_key'=>$key])->find();
@@ -73,7 +76,7 @@ final class CaseProductVision
             if ($task && $task['status'] === 'running' && !Db::name('ai_consumption_log')->where('app_task_id', $task['id'])->count()) {
                 $task->save(['status'=>'failed','finish_time'=>time(),'update_time'=>time()]);
             }
-            if ($task && $task['status'] !== 'failed') throw new InvalidArgumentException('这张图片的识别仍在处理中，请稍后查看');
+            if ($task && $task['status'] !== 'failed') throw new InvalidArgumentException('本次提交正在分析，请稍后查看');
             if ($task) {
                 // Keep the failed receipt and its ledger intact for an explicit retry.
                 $task->save(['idempotency_key'=>hash('sha256', $key.':failed:'.$task['id'])]);
@@ -136,7 +139,34 @@ final class CaseProductVision
         return $facts;
     }
 
-    private static function imageBytes(array $asset, int $tenant): string
+    /** Keep the combined inline attachments within the existing single-call image byte budget. */
+    private static function visionInput(string $bytes, array $info, int $budget): string
+    {
+        if (strlen($bytes) <= $budget) return 'data:'.$info['mime'].';base64,'.base64_encode($bytes);
+        $source = function_exists('imagecreatefromstring') && function_exists('imagejpeg') ? @imagecreatefromstring($bytes) : false;
+        if (!$source) throw new InvalidArgumentException('参考图过大，请压缩后重新提交');
+        $scale = min(1, 2048 / max($info[0], $info[1]));
+        do {
+            $width = max(1, (int)round($info[0] * $scale));
+            $height = max(1, (int)round($info[1] * $scale));
+            $copy = imagecreatetruecolor($width, $height);
+            imagefill($copy, 0, 0, imagecolorallocate($copy, 255, 255, 255));
+            imagecopyresampled($copy, $source, 0, 0, 0, 0, $width, $height, $info[0], $info[1]);
+            ob_start();
+            try {
+                $ok = imagejpeg($copy, null, 85);
+                $jpeg = ob_get_contents();
+            } finally {
+                ob_end_clean();
+                unset($copy);
+            }
+            if (!$ok || !$jpeg) throw new InvalidArgumentException('参考图过大，请压缩后重新提交');
+            $scale *= 0.75;
+        } while (strlen($jpeg) > $budget);
+        return 'data:image/jpeg;base64,'.base64_encode($jpeg);
+    }
+
+    private static function imageBytes(array $asset, int $tenant, int $timeout): string
     {
         if (isset($asset['builtin_file'])) {
             $bytes = is_file($asset['builtin_file']) ? file_get_contents($asset['builtin_file']) : false;
@@ -153,6 +183,6 @@ final class CaseProductVision
                 return $bytes;
             }
         }
-        return ManagedStorageReader::readCloud($asset, $tenant, self::LIMIT, 18, $asset['url']);
+        return ManagedStorageReader::readCloud($asset, $tenant, self::LIMIT, $timeout, $asset['url']);
     }
 }
