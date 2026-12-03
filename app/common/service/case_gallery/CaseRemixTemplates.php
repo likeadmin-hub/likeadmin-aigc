@@ -19,7 +19,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     public static function defaults(): array
     {
-        $row = json_decode(file_get_contents(__DIR__.'/templates/osmanthus-gift.json'), true, 512, JSON_THROW_ON_ERROR);
+        static $row;
+        $row ??= json_decode(file_get_contents(__DIR__.'/templates/osmanthus-gift.json'), true, 512, JSON_THROW_ON_ERROR);
         return [self::BUILTIN => $row];
     }
 
@@ -39,6 +40,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $row['reference_url'] = $file ? FileService::getFileUrlByStorage($file['uri'], $file['storage_scope'], $file['storage_engine'], $file['storage_domain'], $tenant)
                 : ($row['builtin'] && !$row['reference_file_id'] ? FileService::getFileUrlByStorage(self::ART, 'platform', 'local', '', $tenant) : '');
             if ($public) {
+                if (self::usesProductRecipe($row, $defaults)) {
+                    $row['product_adaptation'] = [
+                        'fallbacks' => OsmanthusProductRecipe::FALLBACKS,
+                        'sample_reference' => !$row['reference_file_id'],
+                    ];
+                }
                 $row['variables'] = self::briefVariables($row);
                 // Existing PC clients expect a string here. The authored story stays on the server.
                 $row['story'] = '';
@@ -51,13 +58,22 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     {
         // The first editor also saved the unmodified recipe when tenants only changed preview media.
         // Upgrade that exact bundled recipe, preserving tenant-authored text, variables and settings.
+        $knownRecipes = [
+            '1c0636c61f4ed6d63be955dfb08a459dba0efa6fad3021c3fc79bcc1912ee45a' => 'e577b616310b6746df0f3686aa7d7dbd427dd0c015c37feaed20b5bbb08aa945',
+            'a8413293a8d5a9ca4e591d74b7ee80c9bfac0a0d229e918c8320063b6708c362' => '720e54b2753778b1167a949def445e5effb130a11f14e95921bc6b70d5c21e7b',
+        ];
         if ($row['id'] === self::BUILTIN && isset($row['story'], $row['variables'])
-            && hash('sha256', $row['story']) === '1c0636c61f4ed6d63be955dfb08a459dba0efa6fad3021c3fc79bcc1912ee45a'
-            && hash('sha256', json_encode($row['variables'], JSON_UNESCAPED_UNICODE)) === 'e577b616310b6746df0f3686aa7d7dbd427dd0c015c37feaed20b5bbb08aa945') {
+            && ($knownRecipes[hash('sha256', $row['story'])] ?? null) === hash('sha256', json_encode($row['variables'], JSON_UNESCAPED_UNICODE))) {
             $row['story'] = $defaults[self::BUILTIN]['story'];
             $row['variables'] = $defaults[self::BUILTIN]['variables'];
         }
         return $row;
+    }
+
+    private static function usesProductRecipe(array $row, array $defaults): bool
+    {
+        $builtin = $defaults[self::BUILTIN];
+        return $row['id'] === self::BUILTIN && $row['story'] === $builtin['story'] && $row['variables'] === $builtin['variables'];
     }
 
     private static function mediaFiles(int $tenant)
@@ -119,17 +135,25 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return array_values(array_filter($row['variables'], static fn(array $v): bool => in_array($v['key'], $matches[1], true)));
     }
 
-    public static function render(array $row, array $input, ?string $editedBrief = null): string
+    private static function substitute(string $text, array $values): string
     {
-        $input = array_intersect_key($input, array_column(self::briefVariables($row), null, 'key'));
-        $values = [];
-        foreach ($row['variables'] as $variable) {
-            $key = $variable['key'];
+        return preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($text));
+    }
+
+    public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false): string
+    {
+        $public = array_column(self::briefVariables($row), 'default', 'key');
+        $defaults = array_column($row['variables'], 'default', 'key');
+        $values = $defaults;
+        foreach ($public as $key => $default) {
             $value = self::text($input, $key, 500);
-            $values[$key] = $value === '' ? $variable['default'] : $value;
+            if ($value !== '') $values[$key] = $value;
         }
-        $substitute = static fn(string $text): string => preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($text));
-        return ($editedBrief ?? $substitute($row['brief']))."\n\n".$substitute($row['story']);
+        $brief = $editedBrief ?? self::substitute($row['brief'], $values);
+        if (self::usesProductRecipe($row, self::defaults())) {
+            [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields);
+        }
+        return $brief."\n\n".self::substitute($row['story'], $values);
     }
 
     /** Expand only on the ordinary image/video endpoints, before their validation, quote and history snapshot. */
@@ -146,11 +170,17 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
         $brief = array_key_exists('brief_text', $input) ? self::text($input, 'brief_text', 10000) : null;
         if ($brief === '') throw new InvalidArgumentException('请填写创作描述');
-        $params['prompt'] = self::render(self::currentRecipe($row, $defaults), $input['values'], $brief);
+        $templateReference = isset($input['template_reference_index']) || !empty($input['template_reference']);
+        $referenceCount = max(
+            is_array($params['reference_images'] ?? null) ? count($params['reference_images']) : 0,
+            is_array($params['reference_assets'] ?? null) ? count($params['reference_assets']) : 0
+        );
+        $productImage = $referenceCount > (int)$templateReference || ($templateReference && !empty($row['reference_file_id']));
+        $params['prompt'] = self::render(self::currentRecipe($row, $defaults), $input['values'], $brief, $productImage, ($input['product_fields_resolved'] ?? false) === true);
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
         // Older clients submitted a single default reference with a boolean flag.
-        if (isset($input['template_reference_index']) || !empty($input['template_reference'])) {
+        if ($templateReference) {
             $index = self::integer($input, 'template_reference_index', 0, 99);
             if ($row['reference_file_id']) {
                 $file = self::files($tenant)->where('id', $row['reference_file_id'])->find();

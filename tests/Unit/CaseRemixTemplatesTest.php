@@ -6,6 +6,39 @@ use think\facade\Db;
 
 final class CaseRemixTemplatesTest extends TestCase
 {
+    public function testOriginalAndSubstitutedFactsReachTheRightShots(): void
+    {
+        $row = Templates::defaults()['osmanthus-gift'];
+        $sample = Templates::render($row, []);
+        self::assertSame(7, preg_match_all('/\{\{\w+\}\}/', $row['story']));
+        foreach (['金桂小花','浅琥珀色','细线弓','金色花瓣','「桂花软糖礼盒。」'] as $fact) self::assertStringContainsString($fact, $sample);
+        $values = ['product_name'=>'草莓夹心软糖', 'packaging'=>'粉色抽屉盒', 'selling_points'=>'草莓风味，红色草莓形，白色夹心'];
+        $prompt = Templates::render($row, $values);
+        self::assertStringContainsString('粉色抽屉盒，工匠沿抽屉方向缓缓拉开包装', $prompt);
+        self::assertStringContainsString('沿「红色草莓形」的实际外轮廓', $prompt);
+        self::assertStringContainsString('移焦到已说明的「白色夹心」', $prompt);
+        self::assertStringEndsWith('「草莓夹心软糖。」', $prompt);
+        self::assertStringNotContainsString('金桂', $prompt);
+        self::assertStringNotContainsString('新鲜草莓', $prompt);
+        $values['selling_points'] = '草莓风味，夹心未知，只拍包装';
+        $prompt = Templates::render($row, $values, null, true);
+        self::assertStringContainsString('沿外表面纹理移焦', $prompt);
+        self::assertStringNotContainsString('拉开包装', $prompt);
+        self::assertStringNotContainsString('移焦到已说明的', $prompt);
+
+        $freeText = '银色保温杯。仅拍杯身，磨砂金属光泽。';
+        $freePrompt = Templates::render($row, [], $freeText);
+        self::assertStringStartsWith($freeText, $freePrompt);
+        self::assertStringNotContainsString('桂花', $freePrompt);
+        self::assertStringContainsString('「银色保温杯」', $freePrompt);
+        self::assertStringEndsWith('「收工，刚刚好。」', $freePrompt);
+        $picked = ['product_name'=>'桂花软糖礼盒', 'packaging'=>'绿盒', 'selling_points'=>'抹茶风味'];
+        self::assertStringEndsWith('「桂花软糖礼盒。」', Templates::render($row, $picked, null, true, true));
+
+        $row['story'] = '本站分镜：{{cross_section}}';
+        self::assertStringEndsWith('本站分镜：沿切口移焦，半透明的糖体中散着细小的金色花瓣。', Templates::render($row, $values, null, true));
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         (new \think\App())->initialize();
@@ -31,9 +64,17 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(15, $request['duration']);
         self::assertGreaterThan(1, substr_count($request['prompt'], '山茶礼盒'));
         self::assertStringNotContainsString('晶亮的花瓣', $request['prompt']);
-        self::assertStringContainsString('半透明的糖体中散着细小的金色花瓣', $request['prompt']);
-        self::assertStringContainsString('桂花清香，软糯回弹', $request['prompt']);
+        self::assertStringNotContainsString('半透明的糖体中散着细小的金色花瓣', $request['prompt']);
+        self::assertStringNotContainsString('桂花清香，软糯回弹', $request['prompt']);
         self::assertStringNotContainsString('{{', $request['prompt']);
+        self::assertTrue($public['product_adaptation']['sample_reference']);
+        $photoOnly = ['case_remix'=>['id'=>$id,'version'=>1,'values'=>[]], 'reference_images'=>['uploads/new-product.jpg']];
+        $photoPrompt = Templates::generation(1, 'video', $photoOnly)['prompt'];
+        self::assertSame($photoPrompt, Templates::generation(1, 'video', $photoOnly, true)['prompt']);
+        self::assertStringContainsString('若用户说明和商品参考图已明确展示或描述内部细节', $photoPrompt);
+        foreach (['桂花','花瓣','细线弓','窗棂','浅琥珀','制糖','软糖','四格'] as $oldFact) {
+            self::assertStringNotContainsString($oldFact, $photoPrompt);
+        }
         $edited = $input;
         $edited['case_remix']['brief_text'] = "为山茶礼盒拍摄。\n先推镜，再开盒。";
         $edited['case_remix']['template_reference_index'] = 0;
