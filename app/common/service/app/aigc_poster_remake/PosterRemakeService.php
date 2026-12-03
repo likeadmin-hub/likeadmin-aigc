@@ -380,18 +380,18 @@ PROMPT;
         return $prompt;
     }
 
-    public static function tasks(int $tenant, int $user, array $params): array
+    public static function tasks(int $tenant, int $user, array $params, bool $includeUpstreamTaskId = false): array
     {
         $search = array_intersect_key($params, array_flip(['page_no', 'page_size', 'status', 'user_keyword']));
         $data = AigcImageService::taskLists($tenant, $user, $search + ['style' => self::STYLE, 'page_no' => 1, 'page_size' => 20]);
-        $data['lists'] = self::publicTasks($tenant, $data['lists']);
+        $data['lists'] = self::publicTasks($tenant, $data['lists'], $includeUpstreamTaskId);
         return $data;
     }
 
-    public static function detail(int $tenant, int $user, int $id): array
+    public static function detail(int $tenant, int $user, int $id, bool $includeUpstreamTaskId = false): array
     {
         self::ownedTask($tenant, $user, $id);
-        return self::publicTasks($tenant, [AigcImageService::taskDetail($tenant, $id, $user)])[0];
+        return self::publicTasks($tenant, [AigcImageService::taskDetail($tenant, $id, $user)], $includeUpstreamTaskId)[0];
     }
 
     private static function ownedTask(int $tenant, int $user, int $id): AigcImageTask
@@ -405,7 +405,7 @@ PROMPT;
         return $task;
     }
 
-    private static function publicTasks(int $tenant, array $tasks): array
+    private static function publicTasks(int $tenant, array $tasks, bool $includeUpstreamTaskId): array
     {
         $templates = [];
         foreach ($tasks as $task) {
@@ -413,7 +413,11 @@ PROMPT;
             if ($template) $templates[$task['id']] = $template;
         }
         $covers = PosterTemplateService::covers($tenant, $templates);
-        return array_map(static fn(array $task): array => self::publicTask($task, $covers[$task['id']]['cover_url'] ?? ''), $tasks);
+        return array_map(static function (array $task) use ($covers, $includeUpstreamTaskId): array {
+            $data = self::publicTask($task, $covers[$task['id']]['cover_url'] ?? '');
+            if ($includeUpstreamTaskId) $data['provider_task_id'] = (string)($task['provider_task_id'] ?? '');
+            return $data;
+        }, $tasks);
     }
 
     private static function publicTask(array $task, string $cover): array

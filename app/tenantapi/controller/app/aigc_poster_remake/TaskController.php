@@ -10,7 +10,7 @@ class TaskController extends BaseAdminController
     public function lists()
     {
         try {
-            return $this->success('操作成功', Service::tasks($this->tenantId, 0, $this->request->get()));
+            return $this->success('操作成功', Service::tasks($this->tenantId, 0, $this->request->get(), includeUpstreamTaskId: true));
         } catch (\Exception $error) {
             return $this->fail($error->getMessage());
         }
@@ -19,7 +19,7 @@ class TaskController extends BaseAdminController
     public function detail()
     {
         try {
-            return $this->success('操作成功', Service::detail($this->tenantId, 0, (int)$this->request->get('id', 0)));
+            return $this->success('操作成功', Service::detail($this->tenantId, 0, (int)$this->request->get('id', 0), includeUpstreamTaskId: true));
         } catch (\Exception $error) {
             return $this->fail($error->getMessage());
         }
