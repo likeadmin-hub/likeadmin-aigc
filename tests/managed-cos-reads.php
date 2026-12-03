@@ -138,6 +138,7 @@ namespace {
         check(OpenSafeHttp::resolve('https://public.example.test/clip.mp4', false)[1] === '93.184.216.34',
             'Public-only network checks changed');
         OpenMaterials::checkUrls($tenant, $user, ['reference_video_url' => $videoUrl]);
+        OpenMaterials::checkUrls($tenant, $user, ['reference_video_url' => $videoUrl . '?sign=q-signature%3Dfixture&']);
         blocked(fn() => OpenMaterials::checkUrls($tenant, $user + 1, ['reference_video_url' => $videoUrl]));
         blocked(fn() => OpenMaterials::checkUrls($tenant + 1, $user, ['reference_video_url' => $videoUrl]));
         blocked(fn() => OpenMaterials::checkUrls($tenant, $user, ['webhook_url' => $videoUrl]));

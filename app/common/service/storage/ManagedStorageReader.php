@@ -34,11 +34,12 @@ final class ManagedStorageReader
     /** Presentation transformations can change the bytes and must stay on the URL path. */
     public static function hasOnlyCosSigningParameters(string $url): bool
     {
-        $allowed = ['q-sign-algorithm', 'q-ak', 'q-sign-time', 'q-key-time', 'q-header-list', 'q-url-param-list',
+        $allowed = ['sign', 'q-sign-algorithm', 'q-ak', 'q-sign-time', 'q-key-time', 'q-header-list', 'q-url-param-list',
             'q-signature', 'x-cos-security-token'];
         $query = (string)parse_url($url, PHP_URL_QUERY);
         if ($query === '') return true;
         foreach (explode('&', $query) as $parameter) {
+            if ($parameter === '') continue;
             $name = rawurldecode(explode('=', $parameter, 2)[0]);
             if (!in_array($name, $allowed, true)) return false;
         }

@@ -44,14 +44,15 @@ namespace {
  $cosDomain = 'https://owned-cdn.example.com/media';
  foreach ([
      $cosObject => '/' . $cosObject,
-     'http://' . $cosHost . '/' . $cosObject . '?q-signature=expired' => '/' . $cosObject,
+     'http://' . $cosHost . '/' . $cosObject . '?sign=q-signature%3Dexpired&' => '/' . $cosObject,
      $cosDomain . '/uploads/%E7%B4%A0%E6%9D%90.mp4?q-signature=expired' => '/uploads/素材.mp4',
  ] as $input => $expectedPath) {
      $url = Signed::resolve($input, 'tenant', 'qcloud', $cosDomain, 88);
      $parts = parse_url($url);
      parse_str($parts['query'] ?? '', $query);
+     parse_str($query['sign'] ?? '', $authorization);
      if (($parts['scheme'] ?? '') !== 'https' || ($parts['host'] ?? '') !== $cosHost
-         || rawurldecode($parts['path'] ?? '') !== $expectedPath || empty($query['q-signature']) || $query['q-signature'] === 'expired') {
+         || rawurldecode($parts['path'] ?? '') !== $expectedPath || empty($authorization['q-signature']) || $authorization['q-signature'] === 'expired') {
          throw new RuntimeException('Private COS previews must use HTTPS and sign only the original object key');
      }
  }
