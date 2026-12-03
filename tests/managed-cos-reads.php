@@ -55,6 +55,10 @@ namespace {
 
     require dirname(__DIR__) . '/runtime-loader.php';
     (new AigcRuntimeApp(dirname(__DIR__)))->initialize();
+    set_exception_handler(static function (Throwable $error): void {
+        fwrite(STDERR, (string)$error . "\n");
+        exit(1);
+    });
     $db = config('database.connections.mysql');
     if (getenv('AIGC_COS_LOCAL_TEST') !== '1' || !in_array($db['hostname'], ['127.0.0.1', 'localhost'], true)
         || !in_array($db['database'], ['x_cn', 'z_cn'], true)) {
@@ -99,7 +103,7 @@ namespace {
         ], JSON_THROW_ON_ERROR)]);
         foreach ($media as $name => [$type, $bytes]) {
             Db::name('tenant_file')->insert(['tenant_id' => $tenant, 'source' => 1, 'source_id' => $user,
-                'type' => $type, 'name' => $name, 'uri' => $prefix . $name, 'create_time' => time(), 'delete_time' => 0] + $storage);
+                'type' => $type, 'name' => $name, 'uri' => $prefix . $name, 'create_time' => time()] + $storage);
             Client::$objects[$prefix . $name] = $bytes;
         }
         $videoUrl = $domain . '/' . $prefix . 'clip.mp4';
