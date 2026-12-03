@@ -5,6 +5,7 @@ namespace app\tenantapi\controller\case_gallery;
 use app\common\service\case_gallery\CaseGalleryService;
 use app\tenantapi\controller\BaseAdminController;
 use app\common\service\case_gallery\CaseRemixTemplates;
+use app\common\service\case_gallery\CaseRemixCategories;
 use Exception;
 
 class CaseController extends BaseAdminController
@@ -12,7 +13,7 @@ class CaseController extends BaseAdminController
     public function lists()
     {
         if ($this->request->get('collection') === 'remix') {
-            return $this->success('获取成功', ['lists' => CaseRemixTemplates::rows($this->tenantId, false)]);
+            return $this->success('获取成功', CaseRemixTemplates::listing($this->tenantId, false));
         }
         return $this->success('获取成功', CaseGalleryService::lists($this->tenantId, $this->request->get()));
     }
@@ -37,6 +38,9 @@ class CaseController extends BaseAdminController
     public function save()
     {
         try {
+            if ($this->request->post('collection') === 'remix_category') {
+                return $this->success('保存成功', ['id' => CaseRemixCategories::save($this->tenantId, $this->request->post())]);
+            }
             if ($this->request->post('collection') === 'remix') {
                 return $this->success('保存成功', ['id' => CaseRemixTemplates::save($this->tenantId, $this->request->post())]);
             }

@@ -1,5 +1,6 @@
 <?php
 use app\common\service\case_gallery\CaseRemixTemplates as Templates;
+use app\common\service\case_gallery\CaseRemixCategories as Categories;
 use PHPUnit\Framework\TestCase;
 use think\facade\Config;
 use think\facade\Db;
@@ -109,16 +110,80 @@ final class CaseRemixTemplatesTest extends TestCase
         \app\common\service\case_gallery\CaseProductVision::recognize(1, 1, ['asset_id'=>'upload:result:7']);
     }
 
-    public function testPortableDefaultsTenantOverridesAndGeneration(): void
+    private function createCatalogDatabase(string $connection): void
     {
         (new \think\App())->initialize();
-        Config::set(['default'=>'remix_test','connections'=>['remix_test'=>[
+        Config::set(['default'=>$connection,'connections'=>[$connection=>[
             'type'=>'sqlite','database'=>':memory:','prefix'=>'la_','fields_cache'=>false,
         ]]], 'database');
         Db::execute('CREATE TABLE la_tenant (id INTEGER PRIMARY KEY)');
         Db::execute('CREATE TABLE la_tenant_config (id INTEGER PRIMARY KEY, tenant_id INTEGER, type TEXT, name TEXT, value TEXT, create_time INTEGER, update_time INTEGER)');
         Db::execute('CREATE TABLE la_tenant_file (id INTEGER PRIMARY KEY, tenant_id INTEGER, source INTEGER, type INTEGER, uri TEXT, storage_scope TEXT, storage_engine TEXT, storage_domain TEXT, delete_time INTEGER)');
         Db::name('tenant')->insertAll([['id'=>1],['id'=>2]]);
+    }
+
+    public function testCategoryManagementFollowsTenantAndPreservesTemplateMembership(): void
+    {
+        $this->createCatalogDatabase('remix_categories_test');
+        $row = Templates::rows(1, false)[0];
+        $builtinCategory = $row['category_id'];
+        // Existing site-authored templates shared a name before a category ID was stored.
+        $legacy = array_replace($row, ['id'=>'legacy-template', 'status'=>0]);
+        unset($legacy['category_id']);
+        Db::name('tenant_config')->insert(['tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$legacy['id'], 'value'=>json_encode($legacy)]);
+        $empty = Categories::save(1, ['name'=>'  春日上新  ']);
+        $rename = ['id'=>$builtinCategory, 'previous_name'=>'商品展示', 'name'=>'礼盒精选'];
+        Categories::save(1, $rename);
+        $catalog = Templates::listing(1, false);
+        self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
+        self::assertSame(['礼盒精选','礼盒精选'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['图片','视频','商品展示'], array_column(Templates::listing(2, false)['categories'], 'name'));
+        Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
+        Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
+        self::assertSame(['image'=>'摄影','video'=>'影片'], Templates::listing(1, true)['media_categories']);
+        self::assertSame(['image'=>'图片','video'=>'视频'], Templates::listing(2, true)['media_categories']);
+        try {
+            Templates::save(1, array_replace($row, ['category_id'=>'video', 'category'=>'影片']));
+            self::fail('Legacy media feeds must retain their own replay behavior');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('请选择本站的模板分类', $error->getMessage());
+        }
+
+        foreach ([['name'=>' 礼盒精选 '], $rename, ['name'=>str_repeat('长',31)], ['name'=>' ']] as $invalid) {
+            try {
+                Categories::save(1, $invalid);
+                self::fail('Duplicate, stale or invalid names must be rejected');
+            } catch (InvalidArgumentException $error) {
+                self::assertNotSame('', $error->getMessage());
+            }
+        }
+        try {
+            Templates::save(2, array_replace($row, ['category_id'=>$empty, 'category'=>'春日上新']));
+            self::fail('Templates cannot use categories owned by another tenant');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('请选择本站的模板分类', $error->getMessage());
+        }
+
+        // A draft opened before the rename keeps its original category, even if its old name is reused.
+        $reused = Categories::save(1, ['name'=>'商品展示']);
+        self::assertNotSame($builtinCategory, $reused);
+        Templates::save(1, $row);
+        $updated = Templates::rows(1, false)[0];
+        self::assertSame('礼盒精选', $updated['category']);
+        Templates::save(1, array_replace($updated, ['category_id'=>$empty, 'category'=>'春日上新']));
+        self::assertSame('春日上新', Templates::rows(1, true)[0]['category']);
+        // Legacy template editors can still create categories inline by name.
+        $edit = Templates::rows(1, false)[0];
+        unset($edit['category_id']);
+        Templates::save(1, array_replace($edit, ['category'=>'秋日精选']));
+        self::assertSame('秋日精选', Templates::rows(1, true)[0]['category']);
+        self::assertCount(6, Templates::listing(1, false)['categories']);
+    }
+
+    public function testPortableDefaultsTenantOverridesAndGeneration(): void
+    {
+        $this->createCatalogDatabase('remix_test');
         $defaults = Templates::defaults();
         $row = reset($defaults);
         $id = $row['id'];

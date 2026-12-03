@@ -26,13 +26,21 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     public static function rows(int $tenant, bool $public): array
     {
+        return self::listing($tenant, $public)['lists'];
+    }
+
+    public static function listing(int $tenant, bool $public): array
+    {
         $defaults = self::defaults();
         $rows = static::catalog($tenant, $defaults);
         if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
+        $categories = CaseRemixCategories::names($tenant, $rows);
         $ids = array_filter(array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'preview_file_id')));
         $files = $ids ? self::mediaFiles($tenant)->whereIn('id', $ids)->column('uri,storage_scope,storage_engine,storage_domain', 'id') : [];
         foreach ($rows as &$row) {
             $row = self::currentRecipe($row, $defaults);
+            $row['category_id'] = CaseRemixCategories::templateCategoryId($row);
+            $row['category'] = $categories[$row['category_id']];
             $file = $files[$row['reference_file_id']] ?? null;
             $preview = $files[$row['preview_file_id'] ?? 0] ?? null;
             $row['preview_url'] = $preview ? FileService::getFileUrlByStorage($preview['uri'], $preview['storage_scope'], $preview['storage_engine'], $preview['storage_domain'], $tenant) : '';
@@ -51,7 +59,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $row['story'] = '';
             }
         }
-        return array_values($rows);
+        $result = ['lists'=>array_values($rows)];
+        if ($public) {
+            $result['media_categories'] = array_intersect_key($categories, CaseRemixCategories::MEDIA);
+        } else {
+            $result['categories'] = [];
+            foreach ($categories as $id => $name) $result['categories'][] = ['id'=>$id, 'name'=>$name];
+        }
+        return $result;
     }
 
     public static function find(int $tenant, string $id, array $defaults): ?array
@@ -126,7 +141,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         foreach (['name'=>90, 'category'=>30, 'brief'=>2000, 'story'=>10000, 'kind'=>8, 'ratio'=>12] as $key=>$limit) {
             $fields[$key] = self::text($params, $key, $limit);
         }
-        if (!$fields['name'] || !$fields['category'] || !$fields['brief'] || !$fields['story']) throw new InvalidArgumentException('请填写模板名称、分类、短文案和完整分镜');
+        if (!$fields['name'] || $fields['category'] === '' || !$fields['brief'] || !$fields['story']) throw new InvalidArgumentException('请填写模板名称、分类、短文案和完整分镜');
         if (!in_array($fields['kind'], ['image','video'], true) || !preg_match('/^[1-9]\d?:[1-9]\d?$/D', $fields['ratio'])) throw new InvalidArgumentException('请选择作品类型和画面比例');
         $fields['duration'] = $fields['kind'] === 'video' ? self::integer($params, 'duration', 1, 120) : 0;
         $fields['sort'] = self::integer($params, 'sort', 0, 999999);
@@ -136,13 +151,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $fields['preview_kind'] = self::text($params, 'preview_kind', 8);
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
         $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story']);
-        return self::write($tenant, $id, $params, self::defaults(), static function () use ($tenant, $id, $fields) {
+        return self::write($tenant, $id, $params, self::defaults(), static function () use ($tenant, $id, $fields, $params) {
             $ref = $fields['reference_file_id'];
             if ($ref ? !self::files($tenant)->where('id', $ref)->find() : $id !== self::BUILTIN) throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
             $preview = $fields['preview_file_id'];
             $type = $fields['preview_kind'] === 'video' ? FileEnum::VIDEO_TYPE : FileEnum::IMAGE_TYPE;
             if ($preview && !self::mediaFiles($tenant)->where(['id'=>$preview, 'type'=>$type])->find()) throw new InvalidArgumentException('请选择本站素材库中对应类型的预览素材');
-            return $fields;
+            return CaseRemixCategories::selectForTemplate($tenant, $params['category_id'] ?? '', $fields['category']) + $fields;
         });
     }
 

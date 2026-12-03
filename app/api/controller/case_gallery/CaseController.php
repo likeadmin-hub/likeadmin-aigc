@@ -37,7 +37,7 @@ class CaseController extends BaseApiController
             $tenantId = (int)$this->request->get('tenant_id', 0);
         }
         if ($this->request->get('collection') === 'remix') {
-            return $this->success('获取成功', ['lists' => CaseRemixTemplates::rows($tenantId, true)]);
+            return $this->success('获取成功', CaseRemixTemplates::listing($tenantId, true));
         }
         return $this->success('获取成功', CaseGalleryService::lists(
             $tenantId,
