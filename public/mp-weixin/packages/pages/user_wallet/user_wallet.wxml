@@ -1,1 +1,1 @@
-<page-meta page-style="{{c}}"><navigation-bar front-color="{{a}}" background-color="{{b}}"/></page-meta><mp-page-navbar wx:if="{{d}}" u-i="4d3dea65-0" bind:__l="__l" u-p="{{d}}"/><page-content u-i="4d3dea65-1" bind:__l="__l"/><mp-privacy-popup u-i="4d3dea65-2" bind:__l="__l"/>
+<page-meta page-style="{{c}}"><navigation-bar front-color="{{a}}" background-color="{{b}}"/></page-meta><mp-page-navbar wx:if="{{d}}" u-i="fea14b90-0" bind:__l="__l" u-p="{{d}}"/><page-content u-i="fea14b90-1" bind:__l="__l"/><mp-privacy-popup u-i="fea14b90-2" bind:__l="__l"/>
