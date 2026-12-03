@@ -24,8 +24,9 @@ final class MakeupRestyleService
         'min_pixels' => 196, 'max_pixels' => 36000000, 'max_ratio' => 16,
     ];
     private const DEFAULT_PROMPT = '自然适配眼妆、唇色、发型、服装材质和可见配饰，使其符合目标人物的体型、肤色和原场景光线。';
-    private const IDENTITY_RULE = '在图1上编辑。图1是唯一的目标人物，保持此人的五官、脸型、肤色、身材和可辨识特征。图2只提供妆容、发型、服装、配饰的造型参考，禁止将图2人物的脸、体型或身份移入成片。保留图1的姿势、表情、视角、构图和背景。只呈现原构图中可见的造型，输出一张自然完整的人像，不添加拼图、文字或水印。';
-    private const MAKEUP_RULE = '妆面是图2的重点。将图2可辨认的眼影颜色和范围、眼线和睫毛、腮红颜色和分布（包括鼻梁）、唇色和光泽、底妆质感、高光及可见妆饰，对照图1的五官逐项迁移。保留参考妆面的浓淡、显色度和分区，在图1光线下依然清晰可见。发型、服装的变化不能代替妆面迁移。仅复制图2可见的妆面细节，具体部位按模板或用户明确的要求调整。';
+    private const IDENTITY_RULE = '在图1上编辑。图1是唯一的目标人物，保持原人物的眼形和眼距、眉形、鼻形、唇形、脸型、年龄特征、肤色和身材。彩妆贴合原有五官，不重塑脸部结构。保留图1的姿势、表情、视角、构图和背景，只呈现原构图中可见的造型。输出一张自然完整的人像，不添加拼图、文字或水印。';
+    private const IMAGE_STYLE_RULE = '图2只提供妆容、发型、服装和配饰的造型参考。禁止将图2人物的脸、体型或身份移入成片。将图2可辨认的眼影颜色和范围、眼线和睫毛、腮红颜色和分布（包括鼻梁）、唇色和光泽、底妆质感、高光及可见妆饰，对照图1的五官逐项迁移。保留参考妆面的浓淡、显色度和分区，在图1光线下依然清晰可见。发型、服装的变化不能代替妆面迁移。仅复制图2可见的妆面细节，具体部位按模板或用户明确的要求调整。';
+    private const TEXT_STYLE_RULE = '输入只有一张人物照片，按下方模板的文字妆造说明编辑图1。按描述处理眼妆、腮红、唇妆的颜色、位置、浓淡和质感，并编辑发型、服饰或配饰。保留原照片已有的面部结构与特征。';
 
     private static function scope(int $tenant): array
     {
@@ -154,11 +155,12 @@ final class MakeupRestyleService
         if ($preset && !$preset['copy_enabled'] && $requirements !== '') throw new InvalidArgumentException('当前模板不支持补充要求');
         $template = $preset ? array_intersect_key($preset, array_flip(['id', 'version', 'name', 'ratio', 'quality', 'reference_file_id', 'cover_file_id', 'copy_enabled'])) : null;
         $snapshot = $spec + ['mode' => $mode, 'template' => $template, 'model_id' => $modelId, 'requirements' => $requirements];
+        $useTextStyle = $preset && (int)$preset['reference_file_id'] === 0;
         $prompt = implode("\n", array_filter([
             self::IDENTITY_RULE,
-            self::MAKEUP_RULE,
+            $useTextStyle ? self::TEXT_STYLE_RULE : self::IMAGE_STYLE_RULE,
             $settings['reference_prompt'],
-            $preset['prompt'] ?? '',
+            $useTextStyle ? '模板妆造说明：'.$preset['prompt'] : ($preset['prompt'] ?? ''),
             $requirements === '' ? '' : '用户的妆造调整要求：'.$requirements,
         ]));
         if (!empty($params['parent_task_id'])) {
@@ -169,18 +171,20 @@ final class MakeupRestyleService
             if ($snapshot != $parent['provider_params_json'][self::SNAPSHOT] || !$sameImages) {
                 throw new InvalidArgumentException('历史素材或规格已变化，请重新编辑');
             }
+            // Regeneration replays the original task's input mode. Editing starts a new task with current rules.
+            $useTextStyle = $useTextStyle && count($oldReferences) === 1;
             $prompt = (string)$parent['prompt'];
         }
         return [[
             'style' => self::STYLE, 'model_id' => $modelId, 'market_product_id' => $model['product_id'],
             'market_sku_id' => $spec['sku_id'], 'quality' => $spec['quality'], 'ratio' => $spec['ratio'], 'quantity' => 1,
-            'prompt' => $prompt, 'reference_images' => $references,
+            'prompt' => $prompt, 'reference_images' => $useTextStyle ? [$references[0]] : $references,
         ], $snapshot];
     }
 
     private static function prepareDelivery(int $tenant, array $request, array $snapshot): array
     {
-        if ($snapshot['template']) {
+        if ($snapshot['template'] && isset($request['reference_images'][1])) {
             $request['reference_images'][1] = MakeupTemplateService::providerReference($tenant, $snapshot['template']);
         }
         return $request;

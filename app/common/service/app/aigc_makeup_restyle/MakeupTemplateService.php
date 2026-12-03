@@ -80,7 +80,7 @@ final class MakeupTemplateService extends TenantImageTemplateCatalog
         self::BUILTIN_ID => [
             'name' => '陶土红唇',
             'description' => '暖调红唇、低盘发和缎面衬衫。',
-            'prompt' => '按妆造图迁移陶土色眼妆、红唇、低盘发、耳饰与缎面上衣，贴合人物原有肤色与光线。',
+            'prompt' => '使用陶土色眼妆、暖调红唇、低盘发、耳饰与缎面上衣，贴合人物原有肤色与光线。',
             'sort' => 10,
         ],
     ];
