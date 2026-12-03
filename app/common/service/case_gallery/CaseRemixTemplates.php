@@ -132,6 +132,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $params['reference_images'] = [$uri];
             if ($kind === 'video') {
                 $asset = $params['reference_assets'][0] ?? [];
+                if (!is_array($asset)) throw new InvalidArgumentException('请核对参考素材格式');
                 $params['reference_assets'] = [['type'=>'image', 'uri'=>$uri, 'url'=>$uri] + array_intersect_key($asset, array_flip(['role','field','generation_method','reference_slot_id']))];
             }
         }
