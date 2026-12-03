@@ -1,6 +1,8 @@
 <?php
 use app\common\service\case_gallery\CaseRemixTemplates as Templates;
 use app\common\service\case_gallery\CaseRemixCategories as Categories;
+use app\common\service\case_gallery\CaseProductVision;
+use app\common\service\case_gallery\SneakerPosterRecipe;
 use PHPUnit\Framework\TestCase;
 use think\facade\Config;
 use think\facade\Db;
@@ -186,10 +188,10 @@ final class CaseRemixTemplatesTest extends TestCase
         $this->createCatalogDatabase('remix_sneaker_test');
         $id = 'low-angle-sneaker';
         $poster = array_column(Templates::rows(1, true), null, 'id')[$id];
-        self::assertSame(['主体','商品细节','卖点'], array_column($poster['variables'], 'label'));
-        self::assertCount(10, Templates::defaults()[$id]['variables']);
+        self::assertSame(['主体','商品外观','海报文案'], array_column($poster['variables'], 'label'));
+        self::assertTrue($poster['role_based_references']);
         $recognized = Templates::render(Templates::defaults()[$id], [], null, true, true, ['shoe_style'=>'白色帆布鞋']);
-        self::assertStringContainsString('穿白色帆布鞋', $recognized);
+        self::assertStringContainsString('鞋款：白色帆布鞋', $recognized);
         self::assertStringNotContainsString('{{', $recognized);
         self::assertSame('品牌广告', $poster['category']);
         self::assertSame('', $poster['story']);
@@ -197,16 +199,20 @@ final class CaseRemixTemplatesTest extends TestCase
             self::assertStringEndsWith('/sneaker-poster/'.$name, $poster[$field]);
             self::assertFileExists(public_path().'resource/image/case-gallery/sneaker-poster/'.$name);
         }
-        $input = ['id'=>$id, 'version'=>1, 'values'=>[], 'brief_text'=>'春季球鞋', 'brief_parts'=>'["春季球鞋"]',
-            'asset_ids'=>['template','template:model']];
+        $input = ['id'=>$id, 'version'=>$poster['version'], 'values'=>[], 'brief_text'=>'春季球鞋', 'brief_parts'=>'["春季球鞋"]',
+            'asset_ids'=>['template','template:model'], 'asset_roles'=>['product','model']];
         $args = ['case_remix'=>$input, 'reference_images'=>['client-shoe','client-model']];
         $result = Templates::generation(1, 'image', $args, false, $brief);
         self::assertSame('春季球鞋', $brief);
         self::assertStringContainsString('镜头与构图设计', $result['prompt']);
         self::assertSame([$poster['reference_url'], $poster['model_reference_url']], $result['reference_images']);
-        $args['case_remix']['asset_ids'] = ['template:model'];
-        $args['reference_images'] = ['client-model'];
-        self::assertSame([$poster['model_reference_url']], Templates::generation(1, 'image', $args)['reference_images']);
+        self::assertSame(['fields'=>[], 'reused'=>false], CaseProductVision::recognize(1, 1, $input));
+        $args['case_remix']['asset_ids'] = ['template:model', 'upload:result:7', 'upload:result:8'];
+        $args['case_remix']['asset_roles'] = ['model', 'extra', 'product'];
+        $args['reference_images'] = ['client-model', 'uploads/style.jpg', 'uploads/shoe.jpg'];
+        $result = Templates::generation(1, 'image', $args);
+        self::assertSame([$poster['model_reference_url'], 'uploads/style.jpg', 'uploads/shoe.jpg'], $result['reference_images']);
+        self::assertStringContainsString('第1张参考图用于模特形象与穿搭，第2张参考图用于补充创作风格，第3张参考图用于球鞋商品外观', $result['prompt']);
 
         $row = Templates::defaults()[$id];
         Db::name('tenant_file')->insert(['id'=>4,'tenant_id'=>1,'source'=>0,'type'=>10,'uri'=>'uploads/model2.jpg','storage_scope'=>'tenant','storage_engine'=>'local','storage_domain'=>'','delete_time'=>0]);
@@ -214,10 +220,53 @@ final class CaseRemixTemplatesTest extends TestCase
         $edited = array_column(Templates::rows(1, true), null, 'id')[$id];
         self::assertSame('', $edited['preview_url']);
         self::assertStringEndsWith('/uploads/model2.jpg', $edited['model_reference_url']);
-        self::assertStringEndsWith('/model2.jpg', Templates::visionReference(1, Templates::visionTemplate(1, $edited), 'model')['url']);
+        $editedTemplate = Templates::visionTemplate(1, $edited);
+        self::assertTrue($editedTemplate['role_based_references']);
+        self::assertStringEndsWith('/model2.jpg', Templates::visionReference(1, $editedTemplate, 'model')['url']);
+        [$schema, $selected] = SneakerPosterRecipe::visionPlan($editedTemplate, ['template','template:model'], ['product','model'], false);
+        self::assertSame(['model_appearance'], array_keys($schema));
+        self::assertSame([1=>'model'], $selected);
         self::assertSame($poster, array_column(Templates::rows(2, true), null, 'id')[$id]);
         $this->expectException(InvalidArgumentException::class);
         Templates::save(2, array_replace($row, ['model_reference_file_id'=>4]));
+    }
+
+    public function testPosterVisionScopesFieldsAndKeepsUserCopyAndTemplateDesign(): void
+    {
+        $row = Templates::defaults()['low-angle-sneaker'];
+        $ids = ['upload:result:8', 'template:model', 'upload:result:9'];
+        $roles = SneakerPosterRecipe::referenceRoles($ids, ['product','model','extra']);
+        [$schema, $selected] = SneakerPosterRecipe::visionPlan($row, $ids, $roles, false);
+        self::assertSame(['shoe_style','product_details','brand_mark','product_code'], array_keys($schema));
+        self::assertSame(['product'], $selected);
+        [, $enhancedRefs] = SneakerPosterRecipe::visionPlan($row, $ids, $roles, true);
+        self::assertSame($roles, $enhancedRefs);
+        [$modelSchema, $selected] = SneakerPosterRecipe::visionPlan($row, ['template','upload:result:8'], ['product','model'], false);
+        self::assertSame(['model_appearance'], array_keys($modelSchema));
+        self::assertSame([1=>'model'], $selected);
+        self::assertSame([[], []], SneakerPosterRecipe::visionPlan($row, ['upload:result:9'], ['extra'], false));
+        self::assertSame(['extra','model','extra'], SneakerPosterRecipe::referenceRoles($ids, null));
+
+        $facts = CaseProductVision::parse('{"shoe_style":"帆布鞋","product_details":"蓝色帆布鞋面","brand_mark":null,"product_code":null}', $schema);
+        $facts = SneakerPosterRecipe::withBriefFacts($facts);
+        [$brief, $values] = Templates::resolveBrief($row, [
+            '海报文案：周末去冒险。', ['field'=>'product_details'],
+        ], ['ad_copy'=>'周末去冒险','product_details'=>'原鞋面'], $facts, false);
+        self::assertSame('海报文案：周末去冒险。蓝色帆布鞋面', $brief);
+        self::assertSame('周末去冒险', $values['ad_copy']);
+        [$manual] = Templates::resolveBrief($row, ['主体：独自摆放的球鞋。商品外观：手写款。'], [
+            'product_details'=>'手写款',
+        ], $facts, false);
+        self::assertSame('主体：独自摆放的球鞋。商品外观：手写款。', $manual);
+        $prompt = Templates::render($row, $values, $brief, true, true, $facts);
+        foreach (['广角机位', '红色窄体标题', '鞋款：帆布鞋', '无法确认时省略标志', '红色短下划线', '按本次模特参考图'] as $text) {
+            self::assertStringContainsString($text, $prompt);
+        }
+        foreach (['AIR JORDAN', 'AJ4-2026', 'Jumpman', 'FLIGHT CODE 23'] as $oldCopy) {
+            self::assertStringNotContainsString($oldCopy, $prompt);
+        }
+        $this->expectException(InvalidArgumentException::class);
+        SneakerPosterRecipe::referenceRoles(['template:model','upload:result:8'], ['product','model']);
     }
 
     public function testPortableDefaultsTenantOverridesAndGeneration(): void

@@ -104,12 +104,16 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             throw new InvalidArgumentException('当前模板不支持商品图识别');
         }
         $variables = self::briefVariables($row);
-        if ($row['id'] === self::SNEAKER) {
+        $roleBased = !empty($row['role_based_references']);
+        if ($roleBased) {
+            $variables = $row['variables'];
+        } elseif ($row['id'] === self::SNEAKER) {
             $keys = array_merge(array_column($variables, 'key'), self::POSTER_VISUAL_FIELDS);
             $variables = array_filter($row['variables'], static fn(array $var): bool => in_array($var['key'], $keys, true));
         }
         return ['kind'=>$row['kind'], 'variables'=>array_values($variables), 'id'=>$row['id'],
             'version'=>$row['version'], 'poster_layout'=>$row['id'] === self::SNEAKER, 'reference_file_id'=>$row['reference_file_id'],
+            'role_based_references'=>$roleBased,
             'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0];
     }
 
@@ -133,6 +137,16 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
+        if ($row['id'] === self::SNEAKER && empty($row['role_based_references']) && isset($row['brief'], $row['story'], $row['variables'])) {
+            $recipeHash = hash('sha256', json_encode([$row['brief'], $row['story'], $row['variables']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            if (in_array($recipeHash, [
+                '4af5e9a4cb56bb14339276c876bbdf972fa03c69af6d3886350687b490abca31',
+                '2fe9fede2701ce547564c0b475088e33c722428e04f748145cf7fc3b7b558a96',
+            ], true)) {
+                $row['version']++;
+                $row = array_replace($row, array_intersect_key($defaults[self::SNEAKER], array_flip(['brief', 'story', 'variables', 'role_based_references'])));
+            }
+        }
         // The first editor also saved the unmodified recipe when tenants only changed preview media.
         // Upgrade that exact bundled recipe, preserving tenant-authored text, variables and settings.
         $knownRecipes = [
@@ -189,6 +203,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 throw new InvalidArgumentException('请选择本站素材库中的模特参考图');
             }
             if (isset($current['quality'])) $fields['quality'] = $current['quality'];
+            if (!empty($current['role_based_references'])) $fields['role_based_references'] = true;
             $fields['use_builtin_preview'] = isset(self::MEDIA[$id]['preview'])
                 ? self::integer($params + ($current ?? []), 'use_builtin_preview', 0, 1) : 0;
             $preview = $fields['preview_file_id'];
@@ -245,7 +260,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields, $observations);
         }
         if ($row['id'] === self::SNEAKER && $observations !== null) {
-            foreach (self::POSTER_VISUAL_FIELDS as $key) {
+            $privateFields = !empty($row['role_based_references'])
+                ? SneakerPosterRecipe::privateFields() : self::POSTER_VISUAL_FIELDS;
+            foreach ($privateFields as $key) {
                 if (isset($defaults[$key], $observations[$key]) && !isset($public[$key])) $values[$key] = $observations[$key];
             }
         }
@@ -255,7 +272,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     }
 
     /** Strings are user-authored text. Only untouched chips may use a recognized value. */
-    public static function resolveBrief(array $row, array $parts, array $values, array $facts): array
+    public static function resolveBrief(array $row, array $parts, array $values, array $facts, bool $appendMissingFacts = true): array
     {
         $fields = array_column(self::briefVariables($row), 'label', 'key');
         $text = '';
@@ -272,10 +289,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $text .= $values[$key];
         }
         // Freeform editing may remove a chip entirely. Keep recognized product facts in the private recipe.
-        foreach ($fields as $key => $label) {
-            if (!array_key_exists($key, $values) && isset($facts[$key])) {
-                $values[$key] = $facts[$key];
-                $text .= "\n".$label.'：'.$facts[$key];
+        if ($appendMissingFacts) {
+            foreach ($fields as $key => $label) {
+                if (!array_key_exists($key, $values) && isset($facts[$key])) {
+                    $values[$key] = $facts[$key];
+                    $text .= "\n".$label.'：'.$facts[$key];
+                }
             }
         }
         return [$text, $values];
@@ -329,24 +348,29 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $displayBrief = array_key_exists('display_brief', $input) ? self::text($input, 'display_brief', 10000) : $brief;
         $direction = '';
         if ($row['id'] === self::SNEAKER) $facts = null;
+        $roleBased = $kind === 'image' && !empty($row['role_based_references']);
         if ($analyze) {
             // The request filter trims every string in nested arrays. JSON preserves spaces adjacent to editable chips.
             $parts = json_decode(self::text($input, 'brief_parts', 100000), true);
             if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
                 || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
+            $roles = $roleBased ? SneakerPosterRecipe::referenceRoles($input['asset_ids'], $input['asset_roles'] ?? null) : null;
             // Validate the editable slots and their text before any billable analysis.
             [$original] = self::resolveBrief($row, $parts, $values, []);
             if (trim($original) !== $displayBrief) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             if ($submit) {
                 $facts = CaseProductVision::recognize($tenant, $user, [
                     'id'=>$row['id'], 'version'=>$row['version'], 'asset_ids'=>$input['asset_ids'], 'brief_text'=>$displayBrief,
+                    'asset_roles'=>$roles,
                     'enhance_brief'=>($input['enhance_brief'] ?? false) === true,
                 ])['fields'];
                 $direction = $facts['_remix_direction'] ?? '';
                 unset($facts['_remix_direction']);
-                [$resolved, $values] = self::resolveBrief($row, $parts, $values, $facts);
+                if ($roleBased) $facts = SneakerPosterRecipe::withBriefFacts($facts);
+                [$resolved, $values] = self::resolveBrief($row, $parts, $values, $facts, !$roleBased);
                 $brief = trim($resolved) ?: $brief;
             }
+            if ($roleBased) $direction = trim(SneakerPosterRecipe::referenceGuide($roles)."\n".$direction);
         }
         $params['prompt'] = self::render($row, $values, $brief, $productImage,
             $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
