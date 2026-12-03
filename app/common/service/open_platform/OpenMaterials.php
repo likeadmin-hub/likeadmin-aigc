@@ -26,12 +26,10 @@ final class OpenMaterials
         $key = ltrim(rawurldecode($parts['path'] ?? ''), '/');
         if (!str_starts_with($key, 'uploads/')) return false;
 
-        $receipt = StudioMediaInputService::ownedCosUrl($tenant, $user, $url, [FileEnum::IMAGE_TYPE, FileEnum::VIDEO_TYPE, FileEnum::FILE_TYPE]);
+        $receipt = StudioMediaInputService::ownedCosSource($tenant, $user, $url, [FileEnum::IMAGE_TYPE, FileEnum::VIDEO_TYPE, FileEnum::FILE_TYPE]);
         if ($receipt !== null) return ManagedStorageReader::isNativeCosUrl($receipt, $tenant, $url);
 
-        $row = OpenStore::owner('file', $tenant, $user)->where(['uri' => $key, 'storage_engine' => 'qcloud'])->find();
-        return $row && \app\common\service\WorkspaceAssetService::isFileVisible($tenant, $user, $row)
-            && ManagedStorageReader::isNativeCosUrl($row, $tenant, $url);
+        return OpenAssets::ownedCosReceipt($tenant, $user, $url) !== null;
     }
 
     /** Preserve native fashion CSV aliases, then validate every individual file. */

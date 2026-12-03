@@ -109,7 +109,7 @@ class AigcMusicAssetService
             $engine = (string)$file['storage_engine'];
             $domain = (string)$file['storage_domain'];
         } elseif (preg_match('#^https?://#i', $canonical)) {
-            $owned = \app\common\service\ai\StudioMediaInputService::ownedCosUrl($tenantId, $userId, $canonical, [FileEnum::FILE_TYPE]);
+            $owned = \app\common\service\ai\StudioMediaInputService::ownedCosSource($tenantId, $userId, $canonical, [FileEnum::FILE_TYPE]);
             if ($owned) {
                 $uri = $owned['uri'];
                 $scope = $owned['storage_scope'];

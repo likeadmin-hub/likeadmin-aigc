@@ -2,6 +2,7 @@
 namespace app\common\service\power;
 
 use app\common\service\open_platform\OpenSafeHttp;
+use app\common\service\open_platform\OpenAssets;
 use app\common\service\FileService;
 use app\common\enum\FileEnum;
 use app\common\service\ai\StudioMediaInputService;
@@ -117,7 +118,8 @@ final class MarketGenerationMedia
             'audio' => [FileEnum::FILE_TYPE],
             default => [FileEnum::IMAGE_TYPE, FileEnum::VIDEO_TYPE],
         };
-        $receipt = StudioMediaInputService::ownedCosUrl($tenant, $user, $url, $types);
+        $receipt = StudioMediaInputService::ownedCosSource($tenant, $user, $url, $types)
+            ?? OpenAssets::ownedCosReceipt($tenant, $user, $url);
         $identity = $receipt ? [$tenant, $user, $receipt, $url] : [$url];
         $hash = hash('sha256', serialize($identity));
         $key = $kind . ':' . $hash;

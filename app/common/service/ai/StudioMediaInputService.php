@@ -191,17 +191,18 @@ final class StudioMediaInputService
         self::materialize(self::canonicalUri($uri), $target, $tenant, $user);
     }
 
-    /** Resolve an absolute preview URL only against this user's active managed receipt. */
-    public static function ownedCosUrl(int $tenant, int $user, string $url, array $types): ?array
+    /** Resolve a stored key or exact preview URL against this user's active upload. */
+    public static function ownedCosSource(int $tenant, int $user, string $source, array $types): ?array
     {
-        if ($tenant <= 0 || $user <= 0 || !preg_match('#^https?://#i', $url)
-            || !str_starts_with(ltrim((string)parse_url($url, PHP_URL_PATH), '/'), 'uploads/')
-            || !ManagedStorageReader::hasOnlyCosSigningParameters($url)) {
+        if ($tenant <= 0 || $user <= 0 || !str_starts_with(ltrim((string)parse_url($source, PHP_URL_PATH), '/'), 'uploads/')) {
             return null;
         }
+        $isUrl = preg_match('#^https?://#i', $source) === 1;
+        if (($isUrl && !ManagedStorageReader::hasOnlyCosSigningParameters($source))
+            || (!$isUrl && str_contains($source, '?'))) return null;
         try {
-            self::assertStoredCloudUrl($url);
-            $uri = self::canonicalUri($url);
+            if ($isUrl) self::assertStoredCloudUrl($source);
+            $uri = self::canonicalUri($source);
         } catch (RuntimeException) {
             return null;
         }
@@ -211,7 +212,8 @@ final class StudioMediaInputService
         ])->whereIn('type', $types)->whereRaw('(delete_time IS NULL OR delete_time = 0)')->order('id', 'desc')->find();
         if (!$file) return null;
         $storage = self::storage($file, $tenant);
-        return self::sameObjectUrl($url, self::managedUrl($uri, $storage, $tenant)) ? ['uri' => $uri] + $storage : null;
+        if ($isUrl && !self::sameObjectUrl($source, self::managedUrl($uri, $storage, $tenant))) return null;
+        return ['uri' => $uri] + $storage;
     }
 
     public static function videoInput(array $asset): string
@@ -370,8 +372,7 @@ final class StudioMediaInputService
      * This URL was rebuilt from an owned tenant_file receipt and server storage
      * configuration. Constructing a reference is not an outbound HTTP request:
      * resolving DNS here makes a draft save depend on a workstation proxy's
-     * fake-IP answers. Actual downloads still use OpenSafeHttp::get, which pins
-     * public IPs and revalidates every redirect before sending any bytes.
+     * fake-IP answers. Downloads use the storage receipt or the guarded HTTP reader.
      */
     private static function assertStoredCloudUrl(string $url): void
     {

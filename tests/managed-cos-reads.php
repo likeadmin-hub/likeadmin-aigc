@@ -44,6 +44,7 @@ namespace {
     use app\common\service\ai\StudioMediaInputService as Media;
     use app\common\service\app\aigc_canvas\CanvasTemplateMediaStorage as CanvasTemplate;
     use app\common\service\app\aigc_depth_replication\DepthJobs;
+    use app\common\service\app\aigc_image_translate\AigcImageTranslateService;
     use app\common\service\app\aigc_llm\agent\{AgentDocumentReader, AgentMediaReader};
     use app\common\service\app\aigc_music\AigcMusicExportDownload;
     use app\common\service\AudioDurationService;
@@ -114,6 +115,7 @@ namespace {
         blocked(fn() => OpenMaterials::checkUrls($tenant, $user + 1, ['reference_video_url' => $videoUrl]));
         blocked(fn() => OpenMaterials::checkUrls($tenant + 1, $user, ['reference_video_url' => $videoUrl]));
         blocked(fn() => OpenMaterials::checkUrls($tenant, $user, ['webhook_url' => $videoUrl]));
+        blocked(fn() => OpenMaterials::checkUrls($tenant, $user, ['webhook' => ['url' => $videoUrl]]));
         blocked(fn() => OpenMaterials::checkUrls($tenant, $user, ['reference_video_url' => $videoUrl . '?imageMogr2=thumbnail']));
         blocked(fn() => OpenMaterials::checkUrls($tenant, $user, ['reference_video_url' => 'https://foreign.example.test/' . $prefix . 'clip.mp4']));
 
@@ -132,11 +134,24 @@ namespace {
         check(abs($duration - $facts['duration']) < 0.01, 'Market metering differs from measured source duration');
         blocked(fn() => MarketGenerationMedia::seconds(['video_url' => $videoUrl]));
 
+        $resultUri = $prefix . 'open-result.mp4';
+        $resultUrl = $domain . '/' . $resultUri;
+        Client::$objects[$resultUri] = $media['clip.mp4'][1];
+        OpenStore::table('file')->insert(['tenant_id' => $tenant, 'user_id' => $user, 'file_id' => 'of_' . bin2hex(random_bytes(16)),
+            'uri' => $resultUri, 'mime' => 'video/mp4'] + $storage);
+        OpenMaterials::checkUrls($tenant, $user, ['reference_video_url' => $resultUrl]);
+        $resultDuration = MarketGenerationMedia::withOwner($tenant, $user, fn() => MarketGenerationMedia::seconds(['video_url' => $resultUrl]));
+        check(abs($resultDuration - $duration) < 0.01, 'Open API result could not be reused as a measured reference');
+        blocked(fn() => MarketGenerationMedia::withOwner($tenant, $user + 1, fn() => MarketGenerationMedia::seconds(['video_url' => $resultUrl])));
+
         Media::validateImages($tenant, $user, [['uri' => $prefix . 'panel.png']], 1, [
             'max_mb' => 1, 'mimes' => ['image/png'], 'min_pixels' => 1, 'max_pixels' => 100, 'max_ratio' => 1,
         ]);
         $image = $media['panel.png'][1];
         $imageUri = $prefix . 'panel.png';
+        $imageSize = new ReflectionMethod(AigcImageTranslateService::class, 'sourceImageSize');
+        check($imageSize->invoke(null, $imageUri, $tenant, $user) === [1, 1], 'Image translation did not read the PC upload key');
+        check($imageSize->invoke(null, $imageUri, $tenant, $user + 1) === [0, 0], 'Image translation read another user’s key');
         $digest = hash('sha256', $image);
         Db::name('tenant_config')->insert(['tenant_id' => $tenant, 'type' => 'aigc_canvas_template',
             'name' => 'media_' . substr($digest, 0, 48), 'value' => json_encode([

@@ -4,8 +4,23 @@ use app\common\service\UploadService;
 use app\common\enum\FileEnum;
 use app\common\model\file\TenantFile;
 use app\common\service\FileService;
+use app\common\service\WorkspaceAssetService;
+use app\common\service\storage\ManagedStorageReader;
 final class OpenAssets
 {
+    public static function ownedCosReceipt(int $tenant, int $user, string $url): ?array
+    {
+        $parts = parse_url($url);
+        $host = $parts['host'] ?? '';
+        if ($tenant <= 0 || $user <= 0 || !preg_match('/^[a-z0-9-]+\.cos\.[a-z0-9-]+\.myqcloud\.com$/iD', $host)) return null;
+        $key = ltrim(rawurldecode($parts['path'] ?? ''), '/');
+        if (!str_starts_with($key, 'uploads/') || !ManagedStorageReader::hasOnlyCosSigningParameters($url)) return null;
+
+        $row = OpenStore::owner('file', $tenant, $user)->where(['uri' => $key, 'storage_engine' => 'qcloud'])->find();
+        return $row && WorkspaceAssetService::isFileVisible($tenant, $user, $row)
+            && ManagedStorageReader::isNativeCosUrl($row, $tenant, $url) ? $row : null;
+    }
+
     /** Register an authorized existing object without downloading, copying or uploading bytes. */
     public static function referenceWorkspaceMedia(int $tenantId,int $userId,string $assetId): array
     {

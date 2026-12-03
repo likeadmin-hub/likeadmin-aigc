@@ -37,12 +37,13 @@ final class OpenSafeHttp
     {
         foreach ($params as $key => $value) {
             $field = is_numeric($key) ? $context : (string)$key;
+            $mediaCheck = $ownedMedia !== null && !preg_match('/callback|webhook/i', $field) ? $ownedMedia : null;
             if (is_array($value) || $value instanceof \stdClass) {
-                self::checkInputs((array)$value, $field, $ownedMedia);
+                self::checkInputs((array)$value, $field, $mediaCheck);
                 continue;
             }
             if (is_string($value) && preg_match('#^https?://#i', $value) && preg_match('/(?:url|uri|image|video|audio|material)/i', $field)
-                && !($ownedMedia !== null && !preg_match('/callback|webhook/i', $field) && $ownedMedia($value))) self::resolve($value, false);
+                && !($mediaCheck !== null && $mediaCheck($value))) self::resolve($value, false);
         }
     }
 }

@@ -13,7 +13,8 @@ class GenerateController extends BaseApiController
         try {
             return $this->success('估价成功', AigcImageTranslateService::estimate(
                 (int)$this->request->tenantId,
-                $this->request->post()
+                $this->request->post(),
+                $this->userId
             ));
         } catch (Exception $e) {
             return $this->fail($e->getMessage());
