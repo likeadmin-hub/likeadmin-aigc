@@ -6,6 +6,7 @@ namespace app\common\service\case_gallery;
 use app\common\service\app\TenantImageTemplateCatalog;
 use app\common\service\app\StudioBuiltinCatalog;
 use app\common\service\FileService;
+use app\common\service\WorkspaceMediaPickerService;
 use app\common\service\storage\BuiltinReferenceImage;
 use app\common\enum\FileEnum;
 use think\facade\Db;
@@ -21,7 +22,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const SHARED_DEFINITIONS = [
         'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
-        CookieStackPosterRecipe::ID, 'black-friday-helicopter-fooh',
+        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID,
     ];
     private const MEDIA = [
         self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
@@ -74,7 +75,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 }
                 $row[$field.'_url'] = $asset ? self::fileUrl($tenant, $asset) : '';
             }
-            unset($row['shared_media'], $row['source']);
+            unset($row['shared_media'], $row['source'], $row['sample_product_facts']);
             if ($public) {
                 if (self::usesProductRecipe($row, $defaults)) {
                     $row['product_adaptation'] = [
@@ -207,6 +208,20 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $row['version']++;
             $row['story'] = $defaults[$row['id']]['story'];
             if (isset($revision[1])) $row['variables'] = $defaults[$row['id']]['variables'];
+        }
+        if ($row['id'] === BlackFridayHelicopterRecipe::ID && $row['story'] === $defaults[$row['id']]['source']['prompt']) {
+            $latest = $defaults[$row['id']];
+            $variables = array_column($row['variables'], null, 'key');
+            $newVariables = array_column($latest['variables'], null, 'key');
+            if (($variables['product_details']['default'] ?? '') === '黑色头戴式耳机，圆形软耳罩与金色饰件') {
+                $variables['product_details']['default'] = $newVariables['product_details']['default'];
+            }
+            if ($row['brief'] === '参考商品图制作10秒黑五直升机快递盒街头特效广告。'."\n商品外观：{{product_details}}。\n箱体活动文案：{{campaign_text}}。") {
+                $row['brief'] = $latest['brief'];
+            }
+            $row['version']++;
+            $row['story'] = $latest['story'];
+            $row['variables'] = array_values($variables + $newVariables);
         }
         if ($row['id'] === self::SNEAKER && empty($row['role_based_references']) && isset($row['brief'], $row['story'], $row['variables'])) {
             $recipeHash = hash('sha256', json_encode([$row['brief'], $row['story'], $row['variables']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -358,6 +373,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $value = self::text($input, $key, 500);
             if ($value !== '') $values[$key] = $value;
         }
+        if ($observations !== null && BlackFridayHelicopterRecipe::applies($row)) {
+            $values = BlackFridayHelicopterRecipe::resolvedFields($observations) + $values;
+        }
         $brief = $editedBrief ?? self::substitute($row['brief'], $values);
         $editorBrief = $brief;
         $catalogDefaults = self::defaults();
@@ -454,6 +472,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $analyze = array_key_exists('asset_ids', $input);
         $roleBased = self::usesRoleBasedReferences($row);
+        $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         if ($kind === 'image' && !$analyze) throw new InvalidArgumentException('图片模板识别回填后即完成');
         if ($roleBased && (!$analyze || ($kind === 'video' && !isset($input['asset_roles'])))) {
             throw new InvalidArgumentException('请核对参考素材角色');
@@ -478,9 +497,16 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
                 || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             $roles = $roleBased ? CaseRemixReferenceRecipe::referenceRoles($input['asset_ids'], $input['asset_roles'] ?? null, $row) : null;
+            if ($blackFriday && !in_array('product', $roles, true)) {
+                throw new InvalidArgumentException('请上传或选择商品参考图');
+            }
             // Validate the editable slots and their text before any billable analysis.
             [$original] = self::resolveBrief($row, $parts, $values, []);
             if (trim($original) !== $displayBrief) throw new InvalidArgumentException('提交内容已更改，请重新提交');
+            if ($blackFriday && ($details = self::text($values, 'product_details', 500)) !== '') {
+                // The editor serializes manually edited chips as text. This slot still follows the photo.
+                $parts = array_map(static fn($part) => $part === $details ? ['field'=>'product_details'] : $part, $parts);
+            }
             $analysisBrief = $displayBrief;
             $replacement = $row['product_replacement_fallbacks'] ?? [];
             $replacingProduct = !empty($row['reference_file_id']) || !in_array('template', $input['asset_ids'], true);
@@ -501,6 +527,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 ])['fields'];
                 $direction = $facts['_remix_direction'] ?? '';
                 unset($facts['_remix_direction']);
+                if ($blackFriday && empty($row['reference_file_id']) && in_array('template', $input['asset_ids'], true)) {
+                    // The immutable sample's facts belong to its own image, never to an uploaded replacement.
+                    $uri = $defaults[$row['id']]['shared_media']['product']['uri'];
+                    $facts += $defaults[$row['id']]['sample_product_facts'][$uri] ?? [];
+                }
                 if ($roleBased && empty($row['reference_profile'])) $facts = CaseRemixReferenceRecipe::withBriefFacts($facts);
                 [$resolved, $values] = self::resolveBrief($row, $parts, $values, $facts, !$roleBased);
                 $brief = trim($resolved) ?: $brief;
@@ -519,13 +550,16 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             foreach ($input['asset_ids'] as $index => $assetId) {
                 if ($assetId === 'template') $positions[$index] = 'product';
                 if ($assetId === 'template:model') $positions[$index] = 'model';
+                if ($blackFriday && $submit && $roles[$index] === 'product') $positions[$index] = 'product';
             }
         } else {
             if ($templateReference) $positions[self::integer($input, 'template_reference_index', 0, 99)] = 'product';
             if (isset($input['model_reference_index'])) $positions[self::integer($input, 'model_reference_index', 0, 99)] = 'model';
         }
         foreach ($positions as $index => $role) {
-            $ref = self::visionReference($tenant, $row, $role);
+            $ref = $blackFriday && $input['asset_ids'][$index] !== 'template'
+                ? WorkspaceMediaPickerService::resolve($tenant, $user, $input['asset_ids'][$index])
+                : self::visionReference($tenant, $row, $role);
             $uri = $ref['url'] ?? ($submit
                 ? BuiltinReferenceImage::providerUrl($tenant, $ref['builtin_uri'], 'uploads/builtin/case_gallery', 'case-remix-art:', '内置参考图暂时无法同步至存储')
                 : FileService::getFileUrlByStorage($ref['builtin_uri'], 'platform', 'local', '', $tenant));

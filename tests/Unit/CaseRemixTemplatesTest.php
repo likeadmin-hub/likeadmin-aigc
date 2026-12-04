@@ -3,6 +3,7 @@ use app\common\service\case_gallery\CaseRemixTemplates as Templates;
 use app\common\service\case_gallery\CaseRemixCategories as Categories;
 use app\common\service\case_gallery\CaseProductVision;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
+use app\common\service\case_gallery\BlackFridayHelicopterRecipe;
 use app\common\service\app\SharedInspirationMedia;
 use PHPUnit\Framework\TestCase;
 use think\facade\Config;
@@ -742,12 +743,12 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(1, Db::name('tenant_config')->where('type', 'case_gallery_remix_category')->count());
     }
 
-    public function testBlackFridayTemplateKeepsTheFullSourceAndUsesTheHeadphonesAsItsProduct(): void
+    public function testBlackFridayKeepsTheFullSourceAndPreparesConcreteProductShots(): void
     {
         $this->createCatalogDatabase('remix_black_friday');
         $id = 'black-friday-helicopter-fooh';
         $row = Templates::defaults()[$id];
-        self::assertSame('9adb4dbc49f407c6ec1abc89a697f978fb7e30dc1b6f7be7a039e431b402b088', hash('sha256', $row['story']));
+        self::assertSame('9adb4dbc49f407c6ec1abc89a697f978fb7e30dc1b6f7be7a039e431b402b088', hash('sha256', $row['source']['prompt']));
         $templates = array_column(Templates::rows(1, true), null, 'id');
         $public = $templates[$id];
         self::assertTrue($public['builtin']);
@@ -758,9 +759,23 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringEndsWith('270c9f1c42a4fb5ca17c2efda1d57f45a39a632cae656cf4da3dd985e5d11dfa.jpg', $public['reference_url']);
         self::assertStringEndsWith('80dc1748d05b1027eef51435c5f269b1cdd83d2e66fb7b759742f5ddb68d35a4.mp4', $public['preview_url']);
         self::assertSame('', $public['model_reference_url']);
+        self::assertSame(['product_details', 'campaign_text'], array_column($public['variables'], 'key'));
+        self::assertArrayNotHasKey('sample_product_facts', $public);
+        self::assertArrayNotHasKey('source', $public);
+
+        $legacy = array_replace($row, ['version'=>1,'story'=>$row['source']['prompt'],'sort'=>42]);
+        $legacy['variables'] = [
+            ['key'=>'product_details','label'=>'商品外观','default'=>'黑色头戴式耳机，圆形软耳罩与金色饰件'],
+            ['key'=>'campaign_text','label'=>'箱体活动文案','default'=>'MEMBER DAYS'],
+        ];
+        Db::name('tenant_config')->insert(['tenant_id'=>2,'type'=>'case_gallery_remix','name'=>$id,'value'=>json_encode($legacy)]);
+        $updated = Templates::find(2, $id, Templates::defaults());
+        self::assertSame([2,42,$row['story']], [$updated['version'],$updated['sort'],$updated['story']]);
+        self::assertSame('MEMBER DAYS', array_column($updated['variables'], 'default', 'key')['campaign_text']);
+        self::assertSame($row['variables'][0]['default'], $updated['variables'][0]['default']);
 
         $parts = ['商品外观：', ['field'=>'product_details'], '。箱体活动文案：', ['field'=>'campaign_text'], '。'];
-        $values = array_column($row['variables'], 'default', 'key');
+        $values = array_column($public['variables'], 'default', 'key');
         [$brief] = Templates::resolveBrief($row, $parts, $values, []);
         $request = [
             'case_remix'=>[
@@ -771,23 +786,55 @@ final class CaseRemixTemplatesTest extends TestCase
             'reference_assets'=>[['type'=>'image','uri'=>'client-sample','role'=>'reference_image']],
         ];
         $prepared = Templates::generation(1, 'video', $request, true, $display, 1);
-        self::assertStringEndsWith($row['story'], $prepared['prompt']);
-        self::assertStringContainsString('BLACK FRIDAY', $prepared['prompt']);
+        self::assertStringContainsString('箱面为#1D1D20，边角与接缝为#C5A56A，正面清楚印着「BLACK FRIDAY」', $prepared['prompt']);
+        self::assertStringContainsString('从箱底落下，商品外观为黑色头戴式耳机', $prepared['prompt']);
         self::assertSame([$public['reference_url']], $prepared['reference_images']);
         self::assertSame($public['reference_url'], $prepared['reference_assets'][0]['uri']);
+        $edited = $request;
+        $edited['case_remix']['values']['product_details'] = '原来的绿色杯子';
+        $edited['case_remix']['brief_parts'] = json_encode(array_replace($parts, [1=>'原来的绿色杯子']), JSON_THROW_ON_ERROR);
+        $edited['case_remix']['brief_text'] = str_replace($values['product_details'], '原来的绿色杯子', $brief);
+        self::assertStringNotContainsString('原来的绿色杯子', Templates::generation(1, 'video', $edited, true, $display, 1)['prompt']);
 
-        $request['case_remix']['asset_ids'] = ['upload:result:9'];
-        $request['reference_images'] = ['uploads/new-product.jpg'];
-        $request['reference_assets'][0]['uri'] = 'uploads/new-product.jpg';
-        $replaced = Templates::generation(1, 'video', $request);
-        self::assertStringNotContainsString($values['product_details'], $replaced['prompt']);
-        self::assertStringContainsString('BLACK FRIDAY', $replaced['prompt']);
-        self::assertStringEndsWith($row['story'], $replaced['prompt']);
-        self::assertSame(['uploads/new-product.jpg'], $replaced['reference_images']);
+        $ids = ['upload:result:8', 'upload:result:9'];
+        $roles = ['extra', 'product'];
+        $request['case_remix']['asset_ids'] = $ids;
+        $request['case_remix']['asset_roles'] = $roles;
+        $request['reference_images'] = ['uploads/style.jpg', 'uploads/new-product.jpg'];
+        unset($request['reference_assets']);
+        $estimate = Templates::generation(1, 'video', $request);
+        self::assertStringContainsString('第2张参考图用于商品外观', $estimate['prompt']);
         $template = Templates::visionTemplate(1, $row);
-        [$schema, $roles] = CaseRemixReferenceRecipe::visionPlan($template, ['upload:result:9'], ['product'], false);
-        self::assertSame(['product_details'], array_keys($schema));
-        self::assertSame(['product'], $roles);
+        [$schema, $selected] = CaseRemixReferenceRecipe::visionPlan($template, $ids, $roles, false);
+        self::assertSame(['product_details', 'box_primary_color', 'box_accent_color'], array_keys($schema));
+        self::assertSame([1=>'product'], $selected);
+
+        $facts = CaseProductVision::parse('{"product_details":"蓝色圆柱形保温杯，配白色旋盖","box_primary_color":"#215dc4","box_accent_color":"#f5f5f5"}', $schema);
+        $values['campaign_text'] = 'MEMBER DAYS';
+        [$brief, $values] = Templates::resolveBrief($row, $parts, $values, $facts);
+        $replacement = Templates::render($row, $values, $brief, true, true, $facts);
+        self::assertStringContainsString('箱面为#215DC4，边角与接缝为#F5F5F5，正面清楚印着「MEMBER DAYS」', $replacement);
+        self::assertStringContainsString('从箱底落下，商品外观为蓝色圆柱形保温杯，配白色旋盖', $replacement);
+        self::assertStringNotContainsString('耳机', $replacement);
+        self::assertStringNotContainsString('#C5A56A', $replacement);
+        foreach ([$prepared['prompt'], $replacement] as $prompt) {
+            foreach (['0–3秒', '3–6秒', '6–10秒'] as $beat) self::assertStringContainsString($beat, $prompt);
+            foreach (['{{', '雪山', '录屏', '暖黄', '黄色瓶', '取决于', '以当前商品参考图'] as $discarded) {
+                self::assertStringNotContainsString($discarded, $prompt);
+            }
+        }
+    }
+
+    public function testBlackFridayResolvesSingleColorAndRejectsUnclearProductFacts(): void
+    {
+        $facts = BlackFridayHelicopterRecipe::resolvedFields([
+            'product_details'=>'蓝色帆布包', 'box_primary_color'=>'#002880',
+        ]);
+        self::assertSame('#3D5C9E', $facts['box_accent_color']);
+        $this->expectExceptionMessage('无法确认商品或主体颜色，请更换主体清晰的商品参考图');
+        BlackFridayHelicopterRecipe::resolvedFields([
+            'product_details'=>'以当前参考图为准', 'box_primary_color'=>'#002880',
+        ]);
     }
 
     public function testPortableDefaultsTenantOverridesAndGeneration(): void

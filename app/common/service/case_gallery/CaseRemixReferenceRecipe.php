@@ -78,6 +78,9 @@ final class CaseRemixReferenceRecipe
             self::PRODUCT_MODEL_PROFILE => self::PRODUCT_FIELDS + self::MODEL_FACE_FIELDS,
             default => self::SNEAKER_FIELDS,
         };
+        if (BlackFridayHelicopterRecipe::applies($template)) {
+            $definitions['product'] = BlackFridayHelicopterRecipe::FIELDS;
+        }
         $schema = $references = [];
         foreach ($roles as $index => $role) {
             $fileId = $role === 'model' ? 'model_reference_file_id' : 'reference_file_id';
