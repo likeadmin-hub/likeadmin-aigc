@@ -3,6 +3,7 @@ use app\common\service\case_gallery\CaseRemixTemplates as Templates;
 use app\common\service\case_gallery\CaseRemixCategories as Categories;
 use app\common\service\case_gallery\CaseProductVision;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
+use app\common\service\app\SharedInspirationMedia;
 use PHPUnit\Framework\TestCase;
 use think\facade\Config;
 use think\facade\Db;
@@ -148,9 +149,9 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','品牌广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','品牌广告'], array_column(Templates::rows(1, true), 'category'));
-        self::assertSame(['图片','视频','商品展示','品牌广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['图片','视频','商品展示','电商广告','品牌广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
         self::assertSame(['image'=>'摄影','video'=>'影片'], Templates::listing(1, true)['media_categories']);
@@ -190,7 +191,7 @@ final class CaseRemixTemplatesTest extends TestCase
         unset($edit['category_id']);
         Templates::save(1, array_replace($edit, ['category'=>'秋日精选']));
         self::assertSame('秋日精选', Templates::rows(1, true)[0]['category']);
-        self::assertCount(7, Templates::listing(1, false)['categories']);
+        self::assertCount(8, Templates::listing(1, false)['categories']);
     }
 
     public function testShoesAndModelKeepTheirOwnSlotsAcrossTenantsAndAfterRemoval(): void
@@ -406,6 +407,44 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringEndsWith('高机位俯拍。透明瓶。瓶标字样。黑色短发。',Templates::render($row,[],$brief,true,true,$facts));
     }
 
+    public function testSharedGalleryTemplatesUseApprovedMediaAndKeepTenantOverrides(): void
+    {
+        $this->createCatalogDatabase('remix_shared_media_test');
+        $defaults = Templates::defaults();
+        foreach (['custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6','custom_3c7d8cf3674a0413fffa7287'] as $id) {
+            $row = array_column(Templates::rows(2, true),null,'id')[$id];
+            self::assertTrue($row['builtin']);
+            self::assertArrayNotHasKey('shared_media',$row);
+            foreach (['product'=>'reference','model'=>'model_reference','preview'=>'preview'] as $role=>$field) {
+                $media = $defaults[$id]['shared_media'][$role] ?? null;
+                self::assertSame(0,$row[$field.'_file_id']);
+                if (!$media) continue;
+                $url = $media['storage_domain'].'/'.$media['uri'];
+                self::assertSame($url,$row[$field.'_url']);
+                self::assertSame($url,SharedInspirationMedia::url($media['uri'],$media['storage_engine'],$media['storage_domain']));
+                self::assertNull(Templates::sharedMediaUrl($media['uri'],$media['storage_engine'],'https://elsewhere.example'));
+                if ($role !== 'preview') self::assertSame($url,Templates::visionReference(2,$row,$role)['url']);
+            }
+        }
+        $id = 'custom_3c7d8cf3674a0413fffa7287';
+        $row = $defaults[$id];
+        $req = ['id'=>$id,'version'=>$row['version'],'asset_ids'=>['template','template:model'],'asset_roles'=>['product','model'],
+            'values'=>[],'brief_text'=>$row['brief'],'brief_parts'=>json_encode([$row['brief']],JSON_THROW_ON_ERROR)];
+        $compiled = Templates::generation(2,'video',['case_remix'=>$req,'reference_images'=>['placeholder','placeholder'],
+            'reference_assets'=>array_fill(0,2,['type'=>'image','uri'=>'placeholder','role'=>'reference_image'])],true,$display,1);
+        self::assertSame($row['brief'],$display);
+        self::assertStringContainsString($row['shared_media']['product']['uri'],$compiled['reference_assets'][0]['uri']);
+        self::assertStringContainsString($row['shared_media']['model']['uri'],$compiled['reference_assets'][1]['uri']);
+        Db::name('tenant_file')->insert(['id'=>18,'tenant_id'=>1,'source'=>0,'type'=>10,'uri'=>'uploads/tenant-product.png',
+            'storage_scope'=>'tenant','storage_engine'=>'local','storage_domain'=>'','delete_time'=>0]);
+        Templates::save(1,array_replace($row,['reference_file_id'=>18,'use_builtin_preview'=>0]));
+        $override = array_column(Templates::rows(1,true),null,'id')[$id];
+        self::assertTrue($override['builtin']);
+        self::assertStringEndsWith('uploads/tenant-product.png',$override['reference_url']);
+        self::assertSame('',$override['preview_url']);
+        self::assertNotSame($override['reference_url'],array_column(Templates::rows(2,true),null,'id')[$id]['reference_url']);
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         $this->createCatalogDatabase('remix_test');
@@ -504,8 +543,9 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('Timestamped prompts', $quoted['prompt']);
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
-        self::assertSame(['low-angle-sneaker'], array_column(Templates::rows(1, true), 'id'));
-        self::assertCount(2, Templates::rows(2, true));
+        self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6','low-angle-sneaker'],
+            array_column(Templates::rows(1,true),'id'));
+        self::assertCount(5, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

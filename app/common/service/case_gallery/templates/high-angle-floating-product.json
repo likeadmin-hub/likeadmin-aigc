@@ -1,0 +1,62 @@
+{
+  "id": "custom_3c7d8cf3674a0413fffa7287",
+  "version": 3,
+  "category": "电商广告",
+  "name": "高机位悬浮商品一把抓住",
+  "brief": "参考上传的商品图和模特图，制作一段 9 秒、3:4 的街头商品广告。镜头从高处俯拍，模特走入画面并一把抓住悬浮的商品。",
+  "story": "拍摄一支写实街头商品短片。商品沿用本次商品参考图给出的比例、构造与包装。商品外观：{{product_details}}。商品标识：{{brand_mark}}。人物的脸部与发型：{{model_appearance}}。模特穿黑色运动背心、短裤、运动鞋和黑色太阳镜。傍晚斜照在扇形石板路与带绿植的石墙上，地面形成清晰长影。\n\n整段保持固定高机位，离地约 2.5 米，向下约 35 度。商品先出现在前景中央，离地约 1.6 米，展示面朝向镜头。商品尺寸和透视符合现实。\n\n0–2 秒：模特从左下方进入画面，在悬浮商品后方停步，抬眼看向前景。焦点落在商品，人物与石板路形成距离感。\n2–4 秒：模特向前伸出右手，张开手指并抓稳商品侧面，肩膀、手臂和手腕保持连贯可见。握牢之后商品随手移动，左臂自然垂放。\n4–6 秒：右手把商品带回胸前。饮品根据包装图中实际存在的饮用口或吸管做出轻啜动作。其他商品用观察和转动展示面来衔接。包装结构与配件以商品图为准。\n6–9 秒：人物点头，把商品正面转向镜头短暂停留，握住商品从右下角离开。固定镜头在空下来的石板路上停一拍。\n\n保留脚步、包装接触和细微街道环境声。画面使用现场音与商品原有标识。",
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 9,
+  "sort": 91,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "真实包装、材质、结构、配色及可见内容物以本次商品图为准"
+    },
+    {
+      "key": "brand_mark",
+      "label": "商品标识",
+      "default": "按商品图保留可明确辨认的标识，模糊位置留白"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特脸部与发型",
+      "default": "按本次模特参考图保持脸部外观与发型"
+    }
+  ],
+  "quality": "768p",
+  "reference_profile": "product_model",
+  "preferred_model_code": "minimax-h3",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/660bab0846867f2e84d50e9a2b6e9990c095b4706b6dbfb66dfa9b606e08430d.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/48fb60590224ae121fbdbcdbee2464e22fb730f729589f3d92e6924d9a68dc2e.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/d33df5b2b815539d3b54f4e5e08f4757fccd2baabbc6be74452e4607c5079135.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}
