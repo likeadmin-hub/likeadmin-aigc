@@ -166,8 +166,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -430,7 +430,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $defaults = Templates::defaults();
         foreach (['custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'custom_3c7d8cf3674a0413fffa7287','sea-salt-lychee-sparkling','noio-speaker-ugc-review',
-            'truck-bridge-product-freeze','phone-case-ugc-review','premium-perfume-ugc'] as $id) {
+            'truck-bridge-product-freeze','phone-case-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial'] as $id) {
             $row = array_column(Templates::rows(2, true),null,'id')[$id];
             self::assertTrue($row['builtin']);
             self::assertArrayNotHasKey('shared_media',$row);
@@ -987,6 +987,42 @@ final class CaseRemixTemplatesTest extends TestCase
         $compile(['upload:product', $original[1]], []);
     }
 
+    public function testSelfieTrialKeepsItsDialogueAndUsesTheSelectedProductAndModel(): void
+    {
+        $this->createCatalogDatabase('selfie_trial');
+        $id = \app\common\service\case_gallery\ProductModelTrialRecipe::SELFIE;
+        $row = Templates::defaults()[$id];
+        $ids = ['template', 'template:model'];
+        $roles = ['product', 'model'];
+        $input = ['case_remix'=>['id'=>$id, 'version'=>1, 'asset_ids'=>$ids, 'asset_roles'=>$roles,
+            'values'=>[], 'brief_text'=>$row['brief'], 'brief_parts'=>json_encode([$row['brief']], JSON_THROW_ON_ERROR)],
+            'reference_images'=>['product','model'], 'reference_assets'=>[['type'=>'image'],['type'=>'image']]];
+        $lines = ['「今天我想聊聊……」','「哇！」','「算了，先聊这个吧。」'];
+        foreach ([1, 2] as $tenant) {
+            $public = array_column(Templates::rows($tenant, true), null, 'id')[$id];
+            self::assertSame(['电商广告','3:4','768p',10,'minimax-h3'],
+                [$public['category'],$public['ratio'],$public['quality'],$public['duration'],$public['preferred_model_code']]);
+            $compiled = Templates::generation($tenant, 'video', $input, true, $brief, 1);
+            self::assertSame([$public['reference_url'],$public['model_reference_url']], array_column($compiled['reference_assets'], 'uri'));
+            self::assertStringContainsString('通过黑色吸管喝一口', $compiled['prompt']);
+            preg_match_all('/「[^」]+」/u', $compiled['prompt'], $dialogue);
+            self::assertSame($lines, $dialogue[0]);
+        }
+        $render = static function (array $ids, array $facts) use ($row): string {
+            return Templates::render(\app\common\service\case_gallery\ProductModelTrialRecipe::prepare($row, $ids, $facts, true), []);
+        };
+        $product = $render(['upload:new', $ids[1]], ['product_details'=>'银色头戴式耳机','demo_action'=>'headphones']);
+        foreach (['银色头戴式耳机','戴到双耳','米色针织开衫','左侧横穿到右侧','向下闪躲', ...$lines] as $expected) {
+            self::assertStringContainsString($expected, $product);
+        }
+        foreach (['吸管','饮料','青柠','吞咽','{{'] as $previous) self::assertStringNotContainsString($previous, $product);
+        $model = $render([$ids[0], 'upload:new'], ['model_appearance'=>'成年男性，棕色短发','model_styling'=>'白衬衫']);
+        foreach (['棕色短发','白衬衫','青柠切片','喝一口', ...$lines] as $expected) self::assertStringContainsString($expected, $model);
+        self::assertStringNotContainsString('开衫', $model);
+        $this->expectException(InvalidArgumentException::class);
+        Templates::generation(1, 'video', $input + ['duration'=>15]);
+    }
+
     public function testBuiltinSourceNotesOnlyStoreCreativeText(): void
     {
         foreach (Templates::defaults() as $row) {
@@ -1094,10 +1130,10 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
-            'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','truck-bridge-product-freeze','phone-case-ugc-review',
+            'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
             'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(14, Templates::rows(2, true));
+        self::assertCount(15, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
