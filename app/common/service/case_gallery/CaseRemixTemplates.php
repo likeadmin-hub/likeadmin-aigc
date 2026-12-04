@@ -197,7 +197,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 '2698df860fd6e940da7daa028d3ecf5f5933ef7337bf2f100633cab7b99328c3',
             ],
             'noio-speaker-ugc-review' => [
-                'f29d3ccbcc9d654c99ed2fa19f3b3cc4b0880be7fe84a528c69b5701039f15',
+                'f29d3ccbcc9d654c99ed2fa19f3a5b3cc4b0880be7fe84a528c69b5701039f15',
                 '2261aebbdb975e4803b15d989128a6a20fdc003ed7d6a12abba9af65321d4cb0',
             ],
         ];
