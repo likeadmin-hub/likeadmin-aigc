@@ -62,8 +62,8 @@ final class CaseProductVision
         $readDeadline = microtime(true) + 25;
         foreach ($ids as $id) {
             if (!is_string($id) || $id === '' || strlen($id) > 100) throw new InvalidArgumentException('请选择已上传的商品图片');
-            if ($id === 'template' || $id === 'template:model') {
-                $asset = CaseRemixTemplates::visionReference($tenant, $template, $id === 'template' ? 'product' : 'model');
+            if (($slot = CaseRemixReferenceRecipe::templateRole($id)) !== null) {
+                $asset = CaseRemixTemplates::visionReference($tenant, $template, $slot);
             } else {
                 $asset = WorkspaceMediaPickerService::resolve($tenant, $user, $id);
                 if ($asset['type'] !== 'image') throw new InvalidArgumentException('请选择商品图片');
@@ -84,7 +84,8 @@ final class CaseProductVision
         $content = ['创作描述'=>$brief, '字段定义'=>$schema];
         if ($referenceRoles !== null) {
             $identity[] = $referenceRoles;
-            $content['参考图顺序'] = array_map(static fn(string $role): string => match ($role) {
+            $labels = $template['reference_profile'] === TwoCatsRecipe::PROFILE ? TwoCatsRecipe::ROLE_LABELS : [];
+            $content['参考图顺序'] = array_map(static fn(string $role): string => $labels[$role] ?? match ($role) {
                 'product' => '商品图', 'model' => '模特图', default => '补充参考图',
             }, $referenceRoles);
         }

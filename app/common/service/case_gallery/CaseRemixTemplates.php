@@ -22,7 +22,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const SHARED_DEFINITIONS = [
         'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
-        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID,
+        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID,
     ];
     private const MEDIA = [
         self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
@@ -60,13 +60,15 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $rows = static::catalog($tenant, $defaults);
         $categories = CaseRemixCategories::assign($tenant, $rows);
         if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
-        $ids = array_filter(array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'model_reference_file_id'), array_column($rows, 'preview_file_id')));
+        $ids = array_filter(array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'model_reference_file_id'), array_column($rows, 'second_model_reference_file_id'), array_column($rows, 'preview_file_id')));
         $files = $ids ? self::mediaFiles($tenant)->whereIn('id', $ids)->column('uri,storage_scope,storage_engine,storage_domain', 'id') : [];
         foreach ($rows as &$row) {
             $row = self::currentRecipe($row, $defaults);
             $row['category'] = $categories[$row['category_id']];
             $row['builtin'] = isset($defaults[$row['id']]);
-            foreach (['reference'=>'product', 'model_reference'=>'model', 'preview'=>'preview'] as $field => $role) {
+            $media = ['reference'=>'product', 'model_reference'=>'model', 'preview'=>'preview'];
+            if (($row['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE) $media['second_model_reference'] = 'second_model';
+            foreach ($media as $field => $role) {
                 $id = $row[$field.'_file_id'] ?? 0;
                 $asset = $files[$id] ?? null;
                 if (!$id) {
@@ -126,6 +128,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             'version'=>$row['version'], 'poster_layout'=>$row['id'] === self::SNEAKER, 'reference_file_id'=>$row['reference_file_id'],
             'role_based_references'=>$roleBased, 'reference_profile'=>$row['reference_profile'] ?? '',
             'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0,
+            'second_model_reference_file_id'=>$row['second_model_reference_file_id'] ?? 0,
             'product_replacement_fallbacks'=>$row['product_replacement_fallbacks'] ?? []];
     }
 
@@ -164,8 +167,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     public static function visionReference(int $tenant, array $template, string $role = 'product'): array
     {
-        if (!in_array($role, ['product','model'], true)) throw new InvalidArgumentException('请核对参考素材');
-        $id = $template[$role === 'model' ? 'model_reference_file_id' : 'reference_file_id'] ?? 0;
+        if (!isset(CaseRemixReferenceRecipe::FILE_FIELDS[$role])) throw new InvalidArgumentException('请核对参考素材');
+        $id = $template[CaseRemixReferenceRecipe::FILE_FIELDS[$role]] ?? 0;
         if ($id) {
             $file = self::files($tenant)->where('id', $id)->find();
             if ($file) return $file + ['url'=>self::fileUrl($tenant, $file)];
@@ -178,6 +181,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
+        if (($row['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE && $row['kind'] === 'video') $row['story_durations'] = [(int)$row['duration']];
         // A site may have saved a bundled recipe while editing the category or media.
         $sourceRevisions = [
             self::LYCHEE => ['41305b7e2f91448724d85b91c50556132357398fb25f1009095a4b6d5b0bc714'],
@@ -323,6 +327,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $profile = !empty($current['role_based_references']) ? ($current['reference_profile'] ?? '') : ($params['reference_profile'] ?? '');
             if ($profile !== '' && !in_array($profile, CaseRemixReferenceRecipe::CONFIGURABLE_PROFILES, true)) {
                 throw new InvalidArgumentException('请选择有效的参考图识别方式');
+            }
+            if ($profile === TwoCatsRecipe::PROFILE) {
+                $fields['second_model_reference_file_id'] = self::integer($params + ($current ?? []), 'second_model_reference_file_id', 0, PHP_INT_MAX);
+                $secondId = $fields['second_model_reference_file_id'];
+                if ($secondId && !self::files($tenant)->where('id', $secondId)->find()) throw new InvalidArgumentException('请选择本站素材库中的猫参考图');
             }
             if ($profile !== '') {
                 if ($profile === CaseRemixReferenceRecipe::PRODUCT_PROFILE && $fields['model_reference_file_id']) {
@@ -495,6 +504,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $analyze = array_key_exists('asset_ids', $input);
         $roleBased = self::usesRoleBasedReferences($row);
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
+        $cats = $roleBased && ($row['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE;
         $palace = $roleBased && $row['id'] === PalaceDramaRecipe::ID
             && !array_diff(['spoken_name', 'product_details'], array_column($row['variables'], 'key'));
         if (isset($row['story_durations']) && !in_array(self::integer($params + $row, 'duration', 1, 120), $row['story_durations'], true)) {
@@ -524,6 +534,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
                 || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             $roles = $roleBased ? CaseRemixReferenceRecipe::referenceRoles($input['asset_ids'], $input['asset_roles'] ?? null, $row) : null;
+            if ($cats && array_diff(array_keys(TwoCatsRecipe::ROLE_LABELS), $roles)) {
+                throw new InvalidArgumentException('请补齐商品图和两张猫参考图');
+            }
             if (($blackFriday || $palace) && !in_array('product', $roles, true)) {
                 throw new InvalidArgumentException('请上传或选择商品参考图');
             }
@@ -564,6 +577,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $brief = trim($resolved) ?: $brief;
             }
             if ($roleBased) $direction = trim(CaseRemixReferenceRecipe::referenceGuide($roles, $row)."\n".$direction);
+            if ($cats) {
+                $changed = [];
+                foreach ($roles as $i=>$role) {
+                    if (isset(TwoCatsRecipe::ROLE_LABELS[$role]) && ($input['asset_ids'][$i] !== CaseRemixReferenceRecipe::TEMPLATE_IDS[$role]
+                        || !empty($row[CaseRemixReferenceRecipe::FILE_FIELDS[$role]]))) $changed[] = $role;
+                }
+                [$row, $brief, $values] = TwoCatsRecipe::prepare($row, $parts, $values, $facts ?? [], $changed, $submit, self::text($params + $row, 'ratio', 20));
+            }
             if ($palace) {
                 [$row, $brief, $values] = PalaceDramaRecipe::prepare($row, $parts, $values, $facts ?? [],
                     $replacingProduct, $submit, (int)($params['duration'] ?? $row['duration']));
@@ -571,7 +592,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $params['prompt'] = self::render($row, $values, $brief, $productImage,
             $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
-        if ($row['id'] === CookieStackPosterRecipe::ID || $palace) $displayBrief = $defaultBrief;
+        if ($row['id'] === CookieStackPosterRecipe::ID || $palace || $cats) $displayBrief = $defaultBrief;
         $displayBrief ??= $defaultBrief;
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
@@ -579,8 +600,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $positions = [];
         if ($analyze) {
             foreach ($input['asset_ids'] as $index => $assetId) {
-                if ($assetId === 'template') $positions[$index] = 'product';
-                if ($assetId === 'template:model') $positions[$index] = 'model';
+                $builtinRole = is_string($assetId) ? CaseRemixReferenceRecipe::templateRole($assetId) : null;
+                if ($builtinRole !== null && ($builtinRole !== 'second_model' || $cats)) $positions[$index] = $builtinRole;
+                if ($cats && $submit && isset(TwoCatsRecipe::ROLE_LABELS[$roles[$index]])) $positions[$index] = $roles[$index];
                 if (($blackFriday || $palace) && $submit && $roles[$index] === 'product') $positions[$index] = 'product';
             }
         } else {
@@ -588,7 +610,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (isset($input['model_reference_index'])) $positions[self::integer($input, 'model_reference_index', 0, 99)] = 'model';
         }
         foreach ($positions as $index => $role) {
-            $ref = ($blackFriday || $palace) && $input['asset_ids'][$index] !== 'template'
+            $ref = ($blackFriday || $palace || $cats) && CaseRemixReferenceRecipe::templateRole($input['asset_ids'][$index]) === null
                 ? WorkspaceMediaPickerService::resolve($tenant, $user, $input['asset_ids'][$index])
                 : self::visionReference($tenant, $row, $role);
             $uri = $ref['url'] ?? ($submit

@@ -9,9 +9,15 @@ final class CaseRemixReferenceRecipe
 {
     public const PRODUCT_PROFILE = 'product';
     public const PRODUCT_MODEL_PROFILE = 'product_model';
-    public const CONFIGURABLE_PROFILES = [self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE];
+    public const CONFIGURABLE_PROFILES = [self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE, TwoCatsRecipe::PROFILE];
     private const EXTRA = 'extra';
-    private const TEMPLATE_IDS = ['product' => 'template', 'model' => 'template:model'];
+    public const TEMPLATE_IDS = ['product'=>'template', 'model'=>'template:model', 'second_model'=>'template:second_model'];
+    public const FILE_FIELDS = ['product'=>'reference_file_id', 'model'=>'model_reference_file_id', 'second_model'=>'second_model_reference_file_id'];
+
+    public static function templateRole(string $id): ?string
+    {
+        return array_search($id, self::TEMPLATE_IDS, true) ?: null;
+    }
     private const PRODUCT_FIELDS = [
         'product' => [
             'product_details' => '商品图中可见的主商品颜色、材质、结构、包装、装饰和可辨认的具体外观，省略画面构图和广告用语',
@@ -53,12 +59,13 @@ final class CaseRemixReferenceRecipe
             throw new InvalidArgumentException('请核对参考素材顺序');
         }
         $allowed = self::productOnly($template) ? ['product',self::EXTRA] : ['product','model',self::EXTRA];
+        if (($template['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE) $allowed = [...array_keys(TwoCatsRecipe::ROLE_LABELS), self::EXTRA];
         $roles = [];
         foreach ($ids as $index => $id) {
             if (!is_string($id) || $id === '' || strlen($id) > 100) {
                 throw new InvalidArgumentException('请选择已上传的商品图片');
             }
-            $templateRole = array_search($id, self::TEMPLATE_IDS, true);
+            $templateRole = self::templateRole($id);
             $role = $provided === null ? ($templateRole ?: self::EXTRA) : $provided[$index];
             if (!in_array($role, $allowed, true)
                 || ($templateRole && $role !== $templateRole)
@@ -78,13 +85,19 @@ final class CaseRemixReferenceRecipe
             self::PRODUCT_MODEL_PROFILE => self::PRODUCT_FIELDS + self::MODEL_FACE_FIELDS,
             default => self::SNEAKER_FIELDS,
         };
+        if ($profile === TwoCatsRecipe::PROFILE) {
+            $definitions = self::PRODUCT_FIELDS;
+            $definitions['product']['closing_detail'] = '仅描述结尾特写中可实拍的当前商品与可见内容物。内容物不可见时只描述已见的商品或包装，不能由配料、包装插画推测内部';
+            $definitions['model'] = ['cat_a'=>'仅描述右侧提问猫参考图里这只猫的真实毛色、花纹、脸型、眼睛和体态；图片中没有猫填 null'];
+            $definitions['second_model'] = ['cat_b'=>'仅描述左侧回答猫参考图里这只猫的真实毛色、花纹、脸型、眼睛和体态；图片中没有猫填 null'];
+        }
         if (BlackFridayHelicopterRecipe::applies($template)) {
             $definitions['product'] = BlackFridayHelicopterRecipe::FIELDS;
         }
         $schema = $references = [];
         foreach ($roles as $index => $role) {
-            $fileId = $role === 'model' ? 'model_reference_file_id' : 'reference_file_id';
-            $tenantReference = !empty($template[$fileId]) && ($profile === ''
+            $fileId = self::FILE_FIELDS[$role] ?? '';
+            $tenantReference = !empty($template[$fileId]) && ($profile === '' || $profile === TwoCatsRecipe::PROFILE
                 || ($role === 'product' && !empty($template['product_replacement_fallbacks'])));
             $changed = isset($definitions[$role]) && ($ids[$index] !== self::TEMPLATE_IDS[$role]
                 || $tenantReference);
@@ -99,6 +112,7 @@ final class CaseRemixReferenceRecipe
     public static function privateFields(array $template): array
     {
         return match ($template['reference_profile'] ?? '') {
+            TwoCatsRecipe::PROFILE => ['product_details','cat_a','cat_b','closing_detail'],
             self::PRODUCT_PROFILE => ['product_details', 'brand_mark', 'liquid_appearance', 'burst_elements'],
             self::PRODUCT_MODEL_PROFILE => ['product_details', 'brand_mark', 'spoken_name', 'model_appearance', 'model_styling'],
             default => ['shoe_style','brand_mark','product_code','model_appearance'],
@@ -114,6 +128,7 @@ final class CaseRemixReferenceRecipe
             $uses['model'] = in_array('model_styling', array_column($template['variables'], 'key'), true)
                 ? '模特的脸部外观、发型与穿搭' : '模特的脸部外观与发型';
         }
+        if ($profile === TwoCatsRecipe::PROFILE) $uses = TwoCatsRecipe::ROLE_LABELS + $uses;
         $lines = [];
         foreach ($roles as $index => $role) {
             $lines[] = '第'.($index + 1).'张参考图用于'.$uses[$role];

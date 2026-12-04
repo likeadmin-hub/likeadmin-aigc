@@ -5,6 +5,7 @@ use app\common\service\case_gallery\CaseProductVision;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
 use app\common\service\case_gallery\BlackFridayHelicopterRecipe;
 use app\common\service\case_gallery\PalaceDramaRecipe;
+use app\common\service\case_gallery\TwoCatsRecipe;
 use app\common\service\app\SharedInspirationMedia;
 use PHPUnit\Framework\TestCase;
 use think\facade\Config;
@@ -744,6 +745,59 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(1, Db::name('tenant_config')->where('type', 'case_gallery_remix_category')->count());
     }
 
+    public function testTwoCatsKeepThreeIndependentReferencesAndOnlyConfirmedProductFacts(): void
+    {
+        $this->createCatalogDatabase('remix_two_cats');
+        $row = Templates::defaults()[TwoCatsRecipe::ID];
+        self::assertSame('c938ab0badab4fc000d9991aff1aa8dad8d6b0e21652b6030f4e16e489336fd7', hash('sha256',$row['source']['prompt']));
+        $cards = array_column(Templates::rows(1,true),null,'id');
+        $card = $cards[$row['id']];
+        self::assertSame($cards['phone-case-ugc-review']['category_id'], $card['category_id']);
+        $values = array_column($card['variables'],'default','key');
+        $parts = ['按上传商品图制作10秒、3:4的宠物拟人剧情带货视频。口播简称：',['field'=>'spoken_name'],'；真实特点：',['field'=>'approved_feature'],'。'];
+        [$brief] = Templates::resolveBrief($row,$parts,$values,[]);
+        $roles = ['product','model','second_model'];
+        $ids = ['template','template:model','template:second_model'];
+        $input = ['id'=>$row['id'],'version'=>$row['version'],'values'=>$values,'brief_text'=>$brief,'brief_parts'=>json_encode($parts),'asset_ids'=>$ids,'asset_roles'=>$roles];
+        $params = ['case_remix'=>$input, 'reference_images'=>['p','a','b'], 'reference_assets'=>array_fill(0,3,['role'=>'reference_image'])];
+        $out = Templates::generation(1,'video',$params,true,$display,1);
+        self::assertSame([$card['reference_url'],$card['model_reference_url'],$card['second_model_reference_url']],array_column($out['reference_assets'],'url'));
+        self::assertSame($out['reference_images'],array_column($out['reference_assets'],'url'));
+        self::assertSame([10,'3:4'], [$out['duration'],$out['ratio']]);
+        self::assertStringContainsString('这么好的宠物食品？',$out['prompt']);
+        self::assertStringContainsString('活动囤的。',$out['prompt']);
+        self::assertStringNotContainsString('{{',$out['prompt']);
+
+        foreach (['model'=>'cat_a','second_model'=>'cat_b'] as $role=>$key) {
+            $changed = $ids;
+            $changed[array_search($role,$roles,true)] = 'upload:result:9';
+            [$schema,$selected] = CaseRemixReferenceRecipe::visionPlan($row,$changed,$roles,false);
+            self::assertSame([$key],array_keys($schema));
+            self::assertSame([$role],array_values($selected));
+            [$copy,$edited,$inputs] = TwoCatsRecipe::prepare($row,$parts,$values,[$key=>'纯黑短毛猫'],[$role],true,'3:4');
+            $prompt = Templates::render($copy,$inputs,$edited);
+            self::assertStringContainsString('纯黑短毛猫',$prompt);
+            self::assertStringNotContainsString($key === 'cat_a' ? '橘白' : '蓝眼布偶',$prompt);
+            self::assertStringContainsString('这么好的宠物食品？',$prompt);
+        }
+        $values = ['spoken_name'=>'待识别商品名称','approved_feature'=>'不添加'];
+        [$copy,$edited,$inputs] = TwoCatsRecipe::prepare($row,$parts,$values,['spoken_name'=>'冻干猫粮','product_details'=>'绿色圆罐，白色罐盖'],['product'],true,'3:4');
+        $prompt = Templates::render($copy,$inputs,$edited);
+        foreach (['这么好的冻干猫粮？','结尾近景拍绿色圆罐','橘白短毛猫','蓝眼布偶猫'] as $present) self::assertStringContainsString($present,$prompt);
+        foreach (['鸡肉','南瓜','主食配方','猫饭餐盒','PAW KITCHEN','不添加','待识别'] as $absent) self::assertStringNotContainsString($absent,$prompt);
+
+        Db::name('tenant_file')->insert(['id'=>78,'tenant_id'=>1,'source'=>0,'type'=>10,'uri'=>'uploads/left-cat.jpg','storage_engine'=>'local','storage_domain'=>'','storage_scope'=>'tenant','delete_time'=>0]);
+        Templates::save(1,array_replace($row,['second_model_reference_file_id'=>78]));
+        $saved = array_column(Templates::rows(1,true),null,'id')[$row['id']];
+        self::assertStringEndsWith('left-cat.jpg',$saved['second_model_reference_url']);
+        self::assertSame($card['model_reference_url'],$saved['model_reference_url']);
+        $vision = Templates::visionTemplate(1,['id'=>$row['id'],'version'=>$saved['version']]);
+        [$schema] = CaseRemixReferenceRecipe::visionPlan($vision,$ids,$roles,false);
+        self::assertSame(['cat_b'],array_keys($schema));
+        $this->expectException(InvalidArgumentException::class);
+        CaseRemixReferenceRecipe::referenceRoles($ids,['product','second_model','model'],$row);
+    }
+
     public function testPalaceDialogueUsesSelectedProductClaimsAndOneTimeline(): void
     {
         $this->createCatalogDatabase('remix_palace');
@@ -993,9 +1047,9 @@ final class CaseRemixTemplatesTest extends TestCase
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(12, Templates::rows(2, true));
+        self::assertCount(13, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
