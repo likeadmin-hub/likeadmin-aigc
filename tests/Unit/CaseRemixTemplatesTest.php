@@ -657,6 +657,64 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('模特穿搭：蓝色衬衫', $prompt);
     }
 
+    public function testCookiePosterImportsTheOriginalRecipeAndAdaptsReplacementProducts(): void
+    {
+        $this->createCatalogDatabase('remix_cookie_stack');
+        $id = 'chocolate-cookie-stack-poster';
+        $row = Templates::defaults()[$id];
+        self::assertSame('ccbbc70db5e4c65fdee7b2194d0dc2cf128ef0d07d6cbc8902aa12aa8ec40dbb', hash('sha256', $row['source']['prompt']));
+        self::assertSame(str_replace(['{{','}}'], '', $row['source']['prompt']), $row['story']);
+        $visible = array_column(Templates::rows(1, true), null, 'id');
+        $public = $visible[$id];
+        self::assertTrue($public['builtin']);
+        self::assertSame($visible['low-angle-sneaker']['category_id'], $public['category_id']);
+        self::assertSame(['品牌广告','image','3:4','1k','gpt-image-2.6'], [
+            $public['category'], $public['kind'], $public['ratio'], $public['quality'], $public['preferred_model_code'],
+        ]);
+        self::assertSame(['product_details','selling_points','visual_style'], array_column($public['variables'], 'key'));
+        self::assertArrayNotHasKey('source', $public);
+        self::assertNotSame($public['reference_url'], $public['preview_url']);
+
+        $values = array_column($row['variables'], 'default', 'key');
+        $parts = preg_split('/(\{\{[a-z_]+\}\})/', $row['brief'], -1, PREG_SPLIT_DELIM_CAPTURE);
+        $parts = array_map(static fn(string $part) => str_starts_with($part, '{{') ? ['field'=>substr($part, 2, -2)] : $part, $parts);
+        [$brief] = Templates::resolveBrief($row, $parts, $values, []);
+        $request = [
+            'case_remix'=>[
+                'id'=>$id, 'version'=>$row['version'], 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+                'values'=>$values, 'brief_text'=>$brief, 'brief_parts'=>json_encode($parts, JSON_THROW_ON_ERROR),
+            ],
+            'reference_images'=>['sample'], 'quantity'=>1,
+        ];
+        $source = Templates::generation(1, 'image', $request, true, $display, 1);
+        self::assertStringEndsWith($row['story'], $source['prompt']);
+        self::assertSame([$public['reference_url']], $source['reference_images']);
+        self::assertSame(1, $source['quantity']);
+
+        $request['case_remix']['asset_ids'][0] = 'upload:result:8';
+        $request['reference_images'][0] = 'uploads/replacement.jpg';
+        $compiled = Templates::generation(1, 'image', $request, false, $display);
+        foreach (['25%', 'Crispy Cookies', 'SWEET MOMENTS', '巧克力', '曲奇', 'wikipedal', 'by eman'] as $sample) {
+            self::assertStringNotContainsString($sample, $compiled['prompt']);
+            self::assertStringNotContainsString($sample, $display);
+        }
+        self::assertStringContainsString('蓝白方格边框', $compiled['prompt']);
+        self::assertSame(['uploads/replacement.jpg'], $compiled['reference_images']);
+        $facts = ['product_details'=>'透明玻璃香氛瓶'];
+        $manual = ['selling_points'=>'第二件半价', 'visual_style'=>'暖橙配色'] + $values;
+        [$editedBrief, $editedValues] = Templates::resolveBrief($row, $parts, $manual, $facts);
+        $adapted = Templates::render($row, $editedValues, $editedBrief, true, true, $facts);
+        foreach (['透明玻璃香氛瓶', '第二件半价', '暖橙配色'] as $value) {
+            self::assertStringContainsString($value, $adapted);
+        }
+        self::assertStringNotContainsString('蓝色', $adapted);
+
+        Templates::save(1, array_replace($public, ['story'=>$row['story']]));
+        $saved = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame($public['preferred_model_code'], $saved['preferred_model_code']);
+        self::assertSame($public['category_id'], $saved['category_id']);
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         $this->createCatalogDatabase('remix_test');
@@ -757,9 +815,10 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
-            'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze','phone-case-ugc-review'],
+            'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze','phone-case-ugc-review',
+            'chocolate-cookie-stack-poster'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(9, Templates::rows(2, true));
+        self::assertCount(10, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

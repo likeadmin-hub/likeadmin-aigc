@@ -21,6 +21,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const SHARED_DEFINITIONS = [
         'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
+        CookieStackPosterRecipe::ID,
     ];
     private const MEDIA = [
         self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
@@ -74,7 +75,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 }
                 $row[$field.'_url'] = $asset ? self::fileUrl($tenant, $asset) : '';
             }
-            unset($row['shared_media']);
+            unset($row['shared_media'], $row['source']);
             if ($public) {
                 if (self::usesProductRecipe($row, $defaults)) {
                     $row['product_adaptation'] = [
@@ -303,6 +304,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                     if ($quality !== '') $fields['quality'] = strtolower($quality);
                     $modelCode = self::text($params + ($current ?? []), 'preferred_model_code', 80);
                     if ($modelCode !== '') $fields['preferred_model_code'] = $modelCode;
+                } elseif (($current['kind'] ?? '') === 'image' && isset($current['preferred_model_code'])) {
+                    $fields['preferred_model_code'] = $current['preferred_model_code'];
                 }
             }
             if ($profile !== '' || !empty($current['role_based_references'])) $fields['role_based_references'] = true;
@@ -358,7 +361,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $brief = $editedBrief ?? self::substitute($row['brief'], $values);
         $editorBrief = $brief;
-        $productRecipe = self::usesProductRecipe($row, self::defaults());
+        $catalogDefaults = self::defaults();
+        $productRecipe = self::usesProductRecipe($row, $catalogDefaults);
         if ($productRecipe) {
             [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields, $observations);
         }
@@ -371,6 +375,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $story = self::substitute($row['story'], $values);
         if ($productRecipe) $story = OsmanthusProductRecipe::voiceover($story, $values['selling_points'], $brief);
+        if ($row['id'] === CookieStackPosterRecipe::ID) {
+            $sample = array_column($catalogDefaults[CookieStackPosterRecipe::ID]['variables'], 'default', 'key');
+            [$brief, $story] = CookieStackPosterRecipe::adapt($brief, $story, $values, $sample, $productImage);
+            $editorBrief = $brief;
+        }
         if (!empty($row['reference_fact_fields'])) {
             // Imported story text remains intact. The generation request supplies the current inputs separately.
             $referenceFacts = array_intersect_key($values, array_flip($row['reference_fact_fields']));
@@ -475,7 +484,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (trim($original) !== $displayBrief) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             $analysisBrief = $displayBrief;
             $replacement = $row['product_replacement_fallbacks'] ?? [];
-            if ($replacement && (!empty($row['reference_file_id']) || !in_array('template', $input['asset_ids'], true))) {
+            $replacingProduct = !empty($row['reference_file_id']) || !in_array('template', $input['asset_ids'], true);
+            if ($row['id'] === CookieStackPosterRecipe::ID) $productImage = $replacingProduct;
+            if ($replacement && $replacingProduct) {
                 [$safeBrief, $values] = self::resolveBrief($row, $parts, $values, $replacement, false);
                 foreach ($replacement as $key => $fallback) {
                     if (self::text($values, $key, 500) === '') $values[$key] = $fallback;
@@ -499,6 +510,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $params['prompt'] = self::render($row, $values, $brief, $productImage,
             $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
+        if ($row['id'] === CookieStackPosterRecipe::ID) $displayBrief = $defaultBrief;
         $displayBrief ??= $defaultBrief;
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
