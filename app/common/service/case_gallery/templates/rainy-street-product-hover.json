@@ -49,21 +49,21 @@
   "use_builtin_preview": 1,
   "shared_media": {
     "product": {
-      "uri": "uploads/builtin/case-gallery-shared/b375a6b85dae8b81e9d0db970cee43e6c794c8f0952d05f87fb8693c4c2a88df.png",
+      "uri": "uploads/builtin/case-gallery-shared/rainy-street-product-hover-product-64f06495c258.png",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
       "type": "image"
     },
     "model": {
-      "uri": "uploads/builtin/case-gallery-shared/bb5938e0259208fe419f228e55d0a1e2e008d534ab70d44405507c226903b7c2.png",
+      "uri": "uploads/builtin/case-gallery-shared/rainy-street-product-hover-model-b677e5d28b33.png",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
       "type": "image"
     },
     "preview": {
-      "uri": "uploads/builtin/case-gallery-shared/b5c7ca8e637b18051eb24953af2927d384cb21f3efbecbef59aa55aa3906da64.mp4",
+      "uri": "uploads/builtin/case-gallery-shared/rainy-street-product-hover-preview-0f2d8c46d2ed.mp4",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
