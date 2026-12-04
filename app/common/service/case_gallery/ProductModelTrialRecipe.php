@@ -9,7 +9,7 @@ final class ProductModelTrialRecipe
 {
     public const SELFIE = 'selfie-dodge-product-trial';
     public const HOVER = 'rainy-street-product-hover';
-    public const IDS = [PerfumeUgcRecipe::ID, self::SELFIE, self::HOVER];
+    public const IDS = [PerfumeUgcRecipe::ID, self::SELFIE, self::HOVER, KitchenUnpackingRecipe::ID];
 
     public static function actionField(string $id): string
     {
@@ -45,6 +45,8 @@ final class ProductModelTrialRecipe
             $action = (string)($facts['demo_action'] ?? '');
             if ($row['id'] === self::SELFIE) {
                 $values['demo_action'] = self::selfieAction($action);
+            } elseif ($row['id'] === KitchenUnpackingRecipe::ID) {
+                $values += KitchenUnpackingRecipe::actions($action);
             } elseif ($row['id'] === PerfumeUgcRecipe::ID) {
                 $spray = $action === 'spray_perfume';
                 $values['demo_action'] = $spray ? '向手腕轻喷一次，抬腕轻闻后自然微笑。' : '用手轻转商品展示侧面，指向一处可见细节，再将正面朝向镜头。';
@@ -52,10 +54,12 @@ final class ProductModelTrialRecipe
             }
         }
         if ($changedModel) {
-            foreach (['model_appearance', 'model_styling'] as $field) {
+            $fields = $row['id'] === KitchenUnpackingRecipe::ID ? ['model_appearance'] : ['model_appearance', 'model_styling'];
+            foreach ($fields as $field) {
                 $values[$field] = trim((string)($facts[$field] ?? ''));
                 if ($submit && $values[$field] === '') {
-                    throw new InvalidArgumentException('请提供能看清人物外观和穿搭的模特参考图');
+                    throw new InvalidArgumentException($row['id'] === KitchenUnpackingRecipe::ID
+                        ? '请提供能看清面孔和发型的模特参考图' : '请提供能看清人物外观和穿搭的模特参考图');
                 }
             }
         }

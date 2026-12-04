@@ -171,7 +171,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private static function currentRecipe(array $row, array $defaults): array
     {
         if (($row['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE && $row['kind'] === 'video') $row['story_durations'] = [(int)$row['duration']];
-        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, CatSnackCallRecipe::ID], true)
+        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID], true)
             && $row['story'] === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
@@ -580,6 +580,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             if ($productModelTrial) {
                 $row = ProductModelTrialRecipe::prepare($row, $input['asset_ids'], $facts ?? [], $submit);
+            }
+            if ($row['id'] === KitchenUnpackingRecipe::ID) {
+                [$brief, $values] = KitchenUnpackingRecipe::brief($row, $parts, $values, $facts ?? [], $replacingProduct, $submit);
+                $displayBrief = $brief;
             }
             if ($cats) {
                 $changed = [];
