@@ -1118,7 +1118,7 @@ final class CaseRemixTemplatesTest extends TestCase
     {
         $this->createCatalogDatabase('mango_unpacking');
         $row = Templates::defaults()[KitchenUnpackingRecipe::ID];
-        $parts = ['按上传商品图制作10秒、3:4的生活分享开袋视频。'."\n".'商品简称：',['field'=>'spoken_name'],
+        $parts = ['按上传商品图制作22秒、3:4的生活分享开袋视频。'."\n".'商品简称：',['field'=>'spoken_name'],
             '；真实特点：',['field'=>'approved_feature'],'。'];
         $values = ['spoken_name'=>'芒果干','approved_feature'=>'厚切果肉、柔韧有嚼劲'];
         [$baseBrief] = Templates::resolveBrief($row,$parts,$values,[],false);
@@ -1130,12 +1130,14 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('【11–22秒】',$row['source']['prompt']);
         foreach ([1,2] as $tenant) {
             $public = array_column(Templates::rows($tenant,true),null,'id')[$row['id']];
-            self::assertSame(['电商广告','minimax-h3','768p','3:4',10],[$public['category'],$public['preferred_model_code'],$public['quality'],$public['ratio'],$public['duration']]);
+            self::assertSame(['电商广告','wan-3-0-video','720p','3:4',22],[$public['category'],$public['preferred_model_code'],$public['quality'],$public['ratio'],$public['duration']]);
             $out = Templates::generation($tenant,'video',$params,true,$display,1);
+            self::assertSame(22, $out['duration']);
+            self::assertSame([22], $public['story_durations']);
             self::assertSame($baseBrief,$display);
             self::assertSame([$public['reference_url'],$public['model_reference_url']],array_column($out['reference_assets'],'uri'));
-            foreach (['0–5秒','5–10秒','轻轻弯折','轻咬一口','白色小碟','无对白或旁白'] as $text) self::assertStringContainsString($text,$out['prompt']);
-            self::assertStringNotContainsString('22秒',$out['prompt']);
+            foreach (['【0–11秒】','置物架','慢慢转动','撕开封条','轻轻弯折','【11–22秒】','实际纹理与色泽','闻一下','轻咬一口','咀嚼后自然点头','白色小碟','与打开的袋子同框','缓慢推近','无刮脸、揉脸、护肤动作','环境声与包装声自然'] as $text) self::assertStringContainsString($text,$out['prompt']);
+            self::assertStringNotContainsString('10秒',$out['prompt']);
         }
         $compile = static function (array $ids, array $facts, array $values) use ($row,$parts): string {
             $prepared = ProductModelTrialRecipe::prepare($row,$ids,$facts,true);
@@ -1157,7 +1159,35 @@ final class CaseRemixTemplatesTest extends TestCase
         [$schema] = CaseRemixReferenceRecipe::visionPlan($row,['upload:p',$ids[1]],$roles,false);
         self::assertArrayNotHasKey('approved_feature',$schema);
         $this->expectException(InvalidArgumentException::class);
-        Templates::generation(1,'video',$params+['duration'=>22]);
+        Templates::generation(1,'video',$params+['duration'=>10]);
+    }
+
+    public function testSavedMangoShortCutUpgradesWithoutOverwritingATenantStoryboard(): void
+    {
+        $this->createCatalogDatabase('mango_revision');
+        $id = KitchenUnpackingRecipe::ID;
+        $latest = Templates::defaults()[$id];
+        $oldStory = <<<'STORY'
+10秒，3:4，柔和自然日光下的生活化厨房。出镜博主的面孔与发型：{{model_appearance}}。穿日常素色衬衫，袖口挽起便于操作。商品为{{spoken_name}}。商品外观：{{product_details}}。包装标识：{{brand_mark}}。
+0–5秒，中近景。博主从置物架拿起商品，在镜头前转向正面。切到手部近景。{{opening_action}}
+5–10秒，微距拍实际表面纹理和色泽。{{demo_action}} 镜头缓慢推近商品定格。
+自然商业产品摄影，正面清楚、手部接触连续。只保留厨房环境与手上操作的同期声，无对白或旁白，无额外字幕或水印。
+STORY;
+        $legacy = array_replace($latest, ['version'=>5, 'duration'=>10, 'name'=>'门店开袋', 'story'=>$oldStory,
+            'brief'=>str_replace('制作22秒', '制作10秒', $latest['brief']), 'quality'=>'768p', 'preferred_model_code'=>'minimax-h3']);
+        unset($legacy['story_durations']);
+        foreach ([1=>$legacy, 2=>array_replace($legacy, ['story'=>'本站自编的10秒镜头'])] as $tenant=>$saved) {
+            Db::name('tenant_config')->insert(['tenant_id'=>$tenant, 'type'=>'case_gallery_remix', 'name'=>$id,
+                'value'=>json_encode($saved, JSON_THROW_ON_ERROR)]);
+        }
+        $row = Templates::find(1, $id, Templates::defaults());
+        self::assertSame([6, '门店开袋', 22, [22], 'wan-3-0-video', '720p', $latest['brief'], $latest['story']],
+            [$row['version'], $row['name'], $row['duration'], $row['story_durations'], $row['preferred_model_code'],
+                $row['quality'], $row['brief'], $row['story']]);
+        $custom = Templates::find(2, $id, Templates::defaults());
+        self::assertSame([5, 10, '本站自编的10秒镜头'], [$custom['version'], $custom['duration'], $custom['story']]);
+        $this->expectExceptionMessage('请选择分镜支持的时长');
+        Templates::save(1, array_replace($row, ['duration'=>10]));
     }
 
     public function testBuiltinSourceNotesOnlyStoreCreativeText(): void

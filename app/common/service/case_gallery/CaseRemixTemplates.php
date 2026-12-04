@@ -171,6 +171,19 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private static function currentRecipe(array $row, array $defaults): array
     {
         if (($row['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE && $row['kind'] === 'video') $row['story_durations'] = [(int)$row['duration']];
+        // Match only the bundled short cut when upgrading previously saved site copies.
+        if ($row['id'] === KitchenUnpackingRecipe::ID && $row['kind'] === 'video'
+            && in_array((int)$row['duration'], [10, 22], true)
+            && hash('sha256', $row['story']) === '09c509033de0ccfe12a3e8b422a7ad23fc842c7b7c5570d0d3e7fe4321da0913') {
+            $latest = $defaults[$row['id']];
+            $row['story'] = $latest['story'];
+            $row['duration'] = $latest['duration'];
+            $row['brief'] = preg_replace('/^按上传商品图制作10秒、3:4的生活分享开袋视频。/u',
+                '按上传商品图制作22秒、3:4的生活分享开袋视频。', $row['brief']);
+            if (($row['preferred_model_code'] ?? '') === 'minimax-h3') $row['preferred_model_code'] = $latest['preferred_model_code'];
+            if (strtolower($row['quality'] ?? '') === '768p') $row['quality'] = $latest['quality'];
+            $row['version']++;
+        }
         if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID], true)
             && $row['story'] === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
@@ -299,6 +312,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
             if ($id === PalaceDramaRecipe::ID && $fields['kind'] === 'video'
                 && !in_array($fields['duration'], PalaceDramaRecipe::durations($fields), true)) {
+                throw new InvalidArgumentException('请选择分镜支持的时长');
+            }
+            if ($id === KitchenUnpackingRecipe::ID && $fields['kind'] === 'video'
+                && $fields['story'] === $defaults[$id]['story'] && $fields['duration'] !== $defaults[$id]['duration']) {
                 throw new InvalidArgumentException('请选择分镜支持的时长');
             }
             $referenceFactFields = $current['reference_fact_fields'] ?? [];
