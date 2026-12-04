@@ -183,6 +183,13 @@ final class CaseProductVision
         $facts = [];
         foreach ($schema as $key => $_) {
             $value = $object->$key;
+            // The provider may express the requested burst elements as a flat list of labels.
+            if ($key === 'burst_elements' && is_array($value)) {
+                if (array_filter($value, 'is_string') !== $value) {
+                    throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE');
+                }
+                $value = implode('、', array_filter($value, static fn(string $item): bool => trim($item) !== ''));
+            }
             if ($value === null || $value === '') continue;
             if (!is_string($value) || preg_match('/[\x00-\x1f{}<>]/u', $value)) {
                 throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE');

@@ -597,15 +597,21 @@ final class CaseRemixTemplatesTest extends TestCase
         [$schema, $refs] = CaseRemixReferenceRecipe::visionPlan(Templates::visionTemplate(1, $request), ['upload:result:8'], ['product'], false);
         self::assertSame(['product_details','brand_mark','burst_elements'], array_keys($schema));
         self::assertSame(['product'], $refs);
-        $facts = ['burst_elements'=>'包装上的柠檬图案'];
+        $facts = CaseProductVision::parse(json_encode([
+            'product_details'=>'透明瓶与纸质标签', 'brand_mark'=>null,
+            'burst_elements'=>['柠檬图案', ' ', '黄色纸片'],
+        ], JSON_THROW_ON_ERROR), $schema);
+        self::assertSame('柠檬图案、黄色纸片', $facts['burst_elements']);
         [$recognized, $filled] = Templates::resolveBrief($template, $parts, $values, $facts, false);
-        self::assertStringContainsString('纸箱碎片和包装上的柠檬图案', Templates::render($template, $filled, $recognized, true, true, $facts));
+        self::assertStringContainsString('纸箱碎片和柠檬图案、黄色纸片', Templates::render($template, $filled, $recognized, true, true, $facts));
 
         $input['case_remix']['brief_text'] = '爆开关联元素：金色纸星星。';
         $input['case_remix']['brief_parts'] = '["爆开关联元素：金色纸星星。"]';
         $input['case_remix']['values'] = ['burst_elements'=>'金色纸星星'];
         $manual = Templates::generation(1, 'video', $input);
         self::assertStringContainsString('纸箱碎片和金色纸星星', $manual['prompt']);
+        $this->expectExceptionMessage('UNSUPPORTED_MODEL_RESPONSE');
+        CaseProductVision::parse('{"product_details":null,"brand_mark":null,"burst_elements":["纸片",{"unexpected":1}]}', $schema);
     }
 
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
