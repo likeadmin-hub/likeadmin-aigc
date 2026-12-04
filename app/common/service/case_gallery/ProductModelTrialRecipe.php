@@ -8,7 +8,8 @@ use InvalidArgumentException;
 final class ProductModelTrialRecipe
 {
     public const SELFIE = 'selfie-dodge-product-trial';
-    public const IDS = [PerfumeUgcRecipe::ID, self::SELFIE];
+    public const HOVER = 'rainy-street-product-hover';
+    public const IDS = [PerfumeUgcRecipe::ID, self::SELFIE, self::HOVER];
 
     public static function actionField(string $id): string
     {
@@ -44,7 +45,7 @@ final class ProductModelTrialRecipe
             $action = (string)($facts['demo_action'] ?? '');
             if ($row['id'] === self::SELFIE) {
                 $values['demo_action'] = self::selfieAction($action);
-            } else {
+            } elseif ($row['id'] === PerfumeUgcRecipe::ID) {
                 $spray = $action === 'spray_perfume';
                 $values['demo_action'] = $spray ? '向手腕轻喷一次，抬腕轻闻后自然微笑。' : '用手轻转商品展示侧面，指向一处可见细节，再将正面朝向镜头。';
                 $values['opening_line'] = $spray ? 'I found my new signature scent.' : 'Take a closer look at this.';

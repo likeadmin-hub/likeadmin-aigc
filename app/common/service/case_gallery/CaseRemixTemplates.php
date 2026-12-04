@@ -171,7 +171,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private static function currentRecipe(array $row, array $defaults): array
     {
         if (($row['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE && $row['kind'] === 'video') $row['story_durations'] = [(int)$row['duration']];
-        if ($row['id'] === ProductModelTrialRecipe::SELFIE && $row['story'] === $defaults[$row['id']]['story']) {
+        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER], true)
+            && $row['story'] === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
         // A site may have saved a bundled recipe while editing the category or media.

@@ -95,7 +95,9 @@ final class CaseRemixReferenceRecipe
             $definitions['product'] = BlackFridayHelicopterRecipe::FIELDS;
         }
         $productModelTrial = in_array($template['id'] ?? '', ProductModelTrialRecipe::IDS, true);
-        if ($productModelTrial) {
+        if (($template['id'] ?? '') === ProductModelTrialRecipe::HOVER) {
+            $definitions['model']['model_styling'] = '识别模特图中可见的上装、下装、鞋款及颜色和配饰。未入镜的部位不要推断。';
+        } elseif ($productModelTrial) {
             $definitions['product']['demo_action'] = ProductModelTrialRecipe::actionField($template['id']);
         }
         $schema = $references = [];
