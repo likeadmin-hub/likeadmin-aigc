@@ -22,6 +22,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID,
+        PerfumeUgcRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -492,6 +493,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $analyze = array_key_exists('asset_ids', $input);
         $roleBased = self::usesRoleBasedReferences($row);
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
+        $perfume = $roleBased && $row['id'] === PerfumeUgcRecipe::ID;
         $cats = $roleBased && ($row['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE;
         $palace = $roleBased && $row['id'] === PalaceDramaRecipe::ID
             && !array_diff(['spoken_name', 'product_details'], array_column($row['variables'], 'key'));
@@ -522,6 +524,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
                 || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             $roles = $roleBased ? CaseRemixReferenceRecipe::referenceRoles($input['asset_ids'], $input['asset_roles'] ?? null, $row) : null;
+            if ($perfume && array_diff(['product', 'model'], $roles ?? [])) {
+                throw new InvalidArgumentException('请补齐商品图和模特图');
+            }
             if ($cats && array_diff(array_keys(TwoCatsRecipe::ROLE_LABELS), $roles)) {
                 throw new InvalidArgumentException('请补齐商品图和两张猫参考图');
             }
@@ -565,6 +570,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $brief = trim($resolved) ?: $brief;
             }
             if ($roleBased) $direction = trim(CaseRemixReferenceRecipe::referenceGuide($roles, $row)."\n".$direction);
+            if ($perfume) {
+                $row = PerfumeUgcRecipe::prepare($row, $input['asset_ids'], $facts ?? [], $submit);
+            }
             if ($cats) {
                 $changed = [];
                 foreach ($roles as $i=>$role) {
@@ -591,6 +599,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $builtinRole = is_string($assetId) ? CaseRemixReferenceRecipe::templateRole($assetId) : null;
                 if ($builtinRole !== null && ($builtinRole !== 'second_model' || $cats)) $positions[$index] = $builtinRole;
                 if ($cats && $submit && isset(TwoCatsRecipe::ROLE_LABELS[$roles[$index]])) $positions[$index] = $roles[$index];
+                if ($perfume && $submit && in_array($roles[$index], ['product', 'model'], true)) $positions[$index] = $roles[$index];
                 if (($blackFriday || $palace) && $submit && $roles[$index] === 'product') $positions[$index] = 'product';
             }
         } else {
@@ -598,7 +607,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (isset($input['model_reference_index'])) $positions[self::integer($input, 'model_reference_index', 0, 99)] = 'model';
         }
         foreach ($positions as $index => $role) {
-            $ref = ($blackFriday || $palace || $cats) && CaseRemixReferenceRecipe::templateRole($input['asset_ids'][$index]) === null
+            $ref = ($blackFriday || $palace || $cats || $perfume) && CaseRemixReferenceRecipe::templateRole($input['asset_ids'][$index]) === null
                 ? WorkspaceMediaPickerService::resolve($tenant, $user, $input['asset_ids'][$index])
                 : self::visionReference($tenant, $row, $role);
             $uri = $ref['url'];

@@ -430,7 +430,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $defaults = Templates::defaults();
         foreach (['custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'custom_3c7d8cf3674a0413fffa7287','sea-salt-lychee-sparkling','noio-speaker-ugc-review',
-            'truck-bridge-product-freeze','phone-case-ugc-review'] as $id) {
+            'truck-bridge-product-freeze','phone-case-ugc-review','premium-perfume-ugc'] as $id) {
             $row = array_column(Templates::rows(2, true),null,'id')[$id];
             self::assertTrue($row['builtin']);
             self::assertArrayNotHasKey('shared_media',$row);
@@ -964,6 +964,29 @@ final class CaseRemixTemplatesTest extends TestCase
         }
     }
 
+    public function testPerfumeChangesOnlyTheReplacedRoleAndItsActions(): void
+    {
+        $row = Templates::defaults()['premium-perfume-ugc'];
+        $original = ['template', 'template:model'];
+        $compile = static function (array $ids, array $facts) use ($row): string {
+            $prepared = \app\common\service\case_gallery\PerfumeUgcRecipe::prepare($row, $ids, $facts, true);
+            return Templates::render($prepared, []);
+        };
+        $sample = $compile($original, []);
+        self::assertStringContainsString('signature scent', $sample);
+        self::assertStringContainsString('标签均留白', $sample);
+        $changed = $compile(['upload:product', $original[1]], ['product_details'=>'蓝白保温杯', 'demo_action'=>'display']);
+        foreach (['蓝白保温杯','深酒红色','Take a closer look'] as $expected) self::assertStringContainsString($expected, $changed);
+        foreach (['香水','喷头','轻闻','signature scent','琥珀','{{'] as $old) self::assertStringNotContainsString($old, $changed);
+        $model = $compile([$original[0], 'upload:model'], ['model_appearance'=>'银色短发','model_styling'=>'白衬衫']);
+        foreach (['银色短发','白衬衫','signature scent','轻喷'] as $expected) self::assertStringContainsString($expected, $model);
+        self::assertStringNotContainsString('深酒红色', $model);
+        [$schema] = CaseRemixReferenceRecipe::visionPlan(array_replace($row, ['model_reference_file_id'=>7]), $original, ['product','model'], false);
+        self::assertSame(['model_appearance','model_styling'], array_keys($schema));
+        $this->expectException(\InvalidArgumentException::class);
+        $compile(['upload:product', $original[1]], []);
+    }
+
     public function testBuiltinSourceNotesOnlyStoreCreativeText(): void
     {
         foreach (Templates::defaults() as $row) {
@@ -1074,7 +1097,7 @@ final class CaseRemixTemplatesTest extends TestCase
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze','phone-case-ugc-review',
             'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(13, Templates::rows(2, true));
+        self::assertCount(14, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

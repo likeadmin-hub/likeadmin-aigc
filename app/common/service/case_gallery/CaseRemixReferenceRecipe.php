@@ -94,10 +94,14 @@ final class CaseRemixReferenceRecipe
         if (BlackFridayHelicopterRecipe::applies($template)) {
             $definitions['product'] = BlackFridayHelicopterRecipe::FIELDS;
         }
+        $perfume = ($template['id'] ?? '') === PerfumeUgcRecipe::ID;
+        if ($perfume) {
+            $definitions['product']['demo_action'] = '仅当图中明确为带喷头的香水时填 spray_perfume，其他商品填 display。不得根据标题推断品类或用途。';
+        }
         $schema = $references = [];
         foreach ($roles as $index => $role) {
             $fileId = self::FILE_FIELDS[$role] ?? '';
-            $tenantReference = !empty($template[$fileId]) && ($profile === '' || $profile === TwoCatsRecipe::PROFILE
+            $tenantReference = !empty($template[$fileId]) && ($profile === '' || $profile === TwoCatsRecipe::PROFILE || $perfume
                 || ($role === 'product' && !empty($template['product_replacement_fallbacks'])));
             $changed = isset($definitions[$role]) && ($ids[$index] !== self::TEMPLATE_IDS[$role]
                 || $tenantReference);
