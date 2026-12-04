@@ -211,9 +211,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 foreach (['duration'=>10, 'ratio'=>'3:4', 'quality'=>'768p', 'preferred_model_code'=>'minimax-h3'] as $key => $old) {
                     if (($row[$key] ?? null) === $old) $row[$key] = $latest[$key];
                 }
-                if (hash('sha256', $row['brief']) === 'f493de44e554512fad3460504c1cf145b42a84e15418024d3b893d66e78f2e01') {
-                    $row['brief'] = str_replace('制作25秒', '制作'.$row['duration'].'秒', $latest['brief']);
-                }
+                $row['brief'] = preg_replace('/^按上传商品图制作10秒宫廷反差剧情广告。/u',
+                    '按上传商品图制作'.$row['duration'].'秒宫廷反差剧情广告。', $row['brief']);
                 $row['version']++;
             }
             $row['story_durations'] = PalaceDramaRecipe::durations($row);
