@@ -84,7 +84,11 @@ final class CaseProductVision
         $content = ['创作描述'=>$brief, '字段定义'=>$schema];
         if ($referenceRoles !== null) {
             $identity[] = $referenceRoles;
-            $labels = $template['reference_profile'] === TwoCatsRecipe::PROFILE ? TwoCatsRecipe::ROLE_LABELS : [];
+            $labels = match ($template['reference_profile']) {
+                TwoCatsRecipe::PROFILE => TwoCatsRecipe::ROLE_LABELS,
+                CatSnackCallRecipe::PROFILE => ['model'=>'小猫参考图'],
+                default => [],
+            };
             $content['参考图顺序'] = array_map(static fn(string $role): string => $labels[$role] ?? match ($role) {
                 'product' => '商品图', 'model' => '模特图', default => '补充参考图',
             }, $referenceRoles);

@@ -9,7 +9,7 @@ final class CaseRemixReferenceRecipe
 {
     public const PRODUCT_PROFILE = 'product';
     public const PRODUCT_MODEL_PROFILE = 'product_model';
-    public const CONFIGURABLE_PROFILES = [self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE, TwoCatsRecipe::PROFILE];
+    public const CONFIGURABLE_PROFILES = [self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE];
     private const EXTRA = 'extra';
     public const TEMPLATE_IDS = ['product'=>'template', 'model'=>'template:model', 'second_model'=>'template:second_model'];
     public const FILE_FIELDS = ['product'=>'reference_file_id', 'model'=>'model_reference_file_id', 'second_model'=>'second_model_reference_file_id'];
@@ -81,6 +81,7 @@ final class CaseRemixReferenceRecipe
     {
         $profile = $template['reference_profile'] ?? '';
         $definitions = match ($profile) {
+            CatSnackCallRecipe::PROFILE => CatSnackCallRecipe::VISION_FIELDS,
             self::PRODUCT_PROFILE => self::PRODUCT_FIELDS,
             self::PRODUCT_MODEL_PROFILE => self::PRODUCT_FIELDS + self::MODEL_FACE_FIELDS,
             default => self::SNEAKER_FIELDS,
@@ -103,7 +104,7 @@ final class CaseRemixReferenceRecipe
         $schema = $references = [];
         foreach ($roles as $index => $role) {
             $fileId = self::FILE_FIELDS[$role] ?? '';
-            $tenantReference = !empty($template[$fileId]) && ($profile === '' || $profile === TwoCatsRecipe::PROFILE || $productModelTrial
+            $tenantReference = !empty($template[$fileId]) && ($profile === '' || $profile === TwoCatsRecipe::PROFILE || $profile === CatSnackCallRecipe::PROFILE || $productModelTrial
                 || ($role === 'product' && !empty($template['product_replacement_fallbacks'])));
             $changed = isset($definitions[$role]) && ($ids[$index] !== self::TEMPLATE_IDS[$role]
                 || $tenantReference);
@@ -118,6 +119,7 @@ final class CaseRemixReferenceRecipe
     public static function privateFields(array $template): array
     {
         return match ($template['reference_profile'] ?? '') {
+            CatSnackCallRecipe::PROFILE => ['product_details','cat_appearance','table_display'],
             TwoCatsRecipe::PROFILE => ['product_details','cat_a','cat_b','closing_detail'],
             self::PRODUCT_PROFILE => ['product_details', 'brand_mark', 'liquid_appearance', 'burst_elements'],
             self::PRODUCT_MODEL_PROFILE => ['product_details', 'brand_mark', 'spoken_name', 'model_appearance', 'model_styling'],
@@ -134,6 +136,7 @@ final class CaseRemixReferenceRecipe
             $uses['model'] = in_array('model_styling', array_column($template['variables'], 'key'), true)
                 ? '模特的脸部外观、发型与穿搭' : '模特的脸部外观与发型';
         }
+        if ($profile === CatSnackCallRecipe::PROFILE) $uses['model'] = '小猫的毛色、脸型与体态';
         if ($profile === TwoCatsRecipe::PROFILE) $uses = TwoCatsRecipe::ROLE_LABELS + $uses;
         $lines = [];
         foreach ($roles as $index => $role) {
