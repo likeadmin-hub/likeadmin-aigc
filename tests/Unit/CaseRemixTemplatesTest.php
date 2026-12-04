@@ -151,8 +151,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -414,7 +414,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $this->createCatalogDatabase('remix_shared_media_test');
         $defaults = Templates::defaults();
         foreach (['custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
-            'custom_3c7d8cf3674a0413fffa7287','sea-salt-lychee-sparkling','noio-speaker-ugc-review'] as $id) {
+            'custom_3c7d8cf3674a0413fffa7287','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze'] as $id) {
             $row = array_column(Templates::rows(2, true),null,'id')[$id];
             self::assertTrue($row['builtin']);
             self::assertArrayNotHasKey('shared_media',$row);
@@ -573,6 +573,41 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringNotContainsString('黑色太阳镜', $floating);
     }
 
+    public function testTruckTemplateAdaptsBurstElementsToTheProductReference(): void
+    {
+        $this->createCatalogDatabase('remix_truck_product_test');
+        $template = Templates::defaults()['truck-bridge-product-freeze'];
+        $parts = ['爆开关联元素：', ['field'=>'burst_elements'], '。'];
+        $values = ['burst_elements'=>'红草莓、粉白色冰淇淋'];
+        [$brief] = Templates::resolveBrief($template, $parts, $values, []);
+        $request = [
+            'id'=>$template['id'], 'version'=>$template['version'], 'values'=>$values, 'brief_text'=>$brief,
+            'brief_parts'=>json_encode($parts, JSON_THROW_ON_ERROR), 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+        ];
+        $input = ['case_remix'=>$request, 'reference_images'=>['placeholder']];
+        $original = Templates::generation(1, 'video', $input, true, $display, 1);
+        self::assertSame(['3:4', 5], [$original['ratio'], $original['duration']]);
+        self::assertStringContainsString('纸箱碎片和红草莓、粉白色冰淇淋', $original['prompt']);
+
+        $input['case_remix']['asset_ids'] = ['upload:result:8'];
+        $input['reference_images'] = ['new-product.jpg'];
+        $replaced = Templates::generation(1, 'video', $input);
+        self::assertStringContainsString('纸箱碎片和呼应本次商品配色的抽象粒子', $replaced['prompt']);
+        self::assertStringNotContainsString('草莓', $replaced['prompt']);
+        [$schema, $refs] = CaseRemixReferenceRecipe::visionPlan(Templates::visionTemplate(1, $request), ['upload:result:8'], ['product'], false);
+        self::assertSame(['product_details','brand_mark','burst_elements'], array_keys($schema));
+        self::assertSame(['product'], $refs);
+        $facts = ['burst_elements'=>'包装上的柠檬图案'];
+        [$recognized, $filled] = Templates::resolveBrief($template, $parts, $values, $facts, false);
+        self::assertStringContainsString('纸箱碎片和包装上的柠檬图案', Templates::render($template, $filled, $recognized, true, true, $facts));
+
+        $input['case_remix']['brief_text'] = '爆开关联元素：金色纸星星。';
+        $input['case_remix']['brief_parts'] = '["爆开关联元素：金色纸星星。"]';
+        $input['case_remix']['values'] = ['burst_elements'=>'金色纸星星'];
+        $manual = Templates::generation(1, 'video', $input);
+        self::assertStringContainsString('纸箱碎片和金色纸星星', $manual['prompt']);
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         $this->createCatalogDatabase('remix_test');
@@ -673,9 +708,9 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
-            'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review'],
+            'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(7, Templates::rows(2, true));
+        self::assertCount(8, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

@@ -20,7 +20,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
         'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
-        self::LYCHEE, 'noio-speaker-ugc-review',
+        self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze',
     ];
     private const MEDIA = [
         self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
