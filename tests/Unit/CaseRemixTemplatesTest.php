@@ -866,7 +866,7 @@ final class CaseRemixTemplatesTest extends TestCase
             $public['category'], $public['kind'], $public['ratio'], $public['quality'], $public['duration'], $public['preferred_model_code'],
         ]);
         self::assertStringEndsWith('270c9f1c42a4fb5ca17c2efda1d57f45a39a632cae656cf4da3dd985e5d11dfa.jpg', $public['reference_url']);
-        self::assertStringEndsWith('80dc1748d05b1027eef51435c5f269b1cdd83d2e66fb7b759742f5ddb68d35a4.mp4', $public['preview_url']);
+        self::assertStringEndsWith('c2b745a08aad32b89bb9b226f26c8a8900b0cba381c1648a90d24c2a6ce33428.mp4', $public['preview_url']);
         self::assertSame('', $public['model_reference_url']);
         self::assertSame(['product_details', 'campaign_text'], array_column($public['variables'], 'key'));
         self::assertArrayNotHasKey('sample_product_facts', $public);
@@ -944,6 +944,31 @@ final class CaseRemixTemplatesTest extends TestCase
         BlackFridayHelicopterRecipe::resolvedFields([
             'product_details'=>'以当前参考图为准', 'box_primary_color'=>'#002880',
         ]);
+    }
+
+    public function testPhoneCasePublicDefaultsUseApprovedProductAndDemoAcrossTenants(): void
+    {
+        $this->createCatalogDatabase('remix_phone_case_media');
+        $id = 'phone-case-ugc-review';
+        $row = Templates::defaults()[$id];
+        $origin = 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/';
+        $reference = $origin.'uploads/builtin/case-gallery-shared/a116a818edcb21e32cfec6c07c3e388116addded17a1d767ad282055e8af4b5d.jpg';
+        $preview = $origin.'uploads/builtin/case-gallery-shared/a985c1049526bcbb78834516724678cccf8831db2f558b31303e3cbba0a317bb.mp4';
+
+        foreach ([1, 2] as $tenant) {
+            $public = array_column(Templates::rows($tenant, true), null, 'id')[$id];
+            self::assertSame($reference, $public['reference_url']);
+            self::assertSame($preview, $public['preview_url']);
+            self::assertSame('minimax-h3', $public['preferred_model_code']);
+            self::assertSame($reference, Templates::visionReference($tenant, $row)['url']);
+        }
+    }
+
+    public function testBuiltinSourceNotesOnlyStoreCreativeText(): void
+    {
+        foreach (Templates::defaults() as $row) {
+            self::assertSame([], array_diff(array_keys($row['source'] ?? []), ['brief', 'prompt']));
+        }
     }
 
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
