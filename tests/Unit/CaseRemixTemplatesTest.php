@@ -112,6 +112,16 @@ final class CaseRemixTemplatesTest extends TestCase
         \app\common\service\case_gallery\CaseProductVision::recognize(1, 1, ['asset_id'=>'upload:result:7']);
     }
 
+    public function testLongVisionDescriptionDoesNotDiscardOtherFields(): void
+    {
+        $description = str_repeat('黑色易拉罐带白色标签。', 12);
+        $schema = ['product_details'=>'包装外观','brand_mark'=>'商品标识','product_code'=>'编号'];
+        $output = json_encode(['product_details'=>$description,'brand_mark'=>'BERRY POP','product_code'=>str_repeat('9',121)]);
+        $facts = CaseProductVision::parse($output, $schema);
+        self::assertSame(['product_details'=>mb_substr($description,0,120),'brand_mark'=>'BERRY POP'], $facts);
+        self::assertSame(120,mb_strlen($facts['product_details']));
+    }
+
     private function createCatalogDatabase(string $connection): void
     {
         (new \think\App())->initialize();

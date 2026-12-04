@@ -4,8 +4,11 @@ declare(strict_types=1);
 namespace app\common\service\case_gallery;
 
 use app\common\model\ai\AiAppTask;
+use app\common\model\ai\AiConsumptionEvent;
+use app\common\model\ai\AiConsumptionLog;
 use app\common\service\app\AppAccessService;
 use app\common\service\app\aigc_llm\AigcLlmService;
+use app\common\service\open_platform\OpenVault;
 use app\common\service\power\TextAdmissionRejected;
 use app\common\service\storage\ManagedStorageReader;
 use app\common\service\WorkspaceMediaPickerService;
@@ -16,6 +19,7 @@ final class CaseProductVision
 {
     private const ACTION = 'case_product_vision';
     private const LIMIT = 10485760;
+    private const FIELD_LENGTH = 120;
     public const FIELDS = [
         'product_name'=>'用户指定或包装上能辨读的商品名', 'packaging'=>'包装颜色、结构和纹样',
         'selling_points'=>'用户明确的卖点或包装标明的特点或口味', 'candy_color'=>'产品本体颜色',
@@ -91,8 +95,9 @@ final class CaseProductVision
         }
         try {
             $task = AiAppTask::where(['tenant_id'=>$tenant, 'user_id'=>$user, 'idempotency_key'=>$key])->find();
-            if ($task && $task['status'] === 'success' && isset($task['result_summary']['fields'])) {
-                return ['fields'=>$task['result_summary']['fields'], 'reused'=>true];
+            if ($task && $task['status'] === 'success') {
+                $fields = $task['result_summary']['fields'] ?? self::recoverFields($task, $schema);
+                return ['fields'=>$fields, 'reused'=>true];
             }
             // Once this connection holds the same lock, an unfinished preflight with no
             // consumption receipt cannot have reached the provider.
@@ -140,6 +145,34 @@ final class CaseProductVision
         }
     }
 
+    /** Revalidate a locally retained reply under the current field limits. Billing stays with its original receipt. */
+    private static function recoverFields(AiAppTask $task, array $schema): array
+    {
+        $consumption = AiConsumptionLog::where([
+            'app_task_id'=>(int)$task['id'], 'tenant_id'=>(int)$task['tenant_id'], 'user_id'=>(int)$task['user_id'],
+            'app_code'=>$task['app_code'], 'action_code'=>self::ACTION, 'run_status'=>'success',
+        ])->order('id', 'desc')->find();
+        $event = $consumption ? AiConsumptionEvent::where([
+            'consumption_id'=>(int)$consumption['id'], 'event_type'=>'validation_receipt',
+        ])->order('id', 'desc')->find() : null;
+        try {
+            $receipt = $event ? json_decode(OpenVault::open((string)$event['payload_ciphertext']), true, 512, JSON_THROW_ON_ERROR) : [];
+            $result = $receipt['result'] ?? [];
+            if (!$consumption || (int)($receipt['consumption_id'] ?? 0) !== (int)$consumption['id']
+                || (int)($receipt['tenant_id'] ?? 0) !== (int)$task['tenant_id']
+                || (int)($receipt['user_id'] ?? 0) !== (int)$task['user_id']
+                || ($result['content_source'] ?? 'content') !== 'content'
+                || in_array($result['finish_reason'] ?? '', ['length','content_filter','refusal','safety'], true)) {
+                throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE');
+            }
+            $fields = self::parse((string)($result['content'] ?? ''), $schema);
+        } catch (\RuntimeException | \JsonException $error) {
+            throw new InvalidArgumentException('上次参考图分析结果无法使用，请调整参考图或描述后重新提交', 0, $error);
+        }
+        $task->save(['result_summary'=>['fields'=>$fields]]);
+        return $fields;
+    }
+
     public static function parse(string $content, array $schema): array
     {
         $json = trim(preg_replace('/^\s*```(?:json)?\s*|\s*```\s*$/iu', '', $content));
@@ -151,12 +184,13 @@ final class CaseProductVision
         foreach ($schema as $key => $_) {
             $value = $object->$key;
             if ($value === null || $value === '') continue;
-            if (!is_string($value) || mb_strlen($value) > 120 || preg_match('/[\x00-\x1f{}<>]/u', $value)) {
+            if (!is_string($value) || preg_match('/[\x00-\x1f{}<>]/u', $value)) {
                 throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE');
             }
             $value = trim($value);
             if ($value !== '' && !preg_match('/^(?:未知|不详|不清楚|不确定|未(?:知|标注|显示|展示)|无法(?:判断|确认|识别)|不可见|不适用|unknown|null|n\/a)[。.]?$/iu', $value)) {
-                $facts[$key] = $value;
+                if (in_array($key, ['brand_mark','product_code'], true) && mb_strlen($value) > self::FIELD_LENGTH) continue;
+                $facts[$key] = rtrim(mb_substr($value, 0, self::FIELD_LENGTH));
             }
         }
         return $facts;
