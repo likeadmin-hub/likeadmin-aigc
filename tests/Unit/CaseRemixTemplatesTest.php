@@ -662,6 +662,45 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('模特穿搭：蓝色衬衫', $prompt);
     }
 
+    public function testTakeawayPosterUsesTheWholeDesignAndKeepsSampleCopyWithItsProduct(): void
+    {
+        $this->createCatalogDatabase('takeaway_poster');
+        $id = 'chocolate-takeaway-poster';
+        $row = Templates::defaults()[$id];
+        self::assertSame('1eb64307f151f0d180f3c4b3b8d0b1dd204374d325c51ed399b81b677ed23edf', hash('sha256', $row['source']['prompt']));
+        $values = array_column($row['variables'], 'default', 'key');
+        $parts = preg_split('/(\{\{[a-z_]+\}\})/', $row['brief'], -1, PREG_SPLIT_DELIM_CAPTURE);
+        $parts = array_map(static fn($part) => str_starts_with($part, '{{') ? ['field'=>substr($part, 2, -2)] : $part, $parts);
+        [$brief] = Templates::resolveBrief($row, $parts, $values, []);
+        $request = ['case_remix'=>['id'=>$id, 'version'=>1, 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+            'brief_parts'=>json_encode($parts, JSON_THROW_ON_ERROR), 'brief_text'=>$brief, 'values'=>$values], 'reference_images'=>['sample'], 'quantity'=>1];
+        foreach ([1,2] as $tenant) {
+            $rows = array_column(Templates::rows($tenant, true), null, 'id');
+            self::assertTrue($rows[$id]['builtin']);
+            self::assertSame($rows['chocolate-cookie-stack-poster']['category_id'], $rows[$id]['category_id']);
+            $out = Templates::generation($tenant, 'image', $request, true, $display, 1);
+            self::assertSame($brief, $display);
+            self::assertSame([$rows[$id]['reference_url']], $out['reference_images']);
+            self::assertNotSame($rows[$id]['preview_url'], $out['reference_images'][0]);
+            self::assertSame('3:4', $out['ratio']);
+            self::assertStringEndsWith($row['story'], $out['prompt']);
+            foreach (['镜头与拍摄设计','空间定位','排版与UI布局','循环丝带笔触','BEAR MILK','mheenimal','นมหมีปั่นโกโก้','รสโกโก้เข้มข้น','ผงโกโก้ แท้ 100% หอม มัน อร่อย','"MILK SHAKE" "MILK SHAKE" "MILK SHAKE"'] as $text) {
+                self::assertStringContainsString($text, $out['prompt']);
+            }
+        }
+        $request['case_remix']['asset_ids'] = ['upload:result:8'];
+        $request['reference_images'] = ['uploads/new-product.jpg'];
+        $estimate = Templates::generation(1, 'image', $request, false, $display);
+        $facts = ['spoken_name'=>'头戴耳机','product_details'=>'银色头梁、黑色皮质耳罩'];
+        [$edited, $resolved] = Templates::resolveBrief($row, $parts, $row['product_replacement_fallbacks'], $facts);
+        $result = Templates::render($row, $resolved, $edited, true, true, $facts);
+        foreach ([$display, $estimate['prompt'], $result] as $prompt) {
+            foreach (['巧克力','冰沙','饮品','杯','BEAR','MILK','mheenimal','100%','泰文','{{'] as $old) self::assertStringNotContainsString($old, $prompt);
+        }
+        foreach (['银色头梁','头戴耳机','贴纸式拼贴','棋盘图案','椭圆徽章','镜头与拍摄设计','排版与UI布局'] as $text) self::assertStringContainsString($text, $result);
+        self::assertSame(['uploads/new-product.jpg'], $estimate['reference_images']);
+    }
+
     public function testCookiePosterImportsTheOriginalRecipeAndAdaptsReplacementProducts(): void
     {
         $this->createCatalogDatabase('remix_cookie_stack');
@@ -1298,9 +1337,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(18, Templates::rows(2, true));
+        self::assertCount(19, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

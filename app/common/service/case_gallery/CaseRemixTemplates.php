@@ -22,7 +22,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID,
-        ...ProductModelTrialRecipe::IDS, CatSnackCallRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -433,6 +433,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $story = self::substitute($row['story'], $values);
         if ($productRecipe) $story = OsmanthusProductRecipe::voiceover($story, $values['selling_points'], $brief);
+        if ($row['id'] === TakeawayPosterRecipe::ID && $row['story'] === $catalogDefaults[$row['id']]['story']) {
+            $story = TakeawayPosterRecipe::story($story, $values, $catalogDefaults[$row['id']], $productImage);
+        }
         if ($row['id'] === CookieStackPosterRecipe::ID) {
             $sample = array_column($catalogDefaults[CookieStackPosterRecipe::ID]['variables'], 'default', 'key');
             [$brief, $story] = CookieStackPosterRecipe::adapt($brief, $story, $values, $sample, $productImage);
@@ -552,7 +555,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($cats && array_diff(array_keys(TwoCatsRecipe::ROLE_LABELS), $roles)) {
                 throw new InvalidArgumentException('请补齐商品图和两张猫参考图');
             }
-            if (($blackFriday || $palace) && !in_array('product', $roles, true)) {
+            if (($blackFriday || $palace || $row['id'] === TakeawayPosterRecipe::ID) && !in_array('product', $roles, true)) {
                 throw new InvalidArgumentException('请上传或选择商品参考图');
             }
             // Validate the editable slots and their text before any billable analysis.
@@ -565,7 +568,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $analysisBrief = $displayBrief;
             $replacement = $row['product_replacement_fallbacks'] ?? [];
             $replacingProduct = !empty($row['reference_file_id']) || !in_array('template', $input['asset_ids'], true);
-            if ($row['id'] === CookieStackPosterRecipe::ID) $productImage = $replacingProduct;
+            if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID], true)) $productImage = $replacingProduct;
             if ($replacement && $replacingProduct) {
                 [$safeBrief, $values] = self::resolveBrief($row, $parts, $values, $replacement, false);
                 foreach ($replacement as $key => $fallback) {
@@ -617,7 +620,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $params['prompt'] = self::render($row, $values, $brief, $productImage,
             $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
-        if ($row['id'] === CookieStackPosterRecipe::ID || $palace || $cats || $catCall) $displayBrief = $defaultBrief;
+        if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID], true) || $palace || $cats || $catCall) $displayBrief = $defaultBrief;
         $displayBrief ??= $defaultBrief;
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
@@ -629,7 +632,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 if ($builtinRole !== null && ($builtinRole !== 'second_model' || $cats)) $positions[$index] = $builtinRole;
                 if ($cats && $submit && isset(TwoCatsRecipe::ROLE_LABELS[$roles[$index]])) $positions[$index] = $roles[$index];
                 if (($productModelTrial || $catCall) && $submit && in_array($roles[$index], ['product', 'model'], true)) $positions[$index] = $roles[$index];
-                if (($blackFriday || $palace) && $submit && $roles[$index] === 'product') $positions[$index] = 'product';
+                if (($blackFriday || $palace || $row['id'] === TakeawayPosterRecipe::ID) && $submit && $roles[$index] === 'product') $positions[$index] = 'product';
             }
         } else {
             if ($templateReference) $positions[self::integer($input, 'template_reference_index', 0, 99)] = 'product';
