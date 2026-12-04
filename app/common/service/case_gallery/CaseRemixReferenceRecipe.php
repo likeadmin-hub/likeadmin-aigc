@@ -95,7 +95,7 @@ final class CaseRemixReferenceRecipe
     {
         return match ($template['reference_profile'] ?? '') {
             self::PRODUCT_PROFILE => ['brand_mark'],
-            self::PRODUCT_MODEL_PROFILE => ['product_details', 'brand_mark', 'model_appearance', 'model_styling'],
+            self::PRODUCT_MODEL_PROFILE => ['product_details', 'brand_mark', 'spoken_name', 'model_appearance', 'model_styling'],
             default => ['shoe_style','brand_mark','product_code','model_appearance'],
         };
     }

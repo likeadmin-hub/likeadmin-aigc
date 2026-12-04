@@ -17,7 +17,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const BUILTIN = 'osmanthus-gift';
     private const SNEAKER = 'low-angle-sneaker';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
-    private const SHARED_DEFINITIONS = ['coconut-sparkling-ad','candy-block-drink','high-angle-floating-product','sea-salt-lychee-sparkling'];
+    private const SHARED_DEFINITIONS = [
+        'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
+        'sea-salt-lychee-sparkling', 'noio-speaker-ugc-review',
+    ];
     private const MEDIA = [
         self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
         self::SNEAKER => [
