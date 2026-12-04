@@ -363,6 +363,49 @@ final class CaseRemixTemplatesTest extends TestCase
         Templates::generation(1,'video',['case_remix'=>$request,'reference_images'=>['placeholder']]);
     }
 
+    public function testProductAndModelVideoAppliesOnlyChangedReferenceRoles(): void
+    {
+        $this->createCatalogDatabase('remix_product_model_video_test');
+        $asset = ['tenant_id'=>1,'source'=>0,'type'=>10,'storage_scope'=>'tenant','storage_engine'=>'local','storage_domain'=>'','delete_time'=>0];
+        Db::name('tenant_file')->insertAll([
+            ['id'=>11,'uri'=>'uploads/drink.jpg'] + $asset,
+            ['id'=>12,'uri'=>'uploads/model.jpg'] + $asset,
+        ]);
+        $brief = '用商品图和人物图制作一段街头广告。';
+        $id = Templates::save(1, [
+            'name'=>'悬浮商品','category'=>'品牌广告','kind'=>'video','ratio'=>'3:4','quality'=>'768P','duration'=>9,'status'=>1,
+            'reference_file_id'=>11,'model_reference_file_id'=>12,'preview_kind'=>'video','reference_profile'=>'product_model',
+            'preferred_model_code'=>'minimax-h3','brief'=>$brief,'story'=>'高机位俯拍。{{product_details}}。{{brand_mark}}。{{model_appearance}}。',
+            'variables'=>[
+                ['key'=>'product_details','label'=>'包装外观','default'=>'商品图中的包装'],
+                ['key'=>'brand_mark','label'=>'商品标识','default'=>'可辨认时呈现'],
+                ['key'=>'model_appearance','label'=>'人物外观','default'=>'按模特图保留脸与发型'],
+            ],
+        ]);
+        $request = ['id'=>$id,'version'=>1,'brief_text'=>$brief,'brief_parts'=>json_encode([$brief]),'values'=>[],
+            'asset_ids'=>['template','template:model'],'asset_roles'=>['product','model']];
+        $row = Templates::find(1,$id,Templates::defaults());
+        self::assertSame('768p',$row['quality']);
+        self::assertSame([],CaseProductVision::recognize(1,1,$request)['fields']);
+        $compiled = Templates::generation(1,'video',['case_remix'=>$request,'reference_images'=>['placeholder','placeholder'],
+            'reference_assets'=>array_fill(0,2,['type'=>'image','uri'=>'placeholder','role'=>'reference_image'])],true,$display,1);
+        self::assertSame(['3:4',9,$brief],[$compiled['ratio'],$compiled['duration'],$display]);
+        self::assertStringEndsWith('uploads/drink.jpg',$compiled['reference_assets'][0]['uri']);
+        self::assertStringEndsWith('uploads/model.jpg',$compiled['reference_assets'][1]['uri']);
+        $template = Templates::visionTemplate(1,$request);
+        foreach ([
+            [['upload:result:8','template:model'],['product_details','brand_mark'],[0=>'product']],
+            [['template','upload:result:9'],['model_appearance'],[1=>'model']],
+            [['upload:result:8','upload:result:9'],['product_details','brand_mark','model_appearance'],['product','model']],
+        ] as [$ids,$fields,$roles]) {
+            [$schema,$selected] = CaseRemixReferenceRecipe::visionPlan($template,$ids,$request['asset_roles'],false);
+            self::assertSame($fields,array_keys($schema));
+            self::assertSame($roles,$selected);
+        }
+        $facts = ['product_details'=>'透明瓶','brand_mark'=>'瓶标字样','model_appearance'=>'黑色短发'];
+        self::assertStringEndsWith('高机位俯拍。透明瓶。瓶标字样。黑色短发。',Templates::render($row,[],$brief,true,true,$facts));
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         $this->createCatalogDatabase('remix_test');

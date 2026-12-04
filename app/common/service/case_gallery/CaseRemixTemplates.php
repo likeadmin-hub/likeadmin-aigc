@@ -120,7 +120,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private static function usesRoleBasedReferences(array $row): bool
     {
         return !empty($row['role_based_references']) && ($row['kind'] === 'image'
-            || ($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PROFILE);
+            || in_array($row['reference_profile'] ?? '', CaseRemixReferenceRecipe::CONFIGURABLE_PROFILES, true));
     }
 
     private static function fileUrl(int $tenant, array $file): string
@@ -210,16 +210,23 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             if (isset($current['quality'])) $fields['quality'] = $current['quality'];
             $profile = !empty($current['role_based_references']) ? ($current['reference_profile'] ?? '') : ($params['reference_profile'] ?? '');
-            if (!in_array($profile, ['',CaseRemixReferenceRecipe::PRODUCT_PROFILE], true)) {
+            if ($profile !== '' && !in_array($profile, CaseRemixReferenceRecipe::CONFIGURABLE_PROFILES, true)) {
                 throw new InvalidArgumentException('请选择有效的参考图识别方式');
             }
-            if ($profile === CaseRemixReferenceRecipe::PRODUCT_PROFILE) {
-                if ($fields['model_reference_file_id']) throw new InvalidArgumentException('此识别方式只使用商品参考图');
+            if ($profile !== '') {
+                if ($profile === CaseRemixReferenceRecipe::PRODUCT_PROFILE && $fields['model_reference_file_id']) {
+                    throw new InvalidArgumentException('此识别方式只使用商品参考图');
+                }
                 $fields['reference_profile'] = $profile;
                 if ($fields['kind'] !== ($current['kind'] ?? null) || !isset($fields['quality'])) {
                     $fields['quality'] = $fields['kind'] === 'image' ? '1k' : '480p';
                 }
                 if ($fields['kind'] === 'video') {
+                    $quality = self::text($params, 'quality', 12);
+                    if ($quality !== '' && !preg_match('/^[1-9]\d{0,3}[pk]$/Di', $quality)) {
+                        throw new InvalidArgumentException('请选择有效的视频分辨率');
+                    }
+                    if ($quality !== '') $fields['quality'] = strtolower($quality);
                     $modelCode = self::text($params + ($current ?? []), 'preferred_model_code', 80);
                     if ($modelCode !== '') $fields['preferred_model_code'] = $modelCode;
                 }
@@ -390,7 +397,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 ])['fields'];
                 $direction = $facts['_remix_direction'] ?? '';
                 unset($facts['_remix_direction']);
-                if ($roleBased) $facts = CaseRemixReferenceRecipe::withBriefFacts($facts);
+                if ($roleBased && empty($row['reference_profile'])) $facts = CaseRemixReferenceRecipe::withBriefFacts($facts);
                 [$resolved, $values] = self::resolveBrief($row, $parts, $values, $facts, !$roleBased);
                 $brief = trim($resolved) ?: $brief;
             }

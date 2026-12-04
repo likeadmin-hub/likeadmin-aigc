@@ -8,6 +8,8 @@ use InvalidArgumentException;
 final class CaseRemixReferenceRecipe
 {
     public const PRODUCT_PROFILE = 'product';
+    public const PRODUCT_MODEL_PROFILE = 'product_model';
+    public const CONFIGURABLE_PROFILES = [self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE];
     private const EXTRA = 'extra';
     private const TEMPLATE_IDS = ['product' => 'template', 'model' => 'template:model'];
     private const PRODUCT_FIELDS = [
@@ -15,6 +17,9 @@ final class CaseRemixReferenceRecipe
             'product_details' => '商品图中可见的主商品颜色、材质、结构、包装、装饰和可辨认的具体外观，省略画面构图和广告用语',
             'brand_mark' => '商品自身清晰可辨的品牌字样或标志，或用户明确指定的品牌',
         ],
+    ];
+    private const MODEL_FACE_FIELDS = [
+        'model' => ['model_appearance' => '模特图中可见的脸部外观和发型，省略服装、配饰、姿态和构图'],
     ];
     private const SNEAKER_FIELDS = [
         'product' => [
@@ -61,30 +66,40 @@ final class CaseRemixReferenceRecipe
 
     public static function visionPlan(array $template, array $ids, array $roles, bool $enhance): array
     {
-        $productOnly = self::productOnly($template);
-        $definitions = $productOnly ? self::PRODUCT_FIELDS : self::SNEAKER_FIELDS;
+        $profile = $template['reference_profile'] ?? '';
+        $definitions = match ($profile) {
+            self::PRODUCT_PROFILE => self::PRODUCT_FIELDS,
+            self::PRODUCT_MODEL_PROFILE => self::PRODUCT_FIELDS + self::MODEL_FACE_FIELDS,
+            default => self::SNEAKER_FIELDS,
+        };
         $schema = $references = [];
         foreach ($roles as $index => $role) {
             $fileId = $role === 'model' ? 'model_reference_file_id' : 'reference_file_id';
             $changed = isset($definitions[$role]) && ($ids[$index] !== self::TEMPLATE_IDS[$role]
-                || (!$productOnly && !empty($template[$fileId])));
+                || ($profile === '' && !empty($template[$fileId])));
             if ($changed) $schema += $definitions[$role];
             if ($changed || $enhance) $references[$index] = $role;
         }
         $fields = array_column($template['variables'], 'key', 'key');
-        if (isset($fields['subject'])) $fields += ['shoe_style'=>true, 'model_appearance'=>true];
+        if ($profile === '' && isset($fields['subject'])) $fields += ['shoe_style'=>true, 'model_appearance'=>true];
         return [array_intersect_key($schema, $fields), $references];
     }
 
     public static function privateFields(array $template): array
     {
-        return self::productOnly($template) ? ['brand_mark'] : ['shoe_style','brand_mark','product_code','model_appearance'];
+        return match ($template['reference_profile'] ?? '') {
+            self::PRODUCT_PROFILE => ['brand_mark'],
+            self::PRODUCT_MODEL_PROFILE => ['product_details', 'brand_mark', 'model_appearance'],
+            default => ['shoe_style','brand_mark','product_code','model_appearance'],
+        };
     }
 
     public static function referenceGuide(array $roles, array $template): string
     {
         $uses = ['product'=>'球鞋商品外观及可辨认的标识', 'model'=>'模特形象与穿搭', self::EXTRA=>'补充创作风格'];
-        if (self::productOnly($template)) $uses['product'] = '商品外观及可辨认的标识';
+        $profile = $template['reference_profile'] ?? '';
+        if (in_array($profile, self::CONFIGURABLE_PROFILES, true)) $uses['product'] = '商品外观及可辨认的标识';
+        if ($profile === self::PRODUCT_MODEL_PROFILE) $uses['model'] = '模特的脸部外观与发型';
         $lines = [];
         foreach ($roles as $index => $role) {
             $lines[] = '第'.($index + 1).'张参考图用于'.$uses[$role];
