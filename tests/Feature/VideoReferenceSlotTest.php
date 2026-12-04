@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use app\common\service\ai\ReferenceMentionPromptService as Mentions;
 use app\common\service\app\aigc_video\AigcVideoReferenceAssetService as Assets;
+use app\common\service\app\aigc_video\AigcVideoService;
 use app\common\service\app\aigc_short_drama\ShortDramaCanvasService as Canvas;
 use app\common\service\power\MarketGenerationMeter as Meter;
 use app\common\service\power\MarketGenerationMedia as Media;
@@ -32,6 +33,29 @@ class VideoReferenceSlotTest extends TestCase
         self::assertSame($normalized,Assets::normalize(['reference_assets'=>json_decode(json_encode($normalized),true)]));
         $this->expectExceptionMessage('参考素材数量超出限制');
         Assets::normalize($params,1);
+    }
+
+    public function testHistoryPreviewsFollowSavedSlotsAndLegacyImages(): void
+    {
+        $image = ['uri' => 'uploads/frame.png', 'url' => 'https://fixtures.invalid/frame.png'];
+        $legacyUrl = 'https://fixtures.invalid/legacy.png';
+        $assets = [
+            $image + ['type' => 'image', 'role' => 'first_frame_image'],
+            $this->video('clip'),
+            $image + ['type' => 'image', 'role' => 'last_frame_image'],
+        ];
+        $task = ['reference_assets' => $assets, 'reference_images' => [$legacyUrl]];
+        $method = new ReflectionMethod(AigcVideoService::class, 'appendReferenceImageUrls');
+        $method->invokeArgs(null, [&$task]);
+
+        self::assertSame($assets, $task['reference_assets']);
+        self::assertSame([$image['url'], '', $image['url']], $task['reference_asset_preview_urls']);
+        self::assertSame([$image['url'], $legacyUrl], $task['reference_image_urls']);
+
+        $legacy = ['reference_images' => [$legacyUrl, '', $legacyUrl]];
+        $method->invokeArgs(null, [&$legacy]);
+        self::assertSame([$legacyUrl, '', $legacyUrl], $legacy['reference_asset_preview_urls']);
+        self::assertSame([$legacyUrl], $legacy['reference_image_urls']);
     }
 
     public function testLegacyUiIdsDoNotTurnGraphAliasesIntoExplicitUses(): void

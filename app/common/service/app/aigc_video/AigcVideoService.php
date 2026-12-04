@@ -595,13 +595,16 @@ class AigcVideoService
         return ['task_id' => $task['id'], 'results' => $rows];
     }
 
-    private static function referenceImageUrls(array $referenceImages, array $referenceAssets): array
+    private static function appendReferenceImageUrls(array &$task): void
     {
+        $referenceAssets = (array)($task['reference_assets'] ?? []);
+        $referenceImages = (array)($task['reference_images'] ?? []);
         $urls = [];
-        $append = static function (string $value) use (&$urls): void {
+        $previewUrls = [];
+        $append = static function (string $value) use (&$urls): string {
             $value = trim($value);
             if ($value === '') {
-                return;
+                return '';
             }
             if (!str_starts_with($value, 'http://') && !str_starts_with($value, 'https://') && !str_starts_with($value, 'data:')) {
                 $value = FileService::getFileUrl($value);
@@ -609,21 +612,23 @@ class AigcVideoService
             if ($value !== '' && !in_array($value, $urls, true)) {
                 $urls[] = $value;
             }
+            return $value;
         };
 
+        // Keep the edit previews aligned with the saved slots, including repeated images.
         foreach ($referenceAssets as $asset) {
-            if (!is_array($asset)) {
-                continue;
-            }
-            if (($asset['type'] ?? 'image') !== 'image') {
-                continue;
-            }
-            $append(AigcVideoReferenceAssetService::publicUrl($asset));
+            $previewUrls[] = is_array($asset) && ($asset['type'] ?? 'image') === 'image'
+                ? $append(AigcVideoReferenceAssetService::publicUrl($asset))
+                : '';
         }
         foreach ($referenceImages as $image) {
-            $append((string)$image);
+            $url = $append((string)$image);
+            if (!$referenceAssets) {
+                $previewUrls[] = $url;
+            }
         }
-        return $urls;
+        $task['reference_image_urls'] = $urls;
+        $task['reference_asset_preview_urls'] = $previewUrls;
     }
 
     private static function applyBillingOverride(array $estimate, int $quantity, array $billingOverride = []): array
@@ -742,10 +747,7 @@ class AigcVideoService
             $row['video_url'] = (string)($first['video_url'] ?? '');
             $row['width'] = (int)($first['width'] ?? 0);
             $row['height'] = (int)($first['height'] ?? 0);
-            $row['reference_image_urls'] = self::referenceImageUrls(
-                (array)($row['reference_images'] ?: []),
-                (array)($row['reference_assets'] ?: [])
-            );
+            self::appendReferenceImageUrls($row);
         }
         self::appendRequestDurations($rows);
         $rows = \app\common\service\ai\GenerationWorkSourceService::appendRows($rows, self::APP_CODE);
@@ -778,10 +780,7 @@ class AigcVideoService
         $data = $history[0];
         self::appendTaskModelDisplay($data);
         $data['results'] = self::existingResultRows($tenantId, $userId, $taskId);
-        $data['reference_image_urls'] = self::referenceImageUrls(
-            (array)($data['reference_images'] ?: []),
-            (array)($data['reference_assets'] ?: [])
-        );
+        self::appendReferenceImageUrls($data);
         return GenerationTaskResultService::appendBusiness($data,(int)$task['app_task_id'],(int)$task['tenant_id'],(int)$task['user_id']);
     }
 
@@ -926,10 +925,7 @@ class AigcVideoService
             $task['video_url'] = (string)($first['video_url'] ?? '');
             $task['width'] = (int)($first['width'] ?? 0);
             $task['height'] = (int)($first['height'] ?? 0);
-            $task['reference_image_urls'] = self::referenceImageUrls(
-                (array)($task['reference_images'] ?: []),
-                (array)($task['reference_assets'] ?: [])
-            );
+            self::appendReferenceImageUrls($task);
         }
         self::appendRequestDurations($tasks);
         return \app\common\service\ai\GenerationWorkSourceService::appendRows($tasks, self::APP_CODE);
