@@ -163,8 +163,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','品牌广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -742,6 +742,54 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(1, Db::name('tenant_config')->where('type', 'case_gallery_remix_category')->count());
     }
 
+    public function testBlackFridayTemplateKeepsTheFullSourceAndUsesTheHeadphonesAsItsProduct(): void
+    {
+        $this->createCatalogDatabase('remix_black_friday');
+        $id = 'black-friday-helicopter-fooh';
+        $row = Templates::defaults()[$id];
+        self::assertSame('9adb4dbc49f407c6ec1abc89a697f978fb7e30dc1b6f7be7a039e431b402b088', hash('sha256', $row['story']));
+        $templates = array_column(Templates::rows(1, true), null, 'id');
+        $public = $templates[$id];
+        self::assertTrue($public['builtin']);
+        self::assertSame($templates['truck-bridge-product-freeze']['category_id'], $public['category_id']);
+        self::assertSame(['电商广告','video','3:4','720p',10,'bytedance-seedance-2-5'], [
+            $public['category'], $public['kind'], $public['ratio'], $public['quality'], $public['duration'], $public['preferred_model_code'],
+        ]);
+        self::assertStringEndsWith('270c9f1c42a4fb5ca17c2efda1d57f45a39a632cae656cf4da3dd985e5d11dfa.jpg', $public['reference_url']);
+        self::assertStringEndsWith('80dc1748d05b1027eef51435c5f269b1cdd83d2e66fb7b759742f5ddb68d35a4.mp4', $public['preview_url']);
+        self::assertSame('', $public['model_reference_url']);
+
+        $parts = ['商品外观：', ['field'=>'product_details'], '。箱体活动文案：', ['field'=>'campaign_text'], '。'];
+        $values = array_column($row['variables'], 'default', 'key');
+        [$brief] = Templates::resolveBrief($row, $parts, $values, []);
+        $request = [
+            'case_remix'=>[
+                'id'=>$id, 'version'=>$row['version'], 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+                'values'=>$values, 'brief_text'=>$brief, 'brief_parts'=>json_encode($parts, JSON_THROW_ON_ERROR),
+            ],
+            'reference_images'=>['client-sample'],
+            'reference_assets'=>[['type'=>'image','uri'=>'client-sample','role'=>'reference_image']],
+        ];
+        $prepared = Templates::generation(1, 'video', $request, true, $display, 1);
+        self::assertStringEndsWith($row['story'], $prepared['prompt']);
+        self::assertStringContainsString('BLACK FRIDAY', $prepared['prompt']);
+        self::assertSame([$public['reference_url']], $prepared['reference_images']);
+        self::assertSame($public['reference_url'], $prepared['reference_assets'][0]['uri']);
+
+        $request['case_remix']['asset_ids'] = ['upload:result:9'];
+        $request['reference_images'] = ['uploads/new-product.jpg'];
+        $request['reference_assets'][0]['uri'] = 'uploads/new-product.jpg';
+        $replaced = Templates::generation(1, 'video', $request);
+        self::assertStringNotContainsString($values['product_details'], $replaced['prompt']);
+        self::assertStringContainsString('BLACK FRIDAY', $replaced['prompt']);
+        self::assertStringEndsWith($row['story'], $replaced['prompt']);
+        self::assertSame(['uploads/new-product.jpg'], $replaced['reference_images']);
+        $template = Templates::visionTemplate(1, $row);
+        [$schema, $roles] = CaseRemixReferenceRecipe::visionPlan($template, ['upload:result:9'], ['product'], false);
+        self::assertSame(['product_details'], array_keys($schema));
+        self::assertSame(['product'], $roles);
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         $this->createCatalogDatabase('remix_test');
@@ -843,9 +891,9 @@ final class CaseRemixTemplatesTest extends TestCase
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(10, Templates::rows(2, true));
+        self::assertCount(11, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

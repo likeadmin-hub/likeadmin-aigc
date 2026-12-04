@@ -1,0 +1,57 @@
+{
+  "id": "black-friday-helicopter-fooh",
+  "version": 1,
+  "category": "电商广告",
+  "name": "黑五直升机快递盒街头特效广告",
+  "brief": "参考商品图制作10秒黑五直升机快递盒街头特效广告。\n商品外观：{{product_details}}。\n箱体活动文案：{{campaign_text}}。",
+  "story": "图1为本次用户上传商品的唯一外观参考，品牌、颜色、形状、包装、图案、材质及配件以图为准，不沿用示例商品。\n### Timestamped prompts - 0-10s：中景低角度仰拍长镜头。晴朗白天下，一架黑色军用直升机吊运印有本次已确认活动文案、配色取自图1的巨型快递盒飞越洛杉矶街头；镜头轻微上摇跟随，斑马线上行人正常穿行。箱体在不带其他品牌标识的门店上方开启底部翻板，倾泻下数个图1同款巨型商品及已确认关联元素，未提供关联元素则仅商品与纸箱碎片，呈现逼真的混合现实（FOOH）街头装置特效。 ### Color / Lighting - 色彩科学：类比色与多场景混合。前半段户外实景为高调日光色温，暖黄与明蓝天空对立；雪山段为单色系冷蓝调（Monochromatic Blue），暗部下沉深黑；屏幕录制主体为高调偏白（High-key）标准 sRGB 显示色彩。 - 全局布光：街景部分为硬质太阳直射光（高角度顺光/侧光），地面产生清晰投射硬阴影；CGI 模型材质精准匹配环境日光漫射；录屏界面为扁平无影的显示器漫射光。 - 后期质感：数字高清录屏质感，CGI 物体边缘带有细腻的环境反射与景深合成处理，画面干净利落。 ### Music / SFX - 无明确音乐或音效 ### Dialogue / voice-over - 无明确台词或旁白",
+  "source": {
+    "url": "https://www.oiioii.tv/template/d8d285fb-0568-5f6a-89c3-19d0e0d5a26d",
+    "brief": "参考上传视频制作10秒黑五直升机快递盒街头特效广告。"
+  },
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 10,
+  "sort": 84,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "黑色头戴式耳机，圆形软耳罩与金色饰件"
+    },
+    {
+      "key": "campaign_text",
+      "label": "箱体活动文案",
+      "default": "BLACK FRIDAY"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "product_details": "以本次商品图中清晰可见的颜色、轮廓、标识、材质和结构为准"
+  },
+  "quality": "720p",
+  "preferred_model_code": "bytedance-seedance-2-5",
+  "reference_profile": "product",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/270c9f1c42a4fb5ca17c2efda1d57f45a39a632cae656cf4da3dd985e5d11dfa.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/80dc1748d05b1027eef51435c5f269b1cdd83d2e66fb7b759742f5ddb68d35a4.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}
