@@ -10,12 +10,11 @@ use InvalidArgumentException;
 final class PosterTemplateService extends TenantImageTemplateCatalog
 {
     protected const TYPE = 'aigc_poster_remake_template';
-    private const LOCAL_COVER_DIR = '/resource/image/apps/aigc_poster_remake/templates/';
     private const PUBLIC_COVER_ORIGIN = 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com';
     private const COVERS = [
         'pop_print' => self::PUBLIC_COVER_ORIGIN.'/poster-templates/pop-print/v3-1322c7adadb1.webp',
-        'studio_still_life' => self::LOCAL_COVER_DIR.'studio-still-life.jpg',
-        'pace_shift' => self::LOCAL_COVER_DIR.'pace-shift.jpg',
+        'studio_still_life' => self::PUBLIC_COVER_ORIGIN.'/uploads/builtin/inspiration-shared/e1afe33785e80d06979aa0999a8b9f1f12351837cef24ceb37c3eff2c03b1b0c.jpg',
+        'pace_shift' => self::PUBLIC_COVER_ORIGIN.'/uploads/builtin/inspiration-shared/f24f1432c2945abeed2d195e72c73fa0ef3a43c58a04392d28480606df2e165d.jpg',
     ];
 
     public static function covers(int $tenant, array $rows): array

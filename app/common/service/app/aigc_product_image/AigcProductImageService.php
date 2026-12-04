@@ -777,6 +777,9 @@ class AigcProductImageService
     private static function formatTemplate(array $row): array
     {
         $row['vip'] = (int)($row['vip'] ?? 0);
+        static $legacyImages;
+        $legacyImages ??= array_column(self::defaultTemplates(), 'image', 'legacy_image');
+        $row['image'] = $legacyImages[$row['image'] ?? ''] ?? ($row['image'] ?? '');
         $row['image_url'] = self::imageUrl((string)($row['image'] ?? ''));
         return $row;
     }
@@ -888,16 +891,16 @@ class AigcProductImageService
     private static function defaultTemplates(): array
     {
         return [
-            ['category_code' => 'beauty', 'name' => '柔光白底', 'image' => 'https://unsplash.com/photos/7XAYt9xX73s/download?force=true&w=640'],
-            ['category_code' => 'beauty', 'name' => '叶影留白', 'image' => 'https://unsplash.com/photos/QeYnt0Zsz7M/download?force=true&w=640', 'vip' => 1],
-            ['category_code' => 'food', 'name' => '纸感静物', 'image' => 'https://unsplash.com/photos/-s6awWWQgUY/download?force=true&w=640'],
-            ['category_code' => 'computer', 'name' => '窗光桌面', 'image' => 'https://images.unsplash.com/photo-1517705008128-361805f42e86?auto=format&fit=crop&w=640&q=80', 'vip' => 1],
-            ['category_code' => 'digital', 'name' => '石纹台面', 'image' => 'https://images.unsplash.com/photo-1524758631624-e2822e304c36?auto=format&fit=crop&w=640&q=80'],
-            ['category_code' => 'shoes', 'name' => '柔米展台', 'image' => 'https://unsplash.com/photos/MK7gTkCBAnU/download?force=true&w=640', 'vip' => 1],
-            ['category_code' => 'bags', 'name' => '暖金展台', 'image' => 'https://unsplash.com/photos/dlEzfHZm5PE/download?force=true&w=640'],
-            ['category_code' => 'digital', 'name' => '多层展台', 'image' => 'https://unsplash.com/photos/XMQrrz88O1o/download?force=true&w=640', 'vip' => 1],
-            ['category_code' => 'food', 'name' => '暖橙橱窗', 'image' => 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=640&q=80'],
-            ['category_code' => 'home', 'name' => '拱影展台', 'image' => 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=640&q=80'],
+            ['category_code' => 'beauty', 'name' => '柔光白底', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/3ed0f34ea7566268f6b1411b1f84ea1ac3839685fbc7c0da89640c4ff2328ba8.jpg', 'legacy_image' => 'https://unsplash.com/photos/7XAYt9xX73s/download?force=true&w=640'],
+            ['category_code' => 'beauty', 'name' => '叶影留白', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/06bbd28b0c469f5901df9f18c5f9c2a22a3a51efc0576df28a6a12d1013f0e8e.jpg', 'legacy_image' => 'https://unsplash.com/photos/QeYnt0Zsz7M/download?force=true&w=640', 'vip' => 1],
+            ['category_code' => 'food', 'name' => '纸感静物', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/6ef59af8fdb24aa450d3b0806ea93d1829ff45e2d85a5a31265ae1879ed1c88c.jpg', 'legacy_image' => 'https://unsplash.com/photos/-s6awWWQgUY/download?force=true&w=640'],
+            ['category_code' => 'computer', 'name' => '窗光桌面', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/495d2a248ec82c5be43d1e04b55e995c947894341b98a26cf56b86475f13c31f.jpg', 'legacy_image' => 'https://images.unsplash.com/photo-1517705008128-361805f42e86?auto=format&fit=crop&w=640&q=80', 'vip' => 1],
+            ['category_code' => 'digital', 'name' => '石纹台面', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/d7d84ae109658dbfc7a2ca63918156810920cf040e67239b4a7c2aca58fdfca6.jpg', 'legacy_image' => 'https://images.unsplash.com/photo-1524758631624-e2822e304c36?auto=format&fit=crop&w=640&q=80'],
+            ['category_code' => 'shoes', 'name' => '柔米展台', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/255a76d8294f7c73aeb0f4f94eea7246b5afcf29a52b674c37e5f4057e34ee57.jpg', 'legacy_image' => 'https://unsplash.com/photos/MK7gTkCBAnU/download?force=true&w=640', 'vip' => 1],
+            ['category_code' => 'bags', 'name' => '暖金展台', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/501d43acaa1d105e2ff20ee5bef012fdcf8cae54151191556e915ad3714edb7f.jpg', 'legacy_image' => 'https://unsplash.com/photos/dlEzfHZm5PE/download?force=true&w=640'],
+            ['category_code' => 'digital', 'name' => '多层展台', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/2696dba0d679d9b250938c406caa36d88017f2ac06a59eb64b4d2b8b916aedce.jpg', 'legacy_image' => 'https://unsplash.com/photos/XMQrrz88O1o/download?force=true&w=640', 'vip' => 1],
+            ['category_code' => 'food', 'name' => '暖橙橱窗', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/5a211010556f2ca99deb2137d5cc22b2528d681eb68bdab4d104c8eb94c04ca5.jpg', 'legacy_image' => 'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=640&q=80'],
+            ['category_code' => 'home', 'name' => '拱影展台', 'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/adf7fdd40d9af9da91510be7f30bc43017d2ce419db972738212fb179453cf9b.jpg', 'legacy_image' => 'https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=640&q=80'],
         ];
     }
 

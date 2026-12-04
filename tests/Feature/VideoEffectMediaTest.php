@@ -23,7 +23,7 @@ final class VideoEffectMediaTest extends TestCase
         $registry = [$id=>['poster'=>$file,'video'=>$file]];
         $url = static fn($file)=>'/'.$file['uri'];
         $result = Media::resolve($defaults, $defaults, $registry, $url);
-        self::assertSame('/'.$file['uri'], $result[0]['poster']);
+        self::assertSame($defaults[0]['poster'], $result[0]['poster']);
         self::assertSame($defaults[0]['instruction'], $result[0]['instruction']);
         $custom = $defaults;
         $custom[0]['poster'] = 'https://tenant.example/custom.webp';
@@ -35,14 +35,14 @@ final class VideoEffectMediaTest extends TestCase
         self::assertSame($defaults[0]['poster'], Media::resolve($defaults, $defaults, $registry, $url)[0]['poster']);
     }
 
-    public function testSavedManagedCloudPreviewGetsAFreshSignedUrl(): void
+    public function testSavedManagedCloudPreviewUsesPortableDefaultAndForeignHostIsPreserved(): void
     {
         $defaults = array_slice(Effects::defaults(), 0, 1);
         $saved = $defaults;
         $saved[0]['poster'] = 'https://storage.example/previews/demo.webp?expired-signature=old';
         $registry = [$saved[0]['id']=>['poster'=>['uri'=>'previews/demo.webp','storage_scope'=>'platform','storage_engine'=>'qcloud','storage_domain'=>'https://storage.example']]];
         $result = Media::resolve($saved, $defaults, $registry, static fn($file)=>'https://storage.example/'.$file['uri'].'?signature=new');
-        self::assertStringEndsWith('?signature=new', $result[0]['poster']);
+        self::assertSame($defaults[0]['poster'], $result[0]['poster']);
         $saved[0]['poster'] = 'https://tenant.example/previews/demo.webp';
         self::assertSame($saved, Media::resolve($saved, $defaults, $registry, static fn()=>'/unexpected'));
     }
@@ -61,6 +61,10 @@ final class VideoEffectMediaTest extends TestCase
         self::assertSame($expected, Media::resolve($saved, $defaults, [], static fn()=>'/unused'));
         self::assertSame($expected, Media::resolve($expected, $defaults, [], static fn()=>'/unused'));
 
+        $previousOss = $saved;
+        $previousOss[0]['poster'] = 'https://opcaigclikeadmin.oss-cn-shenzhen.aliyuncs.com/uploads/images/20261012/20261012042036ec46d2128.webp';
+        self::assertSame($expected, Media::resolve($previousOss, $defaults, [], static fn()=>'/unused'));
+
         $saved[0]['poster'] .= '?tenant-edit=1';
         $saved[0]['video'] = '';
         self::assertSame($saved, Media::resolve($saved, $defaults, [], static fn()=>'/unused'));
@@ -69,7 +73,7 @@ final class VideoEffectMediaTest extends TestCase
         self::assertSame($custom, Media::resolve($custom, $defaults, [], static fn()=>'/unused'));
     }
 
-    public function testCurrentStorageOverridesShippedAndLegacyDefaultPreviews(): void
+    public function testLocalRegistryDoesNotShadowPortablePublicPreviews(): void
     {
         $defaults = array_slice(Effects::defaults(), 0, 1);
         $saved = $defaults;
@@ -77,7 +81,7 @@ final class VideoEffectMediaTest extends TestCase
         $file = ['uri'=>'platform/poster.webp','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>''];
         $registry = [$saved[0]['id']=>['poster'=>$file]];
         $result = Media::resolve($saved, $defaults, $registry, static fn($file)=>'/'.$file['uri']);
-        self::assertSame('/platform/poster.webp', $result[0]['poster']);
+        self::assertSame($defaults[0]['poster'], $result[0]['poster']);
         self::assertSame($defaults[0]['video'], $result[0]['video']);
     }
 }

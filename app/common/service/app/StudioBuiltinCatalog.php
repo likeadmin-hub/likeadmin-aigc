@@ -11,6 +11,13 @@ final class StudioBuiltinCatalog
     public const APPS=['aigc_story_commerce','aigc_store_visit','aigc_video_replication'];
     // Old motion-sync drafts can still reference media pinned by these definitions.
     private const LEGACY_MEDIA_APP = 'aigc_motion_sync';
+    // Exact historical objects mirrored to the project COS. Other OSS receipts keep their own origin.
+    private const MIRRORED_STORY_KEYS = [
+        'uploads/images/20261110/202611100102469cdc98051.png',
+        'uploads/aigc_video/20261111/202611112120333f3dd3690.mp4',
+        'uploads/images/20261110/20261110142626cf46e8237.png',
+        'uploads/aigc_video/20261111/20261111124812aba024742.mp4',
+    ];
     private static array $directories=[];
     private static array $memo=[];
     public static function assertApp(string $app): void {if(!in_array($app,self::APPS,true))throw new InvalidArgumentException('应用不支持此内置模板入口');}
@@ -63,7 +70,15 @@ final class StudioBuiltinCatalog
     {
         if(!in_array($engine,['aliyun','qcloud','qiniu'],true)||$domain==='')return null;
         foreach([...self::APPS,self::LEGACY_MEDIA_APP] as $app)foreach(self::all($app) as $entry)foreach(self::assets($app,$entry) as $a)
-            if($a['uri']===ltrim($uri,'/')&&$a['storage_engine']===$engine&&$a['storage_domain']===rtrim($domain,'/'))return $a;
+            if($a['uri']===ltrim($uri,'/')&&$a['storage_engine']===$engine&&$a['storage_domain']===rtrim($domain,'/')){
+                if ($app === 'aigc_story_commerce' && $engine === 'aliyun'
+                    && $a['storage_domain'] === 'https://opcaigclikeadmin.oss-cn-shenzhen.aliyuncs.com'
+                    && in_array($a['uri'], self::MIRRORED_STORY_KEYS, true)) {
+                    $a['storage_engine'] = 'qcloud';
+                    $a['storage_domain'] = 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com';
+                }
+                return $a;
+            }
         return null;
     }
     public static function mediaUrl(string $uri,string $engine,string $domain): ?string

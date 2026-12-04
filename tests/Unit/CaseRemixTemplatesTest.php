@@ -952,12 +952,12 @@ final class CaseRemixTemplatesTest extends TestCase
         $defaults = Templates::defaults();
         $row = reset($defaults);
         $id = $row['id'];
-        $art = 'resource/image/case-gallery/cherry-blossom-pastries.png';
-        self::assertFileExists(public_path().$art);
+        $art = $row['shared_media']['product']['storage_domain'].'/'.$row['shared_media']['product']['uri'];
         self::assertSame(array_column(Templates::rows(1, true), null, 'id')[$id]['id'], array_column(Templates::rows(2, true), null, 'id')[$id]['id']);
         $public = array_column(Templates::rows(1, true), null, 'id')[$id];
-        self::assertStringEndsWith($art, $public['reference_url']);
-        self::assertSame(public_path().$art, Templates::visionReference(1, Templates::visionTemplate(1, $public))['builtin_file']);
+        self::assertSame($art, $public['reference_url']);
+        self::assertSame($art, Templates::visionReference(1, Templates::visionTemplate(1, $public))['url']);
+        self::assertSame($art, array_column(Templates::rows(2, true), null, 'id')[$id]['reference_url']);
         $preview = $row['shared_media']['preview'];
         self::assertSame($preview['storage_domain'].'/'.$preview['uri'], $public['preview_url']);
         self::assertSame('', $public['story']);
@@ -1018,7 +1018,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('「山茶礼盒。」', $compiled['prompt']);
         self::assertSame('9:16', $compiled['ratio']);
         self::assertSame(10, $compiled['duration']);
-        self::assertStringEndsWith($art, $compiled['reference_images'][0]);
+        self::assertSame($art, $compiled['reference_images'][0]);
         self::assertSame('uploads/second.png', $compiled['reference_images'][1]);
         self::assertSame($edited['reference_assets'][1], $compiled['reference_assets'][1]);
         self::assertSame(['prompt'=>'普通提示词'], Templates::generation(1, 'video', ['prompt'=>'普通提示词']));

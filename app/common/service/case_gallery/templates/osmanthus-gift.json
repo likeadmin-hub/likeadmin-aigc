@@ -64,6 +64,13 @@
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
       "type": "video"
+    },
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/a2977a55aa7a045e4f2a1308695ae2cc9f6b22ca03844b1b7b5ae728570d6213.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
     }
   }
 }

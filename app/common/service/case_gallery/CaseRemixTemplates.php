@@ -7,7 +7,6 @@ use app\common\service\app\TenantImageTemplateCatalog;
 use app\common\service\app\StudioBuiltinCatalog;
 use app\common\service\FileService;
 use app\common\service\WorkspaceMediaPickerService;
-use app\common\service\storage\BuiltinReferenceImage;
 use app\common\enum\FileEnum;
 use think\facade\Db;
 use InvalidArgumentException;
@@ -20,17 +19,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const LYCHEE = 'sea-salt-lychee-sparkling';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
-        'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
+        self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID,
-    ];
-    private const MEDIA = [
-        self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
-        self::SNEAKER => [
-            'product'=>'resource/image/case-gallery/sneaker-poster/sneaker.jpg',
-            'model'=>'resource/image/case-gallery/sneaker-poster/model.jpg',
-            'preview'=>'resource/image/case-gallery/sneaker-poster/poster.jpg',
-        ],
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -40,7 +31,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         static $rows;
         if ($rows === null) {
             $rows = [];
-            foreach ([...array_keys(self::MEDIA), ...self::SHARED_DEFINITIONS] as $name) {
+            foreach (self::SHARED_DEFINITIONS as $name) {
                 $row = json_decode(file_get_contents(__DIR__.'/templates/'.$name.'.json'), true, 512, JSON_THROW_ON_ERROR);
                 if (isset($row['shared_media'])) $row['shared_media'] = array_map([StudioBuiltinCatalog::class,'publicAsset'], $row['shared_media']);
                 $rows[$row['id']] = $row;
@@ -145,9 +136,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function builtinMedia(array $defaults, string $id, string $role): ?array
     {
-        if (isset($defaults[$id]['shared_media'][$role])) return $defaults[$id]['shared_media'][$role];
-        $uri = self::MEDIA[$id][$role] ?? '';
-        return $uri === '' ? null : ['uri'=>$uri,'storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'','type'=>'image'];
+        return $defaults[$id]['shared_media'][$role] ?? null;
     }
 
     public static function sharedMediaUrl(string $uri, string $engine, string $domain): ?string
@@ -173,8 +162,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $file = self::files($tenant)->where('id', $id)->find();
             if ($file) return $file + ['url'=>self::fileUrl($tenant, $file)];
         } elseif ($file = self::builtinMedia(self::defaults(), $template['id'], $role)) {
-            if ($file['storage_engine'] !== 'local') return $file + ['url'=>self::fileUrl($tenant, $file)];
-            return ['builtin_file'=>public_path().$file['uri'], 'builtin_uri'=>$file['uri']];
+            return $file + ['url'=>self::fileUrl($tenant, $file)];
         }
         throw new InvalidArgumentException('模板商品参考图已失效，请替换图片');
     }
@@ -613,9 +601,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $ref = ($blackFriday || $palace || $cats) && CaseRemixReferenceRecipe::templateRole($input['asset_ids'][$index]) === null
                 ? WorkspaceMediaPickerService::resolve($tenant, $user, $input['asset_ids'][$index])
                 : self::visionReference($tenant, $row, $role);
-            $uri = $ref['url'] ?? ($submit
-                ? BuiltinReferenceImage::providerUrl($tenant, $ref['builtin_uri'], 'uploads/builtin/case_gallery', 'case-remix-art:', '内置参考图暂时无法同步至存储')
-                : FileService::getFileUrlByStorage($ref['builtin_uri'], 'platform', 'local', '', $tenant));
+            $uri = $ref['url'];
             $images = $params['reference_images'] ?? [];
             if (!is_array($images) || !array_is_list($images) || ($index > 0 && !isset($images[$index]))) throw new InvalidArgumentException('请核对参考素材顺序');
             $images[$index] = $uri;

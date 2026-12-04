@@ -48,7 +48,7 @@ final class StoreVisitVoiceAndStarterTest extends TestCase
     public function testTenScriptStartersHaveLocalCoversAndNoForeignInputMedia(): void
     {
         $rows=Starters::all();self::assertCount(10,$rows);self::assertCount(10,array_unique(array_column($rows,'id')));
-        foreach($rows as$row){self::assertLessThan(0,$row['id']);self::assertSame($row,Starters::find($row['id']));self::assertNotEmpty($row['script']);self::assertStringStartsWith('resource/image/apps/aigc_store_visit/inspirations/',$row['cover']);self::assertFileExists(dirname(__DIR__,2).'/public/'.$row['cover']);self::assertArrayNotHasKey('images',$row);self::assertArrayNotHasKey('reference_audio',$row);}
+        foreach($rows as$row){self::assertLessThan(0,$row['id']);self::assertSame($row,Starters::find($row['id']));self::assertNotEmpty($row['script']);self::assertStringStartsWith('https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/inspiration-shared/',$row['cover']);self::assertArrayNotHasKey('images',$row);self::assertArrayNotHasKey('reference_audio',$row);}
         self::assertNull(Starters::find(1));
     }
     public function testPersonalVoiceCannotLeakIntoPortablePublishedTemplates(): void
