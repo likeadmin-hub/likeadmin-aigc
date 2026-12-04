@@ -11,19 +11,29 @@ final class CaseRemixCategories
     private const TYPE = 'case_gallery_remix_category';
     public const MEDIA = ['image'=>'图片', 'video'=>'视频'];
 
-    public static function templateCategoryId(array $row): string
-    {
-        // Templates predating category management store only the original name.
-        return $row['category_id'] ?? 'legacy_'.substr(hash('sha256', $row['category']), 0, 32);
-    }
-
-    public static function names(int $tenant, array $templates): array
+    public static function assign(int $tenant, array &$templates): array
     {
         $stored = Db::name('tenant_config')->where(['tenant_id'=>$tenant, 'type'=>self::TYPE])
             ->order('id')->column('value', 'name');
-        $names = self::MEDIA;
+        $registered = $stored;
         foreach ($templates as $row) {
-            $names[self::templateCategoryId($row)] ??= $row['category'];
+            if (isset($row['category_id'])) $registered[$row['category_id']] ??= $row['category'];
+        }
+        $registeredByName = [];
+        foreach (array_diff_key($registered, self::MEDIA) as $id => $name) {
+            $registeredByName[mb_strtolower(trim($name))] ??= $id;
+        }
+        $names = self::MEDIA;
+        foreach ($templates as &$row) {
+            if (!isset($row['category_id'])) {
+                $name = $row['category'];
+                $legacyId = 'legacy_'.substr(hash('sha256', $name), 0, 32);
+                // A registered legacy ID may have been renamed. Preserve that membership.
+                $row['category_id'] = isset($registered[$legacyId]) ? $legacyId
+                    : ($registeredByName[mb_strtolower(trim($name))] ?? $legacyId);
+            }
+            $id = $row['category_id'];
+            $names[$id] ??= $registered[$id] ?? $row['category'];
         }
         return array_replace($names, $stored);
     }
@@ -72,7 +82,8 @@ final class CaseRemixCategories
 
     private static function tenantNames(int $tenant): array
     {
-        return self::names($tenant, CaseRemixTemplates::catalog($tenant, CaseRemixTemplates::defaults()));
+        $templates = CaseRemixTemplates::catalog($tenant, CaseRemixTemplates::defaults());
+        return self::assign($tenant, $templates);
     }
 
     private static function name($value): string

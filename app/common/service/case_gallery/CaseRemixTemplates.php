@@ -57,13 +57,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     {
         $defaults = self::defaults();
         $rows = static::catalog($tenant, $defaults);
+        $categories = CaseRemixCategories::assign($tenant, $rows);
         if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
-        $categories = CaseRemixCategories::names($tenant, $rows);
         $ids = array_filter(array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'model_reference_file_id'), array_column($rows, 'preview_file_id')));
         $files = $ids ? self::mediaFiles($tenant)->whereIn('id', $ids)->column('uri,storage_scope,storage_engine,storage_domain', 'id') : [];
         foreach ($rows as &$row) {
             $row = self::currentRecipe($row, $defaults);
-            $row['category_id'] = CaseRemixCategories::templateCategoryId($row);
             $row['category'] = $categories[$row['category_id']];
             $row['builtin'] = isset($defaults[$row['id']]);
             foreach (['reference'=>'product', 'model_reference'=>'model', 'preview'=>'preview'] as $field => $role) {

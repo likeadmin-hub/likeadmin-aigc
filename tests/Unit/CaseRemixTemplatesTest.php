@@ -715,6 +715,33 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($public['category_id'], $saved['category_id']);
     }
 
+    public function testNewBuiltinsReuseTheExistingTenantCategoryByName(): void
+    {
+        $this->createCatalogDatabase('remix_existing_tenant_category');
+        $label = '品牌广告';
+        $legacySiteId = 'legacy_bb0bf751caf79f65da609d4090d6397c';
+        Db::name('tenant_config')->insert([
+            'tenant_id'=>1, 'type'=>'case_gallery_remix_category', 'name'=>$legacySiteId, 'value'=>$label,
+        ]);
+        $sneaker = Templates::defaults()['low-angle-sneaker'];
+        $sneaker['category_id'] = $legacySiteId;
+        Db::name('tenant_config')->insert([
+            'tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$sneaker['id'], 'value'=>json_encode($sneaker),
+        ]);
+
+        $admin = Templates::listing(1, false);
+        $matchingTabs = array_values(array_filter($admin['categories'], static fn(array $category): bool => $category['name'] === $label));
+        self::assertSame([['id'=>$legacySiteId,'name'=>$label]], $matchingTabs);
+        foreach ([$admin['lists'], Templates::rows(1, true)] as $templates) {
+            $rows = array_column($templates, null, 'id');
+            self::assertSame($legacySiteId, $rows['chocolate-cookie-stack-poster']['category_id']);
+            self::assertSame($legacySiteId, $rows['low-angle-sneaker']['category_id']);
+        }
+        $otherTenant = array_column(Templates::rows(2, true), null, 'id');
+        self::assertNotSame($legacySiteId, $otherTenant['chocolate-cookie-stack-poster']['category_id']);
+        self::assertSame(1, Db::name('tenant_config')->where('type', 'case_gallery_remix_category')->count());
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         $this->createCatalogDatabase('remix_test');
