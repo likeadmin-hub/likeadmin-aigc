@@ -1,6 +1,6 @@
 {
   "id": "low-angle-sneaker",
-  "version": 2,
+  "version": 5,
   "name": "低视角球鞋海报",
   "category": "品牌广告",
   "kind": "image",
@@ -27,5 +27,28 @@
     { "key": "product_code", "label": "商品编号", "default": "无法确认时省略编号" },
     { "key": "barcode", "label": "条码图形", "default": "装饰性条码线条" },
     { "key": "accent_rule", "label": "标语装饰", "default": "红色短下划线" }
-  ]
+  ],
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/38f512035491cb4fedd1c20bfcdd1ad45956ac37c49c8a4fdf836def83510bf2.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/3c924b090844fb9dc28abe48b5c92c5afca75d6dcce3af955f84929b31dd33ea.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/4a30882687357bda809d6e3d99e8d68c9202dfd822a60b807d0cde2183d107f7.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
 }

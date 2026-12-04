@@ -138,6 +138,8 @@ final class CaseRemixTemplatesTest extends TestCase
     public function testCategoryManagementFollowsTenantAndPreservesTemplateMembership(): void
     {
         $this->createCatalogDatabase('remix_categories_test');
+        $row = array_replace(Templates::defaults()['osmanthus-gift'], ['category'=>'商品展示']);
+        Db::name('tenant_config')->insert(['tenant_id'=>1,'type'=>'case_gallery_remix','name'=>$row['id'],'value'=>json_encode($row)]);
         $row = Templates::rows(1, false)[0];
         $builtinCategory = $row['category_id'];
         // Existing site-authored templates shared a name before a category ID was stored.
@@ -151,7 +153,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
         self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
         self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
-        self::assertSame(['图片','视频','商品展示','电商广告','品牌广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
+        self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
         self::assertSame(['image'=>'摄影','video'=>'影片'], Templates::listing(1, true)['media_categories']);
@@ -206,9 +208,9 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringNotContainsString('{{', $recognized);
         self::assertSame('品牌广告', $poster['category']);
         self::assertSame('', $poster['story']);
-        foreach (['reference_url'=>'sneaker.jpg', 'model_reference_url'=>'model.jpg', 'preview_url'=>'poster.jpg'] as $field => $name) {
-            self::assertStringEndsWith('/sneaker-poster/'.$name, $poster[$field]);
-            self::assertFileExists(public_path().'resource/image/case-gallery/sneaker-poster/'.$name);
+        foreach (['reference_url'=>'product', 'model_reference_url'=>'model', 'preview_url'=>'preview'] as $field => $role) {
+            $media = Templates::defaults()[$id]['shared_media'][$role];
+            self::assertSame($media['storage_domain'].'/'.$media['uri'], $poster[$field]);
         }
         $input = ['id'=>$id, 'version'=>$poster['version'], 'values'=>[], 'brief_text'=>'春季球鞋', 'brief_parts'=>'["春季球鞋"]',
             'asset_ids'=>['template','template:model'], 'asset_roles'=>['product','model']];
@@ -457,7 +459,8 @@ final class CaseRemixTemplatesTest extends TestCase
         $public = array_column(Templates::rows(1, true), null, 'id')[$id];
         self::assertStringEndsWith($art, $public['reference_url']);
         self::assertSame(public_path().$art, Templates::visionReference(1, Templates::visionTemplate(1, $public))['builtin_file']);
-        self::assertSame('', $public['preview_url']);
+        $preview = $row['shared_media']['preview'];
+        self::assertSame($preview['storage_domain'].'/'.$preview['uri'], $public['preview_url']);
         self::assertSame('', $public['story']);
         self::assertSame(['product_name','packaging','selling_points'], array_column($public['variables'], 'key'));
         self::assertSame($row['story'], array_column(Templates::rows(1, false), null, 'id')[$id]['story']);

@@ -1,8 +1,8 @@
 {
   "id": "custom_0c2d2e30ade21396e40baf3a",
-  "version": 1,
+  "version": 3,
   "category": "品牌广告",
-  "name": "椰子水气泡饮手持广告",
+  "name": "水气泡饮手持广告",
   "brief": "请制作一张 3:4 的夏日手持饮品广告。\n商品细节：{{product_details}}。\n卖点：{{selling_points}}。",
   "story": "画面是一张竖版夏日饮品广告。近距离从车窗外略向上取景，一只手从暖色复古车窗伸出，举起饮品。手和容器占前景，背景用通透的蓝天、疏落的棕榈树与一角后视镜建立公路度假的感觉。手部比例自然，指甲可用明亮黄色作为点色。\n保留商品参考图中的容器形状、主色、材质与已有装饰。仅当本次参考图或用户描述确认时，表现果片、吸管、冰块、杯壁冷凝水或气泡。白底商品图用于参考商品外观，场景使用实际室外背景。用夏日直射光刻画高光与透明质感，让商品和清晰的杯沿从背景中分离。\n构图上方留出清楚的标题区，使用醒目的白色粗刷笔字体。杯两侧可安排少量短句，右侧可用轻松的手写字形。文字和图形避开商品主体及持杯的手。按当前卖点组织文案，避免添加未提供的成分、功效、容量或产品编号。杯身标识：{{brand_mark}}。品牌、商品名称和指定文案以本次用户输入或参考图可读内容为准，无法核对时留白。",
   "kind": "image",
@@ -28,8 +28,8 @@
       "default": "仅展示可确认的杯身标识，缺失时留白"
     }
   ],
-  "reference_profile": "product",
   "quality": "1k",
+  "reference_profile": "product",
   "role_based_references": true,
   "reference_file_id": 0,
   "model_reference_file_id": 0,
@@ -37,14 +37,14 @@
   "use_builtin_preview": 1,
   "shared_media": {
     "product": {
-      "uri": "uploads/builtin/case-gallery-shared/258b93346de021d51fc082eb2db48c60a74dc74fca301bca7b16c0df7481bb23.jpg",
+      "uri": "uploads/builtin/case-gallery-shared/75ae5a9579da9f346fb49793b603d1819916f8bd1c208b50013820683695ea36.webp",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
       "type": "image"
     },
     "preview": {
-      "uri": "uploads/builtin/case-gallery-shared/a7f27e550b34f6ccf9210b58855c44f5c23c609bdb4b7ac6e5efcfb4ed10c5b1.jpg",
+      "uri": "uploads/builtin/case-gallery-shared/c513b91f6aad2e197673141c8b561152a6395fdc0e15e68c0d8142a28b16a0fe.png",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",

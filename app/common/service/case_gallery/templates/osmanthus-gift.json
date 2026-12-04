@@ -1,8 +1,8 @@
 {
   "id": "osmanthus-gift",
-  "version": 2,
+  "version": 5,
   "name": "樱花形夹心点心礼盒 · 微缩点心坊",
-  "category": "商品展示",
+  "category": "品牌广告",
   "kind": "video",
   "sort": 100,
   "status": 1,
@@ -53,6 +53,17 @@
       "default": "一名工匠把小灯放在木盒边，另一名工匠调整灯头，让光贴着点心表面掠过。"
     }
   ],
-  "preview_kind": "image",
-  "preview_file_id": 0
+  "preview_kind": "video",
+  "preview_file_id": 0,
+  "model_reference_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/c058c17aa8d5185691d2b0178fdb5104fa70af256cf0637f30e7a62c5f092a51.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
 }
