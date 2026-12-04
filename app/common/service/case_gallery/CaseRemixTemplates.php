@@ -209,7 +209,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $row['story'] = $defaults[$row['id']]['story'];
             if (isset($revision[1])) $row['variables'] = $defaults[$row['id']]['variables'];
         }
-        if ($row['id'] === BlackFridayHelicopterRecipe::ID && $row['story'] === $defaults[$row['id']]['source']['prompt']) {
+        if ($row['id'] === BlackFridayHelicopterRecipe::ID && (
+            $row['story'] === $defaults[$row['id']]['source']['prompt']
+            || hash('sha256', $row['story']) === '5b484d12958401f754d92706c0f9efb09c1310f8b74cd4059db568af128692e3'
+        )) {
             $latest = $defaults[$row['id']];
             $variables = array_column($row['variables'], null, 'key');
             $newVariables = array_column($latest['variables'], null, 'key');
