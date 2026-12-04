@@ -771,6 +771,10 @@ final class CaseRemixTemplatesTest extends TestCase
         $prompt = Templates::render($copy, $inputs, $brief, true, true, $facts);
         foreach (['青绿色陶瓷杯','「青瓷茶杯。」','镜6（12–15秒）','15秒宫廷反差'] as $expected) self::assertStringContainsString($expected, $prompt);
         foreach (['云柔','抽纸','四层','湿水','不添加','待确认','{{','核准卖点1：','画外说「」'] as $absent) self::assertStringNotContainsString($absent, $prompt);
+        $literalParts = $parts;
+        $literalParts[5] = '不添加';
+        [, $literalBrief] = PalaceDramaRecipe::prepare($row, $literalParts, $newValues, $facts, true, true, 10);
+        self::assertStringNotContainsString('不添加', $literalBrief);
         $newValues['approved_feature_one'] = '带杯盖';
         [$copy, $brief, $inputs] = PalaceDramaRecipe::prepare($row, $parts, $newValues, $facts, true, true, 10);
         self::assertStringContainsString('「青瓷茶杯，带杯盖。」', Templates::render($copy, $inputs, $brief, true, true, $facts));

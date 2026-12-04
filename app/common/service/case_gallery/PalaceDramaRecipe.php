@@ -17,7 +17,7 @@ final class PalaceDramaRecipe
             $name = trim((string)($facts['spoken_name'] ?? ($replacement ? '' : ($defaults['spoken_name'] ?? ''))));
         }
         $details = trim((string)($replacement ? ($facts['product_details'] ?? '') : ($defaults['product_details'] ?? '')));
-        if ($submit && ($name === '' || $details === '')) {
+        if ($submit && ($name === '' || $details === '' || preg_match('/待确认|待识别|取决于|无法(?:确认|识别)|以图为准|[{}]/u', $name.$details))) {
             throw new InvalidArgumentException('请填写本次口播商品名称，并提供主体清晰的商品参考图');
         }
         // Empty facts during a quote are intentional. Only a submission requires the recognized product.
@@ -38,7 +38,8 @@ final class PalaceDramaRecipe
         unset($variable);
         $row['story'] = $story;
         [$brief] = CaseRemixTemplates::resolveBrief($row, $parts, $values, [], false);
-        $brief = preg_replace('/核准卖点[12]：\s*[；。]/u', '', $brief);
+        // A manually cleared chip can also arrive as literal text in the editable brief.
+        $brief = preg_replace('/核准卖点[12]：\s*(?:不添加|待确认|无)?\s*[；。]/u', '', $brief);
         $brief = preg_replace('/；\s*$/u', '。', trim($brief));
         $brief = preg_replace('/按上传商品图制作\d+秒宫廷反差剧情广告/u', '按上传商品图制作'.$duration.'秒宫廷反差剧情广告', $brief);
         return [$row, $brief, $values];
