@@ -1,0 +1,79 @@
+{
+  "id": "phone-case-ugc-review",
+  "version": 1,
+  "category": "电商广告",
+  "name": "UGC风格手机壳种草视频",
+  "brief": "按商品和人物参考制作15秒手机壳UGC测评视频。",
+  "story": "制作一个15秒的9:16竖屏UGC风格手机壳广告，要求真实、高端且适合社交媒体传播。一位20多岁、自信的年轻女性站在明亮现代的公寓中，光线柔和自然。她将智能手机对着镜头，展示一款设计简洁、极简主义的高端手机壳。她自然地微笑，像向朋友推荐一样直接对着镜头说话。在整个视频中，她的外貌、服装、手机和手机壳保持一致。她对着镜头说道：“我已经用这款手机壳几周了，真心很喜欢。它非常轻薄，手感极佳，同时又能为手机提供我所需要的保护。而且，它的外观非常简洁。绝对是我最喜欢的手机配件之一。”分镜脚本：场景1：特写镜头展示她手中的手机和手机壳，她进行介绍，并稍微转动手机以展示背面、边缘和摄像头保护区域。场景2：她单手自然地拿着手机，展示手机壳的轻薄感，同时按下按键，手指滑过光滑的纹理表面。场景3：她随意地将手机放在桌子上又拿起来，展示手机壳在日常生活中的实用性和稳固的握持感。场景4：她快速拍了一张镜面自拍，然后将手机转向镜头，展示手机壳如何衬托手机的原始设计。场景5：最终定格镜头，她将手机放在脸旁，背景是整洁、高端的公寓。她自信地对着镜头微笑并说道：“强烈推荐。”视频应具备真实的智能手机拍摄画质、自然的手持运镜、真实的表情、细微的自动对焦调整、写实的光影、流畅的转场、准确的口型同步，以及精致而真实的UGC美学。手机和手机壳在每个镜头中必须保持物理一致性。手机壳的几何形状、颜色、材质、按键、摄像头开孔、边缘和比例均不得改变。手机壳在展示时应始终保持清晰的细节和可见度，不得出现品牌标识变形、几何形状扭曲或产品设计改变的情况。",
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 15,
+  "sort": 86,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "以商品图为准，保留当前商品的颜色、结构、可见开孔、材质与装饰"
+    },
+    {
+      "key": "brand_mark",
+      "label": "商品标识",
+      "default": "使用本次商品图中清晰可辨的标识"
+    },
+    {
+      "key": "spoken_name",
+      "label": "口播品名",
+      "default": "使用当前商品可辨认的品名，或用户明确给出的名称"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特脸部与发型",
+      "default": "以本次模特图为准，保持人物脸部外观和发型"
+    },
+    {
+      "key": "model_styling",
+      "label": "模特穿搭",
+      "default": "以本次模特图为准，保持服装和可见配饰"
+    }
+  ],
+  "reference_fact_fields": [
+    "product_details",
+    "brand_mark",
+    "spoken_name",
+    "model_appearance",
+    "model_styling"
+  ],
+  "quality": "768p",
+  "reference_profile": "product_model",
+  "preferred_model_code": "minimax-h3",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/0237771315adcda3778849f87cdc4509d8d8e97f5057c0aab1a6f9384d7ab1b2.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/466587fac551d801c52cb9fc668eee42c35488196f3e0a27e225647c992e7e3f.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/74974280fbaf62f9b9aff5ee01e7e5280ebe12cc2dd7f2fc4c17eedff78326aa.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

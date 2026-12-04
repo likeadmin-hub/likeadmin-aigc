@@ -151,8 +151,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -414,7 +414,8 @@ final class CaseRemixTemplatesTest extends TestCase
         $this->createCatalogDatabase('remix_shared_media_test');
         $defaults = Templates::defaults();
         foreach (['custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
-            'custom_3c7d8cf3674a0413fffa7287','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze'] as $id) {
+            'custom_3c7d8cf3674a0413fffa7287','sea-salt-lychee-sparkling','noio-speaker-ugc-review',
+            'truck-bridge-product-freeze','phone-case-ugc-review'] as $id) {
             $row = array_column(Templates::rows(2, true),null,'id')[$id];
             self::assertTrue($row['builtin']);
             self::assertArrayNotHasKey('shared_media',$row);
@@ -614,6 +615,36 @@ final class CaseRemixTemplatesTest extends TestCase
         CaseProductVision::parse('{"product_details":null,"brand_mark":null,"burst_elements":["纸片",{"unexpected":1}]}', $schema);
     }
 
+    public function testImportedPhoneCasePromptKeepsSourceTextAndAddsFactsSeparately(): void
+    {
+        $this->createCatalogDatabase('remix_phone_case_import_test');
+        $defaults = Templates::defaults();
+        $id = 'phone-case-ugc-review';
+        $source = $defaults[$id];
+        self::assertSame('7acc435031190307967685ff07c7b86ce9a3444b0b69d0b60021c3c8629ac905', hash('sha256', $source['brief']));
+        self::assertSame('28e4c1e00e43919d4d3c6278e4190d96f61683d9277b656b4a8b753526be60d6', hash('sha256', $source['story']));
+        Templates::save(1, $source);
+        $row = Templates::find(1, $id, $defaults);
+        self::assertSame($source['story'], $row['story']);
+        self::assertSame($source['reference_fact_fields'], $row['reference_fact_fields']);
+        $template = Templates::visionTemplate(1, $row);
+        foreach ([
+            [['upload:result:8','template:model'], ['product_details','brand_mark','spoken_name']],
+            [['template','upload:result:9'], ['model_appearance','model_styling']],
+        ] as [$ids, $keys]) {
+            [$schema] = CaseRemixReferenceRecipe::visionPlan($template, $ids, ['product','model'], false);
+            self::assertSame($keys, array_keys($schema));
+        }
+        $prompt = Templates::render($row, [], null, true, true, [
+            'product_details'=>'浅蓝透明保护壳', 'spoken_name'=>'浅蓝透明壳',
+            'model_appearance'=>'黑色短发', 'model_styling'=>'蓝色衬衫',
+        ]);
+        self::assertStringContainsString($source['story']."\n\n本次设置与参考素材", $prompt);
+        self::assertStringContainsString('商品外观：浅蓝透明保护壳', $prompt);
+        self::assertStringContainsString('口播品名：浅蓝透明壳', $prompt);
+        self::assertStringContainsString('模特穿搭：蓝色衬衫', $prompt);
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         $this->createCatalogDatabase('remix_test');
@@ -714,9 +745,9 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
-            'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze'],
+            'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze','phone-case-ugc-review'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(8, Templates::rows(2, true));
+        self::assertCount(9, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

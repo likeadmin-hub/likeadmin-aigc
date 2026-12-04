@@ -20,7 +20,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
         'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
-        self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze',
+        self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
     ];
     private const MEDIA = [
         self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
@@ -265,9 +265,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $fields['preview_file_id'] = self::integer($params, 'preview_file_id', 0, PHP_INT_MAX);
         $fields['preview_kind'] = self::text($params, 'preview_kind', 8);
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
-        $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story']);
         $defaults = self::defaults();
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
+            $referenceFactFields = $current['reference_fact_fields'] ?? [];
+            $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story'], $referenceFactFields);
+            if ($referenceFactFields) $fields['reference_fact_fields'] = $referenceFactFields;
             $ref = $fields['reference_file_id'];
             if ($ref ? !self::files($tenant)->where('id', $ref)->find() : !self::builtinMedia($defaults, $id, 'product')) throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
             $fields['model_reference_file_id'] = self::integer($params + ($current ?? []), 'model_reference_file_id', 0, PHP_INT_MAX);
@@ -313,7 +315,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         });
     }
 
-    private static function variables($rows, string $source): array
+    private static function variables($rows, string $source, array $referenceFactFields): array
     {
         if (!is_array($rows) || count($rows) > 30) throw new InvalidArgumentException('模板最多支持 30 个变量');
         $variables = [];
@@ -327,7 +329,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         preg_match_all(self::SLOT, $source, $matches);
         $literal = preg_replace(self::SLOT, '', $source);
-        if (str_contains($literal, '{{') || str_contains($literal, '}}') || array_diff($matches[1], array_keys($variables)) || array_diff(array_keys($variables), $matches[1])) {
+        if (str_contains($literal, '{{') || str_contains($literal, '}}') || array_diff($matches[1], array_keys($variables))
+            || array_diff(array_keys($variables), $matches[1], $referenceFactFields)) {
             throw new InvalidArgumentException('请核对短文案和分镜中的变量与变量定义');
         }
         return array_values($variables);
@@ -368,6 +371,15 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $story = self::substitute($row['story'], $values);
         if ($productRecipe) $story = OsmanthusProductRecipe::voiceover($story, $values['selling_points'], $brief);
+        if (!empty($row['reference_fact_fields'])) {
+            // Imported story text remains intact. The generation request supplies the current inputs separately.
+            $referenceFacts = array_intersect_key($values, array_flip($row['reference_fact_fields']));
+            $labels = array_column($row['variables'], 'label', 'key');
+            $story .= "\n\n本次设置与参考素材\n画幅、时长和商品人物细节以本次请求为准。口播按本次商品和画面调整，使用经历和性能只采用用户明确确认的信息。";
+            foreach ($referenceFacts as $key => $value) {
+                $story .= "\n".$labels[$key].'：'.$value;
+            }
+        }
         return $brief.($direction === '' ? '' : "\n".$direction)."\n\n".$story;
     }
 
