@@ -17,7 +17,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const BUILTIN = 'osmanthus-gift';
     private const SNEAKER = 'low-angle-sneaker';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
-    private const SHARED_DEFINITIONS = ['coconut-sparkling-ad','candy-block-drink','high-angle-floating-product'];
+    private const SHARED_DEFINITIONS = ['coconut-sparkling-ad','candy-block-drink','high-angle-floating-product','sea-salt-lychee-sparkling'];
     private const MEDIA = [
         self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
         self::SNEAKER => [
@@ -120,7 +120,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return ['kind'=>$row['kind'], 'variables'=>array_values($variables), 'id'=>$row['id'],
             'version'=>$row['version'], 'poster_layout'=>$row['id'] === self::SNEAKER, 'reference_file_id'=>$row['reference_file_id'],
             'role_based_references'=>$roleBased, 'reference_profile'=>$row['reference_profile'] ?? '',
-            'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0];
+            'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0,
+            'product_replacement_fallbacks'=>$row['product_replacement_fallbacks'] ?? []];
     }
 
     private static function usesRoleBasedReferences(array $row): bool
@@ -239,6 +240,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 throw new InvalidArgumentException('请选择本站素材库中的模特参考图');
             }
             if (isset($current['quality'])) $fields['quality'] = $current['quality'];
+            if (isset($current['product_replacement_fallbacks'])) {
+                $fields['product_replacement_fallbacks'] = array_intersect_key(
+                    $current['product_replacement_fallbacks'],
+                    array_column(self::briefVariables($fields), 'key', 'key')
+                );
+            }
             $profile = !empty($current['role_based_references']) ? ($current['reference_profile'] ?? '') : ($params['reference_profile'] ?? '');
             if ($profile !== '' && !in_array($profile, CaseRemixReferenceRecipe::CONFIGURABLE_PROFILES, true)) {
                 throw new InvalidArgumentException('请选择有效的参考图识别方式');
@@ -419,9 +426,19 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             // Validate the editable slots and their text before any billable analysis.
             [$original] = self::resolveBrief($row, $parts, $values, []);
             if (trim($original) !== $displayBrief) throw new InvalidArgumentException('提交内容已更改，请重新提交');
+            $analysisBrief = $displayBrief;
+            $replacement = $row['product_replacement_fallbacks'] ?? [];
+            if ($replacement && (!empty($row['reference_file_id']) || !in_array('template', $input['asset_ids'], true))) {
+                [$safeBrief, $values] = self::resolveBrief($row, $parts, $values, $replacement, false);
+                foreach ($replacement as $key => $fallback) {
+                    if (self::text($values, $key, 500) === '') $values[$key] = $fallback;
+                }
+                $brief = trim($safeBrief);
+                $analysisBrief = $brief;
+            }
             if ($submit) {
                 $facts = CaseProductVision::recognize($tenant, $user, [
-                    'id'=>$row['id'], 'version'=>$row['version'], 'asset_ids'=>$input['asset_ids'], 'brief_text'=>$displayBrief,
+                    'id'=>$row['id'], 'version'=>$row['version'], 'asset_ids'=>$input['asset_ids'], 'brief_text'=>$analysisBrief,
                     'asset_roles'=>$roles,
                     'enhance_brief'=>($input['enhance_brief'] ?? false) === true,
                 ])['fields'];

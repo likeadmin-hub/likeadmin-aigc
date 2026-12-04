@@ -151,8 +151,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -413,7 +413,7 @@ final class CaseRemixTemplatesTest extends TestCase
     {
         $this->createCatalogDatabase('remix_shared_media_test');
         $defaults = Templates::defaults();
-        foreach (['custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6','custom_3c7d8cf3674a0413fffa7287'] as $id) {
+        foreach (['custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6','custom_3c7d8cf3674a0413fffa7287','sea-salt-lychee-sparkling'] as $id) {
             $row = array_column(Templates::rows(2, true),null,'id')[$id];
             self::assertTrue($row['builtin']);
             self::assertArrayNotHasKey('shared_media',$row);
@@ -445,6 +445,55 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringEndsWith('uploads/tenant-product.png',$override['reference_url']);
         self::assertSame('',$override['preview_url']);
         self::assertNotSame($override['reference_url'],array_column(Templates::rows(2,true),null,'id')[$id]['reference_url']);
+    }
+
+    public function testLycheeTemplateSeparatesProductFactsFromApprovedClaims(): void
+    {
+        $this->createCatalogDatabase('remix_lychee_test');
+        $id = 'sea-salt-lychee-sparkling';
+        $row = Templates::defaults()[$id];
+        $values = ['spoken_name'=>'海盐荔枝气泡水', 'approved_feature'=>'0糖0卡'];
+        $parts = ['口播名称：', ['field'=>'spoken_name'], '。核准特点：', ['field'=>'approved_feature'], '。'];
+        [$brief] = Templates::resolveBrief($row, $parts, $values, []);
+        $request = ['id'=>$id, 'version'=>$row['version'], 'asset_ids'=>['template','template:model'],
+            'asset_roles'=>['product','model'], 'values'=>$values, 'brief_text'=>$brief,
+            'brief_parts'=>json_encode($parts, JSON_THROW_ON_ERROR)];
+        $input = ['case_remix'=>$request, 'reference_images'=>['placeholder','placeholder'],
+            'reference_assets'=>array_fill(0, 2, ['type'=>'image', 'uri'=>'placeholder'])];
+        $original = Templates::generation(1, 'video', $input, true, $display, 1);
+        self::assertSame('3:4', $original['ratio']);
+        self::assertSame(15, $original['duration']);
+        self::assertStringContainsString('0糖0卡', $original['prompt']);
+        $input['case_remix']['asset_ids'][0] = 'upload:result:8';
+        $input['reference_images'][0] = 'new-product.jpg';
+        $replaced = Templates::generation(1, 'video', $input);
+        self::assertStringNotContainsString('0糖0卡', $replaced['prompt']);
+        self::assertStringNotContainsString('海盐荔枝气泡水', $replaced['prompt']);
+        self::assertStringContainsString('待确认', $replaced['prompt']);
+        $withoutProduct = ['case_remix'=>array_replace($request, [
+            'asset_ids'=>['template:model'], 'asset_roles'=>['model'],
+            'brief_text'=>'按模特图创作。', 'brief_parts'=>'["按模特图创作。"]', 'values'=>[],
+        ]), 'reference_images'=>['placeholder']];
+        $deleted = Templates::generation(1, 'video', $withoutProduct, true, $display, 1);
+        self::assertStringNotContainsString('0糖0卡', $deleted['prompt']);
+        self::assertStringNotContainsString('海盐荔枝气泡水', $deleted['prompt']);
+
+        $template = Templates::visionTemplate(1, $request);
+        $cases = [
+            [['template','template:model'], []],
+            [['upload:result:8','template:model'], ['product_details','brand_mark','spoken_name']],
+            [['template','upload:result:9'], ['model_appearance','model_styling']],
+        ];
+        foreach ($cases as [$ids, $expected]) {
+            [$schema] = CaseRemixReferenceRecipe::visionPlan($template, $ids, $request['asset_roles'], false);
+            self::assertSame($expected, array_keys($schema));
+        }
+        $input['case_remix']['brief_text'] = '核准特点：柚子口味。';
+        $input['case_remix']['brief_parts'] = '["核准特点：柚子口味。"]';
+        $input['case_remix']['values'] = ['approved_feature'=>'柚子口味'];
+        $manual = Templates::generation(1, 'video', $input);
+        self::assertStringContainsString('核准特点：柚子口味。', $manual['prompt']);
+        self::assertStringNotContainsString('海盐荔枝气泡水', $manual['prompt']);
     }
 
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
@@ -546,9 +595,9 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('Timestamped prompts', $quoted['prompt']);
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
-        self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6','low-angle-sneaker'],
+        self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6','low-angle-sneaker','sea-salt-lychee-sparkling'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(5, Templates::rows(2, true));
+        self::assertCount(6, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

@@ -1,0 +1,81 @@
+{
+  "id": "sea-salt-lychee-sparkling",
+  "version": 1,
+  "category": "电商广告",
+  "name": "海盐荔枝气泡水",
+  "brief": "参考商品图与模特图，制作一段 15 秒的气泡饮品创意广告。\n口播名称：{{spoken_name}}。\n核准特点：{{approved_feature}}。",
+  "story": "制作一支清爽、明亮的夏日饮品广告，结合实拍质感与夸张的商品特效。商品外观：{{product_details}}。标识：{{brand_mark}}。正面标签、主色、容器与开口结构在远景、特写、手持和结尾镜头中保持一致。模特脸部与发型：{{model_appearance}}。模特穿搭：{{model_styling}}。有参考图时以本次参考图为准。\n\n0–3 秒：低机位拍摄明亮的城市街道。模特经过时，一件放大到建筑高度的同款商品落在街道尽头，地面扬起薄尘。镜头由人物移动自然引向商品正面。\n3–5 秒：切至实际容器开口的微距镜头，捕捉打开瞬间的水雾和气泡，阳光穿过水珠形成一小段彩虹。开启动作匹配参考包装结构。\n5–10 秒：回到实景街道，模特拿起常规尺寸的同款商品，按包装实际的饮用方式轻啜，随后看向镜头微笑。让手指避开可见的商品名，保持表情、发型与穿搭连贯。\n10–13 秒：转入倒映城市天际线的浅水场景，巨型商品与真人并置，透明气泡和水花沿商品轮廓上升。水果道具只使用在本次商品包装或用户描述中明确出现的口味。\n13–15 秒：商品正面居中，晴蓝背景上保留清透水珠与留白，轻微推近后定格。使用清脆的开封声、轻快节拍与细小气泡声。\n\n口播名称：{{spoken_name}}。只有明确的商品名才用于口播，名称待确认时用「这款饮品」。核准特点：{{approved_feature}}。只有明确确认的特点才可写入旁白或画面；待确认时省略。包装字样模糊时留白。以用户选择的生成比例构图。",
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 15,
+  "sort": 89,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "spoken_name",
+      "label": "口播名称",
+      "default": "海盐荔枝气泡水"
+    },
+    {
+      "key": "approved_feature",
+      "label": "核准特点",
+      "default": "0糖0卡"
+    },
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "按本次商品图保留容器轮廓、包装颜色、开口、材质与可见纹样"
+    },
+    {
+      "key": "brand_mark",
+      "label": "商品标识",
+      "default": "保留本次商品图中明确可辨的标签与标识"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特脸部与发型",
+      "default": "保持本次模特参考图中的脸部外观与发型"
+    },
+    {
+      "key": "model_styling",
+      "label": "模特穿搭",
+      "default": "沿用本次模特参考图中的服饰与配饰"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "spoken_name": "待识别商品名称",
+    "approved_feature": "待确认"
+  },
+  "quality": "768p",
+  "reference_profile": "product_model",
+  "preferred_model_code": "minimax-h3",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/0bb04e1170351b70909735174c06424a16e19704908c33c2936c01d288faf299.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/c9b69588f1215ef24ca2ff1a9217ec09aacc39232ccea33daa781eabd091b765.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/b2679cc2b20efaf60d43be435bf7547f2619615ed9bdb897897458c1ac58258f.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

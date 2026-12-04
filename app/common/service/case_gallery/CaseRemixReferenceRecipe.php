@@ -16,10 +16,14 @@ final class CaseRemixReferenceRecipe
         'product' => [
             'product_details' => '商品图中可见的主商品颜色、材质、结构、包装、装饰和可辨认的具体外观，省略画面构图和广告用语',
             'brand_mark' => '商品自身清晰可辨的品牌字样或标志，或用户明确指定的品牌',
+            'spoken_name' => '可用于口播的商品名称，仅采用商品图中清晰可读的品名或用户明确填写的名称，无法确认填 null',
         ],
     ];
     private const MODEL_FACE_FIELDS = [
-        'model' => ['model_appearance' => '模特图中可见的脸部外观和发型，省略服装、配饰、姿态和构图'],
+        'model' => [
+            'model_appearance' => '模特图中可见的脸部外观和发型，省略服装、配饰、姿态和构图',
+            'model_styling' => '模特图中可见的服装与配饰，描述款式、颜色和造型细节，省略姿态与构图',
+        ],
     ];
     private const SNEAKER_FIELDS = [
         'product' => [
@@ -75,8 +79,10 @@ final class CaseRemixReferenceRecipe
         $schema = $references = [];
         foreach ($roles as $index => $role) {
             $fileId = $role === 'model' ? 'model_reference_file_id' : 'reference_file_id';
+            $tenantReference = !empty($template[$fileId]) && ($profile === ''
+                || ($role === 'product' && !empty($template['product_replacement_fallbacks'])));
             $changed = isset($definitions[$role]) && ($ids[$index] !== self::TEMPLATE_IDS[$role]
-                || ($profile === '' && !empty($template[$fileId])));
+                || $tenantReference);
             if ($changed) $schema += $definitions[$role];
             if ($changed || $enhance) $references[$index] = $role;
         }
@@ -89,7 +95,7 @@ final class CaseRemixReferenceRecipe
     {
         return match ($template['reference_profile'] ?? '') {
             self::PRODUCT_PROFILE => ['brand_mark'],
-            self::PRODUCT_MODEL_PROFILE => ['product_details', 'brand_mark', 'model_appearance'],
+            self::PRODUCT_MODEL_PROFILE => ['product_details', 'brand_mark', 'model_appearance', 'model_styling'],
             default => ['shoe_style','brand_mark','product_code','model_appearance'],
         };
     }
@@ -99,7 +105,10 @@ final class CaseRemixReferenceRecipe
         $uses = ['product'=>'球鞋商品外观及可辨认的标识', 'model'=>'模特形象与穿搭', self::EXTRA=>'补充创作风格'];
         $profile = $template['reference_profile'] ?? '';
         if (in_array($profile, self::CONFIGURABLE_PROFILES, true)) $uses['product'] = '商品外观及可辨认的标识';
-        if ($profile === self::PRODUCT_MODEL_PROFILE) $uses['model'] = '模特的脸部外观与发型';
+        if ($profile === self::PRODUCT_MODEL_PROFILE) {
+            $uses['model'] = in_array('model_styling', array_column($template['variables'], 'key'), true)
+                ? '模特的脸部外观、发型与穿搭' : '模特的脸部外观与发型';
+        }
         $lines = [];
         foreach ($roles as $index => $role) {
             $lines[] = '第'.($index + 1).'张参考图用于'.$uses[$role];
