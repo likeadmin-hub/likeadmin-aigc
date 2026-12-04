@@ -14,12 +14,6 @@ final class TakeawayPosterRecipe
         $details = $values['product_details'];
         $newProduct = $replaced || $name !== $sample['spoken_name'];
         $newStyle = !in_array($values['visual_style'], [$sample['visual_style'], $builtin['product_replacement_fallbacks']['visual_style']], true);
-        if ($newProduct || $details !== $sample['product_details']) {
-            $story = strtr($story, [
-                '一杯巧克力混合饮品，装在透明塑料外带杯中' => $name,
-                '饮品顶部有圆顶堆状的碎巧克力冰沙，上面淋上光泽黑巧克力糖浆滴在顶部，并以松散的螺旋线沿杯内壁涂抹。杯正面贴有小型插画动物标志标签，呈黄色、蓝色和白色。' => $details.'。',
-            ]);
-        }
         if ($newProduct) {
             $story = strtr($story, [
                 '杯子以粗白色' => '商品以粗白色',
@@ -50,6 +44,12 @@ final class TakeawayPosterRecipe
                 '棕色椭圆' => '椭圆', '蓝色装饰' => '装饰', '蓝色标题' => '标题', '蓝色涂鸦' => '涂鸦',
                 '循环蓝色' => '循环', '粗体蓝色' => '粗体', '蓝色星爆' => '星爆', '蓝色棋盘' => '棋盘',
                 '手绘蓝色' => '手绘', '颜色为鲜艳蓝色' => '颜色按本次风格配色',
+            ]);
+        }
+        if ($newProduct || $details !== $sample['product_details']) {
+            $story = strtr($story, [
+                '一杯巧克力混合饮品，装在透明塑料外带杯中' => $name,
+                '饮品顶部有圆顶堆状的碎巧克力冰沙，上面淋上光泽黑巧克力糖浆滴在顶部，并以松散的螺旋线沿杯内壁涂抹。杯正面贴有小型插画动物标志标签，呈黄色、蓝色和白色。' => $details.'。',
             ]);
         }
         return $story;
