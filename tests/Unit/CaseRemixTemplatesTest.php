@@ -4,6 +4,7 @@ use app\common\service\case_gallery\CaseRemixCategories as Categories;
 use app\common\service\case_gallery\CaseProductVision;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
 use app\common\service\case_gallery\BlackFridayHelicopterRecipe;
+use app\common\service\case_gallery\PalaceDramaRecipe;
 use app\common\service\app\SharedInspirationMedia;
 use PHPUnit\Framework\TestCase;
 use think\facade\Config;
@@ -164,8 +165,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -743,6 +744,40 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(1, Db::name('tenant_config')->where('type', 'case_gallery_remix_category')->count());
     }
 
+    public function testPalaceDialogueUsesSelectedProductClaimsAndOneTimeline(): void
+    {
+        $this->createCatalogDatabase('remix_palace');
+        $row = Templates::defaults()[PalaceDramaRecipe::ID];
+        self::assertSame('1cbd63c5abea85c6323d3302383cb54c44f9791c01e55dcd61f9a30c3587a26d', hash('sha256', $row['source']['prompt']));
+        $cards = array_column(Templates::rows(1, true), null, 'id');
+        $card = $cards[$row['id']];
+        self::assertTrue($card['builtin']);
+        self::assertSame($cards['phone-case-ugc-review']['category_id'], $card['category_id']);
+        self::assertSame(['3:4',10,'768p','minimax-h3'], [$card['ratio'],$card['duration'],$card['quality'],$card['preferred_model_code']]);
+        $values = array_column($card['variables'], 'default', 'key');
+        $parts = ['按上传商品图制作10秒宫廷反差剧情广告。口播商品名称：', ['field'=>'spoken_name'],
+            '；核准卖点1：', ['field'=>'approved_feature_one'], '；核准卖点2：', ['field'=>'approved_feature_two'], '。'];
+        [$brief] = Templates::resolveBrief($row, $parts, $values, []);
+        $request = ['case_remix'=>['id'=>$row['id'],'version'=>$row['version'],'values'=>$values,'asset_ids'=>['template'],
+            'asset_roles'=>['product'],'brief_text'=>$brief,'brief_parts'=>json_encode($parts)], 'reference_images'=>['sample']];
+        $sample = Templates::generation(1, 'video', $request, true, $display, 1);
+        foreach (['「云柔抽纸，四层加厚。」','画外说「湿水依然柔」','镜6（7–10秒）'] as $expected) self::assertStringContainsString($expected, $sample['prompt']);
+        self::assertSame($card['reference_url'], $sample['reference_images'][0]);
+        self::assertStringNotContainsString('25秒版', $sample['prompt']);
+
+        $newValues = ['spoken_name'=>'青瓷茶杯','approved_feature_one'=>'不添加','approved_feature_two'=>'不添加'];
+        $facts = ['spoken_name'=>'青瓷茶杯','product_details'=>'青绿色陶瓷杯，弧形单柄'];
+        [$copy, $brief, $inputs] = PalaceDramaRecipe::prepare($row, $parts, $newValues, $facts, true, true, 15);
+        $prompt = Templates::render($copy, $inputs, $brief, true, true, $facts);
+        foreach (['青绿色陶瓷杯','「青瓷茶杯。」','镜6（12–15秒）','15秒宫廷反差'] as $expected) self::assertStringContainsString($expected, $prompt);
+        foreach (['云柔','抽纸','四层','湿水','不添加','待确认','{{','核准卖点1：','画外说「」'] as $absent) self::assertStringNotContainsString($absent, $prompt);
+        $newValues['approved_feature_one'] = '带杯盖';
+        [$copy, $brief, $inputs] = PalaceDramaRecipe::prepare($row, $parts, $newValues, $facts, true, true, 10);
+        self::assertStringContainsString('「青瓷茶杯，带杯盖。」', Templates::render($copy, $inputs, $brief, true, true, $facts));
+        $this->expectException(InvalidArgumentException::class);
+        PalaceDramaRecipe::prepare($row, $parts, $newValues, [], true, true, 10);
+    }
+
     public function testBlackFridayKeepsTheFullSourceAndPreparesConcreteProductShots(): void
     {
         $this->createCatalogDatabase('remix_black_friday');
@@ -938,9 +973,9 @@ final class CaseRemixTemplatesTest extends TestCase
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(11, Templates::rows(2, true));
+        self::assertCount(12, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

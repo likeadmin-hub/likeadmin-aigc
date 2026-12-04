@@ -22,7 +22,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const SHARED_DEFINITIONS = [
         'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
-        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID,
+        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID,
     ];
     private const MEDIA = [
         self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
@@ -476,6 +476,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $analyze = array_key_exists('asset_ids', $input);
         $roleBased = self::usesRoleBasedReferences($row);
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
+        $palace = $roleBased && $row['id'] === PalaceDramaRecipe::ID
+            && !array_diff(['spoken_name', 'product_details'], array_column($row['variables'], 'key'));
         if ($kind === 'image' && !$analyze) throw new InvalidArgumentException('图片模板识别回填后即完成');
         if ($roleBased && (!$analyze || ($kind === 'video' && !isset($input['asset_roles'])))) {
             throw new InvalidArgumentException('请核对参考素材角色');
@@ -500,7 +502,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
                 || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             $roles = $roleBased ? CaseRemixReferenceRecipe::referenceRoles($input['asset_ids'], $input['asset_roles'] ?? null, $row) : null;
-            if ($blackFriday && !in_array('product', $roles, true)) {
+            if (($blackFriday || $palace) && !in_array('product', $roles, true)) {
                 throw new InvalidArgumentException('请上传或选择商品参考图');
             }
             // Validate the editable slots and their text before any billable analysis.
@@ -540,10 +542,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $brief = trim($resolved) ?: $brief;
             }
             if ($roleBased) $direction = trim(CaseRemixReferenceRecipe::referenceGuide($roles, $row)."\n".$direction);
+            if ($palace) {
+                [$row, $brief, $values] = PalaceDramaRecipe::prepare($row, $parts, $values, $facts ?? [],
+                    $replacingProduct, $submit, (int)($params['duration'] ?? $row['duration']));
+            }
         }
         $params['prompt'] = self::render($row, $values, $brief, $productImage,
             $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
-        if ($row['id'] === CookieStackPosterRecipe::ID) $displayBrief = $defaultBrief;
+        if ($row['id'] === CookieStackPosterRecipe::ID || $palace) $displayBrief = $defaultBrief;
         $displayBrief ??= $defaultBrief;
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
@@ -553,14 +559,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             foreach ($input['asset_ids'] as $index => $assetId) {
                 if ($assetId === 'template') $positions[$index] = 'product';
                 if ($assetId === 'template:model') $positions[$index] = 'model';
-                if ($blackFriday && $submit && $roles[$index] === 'product') $positions[$index] = 'product';
+                if (($blackFriday || $palace) && $submit && $roles[$index] === 'product') $positions[$index] = 'product';
             }
         } else {
             if ($templateReference) $positions[self::integer($input, 'template_reference_index', 0, 99)] = 'product';
             if (isset($input['model_reference_index'])) $positions[self::integer($input, 'model_reference_index', 0, 99)] = 'model';
         }
         foreach ($positions as $index => $role) {
-            $ref = $blackFriday && $input['asset_ids'][$index] !== 'template'
+            $ref = ($blackFriday || $palace) && $input['asset_ids'][$index] !== 'template'
                 ? WorkspaceMediaPickerService::resolve($tenant, $user, $input['asset_ids'][$index])
                 : self::visionReference($tenant, $row, $role);
             $uri = $ref['url'] ?? ($submit
