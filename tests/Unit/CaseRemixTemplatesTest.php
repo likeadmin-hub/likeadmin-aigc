@@ -306,6 +306,53 @@ final class CaseRemixTemplatesTest extends TestCase
         CaseRemixReferenceRecipe::referenceRoles(['upload:result:8'],['model'],$template);
     }
 
+    public function testProductVideoReusesRoleBasedRecognitionAndPreservesVideoSettings(): void
+    {
+        $this->createCatalogDatabase('remix_product_video_test');
+        $asset = ['tenant_id'=>1,'source'=>0,'storage_scope'=>'tenant','storage_engine'=>'local','storage_domain'=>'','delete_time'=>0];
+        Db::name('tenant_file')->insertAll([
+            ['id'=>11,'type'=>10,'uri'=>'uploads/drink.jpg'] + $asset,
+            ['id'=>12,'type'=>20,'uri'=>'uploads/clip.mp4'] + $asset,
+        ]);
+        $id = Templates::save(1, [
+            'name'=>'积木视频广告','category'=>'品牌广告','kind'=>'video','ratio'=>'3:4','duration'=>15,'status'=>1,
+            'reference_file_id'=>11,'preview_file_id'=>12,'preview_kind'=>'video','reference_profile'=>'product',
+            'preferred_model_code'=>'bytedance-seedance-2','brief'=>'{{product_details}}。道具：{{toy_elements}}。卖点：{{selling_points}}。',
+            'story'=>'标识：{{brand_mark}}。13–15 秒定格。', 'variables'=>[
+                ['key'=>'product_details','label'=>'包装外观','default'=>'以参考图为准'],
+                ['key'=>'toy_elements','label'=>'道具','default'=>'积木字母'],
+                ['key'=>'selling_points','label'=>'卖点','default'=>'突出视觉反差'],
+                ['key'=>'brand_mark','label'=>'品牌标识','default'=>'无法确认时留白'],
+            ],
+        ]);
+        $row = Templates::find(1,$id,Templates::defaults());
+        self::assertSame('480p',$row['quality']);
+        self::assertSame('bytedance-seedance-2',$row['preferred_model_code']);
+        $parts = [['field'=>'product_details'],'。道具：',['field'=>'toy_elements'],'。卖点：玻璃反光。'];
+        $values = ['product_details'=>'以参考图为准','toy_elements'=>'积木字母','selling_points'=>'玻璃反光'];
+        $request = ['id'=>$id,'version'=>1,'asset_ids'=>['template'],'asset_roles'=>['product'],
+            'brief_text'=>'以参考图为准。道具：积木字母。卖点：玻璃反光。','brief_parts'=>json_encode($parts),'values'=>$values];
+        $compiled = Templates::generation(1,'video',['case_remix'=>$request,'reference_images'=>['placeholder'],
+            'reference_assets'=>[['type'=>'image','uri'=>'placeholder','role'=>'reference_image']]],true,$display,1);
+        self::assertSame($request['brief_text'],$display);
+        self::assertSame(['3:4',15],[$compiled['ratio'],$compiled['duration']]);
+        self::assertStringEndsWith('uploads/drink.jpg',$compiled['reference_images'][0]);
+        self::assertSame($compiled['reference_images'][0],$compiled['reference_assets'][0]['uri']);
+        self::assertSame('reference_image',$compiled['reference_assets'][0]['role']);
+        self::assertStringContainsString('第1张参考图用于商品外观及可辨认的标识',$compiled['prompt']);
+        $template = Templates::visionTemplate(1,$request);
+        [$schema,$selected] = CaseRemixReferenceRecipe::visionPlan($template,['upload:result:8'],['product'],false);
+        self::assertSame(['product_details','brand_mark'],array_keys($schema));
+        self::assertSame(['product'],$selected);
+        $facts = ['product_details'=>'透明方瓶','brand_mark'=>'瓶身可辨字样'];
+        [$brief,$updated] = Templates::resolveBrief($row,$parts,$values,$facts,false);
+        self::assertSame('透明方瓶。道具：积木字母。卖点：玻璃反光。',$brief);
+        self::assertStringEndsWith('标识：瓶身可辨字样。13–15 秒定格。',Templates::render($row,$updated,$brief,true,true,$facts));
+        $this->expectExceptionMessage('请核对参考素材角色');
+        unset($request['asset_roles']);
+        Templates::generation(1,'video',['case_remix'=>$request,'reference_images'=>['placeholder']]);
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         $this->createCatalogDatabase('remix_test');

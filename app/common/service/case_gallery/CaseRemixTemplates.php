@@ -100,11 +100,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!$row || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
         }
-        if ($row['kind'] !== 'image' && !self::usesProductRecipe($row, $defaults)) {
+        $roleBased = self::usesRoleBasedReferences($row);
+        if ($row['kind'] !== 'image' && !$roleBased && !self::usesProductRecipe($row, $defaults)) {
             throw new InvalidArgumentException('当前模板不支持商品图识别');
         }
         $variables = self::briefVariables($row);
-        $roleBased = !empty($row['role_based_references']);
         if ($roleBased) {
             $variables = $row['variables'];
         } elseif ($row['id'] === self::SNEAKER) {
@@ -115,6 +115,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             'version'=>$row['version'], 'poster_layout'=>$row['id'] === self::SNEAKER, 'reference_file_id'=>$row['reference_file_id'],
             'role_based_references'=>$roleBased, 'reference_profile'=>$row['reference_profile'] ?? '',
             'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0];
+    }
+
+    private static function usesRoleBasedReferences(array $row): bool
+    {
+        return !empty($row['role_based_references']) && ($row['kind'] === 'image'
+            || ($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PROFILE);
     }
 
     private static function fileUrl(int $tenant, array $file): string
@@ -210,7 +216,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($profile === CaseRemixReferenceRecipe::PRODUCT_PROFILE) {
                 if ($fields['model_reference_file_id']) throw new InvalidArgumentException('此识别方式只使用商品参考图');
                 $fields['reference_profile'] = $profile;
-                if ($fields['kind'] === 'image') $fields['quality'] ??= '1k';
+                if ($fields['kind'] !== ($current['kind'] ?? null) || !isset($fields['quality'])) {
+                    $fields['quality'] = $fields['kind'] === 'image' ? '1k' : '480p';
+                }
+                if ($fields['kind'] === 'video') {
+                    $modelCode = self::text($params + ($current ?? []), 'preferred_model_code', 80);
+                    if ($modelCode !== '') $fields['preferred_model_code'] = $modelCode;
+                }
             }
             if ($profile !== '' || !empty($current['role_based_references'])) $fields['role_based_references'] = true;
             $fields['use_builtin_preview'] = isset(self::MEDIA[$id]['preview'])
@@ -342,7 +354,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
         }
         $analyze = array_key_exists('asset_ids', $input);
+        $roleBased = self::usesRoleBasedReferences($row);
         if ($kind === 'image' && !$analyze) throw new InvalidArgumentException('图片模板识别回填后即完成');
+        if ($roleBased && (!$analyze || ($kind === 'video' && !isset($input['asset_roles'])))) {
+            throw new InvalidArgumentException('请核对参考素材角色');
+        }
         if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
         $brief = array_key_exists('brief_text', $input) ? self::text($input, 'brief_text', 10000) : null;
         if ($brief === '') throw new InvalidArgumentException('请填写创作描述');
@@ -356,7 +372,6 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
         $displayBrief = array_key_exists('display_brief', $input) ? self::text($input, 'display_brief', 10000) : $brief;
         $direction = '';
-        $roleBased = $kind === 'image' && !empty($row['role_based_references']);
         if ($row['id'] === self::SNEAKER || $roleBased) $facts = null;
         if ($analyze) {
             // The request filter trims every string in nested arrays. JSON preserves spaces adjacent to editable chips.
