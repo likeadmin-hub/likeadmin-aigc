@@ -177,10 +177,36 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
-        // A site may have saved the former bundled story while editing the category or media.
-        if ($row['id'] === self::LYCHEE && hash('sha256', $row['story'] ?? '') === '41305b7e2f91448724d85b91c50556132357398fb25f1009095a4b6d5b0bc714') {
+        // A site may have saved a bundled recipe while editing the category or media.
+        $sourceRevisions = [
+            self::LYCHEE => ['41305b7e2f91448724d85b91c50556132357398fb25f1009095a4b6d5b0bc714'],
+            self::SNEAKER => [
+                '91e4e89cb6e60009d32e2bc8761f67f5c01cb6413be99aa0d26be6032878e412',
+                'b21e3447d25c2549c5ef9a164471c59e73a7a8dcb0566f841c9ef2a1e9d65fe4',
+            ],
+            'custom_0c2d2e30ade21396e40baf3a' => [
+                '3be1257bcd6108394abd413b5a2ad39bc150acb64521ff224d4859ab04e33e1b',
+                '9a41a9999915e1792fa23c2de46f751e4deeb62a39969a1a6115667eafae0d51',
+            ],
+            'custom_0ef0915e1b3c1329361ecbc6' => [
+                '533bcd42a1d54ad27c754a9864447fd5260db38b932e3abc6606f294c9659e96',
+                'cf70029fa80d308673bb97de72dda1024e131360f6dcc94205b6124d6c02001d',
+            ],
+            'custom_3c7d8cf3674a0413fffa7287' => [
+                '5175e39d0be2ab45497cbb22488f53b69ae8666b7944639fe8ecd9930720faee',
+                '2698df860fd6e940da7daa028d3ecf5f5933ef7337bf2f100633cab7b99328c3',
+            ],
+            'noio-speaker-ugc-review' => [
+                'f29d3ccbcc9d654c99ed2fa19f3b3cc4b0880be7fe84a528c69b5701039f15',
+                '2261aebbdb975e4803b15d989128a6a20fdc003ed7d6a12abba9af65321d4cb0',
+            ],
+        ];
+        $revision = $sourceRevisions[$row['id']] ?? null;
+        if ($revision && hash('sha256', $row['story'] ?? '') === $revision[0]
+            && (!isset($revision[1]) || hash('sha256', json_encode($row['variables'], JSON_UNESCAPED_UNICODE)) === $revision[1])) {
             $row['version']++;
-            $row['story'] = $defaults[self::LYCHEE]['story'];
+            $row['story'] = $defaults[$row['id']]['story'];
+            if (isset($revision[1])) $row['variables'] = $defaults[$row['id']]['variables'];
         }
         if ($row['id'] === self::SNEAKER && empty($row['role_based_references']) && isset($row['brief'], $row['story'], $row['variables'])) {
             $recipeHash = hash('sha256', json_encode([$row['brief'], $row['story'], $row['variables']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));

@@ -537,6 +537,42 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringNotContainsString('NOIO', $prompt);
     }
 
+    public function testReviewedTemplatesOnlyRecognizeFieldsForTheReplacedReference(): void
+    {
+        $this->createCatalogDatabase('remix_reviewed_recipes_test');
+        $rows = Templates::defaults();
+        $cases = [
+            ['custom_0c2d2e30ade21396e40baf3a', 'product', ['product_details','brand_mark']],
+            ['custom_0ef0915e1b3c1329361ecbc6', 'product', ['product_details','brand_mark','liquid_appearance']],
+            ['custom_3c7d8cf3674a0413fffa7287', 'product', ['product_details','brand_mark']],
+            ['custom_3c7d8cf3674a0413fffa7287', 'model', ['model_appearance','model_styling']],
+            ['low-angle-sneaker', 'product', ['shoe_style','product_details','brand_mark','product_code']],
+            ['low-angle-sneaker', 'model', ['model_appearance']],
+        ];
+        foreach ($cases as [$id, $role, $expected]) {
+            $template = Templates::visionTemplate(1, $rows[$id]);
+            $roles = $template['reference_profile'] === 'product' ? ['product'] : ['product','model'];
+            $ids = $roles === ['product'] ? ['template'] : ['template','template:model'];
+            $index = array_search($role, $roles, true);
+            $ids[$index] = 'upload:result:8';
+            [$schema, $selected] = CaseRemixReferenceRecipe::visionPlan($template, $ids, $roles, false);
+            self::assertSame($expected, array_keys($schema), $id);
+            self::assertSame([$index=>$role], $selected, $id);
+        }
+        $candy = Templates::render($rows['custom_0ef0915e1b3c1329361ecbc6'], [], null, true, true, [
+            'liquid_appearance'=>'无色的透明液体', 'brand_mark'=>'新商品的标识',
+        ]);
+        self::assertStringContainsString('液体表现：无色的透明液体', $candy);
+        self::assertStringContainsString('标识：新商品的标识', $candy);
+        self::assertStringContainsString('7.2–8.8 秒：高速升空俯拍', $candy);
+        $floating = Templates::render($rows['custom_3c7d8cf3674a0413fffa7287'], [], null, false, true, [
+            'model_appearance'=>'短卷发', 'model_styling'=>'蓝色衬衫和白色球鞋',
+        ]);
+        self::assertStringContainsString('模特脸部与发型：短卷发', $floating);
+        self::assertStringContainsString('服饰与配饰：蓝色衬衫和白色球鞋', $floating);
+        self::assertStringNotContainsString('黑色太阳镜', $floating);
+    }
+
     public function testPortableDefaultsTenantOverridesAndGeneration(): void
     {
         $this->createCatalogDatabase('remix_test');

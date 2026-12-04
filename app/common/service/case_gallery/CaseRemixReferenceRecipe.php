@@ -17,6 +17,7 @@ final class CaseRemixReferenceRecipe
             'product_details' => '商品图中可见的主商品颜色、材质、结构、包装、装饰和可辨认的具体外观，省略画面构图和广告用语',
             'brand_mark' => '商品自身清晰可辨的品牌字样或标志，或用户明确指定的品牌',
             'spoken_name' => '可用于口播的商品名称，仅采用商品图中清晰可读的品名或用户明确填写的名称，无法确认填 null',
+            'liquid_appearance' => '商品图中可直接看到或用户明确描述的液体颜色和透明度；不能从外包装或口味推断，无法确认填 null',
         ],
     ];
     private const MODEL_FACE_FIELDS = [
@@ -33,7 +34,7 @@ final class CaseRemixReferenceRecipe
             'product_code' => '商品图标签上可清楚读出的实际型号或编号，或用户明确提供的准确值',
         ],
         'model' => [
-            'model_appearance' => '模特图中的可见发型、服装和整体造型，省略鞋和构图描述',
+            'model_appearance' => '模特图中的脸部外观、发型、服装和配饰，省略鞋和构图描述',
         ],
     ];
 
@@ -94,7 +95,7 @@ final class CaseRemixReferenceRecipe
     public static function privateFields(array $template): array
     {
         return match ($template['reference_profile'] ?? '') {
-            self::PRODUCT_PROFILE => ['brand_mark'],
+            self::PRODUCT_PROFILE => ['product_details', 'brand_mark', 'liquid_appearance'],
             self::PRODUCT_MODEL_PROFILE => ['product_details', 'brand_mark', 'spoken_name', 'model_appearance', 'model_styling'],
             default => ['shoe_style','brand_mark','product_code','model_appearance'],
         };
