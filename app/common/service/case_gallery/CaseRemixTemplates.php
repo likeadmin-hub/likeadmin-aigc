@@ -16,10 +16,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     protected const TYPE = 'case_gallery_remix';
     private const BUILTIN = 'osmanthus-gift';
     private const SNEAKER = 'low-angle-sneaker';
+    private const LYCHEE = 'sea-salt-lychee-sparkling';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
         'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
-        'sea-salt-lychee-sparkling', 'noio-speaker-ugc-review',
+        self::LYCHEE, 'noio-speaker-ugc-review',
     ];
     private const MEDIA = [
         self::BUILTIN => ['product'=>'resource/image/case-gallery/cherry-blossom-pastries.png'],
@@ -176,6 +177,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
+        // A site may have saved the former bundled story while editing the category or media.
+        if ($row['id'] === self::LYCHEE && hash('sha256', $row['story'] ?? '') === '41305b7e2f91448724d85b91c50556132357398fb25f1009095a4b6d5b0bc714') {
+            $row['version']++;
+            $row['story'] = $defaults[self::LYCHEE]['story'];
+        }
         if ($row['id'] === self::SNEAKER && empty($row['role_based_references']) && isset($row['brief'], $row['story'], $row['variables'])) {
             $recipeHash = hash('sha256', json_encode([$row['brief'], $row['story'], $row['variables']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             if (in_array($recipeHash, [

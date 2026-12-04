@@ -465,6 +465,10 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame('3:4', $original['ratio']);
         self::assertSame(15, $original['duration']);
         self::assertStringContainsString('0糖0卡', $original['prompt']);
+        $voiceover = strstr($original['prompt'], "按时间点配口播\n");
+        self::assertIsString($voiceover);
+        preg_match_all('/^(\d+(?:\.\d+)?–\d+(?:\.\d+)?) 秒：/m', $voiceover, $timings);
+        self::assertSame(['0–1.5','1.5–3.5','3.5–6.5','6.5–8.5','8.5–13.5','13.5–15'], $timings[1]);
         $input['case_remix']['asset_ids'][0] = 'upload:result:8';
         $input['reference_images'][0] = 'new-product.jpg';
         $replaced = Templates::generation(1, 'video', $input);
