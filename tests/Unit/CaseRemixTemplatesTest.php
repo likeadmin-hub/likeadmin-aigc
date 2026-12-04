@@ -113,6 +113,18 @@ final class CaseRemixTemplatesTest extends TestCase
         \app\common\service\case_gallery\CaseProductVision::recognize(1, 1, ['asset_id'=>'upload:result:7']);
     }
 
+    public function testVisionResponseAcceptsOneFencedObjectAfterAnIntroduction(): void
+    {
+        $schema = ['product_details'=>'商品外观', 'brand_mark'=>'商品标识', 'spoken_name'=>'口播名称'];
+        $json = '{"product_details":"深色保护壳","brand_mark":"示例品牌","spoken_name":null}';
+        $block = "```json\n".$json."\n```";
+        self::assertSame(['product_details'=>'深色保护壳','brand_mark'=>'示例品牌'],
+            CaseProductVision::parse("根据参考图提取如下：\n\n".$block, $schema));
+
+        $this->expectExceptionMessage('UNSUPPORTED_MODEL_RESPONSE');
+        CaseProductVision::parse("有两种结果：\n".$block."\n或\n".$block, $schema);
+    }
+
     public function testLongVisionDescriptionDoesNotDiscardOtherFields(): void
     {
         $description = str_repeat('黑色易拉罐带白色标签。', 12);

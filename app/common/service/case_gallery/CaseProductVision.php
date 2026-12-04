@@ -177,6 +177,11 @@ final class CaseProductVision
     {
         $json = trim(preg_replace('/^\s*```(?:json)?\s*|\s*```\s*$/iu', '', $content));
         $object = json_decode($json);
+        // Some complete replies introduce the JSON with a short sentence.
+        if (!$object instanceof \stdClass
+            && preg_match_all('/^[ \t]*```(?:json)?[ \t]*\R(.*?)^[ \t]*```[ \t]*\r?$/imsu', $content, $blocks) === 1) {
+            $object = json_decode($blocks[1][0]);
+        }
         if (!$object instanceof \stdClass || array_diff(array_keys($schema), array_keys((array)$object))) {
             throw new \RuntimeException('UNSUPPORTED_MODEL_RESPONSE');
         }
