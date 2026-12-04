@@ -202,6 +202,22 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 '2261aebbdb975e4803b15d989128a6a20fdc003ed7d6a12abba9af65321d4cb0',
             ],
         ];
+        if ($row['id'] === PalaceDramaRecipe::ID && $row['kind'] === 'video') {
+            // Upgrade the shipped 10s cut, including copies saved to change media or category.
+            if (hash('sha256', $row['story']) === 'ac6e3aa79e28627174385a7351f42d80bbc19581774068a116926a99a2c54ffd'
+                && in_array((int)$row['duration'], [10, 15, 25, 30], true)) {
+                $latest = $defaults[$row['id']];
+                $row['story'] = $latest['story'];
+                foreach (['duration'=>10, 'ratio'=>'3:4', 'quality'=>'768p', 'preferred_model_code'=>'minimax-h3'] as $key => $old) {
+                    if (($row[$key] ?? null) === $old) $row[$key] = $latest[$key];
+                }
+                if (hash('sha256', $row['brief']) === 'f493de44e554512fad3460504c1cf145b42a84e15418024d3b893d66e78f2e01') {
+                    $row['brief'] = str_replace('制作25秒', '制作'.$row['duration'].'秒', $latest['brief']);
+                }
+                $row['version']++;
+            }
+            $row['story_durations'] = PalaceDramaRecipe::durations($row);
+        }
         $revision = $sourceRevisions[$row['id']] ?? null;
         if ($revision && hash('sha256', $row['story'] ?? '') === $revision[0]
             && (!isset($revision[1]) || hash('sha256', json_encode($row['variables'], JSON_UNESCAPED_UNICODE)) === $revision[1])) {
@@ -285,6 +301,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
         $defaults = self::defaults();
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
+            if ($id === PalaceDramaRecipe::ID && $fields['kind'] === 'video'
+                && !in_array($fields['duration'], PalaceDramaRecipe::durations($fields), true)) {
+                throw new InvalidArgumentException('请选择分镜支持的时长');
+            }
             $referenceFactFields = $current['reference_fact_fields'] ?? [];
             $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story'], $referenceFactFields);
             if ($referenceFactFields) $fields['reference_fact_fields'] = $referenceFactFields;
@@ -478,6 +498,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $palace = $roleBased && $row['id'] === PalaceDramaRecipe::ID
             && !array_diff(['spoken_name', 'product_details'], array_column($row['variables'], 'key'));
+        if (isset($row['story_durations']) && !in_array(self::integer($params + $row, 'duration', 1, 120), $row['story_durations'], true)) {
+            throw new InvalidArgumentException('请选择分镜支持的时长');
+        }
         if ($kind === 'image' && !$analyze) throw new InvalidArgumentException('图片模板识别回填后即完成');
         if ($roleBased && (!$analyze || ($kind === 'video' && !isset($input['asset_roles'])))) {
             throw new InvalidArgumentException('请核对参考素材角色');

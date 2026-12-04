@@ -753,15 +753,22 @@ final class CaseRemixTemplatesTest extends TestCase
         $card = $cards[$row['id']];
         self::assertTrue($card['builtin']);
         self::assertSame($cards['phone-case-ugc-review']['category_id'], $card['category_id']);
-        self::assertSame(['3:4',10,'768p','minimax-h3'], [$card['ratio'],$card['duration'],$card['quality'],$card['preferred_model_code']]);
+        self::assertSame(['9:16',25,'720p','bytedance-seedance-2-5'], [$card['ratio'],$card['duration'],$card['quality'],$card['preferred_model_code']]);
+        self::assertSame([15,25,30], $card['story_durations']);
         $values = array_column($card['variables'], 'default', 'key');
-        $parts = ['按上传商品图制作10秒宫廷反差剧情广告。口播商品名称：', ['field'=>'spoken_name'],
+        $parts = ['按上传商品图制作25秒宫廷反差剧情广告。口播商品名称：', ['field'=>'spoken_name'],
             '；核准卖点1：', ['field'=>'approved_feature_one'], '；核准卖点2：', ['field'=>'approved_feature_two'], '。'];
         [$brief] = Templates::resolveBrief($row, $parts, $values, []);
         $request = ['case_remix'=>['id'=>$row['id'],'version'=>$row['version'],'values'=>$values,'asset_ids'=>['template'],
             'asset_roles'=>['product'],'brief_text'=>$brief,'brief_parts'=>json_encode($parts)], 'reference_images'=>['sample']];
         $sample = Templates::generation(1, 'video', $request, true, $display, 1);
-        foreach (['「云柔抽纸，四层加厚。」','画外说「湿水依然柔」','镜6（7–10秒）'] as $expected) self::assertStringContainsString($expected, $sample['prompt']);
+        self::assertSame(25, $sample['duration']);
+        self::assertSame('9:16', $sample['ratio']);
+        preg_match_all('/镜[1-6]（[^）]+）/u', $sample['prompt'], $markers);
+        self::assertSame(['镜1（0–4秒）','镜2（4–7秒）','镜3（7–12秒）','镜4（12–15秒）','镜5（15–22秒）','镜6（22–25秒）'], $markers[0]);
+        self::assertMatchesRegularExpression('/镜5（15–22秒）[^\n]+接着说「湿水依然柔。」[^\n]+\n镜6/u', $sample['prompt']);
+        foreach (['「就这，也敢呈到本宫面前？」','「姐姐，先瞧瞧这个。」','「这是云柔抽纸，四层加厚。」',
+            'B从盒顶抽出一张面纸','「竟有这等好物？」','「好物在此，何必争？」','口型同步','两人的手不遮标签','留安全边距'] as $expected) self::assertStringContainsString($expected, $sample['prompt']);
         self::assertSame($card['reference_url'], $sample['reference_images'][0]);
         self::assertStringNotContainsString('25秒版', $sample['prompt']);
 
@@ -769,17 +776,26 @@ final class CaseRemixTemplatesTest extends TestCase
         $facts = ['spoken_name'=>'青瓷茶杯','product_details'=>'青绿色陶瓷杯，弧形单柄'];
         [$copy, $brief, $inputs] = PalaceDramaRecipe::prepare($row, $parts, $newValues, $facts, true, true, 15);
         $prompt = Templates::render($copy, $inputs, $brief, true, true, $facts);
-        foreach (['青绿色陶瓷杯','「青瓷茶杯。」','镜6（12–15秒）','15秒宫廷反差'] as $expected) self::assertStringContainsString($expected, $prompt);
+        foreach (['青绿色陶瓷杯','「这是青瓷茶杯。」','镜6（12–15秒）','15秒宫廷反差'] as $expected) self::assertStringContainsString($expected, $prompt);
         foreach (['云柔','抽纸','四层','湿水','不添加','待确认','{{','核准卖点1：','画外说「」'] as $absent) self::assertStringNotContainsString($absent, $prompt);
         $literalParts = $parts;
         $literalParts[5] = '不添加';
-        [, $literalBrief] = PalaceDramaRecipe::prepare($row, $literalParts, $newValues, $facts, true, true, 10);
+        [, $literalBrief] = PalaceDramaRecipe::prepare($row, $literalParts, $newValues, $facts, true, true, 25);
         self::assertStringNotContainsString('不添加', $literalBrief);
         $newValues['approved_feature_one'] = '带杯盖';
-        [$copy, $brief, $inputs] = PalaceDramaRecipe::prepare($row, $parts, $newValues, $facts, true, true, 10);
-        self::assertStringContainsString('「青瓷茶杯，带杯盖。」', Templates::render($copy, $inputs, $brief, true, true, $facts));
+        [$copy, $brief, $inputs] = PalaceDramaRecipe::prepare($row, $parts, $newValues, $facts, true, true, 25);
+        self::assertStringContainsString('「这是青瓷茶杯，带杯盖。」', Templates::render($copy, $inputs, $brief, true, true, $facts));
+        $long = Templates::generation(1, 'video', ['duration'=>30] + $request);
+        self::assertStringContainsString('镜6（27–30秒）', $long['prompt']);
+        self::assertStringNotContainsString('25秒宫廷反差', $long['prompt']);
+        try {
+            Templates::generation(1, 'video', ['duration'=>10] + $request);
+            self::fail('An unsupported timeline must be rejected before reference analysis.');
+        } catch (InvalidArgumentException $error) {
+            self::assertSame('请选择分镜支持的时长', $error->getMessage());
+        }
         $this->expectException(InvalidArgumentException::class);
-        PalaceDramaRecipe::prepare($row, $parts, $newValues, [], true, true, 10);
+        PalaceDramaRecipe::prepare($row, $parts, $newValues, [], true, true, 25);
     }
 
     public function testBlackFridayKeepsTheFullSourceAndPreparesConcreteProductShots(): void

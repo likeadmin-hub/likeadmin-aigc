@@ -9,6 +9,22 @@ final class PalaceDramaRecipe
 {
     public const ID = 'palace-drama-product-ad';
 
+    private const CUTS = [
+        15 => [0, 2.5, 4.5, 7.5, 9, 12, 15],
+        25 => [0, 4, 7, 12, 15, 22, 25],
+        30 => [0, 5, 8, 15, 19, 27, 30],
+    ];
+    private const DISPLAY_ACTION = 'B将实物轻转半圈展示侧面，再转回正面。';
+
+    public static function durations(array $row): array
+    {
+        // A tenant can author its own cut in the editor.
+        foreach (self::markers(25) as $marker) {
+            if (!str_contains($row['story'], $marker)) return [(int)$row['duration']];
+        }
+        return array_keys(self::CUTS);
+    }
+
     public static function prepare(array $row, array $parts, array $values, array $facts, bool $replacement, bool $submit, int $duration): array
     {
         $defaults = array_column($row['variables'], 'default', 'key');
@@ -22,14 +38,29 @@ final class PalaceDramaRecipe
         }
         // Empty facts during a quote are intentional. Only a submission requires the recognized product.
         $values['spoken_name'] = $name;
-        $story = self::timeline($row['story'], $duration);
+        $story = $row['story'];
+        if (self::durations($row) === array_keys(self::CUTS)) {
+            if (!isset(self::CUTS[$duration])) throw new InvalidArgumentException('请选择分镜支持的时长');
+            $story = strtr($story, array_combine(self::markers(25), self::markers($duration)));
+            if ($duration === 30) {
+                $story = str_replace('最迟8秒前', '镜3开始时', $story);
+            }
+            if (!$replacement && $duration !== 15) {
+                $story = str_replace(self::DISPLAY_ACTION, 'B从盒顶抽出一张面纸，展开给A看，盒身正面朝向镜头。', $story);
+            } elseif ($duration === 15) {
+                $story = str_replace(self::DISPLAY_ACTION, '', $story);
+            }
+        }
         foreach (['approved_feature_one', 'approved_feature_two'] as $key) {
             $feature = trim((string)($values[$key] ?? ''));
             if ($feature === '' || in_array($feature, ['不添加', '待确认', '无'], true)) {
                 $values[$key] = '';
                 $slot = '{{'.$key.'}}';
-                $story = str_replace(['B用同一声线画外说「'.$slot.'」。', '，'.$slot, '「'.$slot.'」', $slot], '', $story);
+                $story = str_replace(['B用同一声线接着说「'.$slot.'。」', 'B用同一声线画外说「'.$slot.'」。', '，'.$slot, '「'.$slot.'」', $slot], '', $story);
             }
+        }
+        if ($duration === 15) {
+            $story = str_replace('B用同一声线接着说「{{approved_feature_two}}。」', '', $story);
         }
         foreach ($row['variables'] as &$variable) {
             if ($variable['key'] === 'product_details') $variable['default'] = $details;
@@ -45,28 +76,13 @@ final class PalaceDramaRecipe
         return [$row, $brief, $values];
     }
 
-    private static function timeline(string $story, int $duration): string
+    private static function markers(int $duration): array
     {
-        $original = [0, 1, 2, 4.4, 5.2, 7, 10];
-        // The public source supplies these three cuts. The 10s cut matches the source site's Generate control.
-        $cuts = match ($duration) {
-            15 => [0, 2.5, 4.5, 7.5, 9, 12, 15],
-            25 => [0, 4, 7, 12, 15, 22, 25],
-            30 => [0, 5, 8, 15, 19, 27, 30],
-            default => array_map(static fn($point) => $point === 10 ? $duration : round($point * max(1, $duration - 3) / 7, 1), $original),
-        };
-        $changes = [];
-        for ($i = 0; $i < 6; $i++) {
-            $changes['镜'.($i+1).'（'.$original[$i].'–'.$original[$i+1].'秒）'] = '镜'.($i+1).'（'.$cuts[$i].'–'.$cuts[$i+1].'秒）';
+        $points = self::CUTS[$duration];
+        $markers = [];
+        for ($i = 0; $i < count($points) - 1; $i++) {
+            $markers[] = '镜'.($i + 1).'（'.$points[$i].'–'.$points[$i + 1].'秒）';
         }
-        if ($duration >= 15) {
-            $changes += ['「就这？」'=>'「就这，也敢呈到本宫面前？」', '「先瞧瞧。」'=>'「姐姐，先瞧瞧这个。」',
-                '「好物？」'=>'「竟有这等好物？」', '「何必争？」'=>'「好物在此，何必争？」'];
-        } elseif ($duration < 10) {
-            // Keep the name audible across the end card when the selected cut has less dialogue time.
-            $changes += ['说「先瞧瞧。」'=>'抬眼示意', '说「{{spoken_name}}，{{approved_feature_one}}。」'=>'将正面转向A',
-                '说「好物？」'=>'露出惊讶神情', '说「何必争？」'=>'与A相视一笑', 'B用同一声线画外说「{{approved_feature_two}}」。'=>'B用同一声线画外说「{{spoken_name}}」。'];
-        }
-        return strtr($story, $changes);
+        return $markers;
     }
 }
