@@ -89,6 +89,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $row['has_builtin_edit_source'] = true;
             }
             if ($row['id'] === SummerCanRecipe::ID) $row['featured_can_reference'] = true;
+            if ($row['id'] === SodaCloseupRecipe::ID) {
+                $row['analyze_replacement_product'] = (bool)array_intersect(array_keys(SodaCloseupRecipe::VISION_FIELDS), array_column($row['variables'], 'key'));
+            }
             if (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true)) $row['allow_supplemental_references'] = true;
             if (($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE) $row['single_product_reference'] = true;
             if (CaseRemixReferenceRecipe::flexibleProductVideo($row)) {
