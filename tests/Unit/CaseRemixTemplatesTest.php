@@ -1094,10 +1094,11 @@ final class CaseRemixTemplatesTest extends TestCase
         $public = array_column(Templates::rows(1, true), null, 'id')[$id];
         $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
         self::assertSame(['prompt'], array_keys($row['source']));
-        self::assertSame($row['source'], $admin['original_prompts']);
-        self::assertSame(['prompt'], array_keys($admin['translated_prompts']));
-        self::assertArrayNotHasKey('original_prompts', $public);
-        self::assertArrayNotHasKey('translated_prompts', $public);
+        foreach ([$public, $admin] as $listing) {
+            self::assertArrayNotHasKey('original_prompts', $listing);
+            self::assertArrayNotHasKey('translated_prompts', $listing);
+        }
+        self::assertSame($row['story'], $admin['story']);
         self::assertSame(['product_name','audience','benefit','usp','offer','cta','brand_colors'], array_column($public['variables'], 'key'));
         self::assertSame([true, true, [20], '9:16', '480p', 'bytedance-seedance-2-5'], [
             $public['builtin'], $public['single_product_reference'], $public['story_durations'], $public['ratio'],
@@ -1113,15 +1114,23 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame([[],[]], CaseRemixReferenceRecipe::visionPlan($row, ['template'], ['product'], false));
         $compiled = Templates::generation(1, 'video', $input, true, $display, 1);
         self::assertSame($text, $display);
-        $example = $admin['translated_prompts']['prompt'];
+        $defaults = array_column($admin['variables'], 'default', 'key');
+        $example = preg_replace_callback('/\{\{(\w+)\}\}/', static fn($m) => $defaults[$m[1]], $admin['story']);
         self::assertStringContainsString($example, $compiled['prompt']);
-        self::assertStringNotContainsString($admin['original_prompts']['prompt'], $compiled['prompt']);
+        self::assertStringNotContainsString($row['source']['prompt'], $compiled['prompt']);
         foreach (['0–2秒','2–14秒','14–20秒','仅限本周，打七五折','65W，比一副扑克牌还小','居家旅行，一个就够',
             '画面不出现价格或折扣文字','拔离插座后绝不能表现为仍在供电'] as $part) {
             self::assertStringContainsString($part, $example);
         }
         self::assertStringNotContainsString('趁优惠结束前入手', $example);
         self::assertSame([$public['reference_url']], $compiled['reference_images']);
+        $admin['story'] .= "\n最后一个镜头停在收好的旅行包上。";
+        Templates::save(1, $admin);
+        $saved = array_column(Templates::rows(1, false), null, 'id')[$id];
+        self::assertSame($admin['story'], $saved['story']);
+        $input['case_remix']['version'] = $saved['version'];
+        $edited = Templates::generation(1, 'video', $input, true, $display, 1);
+        self::assertStringEndsWith('最后一个镜头停在收好的旅行包上。', $edited['prompt']);
         $changed = $values;
         $changed['usp'] = '桌面三口充电';
         $prepared = HomeTravelRecipe::prepare($row, $changed, [], false, true);

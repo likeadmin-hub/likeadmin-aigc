@@ -79,13 +79,6 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
             if ($row['id'] === HomeTravelRecipe::ID) {
                 $row['single_product_reference'] = true;
-                if (!$public) {
-                    $builtin = $defaults[$row['id']];
-                    $row['translated_prompts'] = [
-                        'prompt' => self::substitute($builtin['story'], array_column($builtin['variables'], 'default', 'key')),
-                    ];
-                    $row['original_prompts'] = ['prompt' => $builtin['source']['prompt']];
-                }
             }
             if ($public) {
                 if (self::usesProductRecipe($row, $defaults)) {
