@@ -1093,13 +1093,11 @@ final class CaseRemixTemplatesTest extends TestCase
         $row = Templates::defaults()[$id];
         $public = array_column(Templates::rows(1, true), null, 'id')[$id];
         $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
-        self::assertSame([$row['source']['prompt'], $row['source']['prompt_template']], array_values($admin['original_prompts']));
+        self::assertSame(['prompt'], array_keys($row['source']));
+        self::assertSame($row['source'], $admin['original_prompts']);
+        self::assertSame(['prompt'], array_keys($admin['translated_prompts']));
         self::assertArrayNotHasKey('original_prompts', $public);
         self::assertArrayNotHasKey('translated_prompts', $public);
-        $generic = $admin['translated_prompts']['prompt_template'];
-        foreach (['18–24秒','20–24秒','上下分屏','[商品]','[目标受众]','[品牌色]','[产品好处]','[活动优惠]','[核心卖点]','[行动号召]'] as $part) {
-            self::assertStringContainsString($part, $generic);
-        }
         self::assertSame(['product_name','audience','benefit','usp','offer','cta','brand_colors'], array_column($public['variables'], 'key'));
         self::assertSame([true, true, [20], '9:16', '480p', 'bytedance-seedance-2-5'], [
             $public['builtin'], $public['single_product_reference'], $public['story_durations'], $public['ratio'],

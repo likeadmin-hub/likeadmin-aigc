@@ -83,9 +83,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                     $builtin = $defaults[$row['id']];
                     $row['translated_prompts'] = [
                         'prompt' => self::substitute($builtin['story'], array_column($builtin['variables'], 'default', 'key')),
-                        'prompt_template' => $builtin['source']['prompt_template_zh'],
                     ];
-                    $row['original_prompts'] = array_intersect_key($builtin['source'], array_flip(['prompt', 'prompt_template']));
+                    $row['original_prompts'] = ['prompt' => $builtin['source']['prompt']];
                 }
             }
             if ($public) {
