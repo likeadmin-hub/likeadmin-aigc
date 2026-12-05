@@ -38,7 +38,8 @@ final class RunningShoeRecipe
         if ($productChanged && $shoe) {
             $overrides['product_details'] = preg_replace('/[。！？.!?]+$/u', '', $details) ?: '本次参考鞋款';
             $hook = str_replace($originalName, $values['spoken_name'], $defaults['hook_line'] ?? '');
-            $overrides['hook_line'] = self::spokenLength($hook) <= 15 ? $hook : '来，开盒看看今天这双鞋。';
+            if (self::spokenLength($hook) > 12) $hook = '开盒看看这双'.$values['spoken_name'].'。';
+            $overrides['hook_line'] = self::spokenLength($hook) <= 12 ? $hook : '来，开盒看看今天这双鞋。';
         }
         if ($productChanged && !$shoe) {
             if (($facts['boxed'] ?? '') !== 'yes') $brief = str_replace('的开箱体验视频', '的商品体验视频', $brief);
@@ -94,7 +95,7 @@ final class RunningShoeRecipe
         if (preg_match('/【(\d+)\s*[–—-]\s*(\d+)秒[^】]*】[^\n【]*\{\{feature_line\}\}/u', $story, $time) && $time[2] > $time[1]) {
             $seconds = (int)$time[2] - (int)$time[1];
         }
-        $target = (int)ceil($seconds * 3.7);
+        $target = (int)ceil($seconds * 3.5);
         $max = (int)ceil($seconds * 4.4);
         $actions = match ($kind) {
             'running_shoe', 'casual_shoe' => ['再轻轻弯一下鞋头。', '看看鞋底弯起来的样子。'],
@@ -108,7 +109,6 @@ final class RunningShoeRecipe
         if (self::spokenLength($feature.$detail) > $max && preg_match('/^(.+?)[，,]且(.+)$/u', $detail, $views)) {
             $detail = $views[2];
         }
-        if ($detail !== '' && self::spokenLength($feature.'靠近一点看'.$detail) <= $target) $detail = '靠近一点看，'.$detail;
         $sentences = array_merge($sellingPoints, [$detail, $appearance], $actions, ['我把这个角度再靠近一点。', '这里看得更清楚。', '看这里。']);
         foreach ($sentences as $sentence) {
             $text = preg_replace('/[。！？；.!?]+$/u', '', trim($sentence));

@@ -1301,7 +1301,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $prompt = Templates::render($prepared, $resolved, $brief);
         preg_match_all('/口播：“([^”]+)”/u', $prompt, $voice);
         self::assertCount(4, $voice[1]);
-        foreach ([[10,15], [33,40], [16,23], [14,20]] as $shot=>[$min,$max]) {
+        foreach ([[9,13], [32,40], [16,23], [14,20]] as $shot=>[$min,$max]) {
             $syllables = preg_match_all('/[\p{L}\p{N}]/u', $voice[1][$shot]);
             self::assertGreaterThanOrEqual($min, $syllables);
             self::assertLessThanOrEqual($max, $syllables);
