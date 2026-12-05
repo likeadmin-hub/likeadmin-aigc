@@ -11,11 +11,11 @@ final class HomeTravelRecipe
 
     // These observations are substituted into the same full-length storyboard as the sample.
     public const FIELDS = [
-        'product_details' => '用简短英文描述图中主商品的品类、形状、颜色和可辨结构。忽略背景道具。不明确的规格不能推断，主商品无法确认填 null。',
-        'home_shot' => '用一句英文描述在家使用当前商品的可拍摄动作，动作与图中可辨认的结构相符，不添加未经证实的功效。',
-        'travel_sequence' => '用一句英文描述同一件商品如何结束使用、安全收好、装包、在酒店取出。仅在图中有对应结构时才描述折叠、旋盖、插拔等动作。',
-        'actions' => '用一句英文写出取出当前商品后在酒店使用它的具体动作，与居家镜头用途一致，不臆测配件或隐藏功能。',
-        'detail_shot' => '用一句英文描述使用后可拍到的商品真实细节和结尾特写，只描述可见特征，不猜测性能、尺寸或品牌。',
+        'product_details' => '用简体中文简述图中主商品的品类、形状、颜色和可辨结构。忽略背景道具。不推断规格，主商品无法确认填 null。',
+        'home_shot' => '用一句简体中文描述在家使用当前商品的动作，须与可辨认的结构相符，不添加未经证实的功效。',
+        'travel_sequence' => '用一句简体中文描述如何结束使用、安全收好商品、装包、到酒店取出。仅在有对应结构时描述折叠、旋盖或插拔。',
+        'actions' => '用一句简体中文描述取出商品后在酒店使用它的动作，与居家镜头用途一致，不臆测配件或隐藏功能。',
+        'detail_shot' => '用一句简体中文描述结尾特写可拍到的商品细节。不猜测性能、尺寸或品牌。',
     ];
 
     public static function prepare(array $row, array $values, array $facts, bool $replacement, bool $submit): array
@@ -29,29 +29,30 @@ final class HomeTravelRecipe
                 if ($submit && $shot === '') {
                     throw new InvalidArgumentException('请提供能看清商品及其使用方式的参考图');
                 }
-                $shots[$key] = $shot;
+                $shots[$key] = preg_replace('/[。；]+$/u', '', $shot);
             }
             // Quotes do not run recognition. They must still exclude actions specific to the sample.
             $overrides = [
-                'product_details' => $shots['product_details'] ?: 'the current product with its visible shape and finish',
-                'locations' => 'a home desk beside the kitchen counter and a hotel desk near the window',
-                'actions' => implode(' ', array_filter([$shots['home_shot'], $shots['travel_sequence'], $shots['actions']])) ?: 'Use the product at home, put it away for travel, then use it again in the hotel.',
-                'continuity' => 'Keep the same person and the same product throughout. Preserve the sequence of use, storage, unpacking and use again.',
-                'home_shot' => $shots['home_shot'] ?: 'show the person using the product at home',
-                'travel_sequence' => trim($shots['travel_sequence'].' '.$shots['actions']) ?: 'pack the product, take it out in the hotel, then use it again',
-                'detail_shot' => $shots['detail_shot'] ?: 'show a close-up of the same product and its visible details',
-                'physical_rule' => 'respect the actual product structure and show only supported uses',
+                'product_details' => $shots['product_details'] ?: '外形和表面质感以当前参考图为准',
+                'locations' => '居家场景设在厨房台面旁的书桌边，旅行场景设在酒店窗旁的书桌边',
+                'actions' => implode('；', array_filter([$shots['home_shot'], $shots['travel_sequence'], $shots['actions']])) ?: '先在家中使用商品，收好带上，到酒店后再次使用',
+                'continuity' => '两个场景使用同一件商品，由同一人使用、收纳、取出、再次使用',
+                'home_shot' => $shots['home_shot'] ?: '拍摄在家中使用商品的动作',
+                'travel_sequence' => implode('；', array_filter([$shots['travel_sequence'], $shots['actions']])) ?: '把商品收进包里，到酒店后取出使用',
+                'detail_shot' => $shots['detail_shot'] ?: '特写展示同一件商品及其可见细节',
+                'physical_rule' => '动作须符合商品的实际结构与用途',
             ];
         }
 
         $offer = trim($values['offer'] ?? '');
         if ($offer === '' || $offer === ($row['product_replacement_fallbacks']['offer'] ?? '')) {
+            $row['story'] = str_replace('借助限时优惠（{{offer}}）提升购买意愿。优惠只作为营销目标，', '通过展示商品的实际用途提升购买意愿。', $row['story']);
             $row['story'] = str_replace(' with limited-time {{offer}}', ' without a promotional offer', $row['story']);
         }
         $sellingPoint = trim($values['usp'] ?? '');
         if ($replacement || $sellingPoint !== ($defaults['usp'] ?? '')) {
             $overrides['caption'] = ($sellingPoint !== '' && $sellingPoint !== ($row['product_replacement_fallbacks']['usp'] ?? ''))
-                ? $sellingPoint : 'At home. On the go.';
+                ? $sellingPoint : '在家用，出门也用。';
         }
         foreach ($row['variables'] as &$field) {
             $key = $field['key'];

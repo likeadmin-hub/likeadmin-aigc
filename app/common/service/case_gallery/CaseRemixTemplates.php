@@ -79,7 +79,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
             if ($row['id'] === HomeTravelRecipe::ID) {
                 $row['single_product_reference'] = true;
-                if (!$public) $row['original_prompts'] = $defaults[$row['id']]['source'];
+                if (!$public) {
+                    $builtin = $defaults[$row['id']];
+                    $row['translated_prompts'] = [
+                        'prompt' => self::substitute($builtin['story'], array_column($builtin['variables'], 'default', 'key')),
+                        'prompt_template' => $builtin['source']['prompt_template_zh'],
+                    ];
+                    $row['original_prompts'] = array_intersect_key($builtin['source'], array_flip(['prompt', 'prompt_template']));
+                }
             }
             if ($public) {
                 if (self::usesProductRecipe($row, $defaults)) {
@@ -183,6 +190,18 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     {
         // Promoted product photos still need the same visual adaptation as their tenant overrides.
         if (!empty($defaults[$row['id']]['adapt_builtin_product'])) $row['adapt_builtin_product'] = true;
+        if ($row['id'] === HomeTravelRecipe::ID
+            && hash('sha256', $row['story']) === 'abc45c7d2ed318d4c05b5cdab0786e55fd505d251a33b295cafe3535e79ddfe5'
+            && hash('sha256', json_encode($row['variables'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === '016d3d72129136e258914155ba8c206d2969822ca6f690634813e860d5cfbb01') {
+            $latest = $defaults[$row['id']];
+            $row['story'] = $latest['story'];
+            $row['variables'] = $latest['variables'];
+            $row['product_replacement_fallbacks'] = $latest['product_replacement_fallbacks'];
+            if (hash('sha256', $row['brief']) === 'df528a24b615d3ba92ace72f077cc228c9896f64351249561f880ed1049f91c4') {
+                $row['brief'] = $latest['brief'];
+            }
+            $row['version']++;
+        }
         if ($row['id'] === RunningShoeRecipe::ID && $row['kind'] === 'video') {
             $row = RunningShoeRecipe::inlineLegacyShots($row, $defaults[$row['id']]);
         }

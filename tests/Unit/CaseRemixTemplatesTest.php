@@ -1086,16 +1086,20 @@ final class CaseRemixTemplatesTest extends TestCase
         $compile(['upload:product', $original[1]], []);
     }
 
-    public function testHomeTravelCompilesTheEntireEnglishExampleAndRewritesEveryProductShot(): void
+    public function testHomeTravelCompilesTheFullChineseExampleAndRewritesEveryProductShot(): void
     {
         $this->createCatalogDatabase('home_travel');
         $id = HomeTravelRecipe::ID;
         $row = Templates::defaults()[$id];
         $public = array_column(Templates::rows(1, true), null, 'id')[$id];
         $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
-        self::assertSame($row['source'], $admin['original_prompts']);
+        self::assertSame([$row['source']['prompt'], $row['source']['prompt_template']], array_values($admin['original_prompts']));
         self::assertArrayNotHasKey('original_prompts', $public);
-        self::assertStringContainsString('[TARGET AUDIENCE]', $admin['original_prompts']['prompt_template']);
+        self::assertArrayNotHasKey('translated_prompts', $public);
+        $generic = $admin['translated_prompts']['prompt_template'];
+        foreach (['18–24秒','20–24秒','上下分屏','[商品]','[目标受众]','[品牌色]','[产品好处]','[活动优惠]','[核心卖点]','[行动号召]'] as $part) {
+            self::assertStringContainsString($part, $generic);
+        }
         self::assertSame(['product_name','audience','benefit','usp','offer','cta','brand_colors'], array_column($public['variables'], 'key'));
         self::assertSame([true, true, [20], '9:16', '480p', 'bytedance-seedance-2-5'], [
             $public['builtin'], $public['single_product_reference'], $public['story_durations'], $public['ratio'],
@@ -1111,25 +1115,36 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame([[],[]], CaseRemixReferenceRecipe::visionPlan($row, ['template'], ['product'], false));
         $compiled = Templates::generation(1, 'video', $input, true, $display, 1);
         self::assertSame($text, $display);
-        self::assertStringContainsString($row['source']['prompt'], $compiled['prompt']);
+        $example = $admin['translated_prompts']['prompt'];
+        self::assertStringContainsString($example, $compiled['prompt']);
+        self::assertStringNotContainsString($admin['original_prompts']['prompt'], $compiled['prompt']);
+        foreach (['0–2秒','2–14秒','14–20秒','仅限本周，打七五折','65W，比一副扑克牌还小','居家旅行，一个就够',
+            '画面不出现价格或折扣文字','拔离插座后绝不能表现为仍在供电'] as $part) {
+            self::assertStringContainsString($part, $example);
+        }
+        self::assertStringNotContainsString('趁优惠结束前入手', $example);
         self::assertSame([$public['reference_url']], $compiled['reference_images']);
         $changed = $values;
-        $changed['usp'] = 'Three ports for my desk';
+        $changed['usp'] = '桌面三口充电';
         $prepared = HomeTravelRecipe::prepare($row, $changed, [], false, true);
-        self::assertStringContainsString('caption “Three ports for my desk”', Templates::render($prepared, $changed));
-        self::assertStringNotContainsString('deck of cards', Templates::render($prepared, $changed));
+        self::assertStringContainsString('字幕：“桌面三口充电”', Templates::render($prepared, $changed));
+        self::assertStringNotContainsString('扑克牌', Templates::render($prepared, $changed));
         [$schema,$roles] = CaseRemixReferenceRecipe::visionPlan($row, ['upload:mug'], ['product'], false);
         self::assertSame([HomeTravelRecipe::FIELDS, [0=>'product']], [$schema,$roles]);
-        $facts = ['product_details'=>'green travel mug', 'home_shot'=>'sip coffee at the desk', 'travel_sequence'=>'close the lid and pack it',
-            'actions'=>'unpack and drink by the hotel window', 'detail_shot'=>'show the handle and ceramic glaze'];
-        $new = ['usp'=>'A glazed handle','cta'=>'See the mug'] + $row['product_replacement_fallbacks'] + $values;
+        $facts = ['product_details'=>'绿色随行杯', 'home_shot'=>'在书桌前喝咖啡', 'travel_sequence'=>'合上杯盖放进包中',
+            'actions'=>'从包里取出杯子，在酒店窗旁喝水', 'detail_shot'=>'特写杯把和陶瓷釉面'];
+        $new = ['usp'=>'釉面杯把','cta'=>'看看这款随行杯'] + $row['product_replacement_fallbacks'] + $values;
         $prepared = HomeTravelRecipe::prepare($row, $new, $facts, true, true);
         $prompt = Templates::render($prepared, $new);
         foreach ($facts as $value) self::assertStringContainsString($value, $prompt);
-        foreach (['One thing for home + travel','caption “A glazed handle”','20s','2-14s','14-20s','no split screen','See the mug'] as $kept)
+        foreach (['居家旅行，一个就够','字幕：“釉面杯把”','20秒','2–14秒','14–20秒','全片不分屏','看看这款随行杯'] as $kept)
             self::assertStringContainsString($kept, $prompt);
-        foreach (['65W','outlet','charger','Volta','prongs','laptop','cables','25%','deck of cards','{{'] as $old)
+        foreach (['65W','插座','充电器','Volta','插脚','笔记本','充电线','七五折','扑克牌','{{'] as $old)
             self::assertStringNotContainsString($old, $prompt);
+        $neutral = $row['product_replacement_fallbacks'] + $values;
+        $quote = HomeTravelRecipe::prepare($row, $neutral, [], true, false);
+        self::assertStringContainsString('字幕：“在家用，出门也用。”', Templates::render($quote, $neutral));
+        self::assertStringNotContainsString('限时优惠', Templates::render($quote, $neutral));
         $this->expectExceptionMessage('请提供能看清商品及其使用方式的参考图');
         HomeTravelRecipe::prepare($row, $new, [], true, true);
     }
@@ -1849,7 +1864,7 @@ STORY;
     public function testBuiltinSourceNotesOnlyStoreCreativeText(): void
     {
         foreach (Templates::defaults() as $row) {
-            self::assertSame([], array_diff(array_keys($row['source'] ?? []), ['brief', 'prompt', 'prompt_template']));
+            self::assertSame([], array_diff(array_keys($row['source'] ?? []), ['brief', 'prompt', 'prompt_template', 'prompt_template_zh']));
         }
     }
 
