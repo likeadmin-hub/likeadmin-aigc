@@ -247,6 +247,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         // A site may have saved a bundled recipe while editing the category or media.
         $sourceRevisions = [
+            self::NYC_FASHION => ['6cebaf68a313ec99ab9c113e7cf8f754aaf743dfde0fa29c9ee463bc2c01f14a'],
             self::LYCHEE => ['41305b7e2f91448724d85b91c50556132357398fb25f1009095a4b6d5b0bc714'],
             self::SNEAKER => [
                 '91e4e89cb6e60009d32e2bc8761f67f5c01cb6413be99aa0d26be6032878e412',

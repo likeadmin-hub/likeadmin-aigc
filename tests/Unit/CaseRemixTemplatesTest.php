@@ -1907,6 +1907,8 @@ final class CaseRemixTemplatesTest extends TestCase
         $extra = Templates::generation(1, 'video', $request);
         self::assertSame($request['reference_images'], $extra['reference_images']);
         self::assertSame($stock['prompt'], $extra['prompt']);
+        self::assertStringContainsString('the adult in the first character reference image, of any gender', $extra['prompt']);
+        self::assertStringNotContainsString('Center woman', $extra['prompt']);
         $wide = Templates::generation(1, 'video', $request + ['ratio'=>'16:9']);
         self::assertSame('16:9', $wide['ratio']);
         self::assertSame(str_replace('vertical 9:16 ', '', $stock['prompt']), $wide['prompt']);
