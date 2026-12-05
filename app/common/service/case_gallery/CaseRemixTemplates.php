@@ -19,6 +19,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     protected const TYPE = 'case_gallery_remix';
     private const BUILTIN = 'osmanthus-gift';
     private const LONDON = 'london-time-freeze';
+    private const NYC_FASHION = 'nyc-crosswalk-fashion';
     private const SNEAKER = 'low-angle-sneaker';
     private const LYCHEE = 'sea-salt-lychee-sparkling';
     private const FIGURE_BOX = 'collectible-figure-box';
@@ -29,7 +30,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -240,7 +241,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (strtolower($row['quality'] ?? '') === '768p') $row['quality'] = $latest['quality'];
             $row['version']++;
         }
-        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, SummerCanRecipe::ID, self::LONDON], true)
+        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, SummerCanRecipe::ID, self::LONDON, self::NYC_FASHION], true)
             && RemixCanvasFormat::omit($row['story']) === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
@@ -378,7 +379,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 && !in_array($fields['duration'], PalaceDramaRecipe::durations($fields), true)) {
                 throw new InvalidArgumentException('请选择分镜支持的时长');
             }
-            if (in_array($id, [KitchenUnpackingRecipe::ID, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, SummerCanRecipe::ID, self::LONDON], true) && $fields['kind'] === 'video'
+            if (in_array($id, [KitchenUnpackingRecipe::ID, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, SummerCanRecipe::ID, self::LONDON, self::NYC_FASHION], true) && $fields['kind'] === 'video'
                 && $fields['story'] === $defaults[$id]['story'] && $fields['duration'] !== $defaults[$id]['duration']) {
                 throw new InvalidArgumentException('请选择分镜支持的时长');
             }
@@ -804,13 +805,17 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
         } elseif ($characterOnly) {
             $params['prompt'] = $row['story'];
+            if ($row['id'] === self::NYC_FASHION && ($params['ratio'] ?? $row['ratio']) !== '9:16') {
+                $params['prompt'] = str_replace('15-second vertical 9:16 photorealistic', '15-second photorealistic', $params['prompt']);
+            }
             $displayBrief = $row['brief'];
         } else {
             $params['prompt'] = self::render($row, $values, $brief, $productImage,
                 $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction, $referenceCount);
         }
         if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID], true) || $palace || $cats || $catCall) $displayBrief = $defaultBrief;
-        if (($lipstick || $characterVideo) && $subjectWithExtras) {
+        // The runway story already binds additional views to identity only and defines all seven outfits.
+        if (($lipstick || $characterVideo) && $subjectWithExtras && $row['id'] !== self::NYC_FASHION) {
             $params['prompt'] .= "\n\n".$direction;
         }
         $displayBrief ??= $defaultBrief;

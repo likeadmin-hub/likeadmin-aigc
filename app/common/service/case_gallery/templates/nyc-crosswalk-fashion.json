@@ -1,0 +1,54 @@
+{
+  "id": "nyc-crosswalk-fashion",
+  "version": 1,
+  "name": "纽约街头 · 七套换装",
+  "category": "品牌广告",
+  "preferred_existing_category": "创意视频",
+  "brief": "上传中央主角的照片，在纽约街头拍一条七套换装短片。每当车辆驶过，全家换上下一套造型。可补充同一主角的其他角度。",
+  "source": {
+    "prompt": "Generate a 15-second vertical 9:16 photorealistic luxury fashion film set on a downtown NYC street in bright daylight. Locked camera, crosswalk, ONE WAY sign, red traffic light, tall glass skyscrapers.\n\nCreate and maintain the SAME fictional family group throughout the entire video. The AI must generate the people itself and keep their identities, faces, ages, body types, hairstyles, heights, and positions consistent from beginning to end.\n\nCAST:\n- Center: young adult woman\n- Left side: two adult men, both wearing tailored suits\n- Small boy\n- Older adult man with a grey beard\n- Blonde adult woman on the right\n- Golden retriever sitting on the sidewalk\n\nAll characters must remain visually consistent throughout. No face changes, no new characters, no disappearing characters, no duplicated people.\n\nLOOK 1 — opening:\nAll-black tailoring. Center woman wears a black mini dress, pink bow, and pink boots. Two men on the left wear black suits. Small boy, older grey-bearded man, and blonde woman wear coordinated black tailoring.\n\nLOOK 2:\nElectric-blue suits for the men and family. Center woman has pink hair, blue crop top, silver metallic pants, platform boots, and a beige bag.\n\nLOOK 3:\nChocolate-brown suits. Center woman wears a pink jacket, leopard-print bucket hat, brown leggings, and pink socks.\n\nLOOK 4:\nOlive-green suits. Center woman wears fashionable streetwear, neon socks, and combat boots.\n\nLOOK 5:\nHot-pink suits. Center woman wears a rainbow-check mini dress and yellow hat.\n\nLOOK 6:\nYellow suits. Center woman wears a brown trench coat and white boots.\n\nLOOK 7:\nReturn to all-black. Center woman wears a black leather jacket, white shirt, black shorts, and knee-high boots.\n\nTRANSITIONS:\nUse ONLY hard outfit cuts hidden behind real cars passing in front of the camera. The passing vehicle must fully obscure the group before each outfit change. No morphing, no dissolving, no glowing, no particles, no magical transformation.\n\nKeep the camera locked in exactly the same position. Maintain realistic daylight, skin texture, fabric texture, shadows, reflections, and NYC street details.\n\nFINAL 2 SECONDS:\nThe entire group wears LOOK 7. The traffic light changes from red to green. They naturally walk toward the camera across the crosswalk. The golden retriever walks beside them on a leash. Realistic human walking, natural foot placement and body movement.\n\nAdd watermark text:\nHE DESIGN\nbottom center, clean white typography.\n\nNEGATIVE PROMPT:\nidentity changes, face swaps, different people, extra people, missing characters, duplicated characters, changing ages, changing body proportions, camera movement, zoom, pan, morphing, outfit transformation, glowing effects, particles, unrealistic walking, distorted hands, extra fingers, deformed faces, inconsistent dog, CGI look, cartoon style, flickering, unstable clothing, text errors."
+  },
+  "story": "Generate a 15-second vertical 9:16 photorealistic luxury fashion film set on a downtown NYC street in bright daylight. Locked camera, crosswalk, ONE WAY sign, red traffic light, tall glass skyscrapers.\n\nCreate and maintain the SAME fictional family group throughout the entire video. The AI must generate the other five people itself and keep everyone's identities, faces, ages, body types, hairstyles, heights, and positions consistent from beginning to end.\n\nCAST:\n- Center: the adult lead in the first character reference image. Use the uploaded likeness only for the center lead, including after every vehicle passes. Any additional reference images show the same lead from other angles. Use the wardrobe and hair styling specified in each LOOK.\n- Left side: two adult men, both wearing tailored suits\n- Small boy\n- Older adult man with a grey beard\n- Blonde adult woman on the right\n- Golden retriever sitting on the sidewalk\n\nAll characters must remain visually consistent throughout. No face changes, no new characters, no disappearing characters, no duplicated people.\n\nLOOK 1 — opening:\nAll-black tailoring. The center lead wears a black mini dress, pink bow, and pink boots. Two men on the left wear black suits. Small boy, older grey-bearded man, and blonde woman wear coordinated black tailoring.\n\nLOOK 2:\nElectric-blue suits for the men and family. The center lead has pink hair, blue crop top, silver metallic pants, platform boots, and a beige bag.\n\nLOOK 3:\nChocolate-brown suits. The center lead wears a pink jacket, leopard-print bucket hat, brown leggings, and pink socks.\n\nLOOK 4:\nOlive-green suits. The center lead wears fashionable streetwear, neon socks, and combat boots.\n\nLOOK 5:\nHot-pink suits. The center lead wears a rainbow-check mini dress and yellow hat.\n\nLOOK 6:\nYellow suits. The center lead wears a brown trench coat and white boots.\n\nLOOK 7:\nReturn to all-black. The center lead wears a black leather jacket, white shirt, black shorts, and knee-high boots.\n\nTRANSITIONS:\nUse ONLY hard outfit cuts hidden behind real cars passing in front of the camera. The passing vehicle must fully obscure the group before each outfit change. No morphing, no dissolving, no glowing, no particles, no magical transformation.\n\nKeep the camera locked in exactly the same position. Maintain realistic daylight, skin texture, fabric texture, shadows, reflections, and NYC street details.\n\nFINAL 2 SECONDS:\nThe entire group wears LOOK 7. The traffic light changes from red to green. They naturally walk toward the camera across the crosswalk. The golden retriever walks beside them on a leash. Realistic human walking, natural foot placement and body movement.\n\nAdd watermark text:\nHE DESIGN\nbottom center, clean white typography.\n\nNEGATIVE PROMPT:\nidentity changes, face swaps, different people, extra people, missing characters, duplicated characters, changing ages, changing body proportions, camera movement, zoom, pan, morphing, outfit transformation, glowing effects, particles, unrealistic walking, distorted hands, extra fingers, deformed faces, inconsistent dog, CGI look, cartoon style, flickering, unstable clothing, text errors.",
+  "kind": "video",
+  "ratio": "9:16",
+  "duration": 15,
+  "story_durations": [
+    15
+  ],
+  "quality": "720p",
+  "preferred_model_code": "bytedance-seedance-2-5",
+  "sort": 62,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [],
+  "role_based_references": true,
+  "reference_profile": "single_character",
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/nyc-crosswalk-fashion-character-734cf6d319fd3f5b.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/nyc-crosswalk-fashion-preview-ab1e985628b3fa24.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    },
+    "poster": {
+      "uri": "uploads/builtin/case-gallery-shared/nyc-crosswalk-fashion-poster-36e1843a7132d6a2.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}
