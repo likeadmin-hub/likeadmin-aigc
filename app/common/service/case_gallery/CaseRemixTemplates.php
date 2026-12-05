@@ -172,6 +172,24 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
+        if ($row['id'] === RunningShoeRecipe::ID && $row['kind'] === 'video'
+            && hash('sha256', $row['story']) === '01554c731e8de4d693582057a6211c1414cbde6dd03ee28920be82555b91eb89') {
+            $latest = $defaults[$row['id']];
+            $newLines = array_column($latest['variables'], 'default', 'key');
+            $oldLines = [
+                'hook_line'=>'我们女孩子也能拥有高颜值的跑鞋啦！',
+                'feature_line'=>'粉蓝渐变配色，鞋面有细密的网眼纹理。',
+                'trial_line'=>'穿上这双跑鞋，走两步，再到跑道上跑一段。',
+                'closing_line'=>'这双配色很亮眼，喜欢的赶紧入手！',
+            ];
+            foreach ($row['variables'] as &$variable) {
+                $key = $variable['key'];
+                if (($oldLines[$key] ?? null) === $variable['default']) $variable['default'] = $newLines[$key];
+            }
+            unset($variable);
+            $row['story'] = $latest['story'];
+            $row['version']++;
+        }
         if (($row['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE && $row['kind'] === 'video') $row['story_durations'] = [(int)$row['duration']];
         // Match only the bundled short cut when upgrading previously saved site copies.
         if ($row['id'] === KitchenUnpackingRecipe::ID && $row['kind'] === 'video'

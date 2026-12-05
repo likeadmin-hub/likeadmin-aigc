@@ -1211,7 +1211,7 @@ final class CaseRemixTemplatesTest extends TestCase
         [$brief] = Templates::resolveBrief($row,$parts,$values,[]);
         $ids = ['template','template:detail'];
         $roles = ['product','detail'];
-        $request = ['case_remix'=>['id'=>$row['id'],'version'=>1,'brief_text'=>$brief,'asset_ids'=>$ids,
+        $request = ['case_remix'=>['id'=>$row['id'],'version'=>$row['version'],'brief_text'=>$brief,'asset_ids'=>$ids,
             'asset_roles'=>$roles,'brief_parts'=>json_encode($parts,JSON_THROW_ON_ERROR),'values'=>$values],
             'reference_images'=>['p','d'],'reference_assets'=>[['type'=>'image'],['type'=>'image']]];
         foreach ([1,2] as $tenant) {
@@ -1261,14 +1261,15 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['inspection_action','feature_line'], array_keys(array_diff_assoc($closeup,$defaults)));
         self::assertStringContainsString($defaults['inspection_action'],$closeup['inspection_action']);
         self::assertStringContainsString($detail['detail_view'],$closeup['inspection_action']);
-        self::assertSame('鞋跟缝着两排白线。',$closeup['feature_line']);
+        self::assertStringContainsString('鞋跟缝着两排白线。',$closeup['feature_line']);
         self::assertSame(4,substr_count($prompt,'口播：“'));
         [$noObservation] = $compile($parts,$defaults,['detail_match'=>'compatible']);
         self::assertSame($defaults,$noObservation);
 
         $feature = '鞋垫可取出';
         [$manual] = $compile([$parts[0],'，',$feature],array_replace($defaults,['approved_feature'=>$feature]),$detail);
-        self::assertSame($feature.'。',$manual['feature_line']);
+        self::assertStringContainsString($feature.'。',$manual['feature_line']);
+        self::assertStringContainsString($detail['detail_view'],$manual['feature_line']);
         self::assertSame($closeup['inspection_action'],$manual['inspection_action']);
         [$renamed] = $compile(['晨跑款','，',$parts[2]],array_replace($defaults,['spoken_name'=>'晨跑款']),[]);
         foreach (['opening_action','trial_action','closing_action','hook_line','trial_line','closing_line','feature_line'] as $key) {
@@ -1279,7 +1280,7 @@ final class CaseRemixTemplatesTest extends TestCase
         [$single,$unboxed] = $compile($parts,$row['product_replacement_fallbacks'],$main,true);
         [$paired] = $compile($parts,$row['product_replacement_fallbacks'],$main+$detail,true);
         self::assertSame(['inspection_action','feature_line'],array_keys(array_diff_assoc($paired,$single)));
-        self::assertSame('黑色鞋身配银色鞋带孔。',$single['feature_line']);
+        self::assertStringContainsString('黑色鞋身配银色鞋带孔。',$single['feature_line']);
         self::assertStringContainsString('跑道',$single['trial_action']);
         self::assertStringNotContainsString('粉蓝',$unboxed);
         self::assertStringNotContainsString('掀开',$unboxed);
@@ -1287,6 +1288,34 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['opening_action'],array_keys(array_diff_assoc($boxed,$single)));
         $this->expectExceptionMessage('商品细节图与主图不一致');
         $compile($parts,$defaults,['detail_match'=>'different','detail_view'=>'背包拉链']);
+    }
+
+    public function testShoeSpokenCopyFitsTheDetailShotWithAManualSellingPoint(): void
+    {
+        $row = Templates::defaults()[RunningShoeRecipe::ID];
+        $parts = [['field'=>'spoken_name'], '。', ['field'=>'approved_feature']];
+        $values = ['spoken_name'=>'白色休闲鞋', 'approved_feature'=>'纯白配色，防水鞋面易打理'];
+        $facts = ['product_kind'=>'casual_shoe', 'product_details'=>'白色系带鞋，鞋面拼接',
+            'detail_match'=>'compatible', 'detail_view'=>'鞋侧有银色小字，后跟有一扇透明视窗'];
+        [$prepared, $brief, $resolved] = RunningShoeRecipe::prepare($row, $parts, $values, $facts, true, true);
+        $prompt = Templates::render($prepared, $resolved, $brief);
+        preg_match_all('/口播：“([^”]+)”/u', $prompt, $voice);
+        self::assertCount(4, $voice[1]);
+        foreach ([[10,15], [34,44], [18,24], [14,20]] as $shot=>[$min,$max]) {
+            $syllables = preg_match_all('/\p{Han}/u', $voice[1][$shot]);
+            self::assertGreaterThanOrEqual($min, $syllables);
+            self::assertLessThanOrEqual($max, $syllables);
+        }
+        self::assertStringContainsString($values['approved_feature'], $voice[1][1]);
+        self::assertStringContainsString($facts['detail_view'], $voice[1][1]);
+        self::assertStringContainsString('无新增口播', $prompt);
+        foreach (['粉蓝','跑道','网眼','鞋盒'] as $old) self::assertStringNotContainsString($old, $prompt);
+
+        $row['story'] = '【2–6秒 细节】口播：“{{feature_line}}”';
+        [$shorter] = RunningShoeRecipe::prepare($row, $parts, $values, $facts, true, true);
+        $shortLine = array_column($shorter['variables'], 'default', 'key')['feature_line'];
+        self::assertStringContainsString($values['approved_feature'], $shortLine);
+        self::assertLessThanOrEqual(20, preg_match_all('/\p{Han}/u',$shortLine));
     }
 
     public function testShoeRecognitionFieldsFollowTheSelectedReferenceRoles(): void

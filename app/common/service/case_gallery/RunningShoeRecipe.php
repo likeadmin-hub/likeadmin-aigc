@@ -34,17 +34,20 @@ final class RunningShoeRecipe
         if (!$hasFeature) $brief = str_replace(["\n本次确认的卖点：。","\n本次确认的卖点：不添加。"], '', $brief);
 
         $overrides = [];
+        $kind = $productChanged ? ($facts['product_kind'] ?? 'display') : 'running_shoe';
         if ($productChanged) {
-            [$inspect,$trial,$voice,$close] = match ($facts['product_kind'] ?? '') {
-                'running_shoe'=>['依次给鞋面纹理、鞋底侧面近景。','阳光下的跑道，低机位拍脚部踮脚、慢走和短距离慢跑。','穿上走两步，再去跑道上跑一段。','定格穿着鞋子的脚部正面。'],
-                'casual_shoe'=>['将鞋侧和鞋头转向镜头，近拍鞋面的纹理和接缝。','切到阳光下的人行道，低机位跟拍上脚步行，再停步侧转。','穿上走一走，侧面的样子也给你看。','定格上脚后的鞋头正面。'],
-                'backpack'=>['转动背包展示正面和侧面，再给肩带连接处一个特写。','阳光下的街道，人物背上背包向前走，镜头从身后跟拍再绕到侧面。','背上走一段，看看背起来的样子。','给背包正面一个定格特写。'],
-                default=>['手指沿商品外轮廓移动，转向侧面展示一处可见细节。','切到日光下的展示台，双手将商品侧转再放回台面。','换个角度，再看看它的细节。','定格商品正面。'],
+            [$inspect,$trial,$voice,$close,$closingLine] = match ($kind) {
+                'running_shoe'=>['依次给鞋面纹理、鞋底侧面近景。','阳光下的跑道，低机位拍脚部踮脚、慢走和短距离慢跑。','穿上先踮一下脚，再走几步，接着到跑道上小跑一段。','定格穿着鞋子的脚部正面。','最后来看看上脚的正面，你喜欢这双吗？'],
+                'casual_shoe'=>['将鞋侧和鞋头转向镜头，近拍鞋面的纹理和接缝。','切到阳光下的人行道，低机位跟拍上脚步行，再停步侧转。','我穿上走几步，再停下来侧个身，给你看看上脚的样子。','定格上脚后的鞋头正面。','再给你看一眼正面，你平时会怎么搭这双鞋？'],
+                'backpack'=>['转动背包展示正面和侧面，再给肩带连接处一个特写。','阳光下的街道，人物背上背包向前走，镜头从身后跟拍再绕到侧面。','我背上走几步，你从背后看，再转到侧面看看包的位置。','给背包正面一个定格特写。','最后看看包的正面，你会配哪件衣服？'],
+                default=>['手指沿商品外轮廓移动，转向侧面展示一处可见细节。','切到日光下的展示台，双手将商品侧转再放回台面。','我把它放到自然光下，慢慢转一圈，再放回桌上给你看。','定格商品正面。','最后给你看一眼正面，你喜欢哪个角度？'],
             };
-            $overrides = ['product_details'=>$details ?: '商品正面','inspection_action'=>$inspect,'trial_action'=>$trial,
-                'hook_line'=>'今天来看看这款'.$values['spoken_name'].'！',
-                'feature_line'=>$details !== '' ? self::sentence($details) : '一起来看看它的细节。',
-                'trial_line'=>$voice,'closing_action'=>$close,'closing_line'=>'细节都给你看过了，喜欢就看看吧！',
+            $hook = self::spokenLength($values['spoken_name']) < 5
+                ? '我手上这款'.$values['spoken_name'].'，咱们一起看看。'
+                : '今天来看看这款'.$values['spoken_name'].'！';
+            $overrides = ['product_details'=>preg_replace('/[。！？.!?]+$/u', '', $details) ?: '商品正面','inspection_action'=>$inspect,'trial_action'=>$trial,
+                'hook_line'=>self::spokenLength($hook) <= 15 ? $hook : '来，一起看看我手上的这一款。',
+                'trial_line'=>$voice,'closing_action'=>$close,'closing_line'=>$closingLine,
                 'opening_action'=>($facts['boxed'] ?? '') === 'yes' ? '掀开盒盖，让商品进入画面。' : '双手从桌面拿起商品，将正面转向镜头。'];
         }
         $detail = ($facts['detail_match'] ?? '') === 'compatible' ? trim($facts['detail_view'] ?? '') : '';
@@ -52,13 +55,11 @@ final class RunningShoeRecipe
             $line = self::sentence($detail);
             $inspection = $overrides['inspection_action'] ?? $defaults['inspection_action'] ?? '';
             $overrides['inspection_action'] = $inspection.'近景对焦这一处细节。'.$line;
-            $overrides['feature_line'] = $line;
         }
         $editedFeature = !in_array(['field'=>'approved_feature'], $parts, true) || $feature !== $originalFeature;
-        if ($hasFeature && ($productChanged || $editedFeature)) {
-            $overrides['feature_line'] = self::sentence($feature);
-        } elseif (!$hasFeature && !isset($overrides['feature_line']) && $feature !== $originalFeature) {
-            $overrides['feature_line'] = '转过来看，正面和侧面的细节都能看清。';
+        if ($productChanged || $detail !== '' || $editedFeature) {
+            $overrides['feature_line'] = self::detailNarration($kind, $hasFeature && ($productChanged || $editedFeature) ? $feature : '',
+                $detail, $productChanged || $hasFeature ? $details : '', $row['story']);
         }
         foreach ($row['variables'] as &$var) {
             $key = $var['key'];
@@ -74,5 +75,38 @@ final class RunningShoeRecipe
     private static function sentence(string $text): string
     {
         return preg_replace('/[。！？.!?]+$/u', '', $text).'。';
+    }
+
+    private static function spokenLength(string $text): int
+    {
+        // Approximate Mandarin syllables. A printed Latin product name is usually read as one short name.
+        return preg_match_all('/[\p{L}\p{N}]/u', preg_replace('/[a-z]+/i', '音音音', $text));
+    }
+
+    private static function detailNarration(string $kind, string $feature, string $detail, string $appearance, string $story): string
+    {
+        // The bundled detail shot lasts nine seconds. Respect a tenant's edited timecodes when present.
+        $seconds = 9;
+        if (preg_match('/【(\d+)\s*[–—-]\s*(\d+)秒[^】]*】[^\n【]*\{\{feature_line\}\}/u', $story, $time) && $time[2] > $time[1]) {
+            $seconds = (int)$time[2] - (int)$time[1];
+        }
+        $target = (int)ceil($seconds * 3.9);
+        $max = (int)ceil($seconds * 4.8);
+        $actions = match ($kind) {
+            'running_shoe', 'casual_shoe' => ['我把鞋头慢慢转向你。', '现在看侧面，顺着鞋面往鞋跟看。'],
+            'backpack' => ['我把包侧过来给你看。', '再靠近点，看肩带和包身相接的地方。'],
+            default => ['我慢慢转给你看。', '先看正面，再顺着边缘看到侧面。'],
+        };
+        $line = '';
+        // Keep observations and their qualifiers together. The brief retains the full confirmed selling point.
+        $sellingPoints = self::spokenLength($feature) > $max ? preg_split('/(?<=[。！？])\s*/u', $feature) : [$feature];
+        $sentences = array_merge($sellingPoints, [$detail, $appearance], $actions, ['我把这个角度再靠近一点。', '这里看得更清楚。', '看这里。']);
+        foreach ($sentences as $sentence) {
+            $text = preg_replace('/[。！？；.!?]+$/u', '', trim($sentence));
+            if ($text === '' || str_contains($line, $text) || self::spokenLength($line.$text) > $max) continue;
+            $line .= self::sentence($text);
+            if (self::spokenLength($line) >= $target) break;
+        }
+        return $line;
     }
 }
