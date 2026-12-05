@@ -1156,6 +1156,46 @@ final class CaseRemixTemplatesTest extends TestCase
         $compile(['upload:p',$ids[1]],['product_details'=>'无法读出品名的包装']);
     }
 
+    public function testLondonTimeFreezeUsesOneCharacterPhotoAndKeepsAllSixBeats(): void
+    {
+        $this->createCatalogDatabase('london_character');
+        $defs = Templates::defaults();
+        $row = $defs['london-time-freeze'];
+        $request = ['case_remix'=>['id'=>$row['id'],'version'=>1,'asset_ids'=>['template:character'],'asset_roles'=>['character'],
+            'values'=>[], 'brief_parts'=>json_encode([$row['brief']]),'brief_text'=>$row['brief']],
+            'reference_images'=>['client.png'], 'reference_assets'=>[['type'=>'image','role'=>'reference_image']],
+            'generation_method'=>'omni_reference','duration'=>10];
+        foreach ([1,2] as $tenant) {
+            $public = array_column(Templates::rows($tenant,true),null,'id')[$row['id']];
+            self::assertSame([[],[10],'16:9'],[$public['variables'],$public['story_durations'],$public['ratio']]);
+            $compiled = Templates::generation($tenant,'video',$request,true,$brief,1);
+            self::assertSame($row['brief'],$brief);
+            self::assertSame($row['story'],$compiled['prompt']);
+            self::assertSame(6,preg_match_all('/^\d+\.\d–\d+\.\ds:/m',$compiled['prompt']));
+            self::assertStringContainsString('no dialogue, no music.',$compiled['prompt']);
+            self::assertSame([$public['reference_url']],$compiled['reference_images']);
+            self::assertSame($compiled['reference_images'],array_column($compiled['reference_assets'],'uri'));
+            self::assertSame('reference_image',$compiled['reference_assets'][0]['role']);
+        }
+        self::assertSame([[],[]],CaseRemixReferenceRecipe::visionPlan($row,['upload:result:1'],['character'],true));
+        Db::name('tenant_file')->insert(['id'=>4,'tenant_id'=>1,'source'=>0,'type'=>10,'uri'=>'uploads/new-person.png','storage_scope'=>'tenant','storage_engine'=>'local','storage_domain'=>'','delete_time'=>0]);
+        Templates::save(1,array_replace($row,['reference_file_id'=>4]));
+        $request['case_remix']['version']++;
+        $replaced = Templates::generation(1,'video',$request,true,$brief,1);
+        self::assertStringEndsWith('/new-person.png',$replaced['reference_images'][0]);
+        self::assertSame($compiled['prompt'],$replaced['prompt']);
+        foreach ([[[],[]],[['template'],['product']],[['upload:result:1','upload:result:2'],['character','extra']]] as [$ids,$roles]) {
+            try {
+                CaseRemixReferenceRecipe::referenceRoles($ids,$roles,$row);
+                self::fail('Exactly one character reference is required');
+            } catch (InvalidArgumentException $error) {
+                self::assertNotSame('',$error->getMessage());
+            }
+        }
+        $this->expectExceptionMessage('支持人物参考图');
+        Templates::generation(1,'video',array_replace($request,['generation_method'=>'image_to_video']));
+    }
+
     public function testPalaceSkincareBindsBothPhotosAndPreservesTheFourDialogueBeats(): void
     {
         $this->createCatalogDatabase('palace_skincare');
@@ -1616,9 +1656,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(21, Templates::rows(2, true));
+        self::assertCount(22, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
