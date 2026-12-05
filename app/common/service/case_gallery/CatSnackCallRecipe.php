@@ -22,7 +22,7 @@ final class CatSnackCallRecipe
     public static function prepare(array $row, array $parts, array $values, array $facts, array $ids, bool $submit): array
     {
         $defaults = array_column($row['variables'], 'default', 'key');
-        $productChanged = !empty($row['reference_file_id']) || !in_array('template', $ids, true);
+        $productChanged = !empty($row['adapt_builtin_product']) || !empty($row['reference_file_id']) || !in_array('template', $ids, true);
         $catChanged = !empty($row['model_reference_file_id']) || !in_array('template:model', $ids, true);
         $name = trim((string)($values['spoken_name'] ?? ''));
         if ($name === '' || $name === '待识别商品名称') {

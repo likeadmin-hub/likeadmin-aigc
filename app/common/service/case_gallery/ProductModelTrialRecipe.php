@@ -34,7 +34,7 @@ final class ProductModelTrialRecipe
     public static function prepare(array $row, array $assetIds, array $facts, bool $submit): array
     {
         $values = [];
-        $changedProduct = !empty($row['reference_file_id']) || !in_array('template', $assetIds, true);
+        $changedProduct = !empty($row['adapt_builtin_product']) || !empty($row['reference_file_id']) || !in_array('template', $assetIds, true);
         $changedModel = !empty($row['model_reference_file_id']) || !in_array(CaseRemixReferenceRecipe::TEMPLATE_IDS['model'], $assetIds, true);
         if ($changedProduct) {
             $values['product_details'] = trim((string)($facts['product_details'] ?? ''));

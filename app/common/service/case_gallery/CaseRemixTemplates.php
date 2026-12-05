@@ -121,7 +121,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         return ['kind'=>$row['kind'], 'variables'=>array_values($variables), 'id'=>$row['id'],
             'version'=>$row['version'], 'poster_layout'=>$row['id'] === self::SNEAKER, 'reference_file_id'=>$row['reference_file_id'],
-            'adapt_builtin_product'=>$row['adapt_builtin_product'], 'role_based_references'=>$roleBased, 'reference_profile'=>$row['reference_profile'] ?? '',
+            'adapt_builtin_product'=>!empty($row['adapt_builtin_product']), 'role_based_references'=>$roleBased, 'reference_profile'=>$row['reference_profile'] ?? '',
             'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0,
             'second_model_reference_file_id'=>$row['second_model_reference_file_id'] ?? 0,
             'product_replacement_fallbacks'=>$row['product_replacement_fallbacks'] ?? []];
@@ -174,7 +174,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private static function currentRecipe(array $row, array $defaults): array
     {
         // Promoted product photos still need the same visual adaptation as their tenant overrides.
-        $row['adapt_builtin_product'] = !empty($defaults[$row['id']]['adapt_builtin_product']);
+        if (!empty($defaults[$row['id']]['adapt_builtin_product'])) $row['adapt_builtin_product'] = true;
         if ($row['id'] === RunningShoeRecipe::ID && $row['kind'] === 'video') {
             $row = RunningShoeRecipe::inlineLegacyShots($row, $defaults[$row['id']]);
         }
@@ -572,7 +572,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             is_array($params['reference_images'] ?? null) ? count($params['reference_images']) : 0,
             is_array($params['reference_assets'] ?? null) ? count($params['reference_assets']) : 0
         );
-        $productImage = $referenceCount > (int)$templateReference || ($templateReference && (!empty($row['reference_file_id']) || $row['adapt_builtin_product']));
+        $productImage = $referenceCount > (int)$templateReference || ($templateReference && (!empty($row['reference_file_id']) || !empty($row['adapt_builtin_product'])));
         $values = $input['values'];
         $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
         $displayBrief = array_key_exists('display_brief', $input) ? self::text($input, 'display_brief', 10000) : $brief;
@@ -610,7 +610,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             $analysisBrief = ($billboard || $lipstick) ? $row['brief'] : $displayBrief;
             $replacement = $row['product_replacement_fallbacks'] ?? [];
-            $replacingProduct = $row['adapt_builtin_product'] || !empty($row['reference_file_id']) || !in_array('template', $input['asset_ids'], true);
+            $replacingProduct = !empty($row['adapt_builtin_product']) || !empty($row['reference_file_id']) || !in_array('template', $input['asset_ids'], true);
             if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID], true)) $productImage = $replacingProduct;
             if ($replacement && $replacingProduct) {
                 [$safeBrief, $values] = self::resolveBrief($row, $parts, $values, $replacement, false);

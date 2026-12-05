@@ -728,7 +728,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $parts = preg_split('/(\{\{[a-z_]+\}\})/', $row['brief'], -1, PREG_SPLIT_DELIM_CAPTURE);
         $parts = array_map(static fn($part) => str_starts_with($part, '{{') ? ['field'=>substr($part, 2, -2)] : $part, $parts);
         [$brief] = Templates::resolveBrief($row, $parts, $values, []);
-        $request = ['case_remix'=>['id'=>$id, 'version'=>1, 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+        $request = ['case_remix'=>['id'=>$id, 'version'=>$row['version'], 'asset_ids'=>['template'], 'asset_roles'=>['product'],
             'brief_parts'=>json_encode($parts, JSON_THROW_ON_ERROR), 'brief_text'=>$brief, 'values'=>$values], 'reference_images'=>['sample'], 'quantity'=>1];
         foreach ([1,2] as $tenant) {
             $rows = array_column(Templates::rows($tenant, true), null, 'id');
@@ -786,8 +786,9 @@ final class CaseRemixTemplatesTest extends TestCase
             ],
             'reference_images'=>['sample'], 'quantity'=>1,
         ];
-        $source = Templates::generation(1, 'image', $request, true, $display, 1);
-        self::assertStringEndsWith($row['story'], $source['prompt']);
+        $source = Templates::generation(1, 'image', $request, false, $display, 1);
+        self::assertTrue($public['adapt_builtin_product']);
+        self::assertStringNotContainsString('Crispy Cookies', $source['prompt']);
         self::assertSame([$public['reference_url']], $source['reference_images']);
         self::assertSame(1, $source['quantity']);
 
@@ -1091,7 +1092,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $row = Templates::defaults()[$id];
         $ids = ['template', 'template:model'];
         $roles = ['product', 'model'];
-        $input = ['case_remix'=>['id'=>$id, 'version'=>1, 'asset_ids'=>$ids, 'asset_roles'=>$roles,
+        $input = ['case_remix'=>['id'=>$id, 'version'=>$row['version'], 'asset_ids'=>$ids, 'asset_roles'=>$roles,
             'values'=>[], 'brief_text'=>$row['brief'], 'brief_parts'=>json_encode([$row['brief']], JSON_THROW_ON_ERROR)],
             'reference_images'=>['product','model'], 'reference_assets'=>[['type'=>'image'],['type'=>'image']]];
         $lines = ['「今天我想聊聊……」','「哇！」','「算了，先聊这个吧。」'];
@@ -1099,9 +1100,9 @@ final class CaseRemixTemplatesTest extends TestCase
             $public = array_column(Templates::rows($tenant, true), null, 'id')[$id];
             self::assertSame(['电商广告','3:4','768p',10,'minimax-h3'],
                 [$public['category'],$public['ratio'],$public['quality'],$public['duration'],$public['preferred_model_code']]);
-            $compiled = Templates::generation($tenant, 'video', $input, true, $brief, 1);
+            $compiled = Templates::generation($tenant, 'video', $input, false, $brief, 1);
             self::assertSame([$public['reference_url'],$public['model_reference_url']], array_column($compiled['reference_assets'], 'uri'));
-            self::assertStringContainsString('通过黑色吸管喝一口', $compiled['prompt']);
+            self::assertStringNotContainsString('通过黑色吸管喝一口', $compiled['prompt']);
             preg_match_all('/「[^」]+」/u', $compiled['prompt'], $dialogue);
             self::assertSame($lines, $dialogue[0]);
         }
@@ -1113,7 +1114,8 @@ final class CaseRemixTemplatesTest extends TestCase
             self::assertStringContainsString($expected, $product);
         }
         foreach (['吸管','饮料','青柠','吞咽','{{'] as $previous) self::assertStringNotContainsString($previous, $product);
-        $model = $render([$ids[0], 'upload:new'], ['model_appearance'=>'成年男性，棕色短发','model_styling'=>'白衬衫']);
+        $sampleRow = array_replace($row, ['adapt_builtin_product'=>false]);
+        $model = Templates::render(\app\common\service\case_gallery\ProductModelTrialRecipe::prepare($sampleRow, [$ids[0], 'upload:new'], ['model_appearance'=>'成年男性，棕色短发','model_styling'=>'白衬衫'],true),[]);
         foreach (['棕色短发','白衬衫','青柠切片','喝一口', ...$lines] as $expected) self::assertStringContainsString($expected, $model);
         self::assertStringNotContainsString('开衫', $model);
         $this->expectException(InvalidArgumentException::class);
@@ -1172,11 +1174,11 @@ final class CaseRemixTemplatesTest extends TestCase
         [$brief] = Templates::resolveBrief($row, $parts, $values, [], false);
         $ids = ['template','template:model'];
         $roles = ['product','model'];
-        $input = ['case_remix'=>['id'=>$id,'version'=>1,'asset_ids'=>$ids,'asset_roles'=>$roles,'values'=>$values,
+        $input = ['case_remix'=>['id'=>$id,'version'=>$row['version'],'asset_ids'=>$ids,'asset_roles'=>$roles,'values'=>$values,
             'brief_text'=>$brief,'brief_parts'=>json_encode($parts,JSON_THROW_ON_ERROR)],
             'reference_images'=>['p','c'],'reference_assets'=>[['type'=>'image'],['type'=>'image']]];
         foreach ([1,2] as $tenant) {
-            $out = Templates::generation($tenant,'video',$input,true,$display,1);
+            $out = Templates::generation($tenant,'video',$input,false,$display,1);
             self::assertSame($brief,$display);
             self::assertStringContainsString('“我能再吃一点小鱼饼干猫零食吗？”',$out['prompt']);
             preg_match_all('/“[^”]+”/u',$out['prompt'],$lines);
@@ -1185,7 +1187,7 @@ final class CaseRemixTemplatesTest extends TestCase
             self::assertSame([$public['reference_url'],$public['model_reference_url']],array_column($out['reference_assets'],'uri'));
             self::assertSame('product_cat',$public['reference_profile']);
         }
-        $compile = static function ($ids,$facts,$name='待识别商品名称') use ($row,$parts): string {
+        $compile = static function ($ids,$facts,$name='待识别商品名称') use (&$row,$parts): string {
             [$prepared,$brief,$values] = \app\common\service\case_gallery\CatSnackCallRecipe::prepare(
                 $row,$parts,['spoken_name'=>$name],$facts,$ids,true);
             return Templates::render($prepared,$values,$brief,true,true,$facts);
@@ -1195,6 +1197,7 @@ final class CaseRemixTemplatesTest extends TestCase
         foreach (['我能再吃一点三文鱼猫条吗','蓝袋','橘白短毛猫','早上不是刚吃过了'] as $expected) self::assertStringContainsString($expected,$changed);
         foreach (['FISH BITES','小鱼饼干','紫色爪印','待识别'] as $old) self::assertStringNotContainsString($old,$changed);
         self::assertStringContainsString('我能再吃一点小蓝条吗', $compile(['upload:p',$ids[1]],$food,'小蓝条'));
+        $row['adapt_builtin_product'] = false;
         $cat = ['cat_appearance'=>'圆脸灰色短毛猫，绿色眼睛'];
         $changed = $compile([$ids[0],'upload:c'],$cat,'小鱼饼干猫零食');
         foreach (['圆脸灰色','FISH BITES','白色蕾丝围兜','粉色手机'] as $expected) self::assertStringContainsString($expected,$changed);
@@ -1305,7 +1308,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $category = Categories::save(1, ['name'=>'剧情带货']);
         $defs = Templates::defaults();
         $row = $defs['london-time-freeze'];
-        $request = ['case_remix'=>['id'=>$row['id'],'version'=>1,'asset_ids'=>['template:character'],'asset_roles'=>['character'],
+        $request = ['case_remix'=>['id'=>$row['id'],'version'=>$row['version'],'asset_ids'=>['template:character'],'asset_roles'=>['character'],
             'values'=>[], 'brief_parts'=>json_encode([$row['brief']]),'brief_text'=>$row['brief']],
             'reference_images'=>['client.png'], 'reference_assets'=>[['type'=>'image','role'=>'reference_image']],
             'generation_method'=>'omni_reference','duration'=>10];
