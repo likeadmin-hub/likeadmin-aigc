@@ -14,14 +14,12 @@ final class RenderRuntime
     private const TIMEOUT_SECONDS = 90;
 
     public function __construct(
-        private readonly string $python,
         private readonly string $fontDirectory,
     ) {}
 
     public static function configured(): self
     {
         return new self(
-            (string)getenv('AIGC_PRODUCT_DETAIL_PYTHON'),
             (string)getenv('AIGC_PRODUCT_DETAIL_FONTS'),
         );
     }
@@ -35,12 +33,10 @@ final class RenderRuntime
     {
         $assets = realpath($stagedAssets);
         $root = realpath($resultRoot);
-        $fonts = realpath($this->fontDirectory);
         if ($assets === false || !is_dir($assets) || $root === false || !is_dir($root) || !is_writable($root)) {
             throw new RuntimeException('详情页任务目录不可用');
         }
-        if ($this->python === '' || !is_file($this->python) || !is_executable($this->python)
-            || $this->fontDirectory === '' || $fonts === false || !is_dir($fonts) || !function_exists('proc_open')) {
+        if (!function_exists('proc_open')) {
             throw new RuntimeException('详情页渲染环境未配置');
         }
         $payload = json_encode($layout, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
@@ -56,10 +52,8 @@ final class RenderRuntime
             if (dirname($input) !== $root || file_put_contents($input, $payload) !== strlen($payload)) {
                 throw new RuntimeException('无法保存详情页排版输入');
             }
-            $renderer = dirname(__DIR__, 4) . '/apps/aigc_product_detail/worker/render.py';
-            $stdout = self::run([
-                $this->python, '-B', $renderer, '--layout', $input,
-                '--assets', $assets, '--fonts', $fonts, '--output', $root,
+            $stdout = $this->run([
+                '--layout', $input, '--assets', $assets, '--output', $root,
             ]);
             $reportedPath = trim($stdout);
             $hash = basename($reportedPath);
@@ -90,13 +84,12 @@ final class RenderRuntime
     public function withoutSection(string $root, string $source, string $section): array
     {
         $root = realpath($root);
-        if ($root === false || !is_file($this->python) || !is_executable($this->python) || !function_exists('proc_open')) {
+        if ($root === false || !function_exists('proc_open')) {
             throw new RuntimeException('详情页渲染环境未配置');
         }
         self::receipt($root, $source);
-        $renderer = dirname(__DIR__, 4) . '/apps/aigc_product_detail/worker/render.py';
-        $path = trim(self::run([
-            $this->python, '-B', $renderer, '--output', $root, '--source', $source, '--omit-section', $section,
+        $path = trim($this->run([
+            '--output', $root, '--source', $source, '--omit-section', $section,
         ]));
         $hash = basename($path);
         if (!self::isHash($hash) || $path !== $root . DIRECTORY_SEPARATOR . $hash) {
@@ -134,8 +127,7 @@ final class RenderRuntime
         [$width, $height] = DetailCreationForm::dimensions($ratio);
         $path = $root . '/' . $filename;
         if (!is_file($path)) {
-            $renderer = dirname(__DIR__, 4) . '/apps/aigc_product_detail/worker/render.py';
-            self::run([$this->python, '-B', $renderer, '--output', $root, '--panel-preview', $source, '--ratio', $ratio]);
+            $this->run(['--output', $root, '--panel-preview', $source, '--ratio', $ratio]);
         }
         if (is_link($path) || !is_file($path) || filesize($path) > self::MAX_OUTPUT_BYTES) {
             throw new RuntimeException('分屏预览文件不可用');
@@ -148,9 +140,8 @@ final class RenderRuntime
     public function preparePanel(string $root, string $source, string $ratio, array $copy, bool $trustedPhoto = false): string
     {
         $root = realpath($root);
-        $fonts = realpath($this->fontDirectory);
-        if ($root === false || $fonts === false || !self::isHash($source)) {
-            throw new RuntimeException('分屏排版素材或字体不可用');
+        if ($root === false || !self::isHash($source)) {
+            throw new RuntimeException('分屏排版素材不可用');
         }
         $input = tempnam($root, '.panel-copy-');
         if ($input === false) {
@@ -161,13 +152,11 @@ final class RenderRuntime
             if (dirname($input) !== $root || file_put_contents($input, $json) !== strlen($json)) {
                 throw new RuntimeException('无法保存分屏排版输入');
             }
-            $renderer = dirname(__DIR__, 4) . '/apps/aigc_product_detail/worker/render.py';
-            $command = [$this->python, '-B', $renderer, '--output', $root, '--prepare-panel', $input,
-                '--source', $source, '--ratio', $ratio, '--fonts', $fonts];
+            $command = ['--output', $root, '--prepare-panel', $input, '--source', $source, '--ratio', $ratio];
             if ($trustedPhoto) {
                 $command[] = '--trusted-photo';
             }
-            $prepared = trim(self::run($command));
+            $prepared = trim($this->run($command));
             if ((!$trustedPhoto && $prepared === 'reference') || self::isHash($prepared)) {
                 return $prepared;
             }
@@ -194,8 +183,13 @@ final class RenderRuntime
         return 'preview-' . $source . '-' . str_replace(':', 'x', $ratio) . '.png';
     }
 
-    private static function run(array $command): string
+    private function run(array $arguments): string
     {
+        $entry = dirname(__DIR__, 4) . '/apps/aigc_product_detail/worker/render.php';
+        $command = [PHP_BINARY, '-d', 'memory_limit=384M', $entry, ...$arguments];
+        if ($this->fontDirectory !== '') {
+            array_push($command, '--fonts', $this->fontDirectory);
+        }
         $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
         if (!is_resource($process)) {
             throw new RuntimeException('详情页渲染进程无法启动');

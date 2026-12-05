@@ -19,6 +19,12 @@ final class ProductDetailWorkerCommand extends Command
 
     protected function execute(Input $input, Output $output)
     {
+        $directory = (string)getenv('AIGC_PRODUCT_DETAIL_LOG_DIR');
+        if ($directory !== '' && is_dir($directory)) {
+            $log = $this->app->config->get('log');
+            $log['channels']['file']['path'] = $directory;
+            $this->app->config->set($log, 'log');
+        }
         $running = true;
         if (function_exists('pcntl_async_signals')) {
             pcntl_async_signals(true);

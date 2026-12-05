@@ -8,7 +8,11 @@
 
 Docker Compose 默认启动 `product-detail-worker`，镜像包含渲染依赖、Noto 字体和 OCR。它与 Web PHP 共用私有 `runtime`、上传和存储卷。通用 `ai-worker` 继续处理上游生图结果、资源转存和积分结算。
 
-宝塔使用现有的统一 AI 守护进程启动 A+ worker。在该守护进程的 PHP CLI 环境设置 `AIGC_PRODUCT_DETAIL_PYTHON` 和 `AIGC_PRODUCT_DETAIL_FONTS`，详见 [渲染环境与字体许可](worker/README.md)。如果此前手动运行了 A+ worker，先等当前任务结束并停止手动实例，再重载统一守护进程。自定义进程管理器可运行 `php think product-detail:worker`，附加 `--once` 时只处理一项可领取任务。worker 和 Web PHP 需要访问同一份私有 `runtime/aigc-product-detail` 产物。Amazon 素材包使用 PHP GD 和 ZipArchive，分屏 ZIP 使用 ZipArchive。
+宝塔使用现有的统一 AI 守护进程启动 A+ Worker。启动时检查 PHP GD、ImageMagick、Pango 和 Noto 字体。以 root 启动的守护可通过系统软件源补齐宿主机依赖，再以站点 PHP 用户运行 A+。已有 `AIGC_PRODUCT_DETAIL_FONTS` 配置可继续使用。Web 和 Worker 共享私有产物目录。详见 [渲染环境与字体](worker/README.md)。
+
+涉及后台代码的系统升级提交后，既有周期命令在更新锁释放后通知本站托管的 A+ worker 收尾并重载。排版环境未就绪时，worker 在统一守护日志记录原因并重试准备。Docker 部署从 `product-detail-worker` 镜像获取依赖，更新时同步更新该服务。
+
+自定义进程管理器可运行 `php think product-detail:worker`，附加 `--once` 时只处理一项可领取任务。worker 和 Web PHP 需要访问同一份私有 `runtime/aigc-product-detail` 产物。Amazon 素材包使用 PHP GD 和 ZipArchive，分屏 ZIP 使用 ZipArchive。
 
 项目使用租户和用户上传凭据校验原图归属，并在后台重新比对原图摘要。预览和下载需要用户登录和项目归属。导出绑定当前渲染版本且下载记录在 30 分钟后过期。
 
@@ -47,4 +51,4 @@ Docker Compose 默认启动 `product-detail-worker`，镜像包含渲染依赖�
 
 - 平台端「创作配置」可保存默认配置，租户未单独保存时继承平台配置。启用智能生成时需要同时填写视觉策划模型、分屏生图模型及各自的提示词。选定的生图分辨率至少要有一个支持商品参考图、可按张报价的画面比例。
 - 策划按市场输入和输出 Token 的实际用量结算。生图按配置的分辨率、画面比例和屏数报价。
-- 复杂文字需要 Pillow RAQM 和对应本地字体。阿拉伯语、印地语、泰语分别使用 `NotoSansArabic`、`NotoSansDevanagari`、`NotoSansThai` 的 Regular/Bold 字重。可补充各语言 Noto Sans 字体用于缺失字形的环境。
+- 多语言排版由 Pango 使用本地字体完成。阿拉伯语、印地语和泰语分别使用 Noto Sans Arabic、Noto Sans Devanagari 和 Noto Sans Thai 的 Regular/Bold 字重。

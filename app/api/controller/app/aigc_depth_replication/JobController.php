@@ -2,6 +2,7 @@
 namespace app\api\controller\app\aigc_depth_replication;
 
 use app\common\service\app\aigc_depth_replication\DepthJobs;
+use app\common\service\app\aigc_depth_replication\DepthRuntime;
 use app\common\service\app\aigc_depth_replication\Lighting;
 use app\common\service\app\AppDisplayConfigService;
 use app\api\controller\BaseApiController;
@@ -23,7 +24,8 @@ class JobController extends BaseApiController
 
     public function create()
     {
-        return $this->respond(fn() => DepthJobs::create((int)$this->request->tenantId, $this->userId, $this->request->post()));
+        return $this->respond(fn() => DepthJobs::create((int)$this->request->tenantId, $this->userId,
+            $this->request->post(), static fn() => DepthRuntime::requireReady()));
     }
 
     public function lists()

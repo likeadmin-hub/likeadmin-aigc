@@ -1,8 +1,8 @@
 {
   "code": "aigc_product_detail",
   "name": "A+ 详情页",
-  "version": "1.6.4",
-  "require_core": ">=1.0.454",
+  "version": "1.6.5",
+  "require_core": ">=1.0.459",
   "description": "用真实商品素材与确认的文案排版商品分屏并导出详情长图。",
   "category": "aigc",
   "is_builtin": 0,
@@ -64,7 +64,7 @@
   ],
   "dependencies": [],
   "icon": "resource/image/common/menu_generator.png",
-  "changelog": "1. 支持多张商品参考图、视觉策划和逐屏生图，可在电脑和手机浏览器创作。\n2. 支持预览已完成分屏、导出长图、分屏 ZIP 和 Amazon A+ 素材包。",
+  "changelog": "1. 优化详情页分屏、长图和 Amazon A+ 素材的生成与导出。\n2. 改进系统升级后的生成服务恢复。",
   "menus": "menus/tenant.json",
   "permissions": "permissions/tenant.json"
 }

@@ -617,6 +617,17 @@ class SystemPackageUpdateService
             throw $e;
         }
         $canonicalMigration?->finishLegacyMigration($result);
+        if (!empty($binding['restart_required'])) {
+            foreach (MediaWorkerReload::appCodes() as $appCode) {
+                try {
+                    if (is_file(base_path() . 'apps/' . $appCode . '/manifest.json') && AppRegistryService::isInstalled($appCode)) {
+                        MediaWorkerReload::request($site, $appCode, (string)$package['version']);
+                    }
+                } catch (Throwable $error) {
+                    error_log($appCode . ' worker reload: ' . $error->getMessage());
+                }
+            }
+        }
         return $result;
     }
 

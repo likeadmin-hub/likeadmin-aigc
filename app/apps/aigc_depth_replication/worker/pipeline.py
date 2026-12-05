@@ -92,20 +92,33 @@ def write_image(path, data):
         raise IOError('无法写入帧缓存')
 
 
-def analyze(source, folder):
+def load_model(device):
     import torch
     root = Path(os.getenv('DEPTH_MODEL_HOME', '/opt/likeadmin-depth'))
     sys.path.insert(0, str(root/'model'))
     from video_depth_anything.video_depth import VideoDepthAnything
+    torch.set_num_threads(min(4, os.cpu_count() or 1))
+    model = VideoDepthAnything(encoder='vits', features=64, out_channels=[48,96,192,384])
+    model.load_state_dict(torch.load(root/'small.pth', map_location='cpu', weights_only=True))
+    return model.to(device).eval()
+
+
+def check_runtime():
+    for name in ('ffmpeg', 'ffprobe'):
+        subprocess.run([os.getenv(f'{name.upper()}_BINARY', name), '-version'],
+                       stdout=subprocess.DEVNULL, check=True)
+    av.codec.Codec('libx264', 'w')
+    load_model('cpu')
+
+
+def analyze(source, folder):
+    import torch
     started = time.monotonic()
     meta = layout(source)
     frames = decode(source, meta)
     starts = cuts(frames)
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    torch.set_num_threads(min(4, os.cpu_count() or 1))
-    model = VideoDepthAnything(encoder='vits', features=64, out_channels=[48,96,192,384])
-    model.load_state_dict(torch.load(root/'small.pth', map_location='cpu', weights_only=True))
-    model.to(device).eval()
+    model = load_model(device)
     meta['shots'] = starts
     for start, end in zip(starts, starts[1:]+[len(frames)]):
         chunk = frames[start:end]
@@ -180,6 +193,12 @@ def render(source, folder, tables, output):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] in (['check-model'], ['check-runtime']):
+        if sys.argv[1] == 'check-runtime':
+            check_runtime()
+        else:
+            load_model('cpu')
+        sys.exit(0)
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=['analyze','render'])
     parser.add_argument('source',type=Path)

@@ -99,7 +99,7 @@ final class DepthJobs
         return ['global'=>$global,'shots'=>$shots];
     }
 
-    public static function create(int $tenant, int $user, array $params): array
+    public static function create(int $tenant, int $user, array $params, ?callable $beforeEnqueue = null): array
     {
         $key = (string)($params['request_id'] ?? '');
         if (!$tenant || !$user || !preg_match('/^[\w-]{8,80}$/D',$key)) throw new InvalidArgumentException('提交标识无效');
@@ -115,6 +115,7 @@ final class DepthJobs
             return $row;
         };
         if ($prior = $existing()) return self::dto($prior);
+        if ($beforeEnqueue !== null && in_array($kind, ['analyze', 'render'], true)) $beforeEnqueue();
         $settings = []; $analysis = 0;
         if ($kind === 'analyze') {
             try {
