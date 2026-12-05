@@ -19,11 +19,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const SNEAKER = 'low-angle-sneaker';
     private const LYCHEE = 'sea-salt-lychee-sparkling';
     private const FIGURE_BOX = 'collectible-figure-box';
+    private const SPATIAL_POSTER = 'spatial-editorial-portrait';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
-        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID,
+        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER,
         ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
@@ -383,10 +384,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 throw new InvalidArgumentException('手持产品遮眼海报使用3:4竖幅图片');
             }
             if ($profile === CaseRemixReferenceRecipe::CHARACTER_PROFILE) {
-                $expectedKind = $id === self::FIGURE_BOX ? 'image' : 'video';
-                if ($fields['kind'] !== $expectedKind || $fields['variables'] || $fields['model_reference_file_id']) {
+                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER], true) ? 'image' : 'video';
+                if ($fields['kind'] !== $expectedKind || ($id !== self::SPATIAL_POSTER && $fields['variables']) || $fields['model_reference_file_id']) {
                     throw new InvalidArgumentException('请保留模板生成类型，并使用主角参考图');
                 }
+                if ($id === self::SPATIAL_POSTER && $fields['ratio'] !== '9:16') throw new InvalidArgumentException('空间编辑人像海报使用9:16竖幅');
                 if ($id === self::FIGURE_BOX && $fields['ratio'] !== '4:5') throw new InvalidArgumentException('收藏人物包装盒使用4:5竖幅');
             }
             if ($profile === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE && ($fields['kind'] !== 'image' || $fields['model_reference_file_id'])) {
@@ -775,6 +777,15 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 if (array_key_exists($key, $values)) $copy[$key] = self::text($values, $key, 500);
             }
             $params['prompt'] = HandheldFashionPosterRecipe::render($row, $copy, $input['asset_ids'], (string)$brief);
+        } elseif ($characterPhoto && $row['variables']) {
+            $copy = array_column($row['variables'], 'default', 'key');
+            foreach (self::briefVariables($row) as $field) {
+                $copy[$field['key']] = self::text($values, $field['key'], 500);
+            }
+            $params['prompt'] = self::substitute($row['story'], $copy);
+            if ($brief !== null && $brief !== self::substitute($row['brief'], $copy)) {
+                $params['prompt'] .= "\n\n".$brief;
+            }
         } elseif ($characterOnly) {
             $params['prompt'] = $row['story'];
             $displayBrief = $row['brief'];
