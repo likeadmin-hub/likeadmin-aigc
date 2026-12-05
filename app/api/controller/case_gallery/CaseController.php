@@ -5,12 +5,13 @@ namespace app\api\controller\case_gallery;
 use app\api\controller\BaseApiController;
 use app\common\service\case_gallery\CaseGalleryService;
 use app\common\service\case_gallery\CasePaletteService;
+use app\common\service\home\HomeCoverThumbnail;
 use app\common\service\case_gallery\CaseProductVision;
 use app\common\service\case_gallery\CaseRemixTemplates;
 
 class CaseController extends BaseApiController
 {
-    public array $notNeedLogin = ['lists', 'palette'];
+    public array $notNeedLogin = ['lists', 'palette', 'thumbnail'];
 
     public function recognizeProduct()
     {
@@ -30,19 +31,27 @@ class CaseController extends BaseApiController
         return $this->success('获取成功', ['color' => CasePaletteService::color($tenantId, (int)$this->request->get('id', 0))]);
     }
 
+    public function thumbnail()
+    {
+        $tenant = (int)($this->request->tenantId ?: $this->request->get('tenant_id', 0));
+        return HomeCoverThumbnail::response($tenant, (string)$this->request->get('collection'),
+            (string)$this->request->get('id'), (string)$this->request->get('v'));
+    }
+
     public function lists()
     {
         $tenantId = (int)($this->request->tenantId ?? 0);
         if ($tenantId <= 0) {
             $tenantId = (int)$this->request->get('tenant_id', 0);
         }
-        if ($this->request->get('collection') === 'remix') {
-            return $this->success('获取成功', CaseRemixTemplates::listing($tenantId, true));
+        $remix = $this->request->get('collection') === 'remix';
+        $data = $remix ? CaseRemixTemplates::listing($tenantId, true)
+            : CaseGalleryService::lists($tenantId, $this->request->get(), true);
+        if ($this->request->get('home_thumbnails')) {
+            foreach ($data['lists'] as $index => $row) {
+                $data['lists'][$index]['thumbnail_url'] = HomeCoverThumbnail::url($row, $remix ? 'remix' : 'case', $tenantId);
+            }
         }
-        return $this->success('获取成功', CaseGalleryService::lists(
-            $tenantId,
-            $this->request->get(),
-            true
-        ));
+        return $this->success('获取成功', $data);
     }
 }
