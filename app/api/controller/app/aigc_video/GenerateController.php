@@ -4,7 +4,8 @@ namespace app\api\controller\app\aigc_video;
 
 use app\api\controller\BaseApiController;
 use app\common\service\app\aigc_video\AigcVideoService;
-use app\common\service\case_gallery\CaseRemixTemplates;
+use app\common\service\case_gallery\CaseRemixGeneration;
+use app\common\service\case_gallery\CaseRemixModelQuoteException;
 use Exception;
 use think\facade\Log;
 use Throwable;
@@ -14,9 +15,10 @@ class GenerateController extends BaseApiController
     public function estimate()
     {
         try {
-            $params = CaseRemixTemplates::generation((int)$this->request->tenantId, 'video', $this->request->post());
-            $result = AigcVideoService::estimate((int)$this->request->tenantId, $params);
+            $result = CaseRemixGeneration::estimate((int)$this->request->tenantId, 'video', $this->request->post(), (int)$this->userId);
             return $this->success('估价成功', $result);
+        } catch (CaseRemixModelQuoteException $e) {
+            return $this->fail($e->getMessage(), ['retry_remix_model'=>true]);
         } catch (Throwable $e) {
             return $this->fail($this->formatSubmitError($e));
         }
@@ -27,12 +29,11 @@ class GenerateController extends BaseApiController
         try {
             $tenant = (int)$this->request->tenantId;
             $request = $this->request->post();
-            $params = CaseRemixTemplates::generation($tenant, 'video', $request, true, $displayBrief, $this->userId);
-            if (isset($request['case_remix']['expected_points'])) {
-                CaseRemixTemplates::checkDisplayedPrice($request['case_remix'], AigcVideoService::estimate($tenant, $params));
-            }
+            $params = CaseRemixGeneration::prepareSubmission($tenant, 'video', $request, (int)$this->userId, $displayBrief);
             $result = AigcVideoService::generate($tenant, $this->userId, $params, null, $displayBrief);
             return $this->success('生成成功', $result);
+        } catch (CaseRemixModelQuoteException $e) {
+            return $this->fail($e->getMessage(), ['retry_remix_model'=>true]);
         } catch (Throwable $e) {
             return $this->fail($this->formatSubmitError($e));
         }

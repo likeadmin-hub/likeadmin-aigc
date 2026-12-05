@@ -644,7 +644,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     }
 
     /** Expand only on the ordinary image/video endpoints, before their validation, quote and history snapshot. */
-    public static function generation(int $tenant, string $kind, array $params, bool $submit = false, ?string &$displayBrief = null, int $user = 0): array
+    public static function generation(int $tenant, string $kind, array $params, bool $submit = false, ?string &$displayBrief = null, int $user = 0, bool $bindUploads = false): array
     {
         $displayBrief = null;
         if (!isset($params['case_remix'])) return $params;
@@ -875,6 +875,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if ($analyze) {
             foreach ($input['asset_ids'] as $index => $assetId) {
                 $builtinRole = is_string($assetId) ? CaseRemixReferenceRecipe::templateRole($assetId) : null;
+                if ($bindUploads && $builtinRole === null) {
+                    if (!is_string($assetId) || $assetId === '') throw new InvalidArgumentException('请选择已上传的参考图');
+                    $positions[$index] = $roles[$index] ?? 'extra';
+                    continue;
+                }
                 if ($builtinRole !== null && ($builtinRole !== 'second_model' || $cats)) $positions[$index] = $builtinRole;
                 if ($submit && ($subjectWithExtras || $characterOnly || $summer || $productPhoto || $handheld)) $positions[$index] = $roles[$index];
                 if ($productDetail && $submit && isset(ProductDetailReferences::LABELS[$roles[$index]])) $positions[$index] = $roles[$index];
@@ -887,11 +892,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (isset($input['model_reference_index'])) $positions[self::integer($input, 'model_reference_index', 0, 99)] = 'model';
         }
         foreach ($positions as $index => $role) {
-            $ref = ($handheld || $productPhoto || $summer || $singleProduct || $billboard || $characterOnly || $blackFriday || $palace || $cats || $productModelTrial || $catCall || $productDetail) && CaseRemixReferenceRecipe::templateRole($input['asset_ids'][$index]) === null
+            $ref = $analyze && ($bindUploads || $handheld || $productPhoto || $summer || $singleProduct || $billboard || $characterOnly || $blackFriday || $palace || $cats || $productModelTrial || $catCall || $productDetail) && CaseRemixReferenceRecipe::templateRole($input['asset_ids'][$index]) === null
                 ? WorkspaceMediaPickerService::resolve($tenant, $user, $input['asset_ids'][$index])
                 : self::visionReference($tenant, $row, $role);
             if ($characterOnly && !in_array($ref['type'] ?? null, ['image', FileEnum::IMAGE_TYPE], true)) throw new InvalidArgumentException('请选择一张主角参考图');
-            if (($handheld || $productPhoto || $singleProduct || $billboard || $summer) && !in_array($ref['type'] ?? null, ['image', FileEnum::IMAGE_TYPE], true)) throw new InvalidArgumentException('请使用图片素材');
+            if (($bindUploads || $handheld || $productPhoto || $singleProduct || $billboard || $summer) && !in_array($ref['type'] ?? null, ['image', FileEnum::IMAGE_TYPE], true)) throw new InvalidArgumentException('请使用图片素材');
             $uri = $ref['url'];
             $images = $params['reference_images'] ?? [];
             if (!is_array($images) || !array_is_list($images) || ($index > 0 && !isset($images[$index]))) throw new InvalidArgumentException('请核对参考素材顺序');
@@ -914,9 +919,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $model = MarketImageModelRuntimeService::selectionSnapshot($tenant, $params);
                 $params['channel'] = 'market_image_model:'.$model['product_id'];
             }
-            $selection = AigcImageChannelService::resolveSelection($tenant, $params);
+            $selection = CaseRemixModelQuoteException::forCandidate(static fn(): array => AigcImageChannelService::resolveSelection($tenant, $params));
             if (count($params['reference_images']) > $selection['channel']['max_reference_images']) {
-                throw new InvalidArgumentException('当前模型无法同时接收嫁衣原图和所选人物参考图');
+                throw new CaseRemixModelQuoteException('当前模型无法同时接收嫁衣原图和所选人物参考图');
             }
             if (($selection['channel']['model_code'] ?? '') === 'ideogram-character') {
                 // This provider defaults to character first. Bind its two native slots explicitly.
