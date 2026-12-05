@@ -23,7 +23,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID,
-        ...ProductModelTrialRecipe::IDS, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -79,7 +79,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
             if ($row['id'] === SummerCanRecipe::ID) $row['featured_can_reference'] = true;
             if (CaseRemixReferenceRecipe::primaryRole($row) !== null || $row['id'] === SummerCanRecipe::ID) $row['allow_supplemental_references'] = true;
-            if ($row['id'] === HomeTravelRecipe::ID) {
+            if (in_array($row['id'], [HomeTravelRecipe::ID, SnackBagRecipe::ID], true)) {
                 $row['single_product_reference'] = true;
                 $row['flexible_video_format'] = true;
             }
@@ -337,7 +337,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
         $defaults = self::defaults();
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
-            if (in_array($id, [HomeTravelRecipe::ID, SummerCanRecipe::ID], true) && $fields['kind'] !== 'video') {
+            if (in_array($id, [HomeTravelRecipe::ID, SummerCanRecipe::ID, SnackBagRecipe::ID], true) && $fields['kind'] !== 'video') {
                 throw new InvalidArgumentException('此模板用于视频创作');
             }
             if ($id === PalaceDramaRecipe::ID && $fields['kind'] === 'video'
@@ -574,6 +574,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $billboard = ($row['reference_profile'] ?? '') === BillboardPosterRecipe::PROFILE;
         $lipstick = ($row['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE;
         $travel = $row['id'] === HomeTravelRecipe::ID && $kind === 'video';
+        $snackBag = $row['id'] === SnackBagRecipe::ID;
+        $singleProduct = $travel || $lipstick || $snackBag;
         if (($lipstick || $billboard) && ($params['ratio'] ?? $row['ratio']) !== $row['ratio']) throw new InvalidArgumentException('请选择模板设定的竖幅比例');
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $productModelTrial = $roleBased && in_array($row['id'], ProductModelTrialRecipe::IDS, true);
@@ -598,7 +600,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             is_array($params['reference_assets'] ?? null) ? count($params['reference_assets']) : 0
         );
         $summer = $row['id'] === SummerCanRecipe::ID;
-        $subjectWithExtras = ($travel || $lipstick || $characterOnly) && $referenceCount > 1;
+        $subjectWithExtras = ($singleProduct || $characterOnly) && $referenceCount > 1;
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && (!empty($row['reference_file_id']) || !empty($row['adapt_builtin_product'])));
         $values = $input['values'];
         $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
@@ -622,7 +624,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 || ($params['reference_assets'][0]['role'] ?? 'reference_image') !== 'reference_image')) {
                 throw new InvalidArgumentException('请选择支持人物参考图的视频模型');
             }
-            if (($lipstick || $travel || $summer) && (!in_array($params['generation_method'] ?? '', ['omni_reference','image_reference'], true)
+            if (($singleProduct || $summer) && (!in_array($params['generation_method'] ?? '', ['omni_reference','image_reference'], true)
                 || ($params['reference_assets'][0]['role'] ?? 'reference_image') !== 'reference_image')) {
                 throw new InvalidArgumentException('请选择支持商品参考图的视频模型');
             }
@@ -677,10 +679,17 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 [$schema] = SummerCanRecipe::visionPlan($row, $input['asset_ids'], $roles, false, $analysisBrief);
                 $row = SummerCanRecipe::prepare($row, $schema, $facts ?? [], $submit);
             }
-            if ($travel) {
+            if ($travel || $snackBag) {
                 $duration = self::integer($params + $row, 'duration', 1, 120);
                 $ratio = self::text($params + $row, 'ratio', 20);
                 $row['story'] = HomeTravelRecipe::formatStory($row['story'], $duration, $ratio);
+            }
+            if ($snackBag) {
+                $values = SnackBagRecipe::contents($row, $values, $parts, $facts ?? [], $replacingProduct, $submit);
+                [$brief] = self::resolveBrief($row, $parts, $values, [], false);
+                $displayBrief = trim($brief);
+            }
+            if ($travel) {
                 $row = HomeTravelRecipe::prepare($row, $values, $facts ?? [], $replacingProduct || $subjectWithExtras, $submit);
             }
             if ($catCall) {
@@ -748,18 +757,18 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 if ($productDetail && $submit && isset(ProductDetailReferences::LABELS[$roles[$index]])) $positions[$index] = $roles[$index];
                 if ($cats && $submit && isset(TwoCatsRecipe::ROLE_LABELS[$roles[$index]])) $positions[$index] = $roles[$index];
                 if (($lipstick || $billboard || $productModelTrial || $catCall) && $submit && in_array($roles[$index], ['product', 'model'], true)) $positions[$index] = $roles[$index];
-                if (($blackFriday || $palace || $travel || $row['id'] === TakeawayPosterRecipe::ID) && $submit && $roles[$index] === 'product') $positions[$index] = 'product';
+                if (($blackFriday || $palace || $singleProduct || $row['id'] === TakeawayPosterRecipe::ID) && $submit && $roles[$index] === 'product') $positions[$index] = 'product';
             }
         } else {
             if ($templateReference) $positions[self::integer($input, 'template_reference_index', 0, 99)] = 'product';
             if (isset($input['model_reference_index'])) $positions[self::integer($input, 'model_reference_index', 0, 99)] = 'model';
         }
         foreach ($positions as $index => $role) {
-            $ref = ($summer || $lipstick || $billboard || $travel || $characterOnly || $blackFriday || $palace || $cats || $productModelTrial || $catCall || $productDetail) && CaseRemixReferenceRecipe::templateRole($input['asset_ids'][$index]) === null
+            $ref = ($summer || $singleProduct || $billboard || $characterOnly || $blackFriday || $palace || $cats || $productModelTrial || $catCall || $productDetail) && CaseRemixReferenceRecipe::templateRole($input['asset_ids'][$index]) === null
                 ? WorkspaceMediaPickerService::resolve($tenant, $user, $input['asset_ids'][$index])
                 : self::visionReference($tenant, $row, $role);
             if ($characterOnly && !in_array($ref['type'] ?? null, ['image', FileEnum::IMAGE_TYPE], true)) throw new InvalidArgumentException('请选择一张主角参考图');
-            if (($lipstick || $billboard || $travel || $summer) && !in_array($ref['type'] ?? null, ['image', FileEnum::IMAGE_TYPE], true)) throw new InvalidArgumentException('请使用图片素材');
+            if (($singleProduct || $billboard || $summer) && !in_array($ref['type'] ?? null, ['image', FileEnum::IMAGE_TYPE], true)) throw new InvalidArgumentException('请使用图片素材');
             $uri = $ref['url'];
             $images = $params['reference_images'] ?? [];
             if (!is_array($images) || !array_is_list($images) || ($index > 0 && !isset($images[$index]))) throw new InvalidArgumentException('请核对参考素材顺序');
