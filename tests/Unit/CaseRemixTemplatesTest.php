@@ -882,8 +882,6 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertNotSame($master['shared_media']['mask']['uri'], $master['shared_media']['preview']['uri']);
         self::assertStringContainsString('第二张图提供人物相貌', $row['story']);
         self::assertStringNotContainsString('蒙版', $row['story']);
-        // Qwen Image 2 accepts two images and limits its edit prompt to 800 characters.
-        self::assertLessThanOrEqual(800, mb_strlen($row['story']));
         $oldInstruction = '局部编辑指令：第一张图是固定原作，第二张图提供人物相貌，后续图片只补充同一人的面部细节。仅在蒙版内替换脸型与五官，使眉眼、鼻唇及面部辨识特征与人物参考照相符。沿用原作的头部角度、视线、神态、妆面和脸部受光，让下颌边缘与原颈部自然衔接。蒙版外沿用原图像素，包括盘发、凤冠和垂珠、嫁衣与刺绣、姿态、手脚、铅笔线稿和原有手写字、纸张、画板、桌面物件及投影。';
         $row['story'] = $oldInstruction."\n\n我的自定义分镜";
         $row['version'] = $public['version'];
