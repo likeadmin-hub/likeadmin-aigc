@@ -30,7 +30,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -549,6 +549,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if ($row['id'] === TakeawayPosterRecipe::ID && $row['story'] === $catalogDefaults[$row['id']]['story']) {
             $story = TakeawayPosterRecipe::story($story, $values, $catalogDefaults[$row['id']], $productImage);
         }
+        if ($row['id'] === SodaCloseupRecipe::ID && $row['story'] === $catalogDefaults[$row['id']]['story']) {
+            $stock = array_column($catalogDefaults[$row['id']]['variables'], 'default', 'key');
+            $productFields = array_intersect_key($stock, SodaCloseupRecipe::VISION_FIELDS);
+            if ($productImage || array_diff_assoc($productFields, $values) || $brief !== self::substitute($row['brief'], $values)) {
+                $story = SodaCloseupRecipe::ADAPTED_STORY;
+            }
+        }
         if ($row['id'] === CookieStackPosterRecipe::ID) {
             $sample = array_column($catalogDefaults[CookieStackPosterRecipe::ID]['variables'], 'default', 'key');
             [$brief, $story] = CookieStackPosterRecipe::adapt($brief, $story, $values, $sample, $productImage);
@@ -714,7 +721,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $analysisBrief = ($billboard || $lipstick) ? $row['brief'] : $displayBrief;
             $replacement = $row['product_replacement_fallbacks'] ?? [];
             $replacingProduct = !empty($row['adapt_builtin_product']) || !empty($row['reference_file_id']) || !in_array('template', $input['asset_ids'], true);
-            if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID], true)) $productImage = $replacingProduct;
+            if ($row['id'] === SodaCloseupRecipe::ID) {
+                $sampleName = array_column($defaults[$row['id']]['variables'], 'default', 'key')['product_name'];
+                $name = self::text($values, 'product_name', 500);
+                $replacingProduct = $replacingProduct || ($name !== '' && $name !== $sampleName);
+            }
+            if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID, SodaCloseupRecipe::ID], true)) $productImage = $replacingProduct;
             if ($replacement && $replacingProduct) {
                 [$safeBrief, $values] = self::resolveBrief($row, $parts, $values, $replacement, false);
                 foreach ($replacement as $key => $fallback) {
@@ -825,7 +837,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $params['prompt'] = self::render($row, $values, $brief, $productImage,
                 $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction, $referenceCount);
         }
-        if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID], true) || $palace || $cats || $catCall) $displayBrief = $defaultBrief;
+        if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID, SodaCloseupRecipe::ID], true) || $palace || $cats || $catCall) $displayBrief = $defaultBrief;
         // The runway story already binds additional views to identity only and defines all seven outfits.
         if (($lipstick || $characterVideo) && $subjectWithExtras && $row['id'] !== self::NYC_FASHION) {
             $params['prompt'] .= "\n\n".$direction;

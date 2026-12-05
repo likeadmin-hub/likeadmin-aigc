@@ -112,6 +112,11 @@ final class CaseRemixReferenceRecipe
         if (($template['id'] ?? '') === SummerCanRecipe::ID) return SummerCanRecipe::visionPlan($template, $ids, $roles, $enhance, $brief);
         if (($template['id'] ?? '') === QuiltShowcaseRecipe::ID) return QuiltShowcaseRecipe::visionPlan($template, $ids, $roles, $enhance);
         if (($template['id'] ?? '') === SnackBagRecipe::ID) return SnackBagRecipe::visionPlan($template, $ids, $roles, $enhance);
+        if (($template['id'] ?? '') === SodaCloseupRecipe::ID) {
+            $stock = ($ids[0] ?? null) === 'template' && empty($template['reference_file_id']);
+            $fields = array_intersect_key(SodaCloseupRecipe::VISION_FIELDS, array_column($template['variables'], 'key', 'key'));
+            return [$stock ? [] : $fields, $stock && !$enhance ? [] : $roles];
+        }
         if ($profile === self::PRODUCT_PHOTO_PROFILE) return [[], $enhance ? $roles : []];
         if (in_array($profile, [self::CHARACTER_PROFILE, HandheldFashionPosterRecipe::PROFILE], true)) return [[], []];
         if ($profile === LipstickFilmRecipe::PROFILE) return LipstickFilmRecipe::visionPlan($template, $ids);

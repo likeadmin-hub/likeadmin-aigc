@@ -1,0 +1,70 @@
+{
+  "id": "green-apple-soda-closeup",
+  "version": 1,
+  "name": "罐装苹果汽水超逼真电影级产品特写",
+  "category": "品牌广告",
+  "preferred_existing_category": "电商海报",
+  "brief": "请根据我上传的商品参考图，为{{product_name}}制作一张{{image_type}}。\n商品细节：{{product_details}}。\n卖点与视觉风格：{{visual_style}}。",
+  "story": "超逼真的电影级产品照片，展示一个经典的Fanta铝罐，标志完美居中且清晰可辨，直立并略微朝前，罐身冰冷，覆盖着密集的微凝结水珠，带有自然的重力水痕和清澈的镜面高光。罐子周围，新鲜的青苹果片和苹果块以慢动作向外迸发，闪亮的苹果汽水飞溅物凝固在半空中，气泡悬浮在半透明的液体弧线中，细小的水雾颗粒捕捉着光线。一个巨大的柔和模糊的青苹果横截面形成发光的背景光晕，在不分散注意力的情况下增加深度和品牌色彩和谐感。采用戏剧性和高级感的布光，温暖的金绿色背光穿透苹果片和汽水飞溅物发光，冷色轮廓光勾勒出罐子边缘、气泡和凝结水珠，柔和的前方补光以保持标志清晰可见。使用浅景深，带有平滑的电影级散景，对罐子表面、凝结水珠和气泡进行超锐利对焦，高对比度，具有丰富的高光和受控的阴影。采用简洁的摄影棚设置，无可见支撑物，无文字叠加，无图形元素，无边框。整体风格为超逼真、电影感、照片级真实材料、广告级构图、高端饮料商业美学、凝固动作飞溅摄影、高级汽水真实感，配色为新鲜的苹果绿、金色高光、冷银色铝色调、柔和的中性背景色调。\n品牌名称为可选项Fanta；未提供时不显示品牌文字、字标或标志，不生成虚构品牌，实物及包装保持无品牌。",
+  "source": {
+    "prompt": "超逼真的电影级产品照片，展示一个经典的{{品牌名称}}铝罐，标志完美居中且清晰可辨，直立并略微朝前，罐身冰冷，覆盖着密集的微凝结水珠，带有自然的重力水痕和清澈的镜面高光。罐子周围，新鲜的青苹果片和苹果块以慢动作向外迸发，闪亮的苹果汽水飞溅物凝固在半空中，气泡悬浮在半透明的液体弧线中，细小的水雾颗粒捕捉着光线。一个巨大的柔和模糊的青苹果横截面形成发光的背景光晕，在不分散注意力的情况下增加深度和品牌色彩和谐感。采用戏剧性和高级感的布光，温暖的金绿色背光穿透苹果片和汽水飞溅物发光，冷色轮廓光勾勒出罐子边缘、气泡和凝结水珠，柔和的前方补光以保持标志清晰可见。使用浅景深，带有平滑的电影级散景，对罐子表面、凝结水珠和气泡进行超锐利对焦，高对比度，具有丰富的高光和受控的阴影。采用简洁的摄影棚设置，无可见支撑物，无文字叠加，无图形元素，无边框。整体风格为超逼真、电影感、照片级真实材料、广告级构图、高端饮料商业美学、凝固动作飞溅摄影、高级汽水真实感，配色为新鲜的苹果绿、金色高光、冷银色铝色调、柔和的中性背景色调。\n品牌名称为可选项{{品牌名称}}；未提供时不显示品牌文字、字标或标志，不生成虚构品牌，实物及包装保持无品牌。",
+    "brief": "请根据我上传的商品参考图，为{{苹果汽水}}制作一张{{高端产品广告图}}。\n商品细节：{{品牌铝罐、青苹果切片、细密水珠与气泡}}。\n卖点与视觉风格：{{青苹果的清爽感，以金绿色逆光和汽水飞溅呈现}}。"
+  },
+  "kind": "image",
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2.6",
+  "sort": 61,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "product_name",
+      "label": "商品名称",
+      "default": "苹果汽水"
+    },
+    {
+      "key": "image_type",
+      "label": "图片类型",
+      "default": "高端产品广告图"
+    },
+    {
+      "key": "product_details",
+      "label": "商品细节",
+      "default": "品牌铝罐、青苹果切片、细密水珠与气泡"
+    },
+    {
+      "key": "visual_style",
+      "label": "卖点与视觉风格",
+      "default": "青苹果的清爽感，以金绿色逆光和汽水飞溅呈现"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "product_name": "参考图中的商品",
+    "product_details": "商品正面的实际形状、材质和可见标识",
+    "visual_style": "凝固瞬间的电影级商业摄影，以商品配色组织逆光与背景光晕"
+  },
+  "reference_profile": "product_photo",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/green-apple-soda-closeup-product-f9f285b32d24b104.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/green-apple-soda-closeup-preview-3ceafa0a65a7b8b2.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}
