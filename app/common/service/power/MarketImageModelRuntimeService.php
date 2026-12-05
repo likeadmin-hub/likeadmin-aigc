@@ -106,13 +106,15 @@ class MarketImageModelRuntimeService
                 ? ($meta['upstream_metadata']['model_code'] ?? $product['upstream_model_code']) : '';
             foreach ($catalogueSkus[(int)$product['id']]['available'] ?? [] as $market) {
                 $sku = $market['sku'];
+                $locked = self::arrayValue($sku['locked_params'] ?? []);
+                if (!empty($meta['_ideogram_generate_remix']) && isset($locked['generation_type'])
+                    && !in_array($locked['generation_type'], IdeogramV3Generation::MODES, true)) continue;
                 try {
                     [$imagePricing, $meter] = self::pricingContracts($sku, $tenantId);
                 } catch (\InvalidArgumentException $error) {
                     $meterReason = $meterReason ?: $error->getMessage();
                     continue;
                 }
-                $locked = self::arrayValue($sku['locked_params'] ?? []);
                 $quality = self::skuQuality($sku, $locked, $meta);
                 $skus[] = [
                     ...MarketGenerationMeter::priceDisplayFields($sku + ['billing_meter' => $meter ?: null]),
@@ -147,6 +149,10 @@ class MarketImageModelRuntimeService
                 : self::ratioOptions([], $meta, (string)($product['upstream_model_code'] ?? ''));
             $first = $skus[0] ?? [];
             $modelId = self::modelId((int)$product['id']);
+            $schema = self::arrayValue($meta['params_schema'] ?? []);
+            if (!empty($meta['_ideogram_generate_remix'])) {
+                unset($schema['mask_url'], $schema['properties']['mask_url']);
+            }
             $options[] = [
                 ...MarketModelSource::product($product),
                 'id' => $modelId,
@@ -172,7 +178,7 @@ class MarketImageModelRuntimeService
                 'skus' => $skus,
                 'quantity_options' => self::itemizedOutputOptions($meta,$skus),
                 'material_modes' => MarketGenerationMaterials::modes($meta),
-                'params_schema' => self::arrayValue($meta['params_schema'] ?? []),
+                'params_schema' => $schema,
                 'default_params' => self::arrayValue($meta['default_params'] ?? []),
                 'content_schema' => self::arrayValue($meta['content_schema'] ?? []),
                 'capabilities' => self::arrayValue($meta['capabilities'] ?? []),
@@ -1176,6 +1182,12 @@ class MarketImageModelRuntimeService
             $product = $products->where('id', (int)$sku['product_id'])->findOrEmpty();
             if ($product->isEmpty()) throw new Exception('所选图片模型已下架');
             $productData = $product->toArray();
+            if (IdeogramV3Generation::matches((string)$productData['upstream_model_code'])) {
+                $locked = self::arrayValue($sku['locked_params'] ?? []);
+                if (isset($locked['generation_type']) && !in_array($locked['generation_type'], IdeogramV3Generation::MODES, true)) {
+                    throw new Exception(IdeogramV3Generation::EDIT_ERROR);
+                }
+            }
             $market = self::marketRow($tenantId, $productData, $sku->toArray());
             try {
                 self::assertSkuMatchesSelection($market, $selection);
@@ -2192,7 +2204,12 @@ class MarketImageModelRuntimeService
             return MarketModelCapabilities::applyMetadata($product, MarketGenerationReviewedContract::attachProduct($product,MarketGenerationSourceIdentity::metadata($product,$direct),'image'));
         }
         $source = self::arrayValue($product['source_payload'] ?? []);
-        return MarketModelCapabilities::applyMetadata($product, MarketGenerationReviewedContract::attachProduct($product,MarketGenerationSourceIdentity::metadata($product,self::arrayValue($source['market_metadata'] ?? [])),'image'));
+        $metadata = MarketModelCapabilities::applyMetadata($product, MarketGenerationReviewedContract::attachProduct($product,MarketGenerationSourceIdentity::metadata($product,self::arrayValue($source['market_metadata'] ?? [])),'image'));
+        // Only new selections acquire this policy. An accepted task keeps its frozen metadata.
+        if (IdeogramV3Generation::matches((string)($product['upstream_model_code'] ?? ''))) {
+            $metadata['_ideogram_generate_remix'] = true;
+        }
+        return $metadata;
     }
     private static function productDescription(array $product, array $metadata = []): string
     {

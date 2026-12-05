@@ -66,6 +66,10 @@ final class MarketGenerationMaterials
             $roles = array_column($fields, 'role');
             $kinds = array_unique(array_column($fields, 'kind'));
             $code = (string)($mode['code'] ?? '');
+            if (!empty($metadata['_ideogram_generate_remix'])) {
+                if (!in_array($code, IdeogramV3Generation::MODES, true)) continue;
+                $mode['automatic_by_reference_image'] = true;
+            }
             if (!empty($mode['method'])) $method = $mode['method'];
             elseif (in_array($code, ['text_to_video','text_2_video','text_to_image'], true) || str_ends_with((string)($mode['view_key'] ?? ''), ':text')) $method = 'text_to_video';
             elseif ($code === 'reference_to_video') $method = count($kinds) > 1 ? 'omni_reference' : (($kinds[0] ?? '') === 'video' ? 'video_edit' : 'image_reference');
@@ -108,6 +112,13 @@ final class MarketGenerationMaterials
         $request=MarketOwnedPlatformContractRules::normalizeH3MetadataRequest($metadata,$request);
         $request=MarketOwnedPlatformFlatSourceRules::normalizeMetadataRequest($metadata,$request);
         $modes = self::modes($metadata);
+        if (!empty($metadata['_ideogram_generate_remix'])) {
+            $native = IdeogramV3Generation::modeForInputs($request);
+            foreach ($modes as $mode) {
+                if ($mode['native_mode'] === $native) return $mode;
+            }
+            throw new InvalidArgumentException('当前模型不支持所选生成方式');
+        }
         if ($modes === []) return null;
         $method = (string)($request['generation_method'] ?? '');
         $key = (string)($request['material_mode'] ?? $request['provider_params']['material_mode'] ?? '');

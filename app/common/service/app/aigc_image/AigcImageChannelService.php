@@ -2,6 +2,7 @@
 
 namespace app\common\service\app\aigc_image;
 
+use app\common\service\power\IdeogramV3Generation;
 use app\common\model\app\aigc_image\AigcImageChannel;
 use app\common\model\app\aigc_image\AigcImageChannelSpec;
 use app\common\service\app\ChannelSpecPricingSchemaService;
@@ -230,6 +231,14 @@ class AigcImageChannelService
             if ($channel['code'] !== $channelCode) {
                 continue;
             }
+            $automaticMode = null;
+            if (IdeogramV3Generation::matches((string)($channel['model_code'] ?? ''))) {
+                $automaticMode = IdeogramV3Generation::modeForInputs($params);
+                $requestedSku = (int)($params['market_sku_id'] ?? $params['sku_id'] ?? 0);
+                if ($requestedSku > 0 && !in_array($requestedSku, array_column($channel['skus'], 'market_sku_id'), true)) {
+                    throw new Exception('当前模型不支持所选规格，请重新选择');
+                }
+            }
             $channelQualities = array_column($channel['qualities'], 'value');
             // Native business fields can own the priced dimension (for example size=1K
             // or quality=medium). Match only actual sellable values so legacy rendering
@@ -262,6 +271,7 @@ class AigcImageChannelService
                 foreach ($ratioRows as $ratioItem) {
                     if (
                         $ratioItem['value'] === $ratio
+                        && ($automaticMode === null || ($ratioItem['provider_params_json']['generation_type'] ?? $automaticMode) === $automaticMode)
                         && ($variant === '' || strtolower(trim((string)($ratioItem['variant'] ?? ''))) === $variant)
                     ) {
                         return [
