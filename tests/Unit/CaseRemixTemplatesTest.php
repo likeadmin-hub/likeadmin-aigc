@@ -1104,12 +1104,13 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($row['story'], $admin['story']);
         $keys = ['product_name','audience','benefit','usp','brand_colors','offer'];
         self::assertSame($keys, array_column($public['variables'], 'key'));
-        self::assertSame($keys, array_column($admin['variables'], 'key'));
+        self::assertSame(array_column($row['variables'], 'key'), array_column($admin['variables'], 'key'));
         preg_match_all('/\{\{(\w+)\}\}/', $public['brief'], $slots);
         self::assertSame($keys, $slots[1]);
         self::assertStringContainsString('优惠活动（选填）：{{offer}}', $public['brief']);
-        self::assertSame([true, true, [20], '9:16', '480p', 'bytedance-seedance-2-5'], [
-            $public['builtin'], $public['single_product_reference'], $public['story_durations'], $public['ratio'],
+        self::assertArrayNotHasKey('story_durations', $public);
+        self::assertSame([true, true, true, '9:16', '480p', 'bytedance-seedance-2-5'], [
+            $public['builtin'], $public['single_product_reference'], $public['flexible_video_format'], $public['ratio'],
             $public['quality'], $public['preferred_model_code']]);
         self::assertStringContainsString($row['shared_media']['poster']['uri'], $public['preview_poster_url']);
         $values = array_column($public['variables'], 'default', 'key');
@@ -1127,7 +1128,8 @@ final class CaseRemixTemplatesTest extends TestCase
         // Digest of the complete v3 Chinese storyboard rendered with its original sample values.
         self::assertSame('e5f7ee1d7e52837633c39e0e3bc6aa5b551efd7bca18d97b4e6cb9f4b4a42a7a', hash('sha256', $example));
         preg_match_all('/\{\{(\w+)\}\}/', $admin['story'], $storySlots);
-        self::assertSame(['product_name','benefit','brand_colors','audience','offer','usp'], $storySlots[1]);
+        self::assertSame(['product_name','benefit','brand_colors','audience','offer','usp'], array_values(array_intersect($storySlots[1], $keys)));
+        self::assertEqualsCanonicalizing(array_column($admin['variables'], 'key'), array_unique($storySlots[1]));
         self::assertStringEndsWith($example, $compiled['prompt']);
         self::assertStringNotContainsString('后期行动号召', $compiled['prompt']);
         $custom = ['usp'=>'三台设备一同充电','offer'=>''] + $values;
@@ -1151,17 +1153,31 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringNotContainsString('趁优惠结束前入手', $example);
         self::assertSame([$public['reference_url']], $compiled['reference_images']);
         $admin['story'] .= "\n最后一个镜头停在收好的旅行包上。";
+        $admin['duration'] = 10;
+        $admin['ratio'] = '16:9';
         Templates::save(1, $admin);
         $saved = array_column(Templates::rows(1, false), null, 'id')[$id];
         self::assertSame($admin['story'], $saved['story']);
         $input['case_remix']['version'] = $saved['version'];
         $edited = Templates::generation(1, 'video', $input, true, $display, 1);
         self::assertStringEndsWith('最后一个镜头停在收好的旅行包上。', $edited['prompt']);
+        self::assertStringContainsString('制作一条10秒的横屏', $edited['prompt']);
+        self::assertStringContainsString('7–10秒，商品特写', $edited['prompt']);
+        self::assertStringContainsString('画面比例为16:9', $edited['prompt']);
+        $input['duration'] = 8;
+        $input['ratio'] = '1:1';
         $input['case_remix']['asset_ids'] = ['upload:replacement'];
         $input['reference_images'] = ['replacement'];
         $quoted = Templates::generation(1, 'video', $input, false, $display, 1);
         self::assertSame(['replacement'], $quoted['reference_images']);
         self::assertStringEndsWith('最后一个镜头停在收好的旅行包上。', $quoted['prompt']);
+        self::assertSame([8,'1:1'], [$quoted['duration'],$quoted['ratio']]);
+        self::assertStringContainsString('制作一条8秒的方形', $quoted['prompt']);
+        self::assertStringContainsString('0.8–5.6秒，交叉剪辑', $quoted['prompt']);
+        self::assertStringContainsString('5.6–8秒，商品特写', $quoted['prompt']);
+        self::assertStringContainsString('画面比例为1:1', $quoted['prompt']);
+        self::assertStringNotContainsString('20秒', $quoted['prompt']);
+        self::assertStringNotContainsString('9:16', $quoted['prompt']);
         foreach (['Volta', '65W', '三台设备', '三根线', '扑克牌', '折平插脚', '借助限时优惠'] as $sample) {
             self::assertStringNotContainsString($sample, $quoted['prompt']);
         }
@@ -1172,7 +1188,8 @@ final class CaseRemixTemplatesTest extends TestCase
         $row = Templates::defaults()[HomeTravelRecipe::ID];
         [$schema, $roles] = CaseRemixReferenceRecipe::visionPlan($row, ['upload:replacement'], ['product'], false);
         self::assertSame([0=>'product'], $roles);
-        self::assertSame(['product_name','brand_colors','product_kind','output_ports','folding_prongs','use_action'], array_keys($schema));
+        self::assertArrayHasKey('away_setting', $schema);
+        self::assertArrayHasKey('detail_view', $schema);
         $defaults = $row['product_replacement_fallbacks'] + array_column($row['variables'], 'default', 'key');
         $compile = static function (array $observed, array $edits = []) use ($row, $schema, $defaults): string {
             $response = $observed + array_fill_keys(array_keys($schema), null);
@@ -1183,7 +1200,7 @@ final class CaseRemixTemplatesTest extends TestCase
         };
         $charger = ['product_kind'=>'墙插充电器', 'product_name'=>'墙插充电器', 'brand_colors'=>'白色'];
         $single = $compile(['output_ports'=>'1'] + $charger, ['usp'=>'单口 30W 快充']);
-        foreach (['在家时，','在家中书桌旁，','到酒店后，从包里取出同一件商品，','抵达酒店，取出商品，'] as $scene) {
+        foreach (['在家中书桌旁，','在酒店房间，','切到酒店房间，'] as $scene) {
             self::assertStringContainsString($scene.'把充电头插进墙上插座，用一根线接上手机', $single);
         }
         foreach (['有1个输出接口','近拍唯一的输出接口','字幕：“单口 30W 快充”','手机手持拍摄','0–2秒','2–14秒','14–20秒','9:16'] as $kept) {
@@ -1204,8 +1221,15 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('有2个输出接口', $folding);
         self::assertStringContainsString('拔下充电头，折起插脚，放进随身包', $folding);
         $cup = $compile(['product_kind'=>'其他商品','product_name'=>'随行杯','use_action'=>'拿起杯子喝水。'], ['usp'=>'双层杯壁']);
-        self::assertStringContainsString('到酒店后，从包里取出同一件商品，拿起杯子喝水。', $cup);
+        self::assertStringContainsString('切到适合这件商品的第二个使用地点，拿起杯子喝水。', $cup);
         self::assertStringContainsString('字幕：“双层杯壁”', $cup);
+        $suitcase = $compile(['product_name'=>'拉杆箱','product_kind'=>'其他商品','home_setting'=>'玄关','away_setting'=>'车站',
+            'use_action'=>'在箱内放好衣物','away_action'=>'推着箱子走向候车区','transition_action'=>'拉出拉杆，将箱子推出家门',
+            'product_appearance'=>'蓝色硬壳箱体','detail_view'=>'跟拍箱轮滚过地砖']);
+        foreach (['蓝色硬壳箱体','在玄关，在箱内放好衣物','拉出拉杆，将箱子推出家门','切到车站，推着箱子走向候车区','跟拍箱轮滚过地砖'] as $detail) {
+            self::assertStringContainsString($detail, $suitcase);
+        }
+        foreach (['充电','装进包','掌心','书桌','插座','酒店'] as $unrelated) self::assertStringNotContainsString($unrelated, $suitcase);
         $unknown = $compile([]);
         self::assertStringContainsString('展示这件商品在日常生活中的实际用法', $unknown);
         foreach ([$cup, $unknown] as $prompt) {

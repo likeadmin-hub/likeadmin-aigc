@@ -24,6 +24,7 @@ final class HomeTravelRecipe
         $briefEdition = [
             'df528a24b615d3ba92ace72f077cc228c9896f64351249561f880ed1049f91c4' => 1,
             '97d0348c6b545b2c1e5344a95d725ea41a78621417c61b60dbc8ceeb52a6035c' => 2,
+            '571cf390ffa5f8b98467256bad15ae1c3553c181cda053df629aa24d983d8097' => 5,
             '3793927c767d63987d2dffaadb33a0c4938486557638e63018df2b23e26f9c48' => 3,
         ][hash('sha256', $row['brief'])] ?? 0;
         $storyHash = hash('sha256', $row['story']);
@@ -39,9 +40,25 @@ final class HomeTravelRecipe
             ksort($shots);
             $stockShots = hash('sha256', json_encode($shots, $jsonFlags)) === 'ad426d4f475d5612ca3f56d0d71256f2e04e9f33025897e62924b6b31f9e5914';
         }
-        if (!$briefEdition && !$english && !$stockShots && !$versionFourStory) return $row;
+        $storyEdition = $english ? ($briefEdition ?: 2) : ($stockShots ? 3 : ($versionFourStory ? 4 : 0));
+        if ($storyEdition) {
+            $row['story'] = $latest['story'];
+        } elseif (!str_contains($row['story'], '{{scene_') && !self::usesLegacyShots($row)) {
+            // Convert stock v5 passages even when the tenant has added their own directions.
+            $slots = [];
+            foreach ($latestFields as $key => $field) {
+                if (str_starts_with($key, 'scene_') && !isset($fields[$key])) {
+                    $slots[$field['default']] = '{{'.$key.'}}';
+                }
+            }
+            $converted = strtr($row['story'], $slots);
+            if ($converted !== $row['story']) {
+                $row['story'] = $converted;
+                $storyEdition = 5;
+            }
+        }
+        if (!$briefEdition && !$storyEdition) return $row;
         if ($briefEdition) $row['brief'] = $latest['brief'];
-        if ($english || $stockShots || $versionFourStory) $row['story'] = $latest['story'];
         if ($english) {
             $fields = $latestFields + $fields;
             $row['product_replacement_fallbacks'] = $latest['product_replacement_fallbacks'] + ($row['product_replacement_fallbacks'] ?? []);
@@ -60,7 +77,7 @@ final class HomeTravelRecipe
         $used = array_flip($matches[1]);
         $row['variables'] = array_values(array_intersect_key(array_replace($latestFields, $fields), $used));
         $row['product_replacement_fallbacks'] = array_intersect_key($row['product_replacement_fallbacks'] ?? [], $used);
-        $row['version'] += $briefEdition ? 5 - $briefEdition : ($english || $stockShots ? 2 : 1);
+        $row['version'] += 6 - min($briefEdition ?: 6, $storyEdition ?: 6);
         return $row;
     }
 
@@ -73,6 +90,30 @@ final class HomeTravelRecipe
             if ($note !== '') $brief = preg_replace('/^'.preg_quote($note, '/').'/mu', '', $brief);
         }
         return trim($brief);
+    }
+
+    /** Match the selected SKU format while preserving the pacing of the authored shots. */
+    public static function formatStory(string $story, int $duration, string $ratio): string
+    {
+        if (in_array($ratio, ['adaptive','auto'], true)) {
+            $orientation = '自适应画幅';
+            $ratio = '自适应';
+        } elseif (preg_match('/^([1-9]\d?):([1-9]\d?)$/D', $ratio, $sides)) {
+            $orientation = $sides[1] == $sides[2] ? '方形' : ((int)$sides[1] > (int)$sides[2] ? '横屏' : '竖屏');
+        } else {
+            throw new InvalidArgumentException('请选择有效的视频画幅');
+        }
+        $story = preg_replace('/^制作一条[\d.]+秒的(?:竖屏|横屏|方形|自适应画幅)/u', '制作一条'.$duration.'秒的'.$orientation, $story);
+        $story = preg_replace('/画面比例为(?:\d+:\d+|自适应)/u', '画面比例为'.$ratio, $story);
+        $cue = '/^(\h*\d+[.、]\h*)(\d+(?:\.\d+)?)([–—-])(\d+(?:\.\d+)?)(秒)/mu';
+        if (preg_match_all($cue, $story, $cues)) {
+            $end = max(array_map('floatval', $cues[4]));
+            if ($end > 0 && $end != $duration) {
+                $scale = static fn(string $seconds): float => round((float)$seconds * $duration / $end, 2);
+                $story = preg_replace_callback($cue, static fn($m) => $m[1].$scale($m[2]).$m[3].$scale($m[4]).$m[5], $story);
+            }
+        }
+        return $story;
     }
 
     private static function usesLegacyShots(array $row): bool
@@ -92,19 +133,31 @@ final class HomeTravelRecipe
             'product_kind' => '仅填写“墙插充电器”或“其他商品”。只判断本次主商品，不把移动电源、无线充电板当成墙充。品类不明填 null。',
             'output_ports' => '仅对墙充填写输出接口总数，用数字字符串。仅当全部接口面可见且能确认总数，或用户明确给出时填写。单看侧面或只看到一根线填 null。',
             'folding_prongs' => '仅当参考图清楚展示折叠机构，或用户明确确认本次墙充的插脚可折叠时，填“可折叠”。仅见普通插脚或无法判断填 null。',
+            'product_appearance' => '描述主商品的可见形状、材质或辨识细节。只写图中能确认的事实，不能确认填 null。',
+            'home_setting' => '为此商品选择合理的日常使用地点和光线，例如玄关自然光。只写场景短语，不预设书桌。',
+            'away_setting' => '为同一商品选择合理的外出或旅行使用地点和光线，例如车站出发厅。若商品不宜携带，给出符合其用途的第二个使用场景。',
+            'transition_action' => '描述从日常场景切换至第二场景的一个可拍动作，符合商品尺寸与可见结构。不要默认装包、折叠或手持；无法确认时填 null。',
+            'away_action' => '第二场景中合理的实际使用动作，写动宾短语。不虚构功能、效果、配件或规格，不确定填 null。',
+            'detail_view' => '给出可拍摄的产品细节特写，只描述图中可见的部位与拍法，不预设托在掌心，不推断性能。',
             'use_action' => '对其他商品，用简体中文动宾短语写一个在家和酒店都适用的真实使用动作，如“拿起杯子喝水”。只采用可确认的用途，不添加场景、字幕、规格、配件或功效。墙充或用途不明填 null。',
         ];
     }
 
     public static function prepare(array $row, array $values, array $facts, bool $replacement, bool $submit): array
     {
+        $scenes = [];
         if (self::usesLegacyShots($row)) {
             $row = self::prepareLegacyShots($row, $values, $facts, $replacement, $submit);
         } elseif ($replacement) {
-            $row['story'] = self::replacementStory($row, $values, $facts);
+            $scenes = self::replacementScenes($row, $values, $facts);
+        }
+        $offer = trim($values['offer'] ?? '');
+        if ($offer === '' || $offer === ($row['product_replacement_fallbacks']['offer'] ?? '')) {
+            $row['story'] = str_replace('借助限时优惠（{{offer}}）提升购买意愿。优惠只作为营销目标，', '通过展示商品的实际用途提升购买意愿。', $row['story']);
         }
         foreach ($row['variables'] as &$field) {
             $key = $field['key'];
+            if (isset($scenes[$key])) $field['default'] = $scenes[$key];
             // A deleted chip no longer confirms the example's name, offer or product claims.
             if (isset($row['product_replacement_fallbacks'][$key]) && trim($values[$key] ?? '') === '') {
                 $field['default'] = $row['product_replacement_fallbacks'][$key];
@@ -114,56 +167,52 @@ final class HomeTravelRecipe
         return $row;
     }
 
-    /** Rebind only the bundled product passages. Keep the administrator's source and other edits intact. */
-    private static function replacementStory(array $row, array $values, array $facts): string
+    /** Resolve the private storyboard slots once for this reference. Shared actions recur in each shot. */
+    private static function replacementScenes(array $row, array $values, array $facts): array
     {
+        $facts = array_map(static fn(string $text): string => preg_replace('/[。；]+$/u', '', trim($text)), $facts);
         $kind = $facts['product_kind'] ?? '';
         $charger = $kind === '墙插充电器' || ($kind === '' && preg_match('/墙充|墙插(?:式)?充电器|充电头/u', $values['product_name'] ?? ''));
-        $description = '保持参考图中可见的形状、材质和配色';
-        $use = preg_replace('/[。；]+$/u', '', trim($facts['use_action'] ?? '')) ?: '展示这件商品在日常生活中的实际用法';
-        $pack = '将商品收好，放进随身包';
-        $detail = '近拍商品实际使用时可见的细节，再拉回到手持商品的画面';
-        $caption = '在家用，出门也用';
+        $home = $facts['home_setting'] ?? ($charger ? '家中书桌旁' : '适合这件商品的日常使用地点');
+        $away = $facts['away_setting'] ?? ($charger ? '酒店房间' : '适合这件商品的第二个使用地点');
+        $description = $facts['product_appearance'] ?? '保持参考图中可见的形状、材质和配色';
+        $use = $facts['use_action'] ?? '展示这件商品在日常生活中的实际用法';
+        $secondUse = $facts['away_action'] ?? $use;
+        $transition = $facts['transition_action'] ?? '从日常使用的动作切到第二个场景';
+        $detail = $facts['detail_view'] ?? '近拍参考图中可辨认的外形细节，再拉回实际使用场景';
+        $limit = '所有动作均须符合参考商品的结构与实际用途';
+        $hook = '换个地方，怎么用？';
+        $caption = '两个场景，同一件商品';
         if ($charger) {
             $ports = $facts['output_ports'] ?? '';
             $face = '充电头与线缆连接的位置';
-            $description = '插入墙上插座使用的充电头';
+            $description .= '，插入墙上插座使用';
             if (preg_match('/^[1-9][0-9]?$/D', $ports)) {
                 $description .= '，有'.$ports.'个输出接口';
                 $face = $ports === '1' ? '唯一的输出接口' : '充电头的输出接口面';
             }
-            $use = '把充电头插进墙上插座，用一根线接上手机';
-            $pack = ($facts['folding_prongs'] ?? '') === '可折叠'
+            $use = $secondUse = '把充电头插进墙上插座，用一根线接上手机';
+            $transition = ($facts['folding_prongs'] ?? '') === '可折叠'
                 ? '拔下充电头，折起插脚，放进随身包' : '拔下充电头，放进随身包';
-            $detail = '近拍'.$face.'，画面中一根线连着手机；随后拔下充电头，托在掌心展示';
+            $detail = '近拍'.$face.'，画面中一根线连着手机；随后拔下充电头，展示实物';
+            $limit = '充电头只有插入供电插座时才给设备充电';
+            $hook = '居家旅行，一个就够';
             $caption = '一根线，接上手机';
         }
 
-        $fallbacks = $row['product_replacement_fallbacks'] ?? [];
         $usp = trim($values['usp'] ?? '');
-        if ($usp !== '' && $usp !== ($fallbacks['usp'] ?? '')) $caption = '{{usp}}';
-        $passages = [
-            '小巧的墙插式充电器，插脚可以折平收起，只有插在墙上插座时才能供电' => $description,
-            '在家时，充电器插在墙上，一根USB-C线连着笔记本电脑，另一根线连着手机' => '在家时，'.$use,
-            '出发前，办公者拔下充电器，折平插脚，放进包上的口袋' => '出发前，'.$pack,
-            '到酒店后，从包里取出充电器，插进墙上插座，接上笔记本电脑、手机和耳机，再坐下来工作' => '到酒店后，从包里取出同一件商品，'.$use,
-            '拍家中书桌旁的充电器，它插在墙上，充电线已接好' => '在家中书桌旁，'.$use,
-            '拔下充电器，折平插脚，装进包里；抵达酒店，插上充电器，接好三台设备' => $pack.'；抵达酒店，取出商品，'.$use,
-            '先特写插在墙上、连着三根线的充电器，再拍一只手将它拔下、折平插脚，托在掌心展示' => $detail,
-            '字幕：“65W，比一副扑克牌还小。”。' => '字幕：“'.$caption.'”。',
+        if ($usp !== '' && $usp !== ($row['product_replacement_fallbacks']['usp'] ?? '')) $caption = $usp;
+        return [
+            'scene_product' => $description.'。突出商品在两处场景中的实际用法',
+            'scene_setting' => '第一处选在'.$home.'，第二处选在'.$away.'，根据各自环境布光',
+            'scene_actions' => '在'.$home.'，'.$use.'。随后'.$transition.'。在'.$away.'，'.$secondUse.'。保持商品外观和使用状态连贯',
+            'scene_open' => '在'.$home.'，'.$use,
+            'scene_hook' => $hook,
+            'scene_travel' => $transition.'；切到'.$away.'，'.$secondUse,
+            'scene_detail' => $detail,
+            'scene_caption' => $caption,
+            'scene_limits' => $limit,
         ];
-        if (!$charger) {
-            $passages += [
-                '家中的书桌紧邻厨房台面，墙上插座清晰可见；旅行场景设在酒店客房的书桌边，床头柜旁的墙上有插座' => '家中的书桌紧邻厨房台面；旅行场景设在酒店客房的书桌边',
-                '除收纳或取用时外，充电器都应插在墙上。不要把它当成移动电源，随手搁在桌上供电' => '前后镜头中商品的外观和使用状态连贯',
-                '不要把充电器拍成移动电源，拔离插座后绝不能表现为仍在供电' => '所有动作均须符合参考商品的结构与实际用途',
-            ];
-        }
-        $offer = trim($values['offer'] ?? '');
-        if ($offer === '' || $offer === ($fallbacks['offer'] ?? '')) {
-            $passages['借助限时优惠（{{offer}}）提升购买意愿。优惠只作为营销目标，'] = '通过展示商品的实际用途提升购买意愿。';
-        }
-        return strtr($row['story'], $passages);
     }
 
     private static function prepareLegacyShots(array $row, array $values, array $facts, bool $replacement, bool $submit): array

@@ -79,6 +79,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
             if ($row['id'] === HomeTravelRecipe::ID) {
                 $row['single_product_reference'] = true;
+                $row['flexible_video_format'] = true;
             }
             if ($public) {
                 if (self::usesProductRecipe($row, $defaults)) {
@@ -185,6 +186,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!empty($defaults[$row['id']]['adapt_builtin_product'])) $row['adapt_builtin_product'] = true;
         if ($row['id'] === HomeTravelRecipe::ID) {
             $row = HomeTravelRecipe::upgrade($row, $defaults[$row['id']]);
+            unset($row['story_durations']);
         }
         if ($row['id'] === RunningShoeRecipe::ID && $row['kind'] === 'video') {
             $row = RunningShoeRecipe::inlineLegacyShots($row, $defaults[$row['id']]);
@@ -206,7 +208,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (strtolower($row['quality'] ?? '') === '768p') $row['quality'] = $latest['quality'];
             $row['version']++;
         }
-        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true)
+        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true)
             && $row['story'] === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
@@ -332,8 +334,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
         $defaults = self::defaults();
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
-            if ($id === HomeTravelRecipe::ID && ($fields['kind'] !== 'video' || $fields['ratio'] !== '9:16' || $fields['duration'] !== 20)) {
-                throw new InvalidArgumentException('此模板使用9:16竖屏和20秒分镜');
+            if ($id === HomeTravelRecipe::ID && $fields['kind'] !== 'video') {
+                throw new InvalidArgumentException('此模板用于视频创作');
             }
             if ($id === PalaceDramaRecipe::ID && $fields['kind'] === 'video'
                 && !in_array($fields['duration'], PalaceDramaRecipe::durations($fields), true)) {
@@ -569,7 +571,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $billboard = ($row['reference_profile'] ?? '') === BillboardPosterRecipe::PROFILE;
         $lipstick = ($row['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE;
         $travel = $row['id'] === HomeTravelRecipe::ID && $kind === 'video';
-        if (($lipstick || $billboard || $travel) && ($params['ratio'] ?? $row['ratio']) !== $row['ratio']) throw new InvalidArgumentException('请选择模板设定的竖幅比例');
+        if (($lipstick || $billboard) && ($params['ratio'] ?? $row['ratio']) !== $row['ratio']) throw new InvalidArgumentException('请选择模板设定的竖幅比例');
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $productModelTrial = $roleBased && in_array($row['id'], ProductModelTrialRecipe::IDS, true);
         $productDetail = $roleBased && ($row['reference_profile'] ?? '') === ProductDetailReferences::PROFILE;
@@ -660,6 +662,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             if ($roleBased) $direction = trim(CaseRemixReferenceRecipe::referenceGuide($roles, $row)."\n".$direction);
             if ($travel) {
+                $duration = self::integer($params + $row, 'duration', 1, 120);
+                $ratio = self::text($params + $row, 'ratio', 20);
+                $row['story'] = HomeTravelRecipe::formatStory($row['story'], $duration, $ratio);
                 $row = HomeTravelRecipe::prepare($row, $values, $facts ?? [], $replacingProduct, $submit);
             }
             if ($catCall) {
