@@ -6,6 +6,7 @@ use app\common\service\case_gallery\RunningShoeRecipe;
 use app\common\service\case_gallery\ProductDetailReferences;
 use app\common\service\case_gallery\PalaceSkincareRecipe;
 use app\common\service\case_gallery\HomeTravelRecipe;
+use app\common\service\case_gallery\SummerCanRecipe;
 use app\common\service\case_gallery\KitchenUnpackingRecipe;
 use app\common\service\case_gallery\ProductModelTrialRecipe;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
@@ -1084,6 +1085,43 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['model_appearance','model_styling'], array_keys($schema));
         $this->expectException(\InvalidArgumentException::class);
         $compile(['upload:product', $original[1]], []);
+    }
+
+    public function testSummerCanKeepsSixShotsAndRebindsOnlyTheChangedReferences(): void
+    {
+        $row = Templates::defaults()[SummerCanRecipe::ID];
+        $roles = ['product','model'];
+        $stock = ['template','template:model'];
+        $brief = str_replace('{{focus_flavor}}', '按商品图选择', $row['brief']);
+        self::assertSame([[], []], CaseRemixReferenceRecipe::visionPlan($row, $stock, $roles, false, $brief));
+        $original = Templates::render($row, []);
+        self::assertSame(6, preg_match_all('/^\d+–\d+ 秒｜/mu', $original));
+        foreach (["Wait... why do these make me so happy?", "Okay... this one's calling my name.", "Mmm... that's exactly what I wanted.", "Tiny moment... instantly better."] as $line) {
+            self::assertStringContainsString($line, $row['source']['prompt']);
+            self::assertSame(1, substr_count($original, $line));
+        }
+
+        $facts = ['selection'=>'已确定','hero_can'=>'绿色青柠罐','fridge_display'=>'只陈列绿色青柠罐'];
+        [$schema,$selected] = CaseRemixReferenceRecipe::visionPlan($row, ['new-can',$stock[1]], $roles, false, $brief);
+        self::assertSame([0=>'product'], $selected);
+        $changed = Templates::render(SummerCanRecipe::prepare($row, $schema, $facts, true), []);
+        self::assertStringContainsString('绿色青柠罐', $changed);
+        self::assertStringContainsString('深棕色长发', $changed);
+        self::assertStringNotContainsString('Poppi', $changed);
+        [$schema,$selected] = CaseRemixReferenceRecipe::visionPlan($row, [$stock[0],'new-person'], $roles, false, $brief);
+        self::assertSame([1=>'model'], $selected);
+        $changed = Templates::render(SummerCanRecipe::prepare($row, $schema, ['model_appearance'=>'短发人物'], true), []);
+        self::assertStringContainsString('短发人物', $changed);
+        self::assertStringContainsString('草莓柠檬', $changed);
+        self::assertStringNotContainsString('深棕色长发', $changed);
+
+        [$schema,$selected] = CaseRemixReferenceRecipe::visionPlan($row, [...$stock,'close-up'], [...$roles,'extra'], false, $brief);
+        self::assertSame([0=>'product',2=>'extra'], $selected);
+        self::assertArrayHasKey('hero_can', $schema);
+        [, $edited] = CaseRemixReferenceRecipe::visionPlan($row, $stock, $roles, false, '主推紫色葡萄款');
+        self::assertSame([0=>'product'], $edited);
+        $this->expectExceptionMessage('请填写主推款或补传同系列的单罐正面图');
+        SummerCanRecipe::prepare($row, $schema, ['selection'=>'待指定'], true);
     }
 
     public function testHomeTravelSubstitutesOnlyTheSixSourceFieldsInTheFullChineseStoryboard(): void

@@ -67,6 +67,9 @@ final class CaseRemixReferenceRecipe
             && (!is_array($provided) || !array_is_list($provided) || count($provided) !== count($ids)))) {
             throw new InvalidArgumentException('请核对参考素材顺序');
         }
+        if (($template['id'] ?? '') === SummerCanRecipe::ID && array_slice($provided ?? [], 0, 2) !== ['product', 'model']) {
+            throw new InvalidArgumentException('请依次选择商品图和人物图');
+        }
         $allowed = self::productOnly($template) ? ['product',self::EXTRA] : ['product','model',self::EXTRA];
         if (($template['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE) $allowed = [...array_keys(TwoCatsRecipe::ROLE_LABELS), self::EXTRA];
         if (($template['reference_profile'] ?? '') === ProductDetailReferences::PROFILE) $allowed = ['product', 'detail', self::EXTRA];
@@ -96,9 +99,10 @@ final class CaseRemixReferenceRecipe
         return $roles;
     }
 
-    public static function visionPlan(array $template, array $ids, array $roles, bool $enhance): array
+    public static function visionPlan(array $template, array $ids, array $roles, bool $enhance, string $brief = ''): array
     {
         $profile = $template['reference_profile'] ?? '';
+        if (($template['id'] ?? '') === SummerCanRecipe::ID) return SummerCanRecipe::visionPlan($template, $ids, $roles, $enhance, $brief);
         if ($profile === self::CHARACTER_PROFILE) return [[], []];
         if ($profile === LipstickFilmRecipe::PROFILE) return LipstickFilmRecipe::visionPlan($template, $ids);
         if ($profile === BillboardPosterRecipe::PROFILE) return BillboardPosterRecipe::visionPlan($template, $ids);
@@ -169,6 +173,10 @@ final class CaseRemixReferenceRecipe
         if ($profile === self::PRODUCT_MODEL_PROFILE) {
             $uses['model'] = in_array('model_styling', array_column($template['variables'], 'key'), true)
                 ? '模特的脸部外观、发型与穿搭' : '模特的脸部外观与发型';
+        }
+        if (($template['id'] ?? '') === SummerCanRecipe::ID) {
+            $uses['model'] = '仅确定人物外观和穿搭，手中饮料统一替换为本次主推罐';
+            $uses[self::EXTRA] = '同系列单罐参考或拍摄环境，场景图不参与选款';
         }
         if ($profile === CatSnackCallRecipe::PROFILE) $uses['model'] = '小猫的毛色、脸型与体态';
         if ($profile === TwoCatsRecipe::PROFILE) $uses = TwoCatsRecipe::ROLE_LABELS + $uses;
