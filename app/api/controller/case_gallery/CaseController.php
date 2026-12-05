@@ -48,8 +48,14 @@ class CaseController extends BaseApiController
         $data = $remix ? CaseRemixTemplates::listing($tenantId, true)
             : CaseGalleryService::lists($tenantId, $this->request->get(), true);
         if ($this->request->get('home_thumbnails')) {
-            foreach ($data['lists'] as $index => $row) {
-                $data['lists'][$index]['thumbnail_url'] = HomeCoverThumbnail::url($row, $remix ? 'remix' : 'case', $tenantId);
+            $withThumbnail = static function (array $row) use ($tenantId, $remix): array {
+                $row['thumbnail_url'] = HomeCoverThumbnail::url($row, $remix ? 'remix' : 'case', $tenantId);
+                return $row;
+            };
+            if (isset($data['lists'])) {
+                $data['lists'] = array_map($withThumbnail, $data['lists']);
+            } else {
+                $data = array_map($withThumbnail, $data);
             }
         }
         return $this->success('获取成功', $data);
