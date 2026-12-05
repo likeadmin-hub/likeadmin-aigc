@@ -2208,6 +2208,8 @@ class MarketImageModelRuntimeService
         // Only new selections acquire this policy. An accepted task keeps its frozen metadata.
         if (IdeogramV3Generation::matches((string)($product['upstream_model_code'] ?? ''))) {
             $metadata['_ideogram_generate_remix'] = true;
+        } elseif (($product['upstream_model_code'] ?? '') === 'ideogram-character') {
+            $metadata['_ideogram_character'] = true;
         }
         return $metadata;
     }
