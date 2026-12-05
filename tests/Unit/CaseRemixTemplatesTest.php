@@ -120,6 +120,65 @@ final class CaseRemixTemplatesTest extends TestCase
         $class::parse('{"packaging":"不完整"}', $class::FIELDS);
     }
 
+    /**
+     * @runInSeparateProcess
+     * @preserveGlobalState disabled
+     */
+    public function testUnavailableModelsAndStalePricesStopBeforeVision(): void
+    {
+        $this->createCatalogDatabase('remix_preflight');
+        $pricing = new class {
+            public static bool $available = false;
+            public static array $quoted = [];
+            public static function estimate(int $tenant, array $params): array
+            {
+                self::$quoted = $params;
+                if (!self::$available) throw new InvalidArgumentException('模型已下架');
+                return ['user_charge_points'=>16, 'market_sku_id'=>12];
+            }
+        };
+        $vision = new class {
+            public static int $calls = 0;
+            public static function recognize(int $tenant, int $user, array $input): array
+            {
+                self::$calls++;
+                return ['fields'=>[]];
+            }
+        };
+        class_alias(get_class($pricing), \app\common\service\app\aigc_image\AigcImageService::class);
+        class_alias(get_class($vision), CaseProductVision::class);
+        $row = Templates::defaults()['low-angle-sneaker'];
+        $input = ['case_remix'=>['id'=>$row['id'], 'version'=>$row['version'], 'brief_text'=>'春季球鞋',
+            'brief_parts'=>'["春季球鞋"]', 'values'=>[], 'asset_ids'=>['template','template:model'],
+            'asset_roles'=>['product','model'], 'expected_points'=>3, 'expected_sku'=>12],
+            'reference_images'=>['client-shoe','client-model']];
+        $prepare = static function (array $request): array {
+            return \app\common\service\case_gallery\CaseRemixGeneration::prepareSubmission(1, 'image', $request, 1, $brief);
+        };
+        try {
+            $prepare($input);
+            self::fail('A delisted model must reject submission');
+        } catch (\app\common\service\case_gallery\CaseRemixModelQuoteException $e) {
+            self::assertSame('模型已下架', $e->getMessage());
+        }
+        self::assertSame(0, $vision::$calls);
+        self::assertStringContainsString('镜头与构图设计', $pricing::$quoted['prompt']);
+        self::assertSame(Templates::visionReference(1, $row, 'product')['url'], $pricing::$quoted['reference_images'][0]);
+        self::assertSame(Templates::visionReference(1, $row, 'model')['url'], $pricing::$quoted['reference_images'][1]);
+        $pricing::$available = true;
+        try {
+            $prepare($input);
+            self::fail('A changed price requires confirmation');
+        } catch (InvalidArgumentException $e) {
+            self::assertSame('生成报价已更新，请确认后重新提交', $e->getMessage());
+        }
+        self::assertSame(0, $vision::$calls);
+        $input['case_remix']['expected_points'] = 16;
+        $output = $prepare($input);
+        self::assertSame(1, $vision::$calls);
+        self::assertSame($output, $pricing::$quoted);
+    }
+
     public function testAnUploadAloneDoesNotStartBillableAnalysis(): void
     {
         $this->expectException(InvalidArgumentException::class);
