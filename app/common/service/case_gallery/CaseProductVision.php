@@ -86,7 +86,7 @@ final class CaseProductVision
             $identity[] = $referenceRoles;
             $labels = match ($template['reference_profile']) {
                 TwoCatsRecipe::PROFILE => TwoCatsRecipe::ROLE_LABELS,
-                RunningShoeRecipe::PROFILE => RunningShoeRecipe::LABELS,
+                ProductDetailReferences::PROFILE => ProductDetailReferences::LABELS,
                 CatSnackCallRecipe::PROFILE => ['model'=>'小猫参考图'],
                 default => [],
             };

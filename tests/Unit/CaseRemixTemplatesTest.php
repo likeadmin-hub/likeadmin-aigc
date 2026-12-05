@@ -3,6 +3,8 @@ use app\common\service\case_gallery\CaseRemixTemplates as Templates;
 use app\common\service\case_gallery\CaseRemixCategories as Categories;
 use app\common\service\case_gallery\CaseProductVision;
 use app\common\service\case_gallery\RunningShoeRecipe;
+use app\common\service\case_gallery\ProductDetailReferences;
+use app\common\service\case_gallery\PalaceSkincareRecipe;
 use app\common\service\case_gallery\KitchenUnpackingRecipe;
 use app\common\service\case_gallery\ProductModelTrialRecipe;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
@@ -1154,6 +1156,50 @@ final class CaseRemixTemplatesTest extends TestCase
         $compile(['upload:p',$ids[1]],['product_details'=>'无法读出品名的包装']);
     }
 
+    public function testPalaceSkincareBindsBothPhotosAndPreservesTheFourDialogueBeats(): void
+    {
+        $this->createCatalogDatabase('palace_skincare');
+        $row = Templates::defaults()[PalaceSkincareRecipe::ID];
+        self::assertSame('ff60ac79a41740ba275058421b1a0e8b4fb6caec652b7643812923a3ea544100',hash('sha256',$row['source']['prompt']));
+        $ids = ['template','template:detail'];
+        $parts = [['field'=>'spoken_name'],'。',['field'=>'approved_feature']];
+        $values = array_column($row['variables'],'default','key');
+        [$brief] = Templates::resolveBrief($row,$parts,$values,[]);
+        $params = ['case_remix'=>['id'=>$row['id'],'version'=>1,'brief_text'=>$brief,'asset_ids'=>$ids,
+            'asset_roles'=>['product','detail'],'brief_parts'=>json_encode($parts),'values'=>$values],
+            'reference_images'=>['p','d'],'reference_assets'=>[['type'=>'image'],['type'=>'image']]];
+        foreach ([1,2] as $tenant) {
+            $public = array_column(Templates::rows($tenant,true),null,'id')[$row['id']];
+            self::assertSame(['电商广告','16:9',[21]],[$public['category'],$public['ratio'],$public['story_durations']]);
+            $out = Templates::generation($tenant,'video',$params,true,$display,1);
+            self::assertSame([$public['reference_url'],$public['model_reference_url']],array_column($out['reference_assets'],'uri'));
+            self::assertSame(21,$out['duration']);
+            foreach (['0–4秒','4–9秒','9–17秒','17–21秒','比树皮还干','皮肤怎么回事','皇上心头好','后位怕是也坐不稳','魔性笑声'] as $beat) self::assertStringContainsString($beat,$out['prompt']);
+            foreach (['1 周','轮廓立现','{{'] as $old) self::assertStringNotContainsString($old,$out['prompt']);
+        }
+        $compile = static function (array $ids, array $facts, bool $newProduct, array $values) use ($row,$parts): array {
+            [$prepared,$brief,$values] = PalaceSkincareRecipe::prepare($row,$parts,$values,$facts,$newProduct,$ids,true);
+            $prompt = Templates::render($prepared,$values,$brief);
+            preg_match_all('/^【.+$/mu',$prompt,$match);
+            return $match[0];
+        };
+        $base = $compile($ids,[],false,$values);
+        $detail = ['detail_match'=>'compatible','detail_view'=>'罐底压有一圈细纹'];
+        $closeup = $compile(['template','upload:detail'],$detail,false,$values);
+        self::assertSame([2],array_keys(array_diff_assoc($closeup,$base)));
+        self::assertStringContainsString('罐底压有一圈细纹',$closeup[2]);
+        self::assertStringNotContainsString('膏体',$closeup[2]);
+        self::assertStringNotContainsString('膏体',$compile(['template'],[],false,$values)[2]);
+        $manual = $compile(['template','upload:detail'],$detail,false,array_replace($values,['approved_feature'=>'可替换内胆']));
+        self::assertStringContainsString('可替换内胆。',$manual[2]);
+        $facts = ['spoken_name'=>'落地灯','product_kind'=>'other','presentation'=>'placed','product_details'=>'黑色灯杆和米色布罩'];
+        $new = implode("\n",$compile(['upload:product'],$facts,true,$row['product_replacement_fallbacks']));
+        foreach (['落地灯','黑色灯杆','冷宫','皇后','贵妃指向商品'] as $text) self::assertStringContainsString($text,$new);
+        foreach (['面霜','银盖','膏体','皮肤','举到','鱼子酱'] as $text) self::assertStringNotContainsString($text,$new);
+        $this->expectExceptionMessage('商品细节图与主图不一致');
+        $compile(['template','upload:other'],['detail_match'=>'different'],false,$values);
+    }
+
     public function testRunningShoeUsesPairedProductPhotosAndCompilesFourTimedVoiceLines(): void
     {
         $this->createCatalogDatabase('shoe_unboxing');
@@ -1179,8 +1225,8 @@ final class CaseRemixTemplatesTest extends TestCase
             foreach (['0–3秒','3–12秒','12–17秒','17–21秒','21–22秒','掀开鞋盒','鞋跟','原地踮脚','点赞','粉蓝渐变'] as $text) self::assertStringContainsString($text,$out['prompt']);
             foreach (['不伤膝盖','模特图','{{'] as $old) self::assertStringNotContainsString($old,$out['prompt']);
         }
-        self::assertSame([[],[]],RunningShoeRecipe::visionPlan($row,$ids,$roles,false));
-        [$fields,$images] = RunningShoeRecipe::visionPlan($row,['template','upload:detail'],$roles,false);
+        self::assertSame([[],[]],ProductDetailReferences::visionPlan($row,$ids,$roles,false));
+        [$fields,$images] = ProductDetailReferences::visionPlan($row,['template','upload:detail'],$roles,false);
         self::assertSame($roles,$images);
         self::assertSame(['detail_match','detail_view'],array_keys($fields));
         $detailRequest = $request;
@@ -1446,9 +1492,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(20, Templates::rows(2, true));
+        self::assertCount(21, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
