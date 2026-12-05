@@ -18,6 +18,17 @@ final class HomeTravelRecipe
         'detail_shot' => '用一句简体中文描述结尾特写可拍到的商品细节。不猜测性能、尺寸或品牌。',
     ];
 
+    /** Keep the editable CTA line in the user's draft and history, for the editor to add in post. */
+    public static function generationBrief(string $template, string $brief, string $cta): string
+    {
+        foreach (explode("\n", $template) as $line) {
+            if (!str_contains($line, '{{cta}}') || substr_count($line, '{{') !== 1) continue;
+            $note = str_replace('{{cta}}', $cta, $line);
+            if ($note !== '') $brief = preg_replace('/^'.preg_quote($note, '/').'/mu', '', $brief);
+        }
+        return trim($brief);
+    }
+
     public static function prepare(array $row, array $values, array $facts, bool $replacement, bool $submit): array
     {
         $defaults = array_column($row['variables'], 'default', 'key');
