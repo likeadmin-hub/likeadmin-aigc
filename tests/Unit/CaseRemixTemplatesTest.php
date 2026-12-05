@@ -171,8 +171,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -1159,6 +1159,7 @@ final class CaseRemixTemplatesTest extends TestCase
     public function testLondonTimeFreezeUsesOneCharacterPhotoAndKeepsAllSixBeats(): void
     {
         $this->createCatalogDatabase('london_character');
+        $category = Categories::save(1, ['name'=>'剧情带货']);
         $defs = Templates::defaults();
         $row = $defs['london-time-freeze'];
         $request = ['case_remix'=>['id'=>$row['id'],'version'=>1,'asset_ids'=>['template:character'],'asset_roles'=>['character'],
@@ -1167,6 +1168,8 @@ final class CaseRemixTemplatesTest extends TestCase
             'generation_method'=>'omni_reference','duration'=>10];
         foreach ([1,2] as $tenant) {
             $public = array_column(Templates::rows($tenant,true),null,'id')[$row['id']];
+            if ($tenant === 1) self::assertSame($category,$public['category_id']);
+            self::assertSame($tenant === 1 ? '剧情带货' : '品牌广告',$public['category']);
             self::assertSame([[],[10],'16:9'],[$public['variables'],$public['story_durations'],$public['ratio']]);
             $compiled = Templates::generation($tenant,'video',$request,true,$brief,1);
             self::assertSame($row['brief'],$brief);

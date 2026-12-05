@@ -25,6 +25,10 @@ final class CaseRemixCategories
         }
         $names = self::MEDIA;
         foreach ($templates as &$row) {
+            if (!isset($row['category_id']) && isset($row['preferred_existing_category'])) {
+                $preferred = mb_strtolower(trim($row['preferred_existing_category']));
+                if (isset($registeredByName[$preferred])) $row['category_id'] = $registeredByName[$preferred];
+            }
             if (!isset($row['category_id'])) {
                 $name = $row['category'];
                 $legacyId = 'legacy_'.substr(hash('sha256', $name), 0, 32);

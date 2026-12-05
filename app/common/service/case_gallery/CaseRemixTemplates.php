@@ -72,7 +72,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 }
                 $row[$field.'_url'] = $asset ? self::fileUrl($tenant, $asset) : '';
             }
-            unset($row['shared_media'], $row['source'], $row['sample_product_facts']);
+            unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['preferred_existing_category']);
             if ($public) {
                 if (self::usesProductRecipe($row, $defaults)) {
                     $row['product_adaptation'] = [
@@ -569,7 +569,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
                 || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             $roles = $roleBased ? CaseRemixReferenceRecipe::referenceRoles($input['asset_ids'], $input['asset_roles'] ?? null, $row) : null;
-            if ($characterOnly && !in_array($params['generation_method'] ?? '', ['omni_reference','image_reference'], true)) {
+            if ($characterOnly && (!in_array($params['generation_method'] ?? '', ['omni_reference','image_reference'], true)
+                || ($params['reference_assets'][0]['role'] ?? 'reference_image') !== 'reference_image')) {
                 throw new InvalidArgumentException('请选择支持人物参考图的视频模型');
             }
             if (($productModelTrial || $catCall) && array_diff(['product', 'model'], $roles ?? [])) {
