@@ -1034,7 +1034,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['product_name', 'image_type', 'product_details', 'visual_style'], array_column($card['variables'], 'key'));
         self::assertSame(['3:4', '1k', 'gpt-image-2.6'], [$card['ratio'], $card['quality'], $card['preferred_model_code']]);
         self::assertNotSame($card['preview_url'], $card['reference_url']);
-        self::assertArrayNotHasKey('story', $card);
+        self::assertSame('', $card['story']);
 
         $parts = preg_split('/(\{\{[a-z_]+\}\})/', $row['brief'], -1, PREG_SPLIT_DELIM_CAPTURE);
         $parts = array_map(static fn($part) => str_starts_with($part, '{{') ? ['field'=>substr($part, 2, -2)] : $part, $parts);
