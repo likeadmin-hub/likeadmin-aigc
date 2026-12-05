@@ -1117,6 +1117,26 @@ final class CaseRemixTemplatesTest extends TestCase
         $defaults = array_column($admin['variables'], 'default', 'key');
         $example = preg_replace_callback('/\{\{(\w+)\}\}/', static fn($m) => $defaults[$m[1]], $admin['story']);
         self::assertStringContainsString($example, $compiled['prompt']);
+        $previewInput = ['id'=>$id, 'version'=>$row['version']];
+        $preview = Templates::promptPreview(1, $previewInput)['parts'];
+        self::assertSame($example, implode('', array_column($preview, 'text')));
+        self::assertEqualsCanonicalizing(['product_name','audience','benefit','usp','offer','brand_colors'],
+            array_unique(array_column($preview, 'field')));
+        $input['case_remix']['prompt_view'] = 'story';
+        self::assertSame($example, Templates::generation(1, 'video', $input, true, $display, 1)['prompt']);
+        foreach (array_keys($values) as $key) {
+            $custom = [$key=>'已编辑的'.$key] + $values;
+            $q = $input;
+            $q['case_remix']['values'] = $custom;
+            [$q['case_remix']['brief_text']] = Templates::resolveBrief($row, $parts, $custom, []);
+            $body = Templates::generation(1, 'video', $q, true, $display, 1)['prompt'];
+            self::assertSame($body, implode('', array_column(Templates::promptPreview(1, $previewInput + ['values'=>$custom])['parts'], 'text')));
+            self::assertSame($key !== 'cta', str_contains($body, $custom[$key]));
+            self::assertStringContainsString($custom[$key], $display);
+        }
+        $safe = Templates::promptPreview(1, $previewInput + ['replacement'=>true]);
+        self::assertStringNotContainsString('充电器', implode('', array_column($safe['parts'], 'text')));
+        self::assertStringNotContainsString('七五折', implode('', array_column($safe['parts'], 'text')));
         self::assertStringNotContainsString($row['source']['prompt'], $compiled['prompt']);
         foreach (['0–2秒','2–14秒','14–20秒','仅限本周，打七五折','65W，比一副扑克牌还小','居家旅行，一个就够',
             '画面不出现价格或折扣文字','拔离插座后绝不能表现为仍在供电'] as $part) {
@@ -1131,6 +1151,8 @@ final class CaseRemixTemplatesTest extends TestCase
         $input['case_remix']['version'] = $saved['version'];
         $edited = Templates::generation(1, 'video', $input, true, $display, 1);
         self::assertStringEndsWith('最后一个镜头停在收好的旅行包上。', $edited['prompt']);
+        self::assertSame($edited['prompt'], implode('', array_column(Templates::promptPreview(1,
+            ['id'=>$id, 'version'=>$saved['version']])['parts'], 'text')));
         $changed = $values;
         $changed['usp'] = '桌面三口充电';
         $prepared = HomeTravelRecipe::prepare($row, $changed, [], false, true);

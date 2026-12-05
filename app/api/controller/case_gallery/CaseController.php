@@ -11,7 +11,17 @@ use app\common\service\case_gallery\CaseRemixTemplates;
 
 class CaseController extends BaseApiController
 {
-    public array $notNeedLogin = ['lists', 'palette', 'thumbnail'];
+    public array $notNeedLogin = ['lists', 'palette', 'thumbnail', 'promptPreview'];
+
+    public function promptPreview()
+    {
+        try {
+            $tenant = (int)($this->request->tenantId ?: $this->request->get('tenant_id', 0));
+            return $this->success('获取成功', CaseRemixTemplates::promptPreview($tenant, $this->request->post()));
+        } catch (\InvalidArgumentException $error) {
+            return $this->fail($error->getMessage());
+        }
+    }
 
     public function recognizeProduct()
     {

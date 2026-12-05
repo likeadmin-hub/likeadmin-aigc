@@ -453,6 +453,45 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($text));
     }
 
+    public static function promptPreview(int $tenant, array $input): array
+    {
+        $id = self::text($input, 'id', 60);
+        if ($id !== HomeTravelRecipe::ID) throw new InvalidArgumentException('当前模板不支持完整提示词预览');
+        $row = self::find($tenant, $id, self::defaults());
+        if (!$row || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
+            throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
+        }
+        $replacement = !empty($row['reference_file_id']) || !empty($row['adapt_builtin_product']) || !empty($input['replacement']);
+        $supplied = $input['values'] ?? [];
+        if (!is_array($supplied)) throw new InvalidArgumentException('请核对模板变量');
+        $values = [];
+        foreach (self::briefVariables($row) as $field) {
+            $key = $field['key'];
+            $default = $replacement ? ($row['product_replacement_fallbacks'][$key] ?? $field['default']) : $field['default'];
+            $values[$key] = array_key_exists($key, $supplied) ? self::text($supplied, $key, 500) : $default;
+        }
+        $row = HomeTravelRecipe::prepare($row, $values, [], $replacement, false);
+        return ['parts' => self::storyParts($row, $values)];
+    }
+
+    private static function storyParts(array $row, array $values): array
+    {
+        $defaults = array_column($row['variables'], 'default', 'key');
+        $editable = array_column(self::briefVariables($row), 'key', 'key');
+        $parts = [];
+        foreach (preg_split(self::SLOT, trim($row['story']), -1, PREG_SPLIT_DELIM_CAPTURE) as $index => $token) {
+            if ($index % 2 === 0) {
+                if ($token !== '') $parts[] = ['text' => $token];
+            } elseif (isset($editable[$token])) {
+                $value = self::text($values, $token, 500);
+                $parts[] = ['field' => $token, 'text' => $value === '' ? $defaults[$token] : $value];
+            } else {
+                $parts[] = ['text' => $defaults[$token]];
+            }
+        }
+        return $parts;
+    }
+
     public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false, ?array $observations = null, ?string &$editorBrief = null, string $direction = ''): string
     {
         $public = array_column(self::briefVariables($row), 'default', 'key');
@@ -576,6 +615,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $billboard = ($row['reference_profile'] ?? '') === BillboardPosterRecipe::PROFILE;
         $lipstick = ($row['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE;
         $travel = $row['id'] === HomeTravelRecipe::ID && $kind === 'video';
+        $fullTravelPrompt = $travel && ($input['prompt_view'] ?? '') === 'story';
         if (($lipstick || $billboard || $travel) && ($params['ratio'] ?? $row['ratio']) !== $row['ratio']) throw new InvalidArgumentException('请选择模板设定的竖幅比例');
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $productModelTrial = $roleBased && in_array($row['id'], ProductModelTrialRecipe::IDS, true);
@@ -648,6 +688,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $analysisBrief = $brief;
             }
             if ($submit && !$characterOnly) {
+                if ($fullTravelPrompt) {
+                    // The call to action is an editing note, including when visual enhancement is enabled.
+                    $context = [];
+                    foreach (self::briefVariables($row) as $field) {
+                        if ($field['key'] !== 'cta') $context[] = $field['label'].'：'.self::text($values, $field['key'], 500);
+                    }
+                    $analysisBrief = implode("\n", $context);
+                }
                 $facts = CaseProductVision::recognize($tenant, $user, [
                     'id'=>$row['id'], 'version'=>$row['version'], 'asset_ids'=>$input['asset_ids'], 'brief_text'=>$analysisBrief,
                     'asset_roles'=>$roles,
@@ -664,7 +712,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 [$resolved, $values] = self::resolveBrief($row, $parts, $values, $facts, !$roleBased);
                 $brief = trim($resolved) ?: $brief;
             }
-            if ($roleBased) $direction = trim(CaseRemixReferenceRecipe::referenceGuide($roles, $row)."\n".$direction);
+            if ($roleBased && !$fullTravelPrompt) $direction = trim(CaseRemixReferenceRecipe::referenceGuide($roles, $row)."\n".$direction);
             if ($travel) {
                 $row = HomeTravelRecipe::prepare($row, $values, $facts ?? [], $replacingProduct, $submit);
             }
@@ -703,7 +751,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                     $replacingProduct, $submit, (int)($params['duration'] ?? $row['duration']));
             }
         }
-        if ($lipstick) {
+        if ($fullTravelPrompt) {
+            $params['prompt'] = implode('', array_column(self::storyParts($row, $values), 'text'));
+            if ($direction !== '') $params['prompt'] .= "\n".$direction;
+            $displayBrief = $brief;
+        } elseif ($lipstick) {
             $params['prompt'] = $row['story']."\n\n".LipstickFilmRecipe::directions($row, $defaults[$row['id']], $input['asset_ids'], $facts ?? [], $submit);
             $displayBrief = $row['brief'];
         } elseif ($billboard) {
