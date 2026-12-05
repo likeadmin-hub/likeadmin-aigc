@@ -40,6 +40,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             foreach (self::SHARED_DEFINITIONS as $name) {
                 $row = json_decode(file_get_contents(__DIR__.'/templates/'.$name.'.json'), true, 512, JSON_THROW_ON_ERROR);
                 $row['story'] ??= $row['source']['prompt'];
+                $row['brief'] = RemixCanvasFormat::omit($row['brief']);
+                $row['story'] = RemixCanvasFormat::omit($row['story']);
                 if (isset($row['shared_media'])) $row['shared_media'] = array_map([StudioBuiltinCatalog::class,'publicAsset'], $row['shared_media']);
                 $rows[$row['id']] = $row;
             }
@@ -227,7 +229,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $row['version']++;
         }
         if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, SummerCanRecipe::ID, self::LONDON], true)
-            && $row['story'] === $defaults[$row['id']]['story']) {
+            && RemixCanvasFormat::omit($row['story']) === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
         // A site may have saved a bundled recipe while editing the category or media.
@@ -319,6 +321,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $row['story'] = $defaults[self::BUILTIN]['story'];
             $row['variables'] = $defaults[self::BUILTIN]['variables'];
         }
+        // Apply after legacy recipe fingerprint checks, including tenant-saved copies.
+        $row['brief'] = RemixCanvasFormat::omit($row['brief']);
+        $row['story'] = RemixCanvasFormat::omit($row['story']);
         return $row;
     }
 
@@ -341,6 +346,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         foreach (['name'=>90, 'category'=>30, 'brief'=>2000, 'story'=>10000, 'kind'=>8, 'ratio'=>12] as $key=>$limit) {
             $fields[$key] = self::text($params, $key, $limit);
         }
+        $fields['story'] = RemixCanvasFormat::omit($fields['story']);
+        $fields['brief'] = RemixCanvasFormat::omit($fields['brief']);
         if (!$fields['name'] || $fields['category'] === '' || !$fields['brief'] || !$fields['story']) throw new InvalidArgumentException('请填写模板名称、分类、短文案和完整分镜');
         if (!in_array($fields['kind'], ['image','video'], true) || !preg_match('/^[1-9]\d?:[1-9]\d?$/D', $fields['ratio'])) throw new InvalidArgumentException('请选择作品类型和画面比例');
         $fields['duration'] = $fields['kind'] === 'video' ? self::integer($params, 'duration', 1, 120) : 0;
@@ -385,29 +392,25 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($profile !== '' && !in_array($profile, CaseRemixReferenceRecipe::CONFIGURABLE_PROFILES, true)) {
                 throw new InvalidArgumentException('请选择有效的参考图识别方式');
             }
-            if ($profile === HandheldFashionPosterRecipe::PROFILE && ($id !== HandheldFashionPosterRecipe::ID || $fields['kind'] !== 'image' || $fields['ratio'] !== '3:4')) {
-                throw new InvalidArgumentException('手持产品遮眼海报使用3:4竖幅图片');
+            if ($profile === HandheldFashionPosterRecipe::PROFILE && ($id !== HandheldFashionPosterRecipe::ID || $fields['kind'] !== 'image')) {
+                throw new InvalidArgumentException('手持产品遮眼海报使用图片生成');
             }
             if ($profile === CaseRemixReferenceRecipe::CHARACTER_PROFILE) {
                 $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT], true) ? 'image' : 'video';
                 if ($fields['kind'] !== $expectedKind || ($id !== self::SPATIAL_POSTER && $fields['variables']) || $fields['model_reference_file_id']) {
                     throw new InvalidArgumentException('请保留模板生成类型，并使用主角参考图');
                 }
-                if ($id === self::SPATIAL_POSTER && $fields['ratio'] !== '9:16') throw new InvalidArgumentException('空间编辑人像海报使用9:16竖幅');
-                if ($id === self::BRIDAL_PORTRAIT && $fields['ratio'] !== '4:5') throw new InvalidArgumentException('东方嫁衣底图使用4:5竖幅');
-                if ($id === self::FIGURE_BOX && $fields['ratio'] !== '4:5') throw new InvalidArgumentException('收藏人物包装盒使用4:5竖幅');
             }
             if ($profile === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE && ($fields['kind'] !== 'image' || $fields['model_reference_file_id'])) {
                 throw new InvalidArgumentException('商品摄影模板使用图片生成和商品参考图');
             }
             if ($profile === LipstickFilmRecipe::PROFILE && ($id !== LipstickFilmRecipe::ID || $fields['kind'] !== 'video'
-                || $fields['ratio'] !== '9:16' || $fields['duration'] !== 20 || $fields['variables'] || $fields['model_reference_file_id'])) {
-                throw new InvalidArgumentException('此模板使用一张口红商品图、9:16竖屏和20秒分镜');
+                || $fields['duration'] !== 20 || $fields['variables'] || $fields['model_reference_file_id'])) {
+                throw new InvalidArgumentException('此模板使用口红商品图和20秒分镜');
             }
             if ($profile === BillboardPosterRecipe::PROFILE) {
-                [$width, $height] = array_map('intval', explode(':', $fields['ratio']));
-                if ($id !== BillboardPosterRecipe::ID || $fields['kind'] !== 'image' || $width >= $height || $fields['variables']) {
-                    throw new InvalidArgumentException('此模板使用竖幅图片、商品图和人物图');
+                if ($id !== BillboardPosterRecipe::ID || $fields['kind'] !== 'image' || $fields['variables']) {
+                    throw new InvalidArgumentException('此图片模板使用商品图和人物图');
                 }
             }
             if ($profile === TwoCatsRecipe::PROFILE) {
@@ -612,7 +615,6 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $characterVideo = $characterOnly && $kind === 'video';
         $characterPhoto = $characterOnly && $kind === 'image';
         $productPhoto = ($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE;
-        if (($lipstick || $billboard || $characterPhoto || $handheld) && ($params['ratio'] ?? $row['ratio']) !== $row['ratio']) throw new InvalidArgumentException('请选择模板设定的竖幅比例');
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $productModelTrial = $roleBased && in_array($row['id'], ProductModelTrialRecipe::IDS, true);
         $productDetail = $roleBased && ($row['reference_profile'] ?? '') === ProductDetailReferences::PROFILE;
@@ -724,8 +726,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             if ($flexibleProduct) {
                 $duration = self::integer($params + $row, 'duration', 1, 120);
-                $ratio = self::text($params + $row, 'ratio', 20);
-                $row['story'] = HomeTravelRecipe::formatStory($row['story'], $duration, $ratio);
+                $row['story'] = HomeTravelRecipe::formatStory($row['story'], $duration);
             }
             if ($snackBag) {
                 $values = SnackBagRecipe::contents($row, $values, $parts, $facts ?? [], $replacingProduct, $submit);
@@ -752,9 +753,6 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             if ($productDetail && $row['id'] === RunningShoeRecipe::ID) {
                 [$row, $brief, $values] = RunningShoeRecipe::prepare($row, $parts, $values, $facts ?? [], $replacingProduct, $submit);
-                $ratio = self::text($params + $row, 'ratio', 12);
-                $row['story'] = str_replace('9:16竖屏', $ratio.'画幅', $row['story']);
-                $brief = str_replace('9:16', $ratio, $brief);
                 $displayBrief = $brief;
             }
             if ($cats) {
@@ -763,7 +761,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                     if (isset(TwoCatsRecipe::ROLE_LABELS[$role]) && ($input['asset_ids'][$i] !== CaseRemixReferenceRecipe::TEMPLATE_IDS[$role]
                         || !empty($row[CaseRemixReferenceRecipe::FILE_FIELDS[$role]]))) $changed[] = $role;
                 }
-                [$row, $brief, $values] = TwoCatsRecipe::prepare($row, $parts, $values, $facts ?? [], $changed, $submit, self::text($params + $row, 'ratio', 20));
+                [$row, $brief, $values] = TwoCatsRecipe::prepare($row, $parts, $values, $facts ?? [], $changed, $submit);
             }
             if ($palace) {
                 [$row, $brief, $values] = PalaceDramaRecipe::prepare($row, $parts, $values, $facts ?? [],

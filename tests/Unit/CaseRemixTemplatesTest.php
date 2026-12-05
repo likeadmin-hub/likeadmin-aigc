@@ -837,6 +837,7 @@ final class CaseRemixTemplatesTest extends TestCase
         };
         $stock = $request(['template','template:model'], [], true);
         $source = Templates::defaults()[$id]['source']['prompt'];
+        $source = str_replace(', portrait orientation 3:4', '', $source);
         self::assertSame($source, $stock['prompt']);
         self::assertSame([$row['reference_url'],$row['model_reference_url']], $stock['reference_images']);
         $face = $request(['template','upload:result:11'])['prompt'];
@@ -881,8 +882,8 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString('第二张图提供人物相貌', $row['story']);
         $row['version'] = $public['version'];
         $row['ratio'] = '9:16';
-        $this->expectExceptionMessage('东方嫁衣底图使用4:5竖幅');
         Templates::save(1, $row);
+        self::assertSame('9:16', Templates::find(1, $id, Templates::defaults())['ratio']);
     }
 
     public function testSpatialPosterBindsTheSelectedPortraitAndExactHeadline(): void
@@ -898,7 +899,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame('', $public['story']);
         self::assertNotSame($public['preview_url'], $public['reference_url']);
         self::assertSame('d0a1fabff9aa8b073e4b927147192578cf5f666748615ca3e32583d74e26e9e0', hash('sha256', Templates::defaults()[$id]['source']['prompt']));
-        foreach (['ZORA', '夜行 No. 7', ''] as $title) {
+        foreach (['ZORA', '夜行 No. 7', '夜行 9:16', ''] as $title) {
             $brief = str_replace('{{poster_title}}', $title, $public['brief']);
             $input = ['id'=>$id, 'version'=>$public['version'], 'values'=>['poster_title'=>$title],
                 'brief_text'=>$brief, 'brief_parts'=>json_encode([$brief]), 'asset_ids'=>['template:character'], 'asset_roles'=>['character']];
@@ -916,8 +917,9 @@ final class CaseRemixTemplatesTest extends TestCase
             self::assertSame($images, $swapped['reference_images']);
             self::assertSame($out['prompt'], $swapped['prompt']);
         }
-        $this->expectException(InvalidArgumentException::class);
-        Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>$images, 'ratio'=>'4:5']);
+        $resized = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>$images, 'ratio'=>'4:5']);
+        self::assertSame('4:5', $resized['ratio']);
+        self::assertSame($out['prompt'], $resized['prompt']);
     }
 
     public function testCollectibleFigureBindsOnlyCharacterIdentityAndKeepsThePackagingCopy(): void
@@ -932,7 +934,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $default = Templates::defaults()[$id];
         $source = explode("\n\n", $default['source']['prompt']);
         $story = explode("\n\n", $default['story']);
-        self::assertSame($source[0], $story[0]);
+        self::assertSame(str_replace(' 4:5 竖版', '', $source[0]), $story[0]);
         self::assertSame(array_slice($source, 3), array_slice($story, 3));
         self::assertStringContainsString('将真人转译', $story[1]);
         self::assertStringContainsString('同一版公仔造型', $story[1]);
@@ -951,8 +953,9 @@ final class CaseRemixTemplatesTest extends TestCase
         $out = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>$photos]);
         self::assertSame($photos, $out['reference_images']);
         self::assertSame($default['story'], $out['prompt']);
-        $this->expectException(InvalidArgumentException::class);
-        Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>$photos, 'ratio'=>'1:1']);
+        $resized = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>$photos, 'ratio'=>'1:1']);
+        self::assertSame('1:1', $resized['ratio']);
+        self::assertSame($out['prompt'], $resized['prompt']);
     }
 
     public function testCookiePosterImportsTheOriginalRecipeAndAdaptsReplacementProducts(): void
@@ -1070,14 +1073,14 @@ final class CaseRemixTemplatesTest extends TestCase
             [$schema,$selected] = CaseRemixReferenceRecipe::visionPlan($row,$changed,$roles,false);
             self::assertSame([$key],array_keys($schema));
             self::assertSame([$role],array_values($selected));
-            [$copy,$edited,$inputs] = TwoCatsRecipe::prepare($row,$parts,$values,[$key=>'纯黑短毛猫'],[$role],true,'3:4');
+            [$copy,$edited,$inputs] = TwoCatsRecipe::prepare($row,$parts,$values,[$key=>'纯黑短毛猫'],[$role],true);
             $prompt = Templates::render($copy,$inputs,$edited);
             self::assertStringContainsString('纯黑短毛猫',$prompt);
             self::assertStringNotContainsString($key === 'cat_a' ? '橘白' : '蓝眼布偶',$prompt);
             self::assertStringContainsString('这么好的宠物食品？',$prompt);
         }
         $values = ['spoken_name'=>'待识别商品名称','approved_feature'=>'不添加'];
-        [$copy,$edited,$inputs] = TwoCatsRecipe::prepare($row,$parts,$values,['spoken_name'=>'冻干猫粮','product_details'=>'绿色圆罐，白色罐盖'],['product'],true,'3:4');
+        [$copy,$edited,$inputs] = TwoCatsRecipe::prepare($row,$parts,$values,['spoken_name'=>'冻干猫粮','product_details'=>'绿色圆罐，白色罐盖'],['product'],true);
         $prompt = Templates::render($copy,$inputs,$edited);
         foreach (['这么好的冻干猫粮？','结尾近景拍绿色圆罐','橘白短毛猫','蓝眼布偶猫'] as $present) self::assertStringContainsString($present,$prompt);
         foreach (['鸡肉','南瓜','主食配方','猫饭餐盒','PAW KITCHEN','不添加','待识别'] as $absent) self::assertStringNotContainsString($absent,$prompt);
@@ -1441,9 +1444,10 @@ final class CaseRemixTemplatesTest extends TestCase
         $input['case_remix']['version'] = $saved['version'];
         $edited = Templates::generation(1, 'video', $input, true, $display, 1);
         self::assertStringEndsWith('最后一个镜头停在收好的旅行包上。', $edited['prompt']);
-        self::assertStringContainsString('制作一条10秒的横屏', $edited['prompt']);
+        self::assertStringContainsString('制作一条10秒的用户原创内容', $edited['prompt']);
         self::assertStringContainsString('7–10秒，商品特写', $edited['prompt']);
-        self::assertStringContainsString('画面比例为16:9', $edited['prompt']);
+        self::assertSame('16:9', $edited['ratio']);
+        self::assertStringNotContainsString('画面比例', $edited['prompt']);
         $input['duration'] = 8;
         $input['ratio'] = '1:1';
         $input['case_remix']['asset_ids'] = ['upload:replacement'];
@@ -1452,10 +1456,10 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['replacement'], $quoted['reference_images']);
         self::assertStringEndsWith('最后一个镜头停在收好的旅行包上。', $quoted['prompt']);
         self::assertSame([8,'1:1'], [$quoted['duration'],$quoted['ratio']]);
-        self::assertStringContainsString('制作一条8秒的方形', $quoted['prompt']);
+        self::assertStringContainsString('制作一条8秒的用户原创内容', $quoted['prompt']);
         self::assertStringContainsString('0.8–5.6秒，交叉剪辑', $quoted['prompt']);
         self::assertStringContainsString('5.6–8秒，商品特写', $quoted['prompt']);
-        self::assertStringContainsString('画面比例为1:1', $quoted['prompt']);
+        self::assertStringNotContainsString('画面比例', $quoted['prompt']);
         self::assertStringNotContainsString('20秒', $quoted['prompt']);
         self::assertStringNotContainsString('9:16', $quoted['prompt']);
         foreach (['Volta', '65W', '三台设备', '三根线', '扑克牌', '折平插脚', '借助限时优惠'] as $sample) {
@@ -1483,7 +1487,7 @@ final class CaseRemixTemplatesTest extends TestCase
         foreach (['在家中书桌旁，','在酒店房间，','切到酒店房间，'] as $scene) {
             self::assertStringContainsString($scene.'把充电头插进墙上插座，用一根线接上手机', $single);
         }
-        foreach (['有1个输出接口','近拍唯一的输出接口','字幕：“单口 30W 快充”','手机手持拍摄','0–2秒','2–14秒','14–20秒','9:16'] as $kept) {
+        foreach (['有1个输出接口','近拍唯一的输出接口','字幕：“单口 30W 快充”','手机手持拍摄','0–2秒','2–14秒','14–20秒'] as $kept) {
             self::assertStringContainsString($kept, $single);
         }
         $unknownPorts = $compile($charger);
@@ -1777,7 +1781,10 @@ final class CaseRemixTemplatesTest extends TestCase
             foreach ($observed as $fact) self::assertStringContainsString($fact,$text);
             foreach (['砖红','金色管身','黑色外壳','CHANEL'] as $old) self::assertStringNotContainsString($old,$text);
         }
-        foreach ([['ratio'=>'16:9'],['duration'=>10],['generation_method'=>'image_to_video']] as $incompatible) {
+        $wide = Templates::generation(1, 'video', $request + ['ratio'=>'16:9']);
+        self::assertSame('16:9', $wide['ratio']);
+        self::assertStringNotContainsString('9:16', $wide['prompt']);
+        foreach ([['duration'=>10],['generation_method'=>'image_to_video']] as $incompatible) {
             try {
                 Templates::generation(1,'video',array_replace($request,$incompatible));
                 self::fail('Expected an incompatible video spec to be rejected');

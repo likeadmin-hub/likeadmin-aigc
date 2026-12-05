@@ -93,18 +93,9 @@ final class HomeTravelRecipe
     }
 
     /** Match the selected SKU format while preserving the pacing of the authored shots. */
-    public static function formatStory(string $story, int $duration, string $ratio): string
+    public static function formatStory(string $story, int $duration): string
     {
-        if (in_array($ratio, ['adaptive','auto'], true)) {
-            $orientation = '自适应画幅';
-            $ratio = '自适应';
-        } elseif (preg_match('/^([1-9]\d?):([1-9]\d?)$/D', $ratio, $sides)) {
-            $orientation = $sides[1] == $sides[2] ? '方形' : ((int)$sides[1] > (int)$sides[2] ? '横屏' : '竖屏');
-        } else {
-            throw new InvalidArgumentException('请选择有效的视频画幅');
-        }
-        $story = preg_replace('/^制作一条[\d.]+秒的(?:竖屏|横屏|方形|自适应画幅)/u', '制作一条'.$duration.'秒的'.$orientation, $story);
-        $story = preg_replace('/画面比例为(?:\d+:\d+|自适应)/u', '画面比例为'.$ratio, $story);
+        $story = preg_replace('/^制作一条[\d.]+秒的/u', '制作一条'.$duration.'秒的', $story);
         $cue = '/^(\h*\d+[.、]\h*)(\d+(?:\.\d+)?)([–—-])(\d+(?:\.\d+)?)(秒)/mu';
         if (preg_match_all($cue, $story, $cues)) {
             $end = max(array_map('floatval', $cues[4]));

@@ -11,7 +11,7 @@ final class TwoCatsRecipe
     public const PROFILE = 'product_cat_pair';
     public const ROLE_LABELS = ['product'=>'商品图', 'model'=>'右侧提问猫参考图', 'second_model'=>'左侧回答猫参考图'];
 
-    public static function prepare(array $row, array $parts, array $values, array $facts, array $changed, bool $submit, string $ratio): array
+    public static function prepare(array $row, array $parts, array $values, array $facts, array $changed, bool $submit): array
     {
         $defaults = array_column($row['variables'], 'default', 'key');
         $name = trim((string)($values['spoken_name'] ?? ''));
@@ -41,8 +41,7 @@ final class TwoCatsRecipe
         unset($field);
         [$brief] = CaseRemixTemplates::resolveBrief($row, $parts, $values, [], false);
         $brief = preg_replace('/[；;]?\s*真实特点[：:]\s*(?:不添加|待确认|无)?\s*。/u', '。', $brief);
-        $settings = $row['duration'].'秒、'.$ratio;
-        $brief = str_replace('制作10秒、3:4的宠物拟人', '制作'.$settings.'的宠物拟人', $brief);
+        $brief = str_replace('制作10秒的宠物拟人', '制作'.$row['duration'].'秒的宠物拟人', $brief);
         $row['story'] = str_replace('【0–10秒】', '【0–'.$row['duration'].'秒】', $row['story']);
         return [$row, $brief, $values];
     }
