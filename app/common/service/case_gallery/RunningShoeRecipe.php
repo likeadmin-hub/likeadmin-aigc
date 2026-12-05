@@ -30,15 +30,19 @@ final class RunningShoeRecipe
         $hasFeature = $feature !== '' && $feature !== '不添加';
         $values['approved_feature'] = $hasFeature ? $feature : '';
         [$brief] = CaseRemixTemplates::resolveBrief($row, $parts, $values, [], false);
-        if ($productChanged && ($facts['boxed'] ?? '') !== 'yes') $brief = str_replace('的开箱体验视频', '的商品体验视频', $brief);
         if (!$hasFeature) $brief = str_replace(["\n本次确认的卖点：。","\n本次确认的卖点：不添加。"], '', $brief);
 
         $overrides = [];
-        $kind = $productChanged ? ($facts['product_kind'] ?? 'display') : 'running_shoe';
-        if ($productChanged) {
+        $kind = $productChanged ? ($facts['product_kind'] ?? 'running_shoe') : 'running_shoe';
+        $shoe = in_array($kind, ['running_shoe', 'casual_shoe'], true);
+        if ($productChanged && $shoe) {
+            $overrides['product_details'] = preg_replace('/[。！？.!?]+$/u', '', $details) ?: '本次参考鞋款';
+            $hook = str_replace($originalName, $values['spoken_name'], $defaults['hook_line'] ?? '');
+            $overrides['hook_line'] = self::spokenLength($hook) <= 15 ? $hook : '来，开盒看看今天这双鞋。';
+        }
+        if ($productChanged && !$shoe) {
+            if (($facts['boxed'] ?? '') !== 'yes') $brief = str_replace('的开箱体验视频', '的商品体验视频', $brief);
             [$inspect,$trial,$voice,$close,$closingLine] = match ($kind) {
-                'running_shoe'=>['依次给鞋面纹理、鞋底侧面近景。','阳光下的跑道，低机位拍脚部踮脚、慢走和短距离慢跑。','穿上先踮一下脚，再走几步，接着到跑道上小跑一段。','定格穿着鞋子的脚部正面。','最后来看看上脚的正面，你喜欢这双吗？'],
-                'casual_shoe'=>['将鞋侧和鞋头转向镜头，近拍鞋面的纹理和接缝。','切到阳光下的人行道，低机位跟拍上脚步行，再停步侧转。','我穿上走几步，再停下来侧个身，给你看看上脚的样子。','定格上脚后的鞋头正面。','再给你看一眼正面，你平时会怎么搭这双鞋？'],
                 'backpack'=>['转动背包展示正面和侧面，再给肩带连接处一个特写。','阳光下的街道，人物背上背包向前走，镜头从身后跟拍再绕到侧面。','我背上走几步，你从背后看，再转到侧面看看包的位置。','给背包正面一个定格特写。','最后看看包的正面，你会配哪件衣服？'],
                 default=>['手指沿商品外轮廓移动，转向侧面展示一处可见细节。','切到日光下的展示台，双手将商品侧转再放回台面。','我把它放到自然光下，慢慢转一圈，再放回桌上给你看。','定格商品正面。','最后给你看一眼正面，你喜欢哪个角度？'],
             };
@@ -65,7 +69,7 @@ final class RunningShoeRecipe
             $key = $var['key'];
             if (isset($overrides[$key])) {
                 $var['default'] = $overrides[$key];
-            } elseif (!$productChanged && $originalName !== '' && $name !== $originalName && (str_ends_with($key, '_line') || str_ends_with($key, '_action'))) {
+            } elseif ((!$productChanged || $shoe) && $originalName !== '' && $name !== $originalName && (str_ends_with($key, '_line') || str_ends_with($key, '_action'))) {
                 $var['default'] = str_replace($originalName, $values['spoken_name'], $var['default']);
             }
         }
@@ -90,16 +94,21 @@ final class RunningShoeRecipe
         if (preg_match('/【(\d+)\s*[–—-]\s*(\d+)秒[^】]*】[^\n【]*\{\{feature_line\}\}/u', $story, $time) && $time[2] > $time[1]) {
             $seconds = (int)$time[2] - (int)$time[1];
         }
-        $target = (int)ceil($seconds * 3.9);
-        $max = (int)ceil($seconds * 4.8);
+        $target = (int)ceil($seconds * 3.7);
+        $max = (int)ceil($seconds * 4.4);
         $actions = match ($kind) {
-            'running_shoe', 'casual_shoe' => ['我把鞋头慢慢转向你。', '现在看侧面，顺着鞋面往鞋跟看。'],
+            'running_shoe', 'casual_shoe' => ['再轻轻弯一下鞋头。', '看看鞋底弯起来的样子。'],
             'backpack' => ['我把包侧过来给你看。', '再靠近点，看肩带和包身相接的地方。'],
             default => ['我慢慢转给你看。', '先看正面，再顺着边缘看到侧面。'],
         };
         $line = '';
         // Keep observations and their qualifiers together. The brief retains the full confirmed selling point.
         $sellingPoints = self::spokenLength($feature) > $max ? preg_split('/(?<=[。！？])\s*/u', $feature) : [$feature];
+        // A close-up may describe two separate visible details. Keep one when both exceed the speaking time.
+        if (self::spokenLength($feature.$detail) > $max && preg_match('/^(.+?)[，,]且(.+)$/u', $detail, $views)) {
+            $detail = $views[2];
+        }
+        if ($detail !== '' && self::spokenLength($feature.'靠近一点看'.$detail) <= $target) $detail = '靠近一点看，'.$detail;
         $sentences = array_merge($sellingPoints, [$detail, $appearance], $actions, ['我把这个角度再靠近一点。', '这里看得更清楚。', '看这里。']);
         foreach ($sentences as $sentence) {
             $text = preg_replace('/[。！？；.!?]+$/u', '', trim($sentence));

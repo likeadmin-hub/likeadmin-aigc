@@ -177,6 +177,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $latest = $defaults[$row['id']];
             $newLines = array_column($latest['variables'], 'default', 'key');
             $oldLines = [
+                'opening_action'=>'掀开鞋盒，露出盒内的跑鞋。',
+                'inspection_action'=>'用手指轻按鞋面展示网眼，再分别握住鞋头和鞋跟，轻轻向内弯折后松手，拍下鞋底形态变化。',
+                'closing_action'=>'定格穿着跑鞋的脚部正面特写。',
                 'hook_line'=>'我们女孩子也能拥有高颜值的跑鞋啦！',
                 'feature_line'=>'粉蓝渐变配色，鞋面有细密的网眼纹理。',
                 'trial_line'=>'穿上这双跑鞋，走两步，再到跑道上跑一段。',
