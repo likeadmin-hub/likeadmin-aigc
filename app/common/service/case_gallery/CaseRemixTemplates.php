@@ -22,6 +22,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const NYC_FASHION = 'nyc-crosswalk-fashion';
     private const SNEAKER = 'low-angle-sneaker';
     private const LYCHEE = 'sea-salt-lychee-sparkling';
+    private const PARTY_GRID = 'direct-flash-party-grid';
     private const FIGURE_BOX = 'collectible-figure-box';
     private const SPATIAL_POSTER = 'spatial-editorial-portrait';
     private const BRIDAL_PORTRAIT = 'paper-bridal-portrait';
@@ -30,7 +31,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -424,7 +425,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 throw new InvalidArgumentException('手持产品遮眼海报使用图片生成');
             }
             if ($profile === CaseRemixReferenceRecipe::CHARACTER_PROFILE) {
-                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT], true) ? 'image' : 'video';
+                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT, self::PARTY_GRID], true) ? 'image' : 'video';
                 if ($fields['kind'] !== $expectedKind || ($id !== self::SPATIAL_POSTER && $fields['variables']) || $fields['model_reference_file_id']) {
                     throw new InvalidArgumentException('请保留模板生成类型，并使用主角参考图');
                 }
@@ -832,6 +833,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
         } elseif ($characterOnly) {
             $params['prompt'] = $row['story'];
+            if ($row['id'] === self::PARTY_GRID && ($params['ratio'] ?? $row['ratio']) !== '1:1') {
+                $params['prompt'] = str_replace('Nine vertical portrait images arranged in a square grid.',
+                    'Nine portrait images arranged in three rows of three equal panels filling the selected canvas.', $params['prompt']);
+            }
             if ($row['id'] === self::NYC_FASHION && ($params['ratio'] ?? $row['ratio']) !== '9:16') {
                 $params['prompt'] = str_replace('15-second vertical 9:16 photorealistic', '15-second photorealistic', $params['prompt']);
             }
