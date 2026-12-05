@@ -70,6 +70,12 @@ final class MarketGenerationMaterials
                 if (!in_array($code, IdeogramV3Generation::MODES, true)) continue;
                 $mode['automatic_by_reference_image'] = true;
             }
+            if (!empty($metadata['_ideogram_character_auto'])) {
+                if (!in_array($code, IdeogramCharacterGeneration::MODES, true)) continue;
+                $fields = array_values(array_filter($fields, static fn($field) => in_array($field['field'],
+                    [IdeogramCharacterGeneration::CHARACTER, IdeogramCharacterGeneration::SOURCE], true)));
+                $mode['automatic_by_reference_image'] = true;
+            }
             if (!empty($mode['method'])) $method = $mode['method'];
             elseif (in_array($code, ['text_to_video','text_2_video','text_to_image'], true) || str_ends_with((string)($mode['view_key'] ?? ''), ':text')) $method = 'text_to_video';
             elseif ($code === 'reference_to_video') $method = count($kinds) > 1 ? 'omni_reference' : (($kinds[0] ?? '') === 'video' ? 'video_edit' : 'image_reference');
@@ -91,6 +97,9 @@ final class MarketGenerationMaterials
             }
             unset($field);
             $schema = MarketVideoRatioPolicy::modeSchema($metadata, $mode, MarketGenerationNativeContract::schema($metadata, $code));
+            if (!empty($metadata['_ideogram_character_auto'])) {
+                foreach (['mask_url', 'reference_mask_urls', 'image_urls'] as $field) unset($schema['properties'][$field]);
+            }
             $result[$fingerprint] = array_merge($mode, ['key'=>(string)($mode['view_key'] ?? ($code ?: 'default') . ':' . $index), 'native_mode'=>$code, 'method'=>$method, 'fields'=>$fields, 'parameter_schema'=>$schema]);
         }
         return array_values($result);
@@ -112,8 +121,9 @@ final class MarketGenerationMaterials
         $request=MarketOwnedPlatformContractRules::normalizeH3MetadataRequest($metadata,$request);
         $request=MarketOwnedPlatformFlatSourceRules::normalizeMetadataRequest($metadata,$request);
         $modes = self::modes($metadata);
-        if (!empty($metadata['_ideogram_generate_remix'])) {
-            $native = IdeogramV3Generation::modeForInputs($request);
+        if (!empty($metadata['_ideogram_generate_remix']) || !empty($metadata['_ideogram_character_auto'])) {
+            $native = !empty($metadata['_ideogram_character_auto'])
+                ? IdeogramCharacterGeneration::modeForInputs($request) : IdeogramV3Generation::modeForInputs($request);
             foreach ($modes as $mode) {
                 if ($mode['native_mode'] === $native) return $mode;
             }

@@ -36,7 +36,7 @@ class AigcLocalRedrawService
     {
         foreach (['channels', 'models'] as $key) {
             $options[$key] = array_values(array_filter($options[$key] ?? [],
-                static fn(array $model): bool => !IdeogramV3Generation::matches((string)($model['model_code'] ?? ''))));
+                static fn(array $model): bool => ($model['model_code'] ?? '') !== 'ideogram-character' && !IdeogramV3Generation::matches((string)($model['model_code'] ?? ''))));
         }
         $options['defaults'] = $options['channels'] === [] ? [] : self::alignConfigSelection($options['defaults'] ?? [], $options);
         return $options;

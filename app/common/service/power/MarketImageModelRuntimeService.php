@@ -109,6 +109,8 @@ class MarketImageModelRuntimeService
                 $locked = self::arrayValue($sku['locked_params'] ?? []);
                 if (!empty($meta['_ideogram_generate_remix']) && isset($locked['generation_type'])
                     && !in_array($locked['generation_type'], IdeogramV3Generation::MODES, true)) continue;
+                if (!empty($meta['_ideogram_character_auto']) && isset($locked['generation_type'])
+                    && !in_array($locked['generation_type'], IdeogramCharacterGeneration::MODES, true)) continue;
                 try {
                     [$imagePricing, $meter] = self::pricingContracts($sku, $tenantId);
                 } catch (\InvalidArgumentException $error) {
@@ -152,6 +154,9 @@ class MarketImageModelRuntimeService
             $schema = self::arrayValue($meta['params_schema'] ?? []);
             if (!empty($meta['_ideogram_generate_remix'])) {
                 unset($schema['mask_url'], $schema['properties']['mask_url']);
+            }
+            if (!empty($meta['_ideogram_character_auto'])) {
+                foreach (['mask_url', 'reference_mask_urls', 'image_urls'] as $field) unset($schema[$field], $schema['properties'][$field]);
             }
             $options[] = [
                 ...MarketModelSource::product($product),
@@ -1188,6 +1193,12 @@ class MarketImageModelRuntimeService
                     throw new Exception(IdeogramV3Generation::EDIT_ERROR);
                 }
             }
+            if (($productData['upstream_model_code'] ?? '') === 'ideogram-character') {
+                $locked = self::arrayValue($sku['locked_params'] ?? []);
+                if (isset($locked['generation_type']) && !in_array($locked['generation_type'], IdeogramCharacterGeneration::MODES, true)) {
+                    throw new Exception(IdeogramCharacterGeneration::EDIT_ERROR);
+                }
+            }
             $market = self::marketRow($tenantId, $productData, $sku->toArray());
             try {
                 self::assertSkuMatchesSelection($market, $selection);
@@ -2209,7 +2220,7 @@ class MarketImageModelRuntimeService
         if (IdeogramV3Generation::matches((string)($product['upstream_model_code'] ?? ''))) {
             $metadata['_ideogram_generate_remix'] = true;
         } elseif (($product['upstream_model_code'] ?? '') === 'ideogram-character') {
-            $metadata['_ideogram_character'] = true;
+            $metadata['_ideogram_character_auto'] = true;
         }
         return $metadata;
     }

@@ -2,6 +2,7 @@
 
 namespace app\common\service\app\aigc_image;
 
+use app\common\service\power\IdeogramCharacterGeneration;
 use app\common\service\power\IdeogramV3Generation;
 use app\common\model\app\aigc_image\AigcImageChannel;
 use app\common\model\app\aigc_image\AigcImageChannelSpec;
@@ -232,8 +233,10 @@ class AigcImageChannelService
                 continue;
             }
             $automaticMode = null;
-            if (IdeogramV3Generation::matches((string)($channel['model_code'] ?? ''))) {
-                $automaticMode = IdeogramV3Generation::modeForInputs($params);
+            $code = (string)($channel['model_code'] ?? '');
+            if (IdeogramV3Generation::matches($code) || $code === 'ideogram-character') {
+                $automaticMode = $code === 'ideogram-character'
+                    ? IdeogramCharacterGeneration::modeForInputs($params) : IdeogramV3Generation::modeForInputs($params);
                 $requestedSku = (int)($params['market_sku_id'] ?? $params['sku_id'] ?? 0);
                 if ($requestedSku > 0 && !in_array($requestedSku, array_column($channel['skus'], 'market_sku_id'), true)) {
                     throw new Exception('当前模型不支持所选规格，请重新选择');
