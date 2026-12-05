@@ -1899,7 +1899,17 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(7, preg_match_all('/^LOOK [1-7]\b/m', $stock['prompt']));
         $originalLooks = substr($row['source']['prompt'], strpos($row['source']['prompt'], 'LOOK 1'));
         $actualLooks = substr($stock['prompt'], strpos($stock['prompt'], 'LOOK 1'));
-        self::assertSame($originalLooks, str_replace('The center lead', 'Center woman', $actualLooks));
+        self::assertStringContainsString('menswear for a male lead, womenswear for a female lead', $stock['prompt']);
+        $menswearPattern = '/ For menswear, the center lead ([^.\n]+)\./';
+        $looks = preg_split('/^LOOK [1-7]\b/m', $actualLooks);
+        $menswearDetails = ['pink bow tie', 'silver metallic trousers', 'chocolate-brown trousers',
+            'cuffed cargo trousers', 'rainbow-check short-sleeved shirt', 'brown belted trench coat', 'black Bermuda shorts'];
+        foreach ($menswearDetails as $index => $detail) {
+            self::assertSame(1, preg_match_all($menswearPattern, $looks[$index + 1], $matches));
+            self::assertStringContainsString($detail, $matches[1][0]);
+        }
+        $womenswear = preg_replace($menswearPattern, '', $actualLooks);
+        self::assertSame($originalLooks, str_replace('For womenswear, the center lead', 'Center woman', $womenswear));
         $request['case_remix']['asset_ids'] = ['upload:result:1', 'upload:result:2'];
         $request['case_remix']['asset_roles'] = ['character', 'extra'];
         $request['reference_images'] = ['face.png', 'profile.png'];

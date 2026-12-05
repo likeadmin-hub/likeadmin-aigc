@@ -241,13 +241,24 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (strtolower($row['quality'] ?? '') === '768p') $row['quality'] = $latest['quality'];
             $row['version']++;
         }
+        if ($row['id'] === self::NYC_FASHION) {
+            // A tenant may have saved a stock storyboard just to change its category or preview.
+            $shippedVersion = [
+                '6cebaf68a313ec99ab9c113e7cf8f754aaf743dfde0fa29c9ee463bc2c01f14a' => 1,
+                '8dc2febdb11b0dfa44bbbe6f923030e40dd8d67f3f617c257998bc7c9572746e' => 2,
+            ][hash('sha256', $row['story'])] ?? null;
+            if ($shippedVersion !== null) {
+                $latest = $defaults[self::NYC_FASHION];
+                $row['story'] = $latest['story'];
+                $row['version'] += $latest['version'] - $shippedVersion;
+            }
+        }
         if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, SummerCanRecipe::ID, self::LONDON, self::NYC_FASHION], true)
             && RemixCanvasFormat::omit($row['story']) === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
         // A site may have saved a bundled recipe while editing the category or media.
         $sourceRevisions = [
-            self::NYC_FASHION => ['6cebaf68a313ec99ab9c113e7cf8f754aaf743dfde0fa29c9ee463bc2c01f14a'],
             self::LYCHEE => ['41305b7e2f91448724d85b91c50556132357398fb25f1009095a4b6d5b0bc714'],
             self::SNEAKER => [
                 '91e4e89cb6e60009d32e2bc8761f67f5c01cb6413be99aa0d26be6032878e412',
