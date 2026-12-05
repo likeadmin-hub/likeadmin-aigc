@@ -1,6 +1,6 @@
 {
   "id": "selfie-dodge-product-trial",
-  "version": 1,
+  "version": 2,
   "category": "电商广告",
   "name": "自拍闪躲与商品试用",
   "brief": "按商品和人物参考制作10秒、3:4的自拍闪躲与商品试用视频，沿用模板普通话对白。",
@@ -54,7 +54,7 @@
   "use_builtin_preview": 1,
   "shared_media": {
     "product": {
-      "uri": "uploads/builtin/case-gallery-shared/67bd87bc6847217e01eac14b74eaf5d674822585d549c5ae503ebeb86ad7599c.png",
+      "uri": "uploads/builtin/case-gallery-shared/selfie-dodge-product-trial-product-75ae5a9579da9f34.webp",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
@@ -68,11 +68,12 @@
       "type": "image"
     },
     "preview": {
-      "uri": "uploads/builtin/case-gallery-shared/8164333bae89ff5ec862f972999144ddeb25628a73fb9e874d66a77224bbcaaa.mp4",
+      "uri": "uploads/builtin/case-gallery-shared/selfie-dodge-product-trial-preview-77e37b07d7a3394b.mp4",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
       "type": "video"
     }
-  }
+  },
+  "adapt_builtin_product": true
 }

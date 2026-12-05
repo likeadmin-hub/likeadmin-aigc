@@ -1,6 +1,6 @@
 {
   "id": "chocolate-takeaway-poster",
-  "version": 1,
+  "version": 2,
   "category": "品牌广告",
   "name": "巧克力冰沙外带杯海报",
   "brief": "请帮我为{{spoken_name}}生成一张3:4的产品海报图片。\n商品细节：{{product_details}}。\n风格：{{visual_style}}。",
@@ -54,7 +54,7 @@
       "type": "image"
     },
     "preview": {
-      "uri": "uploads/builtin/case-gallery-shared/chocolate-takeaway-poster-preview-44150152858c.jpg",
+      "uri": "uploads/builtin/case-gallery-shared/chocolate-takeaway-poster-preview-b909b2aa2c3b2fb6.png",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",

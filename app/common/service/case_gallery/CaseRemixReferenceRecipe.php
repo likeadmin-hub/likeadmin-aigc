@@ -123,7 +123,8 @@ final class CaseRemixReferenceRecipe
         $schema = $references = [];
         foreach ($roles as $index => $role) {
             $fileId = self::FILE_FIELDS[$role] ?? '';
-            $tenantReference = !empty($template[$fileId]) && ($profile === '' || $profile === TwoCatsRecipe::PROFILE || $profile === CatSnackCallRecipe::PROFILE || $productModelTrial
+            $updatedPhoto = !empty($template[$fileId]) || ($role === 'product' && !empty($template['adapt_builtin_product']));
+            $tenantReference = $updatedPhoto && ($profile === '' || $profile === TwoCatsRecipe::PROFILE || $profile === CatSnackCallRecipe::PROFILE || $productModelTrial
                 || ($role === 'product' && !empty($template['product_replacement_fallbacks'])));
             $changed = isset($definitions[$role]) && ($ids[$index] !== self::TEMPLATE_IDS[$role]
                 || $tenantReference);

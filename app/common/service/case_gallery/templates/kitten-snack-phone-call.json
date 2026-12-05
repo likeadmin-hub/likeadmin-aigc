@@ -1,6 +1,6 @@
 {
   "id": "kitten-snack-phone-call",
-  "version": 1,
+  "version": 2,
   "category": "电商广告",
   "name": "小猫打电话讨零食",
   "brief": "按上传商品和小猫参考制作15秒、3:4的小猫打电话讨零食视频。\n口播商品名称：{{spoken_name}}。",
@@ -55,7 +55,7 @@
   "use_builtin_preview": 1,
   "shared_media": {
     "product": {
-      "uri": "uploads/builtin/case-gallery-shared/kitten-snack-phone-call-product-418b5a19189b.png",
+      "uri": "uploads/builtin/case-gallery-shared/kitten-snack-phone-call-product-aea5182e0d2c8a9e.jpg",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
@@ -69,7 +69,7 @@
       "type": "image"
     },
     "preview": {
-      "uri": "uploads/builtin/case-gallery-shared/kitten-snack-phone-call-preview-177c86de77ee.mp4",
+      "uri": "uploads/builtin/case-gallery-shared/kitten-snack-phone-call-preview-434da64faf132c7d.mp4",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
@@ -78,5 +78,6 @@
   },
   "product_replacement_fallbacks": {
     "spoken_name": "待识别商品名称"
-  }
+  },
+  "adapt_builtin_product": true
 }

@@ -1,6 +1,6 @@
 {
   "id": "chocolate-cookie-stack-poster",
-  "version": 1,
+  "version": 2,
   "category": "品牌广告",
   "name": "巧克力曲奇饼干堆叠海报",
   "brief": "请帮我生成一张巧克力曲奇促销海报图片，3:4画幅，白色背景。\n商品细节：{{product_details}}。\n卖点：{{selling_points}}。\n风格：{{visual_style}}。",
@@ -45,18 +45,19 @@
   "use_builtin_preview": 1,
   "shared_media": {
     "product": {
-      "uri": "uploads/builtin/case-gallery-shared/8cbf89c97c8c89ecede0a57483b1ee5ce994e03d46adb5f1e04d6e1f93006268.jpg",
+      "uri": "uploads/builtin/case-gallery-shared/chocolate-cookie-stack-poster-product-d1bf31f8a404baa9.png",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
       "type": "image"
     },
     "preview": {
-      "uri": "uploads/builtin/case-gallery-shared/58c468b297181b00c37dc203e910091b62725a5249f52f1b32725e27e8f26691.jpg",
+      "uri": "uploads/builtin/case-gallery-shared/chocolate-cookie-stack-poster-preview-7a95f323c0fc9a16.png",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
       "type": "image"
     }
-  }
+  },
+  "adapt_builtin_product": true
 }

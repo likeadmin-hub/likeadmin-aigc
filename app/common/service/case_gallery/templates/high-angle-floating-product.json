@@ -1,6 +1,6 @@
 {
   "id": "custom_3c7d8cf3674a0413fffa7287",
-  "version": 4,
+  "version": 5,
   "category": "电商广告",
   "name": "高机位悬浮商品一把抓住",
   "brief": "参考上传的商品图和模特图，制作一段 9 秒、3:4 的街头商品广告。镜头从高处俯拍，模特走入画面并一把抓住悬浮的商品。",
@@ -57,7 +57,7 @@
       "type": "image"
     },
     "preview": {
-      "uri": "uploads/builtin/case-gallery-shared/d33df5b2b815539d3b54f4e5e08f4757fccd2baabbc6be74452e4607c5079135.mp4",
+      "uri": "uploads/builtin/case-gallery-shared/high-angle-floating-product-preview-58a0d060da0a838a.mp4",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",

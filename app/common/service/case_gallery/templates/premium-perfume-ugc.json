@@ -1,6 +1,6 @@
 {
   "id": "premium-perfume-ugc",
-  "version": 1,
+  "version": 2,
   "category": "电商广告",
   "name": "高端UGC香水种草视频",
   "brief": "按商品和人物参考制作15秒高端UGC分享视频。",
@@ -73,7 +73,7 @@
       "type": "image"
     },
     "preview": {
-      "uri": "uploads/builtin/case-gallery-shared/12e8b6c4cd16b312e93360994795bf9192a2fd8ce48eb9aefb14e5b249e9b639.mp4",
+      "uri": "uploads/builtin/case-gallery-shared/premium-perfume-ugc-preview-3ed22ee635777672.mp4",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",

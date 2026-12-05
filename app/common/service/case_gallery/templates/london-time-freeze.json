@@ -1,6 +1,6 @@
 {
   "id": "london-time-freeze",
-  "version": 1,
+  "version": 2,
   "category": "品牌广告",
   "preferred_existing_category": "剧情带货",
   "name": "伦敦街头·响指停时",
@@ -17,7 +17,7 @@
   ],
   "sort": 75,
   "status": 1,
-  "preview_kind": "image",
+  "preview_kind": "video",
   "variables": [],
   "quality": "1080p",
   "reference_profile": "single_character",
@@ -26,7 +26,7 @@
   "reference_file_id": 0,
   "model_reference_file_id": 0,
   "preview_file_id": 0,
-  "use_builtin_preview": 0,
+  "use_builtin_preview": 1,
   "shared_media": {
     "product": {
       "uri": "uploads/builtin/case-gallery-shared/london-time-freeze-character-81fd599af5dc.png",
@@ -34,6 +34,13 @@
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
       "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/london-time-freeze-preview-086cf302b73051a3.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
     }
   }
 }
