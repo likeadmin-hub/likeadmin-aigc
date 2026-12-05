@@ -8,6 +8,7 @@ use app\common\service\case_gallery\PalaceSkincareRecipe;
 use app\common\service\case_gallery\HomeTravelRecipe;
 use app\common\service\case_gallery\SummerCanRecipe;
 use app\common\service\case_gallery\SnackBagRecipe;
+use app\common\service\case_gallery\QuiltShowcaseRecipe;
 use app\common\service\case_gallery\KitchenUnpackingRecipe;
 use app\common\service\case_gallery\ProductModelTrialRecipe;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
@@ -176,8 +177,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -1086,6 +1087,29 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame(['model_appearance','model_styling'], array_keys($schema));
         $this->expectException(\InvalidArgumentException::class);
         $compile(['upload:product', $original[1]], []);
+    }
+
+    public function testQuiltShowcaseUsesPrivateVisualFactsForTheCurrentProduct(): void
+    {
+        $row = Templates::defaults()[QuiltShowcaseRecipe::ID];
+        self::assertSame([[], []], CaseRemixReferenceRecipe::visionPlan($row, ['template'], ['product'], false));
+        foreach ([['template', 'close-up'], ['new-product', 'close-up']] as $ids) {
+            [$schema, $references] = CaseRemixReferenceRecipe::visionPlan($row, $ids, ['product', 'extra'], false);
+            self::assertSame(['product_details', 'touch_action', 'display_scene'], array_keys($schema));
+            self::assertSame(['product', 'extra'], $references);
+        }
+        [$schema] = CaseRemixReferenceRecipe::visionPlan(array_replace($row, ['reference_file_id'=>17]), ['template'], ['product'], false);
+        self::assertArrayHasKey('product_details', $schema);
+        $public = array_column(Templates::rows(1, true), null, 'id')[QuiltShowcaseRecipe::ID];
+        self::assertSame([], $public['variables']);
+        self::assertSame('', $public['story']);
+        $stock = Templates::render($row, []);
+        self::assertSame(4, substr_count($stock, '无口播'));
+        self::assertStringContainsString('米白色方格绗缝棉被', $stock);
+        $facts = ['product_details'=>'深蓝色条纹薄毯', 'touch_action'=>'指尖沿流苏轻抚'] + QuiltShowcaseRecipe::FALLBACKS;
+        $changed = Templates::render($row, [], '请展示边缘纹理', true, true, $facts);
+        foreach (['深蓝色条纹薄毯','指尖沿流苏轻抚','请展示边缘纹理','12–15秒'] as $text) self::assertStringContainsString($text, $changed);
+        foreach (['方格绗缝','回弹','舒适睡眠','9:16','{{'] as $text) self::assertStringNotContainsString($text, $changed);
     }
 
     public function testSnackBagResolvesTheSameContentsAcrossAllFiveShots(): void
@@ -2150,9 +2174,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(29, Templates::rows(2, true));
+        self::assertCount(30, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

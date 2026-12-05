@@ -23,7 +23,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID,
-        ...ProductModelTrialRecipe::IDS, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -79,7 +79,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
             if ($row['id'] === SummerCanRecipe::ID) $row['featured_can_reference'] = true;
             if (CaseRemixReferenceRecipe::primaryRole($row) !== null || $row['id'] === SummerCanRecipe::ID) $row['allow_supplemental_references'] = true;
-            if (in_array($row['id'], [HomeTravelRecipe::ID, SnackBagRecipe::ID], true)) {
+            if (CaseRemixReferenceRecipe::flexibleProductVideo($row)) {
                 $row['single_product_reference'] = true;
                 $row['flexible_video_format'] = true;
             }
@@ -337,7 +337,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
         $defaults = self::defaults();
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
-            if (in_array($id, [HomeTravelRecipe::ID, SummerCanRecipe::ID, SnackBagRecipe::ID], true) && $fields['kind'] !== 'video') {
+            if (in_array($id, [HomeTravelRecipe::ID, SummerCanRecipe::ID, SnackBagRecipe::ID, QuiltShowcaseRecipe::ID], true) && $fields['kind'] !== 'video') {
                 throw new InvalidArgumentException('此模板用于视频创作');
             }
             if ($id === PalaceDramaRecipe::ID && $fields['kind'] === 'video'
@@ -575,7 +575,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $lipstick = ($row['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE;
         $travel = $row['id'] === HomeTravelRecipe::ID && $kind === 'video';
         $snackBag = $row['id'] === SnackBagRecipe::ID;
-        $singleProduct = $travel || $lipstick || $snackBag;
+        $flexibleProduct = CaseRemixReferenceRecipe::flexibleProductVideo($row);
+        $singleProduct = $lipstick || $flexibleProduct;
         if (($lipstick || $billboard) && ($params['ratio'] ?? $row['ratio']) !== $row['ratio']) throw new InvalidArgumentException('请选择模板设定的竖幅比例');
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $productModelTrial = $roleBased && in_array($row['id'], ProductModelTrialRecipe::IDS, true);
@@ -679,7 +680,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 [$schema] = SummerCanRecipe::visionPlan($row, $input['asset_ids'], $roles, false, $analysisBrief);
                 $row = SummerCanRecipe::prepare($row, $schema, $facts ?? [], $submit);
             }
-            if ($travel || $snackBag) {
+            if ($row['id'] === QuiltShowcaseRecipe::ID && $replacingProduct) {
+                $facts = ($facts ?? []) + QuiltShowcaseRecipe::FALLBACKS;
+            }
+            if ($flexibleProduct) {
                 $duration = self::integer($params + $row, 'duration', 1, 120);
                 $ratio = self::text($params + $row, 'ratio', 20);
                 $row['story'] = HomeTravelRecipe::formatStory($row['story'], $duration, $ratio);

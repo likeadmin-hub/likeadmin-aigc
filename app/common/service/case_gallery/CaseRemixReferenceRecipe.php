@@ -53,11 +53,16 @@ final class CaseRemixReferenceRecipe
         return ($template['reference_profile'] ?? '') === self::PRODUCT_PROFILE;
     }
 
+    public static function flexibleProductVideo(array $template): bool
+    {
+        return in_array($template['id'] ?? '', [HomeTravelRecipe::ID, SnackBagRecipe::ID, QuiltShowcaseRecipe::ID], true);
+    }
+
     /** One required subject can be accompanied by additional views or scene references. */
     public static function primaryRole(array $template): ?string
     {
         if (($template['reference_profile'] ?? '') === self::CHARACTER_PROFILE) return 'character';
-        if (($template['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE || in_array($template['id'] ?? '', [HomeTravelRecipe::ID, SnackBagRecipe::ID], true)) return 'product';
+        if (($template['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE || self::flexibleProductVideo($template)) return 'product';
         return null;
     }
 
@@ -103,6 +108,7 @@ final class CaseRemixReferenceRecipe
     {
         $profile = $template['reference_profile'] ?? '';
         if (($template['id'] ?? '') === SummerCanRecipe::ID) return SummerCanRecipe::visionPlan($template, $ids, $roles, $enhance, $brief);
+        if (($template['id'] ?? '') === QuiltShowcaseRecipe::ID) return QuiltShowcaseRecipe::visionPlan($template, $ids, $roles, $enhance);
         if (($template['id'] ?? '') === SnackBagRecipe::ID) return SnackBagRecipe::visionPlan($template, $ids, $roles, $enhance);
         if ($profile === self::CHARACTER_PROFILE) return [[], []];
         if ($profile === LipstickFilmRecipe::PROFILE) return LipstickFilmRecipe::visionPlan($template, $ids);
@@ -157,6 +163,7 @@ final class CaseRemixReferenceRecipe
 
     public static function privateFields(array $template): array
     {
+        if (($template['id'] ?? '') === QuiltShowcaseRecipe::ID) return array_keys(QuiltShowcaseRecipe::FIELDS);
         return match ($template['reference_profile'] ?? '') {
             CatSnackCallRecipe::PROFILE => ['product_details','cat_appearance','table_display'],
             TwoCatsRecipe::PROFILE => ['product_details','cat_a','cat_b','closing_detail'],
