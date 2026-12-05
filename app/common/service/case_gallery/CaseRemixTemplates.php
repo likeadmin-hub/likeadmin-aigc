@@ -131,7 +131,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             'adapt_builtin_product'=>!empty($row['adapt_builtin_product']), 'role_based_references'=>$roleBased, 'reference_profile'=>$row['reference_profile'] ?? '',
             'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0,
             'second_model_reference_file_id'=>$row['second_model_reference_file_id'] ?? 0,
-            'product_replacement_fallbacks'=>$row['product_replacement_fallbacks'] ?? []];
+            'product_replacement_fallbacks'=>$row['product_replacement_fallbacks'] ?? []]
+            + ($row['id'] === HomeTravelRecipe::ID ? ['story'=>$row['story']] : []);
     }
 
     private static function usesRoleBasedReferences(array $row): bool
