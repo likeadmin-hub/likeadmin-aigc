@@ -1108,6 +1108,14 @@ final class CaseRemixTemplatesTest extends TestCase
             foreach ($lines[1] as $line) self::assertStringContainsString($line, $row['source']['prompt']);
             self::assertStringNotContainsString('{{', $compiled['prompt']);
         }
+        $reordered = $input;
+        $reordered['case_remix']['asset_ids'] = array_reverse($ids);
+        $reordered['case_remix']['asset_roles'] = array_reverse($roles);
+        $compiled = Templates::generation(1, 'video', $reordered);
+        self::assertSame([$public['model_reference_url'], $public['reference_url']], $compiled['reference_images']);
+        self::assertStringContainsString('第1张参考图用于模特', $compiled['prompt']);
+        self::assertStringContainsString('第2张参考图用于商品', $compiled['prompt']);
+        self::assertStringNotContainsString('图1的完整服装', $compiled['prompt']);
         $swap = ['upload:garment', $ids[1]];
         [$fields,$refs] = CaseRemixReferenceRecipe::visionPlan($row, $swap, $roles, false);
         self::assertSame([0=>'product'], $refs);
