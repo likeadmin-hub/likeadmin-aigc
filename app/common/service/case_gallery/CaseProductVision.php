@@ -38,7 +38,7 @@ final class CaseProductVision
         $brief = trim($brief);
         if ($brief === '' && !$ids) throw new InvalidArgumentException('请填写创作描述或选择参考图');
         $template = CaseRemixTemplates::visionTemplate($tenant, $input);
-        $enhance = ($input['enhance_brief'] ?? false) === true && $template['reference_profile'] !== CaseRemixReferenceRecipe::CHARACTER_PROFILE;
+        $enhance = ($input['enhance_brief'] ?? false) === true && !in_array($template['reference_profile'], [CaseRemixReferenceRecipe::CHARACTER_PROFILE, BillboardPosterRecipe::PROFILE], true);
         $referenceRoles = null;
         if ($template['role_based_references']) {
             $roles = CaseRemixReferenceRecipe::referenceRoles($ids, $input['asset_roles'] ?? null, $template);

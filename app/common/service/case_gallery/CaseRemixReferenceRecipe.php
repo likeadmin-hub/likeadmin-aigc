@@ -10,7 +10,7 @@ final class CaseRemixReferenceRecipe
     public const PRODUCT_PROFILE = 'product';
     public const PRODUCT_MODEL_PROFILE = 'product_model';
     public const CHARACTER_PROFILE = 'single_character';
-    public const CONFIGURABLE_PROFILES = [self::CHARACTER_PROFILE, self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE, ProductDetailReferences::PROFILE];
+    public const CONFIGURABLE_PROFILES = [BillboardPosterRecipe::PROFILE, self::CHARACTER_PROFILE, self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE, ProductDetailReferences::PROFILE];
     private const EXTRA = 'extra';
     public const TEMPLATE_IDS = ['character'=>'template:character', 'product'=>'template', 'model'=>'template:model', 'second_model'=>'template:second_model', 'detail'=>'template:detail'];
     public const FILE_FIELDS = ['character'=>'reference_file_id', 'product'=>'reference_file_id', 'model'=>'model_reference_file_id', 'second_model'=>'second_model_reference_file_id', 'detail'=>'model_reference_file_id'];
@@ -81,6 +81,9 @@ final class CaseRemixReferenceRecipe
             $roles[] = $role;
         }
         if (($template['reference_profile'] ?? '') === ProductDetailReferences::PROFILE) ProductDetailReferences::validateReferences($ids, $roles, $template);
+        if (($template['reference_profile'] ?? '') === BillboardPosterRecipe::PROFILE && $roles !== BillboardPosterRecipe::ROLES) {
+            throw new InvalidArgumentException('请依次选择商品图和人物图');
+        }
         return $roles;
     }
 
@@ -88,6 +91,7 @@ final class CaseRemixReferenceRecipe
     {
         $profile = $template['reference_profile'] ?? '';
         if ($profile === self::CHARACTER_PROFILE) return [[], []];
+        if ($profile === BillboardPosterRecipe::PROFILE) return BillboardPosterRecipe::visionPlan($template, $ids);
         if ($profile === ProductDetailReferences::PROFILE) return ProductDetailReferences::visionPlan($template, $ids, $roles, $enhance);
         $definitions = match ($profile) {
             CatSnackCallRecipe::PROFILE => CatSnackCallRecipe::VISION_FIELDS,

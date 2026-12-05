@@ -1,0 +1,60 @@
+{
+  "id": "black-friday-billboard-reach",
+  "version": 1,
+  "name": "黑五时代广场·巨手递商品",
+  "category": "品牌广告",
+  "kind": "image",
+  "ratio": "9:16",
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2.6",
+  "duration": 0,
+  "sort": 74,
+  "status": 1,
+  "brief": "用商品图和人物图制作黑五街头广告。人物从时代广场的广告牌伸出右手，将商品递到双层巴士的镜头前。",
+  "story": "Create a realistic vertical photo, shot handheld on an iPhone by a passenger on the upper deck of a double-decker bus driving through Times Square in New York on a chilly late-November day. Image 1 is the user's product. Image 2 is the person for the billboard.\n\nBackground: through the bus's side window, a giant Black Friday billboard across the street fills most of the frame. On the billboard is the person from image 2 (same face, hair and outfit), smiling and looking straight at the camera. Large white BLACK FRIDAY text on the left. Follow the billboard palette and top-corner lettering specified below.\n\nTHE KEY EFFECT, the most important part of the image: the billboard person's RIGHT arm breaks out of the flat billboard screen like a 3D illusion and stretches all the way across the street to the bus. Their giant RIGHT hand is now in the immediate foreground, just in front of the phone lens, entering the frame from the LEFT edge, palm toward the camera, offering the product from image 1 to the viewer. Because it is so close to the camera, the hand and the product look enormous: far bigger than the person's whole head on the billboard, overlapping and covering a large part of the billboard and the street behind. The product fills a large part of the center of the frame, sharp, its actual printed markings readable, with the billboard person's smiling face visible behind it. The arm visibly extends out of the screen surface and connects back to the person on the billboard; the hand's skin tone matches them. Keep the product facing the phone using the grip specified below. The product is NOT shown small inside the billboard: there is only one product, the huge one in the foreground hand.\n\nBelow the billboard: busy street-level storefronts, crowds of pedestrians in winter coats and yellow taxis; the dark edge of the bus window frame and the back of a passenger's head at the very bottom of the frame. Shallow focus: the hand and the product are sharp, the billboard and the street behind are softly out of focus with natural phone-lens blur. Real daylight, natural reflections on the window glass, realistic handheld iPhone photo look.\n\nShow the product only as the single item from image 1: no removed cap, lid, box or other loose part, either held separately or floating nearby. All text sharp and spelled correctly. Other billboards and shop signs use invented generic names, never real brands or stores. No platform branding, no captions, no watermark.",
+  "source": {
+    "prompt": "Create a realistic vertical photo, shot handheld on an iPhone by a passenger on the upper deck of a double-decker bus driving through Times Square in New York on a chilly late-November day. Image 1 is the user's product. Image 2 is the person for the billboard.\n\nBackground: through the bus's side window, a giant Black Friday billboard across the street fills most of the frame. On the billboard is the person from image 2 (same face, hair and outfit), smiling and looking straight at the camera. The billboard background takes the product's main colors, with large white BLACK FRIDAY text on the left and the brand name printed on the product in image 1 in the top corner.\n\nTHE KEY EFFECT, the most important part of the image: the billboard person's RIGHT arm breaks out of the flat billboard screen like a 3D illusion and stretches all the way across the street to the bus. Their giant RIGHT hand is now in the immediate foreground, just in front of the phone lens, entering the frame from the LEFT edge, palm toward the camera, offering the product from image 1 to the viewer. Because it is so close to the camera, the hand and the product look enormous: far bigger than the person's whole head on the billboard, overlapping and covering a large part of the billboard and the street behind. The product fills a large part of the center of the frame, sharp, its brand readable, with the billboard person's smiling face visible behind it. The arm visibly extends out of the screen surface and connects back to the person on the billboard; the hand's skin tone matches them. The hand holds the product in whatever way naturally fits its shape and size (for example, a lipstick held between the thumb and fingers). The product is NOT shown small inside the billboard: there is only one product, the huge one in the foreground hand.\n\nBelow the billboard: busy street-level storefronts, crowds of pedestrians in winter coats and yellow taxis; the dark edge of the bus window frame and the back of a passenger's head at the very bottom of the frame. Shallow focus: the hand and the product are sharp, the billboard and the street behind are softly out of focus with natural phone-lens blur. Real daylight, natural reflections on the window glass, realistic handheld iPhone photo look.\n\nShow the product only as the single item from image 1: no removed cap, lid, box or other loose part, either held separately or floating nearby. All text sharp and spelled correctly. Other billboards and shop signs use invented generic names, never real brands or stores. No platform branding, no captions, no watermark."
+  },
+  "variables": [],
+  "reference_profile": "billboard_pair",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "preview_kind": "image",
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/black-friday-billboard-reach-product-5177b110e0a8.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/black-friday-billboard-reach-model-05a94fd8fa61.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/black-friday-billboard-reach-preview-a9e769db42ba.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  },
+  "sample_reference_facts": {
+    "uploads/builtin/case-gallery-shared/black-friday-billboard-reach-product-5177b110e0a8.png": {
+      "product_details": "橙色高身圆柱饮料铝罐，银色拉环与罐底，白色闪电字标，罐面带热带水果图案",
+      "palette": "饱和橙色底，深橙色暗纹",
+      "brand_mark": "VOLTA",
+      "grip": "右手掌心托住罐底，手指自然环住罐身两侧，正面字标朝向镜头"
+    },
+    "uploads/builtin/case-gallery-shared/black-friday-billboard-reach-model-05a94fd8fa61.png": {
+      "portrait": "短深棕发，眉毛浓，嘴角和下巴有短胡茬，浅肤色，黑色外套内搭白色圆领上衣"
+    }
+  }
+}
