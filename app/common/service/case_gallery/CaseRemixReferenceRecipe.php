@@ -113,7 +113,7 @@ final class CaseRemixReferenceRecipe
             $definitions['second_model'] = ['cat_b'=>'仅描述左侧回答猫参考图里这只猫的真实毛色、花纹、脸型、眼睛和体态；图片中没有猫填 null'];
         }
         if (($template['id'] ?? '') === HomeTravelRecipe::ID) {
-            $definitions['product'] = HomeTravelRecipe::FIELDS;
+            $definitions['product'] = HomeTravelRecipe::visionFields($template);
         }
         if (BlackFridayHelicopterRecipe::applies($template)) {
             $definitions['product'] = BlackFridayHelicopterRecipe::FIELDS;
@@ -137,7 +137,7 @@ final class CaseRemixReferenceRecipe
             if ($changed) $schema += $definitions[$role];
             if ($changed || $enhance) $references[$index] = $role;
         }
-        // The home/travel photo analysis describes the current product independently of editable prompt slots.
+        // Legacy home/travel storyboards can request shot observations beyond their editable fields.
         if (($template['id'] ?? '') === HomeTravelRecipe::ID) return [$schema, $references];
         $fields = array_column($template['variables'], 'key', 'key');
         if ($profile === '' && isset($fields['subject'])) $fields += ['shoe_style'=>true, 'model_appearance'=>true];

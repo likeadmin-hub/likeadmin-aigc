@@ -1086,7 +1086,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $compile(['upload:product', $original[1]], []);
     }
 
-    public function testHomeTravelCompilesTheFullChineseExampleAndRewritesEveryProductShot(): void
+    public function testHomeTravelSubstitutesOnlyTheSixSourceFieldsInTheFullChineseStoryboard(): void
     {
         $this->createCatalogDatabase('home_travel');
         $id = HomeTravelRecipe::ID;
@@ -1124,7 +1124,11 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($text, $display);
         $defaults = array_column($admin['variables'], 'default', 'key');
         $example = preg_replace_callback('/\{\{(\w+)\}\}/', static fn($m) => $defaults[$m[1]], $admin['story']);
-        self::assertStringContainsString($example, $compiled['prompt']);
+        // Digest of the complete v3 Chinese storyboard rendered with its original sample values.
+        self::assertSame('e5f7ee1d7e52837633c39e0e3bc6aa5b551efd7bca18d97b4e6cb9f4b4a42a7a', hash('sha256', $example));
+        preg_match_all('/\{\{(\w+)\}\}/', $admin['story'], $storySlots);
+        self::assertSame(['product_name','benefit','brand_colors','audience','offer','usp'], $storySlots[1]);
+        self::assertStringEndsWith($example, $compiled['prompt']);
         self::assertStringNotContainsString('后期行动号召', $compiled['prompt']);
         $custom = ['usp'=>'三台设备一同充电','offer'=>''] + $values;
         $customParts = array_merge($parts, ["\n从打开行李箱的镜头开始。"]);
@@ -1136,7 +1140,8 @@ final class CaseRemixTemplatesTest extends TestCase
         $updated = Templates::generation(1, 'video', $q, true, $display, 1);
         self::assertSame($customBrief, $display);
         self::assertStringContainsString('从打开行李箱的镜头开始。', $updated['prompt']);
-        self::assertStringContainsString('字幕：“三台设备一同充电”', $updated['prompt']);
+        self::assertStringContainsString('突出卖点“三台设备一同充电”', $updated['prompt']);
+        self::assertStringContainsString('字幕：“65W，比一副扑克牌还小。”', $updated['prompt']);
         self::assertStringNotContainsString('七五折', $updated['prompt']);
         self::assertStringNotContainsString($row['source']['prompt'], $compiled['prompt']);
         foreach (['0–2秒','2–14秒','14–20秒','仅限本周，打七五折','65W，比一副扑克牌还小','居家旅行，一个就够',
@@ -1152,29 +1157,21 @@ final class CaseRemixTemplatesTest extends TestCase
         $input['case_remix']['version'] = $saved['version'];
         $edited = Templates::generation(1, 'video', $input, true, $display, 1);
         self::assertStringEndsWith('最后一个镜头停在收好的旅行包上。', $edited['prompt']);
-        $changed = $values;
-        $changed['usp'] = '桌面三口充电';
-        $prepared = HomeTravelRecipe::prepare($row, $changed, [], false, true);
-        self::assertStringContainsString('字幕：“桌面三口充电”', Templates::render($prepared, $changed));
-        self::assertStringNotContainsString('扑克牌', Templates::render($prepared, $changed));
         [$schema,$roles] = CaseRemixReferenceRecipe::visionPlan($row, ['upload:mug'], ['product'], false);
-        self::assertSame([HomeTravelRecipe::FIELDS, [0=>'product']], [$schema,$roles]);
-        $facts = ['product_details'=>'绿色随行杯', 'home_shot'=>'在书桌前喝咖啡', 'travel_sequence'=>'合上杯盖放进包中',
-            'actions'=>'从包里取出杯子，在酒店窗旁喝水', 'detail_shot'=>'特写杯把和陶瓷釉面'];
-        $new = ['usp'=>'釉面杯把'] + $row['product_replacement_fallbacks'] + $values;
-        $prepared = HomeTravelRecipe::prepare($row, $new, $facts, true, true);
-        $prompt = Templates::render($prepared, $new);
-        foreach ($facts as $value) self::assertStringContainsString($value, $prompt);
-        foreach (['居家旅行，一个就够','字幕：“釉面杯把”','20秒','2–14秒','14–20秒','全片不分屏'] as $kept)
-            self::assertStringContainsString($kept, $prompt);
-        foreach (['65W','插座','充电器','Volta','插脚','笔记本','充电线','七五折','扑克牌','看看这款随行杯','{{'] as $old)
-            self::assertStringNotContainsString($old, $prompt);
-        $neutral = $row['product_replacement_fallbacks'] + $values;
-        $quote = HomeTravelRecipe::prepare($row, $neutral, [], true, false);
-        self::assertStringContainsString('字幕：“在家用，出门也用。”', Templates::render($quote, $neutral));
-        self::assertStringNotContainsString('限时优惠', Templates::render($quote, $neutral));
-        $this->expectExceptionMessage('请提供能看清商品及其使用方式的参考图');
-        HomeTravelRecipe::prepare($row, $new, [], true, true);
+        self::assertSame(['product_name','brand_colors'], array_keys($schema));
+        self::assertSame([0=>'product'], $roles);
+        $inputs = ['usp'=>'双层杯壁', 'benefit'=>'单手握持舒适'] + $row['product_replacement_fallbacks'] + $values;
+        $facts = ['product_name'=>'随行杯', 'brand_colors'=>'草绿色'];
+        [$brief, $resolved] = Templates::resolveBrief($row, $parts, $inputs, $facts, false);
+        $expected = strtr($example, array_combine(array_values($defaults), array_values(array_replace($defaults, $resolved))));
+        foreach ([false, true] as $submit) {
+            $prepared = HomeTravelRecipe::prepare($row, $resolved, $facts, true, $submit);
+            self::assertSame($row['story'], $prepared['story']);
+            self::assertStringEndsWith($expected, Templates::render($prepared, $resolved, $brief));
+        }
+        self::assertStringContainsString('随行杯', $expected);
+        self::assertStringContainsString('草绿色', $expected);
+        self::assertStringContainsString('突出卖点“双层杯壁”。字幕：“65W，比一副扑克牌还小。”', $expected);
     }
 
     public function testDressTryOnKeepsTheSevenShotsAndRebindsGarmentPersonAndClaims(): void

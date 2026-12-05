@@ -9,8 +9,8 @@ final class HomeTravelRecipe
 {
     public const ID = 'home-travel-product-comparison';
 
-    // These observations are substituted into the same full-length storyboard as the sample.
-    public const FIELDS = [
+    // Saved custom storyboards from earlier releases can still use individual shot fields.
+    private const LEGACY_SHOT_FIELDS = [
         'product_details' => '用简体中文简述图中主商品的品类、形状、颜色和可辨结构。忽略背景道具。不推断规格，主商品无法确认填 null。',
         'home_shot' => '用一句简体中文描述在家使用当前商品的动作，须与可辨认的结构相符，不添加未经证实的功效。',
         'travel_sequence' => '用一句简体中文描述如何结束使用、安全收好商品、装包、到酒店取出。仅在有对应结构时描述折叠、旋盖或插拔。',
@@ -32,20 +32,21 @@ final class HomeTravelRecipe
         $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
         $english = $storyHash === 'abc45c7d2ed318d4c05b5cdab0786e55fd505d251a33b295cafe3535e79ddfe5'
             && hash('sha256', json_encode($row['variables'], $jsonFlags)) === '016d3d72129136e258914155ba8c206d2969822ca6f690634813e860d5cfbb01';
+        $versionFourStory = $storyHash === 'e0fd9bb884f4d44baa5c5c1246ee1f843d3044ac0e50b292679f727181c2fb57';
         $stockShots = false;
         if ($storyHash === 'c3855fdb0d0ceff8d0debef9b4109893e4f48a08f0c425acc1eb0ef57e26207a') {
             $shots = array_column(array_diff_key($fields, $latestFields, ['cta'=>true]), 'default', 'key');
             ksort($shots);
             $stockShots = hash('sha256', json_encode($shots, $jsonFlags)) === 'ad426d4f475d5612ca3f56d0d71256f2e04e9f33025897e62924b6b31f9e5914';
         }
-        if (!$briefEdition && !$english && !$stockShots) return $row;
+        if (!$briefEdition && !$english && !$stockShots && !$versionFourStory) return $row;
         if ($briefEdition) $row['brief'] = $latest['brief'];
-        if ($english || $stockShots) $row['story'] = $latest['story'];
+        if ($english || $stockShots || $versionFourStory) $row['story'] = $latest['story'];
         if ($english) {
             $fields = $latestFields + $fields;
             $row['product_replacement_fallbacks'] = $latest['product_replacement_fallbacks'] + ($row['product_replacement_fallbacks'] ?? []);
         }
-        if ($stockShots && ($fields['usp']['default'] ?? '') === '功率达65W，插脚可折平，机身比一副扑克牌还小') {
+        if ($versionFourStory && ($fields['usp']['default'] ?? '') === '65W，比一副扑克牌还小') {
             $fields['usp']['default'] = $latestFields['usp']['default'];
         }
         if ($briefEdition) {
@@ -59,7 +60,7 @@ final class HomeTravelRecipe
         $used = array_flip($matches[1]);
         $row['variables'] = array_values(array_intersect_key(array_replace($latestFields, $fields), $used));
         $row['product_replacement_fallbacks'] = array_intersect_key($row['product_replacement_fallbacks'] ?? [], $used);
-        $row['version'] += $briefEdition ? 4 - $briefEdition : ($english ? 2 : 1);
+        $row['version'] += $briefEdition ? 5 - $briefEdition : ($english || $stockShots ? 2 : 1);
         return $row;
     }
 
@@ -74,13 +75,43 @@ final class HomeTravelRecipe
         return trim($brief);
     }
 
+    private static function usesLegacyShots(array $row): bool
+    {
+        return (bool)preg_match('/^商品使用细节：|\{\{(?:product_details|locations|actions|continuity|home_shot|travel_sequence|detail_shot|caption|physical_rule)\}\}/mu', $row['story']);
+    }
+
+    public static function visionFields(array $row): array
+    {
+        if (self::usesLegacyShots($row)) return self::LEGACY_SHOT_FIELDS;
+        return array_intersect_key([
+            'product_name' => '用简体中文填写图中可辨认的商品名称或品类。无法确认填 null，不推测型号或功率。',
+            'brand_colors' => '用简体中文列出主商品表面可见的主要颜色。忽略背景，无法确认填 null。',
+        ], array_column($row['variables'], null, 'key'));
+    }
+
     public static function prepare(array $row, array $values, array $facts, bool $replacement, bool $submit): array
+    {
+        if (self::usesLegacyShots($row)) {
+            $row = self::prepareLegacyShots($row, $values, $facts, $replacement, $submit);
+        }
+        foreach ($row['variables'] as &$field) {
+            $key = $field['key'];
+            // A deleted chip no longer confirms the example's name, offer or product claims.
+            if (isset($row['product_replacement_fallbacks'][$key]) && trim($values[$key] ?? '') === '') {
+                $field['default'] = $row['product_replacement_fallbacks'][$key];
+            }
+        }
+        unset($field);
+        return $row;
+    }
+
+    private static function prepareLegacyShots(array $row, array $values, array $facts, bool $replacement, bool $submit): array
     {
         $defaults = array_column($row['variables'], 'default', 'key');
         $overrides = [];
         if ($replacement) {
             $shots = [];
-            foreach (self::FIELDS as $key => $_) {
+            foreach (self::LEGACY_SHOT_FIELDS as $key => $_) {
                 $shot = trim($facts[$key] ?? '');
                 if ($submit && $shot === '') {
                     throw new InvalidArgumentException('请提供能看清商品及其使用方式的参考图');
@@ -123,10 +154,6 @@ final class HomeTravelRecipe
         foreach ($row['variables'] as &$field) {
             $key = $field['key'];
             if (isset($overrides[$key])) $field['default'] = $overrides[$key];
-            // A deleted chip no longer confirms the example's name, offer or product claims.
-            if (isset($row['product_replacement_fallbacks'][$key]) && trim($values[$key] ?? '') === '') {
-                $field['default'] = $row['product_replacement_fallbacks'][$key];
-            }
         }
         unset($field);
         return $row;
