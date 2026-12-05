@@ -1182,7 +1182,11 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame([[],[]],RunningShoeRecipe::visionPlan($row,$ids,$roles,false));
         [$fields,$images] = RunningShoeRecipe::visionPlan($row,['template','upload:detail'],$roles,false);
         self::assertSame($roles,$images);
-        self::assertArrayHasKey('detail_match',$fields);
+        self::assertSame(['detail_match','detail_view'],array_keys($fields));
+        $detailRequest = $request;
+        $detailRequest['case_remix']['asset_ids'][1] = 'upload:detail';
+        $quoteRequest = Templates::generation(1,'video',$detailRequest,false);
+        self::assertSame($out['prompt'],$quoteRequest['prompt']);
         $replacement = $row['product_replacement_fallbacks'];
         foreach (['casual_shoe'=>['黑色皮鞋','黑色皮面和银色系带孔','人行道'], 'backpack'=>['蓝色背包','深蓝帆布包身和双肩带','背上背包']] as $kind=>[$name,$details,$action]) {
             [$prepared,$edited,$resolved] = RunningShoeRecipe::prepare($row,$parts,$replacement,
@@ -1195,6 +1199,67 @@ final class CaseRemixTemplatesTest extends TestCase
         $request['case_remix']['asset_ids'][0] = 'upload:product';
         $this->expectExceptionMessage('更换商品主图后，请移除旧细节图或选择新的商品细节图');
         Templates::generation(1,'video',$request,false);
+    }
+
+    public function testShoeDetailCloseupChangesOnlyItsShotAndRespectsEditedVoiceover(): void
+    {
+        $row = Templates::defaults()[RunningShoeRecipe::ID];
+        $parts = [['field'=>'spoken_name'], '，', ['field'=>'approved_feature']];
+        $defaults = array_column($row['variables'], 'default', 'key');
+        $detail = ['detail_match'=>'compatible','detail_view'=>'鞋跟缝着两排白线'];
+        $compile = static function (array $parts, array $values, array $facts, bool $productChanged = false) use ($row): array {
+            [$prepared, $brief, $resolved] = RunningShoeRecipe::prepare($row, $parts, $values, $facts, $productChanged, true);
+            return [array_column($prepared['variables'], 'default', 'key'), Templates::render($prepared, $resolved, $brief)];
+        };
+        [$closeup,$prompt] = $compile($parts,$defaults,$detail);
+        self::assertSame(['inspection_action','feature_line'], array_keys(array_diff_assoc($closeup,$defaults)));
+        self::assertStringContainsString($defaults['inspection_action'],$closeup['inspection_action']);
+        self::assertStringContainsString($detail['detail_view'],$closeup['inspection_action']);
+        self::assertSame('鞋跟缝着两排白线。',$closeup['feature_line']);
+        self::assertSame(4,substr_count($prompt,'口播：“'));
+        [$noObservation] = $compile($parts,$defaults,['detail_match'=>'compatible']);
+        self::assertSame($defaults,$noObservation);
+
+        $feature = '鞋垫可取出';
+        [$manual] = $compile([$parts[0],'，',$feature],array_replace($defaults,['approved_feature'=>$feature]),$detail);
+        self::assertSame($feature.'。',$manual['feature_line']);
+        self::assertSame($closeup['inspection_action'],$manual['inspection_action']);
+        [$renamed] = $compile(['晨跑款','，',$parts[2]],array_replace($defaults,['spoken_name'=>'晨跑款']),[]);
+        foreach (['opening_action','trial_action','closing_action','hook_line','trial_line','closing_line','feature_line'] as $key) {
+            self::assertSame(str_replace('跑鞋','晨跑款',$defaults[$key]),$renamed[$key]);
+        }
+
+        $main = ['spoken_name'=>'系带跑鞋','product_details'=>'黑色鞋身配银色鞋带孔','product_kind'=>'running_shoe','boxed'=>'no'];
+        [$single,$unboxed] = $compile($parts,$row['product_replacement_fallbacks'],$main,true);
+        [$paired] = $compile($parts,$row['product_replacement_fallbacks'],$main+$detail,true);
+        self::assertSame(['inspection_action','feature_line'],array_keys(array_diff_assoc($paired,$single)));
+        self::assertSame('黑色鞋身配银色鞋带孔。',$single['feature_line']);
+        self::assertStringContainsString('跑道',$single['trial_action']);
+        self::assertStringNotContainsString('粉蓝',$unboxed);
+        self::assertStringNotContainsString('掀开',$unboxed);
+        [$boxed] = $compile($parts,$row['product_replacement_fallbacks'],array_replace($main,['boxed'=>'yes']),true);
+        self::assertSame(['opening_action'],array_keys(array_diff_assoc($boxed,$single)));
+        $this->expectExceptionMessage('商品细节图与主图不一致');
+        $compile($parts,$defaults,['detail_match'=>'different','detail_view'=>'背包拉链']);
+    }
+
+    public function testShoeRecognitionFieldsFollowTheSelectedReferenceRoles(): void
+    {
+        $row = Templates::defaults()[RunningShoeRecipe::ID];
+        $roles = ['extra','detail','product'];
+        $ids = ['upload:extra','template:detail','template'];
+        $plan = static fn(array $row, array $ids, array $roles, bool $enhance = false) =>
+            CaseRemixReferenceRecipe::visionPlan($row,$ids,$roles,$enhance);
+        self::assertSame([[],[]],$plan($row,$ids,$roles));
+        [$detail,$refs] = $plan(array_replace($row,['model_reference_file_id'=>42]),$ids,$roles);
+        self::assertSame(['detail_match','detail_view'],array_keys($detail));
+        self::assertSame([1=>'detail',2=>'product'],$refs);
+        [$main,$refs] = $plan(array_replace($row,['reference_file_id'=>17]),['template'],['product']);
+        self::assertSame(['spoken_name','product_details','product_kind','boxed'],array_keys($main));
+        self::assertSame(['product'],$refs);
+        [$both,$refs] = $plan($row,['upload:extra','upload:detail','upload:main'],$roles,true);
+        self::assertSame($detail+$main,$both);
+        self::assertSame($roles,$refs);
     }
 
     public function testKitchenUnpackingKeepsTheSampleAndResolvesOnlyConfirmedProductClaims(): void

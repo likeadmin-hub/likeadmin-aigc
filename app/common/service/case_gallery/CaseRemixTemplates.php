@@ -611,9 +611,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $displayBrief = $brief;
             }
             if ($shoe) {
-                $detail = array_search('detail', $roles, true);
-                $changed = $replacingProduct || ($detail !== false && ($input['asset_ids'][$detail] !== 'template:detail' || !empty($row['model_reference_file_id'])));
-                [$row, $brief, $values] = RunningShoeRecipe::prepare($row, $parts, $values, $facts ?? [], $changed, $submit);
+                [$row, $brief, $values] = RunningShoeRecipe::prepare($row, $parts, $values, $facts ?? [], $replacingProduct, $submit);
                 $ratio = self::text($params + $row, 'ratio', 12);
                 $row['story'] = str_replace('9:16竖屏', $ratio.'画幅', $row['story']);
                 $brief = str_replace('9:16', $ratio, $brief);
