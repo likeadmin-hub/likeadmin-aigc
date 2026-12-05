@@ -195,7 +195,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (strtolower($row['quality'] ?? '') === '768p') $row['quality'] = $latest['quality'];
             $row['version']++;
         }
-        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true)
+        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, ProductModelTrialRecipe::TUMBLER, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true)
             && $row['story'] === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
@@ -325,7 +325,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 && !in_array($fields['duration'], PalaceDramaRecipe::durations($fields), true)) {
                 throw new InvalidArgumentException('请选择分镜支持的时长');
             }
-            if (in_array($id, [KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true) && $fields['kind'] === 'video'
+            if (in_array($id, [KitchenUnpackingRecipe::ID, ProductModelTrialRecipe::TUMBLER, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true) && $fields['kind'] === 'video'
                 && $fields['story'] === $defaults[$id]['story'] && $fields['duration'] !== $defaults[$id]['duration']) {
                 throw new InvalidArgumentException('请选择分镜支持的时长');
             }

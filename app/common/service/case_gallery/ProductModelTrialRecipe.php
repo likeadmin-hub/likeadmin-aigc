@@ -9,10 +9,14 @@ final class ProductModelTrialRecipe
 {
     public const SELFIE = 'selfie-dodge-product-trial';
     public const HOVER = 'rainy-street-product-hover';
-    public const IDS = [PerfumeUgcRecipe::ID, self::SELFIE, self::HOVER, KitchenUnpackingRecipe::ID];
+    public const TUMBLER = 'tulip-tumbler-ugc';
+    public const IDS = [PerfumeUgcRecipe::ID, self::SELFIE, self::HOVER, KitchenUnpackingRecipe::ID, self::TUMBLER];
 
     public static function actionField(string $id): string
     {
+        if ($id === self::TUMBLER) {
+            return '确认图中为可饮水的杯具，按可以看清的饮用结构返回一项：带吸管填 straw，直饮嘴填 spout，敞口杯填 open_rim，可取下整个杯盖露出杯口填 removable_lid。非杯具或结构不清填 unknown。';
+        }
         if ($id === PerfumeUgcRecipe::ID) {
             return '仅当图中明确为带喷头的香水时填 spray_perfume，其他商品填 display。不得根据标题推断品类或用途。';
         }
@@ -45,6 +49,14 @@ final class ProductModelTrialRecipe
             $action = (string)($facts['demo_action'] ?? '');
             if ($row['id'] === self::SELFIE) {
                 $values['demo_action'] = self::selfieAction($action);
+            } elseif ($row['id'] === self::TUMBLER) {
+                $values['demo_action'] = match ($action) {
+                    'straw' => '单手稳住杯子，通过吸管轻吸一口，停顿吞咽。',
+                    'spout' => '单手把已打开的直饮嘴送到唇边，微微倾杯饮一口，停顿吞咽。',
+                    'open_rim' => '单手将敞开的杯沿贴近嘴唇，倾杯轻饮一口，停顿吞咽。',
+                    'removable_lid' => '杯盖从首镜起放在台面上。单手端起杯子，从杯沿轻饮一口，停顿吞咽。',
+                    default => $submit ? throw new InvalidArgumentException('请提供能看清杯口或吸管的杯具参考图') : '',
+                };
             } elseif ($row['id'] === KitchenUnpackingRecipe::ID) {
                 $values += KitchenUnpackingRecipe::actions($action);
             } elseif ($row['id'] === PerfumeUgcRecipe::ID) {

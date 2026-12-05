@@ -1085,6 +1085,47 @@ final class CaseRemixTemplatesTest extends TestCase
         $compile(['upload:product', $original[1]], []);
     }
 
+    public function testTumblerUsesTheCurrentCupOpeningAndKeepsItsSpokenLines(): void
+    {
+        $row = Templates::defaults()[ProductModelTrialRecipe::TUMBLER];
+        $roles = ['product', 'model'];
+        $original = ['template', 'template:model'];
+        $compile = static function (array $ids, array $facts) use ($row): string {
+            return Templates::render(ProductModelTrialRecipe::prepare($row, $ids, $facts, true), []);
+        };
+        self::assertSame([[], []], CaseRemixReferenceRecipe::visionPlan($row, $original, $roles, false));
+        $default = $compile($original, []);
+        $newCup = ['upload:cup', 'template:model'];
+        [$fields, $refs] = CaseRemixReferenceRecipe::visionPlan($row, $newCup, $roles, false);
+        self::assertSame([0=>'product'], $refs);
+        self::assertArrayHasKey('demo_action', $fields);
+        $cupFacts = ['product_details'=>'蓝色陶瓷直筒杯', 'demo_action'=>'open_rim'];
+        $cup = $compile($newCup, $cupFacts);
+        $personFacts = ['model_appearance'=>'短发分享者', 'model_styling'=>'白色衬衣'];
+        $model = $compile(['template', 'upload:model'], $personFacts);
+        $both = $compile(['upload:cup', 'upload:model'], $cupFacts + $personFacts);
+        foreach ([$default, $cup, $model, $both] as $prompt) {
+            preg_match_all('/“([^”]+)”/u', $prompt, $matches);
+            self::assertStringContainsString(implode('', $matches[1]), $row['source']['prompt']);
+            self::assertCount(3, $matches[1]);
+            self::assertStringNotContainsString('{{', $prompt);
+        }
+        foreach ([$cup, $both] as $changed) {
+            self::assertStringContainsString('蓝色陶瓷直筒杯', $changed);
+            self::assertStringContainsString('敞开的杯沿', $changed);
+            foreach (['LUMORA', '郁金香', '吸管', '侧把'] as $old) self::assertStringNotContainsString($old, $changed);
+        }
+        foreach ([$model, $both] as $changed) {
+            self::assertStringContainsString('短发分享者', $changed);
+            self::assertStringContainsString('白色衬衣', $changed);
+            self::assertStringNotContainsString('黑色贴身背心', $changed);
+        }
+        self::assertStringContainsString('黑色贴身背心', $cup);
+        self::assertStringContainsString('LUMORA', $model);
+        $this->expectExceptionMessage('请提供能看清杯口或吸管的杯具参考图');
+        $compile($newCup, ['product_details'=>'黑色耳机', 'demo_action'=>'unknown']);
+    }
+
     public function testSelfieTrialKeepsItsDialogueAndUsesTheSelectedProductAndModel(): void
     {
         $this->createCatalogDatabase('selfie_trial');
@@ -1805,9 +1846,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(24, Templates::rows(2, true));
+        self::assertCount(25, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
