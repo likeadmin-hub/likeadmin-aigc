@@ -10,6 +10,7 @@ use app\common\service\case_gallery\ProductModelTrialRecipe;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
 use app\common\service\case_gallery\BlackFridayHelicopterRecipe;
 use app\common\service\case_gallery\BillboardPosterRecipe;
+use app\common\service\case_gallery\LipstickFilmRecipe;
 use app\common\service\case_gallery\PalaceDramaRecipe;
 use app\common\service\case_gallery\TwoCatsRecipe;
 use app\common\service\app\SharedInspirationMedia;
@@ -172,8 +173,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -1208,6 +1209,49 @@ final class CaseRemixTemplatesTest extends TestCase
         $compile(['upload:p',$ids[1]],['product_details'=>'无法读出品名的包装']);
     }
 
+    public function testLipstickFilmKeepsAllSevenShotsAndUsesOnlyTheSelectedProduct(): void
+    {
+        $this->createCatalogDatabase('lipstick_film');
+        $row = Templates::defaults()[LipstickFilmRecipe::ID];
+        $request = ['reference_images'=>['client-image'], 'generation_method'=>'omni_reference', 'case_remix'=>[
+            'id'=>$row['id'], 'version'=>1, 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+            'values'=>[], 'brief_parts'=>json_encode([$row['brief']]), 'display_brief'=>$row['brief'],
+        ]];
+        foreach ([1,2] as $tenant) {
+            $card = array_column(Templates::rows($tenant, true), null, 'id')[$row['id']];
+            $out = Templates::generation($tenant, 'video', $request, true, $brief, 1);
+            self::assertSame(['9:16',20,[20],[]], [$out['ratio'],$out['duration'],$card['story_durations'],$card['variables']]);
+            self::assertSame([$card['reference_url']],$out['reference_images']);
+            self::assertSame($card['reference_url'],$out['reference_assets'][0]['uri']);
+            self::assertNotSame($card['preview_url'],$card['reference_url']);
+            self::assertSame($row['brief'], $brief);
+            preg_match_all('/^镜头.+?秒：.+$/mu', $row['source']['prompt'], $shots);
+            self::assertCount(7, $shots[0]);
+            foreach ($shots[0] as $shot) self::assertStringContainsString($shot, $out['prompt']);
+            foreach (['暖砖红色','品牌区留白','Shop now →','黑色缎面睡袍'] as $text) self::assertStringContainsString($text, $out['prompt']);
+            self::assertStringNotContainsString('CHANEL', $out['prompt']);
+        }
+        $observed = ['shade'=>'豆沙粉','bullet'=>'平切哑光膏体','packaging'=>'银色圆管、透明盖','brand_mark'=>'ROSE'];
+        foreach ([[$row,['upload:9']], [array_replace($row,['reference_file_id'=>9]),['template']]] as [$template,$ids]) {
+            [$schema,$images] = CaseRemixReferenceRecipe::visionPlan($template,$ids,['product'],false);
+            self::assertSame(['product'],$images);
+            self::assertSame(array_keys($observed),array_keys($schema));
+            $text = $template['story'].LipstickFilmRecipe::directions($template,$row,$ids,$observed,true);
+            foreach ($observed as $fact) self::assertStringContainsString($fact,$text);
+            foreach (['砖红','金色管身','黑色外壳','CHANEL'] as $old) self::assertStringNotContainsString($old,$text);
+        }
+        foreach ([['ratio'=>'16:9'],['duration'=>10],['generation_method'=>'image_to_video']] as $incompatible) {
+            try {
+                Templates::generation(1,'video',array_replace($request,$incompatible));
+                self::fail('Expected an incompatible video spec to be rejected');
+            } catch (InvalidArgumentException $error) {
+                self::assertStringContainsString('请选择', $error->getMessage());
+            }
+        }
+        $this->expectExceptionMessage('能看清膏体颜色');
+        LipstickFilmRecipe::directions($row,$row,['upload:9'],['packaging'=>'未开盖'],true);
+    }
+
     public function testBillboardUsesTwoOrderedReferencesAndKeepsTheFinishedPosterOutOfGeneration(): void
     {
         $this->createCatalogDatabase('billboard_poster');
@@ -1758,9 +1802,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(23, Templates::rows(2, true));
+        self::assertCount(24, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
