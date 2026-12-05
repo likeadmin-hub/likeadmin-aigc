@@ -389,7 +389,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $preview = $fields['preview_file_id'];
             $type = $fields['preview_kind'] === 'video' ? FileEnum::VIDEO_TYPE : FileEnum::IMAGE_TYPE;
             if ($preview && !self::mediaFiles($tenant)->where(['id'=>$preview, 'type'=>$type])->find()) throw new InvalidArgumentException('请选择本站素材库中对应类型的预览素材');
-            return CaseRemixCategories::selectForTemplate($tenant, $params['category_id'] ?? '', $fields['category']) + $fields;
+            return CaseRemixCategories::selectForTemplate($tenant, $params['category_id'] ?? '', $fields['category'], $id) + $fields;
         });
     }
 

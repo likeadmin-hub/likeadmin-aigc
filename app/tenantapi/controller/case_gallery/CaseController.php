@@ -83,6 +83,10 @@ class CaseController extends BaseAdminController
     public function delete()
     {
         try {
+            if ($this->request->post('collection') === 'remix_category') {
+                CaseRemixCategories::remove($this->tenantId, $this->request->post());
+                return $this->success('删除成功');
+            }
             if ($this->request->post('collection') === 'remix') {
                 CaseRemixTemplates::remove($this->tenantId, $this->request->post(), CaseRemixTemplates::defaults());
                 return $this->success('删除成功');

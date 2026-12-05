@@ -217,6 +217,57 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertCount(8, Templates::listing(1, false)['categories']);
     }
 
+    public function testDeletingCategoryMovesEnabledAndDisabledTemplatesOnlyForThisTenant(): void
+    {
+        $this->createCatalogDatabase('remix_category_delete');
+        $original = array_column(Templates::rows(1, false), null, 'id');
+        $sample = $original['low-angle-sneaker'];
+        $source = $sample['category_id'];
+        // A legacy tenant template without a category ID belongs to the same inferred group.
+        $custom = array_replace(Templates::defaults()['low-angle-sneaker'], ['id'=>'custom_disabled', 'status'=>0]);
+        Db::name('tenant_config')->insert(['tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$custom['id'],
+            'value'=>json_encode($custom)]);
+        $target = Categories::save(1, ['name'=>'广告归档']);
+        $foreign = Categories::save(2, ['name'=>'另一站分类']);
+        $members = array_filter(Templates::rows(1, false), static fn($row) => $row['category_id'] === $source);
+        $request = ['id'=>$source, 'previous_name'=>$sample['category'], 'template_count'=>count($members), 'target_id'=>$target];
+        foreach ([['id'=>'video'], ['id'=>'image'], ['target_id'=>'image'], ['target_id'=>$source], ['target_id'=>''],
+            ['target_id'=>$foreign], ['previous_name'=>'旧名称'], ['template_count'=>0]] as $invalid) {
+            try {
+                Categories::remove(1, array_replace($request, $invalid));
+                self::fail('Invalid category removal must fail before moving templates');
+            } catch (InvalidArgumentException $error) {
+                self::assertNotSame('', $error->getMessage());
+            }
+        }
+        Categories::remove(1, $request);
+        $admin = Templates::listing(1, false);
+        self::assertArrayNotHasKey($source, array_column($admin['categories'], 'name', 'id'));
+        $rows = array_column($admin['lists'], null, 'id');
+        foreach ($members as $member) {
+            self::assertSame(array_replace($member, ['category_id'=>$target, 'category'=>'广告归档']), $rows[$member['id']]);
+        }
+        self::assertCount(count($original) + 1, $rows);
+        self::assertSame(1, Db::name('tenant_config')->where(['tenant_id'=>1, 'type'=>'case_gallery_remix'])->count());
+        $public = array_column(Templates::rows(1, true), null, 'id');
+        self::assertArrayNotHasKey($custom['id'], $public);
+        self::assertSame($target, $public[$sample['id']]['category_id']);
+        self::assertSame($source, array_column(Templates::rows(2, true), 'category_id', 'id')[$sample['id']]);
+
+        $reused = Categories::save(1, ['name'=>$sample['category']]);
+        self::assertNotSame($source, $reused);
+        self::assertSame($target, array_column(Templates::rows(1, true), 'category_id', 'id')[$sample['id']]);
+        Templates::save(1, array_replace($rows[$sample['id']], ['category_id'=>$reused, 'category'=>$sample['category']]));
+        self::assertSame($reused, array_column(Templates::rows(1, true), 'category_id', 'id')[$sample['id']]);
+        Categories::remove(1, ['id'=>$target, 'previous_name'=>'广告归档', 'template_count'=>count($members)-1, 'target_id'=>$reused]);
+        self::assertArrayNotHasKey($target, array_column(Templates::listing(1, false)['categories'], 'name', 'id'));
+        self::assertSame($reused, array_column(Templates::rows(1, false), 'category_id', 'id')[$custom['id']]);
+
+        $empty = Categories::save(1, ['name'=>'空分类']);
+        Categories::remove(1, ['id'=>$empty, 'previous_name'=>'空分类', 'template_count'=>0]);
+        self::assertArrayNotHasKey($empty, array_column(Templates::listing(1, false)['categories'], 'name', 'id'));
+    }
+
     public function testShoesAndModelKeepTheirOwnSlotsAcrossTenantsAndAfterRemoval(): void
     {
         $this->createCatalogDatabase('remix_sneaker_test');

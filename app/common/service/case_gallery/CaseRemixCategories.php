@@ -9,16 +9,24 @@ use think\facade\Db;
 final class CaseRemixCategories
 {
     private const TYPE = 'case_gallery_remix_category';
+    private const MEMBERSHIP = 'case_gallery_remix_membership';
     public const MEDIA = ['image'=>'图片', 'video'=>'视频'];
 
     public static function assign(int $tenant, array &$templates): array
     {
-        $stored = Db::name('tenant_config')->where(['tenant_id'=>$tenant, 'type'=>self::TYPE])
-            ->order('id')->column('value', 'name');
+        $config = Db::name('tenant_config')->where('tenant_id', $tenant)->whereIn('type', [self::TYPE, self::MEMBERSHIP])
+            ->order('id')->field('type,name,value')->select()->toArray();
+        $byType = [];
+        foreach ($config as $entry) $byType[$entry['type']][$entry['name']] = $entry['value'];
+        $stored = $byType[self::TYPE] ?? [];
         $registered = $stored;
-        foreach ($templates as $row) {
+        foreach ($templates as &$row) {
+            // An inherited template can move without copying its prompt or pinning its version for this tenant.
+            $movedTo = $byType[self::MEMBERSHIP][$row['id']] ?? null;
+            if (isset($stored[$movedTo])) $row['category_id'] = $movedTo;
             if (isset($row['category_id'])) $registered[$row['category_id']] ??= $row['category'];
         }
+        unset($row);
         $registeredByName = [];
         foreach (array_diff_key($registered, self::MEDIA) as $id => $name) {
             $registeredByName[mb_strtolower(trim($name))] ??= $id;
@@ -62,8 +70,41 @@ final class CaseRemixCategories
         });
     }
 
+    public static function remove(int $tenant, array $input): void
+    {
+        $id = $input['id'] ?? null;
+        $target = $input['target_id'] ?? '';
+        if (!is_string($id) || $id === '' || !is_string($target)) throw new InvalidArgumentException('请选择要删除的分类');
+        if (isset(self::MEDIA[$id])) throw new InvalidArgumentException('图片和视频是固定案例入口');
+
+        Db::transaction(static function () use ($tenant, $input, $id, $target): void {
+            Db::name('tenant')->where('id', $tenant)->lock(true)->find();
+            $templates = CaseRemixTemplates::catalog($tenant, CaseRemixTemplates::defaults());
+            $names = self::assign($tenant, $templates);
+            if (!isset($names[$id]) || $names[$id] !== ($input['previous_name'] ?? null)) {
+                throw new InvalidArgumentException('分类已更新，请刷新后重试');
+            }
+            $members = array_column(array_filter($templates, static fn($row) => $row['category_id'] === $id), 'id');
+            if (filter_var($input['template_count'] ?? null, FILTER_VALIDATE_INT) !== count($members)) {
+                throw new InvalidArgumentException('分类下的模板已变更，请刷新后重试');
+            }
+            if ($members) {
+                if ($target === $id || !isset($names[$target]) || isset(self::MEDIA[$target])) {
+                    throw new InvalidArgumentException('请选择本站的其他模板分类接收模板');
+                }
+                self::store($tenant, $target, $names[$target]);
+                $key = ['tenant_id'=>$tenant, 'type'=>self::MEMBERSHIP];
+                Db::name('tenant_config')->where($key)->whereIn('name', $members)->delete();
+                $now = time();
+                Db::name('tenant_config')->insertAll(array_map(static fn($member) =>
+                    $key + ['name'=>$member, 'value'=>$target, 'create_time'=>$now, 'update_time'=>$now], $members));
+            }
+            Db::name('tenant_config')->where(['tenant_id'=>$tenant, 'type'=>self::TYPE, 'name'=>$id])->delete();
+        });
+    }
+
     /** Called inside the template write transaction. Older editors can still submit a name alone. */
-    public static function selectForTemplate(int $tenant, $id, string $name): array
+    public static function selectForTemplate(int $tenant, $id, string $name, string $templateId): array
     {
         $names = self::tenantNames($tenant);
         if ($id !== '') {
@@ -81,6 +122,9 @@ final class CaseRemixCategories
             }
         }
         $name = $names[$id] ?? $name;
+        if ($templateId !== '') {
+            Db::name('tenant_config')->where(['tenant_id'=>$tenant, 'type'=>self::MEMBERSHIP, 'name'=>$templateId])->delete();
+        }
         return ['category_id'=>self::store($tenant, $id, $name), 'category'=>$name];
     }
 
