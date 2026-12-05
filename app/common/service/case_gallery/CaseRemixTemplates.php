@@ -175,6 +175,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if ($row['id'] === RunningShoeRecipe::ID && $row['kind'] === 'video') {
             $row = RunningShoeRecipe::inlineLegacyShots($row, $defaults[$row['id']]);
         }
+        if ($row['id'] === PalaceSkincareRecipe::ID && $row['kind'] === 'video') {
+            $row = PalaceSkincareRecipe::inlineLegacyShots($row);
+        }
         if (($row['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE && $row['kind'] === 'video') $row['story_durations'] = [(int)$row['duration']];
         // Match only the bundled short cut when upgrading previously saved site copies.
         if ($row['id'] === KitchenUnpackingRecipe::ID && $row['kind'] === 'video'
@@ -438,9 +441,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 if (isset($defaults[$key], $observations[$key]) && !isset($public[$key])) $values[$key] = $observations[$key];
             }
         }
-        $story = $row['id'] === RunningShoeRecipe::ID && $row['kind'] === 'video'
-            ? RunningShoeRecipe::renderStory($row, $values)
-            : self::substitute($row['story'], $values);
+        $story = match ($row['kind'] === 'video' ? $row['id'] : null) {
+            RunningShoeRecipe::ID => RunningShoeRecipe::renderStory($row, $values),
+            PalaceSkincareRecipe::ID => PalaceSkincareRecipe::renderStory($row, $values),
+            default => self::substitute($row['story'], $values),
+        };
         if ($productRecipe) $story = OsmanthusProductRecipe::voiceover($story, $values['selling_points'], $brief);
         if ($row['id'] === TakeawayPosterRecipe::ID && $row['story'] === $catalogDefaults[$row['id']]['story']) {
             $story = TakeawayPosterRecipe::story($story, $values, $catalogDefaults[$row['id']], $productImage);

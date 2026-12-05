@@ -1161,20 +1161,22 @@ final class CaseRemixTemplatesTest extends TestCase
         $this->createCatalogDatabase('palace_skincare');
         $row = Templates::defaults()[PalaceSkincareRecipe::ID];
         self::assertSame('ff60ac79a41740ba275058421b1a0e8b4fb6caec652b7643812923a3ea544100',hash('sha256',$row['source']['prompt']));
+        self::assertSame(['spoken_name','approved_feature','product_details'], array_column($row['variables'], 'key'));
         $ids = ['template','template:detail'];
         $parts = [['field'=>'spoken_name'],'。',['field'=>'approved_feature']];
         $values = array_column($row['variables'],'default','key');
         [$brief] = Templates::resolveBrief($row,$parts,$values,[]);
-        $params = ['case_remix'=>['id'=>$row['id'],'version'=>1,'brief_text'=>$brief,'asset_ids'=>$ids,
+        $params = ['case_remix'=>['id'=>$row['id'],'version'=>$row['version'],'brief_text'=>$brief,'asset_ids'=>$ids,
             'asset_roles'=>['product','detail'],'brief_parts'=>json_encode($parts),'values'=>$values],
             'reference_images'=>['p','d'],'reference_assets'=>[['type'=>'image'],['type'=>'image']]];
         foreach ([1,2] as $tenant) {
             $public = array_column(Templates::rows($tenant,true),null,'id')[$row['id']];
             self::assertSame(['电商广告','16:9',[21]],[$public['category'],$public['ratio'],$public['story_durations']]);
+            self::assertSame(['spoken_name','approved_feature'], array_column($public['variables'], 'key'));
             $out = Templates::generation($tenant,'video',$params,true,$display,1);
             self::assertSame([$public['reference_url'],$public['model_reference_url']],array_column($out['reference_assets'],'uri'));
             self::assertSame(21,$out['duration']);
-            foreach (['0–4秒','4–9秒','9–17秒','17–21秒','比树皮还干','皮肤怎么回事','皇上心头好','后位怕是也坐不稳','魔性笑声'] as $beat) self::assertStringContainsString($beat,$out['prompt']);
+            foreach (['0–4秒','4–9秒','9–17秒','17–21秒','比树皮还干','皮肤怎么回事','皇上心头好','姐姐还坐得稳吗','魔性笑声'] as $beat) self::assertStringContainsString($beat,$out['prompt']);
             foreach (['1 周','轮廓立现','{{'] as $old) self::assertStringNotContainsString($old,$out['prompt']);
         }
         $compile = static function (array $ids, array $facts, bool $newProduct, array $values) use ($row,$parts): array {
@@ -1184,6 +1186,8 @@ final class CaseRemixTemplatesTest extends TestCase
             return $match[0];
         };
         $base = $compile($ids,[],false,$values);
+        self::assertCount(4,$base);
+        self::assertStringContainsString('指尖轻挑乳白色膏体',$base[2]);
         $detail = ['detail_match'=>'compatible','detail_view'=>'罐底压有一圈细纹'];
         $closeup = $compile(['template','upload:detail'],$detail,false,$values);
         self::assertSame([2],array_keys(array_diff_assoc($closeup,$base)));
@@ -1192,12 +1196,65 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringNotContainsString('膏体',$compile(['template'],[],false,$values)[2]);
         $manual = $compile(['template','upload:detail'],$detail,false,array_replace($values,['approved_feature'=>'可替换内胆']));
         self::assertStringContainsString('可替换内胆。',$manual[2]);
-        $facts = ['spoken_name'=>'落地灯','product_kind'=>'other','presentation'=>'placed','product_details'=>'黑色灯杆和米色布罩'];
-        $new = implode("\n",$compile(['upload:product'],$facts,true,$row['product_replacement_fallbacks']));
-        foreach (['落地灯','黑色灯杆','冷宫','皇后','贵妃指向商品'] as $text) self::assertStringContainsString($text,$new);
-        foreach (['面霜','银盖','膏体','皮肤','举到','鱼子酱'] as $text) self::assertStringNotContainsString($text,$new);
+        $facts = ['spoken_name'=>'精华液','product_kind'=>'skincare','presentation'=>'handheld','product_details'=>'透明瓶身与白色滴管盖'];
+        $replacement = $row['product_replacement_fallbacks'];
+        $new = $compile(['upload:product','upload:dropper'],$facts+['detail_match'=>'compatible','detail_view'=>'瓶口的玻璃滴管'],true,$replacement);
+        self::assertSame([2],array_keys(array_diff_assoc($new,$base)));
+        foreach (['精华液','透明瓶身','瓶口的玻璃滴管','皇上心头好'] as $text) self::assertStringContainsString($text,$new[2]);
+        foreach (['面霜','蓝色','银色','膏体','鱼子酱','不添加','{{'] as $old) self::assertStringNotContainsString($old,implode('', $new));
+        $set = $compile(['upload:set'],array_replace($facts,['presentation'=>'placed','product_details'=>'金色礼盒']),true,$replacement);
+        self::assertSame([2],array_keys(array_diff_assoc($set,$base)));
+        self::assertStringContainsString('侧身让开',$set[2]);
+        self::assertStringNotContainsString('滴管',$set[2]);
+        $unclearDetail = $compile(['template','upload:detail'], ['detail_view'=>'不可确认的细节'],false,$values);
+        self::assertStringNotContainsString('不可确认的细节',$unclearDetail[2]);
         $this->expectExceptionMessage('商品细节图与主图不一致');
         $compile(['template','upload:other'],['detail_match'=>'different'],false,$values);
+    }
+
+    public function testPalaceSkincareChecksProductKindOnSubmissionEvenWithAManualName(): void
+    {
+        $row = Templates::defaults()[PalaceSkincareRecipe::ID];
+        $parts = [['field'=>'spoken_name']];
+        $values = ['spoken_name'=>'手填面霜','approved_feature'=>'不添加'];
+        [$quoted] = PalaceSkincareRecipe::prepare($row,$parts,$values,[],true,['upload:product'],false);
+        self::assertSame(21,$quoted['duration']);
+        foreach (['other'=>'仅适用于护肤品','unclear'=>'无法确认护肤品类别',''=>'无法确认护肤品类别'] as $kind=>$message) {
+            try {
+                PalaceSkincareRecipe::prepare($row,$parts,$values,['product_kind'=>$kind,'product_details'=>'黑色灯杆'],
+                    true,['upload:product'],true);
+                self::fail('A typed name must not override the category in the photo');
+            } catch (InvalidArgumentException $e) {
+                self::assertStringContainsString($message,$e->getMessage());
+            }
+        }
+    }
+
+    public function testPalaceSkincarePreservesTenantDialogueWhenInliningOldSlots(): void
+    {
+        $this->createCatalogDatabase('palace_skincare_saved');
+        $defs = Templates::defaults();
+        $id = PalaceSkincareRecipe::ID;
+        $saved = $defs[$id];
+        $saved['version'] = 6;
+        $saved['name'] = '本店护肤好物';
+        $saved['story'] = str_replace(['她拿起护肤品，将包装正面转向镜头。','这后位，姐姐还坐得稳吗？'],
+            ['{{reveal_action}}','{{closing_line}}'], $saved['story']);
+        $saved['variables'][] = ['key'=>'reveal_action','label'=>'展示','default'=>'贵妃优雅地拿起蓝色面霜罐，将罐身转向镜头，银盖映出窗光。'];
+        $saved['variables'][] = ['key'=>'closing_line','label'=>'压轴对白','default'=>'姐姐，何不坐下喝杯茶？'];
+        Db::name('tenant_config')->insert(['tenant_id'=>1,'type'=>'case_gallery_remix','name'=>$id,'value'=>json_encode($saved,JSON_THROW_ON_ERROR)]);
+        $row = Templates::find(1,$id,$defs);
+        self::assertSame(7,$row['version']);
+        self::assertSame($defs[$id]['variables'],$row['variables']);
+        self::assertSame('本店护肤好物',$row['name']);
+        self::assertStringContainsString('姐姐，何不坐下喝杯茶？',$row['story']);
+        self::assertStringNotContainsString('蓝色面霜罐',$row['story']);
+        self::assertSame($id,Templates::save(1,$row));
+        $reopened = Templates::find(1,$id,$defs);
+        self::assertSame($row['story'],$reopened['story']);
+        self::assertSame($row['variables'],$reopened['variables']);
+        self::assertSame(8,$reopened['version']);
+        self::assertSame($defs[$id],Templates::find(2,$id,$defs));
     }
 
     public function testRunningShoeUsesPairedProductPhotosAndCompilesFourTimedVoiceLines(): void
