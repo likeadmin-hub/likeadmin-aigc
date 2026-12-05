@@ -6,6 +6,8 @@ namespace app\common\service\case_gallery;
 use app\common\service\app\TenantImageTemplateCatalog;
 use app\common\service\app\StudioBuiltinCatalog;
 use app\common\service\FileService;
+use app\common\service\app\aigc_image\AigcImageChannelService;
+use app\common\service\power\IdeogramCharacterGeneration;
 use app\common\service\power\MarketImageModelRuntimeService;
 use app\common\service\WorkspaceMediaPickerService;
 use app\common\enum\FileEnum;
@@ -83,7 +85,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
             if ($row['id'] === self::BRIDAL_PORTRAIT) {
-                $row['face_edit_model_code'] = $defaults[self::BRIDAL_PORTRAIT]['preferred_model_code'];
+                $row['has_builtin_edit_source'] = true;
             }
             if ($row['id'] === SummerCanRecipe::ID) $row['featured_can_reference'] = true;
             if (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true)) $row['allow_supplemental_references'] = true;
@@ -198,6 +200,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (($row['reference_profile'] ?? '') === HandheldFashionPosterRecipe::PROFILE) {
             $row['allow_prompt_enhancement'] = false;
             $row['product_replacement_fallbacks'] = HandheldFashionPosterRecipe::FALLBACKS;
+        }
+        if ($row['id'] === self::BRIDAL_PORTRAIT) {
+            // Upgrade the old bundled mask instruction even when a tenant has edited the following story.
+            [$instruction, $story] = array_pad(explode("\n\n", $row['story'], 2), 2, null);
+            if (hash('sha256', $instruction) === '015c20a5f1509c6f221b0b334b7e2194a4d00b31ecc5e60aa56cf22e2ba7a52c') {
+                $row['story'] = explode("\n\n", $defaults[$row['id']]['story'], 2)[0].($story === null ? '' : "\n\n".$story);
+                $row['version']++;
+            }
         }
         if ($row['id'] === FrostedProductPhotoRecipe::ID) $row = FrostedProductPhotoRecipe::upgrade($row, $defaults[$row['id']]);
         // Promoted product photos still need the same visual adaptation as their tenant overrides.
@@ -840,16 +850,23 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         if ($row['id'] === self::BRIDAL_PORTRAIT) {
             $master = $defaults[self::BRIDAL_PORTRAIT];
-            $selection = MarketImageModelRuntimeService::selectionSnapshot($tenant, $params);
-            if ($selection['model_code'] !== $master['preferred_model_code']) {
-                throw new InvalidArgumentException('请选择支持此人脸蒙版的模板模型');
-            }
-            $params['channel'] = $params['model_id'] = 'market_image_model:'.$selection['product_id'];
-            // These two files share pixel coordinates. A tenant's display cover cannot replace the edit master.
+            // The first image is the original artwork, independently of the tenant's display cover.
             array_unshift($params['reference_images'], self::fileUrl($tenant, $master['shared_media']['preview']));
-            $mask = self::fileUrl($tenant, $master['shared_media']['mask']);
-            $params['mask_url'] = $mask;
-            $params['provider_params'] = ['mask_url'=>$mask];
+            if (empty($params['channel'])) {
+                $model = MarketImageModelRuntimeService::selectionSnapshot($tenant, $params);
+                $params['channel'] = 'market_image_model:'.$model['product_id'];
+            }
+            $selection = AigcImageChannelService::resolveSelection($tenant, $params);
+            if (count($params['reference_images']) > $selection['channel']['max_reference_images']) {
+                throw new InvalidArgumentException('当前模型无法同时接收嫁衣原图和所选人物参考图');
+            }
+            if (($selection['channel']['model_code'] ?? '') === 'ideogram-character') {
+                // This provider defaults to character first. Bind its two native slots explicitly.
+                $params['reference_assets'] = [
+                    ['type'=>'image', 'field'=>IdeogramCharacterGeneration::SOURCE, 'url'=>$params['reference_images'][0]],
+                    ['type'=>'image', 'field'=>IdeogramCharacterGeneration::CHARACTER, 'url'=>$params['reference_images'][1]],
+                ];
+            }
         }
         unset($params['case_remix']);
         return $params;
