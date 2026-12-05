@@ -177,8 +177,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -963,6 +963,37 @@ final class CaseRemixTemplatesTest extends TestCase
         $resized = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>$photos, 'ratio'=>'1:1']);
         self::assertSame('1:1', $resized['ratio']);
         self::assertSame($out['prompt'], $resized['prompt']);
+    }
+
+    public function testSecondWorldUsesThePhotographAndKeepsTheOriginalInstructions(): void
+    {
+        $this->createCatalogDatabase('torn_paper_second_world');
+        $id = 'torn-paper-second-world';
+        $row = Templates::defaults()[$id];
+        $card = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertTrue($card['uses_original_photo']);
+        self::assertTrue($card['allow_supplemental_references']);
+        self::assertFalse($card['allow_prompt_enhancement']);
+        self::assertSame([], $card['variables']);
+        self::assertNotEmpty($card['reference_url']);
+        self::assertNotSame($card['preview_url'], $card['reference_url']);
+        $story = str_replace('Create a vertical 3:4 canvas', 'Create a canvas', $row['source']['prompt']);
+        $input = ['id'=>$id, 'version'=>$row['version'], 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+            'brief_parts'=>json_encode([$card['brief']]), 'brief_text'=>$card['brief'], 'values'=>[]];
+        $stock = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>['stock']], true, $display, 1);
+        self::assertSame([$card['reference_url']], $stock['reference_images']);
+        self::assertSame('3:4', $stock['ratio']);
+        self::assertSame($story, $stock['prompt']);
+        $input['asset_ids'] = ['upload:result:11', 'upload:result:12'];
+        $input['asset_roles'] = ['product', 'extra'];
+        $images = ['uploads/shore.jpg', 'uploads/water.jpg'];
+        $extra = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>$images, 'ratio'=>'1:1']);
+        self::assertSame($images, $extra['reference_images']);
+        self::assertSame('1:1', $extra['ratio']);
+        self::assertStringStartsWith($story."\n\nThe first image is the original photograph.", $extra['prompt']);
+        self::assertSame($story."\n\n沿海岸线延伸。", Templates::render($row, [], '沿海岸线延伸。'));
+        Templates::save(1, array_replace($card, ['story'=>$row['story']]));
+        self::assertSame($story, array_column(Templates::rows(1, false), 'story', 'id')[$id]);
     }
 
     public function testBrandIdentityGridBindsTheLogoNameAndPaletteIndependently(): void
@@ -2570,9 +2601,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(39, Templates::rows(2, true));
+        self::assertCount(40, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
