@@ -1,0 +1,52 @@
+<?php
+// Local integration check. Announcement settings and image fixtures are rolled back together.
+require dirname(__DIR__, 2) . '/vendor/autoload.php';
+$app = new \think\App(dirname(__DIR__, 2));
+$app->initialize();
+
+use app\common\model\TenantConfig;
+use app\common\service\home\WorkspaceAnnouncementService as Announcements;
+use app\common\service\home\LatestNewsService;
+use think\facade\Db;
+
+function check($value, string $message): void {
+    if (!$value) throw new LogicException($message);
+    echo "PASS $message\n";
+}
+function rejects(callable $action): bool {
+    try { $action(); } catch (RuntimeException $e) { return true; }
+    return false;
+}
+Db::startTrans();
+try {
+    $tenant = (int)Db::name('tenant')->order('id')->value('id');
+    check($tenant > 0, 'local tenant available');
+    $other = $tenant + 1000000;
+    TenantConfig::where(['tenant_id'=>$tenant, 'type'=>'workspace_announcement'])->delete();
+    $read = fn(bool $public = true) => (array)Announcements::lists($tenant, $public)['pages'];
+    $news = LatestNewsService::lists($tenant);
+    check($read() === [] && count($read(false)) === 4, 'four disabled editor defaults on existing installs');
+    $fixture = ['tenant_id'=>$tenant, 'type'=>10, 'source'=>0, 'name'=>'announcement-fixture.png', 'uri'=>'uploads/announcement-fixture.png', 'storage_engine'=>'local'];
+    $image = Db::name('tenant_file')->insertGetId($fixture);
+    $foreignImage = Db::name('tenant_file')->insertGetId(array_replace($fixture, ['tenant_id'=>$other]));
+    $video = Db::name('tenant_file')->insertGetId(array_replace($fixture, ['type'=>20]));
+    $item = ['enabled'=>1, 'title'=>'新公告', 'button_text'=>'了解详情', 'link'=>'/ai/tools', 'background_color'=>'#Aa1122', 'text_color'=>'#ffffff', 'background_id'=>$image];
+    foreach (['create','tools','canvas','drama'] as $page) Announcements::save($tenant, $page, $item);
+    $pages = $read();
+    check(count($pages) === 4 && str_contains($pages['create']['background_url'], 'announcement-fixture.png') && $pages['create']['background_color'] === '#aa1122', 'all pages, image and colors round-trip');
+    $revision = $pages['create']['revision'];
+    Announcements::save($tenant, 'create', $item);
+    check($read()['create']['revision'] === $revision, 'unchanged saves preserve dismissal');
+    Announcements::save($tenant, 'create', array_replace($item, ['title'=>'更新公告', 'background_id'=>0, 'link'=>'https://example.com/news']));
+    check($read()['create']['revision'] !== $revision && $read()['create']['background_url'] === '' && $read()['drama'] === $pages['drama'], 'updates renew only the affected banner');
+    Announcements::save($tenant, 'canvas', array_replace($item, ['enabled'=>0]));
+    check(!isset($read()['canvas']) && $read(false)['canvas']['title'] === '新公告', 'disabled banner private but editable');
+    check((array)Announcements::lists($other,true)['pages'] === [] && (array)Announcements::lists(0,true)['pages'] === [], 'tenant isolation and missing tenant');
+    foreach ([['background_id'=>$foreignImage], ['background_id'=>$video], ['link'=>'javascript:bad'], ['link'=>'/\\example.com'], ['link'=>'//example.com'], ['text_color'=>'url(bad)'], ['title'=>''], ['button_text'=>'']] as $invalid) {
+        check(rejects(fn() => Announcements::save($tenant,'tools',array_replace($item,$invalid))), 'invalid setting rejected: ' . array_key_first($invalid));
+    }
+    check(rejects(fn() => Announcements::save($tenant, 'other', $item)), 'unrecognized page rejected');
+    check($read()['tools'] === $pages['tools'] && LatestNewsService::lists($tenant) === $news, 'failed saves preserve valid settings and legacy news');
+} finally {
+    Db::rollback();
+}
