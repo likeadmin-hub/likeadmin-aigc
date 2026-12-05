@@ -41,6 +41,14 @@ try {
         && $pages['drama']['gradient_start'] === '#ff5500' && $pages['drama']['gradient_end'] === '#221177'
         && $pages['drama']['background_url'] !== '' && $pages['tools']['background_mode'] === 'solid', 'gradient, image and page isolation');
     $revision = $pages['create']['revision'];
+    $legacy = $pages['create'];
+    unset($legacy['countdown_end_at'], $legacy['revision'], $legacy['background_url']);
+    check(substr(hash('sha256', json_encode($legacy)), 0, 24) === $revision, 'legacy untimed dismissal retained');
+    $deadline = time() + 86400;
+    Announcements::save($tenant, 'create', $item + ['countdown_end_at'=>$deadline]);
+    check($read()['create']['countdown_end_at'] === $deadline && $read()['create']['revision'] !== $revision, 'scheduled deadline round-trips and renews the notice');
+    Announcements::save($tenant, 'create', $item + ['countdown_end_at'=>time() - 1]);
+    check(!isset($read()['create']) && $read(false)['create']['enabled'] && $read()['tools'] === $pages['tools'], 'expired notice stays editable and expires only on its own page');
     Announcements::save($tenant, 'create', $item);
     check($read()['create']['revision'] === $revision, 'unchanged saves preserve dismissal');
     Announcements::save($tenant, 'create', array_replace($item, ['title'=>'更新公告', 'background_id'=>0, 'link'=>'https://example.com/news']));
@@ -48,7 +56,7 @@ try {
     Announcements::save($tenant, 'canvas', array_replace($item, ['enabled'=>0]));
     check(!isset($read()['canvas']) && $read(false)['canvas']['title'] === '新公告', 'disabled banner private but editable');
     check((array)Announcements::lists($other,true)['pages'] === [] && (array)Announcements::lists(0,true)['pages'] === [], 'tenant isolation and missing tenant');
-    foreach ([['background_id'=>$foreignImage], ['background_id'=>$video], ['link'=>'javascript:bad'], ['link'=>'/\\example.com'], ['link'=>'//example.com'], ['text_color'=>'url(bad)'], ['gradient_end'=>'invalid'], ['gradient_angle'=>361], ['background_mode'=>'other'], ['title'=>''], ['button_text'=>'']] as $invalid) {
+    foreach ([['background_id'=>$foreignImage], ['background_id'=>$video], ['link'=>'javascript:bad'], ['link'=>'/\\example.com'], ['link'=>'//example.com'], ['text_color'=>'url(bad)'], ['gradient_end'=>'invalid'], ['gradient_angle'=>361], ['countdown_end_at'=>-1], ['countdown_end_at'=>1700000000000], ['countdown_end_at'=>'invalid'], ['background_mode'=>'other'], ['title'=>''], ['button_text'=>'']] as $invalid) {
         check(rejects(fn() => Announcements::save($tenant,'tools',array_replace($item,$invalid))), 'invalid setting rejected: ' . array_key_first($invalid));
     }
     check(rejects(fn() => Announcements::save($tenant, 'other', $item)), 'unrecognized page rejected');

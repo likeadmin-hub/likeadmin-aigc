@@ -16,6 +16,7 @@ final class WorkspaceAnnouncementService
         'enabled' => 0, 'title' => '', 'button_text' => '', 'link' => '',
         'background_id' => 0, 'background_color' => '', 'text_color' => '',
         'background_mode' => 'solid', 'gradient_start' => '#4338ca', 'gradient_end' => '#0e7490', 'gradient_angle' => 90,
+        'countdown_end_at' => 0,
     ];
 
     private static function images(int $tenantId)
@@ -31,10 +32,16 @@ final class WorkspaceAnnouncementService
                 ->whereIn('name', self::PAGES)->column('value', 'name');
             foreach (self::PAGES as $page) {
                 $item = array_replace(self::DEFAULTS, json_decode($rows[$page] ?? '', true) ?: []);
-                if ($public && (!$item['enabled'] || $item['title'] === '')) {
+                $deadline = $item['countdown_end_at'];
+                if ($public && (!$item['enabled'] || $item['title'] === '' || ($deadline && $deadline <= time()))) {
                     continue;
                 }
-                $item['revision'] = substr(hash('sha256', json_encode($item)), 0, 24);
+                // Keep untimed announcements dismissed across the countdown upgrade.
+                $revision = $item;
+                if (!$deadline) {
+                    unset($revision['countdown_end_at']);
+                }
+                $item['revision'] = substr(hash('sha256', json_encode($revision)), 0, 24);
                 $item['background_url'] = '';
                 if ($item['background_id']) {
                     $file = self::images($tenantId)->where('id', $item['background_id'])->find();
@@ -74,6 +81,13 @@ final class WorkspaceAnnouncementService
             || !(preg_match('~^/(?!/)~', $link) || (preg_match('~^https?://~i', $link) && filter_var($link, FILTER_VALIDATE_URL))))) {
             throw new RuntimeException('请使用站内路径或完整的 HTTP(S) 链接');
         }
+        $deadline = filter_var($input['countdown_end_at'] ?? 0, FILTER_VALIDATE_INT, [
+            'options' => ['min_range' => 0, 'max_range' => 253402300799],
+        ]);
+        if ($deadline === false) {
+            throw new RuntimeException('请选择有效的倒计时截止时间');
+        }
+        $item['countdown_end_at'] = $deadline;
         $mode = $input['background_mode'] ?? 'solid';
         $angle = filter_var($input['gradient_angle'] ?? 90, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 360]]);
         if (!in_array($mode, ['solid', 'gradient'], true) || $angle === false) {
