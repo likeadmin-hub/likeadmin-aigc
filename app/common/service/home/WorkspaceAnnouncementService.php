@@ -15,6 +15,7 @@ final class WorkspaceAnnouncementService
     private const DEFAULTS = [
         'enabled' => 0, 'title' => '', 'button_text' => '', 'link' => '',
         'background_id' => 0, 'background_color' => '', 'text_color' => '',
+        'background_mode' => 'solid', 'gradient_start' => '#4338ca', 'gradient_end' => '#0e7490', 'gradient_angle' => 90,
     ];
 
     private static function images(int $tenantId)
@@ -73,8 +74,16 @@ final class WorkspaceAnnouncementService
             || !(preg_match('~^/(?!/)~', $link) || (preg_match('~^https?://~i', $link) && filter_var($link, FILTER_VALIDATE_URL))))) {
             throw new RuntimeException('请使用站内路径或完整的 HTTP(S) 链接');
         }
-        foreach (['background_color', 'text_color'] as $key) {
-            $value = $input[$key] ?? '';
+        $mode = $input['background_mode'] ?? 'solid';
+        $angle = filter_var($input['gradient_angle'] ?? 90, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 360]]);
+        if (!in_array($mode, ['solid', 'gradient'], true) || $angle === false) {
+            throw new RuntimeException('请选择有效的背景样式和渐变角度');
+        }
+        $item['background_mode'] = $mode;
+        $item['gradient_angle'] = $angle;
+        foreach (['background_color', 'text_color', 'gradient_start', 'gradient_end'] as $key) {
+            $value = $input[$key] ?? $item[$key];
+            if ($value === '' && $item[$key] !== '') $value = $item[$key];
             if (!is_string($value) || ($value !== '' && !preg_match('/^#[0-9a-f]{6}$/iD', $value))) {
                 throw new RuntimeException('请选择有效的颜色');
             }

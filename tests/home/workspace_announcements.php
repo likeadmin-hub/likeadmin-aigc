@@ -34,6 +34,12 @@ try {
     foreach (['create','tools','canvas','drama'] as $page) Announcements::save($tenant, $page, $item);
     $pages = $read();
     check(count($pages) === 4 && str_contains($pages['create']['background_url'], 'announcement-fixture.png') && $pages['create']['background_color'] === '#aa1122', 'all pages, image and colors round-trip');
+    $gradient = ['background_mode'=>'gradient', 'gradient_start'=>'#FF5500', 'gradient_end'=>'#221177', 'gradient_angle'=>135];
+    Announcements::save($tenant, 'drama', array_replace($item, $gradient));
+    $pages = $read();
+    check($pages['drama']['background_mode'] === 'gradient' && $pages['drama']['gradient_angle'] === 135
+        && $pages['drama']['gradient_start'] === '#ff5500' && $pages['drama']['gradient_end'] === '#221177'
+        && $pages['drama']['background_url'] !== '' && $pages['tools']['background_mode'] === 'solid', 'gradient, image and page isolation');
     $revision = $pages['create']['revision'];
     Announcements::save($tenant, 'create', $item);
     check($read()['create']['revision'] === $revision, 'unchanged saves preserve dismissal');
@@ -42,7 +48,7 @@ try {
     Announcements::save($tenant, 'canvas', array_replace($item, ['enabled'=>0]));
     check(!isset($read()['canvas']) && $read(false)['canvas']['title'] === '新公告', 'disabled banner private but editable');
     check((array)Announcements::lists($other,true)['pages'] === [] && (array)Announcements::lists(0,true)['pages'] === [], 'tenant isolation and missing tenant');
-    foreach ([['background_id'=>$foreignImage], ['background_id'=>$video], ['link'=>'javascript:bad'], ['link'=>'/\\example.com'], ['link'=>'//example.com'], ['text_color'=>'url(bad)'], ['title'=>''], ['button_text'=>'']] as $invalid) {
+    foreach ([['background_id'=>$foreignImage], ['background_id'=>$video], ['link'=>'javascript:bad'], ['link'=>'/\\example.com'], ['link'=>'//example.com'], ['text_color'=>'url(bad)'], ['gradient_end'=>'invalid'], ['gradient_angle'=>361], ['background_mode'=>'other'], ['title'=>''], ['button_text'=>'']] as $invalid) {
         check(rejects(fn() => Announcements::save($tenant,'tools',array_replace($item,$invalid))), 'invalid setting rejected: ' . array_key_first($invalid));
     }
     check(rejects(fn() => Announcements::save($tenant, 'other', $item)), 'unrecognized page rejected');
