@@ -10,10 +10,11 @@ final class ProductModelTrialRecipe
     public const SELFIE = 'selfie-dodge-product-trial';
     public const HOVER = 'rainy-street-product-hover';
     public const TUMBLER = 'tulip-tumbler-ugc';
-    public const IDS = [PerfumeUgcRecipe::ID, self::SELFIE, self::HOVER, KitchenUnpackingRecipe::ID, self::TUMBLER];
+    public const IDS = [PerfumeUgcRecipe::ID, self::SELFIE, self::HOVER, KitchenUnpackingRecipe::ID, self::TUMBLER, GarmentTryOnRecipe::ID];
 
     public static function actionField(string $id): string
     {
+        if ($id === GarmentTryOnRecipe::ID) return GarmentTryOnRecipe::ACTION_FIELD;
         if ($id === self::TUMBLER) {
             return '确认图中为可饮水的杯具，按可以看清的饮用结构返回一项：带吸管填 straw，直饮嘴填 spout，敞口杯填 open_rim，可取下整个杯盖露出杯口填 removable_lid。非杯具或结构不清填 unknown。';
         }
@@ -49,6 +50,8 @@ final class ProductModelTrialRecipe
             $action = (string)($facts['demo_action'] ?? '');
             if ($row['id'] === self::SELFIE) {
                 $values['demo_action'] = self::selfieAction($action);
+            } elseif ($row['id'] === GarmentTryOnRecipe::ID) {
+                $values['demo_action'] = GarmentTryOnRecipe::displayAction($action, $submit);
             } elseif ($row['id'] === self::TUMBLER) {
                 $values['demo_action'] = match ($action) {
                     'straw' => '单手稳住杯子，通过吸管轻吸一口，停顿吞咽。',
@@ -69,6 +72,9 @@ final class ProductModelTrialRecipe
             $fields = $row['id'] === KitchenUnpackingRecipe::ID ? ['model_appearance'] : ['model_appearance', 'model_styling'];
             foreach ($fields as $field) {
                 $values[$field] = trim((string)($facts[$field] ?? ''));
+                if ($row['id'] === GarmentTryOnRecipe::ID && $field === 'model_styling' && $values[$field] === '') {
+                    $values[$field] = '米色长袖睡衣套装';
+                }
                 if ($submit && $values[$field] === '') {
                     throw new InvalidArgumentException($row['id'] === KitchenUnpackingRecipe::ID
                         ? '请提供能看清面孔和发型的模特参考图' : '请提供能看清人物外观和穿搭的模特参考图');

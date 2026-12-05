@@ -173,8 +173,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -1085,6 +1085,57 @@ final class CaseRemixTemplatesTest extends TestCase
         $compile(['upload:product', $original[1]], []);
     }
 
+    public function testDressTryOnKeepsTheSevenShotsAndRebindsGarmentPersonAndClaims(): void
+    {
+        $this->createCatalogDatabase('dress_try_on');
+        $row = Templates::defaults()['pink-dress-try-on'];
+        $ids = ['template','template:model'];
+        $roles = ['product','model'];
+        $approved = array_column($row['variables'], 'default', 'key')['approved_feature'];
+        self::assertSame([[], []], CaseRemixReferenceRecipe::visionPlan($row, $ids, $roles, false));
+        $input = ['case_remix'=>['id'=>$row['id'], 'version'=>$row['version'], 'asset_ids'=>$ids, 'asset_roles'=>$roles,
+            'values'=>['approved_feature'=>$approved], 'brief_parts'=>json_encode(['核准特点：', ['field'=>'approved_feature']]),
+            'brief_text'=>'核准特点：'.$approved], 'reference_images'=>['product','model'],
+            'reference_assets'=>[['type'=>'image'],['type'=>'image']]];
+        foreach ([1, 2] as $tenant) {
+            $public = array_column(Templates::rows($tenant,true), null, 'id')[$row['id']];
+            self::assertSame([true, ['approved_feature'], [15], '9:16', '768p'], [
+                $public['builtin'], array_column($public['variables'],'key'), $public['story_durations'], $public['ratio'], $public['quality']]);
+            $compiled = Templates::generation($tenant, 'video', $input);
+            self::assertSame([$public['reference_url'], $public['model_reference_url']], $compiled['reference_images']);
+            preg_match_all('/“([^”]+)”/u', $compiled['prompt'], $lines);
+            self::assertCount(7, $lines[1]);
+            foreach ($lines[1] as $line) self::assertStringContainsString($line, $row['source']['prompt']);
+            self::assertStringNotContainsString('{{', $compiled['prompt']);
+        }
+        $swap = ['upload:garment', $ids[1]];
+        [$fields,$refs] = CaseRemixReferenceRecipe::visionPlan($row, $swap, $roles, false);
+        self::assertSame([0=>'product'], $refs);
+        self::assertSame(['product_details','demo_action'], array_keys($fields));
+        $garment = ['product_details'=>'深蓝色直筒牛仔裤', 'demo_action'=>'waistband'];
+        $person = ['model_appearance'=>'银色短发分享者', 'model_styling'=>'白色上衣'];
+        $render = static function (array $assets, array $facts, array $values) use ($row): string {
+            return Templates::render(ProductModelTrialRecipe::prepare($row, $assets, $facts, true), $values);
+        };
+        $changed = $render($swap, $garment, $row['product_replacement_fallbacks']);
+        self::assertStringContainsString('双手握住腰头两端', $changed);
+        self::assertStringContainsString('深蓝色直筒牛仔裤', $changed);
+        self::assertStringContainsString('浅粉色长袖翻领睡衣', $changed);
+        foreach (['抹胸', '鱼尾', '蹲下来也不卡', '版型基本不会乱'] as $old) self::assertStringNotContainsString($old, $changed);
+        $model = $render([$ids[0], 'upload:person'], $person, ['approved_feature'=>$approved]);
+        self::assertStringContainsString('银色短发分享者', $model);
+        self::assertStringContainsString('白色上衣', $model);
+        self::assertStringContainsString('抹胸', $model);
+        self::assertStringContainsString('蹲下来也不卡', $model);
+        $both = $render(['upload:garment','upload:person'], $garment+$person, ['approved_feature'=>'双侧有口袋']);
+        self::assertStringContainsString('“先直接上身试一下，双侧有口袋”', $both);
+        self::assertStringNotContainsString('深棕色中分长卷发', $both);
+        self::assertStringNotContainsString('转一圈抬抬手，版型基本不会乱', $both);
+        self::assertStringNotContainsString('蹲下来也不卡', Templates::render($row, [], '只展示上身效果'));
+        $this->expectExceptionMessage('请提供能看清款式的服装商品图');
+        $render($swap, ['product_details'=>'白色运动鞋', 'demo_action'=>'unknown'], []);
+    }
+
     public function testTumblerUsesTheCurrentCupOpeningAndKeepsItsSpokenLines(): void
     {
         $row = Templates::defaults()[ProductModelTrialRecipe::TUMBLER];
@@ -1846,9 +1897,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(25, Templates::rows(2, true));
+        self::assertCount(26, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

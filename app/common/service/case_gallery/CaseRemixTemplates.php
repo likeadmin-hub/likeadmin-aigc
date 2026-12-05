@@ -195,7 +195,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (strtolower($row['quality'] ?? '') === '768p') $row['quality'] = $latest['quality'];
             $row['version']++;
         }
-        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, ProductModelTrialRecipe::TUMBLER, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true)
+        if (in_array($row['id'], [ProductModelTrialRecipe::SELFIE, ProductModelTrialRecipe::HOVER, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, CatSnackCallRecipe::ID, KitchenUnpackingRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true)
             && $row['story'] === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
@@ -325,7 +325,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 && !in_array($fields['duration'], PalaceDramaRecipe::durations($fields), true)) {
                 throw new InvalidArgumentException('请选择分镜支持的时长');
             }
-            if (in_array($id, [KitchenUnpackingRecipe::ID, ProductModelTrialRecipe::TUMBLER, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true) && $fields['kind'] === 'video'
+            if (in_array($id, [KitchenUnpackingRecipe::ID, ProductModelTrialRecipe::TUMBLER, GarmentTryOnRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON], true) && $fields['kind'] === 'video'
                 && $fields['story'] === $defaults[$id]['story'] && $fields['duration'] !== $defaults[$id]['duration']) {
                 throw new InvalidArgumentException('请选择分镜支持的时长');
             }
@@ -440,6 +440,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $value = self::text($input, $key, 500);
             if ($value !== '') $values[$key] = $value;
         }
+        if ($row['id'] === GarmentTryOnRecipe::ID && $editedBrief !== null && self::text($input, 'approved_feature', 500) === '') {
+            $values['approved_feature'] = '不添加';
+        }
         if ($observations !== null && BlackFridayHelicopterRecipe::applies($row)) {
             $values = BlackFridayHelicopterRecipe::resolvedFields($observations) + $values;
         }
@@ -458,6 +461,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
         }
         $story = match ($row['kind'] === 'video' ? $row['id'] : null) {
+            GarmentTryOnRecipe::ID => GarmentTryOnRecipe::dialogue(self::substitute($row['story'], $values), $values['approved_feature'] ?? ''),
             RunningShoeRecipe::ID => RunningShoeRecipe::renderStory($row, $values),
             PalaceSkincareRecipe::ID => PalaceSkincareRecipe::renderStory($row, $values),
             default => self::substitute($row['story'], $values),
