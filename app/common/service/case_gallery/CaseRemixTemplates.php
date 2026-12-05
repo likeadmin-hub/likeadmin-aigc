@@ -18,11 +18,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const LONDON = 'london-time-freeze';
     private const SNEAKER = 'low-angle-sneaker';
     private const LYCHEE = 'sea-salt-lychee-sparkling';
+    private const FIGURE_BOX = 'collectible-figure-box';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
-        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID,
+        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX,
         ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
@@ -374,8 +375,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($profile !== '' && !in_array($profile, CaseRemixReferenceRecipe::CONFIGURABLE_PROFILES, true)) {
                 throw new InvalidArgumentException('请选择有效的参考图识别方式');
             }
-            if ($profile === CaseRemixReferenceRecipe::CHARACTER_PROFILE && ($fields['kind'] !== 'video' || $fields['variables'] || $fields['model_reference_file_id'])) {
-                throw new InvalidArgumentException('此模板只使用一张主角参考图');
+            if ($profile === CaseRemixReferenceRecipe::CHARACTER_PROFILE) {
+                $expectedKind = $id === self::FIGURE_BOX ? 'image' : 'video';
+                if ($fields['kind'] !== $expectedKind || $fields['variables'] || $fields['model_reference_file_id']) {
+                    throw new InvalidArgumentException('请保留模板生成类型，并使用主角参考图');
+                }
+                if ($id === self::FIGURE_BOX && $fields['ratio'] !== '4:5') throw new InvalidArgumentException('收藏人物包装盒使用4:5竖幅');
             }
             if ($profile === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE && ($fields['kind'] !== 'image' || $fields['model_reference_file_id'])) {
                 throw new InvalidArgumentException('商品摄影模板使用图片生成和商品参考图');
@@ -588,8 +593,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $snackBag = $row['id'] === SnackBagRecipe::ID;
         $flexibleProduct = CaseRemixReferenceRecipe::flexibleProductVideo($row);
         $singleProduct = $lipstick || $flexibleProduct;
+        $characterVideo = $characterOnly && $kind === 'video';
+        $characterPhoto = $characterOnly && $kind === 'image';
         $productPhoto = ($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE;
-        if (($lipstick || $billboard) && ($params['ratio'] ?? $row['ratio']) !== $row['ratio']) throw new InvalidArgumentException('请选择模板设定的竖幅比例');
+        if (($lipstick || $billboard || $characterPhoto) && ($params['ratio'] ?? $row['ratio']) !== $row['ratio']) throw new InvalidArgumentException('请选择模板设定的竖幅比例');
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $productModelTrial = $roleBased && in_array($row['id'], ProductModelTrialRecipe::IDS, true);
         $productDetail = $roleBased && ($row['reference_profile'] ?? '') === ProductDetailReferences::PROFILE;
@@ -612,12 +619,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             is_array($params['reference_images'] ?? null) ? count($params['reference_images']) : 0,
             is_array($params['reference_assets'] ?? null) ? count($params['reference_assets']) : 0
         );
-        if ($productPhoto && (!is_array($params['reference_images'] ?? null) || !array_is_list($params['reference_images'])
+        if (($characterPhoto || $productPhoto) && (!is_array($params['reference_images'] ?? null) || !array_is_list($params['reference_images'])
             || count($params['reference_images']) !== $referenceCount || !empty($params['reference_assets']))) {
-            throw new InvalidArgumentException('请核对商品参考图');
+            throw new InvalidArgumentException($characterPhoto ? '请核对主角参考图' : '请核对商品参考图');
         }
         $summer = $row['id'] === SummerCanRecipe::ID;
-        $subjectWithExtras = ($singleProduct || $characterOnly) && $referenceCount > 1;
+        $subjectWithExtras = ($singleProduct || $characterVideo) && $referenceCount > 1;
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && (!empty($row['reference_file_id']) || !empty($row['adapt_builtin_product'])));
         $values = $input['values'];
         $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
@@ -637,7 +644,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                     throw new InvalidArgumentException('请核对参考素材格式');
                 }
             }
-            if ($characterOnly && (!in_array($params['generation_method'] ?? '', ['omni_reference','image_reference'], true)
+            if ($characterVideo && (!in_array($params['generation_method'] ?? '', ['omni_reference','image_reference'], true)
                 || ($params['reference_assets'][0]['role'] ?? 'reference_image') !== 'reference_image')) {
                 throw new InvalidArgumentException('请选择支持人物参考图的视频模型');
             }
@@ -761,7 +768,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction, $referenceCount);
         }
         if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID], true) || $palace || $cats || $catCall) $displayBrief = $defaultBrief;
-        if (($lipstick || $characterOnly) && $subjectWithExtras) {
+        if (($lipstick || $characterVideo) && $subjectWithExtras) {
             $params['prompt'] .= "\n\n".$direction;
         }
         $displayBrief ??= $defaultBrief;
