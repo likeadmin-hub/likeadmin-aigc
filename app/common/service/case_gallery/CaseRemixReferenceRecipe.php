@@ -53,6 +53,14 @@ final class CaseRemixReferenceRecipe
         return ($template['reference_profile'] ?? '') === self::PRODUCT_PROFILE;
     }
 
+    /** One required subject can be accompanied by additional views or scene references. */
+    public static function primaryRole(array $template): ?string
+    {
+        if (($template['reference_profile'] ?? '') === self::CHARACTER_PROFILE) return 'character';
+        if (($template['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE || ($template['id'] ?? '') === HomeTravelRecipe::ID) return 'product';
+        return null;
+    }
+
     public static function referenceRoles(array $ids, mixed $provided, array $template = []): array
     {
         if (!array_is_list($ids) || count($ids) > 12 || ($provided !== null
@@ -62,10 +70,8 @@ final class CaseRemixReferenceRecipe
         $allowed = self::productOnly($template) ? ['product',self::EXTRA] : ['product','model',self::EXTRA];
         if (($template['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE) $allowed = [...array_keys(TwoCatsRecipe::ROLE_LABELS), self::EXTRA];
         if (($template['reference_profile'] ?? '') === ProductDetailReferences::PROFILE) $allowed = ['product', 'detail', self::EXTRA];
-        if (($template['reference_profile'] ?? '') === self::CHARACTER_PROFILE) {
-            if (count($ids) !== 1) throw new InvalidArgumentException('请选择一张主角参考图');
-            $allowed = ['character'];
-        }
+        $primary = self::primaryRole($template);
+        if ($primary !== null) $allowed = [$primary, self::EXTRA];
         $roles = [];
         foreach ($ids as $index => $id) {
             if (!is_string($id) || $id === '' || strlen($id) > 100) {
@@ -84,11 +90,8 @@ final class CaseRemixReferenceRecipe
         if (($template['reference_profile'] ?? '') === BillboardPosterRecipe::PROFILE && $roles !== BillboardPosterRecipe::ROLES) {
             throw new InvalidArgumentException('请依次选择商品图和人物图');
         }
-        if (($template['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE && $roles !== ['product']) {
-            throw new InvalidArgumentException('请选择一张口红商品图');
-        }
-        if (($template['id'] ?? '') === HomeTravelRecipe::ID && $roles !== ['product']) {
-            throw new InvalidArgumentException('请选择一张商品参考图');
+        if ($primary !== null && ($roles[0] ?? null) !== $primary) {
+            throw new InvalidArgumentException($primary === 'character' ? '请选择一张主角参考图' : '请选择一张商品参考图');
         }
         return $roles;
     }
@@ -138,7 +141,10 @@ final class CaseRemixReferenceRecipe
             if ($changed || $enhance) $references[$index] = $role;
         }
         // Legacy home/travel storyboards can request shot observations beyond their editable fields.
-        if (($template['id'] ?? '') === HomeTravelRecipe::ID) return [$schema, $references];
+        if (($template['id'] ?? '') === HomeTravelRecipe::ID) {
+            if (in_array(self::EXTRA, $roles, true)) return [$definitions['product'], $roles];
+            return [$schema, $references];
+        }
         $fields = array_column($template['variables'], 'key', 'key');
         if ($profile === '' && isset($fields['subject'])) $fields += ['shoe_style'=>true, 'model_appearance'=>true];
         return [array_intersect_key($schema, $fields), $references];
@@ -167,6 +173,12 @@ final class CaseRemixReferenceRecipe
         if ($profile === CatSnackCallRecipe::PROFILE) $uses['model'] = '小猫的毛色、脸型与体态';
         if ($profile === TwoCatsRecipe::PROFILE) $uses = TwoCatsRecipe::ROLE_LABELS + $uses;
         if ($profile === ProductDetailReferences::PROFILE) $uses = ['product'=>'商品主图，确定本次商品的外观与配色', 'detail'=>'同件商品的局部细节', self::EXTRA=>'补充创作风格'];
+        $primary = self::primaryRole($template);
+        if ($primary !== null && in_array(self::EXTRA, $roles, true)) {
+            return $primary === 'character'
+                ? '第1张参考图确定唯一主角的身份与造型，后续参考图仅补充同一主角的其他角度、场景或光线。'
+                : '第1张参考图确定主商品，后续参考图可补充同款商品的角度、结构细节或使用场景。以主图为准，忽略其他商品的特征。';
+        }
         if ($profile === self::CHARACTER_PROFILE) return '';
         $lines = [];
         foreach ($roles as $index => $role) {

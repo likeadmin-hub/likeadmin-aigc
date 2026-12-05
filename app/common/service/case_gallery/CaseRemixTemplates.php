@@ -77,6 +77,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $row['preview_poster_url'] = self::fileUrl($tenant, $poster);
             }
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
+            if (CaseRemixReferenceRecipe::primaryRole($row) !== null) $row['allow_supplemental_references'] = true;
             if ($row['id'] === HomeTravelRecipe::ID) {
                 $row['single_product_reference'] = true;
                 $row['flexible_video_format'] = true;
@@ -594,6 +595,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             is_array($params['reference_images'] ?? null) ? count($params['reference_images']) : 0,
             is_array($params['reference_assets'] ?? null) ? count($params['reference_assets']) : 0
         );
+        $subjectWithExtras = ($travel || $lipstick || $characterOnly) && $referenceCount > 1;
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && (!empty($row['reference_file_id']) || !empty($row['adapt_builtin_product'])));
         $values = $input['values'];
         $facts = is_array($input['visual_facts'] ?? null) ? $input['visual_facts'] : null; // Previous PC clients.
@@ -606,6 +608,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (!is_array($parts) || !array_is_list($parts) || count($parts) > 10000 || !is_array($input['asset_ids'])
                 || count($input['asset_ids']) !== $referenceCount) throw new InvalidArgumentException('提交内容已更改，请重新提交');
             $roles = $roleBased ? CaseRemixReferenceRecipe::referenceRoles($input['asset_ids'], $input['asset_roles'] ?? null, $row) : null;
+            if ($subjectWithExtras) {
+                $assets = $params['reference_assets'] ?? [];
+                if (!is_array($assets) || !array_is_list($assets) || count($assets) !== $referenceCount
+                    || array_filter($assets, static fn($asset) => !is_array($asset) || ($asset['type'] ?? '') !== 'image' || ($asset['role'] ?? 'reference_image') !== 'reference_image')) {
+                    throw new InvalidArgumentException('请核对参考素材格式');
+                }
+            }
             if ($characterOnly && (!in_array($params['generation_method'] ?? '', ['omni_reference','image_reference'], true)
                 || ($params['reference_assets'][0]['role'] ?? 'reference_image') !== 'reference_image')) {
                 throw new InvalidArgumentException('请选择支持人物参考图的视频模型');
@@ -665,7 +674,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $duration = self::integer($params + $row, 'duration', 1, 120);
                 $ratio = self::text($params + $row, 'ratio', 20);
                 $row['story'] = HomeTravelRecipe::formatStory($row['story'], $duration, $ratio);
-                $row = HomeTravelRecipe::prepare($row, $values, $facts ?? [], $replacingProduct, $submit);
+                $row = HomeTravelRecipe::prepare($row, $values, $facts ?? [], $replacingProduct || $subjectWithExtras, $submit);
             }
             if ($catCall) {
                 [$row, $brief, $values] = CatSnackCallRecipe::prepare($row, $parts, $values, $facts ?? [], $input['asset_ids'], $submit);
@@ -716,6 +725,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
         }
         if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID], true) || $palace || $cats || $catCall) $displayBrief = $defaultBrief;
+        if (($lipstick || $characterOnly) && $subjectWithExtras) {
+            $params['prompt'] .= "\n\n".$direction;
+        }
         $displayBrief ??= $defaultBrief;
         $params['ratio'] ??= $row['ratio'];
         if ($kind === 'video') $params['duration'] ??= $row['duration'];
@@ -725,7 +737,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             foreach ($input['asset_ids'] as $index => $assetId) {
                 $builtinRole = is_string($assetId) ? CaseRemixReferenceRecipe::templateRole($assetId) : null;
                 if ($builtinRole !== null && ($builtinRole !== 'second_model' || $cats)) $positions[$index] = $builtinRole;
-                if ($characterOnly && $submit) $positions[$index] = 'character';
+                if ($submit && ($subjectWithExtras || $characterOnly)) $positions[$index] = $roles[$index];
                 if ($productDetail && $submit && isset(ProductDetailReferences::LABELS[$roles[$index]])) $positions[$index] = $roles[$index];
                 if ($cats && $submit && isset(TwoCatsRecipe::ROLE_LABELS[$roles[$index]])) $positions[$index] = $roles[$index];
                 if (($lipstick || $billboard || $productModelTrial || $catCall) && $submit && in_array($roles[$index], ['product', 'model'], true)) $positions[$index] = $roles[$index];

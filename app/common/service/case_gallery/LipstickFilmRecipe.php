@@ -18,7 +18,10 @@ final class LipstickFilmRecipe
 
     public static function visionPlan(array $row, array $ids): array
     {
-        return $ids === ['template'] && empty($row['reference_file_id']) ? [[], []] : [self::FIELDS, ['product']];
+        if ($ids === ['template'] && empty($row['reference_file_id'])) return [[], []];
+        $roles = array_fill(0, count($ids), 'extra');
+        $roles[0] = 'product';
+        return [self::FIELDS, $roles];
     }
 
     public static function directions(array $row, array $builtin, array $ids, array $observed, bool $submit): string

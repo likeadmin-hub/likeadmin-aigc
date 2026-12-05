@@ -1556,6 +1556,35 @@ final class CaseRemixTemplatesTest extends TestCase
         BillboardPosterRecipe::directions($custom,$row,$ids,[],true);
     }
 
+    public function testPrimaryReferencesAllowSupplementalViewsThroughQuoteAndVisionPlanning(): void
+    {
+        $this->createCatalogDatabase('supplemental_references');
+        $cards = array_column(Templates::rows(1, true), null, 'id');
+        foreach (['london-time-freeze'=>'character', LipstickFilmRecipe::ID=>'product', HomeTravelRecipe::ID=>'product'] as $id=>$primary) {
+            $row = Templates::defaults()[$id];
+            self::assertTrue($cards[$id]['allow_supplemental_references']);
+            $ids = [CaseRemixReferenceRecipe::TEMPLATE_IDS[$primary], 'upload:result:2', 'upload:result:3'];
+            $roles = [$primary, 'extra', 'extra'];
+            self::assertSame($roles, CaseRemixReferenceRecipe::referenceRoles($ids, $roles, $row));
+            [$schema, $selected] = CaseRemixReferenceRecipe::visionPlan($row, $ids, $roles, false);
+            self::assertSame($primary === 'product' ? $roles : [], $selected);
+            self::assertSame($primary === 'character', $schema === []);
+            $values = array_column($cards[$id]['variables'], 'default', 'key');
+            $parts = array_map(static fn($s) => str_starts_with($s,'{{') ? ['field'=>substr($s,2,-2)] : $s,
+                preg_split('/(\{\{\w+\}\})/', $row['brief'], -1, PREG_SPLIT_DELIM_CAPTURE));
+            [$brief] = Templates::resolveBrief($row,$parts,$values,[]);
+            $urls = [$cards[$id]['reference_url'], 'side.png', 'detail.png'];
+            $request = ['case_remix'=>['id'=>$id, 'version'=>$cards[$id]['version'], 'asset_ids'=>$ids,
+                'asset_roles'=>$roles, 'values'=>$values, 'brief_parts'=>json_encode($parts), 'brief_text'=>$brief],
+                'reference_images'=>$urls, 'reference_assets'=>array_map(static fn($url)=>['type'=>'image','uri'=>$url,'role'=>'reference_image'], $urls),
+                'generation_method'=>'omni_reference'];
+            $output = Templates::generation(1,'video',$request,false,$display,1);
+            self::assertSame($urls, $output['reference_images']);
+            self::assertSame($urls, array_column($output['reference_assets'],'uri'));
+            self::assertStringContainsString('后续参考图', $output['prompt']);
+        }
+    }
+
     public function testLondonTimeFreezeUsesOneCharacterPhotoAndKeepsAllSixBeats(): void
     {
         $this->createCatalogDatabase('london_character');
@@ -1587,7 +1616,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $replaced = Templates::generation(1,'video',$request,true,$brief,1);
         self::assertStringEndsWith('/new-person.png',$replaced['reference_images'][0]);
         self::assertSame($compiled['prompt'],$replaced['prompt']);
-        foreach ([[[],[]],[['template'],['product']],[['upload:result:1','upload:result:2'],['character','extra']]] as [$ids,$roles]) {
+        foreach ([[[],[]],[['template'],['product']],[['upload:result:1','upload:result:2'],['extra','character']]] as [$ids,$roles]) {
             try {
                 CaseRemixReferenceRecipe::referenceRoles($ids,$roles,$row);
                 self::fail('Exactly one character reference is required');
