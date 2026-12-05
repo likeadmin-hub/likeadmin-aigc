@@ -423,6 +423,22 @@ final class GraphService
                 $run=Db::name('aigc_short_drama_canvas_run')->where(['tenant_id'=>$document['tenant_id'],'user_id'=>$document['user_id'],'canvas_id'=>$document['id'],'node_id'=>$id,'node_type'=>$node['type'],'delete_time'=>0])->order('id','desc')->find();
                 if ($run && (int)$run['id']===$requestedRun) $metadata=array_replace($metadata,['canvasRunId'=>$requestedRun,'status'=>$run['status'],'progress'=>(int)$run['progress'],'error'=>$run['error']]);
             }
+            // Replacing a finished result is an explicit choice. Only a newly registered
+            // file on this node can detach its old run; a late poll cannot do so.
+            if (!empty($authoritative['canvasRunId']) && !$requestedRun && !empty($incoming['uri'])
+                && ($incoming['uri']!==($authoritative['uri']??''))
+                && in_array($incoming['mediaSource']??$incoming['source']??'',['upload','stored_media','edited_image'],true)) {
+                $run=Db::name('aigc_short_drama_canvas_run')->where([
+                    'id'=>$authoritative['canvasRunId'],'tenant_id'=>$document['tenant_id'],'user_id'=>$document['user_id'],
+                    'canvas_id'=>$document['id'],'node_id'=>$id,'node_type'=>$node['type'],'delete_time'=>0,
+                ])->find();
+                if ($run && in_array($run['status'],['success','failed','canceled'],true)) {
+                    $replacement=$metadata;
+                    unset($replacement['canvasRunId'],$replacement['active_generation_id'],$replacement['projected_generation_id']);
+                    $bound=self::registeredUploadNodes($document,[array_replace($node,['metadata'=>$replacement])])[0]['metadata'];
+                    if (!empty($bound['asset_id']) && $bound['status']==='success') $metadata=$bound;
+                }
+            }
             $content=static function (array $item): array {
                 $meta=(array)($item['metadata']??[]);
                 foreach (array_merge(self::SERVER_FIELDS,['groupId','agentGroupId','poster_url','poster_uri','poster_status']) as $field) unset($meta[$field]);
@@ -465,7 +481,7 @@ final class GraphService
                 $nodes[$index]['metadata']=$meta;
                 continue;
             }
-            if (($meta['source']??$meta['mediaSource']??'')!=='upload' || !in_array($node['type']??'',['image','video','audio'],true)
+            if (!in_array($meta['mediaSource']??$meta['source']??'',['upload','stored_media','cropped','canvas_copy','edited_image'],true) || !in_array($node['type']??'',['image','video','audio'],true)
                 || !empty($meta['active_generation_id']) || !empty($meta['canvasRunId'])) continue;
             $uploads[$index]=$node;
         }
@@ -475,8 +491,10 @@ final class GraphService
             'canvas_id'=>(int)$document['id'],'status'=>'ready','delete_time'=>0,
         ])->whereIn('asset_type',['canvas_image','canvas_video','canvas_audio'])->order('id','desc')->select()->toArray();
         $byNode=[];
+        $byUri=[];
         foreach ($assets as $asset) {
             $asset=AigcShortDramaService::canvasAssetStorage($asset);
+            $byUri[$asset['asset_type']][$asset['uri']][]=$asset;
             $meta=json_decode((string)($asset['meta_json']??'{}'),true)?:[];
             if ((int)($meta['canvas_id']??0)!==(int)$document['id']) continue;
             $byNode[(string)($meta['node_id']??'')][]=$asset;
@@ -486,7 +504,9 @@ final class GraphService
             $uri=trim((string)($meta['uri']??$meta['url']??''));
             unset($meta['asset_id']);
             if (($meta['status']??'')==='success') unset($meta['status']);
-            foreach ($byNode[(string)$node['id']]??[] as $asset) {
+            $candidates=($meta['mediaSource']??$meta['source']??'')==='canvas_copy'
+                ? ($byUri['canvas_'.$node['type']][$uri]??[]) : ($byNode[(string)$node['id']]??[]);
+            foreach ($candidates as $asset) {
                 $assetUri=(string)$asset['uri'];
                 $domain=rtrim((string)$asset['storage_domain'],'/');
                 $urls=[$assetUri];
@@ -497,6 +517,84 @@ final class GraphService
                 break;
             }
             $nodes[$index]['metadata']=$meta;
+        }
+        return $nodes;
+    }
+
+    /** Recover reference bindings from the exact owned run, even before the next browser poll/save. */
+    public static function referenceNodes(array $document, array $nodes): array
+    {
+        return self::generatedReferenceNodes($document,self::registeredUploadNodes($document,$nodes));
+    }
+
+    public static function generatedReferenceNodes(array $document, array $nodes): array
+    {
+        if (empty($document['id']) || empty($document['tenant_id']) || empty($document['user_id'])) return $nodes;
+        $scope=['tenant_id'=>$document['tenant_id'],'user_id'=>$document['user_id'],'canvas_id'=>$document['id']];
+        $pending=[];
+        $unbound=[];
+        foreach ($nodes as $index=>$node) {
+            $meta=$node['metadata']??[];
+            if (!in_array($node['type']??'',['image','video','audio'],true)) continue;
+            $runId=(int)(($meta['canvasRunId']??0) ?: ($meta['active_generation_id']??0));
+            if ($runId<=0) {
+                if (empty($meta['asset_id']) && empty($meta['source']) && empty($meta['mediaSource'])
+                    && (!empty($meta['uri']) || !empty($meta['url']))) $unbound[(string)$node['id']]=$index;
+                continue;
+            }
+            if (!empty($meta['active_generation_id']) && (int)$meta['active_generation_id']!==$runId) continue;
+            if (($meta['status']??'')==='success' && !empty($meta['asset_id'])
+                && (int)($meta['projected_generation_id']??0)===$runId) continue;
+            $pending[$index]=$runId;
+        }
+        if ($unbound) {
+            // An older autosave could retain the displayed URI but omit the run ID.
+            $latest=Db::name('aigc_short_drama_canvas_run')->where($scope+['delete_time'=>0])
+                ->whereIn('node_id',array_keys($unbound))->group('node_id')->column('MAX(id)','node_id');
+            foreach ($latest as $nodeId=>$runId) $pending[$unbound[$nodeId]]=(int)$runId;
+        }
+        if (!$pending) return $nodes;
+        $runs=Db::name('aigc_short_drama_canvas_run')->where($scope+['delete_time'=>0])->whereIn('id',array_values($pending))
+            ->field('id,node_id,node_type,status,result_json')->select()->toArray();
+        $runs=array_column($runs,null,'id');
+        $intents=Db::name(GenerationIntentService::TABLE)->where($scope)->whereIn('canvas_run_id',array_values($pending))
+            ->field('canvas_run_id,state,snapshot_json')->select()->toArray();
+        $intents=array_column($intents,null,'canvas_run_id');
+        $assets=Db::name('aigc_short_drama_asset')->where($scope+['status'=>'ready','delete_time'=>0])
+            ->whereIn('task_id',array_map(static fn($id)=>'canvas_run_'.$id,$pending))
+            ->field('id,task_id,asset_type,uri')->select()->toArray();
+        $outputs=[];
+        foreach ($assets as $asset) $outputs[$asset['task_id']][$asset['asset_type']][$asset['uri']]=$asset;
+        foreach ($pending as $index=>$runId) {
+            $node=$nodes[$index];
+            $meta=$node['metadata'];
+            $run=$runs[$runId]??null;
+            unset($nodes[$index]['metadata']['asset_id']);
+            if (!$run || (string)$run['node_id']!==(string)$node['id'] || $run['node_type']!==$node['type']) continue;
+            $nodes[$index]['metadata']['status']=$run['status'];
+            if ($run['status']!=='success') continue;
+            $intent=$intents[$runId]??null;
+            if ($intent || !empty($meta['active_generation_id'])) {
+                if (!$intent || $intent['state']!=='accepted' || (int)($meta['active_generation_id']??0)!==$runId
+                    || !GenerationIntentService::matchesTargetInput(json_decode($intent['snapshot_json'],true)?:[],$node)) continue;
+            }
+            $result=json_decode($run['result_json'],true)?:[];
+            $first=($result['results']??$result['images']??$result['videos']??[])[0]??[];
+            $uri=(string)($first['uri']??'');
+            $asset=$outputs['canvas_run_'.$runId]['canvas_'.$node['type']][$uri]??null;
+            if (!$asset && !empty($first['url'])) {
+                // Older receipts stored only a delivery URL. Match within this run's own assets.
+                $url=(string)$first['url'];
+                $path=ltrim(rawurldecode((string)parse_url($url,PHP_URL_PATH)),'/');
+                $owned=$outputs['canvas_run_'.$runId]['canvas_'.$node['type']]??[];
+                $asset=$owned[$url]??$owned[$path]??null;
+            }
+            if (isset($unbound[(string)$node['id']]) && $asset
+                && !in_array((string)(($meta['uri']??'') ?: ($meta['url']??'')),[$asset['uri'],$first['url']??''],true)) continue;
+            if ($asset) {
+                $nodes[$index]['metadata']['asset_id']=(int)$asset['id'];
+                $nodes[$index]['metadata']['uri']=$asset['uri'];
+            }
         }
         return $nodes;
     }

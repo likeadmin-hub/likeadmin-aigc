@@ -26,6 +26,15 @@ try {
         $state=Canvas::agentAutoDependencyState([$node,['id'=>'99','type'=>'video','metadata'=>[]]],[['from'=>$node['id'],'to'=>'99','kind'=>'reference']],'99');
         agentCheck($state['state']==='ready' && count($state['references'])===1,'uploaded '.$node['type'].' can be referenced without generation');
     }
+    foreach (['stored_media','cropped','canvas_copy'] as $source) {
+        $node=$nodes[0];
+        $node['metadata']['source']=$source;
+        if ($source==='canvas_copy') $node['id']='91';
+        $resolved=Graph::referenceNodes($document,[$node]);
+        agentCheck($resolved[0]['metadata']['asset_id']===$assets['image']['id'],$source.' recovers its registered image');
+        $node['metadata']['uri']='uploads/unregistered.png';
+        agentCheck(empty(Graph::referenceNodes($document,[$node])[0]['metadata']['asset_id']),$source.' rejects unregistered preview');
+    }
     foreach (['tenant_id','user_id','id'] as $field) {
         $foreign=$document;$foreign[$field]=(int)$foreign[$field]+1;
         $result=Graph::registeredUploadNodes($foreign,$nodes);
