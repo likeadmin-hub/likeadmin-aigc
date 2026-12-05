@@ -1157,21 +1157,62 @@ final class CaseRemixTemplatesTest extends TestCase
         $input['case_remix']['version'] = $saved['version'];
         $edited = Templates::generation(1, 'video', $input, true, $display, 1);
         self::assertStringEndsWith('最后一个镜头停在收好的旅行包上。', $edited['prompt']);
-        [$schema,$roles] = CaseRemixReferenceRecipe::visionPlan($row, ['upload:mug'], ['product'], false);
-        self::assertSame(['product_name','brand_colors'], array_keys($schema));
-        self::assertSame([0=>'product'], $roles);
-        $inputs = ['usp'=>'双层杯壁', 'benefit'=>'单手握持舒适'] + $row['product_replacement_fallbacks'] + $values;
-        $facts = ['product_name'=>'随行杯', 'brand_colors'=>'草绿色'];
-        [$brief, $resolved] = Templates::resolveBrief($row, $parts, $inputs, $facts, false);
-        $expected = strtr($example, array_combine(array_values($defaults), array_values(array_replace($defaults, $resolved))));
-        foreach ([false, true] as $submit) {
-            $prepared = HomeTravelRecipe::prepare($row, $resolved, $facts, true, $submit);
-            self::assertSame($row['story'], $prepared['story']);
-            self::assertStringEndsWith($expected, Templates::render($prepared, $resolved, $brief));
+        $input['case_remix']['asset_ids'] = ['upload:replacement'];
+        $input['reference_images'] = ['replacement'];
+        $quoted = Templates::generation(1, 'video', $input, false, $display, 1);
+        self::assertSame(['replacement'], $quoted['reference_images']);
+        self::assertStringEndsWith('最后一个镜头停在收好的旅行包上。', $quoted['prompt']);
+        foreach (['Volta', '65W', '三台设备', '三根线', '扑克牌', '折平插脚', '借助限时优惠'] as $sample) {
+            self::assertStringNotContainsString($sample, $quoted['prompt']);
         }
-        self::assertStringContainsString('随行杯', $expected);
-        self::assertStringContainsString('草绿色', $expected);
-        self::assertStringContainsString('突出卖点“双层杯壁”。字幕：“65W，比一副扑克牌还小。”', $expected);
+    }
+
+    public function testHomeTravelRebindsAllProductActionsAndCaptionsToTheReplacement(): void
+    {
+        $row = Templates::defaults()[HomeTravelRecipe::ID];
+        [$schema, $roles] = CaseRemixReferenceRecipe::visionPlan($row, ['upload:replacement'], ['product'], false);
+        self::assertSame([0=>'product'], $roles);
+        self::assertSame(['product_name','brand_colors','product_kind','output_ports','folding_prongs','use_action'], array_keys($schema));
+        $defaults = $row['product_replacement_fallbacks'] + array_column($row['variables'], 'default', 'key');
+        $compile = static function (array $observed, array $edits = []) use ($row, $schema, $defaults): string {
+            $response = $observed + array_fill_keys(array_keys($schema), null);
+            $facts = CaseProductVision::parse(json_encode($response, JSON_UNESCAPED_UNICODE), $schema);
+            $values = $edits + array_intersect_key($facts, $defaults) + $defaults;
+            $prepared = HomeTravelRecipe::prepare($row, $values, $facts, true, true);
+            return Templates::render($prepared, $values);
+        };
+        $charger = ['product_kind'=>'墙插充电器', 'product_name'=>'墙插充电器', 'brand_colors'=>'白色'];
+        $single = $compile(['output_ports'=>'1'] + $charger, ['usp'=>'单口 30W 快充']);
+        foreach (['在家时，','在家中书桌旁，','到酒店后，从包里取出同一件商品，','抵达酒店，取出商品，'] as $scene) {
+            self::assertStringContainsString($scene.'把充电头插进墙上插座，用一根线接上手机', $single);
+        }
+        foreach (['有1个输出接口','近拍唯一的输出接口','字幕：“单口 30W 快充”','手机手持拍摄','0–2秒','2–14秒','14–20秒','9:16'] as $kept) {
+            self::assertStringContainsString($kept, $single);
+        }
+        $unknownPorts = $compile($charger);
+        self::assertStringContainsString('近拍充电头与线缆连接的位置', $unknownPorts);
+        self::assertStringContainsString('字幕：“一根线，接上手机”', $unknownPorts);
+        foreach ([$single, $unknownPorts] as $prompt) {
+            foreach (['65W','扑克牌','三台设备','三根线','笔记本','耳机','折起','折平','七五折','{{'] as $unsupported) {
+                self::assertStringNotContainsString($unsupported, $prompt);
+            }
+        }
+        self::assertStringNotContainsString('唯一', $unknownPorts);
+        self::assertStringNotContainsString('个输出接口', $unknownPorts);
+        self::assertStringNotContainsString('30W', $unknownPorts);
+        $folding = $compile(['output_ports'=>'2','folding_prongs'=>'可折叠'] + $charger);
+        self::assertStringContainsString('有2个输出接口', $folding);
+        self::assertStringContainsString('拔下充电头，折起插脚，放进随身包', $folding);
+        $cup = $compile(['product_kind'=>'其他商品','product_name'=>'随行杯','use_action'=>'拿起杯子喝水。'], ['usp'=>'双层杯壁']);
+        self::assertStringContainsString('到酒店后，从包里取出同一件商品，拿起杯子喝水。', $cup);
+        self::assertStringContainsString('字幕：“双层杯壁”', $cup);
+        $unknown = $compile([]);
+        self::assertStringContainsString('展示这件商品在日常生活中的实际用法', $unknown);
+        foreach ([$cup, $unknown] as $prompt) {
+            foreach (['插座','接口','插脚','充电','供电','移动电源','扑克牌','65W'] as $unsupported) {
+                self::assertStringNotContainsString($unsupported, $prompt);
+            }
+        }
     }
 
     public function testDressTryOnKeepsTheSevenShotsAndRebindsGarmentPersonAndClaims(): void
