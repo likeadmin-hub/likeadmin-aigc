@@ -337,7 +337,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
         $defaults = self::defaults();
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
-            if ($id === HomeTravelRecipe::ID && $fields['kind'] !== 'video') {
+            if (in_array($id, [HomeTravelRecipe::ID, SummerCanRecipe::ID], true) && $fields['kind'] !== 'video') {
                 throw new InvalidArgumentException('此模板用于视频创作');
             }
             if ($id === PalaceDramaRecipe::ID && $fields['kind'] === 'video'
