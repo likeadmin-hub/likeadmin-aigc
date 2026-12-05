@@ -137,6 +137,8 @@ final class CaseRemixReferenceRecipe
             if ($changed) $schema += $definitions[$role];
             if ($changed || $enhance) $references[$index] = $role;
         }
+        // The home/travel photo analysis describes the current product independently of editable prompt slots.
+        if (($template['id'] ?? '') === HomeTravelRecipe::ID) return [$schema, $references];
         $fields = array_column($template['variables'], 'key', 'key');
         if ($profile === '' && isset($fields['subject'])) $fields += ['shoe_style'=>true, 'model_appearance'=>true];
         return [array_intersect_key($schema, $fields), $references];

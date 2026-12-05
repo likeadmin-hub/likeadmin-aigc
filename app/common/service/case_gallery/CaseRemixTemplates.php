@@ -182,22 +182,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     {
         // Promoted product photos still need the same visual adaptation as their tenant overrides.
         if (!empty($defaults[$row['id']]['adapt_builtin_product'])) $row['adapt_builtin_product'] = true;
-        if ($row['id'] === HomeTravelRecipe::ID
-            && hash('sha256', $row['story']) === 'abc45c7d2ed318d4c05b5cdab0786e55fd505d251a33b295cafe3535e79ddfe5'
-            && hash('sha256', json_encode($row['variables'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) === '016d3d72129136e258914155ba8c206d2969822ca6f690634813e860d5cfbb01') {
-            $latest = $defaults[$row['id']];
-            $row['story'] = $latest['story'];
-            $row['variables'] = $latest['variables'];
-            $row['product_replacement_fallbacks'] = $latest['product_replacement_fallbacks'];
-            if (hash('sha256', $row['brief']) === 'df528a24b615d3ba92ace72f077cc228c9896f64351249561f880ed1049f91c4') {
-                $row['brief'] = $latest['brief'];
-                $row['version']++;
-            }
-            $row['version']++;
-        }
-        if ($row['id'] === HomeTravelRecipe::ID && hash('sha256', $row['brief']) === '97d0348c6b545b2c1e5344a95d725ea41a78621417c61b60dbc8ceeb52a6035c') {
-            $row['brief'] = $defaults[$row['id']]['brief'];
-            $row['version']++;
+        if ($row['id'] === HomeTravelRecipe::ID) {
+            $row = HomeTravelRecipe::upgrade($row, $defaults[$row['id']]);
         }
         if ($row['id'] === RunningShoeRecipe::ID && $row['kind'] === 'video') {
             $row = RunningShoeRecipe::inlineLegacyShots($row, $defaults[$row['id']]);

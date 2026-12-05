@@ -1102,7 +1102,12 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($row['brief'], $public['brief']);
         self::assertArrayNotHasKey('source', $public);
         self::assertSame($row['story'], $admin['story']);
-        self::assertSame(['product_name','audience','benefit','usp','offer','cta','brand_colors'], array_column($public['variables'], 'key'));
+        $keys = ['product_name','audience','benefit','usp','brand_colors','offer'];
+        self::assertSame($keys, array_column($public['variables'], 'key'));
+        self::assertSame($keys, array_column($admin['variables'], 'key'));
+        preg_match_all('/\{\{(\w+)\}\}/', $public['brief'], $slots);
+        self::assertSame($keys, $slots[1]);
+        self::assertStringContainsString('优惠活动（选填）：{{offer}}', $public['brief']);
         self::assertSame([true, true, [20], '9:16', '480p', 'bytedance-seedance-2-5'], [
             $public['builtin'], $public['single_product_reference'], $public['story_durations'], $public['ratio'],
             $public['quality'], $public['preferred_model_code']]);
@@ -1120,8 +1125,8 @@ final class CaseRemixTemplatesTest extends TestCase
         $defaults = array_column($admin['variables'], 'default', 'key');
         $example = preg_replace_callback('/\{\{(\w+)\}\}/', static fn($m) => $defaults[$m[1]], $admin['story']);
         self::assertStringContainsString($example, $compiled['prompt']);
-        self::assertStringNotContainsString($values['cta'], $compiled['prompt']);
-        $custom = ['usp'=>'三台设备一同充电','cta'=>'片尾单独添加'] + $values;
+        self::assertStringNotContainsString('后期行动号召', $compiled['prompt']);
+        $custom = ['usp'=>'三台设备一同充电','offer'=>''] + $values;
         $customParts = array_merge($parts, ["\n从打开行李箱的镜头开始。"]);
         [$customBrief] = Templates::resolveBrief($row, $customParts, $custom, []);
         $q = $input;
@@ -1132,7 +1137,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($customBrief, $display);
         self::assertStringContainsString('从打开行李箱的镜头开始。', $updated['prompt']);
         self::assertStringContainsString('字幕：“三台设备一同充电”', $updated['prompt']);
-        self::assertStringNotContainsString('片尾单独添加', $updated['prompt']);
+        self::assertStringNotContainsString('七五折', $updated['prompt']);
         self::assertStringNotContainsString($row['source']['prompt'], $compiled['prompt']);
         foreach (['0–2秒','2–14秒','14–20秒','仅限本周，打七五折','65W，比一副扑克牌还小','居家旅行，一个就够',
             '画面不出现价格或折扣文字','拔离插座后绝不能表现为仍在供电'] as $part) {
@@ -1156,7 +1161,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame([HomeTravelRecipe::FIELDS, [0=>'product']], [$schema,$roles]);
         $facts = ['product_details'=>'绿色随行杯', 'home_shot'=>'在书桌前喝咖啡', 'travel_sequence'=>'合上杯盖放进包中',
             'actions'=>'从包里取出杯子，在酒店窗旁喝水', 'detail_shot'=>'特写杯把和陶瓷釉面'];
-        $new = ['usp'=>'釉面杯把','cta'=>'看看这款随行杯'] + $row['product_replacement_fallbacks'] + $values;
+        $new = ['usp'=>'釉面杯把'] + $row['product_replacement_fallbacks'] + $values;
         $prepared = HomeTravelRecipe::prepare($row, $new, $facts, true, true);
         $prompt = Templates::render($prepared, $new);
         foreach ($facts as $value) self::assertStringContainsString($value, $prompt);

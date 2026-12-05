@@ -18,6 +18,51 @@ final class HomeTravelRecipe
         'detail_shot' => '用一句简体中文描述结尾特写可拍到的商品细节。不猜测性能、尺寸或品牌。',
     ];
 
+    /** Upgrade bundled text independently of tenant edits to the brief, shots or product defaults. */
+    public static function upgrade(array $row, array $latest): array
+    {
+        $briefEdition = [
+            'df528a24b615d3ba92ace72f077cc228c9896f64351249561f880ed1049f91c4' => 1,
+            '97d0348c6b545b2c1e5344a95d725ea41a78621417c61b60dbc8ceeb52a6035c' => 2,
+            '3793927c767d63987d2dffaadb33a0c4938486557638e63018df2b23e26f9c48' => 3,
+        ][hash('sha256', $row['brief'])] ?? 0;
+        $storyHash = hash('sha256', $row['story']);
+        $fields = array_column($row['variables'], null, 'key');
+        $latestFields = array_column($latest['variables'], null, 'key');
+        $jsonFlags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+        $english = $storyHash === 'abc45c7d2ed318d4c05b5cdab0786e55fd505d251a33b295cafe3535e79ddfe5'
+            && hash('sha256', json_encode($row['variables'], $jsonFlags)) === '016d3d72129136e258914155ba8c206d2969822ca6f690634813e860d5cfbb01';
+        $stockShots = false;
+        if ($storyHash === 'c3855fdb0d0ceff8d0debef9b4109893e4f48a08f0c425acc1eb0ef57e26207a') {
+            $shots = array_column(array_diff_key($fields, $latestFields, ['cta'=>true]), 'default', 'key');
+            ksort($shots);
+            $stockShots = hash('sha256', json_encode($shots, $jsonFlags)) === 'ad426d4f475d5612ca3f56d0d71256f2e04e9f33025897e62924b6b31f9e5914';
+        }
+        if (!$briefEdition && !$english && !$stockShots) return $row;
+        if ($briefEdition) $row['brief'] = $latest['brief'];
+        if ($english || $stockShots) $row['story'] = $latest['story'];
+        if ($english) {
+            $fields = $latestFields + $fields;
+            $row['product_replacement_fallbacks'] = $latest['product_replacement_fallbacks'] + ($row['product_replacement_fallbacks'] ?? []);
+        }
+        if ($stockShots && ($fields['usp']['default'] ?? '') === '功率达65W，插脚可折平，机身比一副扑克牌还小') {
+            $fields['usp']['default'] = $latestFields['usp']['default'];
+        }
+        if ($briefEdition) {
+            $oldLabels = ['product_name'=>'商品','audience'=>'目标受众','benefit'=>'产品好处','usp'=>'核心卖点','offer'=>'活动优惠','brand_colors'=>'品牌色'];
+            foreach ($oldLabels as $key => $label) {
+                if (($fields[$key]['label'] ?? '') === $label) $fields[$key]['label'] = $latestFields[$key]['label'];
+            }
+        }
+        // Keep any additional slots a site's own brief or storyboard still uses.
+        preg_match_all('/\{\{(\w+)\}\}/', $row['brief']."\n".$row['story'], $matches);
+        $used = array_flip($matches[1]);
+        $row['variables'] = array_values(array_intersect_key(array_replace($latestFields, $fields), $used));
+        $row['product_replacement_fallbacks'] = array_intersect_key($row['product_replacement_fallbacks'] ?? [], $used);
+        $row['version'] += $briefEdition ? 4 - $briefEdition : ($english ? 2 : 1);
+        return $row;
+    }
+
     /** Keep the editable CTA line in the user's draft and history, for the editor to add in post. */
     public static function generationBrief(string $template, string $brief, string $cta): string
     {
@@ -42,6 +87,13 @@ final class HomeTravelRecipe
                 }
                 $shots[$key] = preg_replace('/[。；]+$/u', '', $shot);
             }
+            // The simplified storyboard has a single product-specific paragraph. Older tenant-authored
+            // scripts may still use the individual shot slots below.
+            $details = implode('。', array_filter($shots)) ?: '参照当前商品的外观与结构，拍摄实际使用、收纳和取用的动作。';
+            $paragraph = '商品使用细节：'.$details;
+            $row['story'] = preg_replace_callback('/^商品使用细节：[^\r\n]*/mu',
+                static fn() => $paragraph, $row['story'], 1, $replaced);
+            if (!$replaced && !isset($defaults['product_details'])) $row['story'] .= "\n".$paragraph;
             // Quotes do not run recognition. They must still exclude actions specific to the sample.
             $overrides = [
                 'product_details' => $shots['product_details'] ?: '外形和表面质感以当前参考图为准',
@@ -64,6 +116,9 @@ final class HomeTravelRecipe
         if ($replacement || $sellingPoint !== ($defaults['usp'] ?? '')) {
             $overrides['caption'] = ($sellingPoint !== '' && $sellingPoint !== ($row['product_replacement_fallbacks']['usp'] ?? ''))
                 ? $sellingPoint : '在家用，出门也用。';
+        }
+        if ($sellingPoint === '' || $sellingPoint === ($row['product_replacement_fallbacks']['usp'] ?? '')) {
+            $row['story'] = str_replace('字幕：“{{usp}}”', '字幕：“在家用，出门也用。”', $row['story']);
         }
         foreach ($row['variables'] as &$field) {
             $key = $field['key'];
