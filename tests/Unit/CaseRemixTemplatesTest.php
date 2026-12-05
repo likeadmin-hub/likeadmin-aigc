@@ -5,6 +5,7 @@ use app\common\service\case_gallery\CaseProductVision;
 use app\common\service\case_gallery\RunningShoeRecipe;
 use app\common\service\case_gallery\ProductDetailReferences;
 use app\common\service\case_gallery\PalaceSkincareRecipe;
+use app\common\service\case_gallery\HomeTravelRecipe;
 use app\common\service\case_gallery\KitchenUnpackingRecipe;
 use app\common\service\case_gallery\ProductModelTrialRecipe;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
@@ -1085,6 +1086,54 @@ final class CaseRemixTemplatesTest extends TestCase
         $compile(['upload:product', $original[1]], []);
     }
 
+    public function testHomeTravelCompilesTheEntireEnglishExampleAndRewritesEveryProductShot(): void
+    {
+        $this->createCatalogDatabase('home_travel');
+        $id = HomeTravelRecipe::ID;
+        $row = Templates::defaults()[$id];
+        $public = array_column(Templates::rows(1, true), null, 'id')[$id];
+        $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
+        self::assertSame($row['source'], $admin['original_prompts']);
+        self::assertArrayNotHasKey('original_prompts', $public);
+        self::assertStringContainsString('[TARGET AUDIENCE]', $admin['original_prompts']['prompt_template']);
+        self::assertSame(['product_name','audience','benefit','usp','offer','cta','brand_colors'], array_column($public['variables'], 'key'));
+        self::assertSame([true, true, [20], '9:16', '480p', 'bytedance-seedance-2-5'], [
+            $public['builtin'], $public['single_product_reference'], $public['story_durations'], $public['ratio'],
+            $public['quality'], $public['preferred_model_code']]);
+        self::assertStringContainsString($row['shared_media']['poster']['uri'], $public['preview_poster_url']);
+        $values = array_column($public['variables'], 'default', 'key');
+        $parts = array_map(static fn($s) => str_starts_with($s, '{{') ? ['field'=>substr($s,2,-2)] : $s,
+            preg_split('/(\{\{\w+\}\})/', $row['brief'], -1, PREG_SPLIT_DELIM_CAPTURE));
+        [$text] = Templates::resolveBrief($row, $parts, $values, []);
+        $input = ['case_remix'=>['id'=>$id,'version'=>$row['version'],'values'=>$values,'brief_parts'=>json_encode($parts),
+            'brief_text'=>$text,'asset_ids'=>['template'],'asset_roles'=>['product']],
+            'reference_images'=>['product'], 'reference_assets'=>[['type'=>'image']], 'generation_method'=>'omni_reference'];
+        self::assertSame([[],[]], CaseRemixReferenceRecipe::visionPlan($row, ['template'], ['product'], false));
+        $compiled = Templates::generation(1, 'video', $input, true, $display, 1);
+        self::assertSame($text, $display);
+        self::assertStringContainsString($row['source']['prompt'], $compiled['prompt']);
+        self::assertSame([$public['reference_url']], $compiled['reference_images']);
+        $changed = $values;
+        $changed['usp'] = 'Three ports for my desk';
+        $prepared = HomeTravelRecipe::prepare($row, $changed, [], false, true);
+        self::assertStringContainsString('caption “Three ports for my desk”', Templates::render($prepared, $changed));
+        self::assertStringNotContainsString('deck of cards', Templates::render($prepared, $changed));
+        [$schema,$roles] = CaseRemixReferenceRecipe::visionPlan($row, ['upload:mug'], ['product'], false);
+        self::assertSame([HomeTravelRecipe::FIELDS, [0=>'product']], [$schema,$roles]);
+        $facts = ['product_details'=>'green travel mug', 'home_shot'=>'sip coffee at the desk', 'travel_sequence'=>'close the lid and pack it',
+            'actions'=>'unpack and drink by the hotel window', 'detail_shot'=>'show the handle and ceramic glaze'];
+        $new = ['usp'=>'A glazed handle','cta'=>'See the mug'] + $row['product_replacement_fallbacks'] + $values;
+        $prepared = HomeTravelRecipe::prepare($row, $new, $facts, true, true);
+        $prompt = Templates::render($prepared, $new);
+        foreach ($facts as $value) self::assertStringContainsString($value, $prompt);
+        foreach (['One thing for home + travel','caption “A glazed handle”','20s','2-14s','14-20s','no split screen','See the mug'] as $kept)
+            self::assertStringContainsString($kept, $prompt);
+        foreach (['65W','outlet','charger','Volta','prongs','laptop','cables','25%','deck of cards','{{'] as $old)
+            self::assertStringNotContainsString($old, $prompt);
+        $this->expectExceptionMessage('请提供能看清商品及其使用方式的参考图');
+        HomeTravelRecipe::prepare($row, $new, [], true, true);
+    }
+
     public function testDressTryOnKeepsTheSevenShotsAndRebindsGarmentPersonAndClaims(): void
     {
         $this->createCatalogDatabase('dress_try_on');
@@ -1905,9 +1954,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','home-travel-product-comparison'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(26, Templates::rows(2, true));
+        self::assertCount(27, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

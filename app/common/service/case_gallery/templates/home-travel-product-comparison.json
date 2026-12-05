@@ -1,0 +1,143 @@
+{
+  "id": "home-travel-product-comparison",
+  "version": 1,
+  "name": "日常与旅行场景对比",
+  "category": "电商广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "用{{product_name}}制作20秒居家与旅行对比短片。\n受众：{{audience}}\n产品好处：{{benefit}}\n核心卖点：{{usp}}\n品牌色：{{brand_colors}}\n活动目标：{{offer}}（不在画面中展示价格或折扣）。\n后期行动号召：{{cta}}（留给剪辑，成片只显示分镜指定的两句字幕）。",
+  "story": "Deliver a 20s vertical UGC ad comparing everyday at-home use and travel use of {{product_name}} (the exact product in @image1: {{product_details}}), emphasizing the USP of portability and convenience. Positioning: dual-use product for home and travel {{benefit}}. Visual direction: quick intercuts between the two scenes, every shot full-frame; no split screen, no stacked frames, no divider lines. Camera angle: medium close-ups in both scenes, smartphone handheld. Lighting: bright natural indoor for home, warm golden-hour window light for the hotel room. Background/environment: {{locations}}, both with {{brand_colors}} accents. Subject/action: one and the same person, {{audience}}: {{actions}}. {{continuity}} Color/mood: aspirational and practical. Advertising objective: increase purchase intent with limited-time {{offer}} (campaign goal only; no price or discount text appears in the video). Shot sequence & motion: 1) 0-2s hook: {{home_shot}}, caption “One thing for home + travel”; 2) 2-14s intercut actions: {{travel_sequence}}; 3) 14-20s product detail: {{detail_shot}} to show the USP ({{usp}}), caption “{{caption}}” On-screen text: only the two captions above, nothing else. Aspect ratio: 9:16. Platform/use case: in-feed ads and organic. Negative instructions: do not mimic competitor packaging, avoid contrived luxury props that feel staged, no split screen, no discount or price text, {{physical_rule}}.",
+  "source": {
+    "prompt": "Deliver a 20s vertical UGC ad comparing everyday at-home use and travel use of Volta 65W three-port foldable GaN charger (the exact product in @image1: a compact wall charger with fold-flat prongs that only works when plugged into a wall outlet), emphasizing the USP of portability and convenience. Positioning: dual-use product for home and travel — one pocket-sized charger that powers your laptop, phone and earbuds. Visual direction: quick intercuts between the two scenes, every shot full-frame; no split screen, no stacked frames, no divider lines. Camera angle: medium close-ups in both scenes, smartphone handheld. Lighting: bright natural indoor for home, warm golden-hour window light for the hotel room. Background/environment: home desk beside a kitchen counter with a visible wall outlet for the home scene; hotel room desk with a wall outlet beside the nightstand for the travel scene, both with graphite and electric blue accents. Subject/action: one and the same person, a remote worker in their early 30s: at home the charger sits plugged into the wall outlet with a USB-C cable running to the laptop and a second cable to the phone; they unplug it, fold the prongs flat and slip it into a bag pocket; in the hotel room they take it out, plug it into the wall outlet and connect laptop, phone and earbuds, then settle in to work. The charger is always either plugged into a wall outlet or being packed, never lying loose on the desk like a power bank. Color/mood: aspirational and practical. Advertising objective: increase purchase intent with limited-time 25% off, this week only (campaign goal only; no price or discount text appears in the video). Shot sequence & motion: 1) 0-2s hook: home desk shot of the charger plugged into the wall with cables attached, caption “One thing for home + travel”; 2) 2-14s intercut actions: unplug, fold prongs, pack; arrive, plug in, connect three devices; 3) 14-20s product detail: close-up of the charger in the wall outlet with three cables attached, then the hand unplugs it and holds it folded flat in the palm to show the USP (65W in a fold-flat body smaller than a deck of cards), caption “65W. Smaller than a deck of cards.” On-screen text: only the two captions above, nothing else. Aspect ratio: 9:16. Platform/use case: in-feed ads and organic. Negative instructions: do not mimic competitor packaging, avoid contrived luxury props that feel staged, no split screen, no discount or price text, no power bank, the charger never works unplugged.",
+    "prompt_template": "Deliver a 18-24s vertical UGC ad comparing everyday at-home use and travel use of [PRODUCT], emphasizing the USP of portability and convenience. Positioning: dual-use product for home and travel [PRODUCT BENEFIT]. Visual direction: two stacked frames (top: home, bottom: travel) or quick intercuts. Camera angle: medium close-ups for both frames, smartphone handheld. Lighting: bright natural indoor for home, golden hour or plane cabin ambient for travel. Background/environment: kitchen counter/home desk for top frame; hotel room or cafe for bottom frame, both with [BRAND COLORS] accents. Subject/action: same [TARGET AUDIENCE] packing product into bag, then using it comfortably in both scenes. Color/mood: aspirational and practical. Advertising objective: increase purchase intent with limited-time [OFFER]. Shot sequence & motion: 1) 0-2s hook text “One thing for home + travel”; 2) 2-14s parallel actions showing packing and quick use; 3) 14-20s product detail and [USP]; 20-24s CTA with [CTA]. Aspect ratio: 9:16. Platform/use case: in-feed ads and organic. Negative instructions: do not mimic competitor packaging, avoid contrived luxury props that feel staged."
+  },
+  "kind": "video",
+  "ratio": "9:16",
+  "quality": "480p",
+  "duration": 20,
+  "story_durations": [
+    20
+  ],
+  "sort": 70,
+  "status": 1,
+  "preview_kind": "video",
+  "reference_profile": "product",
+  "preferred_model_code": "bytedance-seedance-2-5",
+  "role_based_references": true,
+  "variables": [
+    {
+      "key": "product_name",
+      "label": "商品",
+      "default": "Volta 65W three-port foldable GaN charger"
+    },
+    {
+      "key": "audience",
+      "label": "目标受众",
+      "default": "a remote worker in their early 30s"
+    },
+    {
+      "key": "benefit",
+      "label": "产品好处",
+      "default": "— one pocket-sized charger that powers your laptop, phone and earbuds"
+    },
+    {
+      "key": "usp",
+      "label": "核心卖点",
+      "default": "65W in a fold-flat body smaller than a deck of cards"
+    },
+    {
+      "key": "offer",
+      "label": "活动优惠",
+      "default": "25% off, this week only"
+    },
+    {
+      "key": "cta",
+      "label": "后期行动号召",
+      "default": "Grab the deal before it ends"
+    },
+    {
+      "key": "brand_colors",
+      "label": "品牌色",
+      "default": "graphite and electric blue"
+    },
+    {
+      "key": "product_details",
+      "label": "商品外观与使用条件",
+      "default": "a compact wall charger with fold-flat prongs that only works when plugged into a wall outlet"
+    },
+    {
+      "key": "locations",
+      "label": "两处场景陈设",
+      "default": "home desk beside a kitchen counter with a visible wall outlet for the home scene; hotel room desk with a wall outlet beside the nightstand for the travel scene"
+    },
+    {
+      "key": "actions",
+      "label": "人物使用和收纳动作",
+      "default": "at home the charger sits plugged into the wall outlet with a USB-C cable running to the laptop and a second cable to the phone; they unplug it, fold the prongs flat and slip it into a bag pocket; in the hotel room they take it out, plug it into the wall outlet and connect laptop, phone and earbuds, then settle in to work"
+    },
+    {
+      "key": "continuity",
+      "label": "商品状态连续性",
+      "default": "The charger is always either plugged into a wall outlet or being packed, never lying loose on the desk like a power bank."
+    },
+    {
+      "key": "home_shot",
+      "label": "居家开场",
+      "default": "home desk shot of the charger plugged into the wall with cables attached"
+    },
+    {
+      "key": "travel_sequence",
+      "label": "使用与转场",
+      "default": "unplug, fold prongs, pack; arrive, plug in, connect three devices"
+    },
+    {
+      "key": "detail_shot",
+      "label": "结尾细节",
+      "default": "close-up of the charger in the wall outlet with three cables attached, then the hand unplugs it and holds it folded flat in the palm"
+    },
+    {
+      "key": "caption",
+      "label": "第二句字幕",
+      "default": "65W. Smaller than a deck of cards."
+    },
+    {
+      "key": "physical_rule",
+      "label": "使用条件",
+      "default": "no power bank, the charger never works unplugged"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "product_name": "the product in @image1",
+    "benefit": "for use at home and while travelling",
+    "usp": "the visible product design",
+    "brand_colors": "colors from the current product reference",
+    "offer": "no promotional offer",
+    "cta": "none"
+  },
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/home-travel-product-comparison-product-211adb04830f4933.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "poster": {
+      "uri": "uploads/builtin/case-gallery-shared/home-travel-product-comparison-poster-07053e51b4caa153.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/home-travel-product-comparison-preview-4cc9a32a384eff0d.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

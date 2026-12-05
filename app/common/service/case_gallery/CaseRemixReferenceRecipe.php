@@ -87,6 +87,9 @@ final class CaseRemixReferenceRecipe
         if (($template['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE && $roles !== ['product']) {
             throw new InvalidArgumentException('请选择一张口红商品图');
         }
+        if (($template['id'] ?? '') === HomeTravelRecipe::ID && $roles !== ['product']) {
+            throw new InvalidArgumentException('请选择一张商品参考图');
+        }
         return $roles;
     }
 
@@ -108,6 +111,9 @@ final class CaseRemixReferenceRecipe
             $definitions['product']['closing_detail'] = '仅描述结尾特写中可实拍的当前商品与可见内容物。内容物不可见时只描述已见的商品或包装，不能由配料、包装插画推测内部';
             $definitions['model'] = ['cat_a'=>'仅描述右侧提问猫参考图里这只猫的真实毛色、花纹、脸型、眼睛和体态；图片中没有猫填 null'];
             $definitions['second_model'] = ['cat_b'=>'仅描述左侧回答猫参考图里这只猫的真实毛色、花纹、脸型、眼睛和体态；图片中没有猫填 null'];
+        }
+        if (($template['id'] ?? '') === HomeTravelRecipe::ID) {
+            $definitions['product'] = HomeTravelRecipe::FIELDS;
         }
         if (BlackFridayHelicopterRecipe::applies($template)) {
             $definitions['product'] = BlackFridayHelicopterRecipe::FIELDS;
