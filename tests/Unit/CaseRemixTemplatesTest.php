@@ -880,7 +880,8 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertTrue($public['allow_supplemental_references']);
         self::assertStringEndsWith('-preview-87973310e5005afd.png', $master['shared_media']['preview']['uri']);
         self::assertNotSame($master['shared_media']['mask']['uri'], $master['shared_media']['preview']['uri']);
-        self::assertStringContainsString('第二张图提供人物相貌', $row['story']);
+        self::assertStringContainsString('相貌以第二张人物参考照为准', $row['story']);
+        self::assertSame('a4092470100fe17189c04708820ccd029667c445016943855b523442f11abfc1', hash('sha256', $row['story']));
         self::assertStringNotContainsString('蒙版', $row['story']);
         $oldInstruction = '局部编辑指令：第一张图是固定原作，第二张图提供人物相貌，后续图片只补充同一人的面部细节。仅在蒙版内替换脸型与五官，使眉眼、鼻唇及面部辨识特征与人物参考照相符。沿用原作的头部角度、视线、神态、妆面和脸部受光，让下颌边缘与原颈部自然衔接。蒙版外沿用原图像素，包括盘发、凤冠和垂珠、嫁衣与刺绣、姿态、手脚、铅笔线稿和原有手写字、纸张、画板、桌面物件及投影。';
         $row['story'] = $oldInstruction."\n\n我的自定义分镜";
@@ -888,7 +889,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $row['ratio'] = '9:16';
         Templates::save(1, $row);
         $upgraded = Templates::find(1, $id, Templates::defaults());
-        self::assertSame(explode("\n\n", $master['story'], 2)[0]."\n\n我的自定义分镜", $upgraded['story']);
+        self::assertSame('我的自定义分镜', $upgraded['story']);
         self::assertSame('9:16', Templates::find(1, $id, Templates::defaults())['ratio']);
     }
 

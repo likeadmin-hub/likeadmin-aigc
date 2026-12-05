@@ -202,10 +202,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $row['product_replacement_fallbacks'] = HandheldFashionPosterRecipe::FALLBACKS;
         }
         if ($row['id'] === self::BRIDAL_PORTRAIT) {
-            // Upgrade the old bundled mask instruction even when a tenant has edited the following story.
+            // Remove only a bundled edit preamble. Keep a tenant's following storyboard byte for byte.
             [$instruction, $story] = array_pad(explode("\n\n", $row['story'], 2), 2, null);
-            if (hash('sha256', $instruction) === '015c20a5f1509c6f221b0b334b7e2194a4d00b31ecc5e60aa56cf22e2ba7a52c') {
-                $row['story'] = explode("\n\n", $defaults[$row['id']]['story'], 2)[0].($story === null ? '' : "\n\n".$story);
+            if (in_array(hash('sha256', $instruction), [
+                '015c20a5f1509c6f221b0b334b7e2194a4d00b31ecc5e60aa56cf22e2ba7a52c',
+                '3075543b96208bc142fcdfb7b6fca1555f7bf662fb38d209c3a40d4f7b7f6055',
+                'ceaf84d0249a74767fc839691e7c5901a634be99561fd7bdc0d146aa8675d780',
+            ], true)) {
+                $row['story'] = $story ?? $defaults[$row['id']]['story'];
                 $row['version']++;
             }
         }
