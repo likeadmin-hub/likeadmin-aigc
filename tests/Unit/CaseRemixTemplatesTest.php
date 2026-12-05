@@ -1201,6 +1201,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $new = $compile(['upload:product','upload:dropper'],$facts+['detail_match'=>'compatible','detail_view'=>'瓶口的玻璃滴管'],true,$replacement);
         self::assertSame([2],array_keys(array_diff_assoc($new,$base)));
         foreach (['精华液','透明瓶身','瓶口的玻璃滴管','皇上心头好'] as $text) self::assertStringContainsString($text,$new[2]);
+        self::assertStringContainsString('贵妃说：“姐姐瞧，我用的就是精华液。在这冷宫，本宫也依旧是皇上心头好。”',$new[2]);
         foreach (['面霜','蓝色','银色','膏体','鱼子酱','不添加','{{'] as $old) self::assertStringNotContainsString($old,implode('', $new));
         $set = $compile(['upload:set'],array_replace($facts,['presentation'=>'placed','product_details'=>'金色礼盒']),true,$replacement);
         self::assertSame([2],array_keys(array_diff_assoc($set,$base)));

@@ -84,7 +84,7 @@ final class PalaceSkincareRecipe
         $detail = ($facts['detail_match'] ?? '') === 'compatible' ? self::phrase($facts['detail_view'] ?? '') : '';
         $row['detail_shot'] = $sampleDetail ? '切开盖微距，指尖轻挑乳白色膏体，表面形成柔软的小尖峰。'
             : ($detail === '' ? '' : '局部特写对准'.$detail.'。');
-        $row['visible_phrase'] = $sampleDetail ? '瞧这细腻膏体' : $detail;
+        $row['sample_detail'] = $sampleDetail;
         if ($productChanged && ($facts['presentation'] ?? '') !== 'handheld') {
             $row['story'] = str_replace(self::REVEAL, '她侧身让开，用手势将皇后的视线引向护肤品。', $row['story']);
         }
@@ -106,15 +106,16 @@ final class PalaceSkincareRecipe
         $feature = self::phrase($values['approved_feature'] ?? '');
         if (in_array($feature, ['不添加','无','待确认'], true)) $feature = '';
         if (self::spokenLength($name) > 15) $name = '这款护肤品';
-        $candidates = [$feature, $row['visible_phrase'] ?? '', $appearance, '姐姐且看'];
-        $line = $name;
-        foreach ($candidates as $candidate) {
-            if ($candidate !== '' && self::spokenLength($name.$candidate.self::SIGNATURE) <= 30) {
-                $line .= '，'.$candidate;
-                break;
-            }
+        if ($feature === '' && !empty($row['sample_detail'])) $feature = '瞧这细腻膏体';
+        if ($feature !== '' && self::spokenLength($name.$feature.self::SIGNATURE) <= 30) {
+            $line = $name.'，'.$feature.'。';
+        } else {
+            // A visual description such as “瓶口的玻璃滴管” belongs in the close-up, not verbatim in dialogue.
+            $line = '我用的就是'.$name.'。';
+            if (self::spokenLength('姐姐瞧'.$line.self::SIGNATURE) <= 30) $line = '姐姐瞧，'.$line;
+            if (self::spokenLength($line.'在这冷宫'.self::SIGNATURE) <= 30) $line .= '在这冷宫，';
         }
-        $slots[$stockLine] = '“'.$line.'。'.self::SIGNATURE.'”';
+        $slots[$stockLine] = '“'.$line.self::SIGNATURE.'”';
         return strtr(trim($row['story']), $slots);
     }
 
