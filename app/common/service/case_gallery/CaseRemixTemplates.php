@@ -6,6 +6,7 @@ namespace app\common\service\case_gallery;
 use app\common\service\app\TenantImageTemplateCatalog;
 use app\common\service\app\StudioBuiltinCatalog;
 use app\common\service\FileService;
+use app\common\service\power\MarketImageModelRuntimeService;
 use app\common\service\WorkspaceMediaPickerService;
 use app\common\enum\FileEnum;
 use think\facade\Db;
@@ -20,11 +21,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const LYCHEE = 'sea-salt-lychee-sparkling';
     private const FIGURE_BOX = 'collectible-figure-box';
     private const SPATIAL_POSTER = 'spatial-editorial-portrait';
+    private const BRIDAL_PORTRAIT = 'paper-bridal-portrait';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
-        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER,
+        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
         ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
@@ -80,6 +82,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $row['preview_poster_url'] = self::fileUrl($tenant, $poster);
             }
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
+            if ($row['id'] === self::BRIDAL_PORTRAIT) {
+                $row['face_edit_model_code'] = $defaults[self::BRIDAL_PORTRAIT]['preferred_model_code'];
+            }
             if ($row['id'] === SummerCanRecipe::ID) $row['featured_can_reference'] = true;
             if (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true)) $row['allow_supplemental_references'] = true;
             if (($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE) $row['single_product_reference'] = true;
@@ -384,11 +389,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 throw new InvalidArgumentException('手持产品遮眼海报使用3:4竖幅图片');
             }
             if ($profile === CaseRemixReferenceRecipe::CHARACTER_PROFILE) {
-                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER], true) ? 'image' : 'video';
+                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT], true) ? 'image' : 'video';
                 if ($fields['kind'] !== $expectedKind || ($id !== self::SPATIAL_POSTER && $fields['variables']) || $fields['model_reference_file_id']) {
                     throw new InvalidArgumentException('请保留模板生成类型，并使用主角参考图');
                 }
                 if ($id === self::SPATIAL_POSTER && $fields['ratio'] !== '9:16') throw new InvalidArgumentException('空间编辑人像海报使用9:16竖幅');
+                if ($id === self::BRIDAL_PORTRAIT && $fields['ratio'] !== '4:5') throw new InvalidArgumentException('东方嫁衣底图使用4:5竖幅');
                 if ($id === self::FIGURE_BOX && $fields['ratio'] !== '4:5') throw new InvalidArgumentException('收藏人物包装盒使用4:5竖幅');
             }
             if ($profile === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE && ($fields['kind'] !== 'image' || $fields['model_reference_file_id'])) {
@@ -835,6 +841,19 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $assets[$index] = ['type'=>'image', 'uri'=>$uri, 'url'=>$uri] + array_intersect_key($asset, array_flip(['role','field','generation_method','reference_slot_id']));
                 $params['reference_assets'] = $assets;
             }
+        }
+        if ($row['id'] === self::BRIDAL_PORTRAIT) {
+            $master = $defaults[self::BRIDAL_PORTRAIT];
+            $selection = MarketImageModelRuntimeService::selectionSnapshot($tenant, $params);
+            if ($selection['model_code'] !== $master['preferred_model_code']) {
+                throw new InvalidArgumentException('请选择支持此人脸蒙版的模板模型');
+            }
+            $params['channel'] = $params['model_id'] = 'market_image_model:'.$selection['product_id'];
+            // These two files share pixel coordinates. A tenant's display cover cannot replace the edit master.
+            array_unshift($params['reference_images'], self::fileUrl($tenant, $master['shared_media']['preview']));
+            $mask = self::fileUrl($tenant, $master['shared_media']['mask']);
+            $params['mask_url'] = $mask;
+            $params['provider_params'] = ['mask_url'=>$mask];
         }
         unset($params['case_remix']);
         return $params;
