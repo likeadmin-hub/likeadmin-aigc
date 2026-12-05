@@ -771,12 +771,26 @@ final class CaseRemixTemplatesTest extends TestCase
             $card['allow_supplemental_references'], $card['story'], $card['variables'],
         ]);
         self::assertNotSame($card['preview_url'], $card['reference_url']);
-        $brief = '商品朝向参考主图，补图展示瓶盖。';
+        $default = Templates::defaults()[$id];
+        $source = $default['source']['prompt'];
+        self::assertSame('8739a126dfe0537ee76042c85691567c9c75507727295ca81ffd27899834b092', hash('sha256', $source));
+        self::assertFalse($card['allow_prompt_enhancement']);
+        $brief = $card['brief'];
         $input = ['id'=>$id, 'version'=>$card['version'], 'asset_ids'=>['template'], 'asset_roles'=>['product'],
             'values'=>[], 'brief_parts'=>json_encode([$brief]), 'brief_text'=>$brief];
         $params = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>['sample']], true, $display, 1);
         self::assertSame([$card['reference_url']], $params['reference_images']);
         self::assertSame($brief, $display);
+        self::assertSame($source, $params['prompt']);
+        $input['brief_text'] = '保温杯侧面标有“500 ml”';
+        $input['brief_parts'] = json_encode([$input['brief_text']]);
+        $input['enhance_brief'] = true;
+        $edited = Templates::generation(1, 'image', ['case_remix'=>$input,'reference_images'=>['sample']], true, $display, 1);
+        $original = json_decode($source, true, 512, JSON_THROW_ON_ERROR);
+        $expected = $original;
+        $expected['input']['product_identification_notes'] = $input['brief_text'];
+        self::assertSame($expected, json_decode($edited['prompt'], true, 512, JSON_THROW_ON_ERROR));
+        self::assertSame($input['brief_text'], $display);
         $ids = ['upload:result:11','upload:result:12'];
         $roles = ['product','extra'];
         $input['asset_ids'] = $ids;
@@ -784,7 +798,13 @@ final class CaseRemixTemplatesTest extends TestCase
         $photos = ['uploads/bottle.png','uploads/cap.png'];
         $params = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>$photos], false, $display);
         self::assertSame($photos, $params['reference_images']);
-        foreach (['两只手','磨砂玻璃','第1张图','瓶盖'] as $text) self::assertStringContainsString($text, $params['prompt']);
+        $expected['input']['product_detail_references'] = 'The first image identifies the product. Additional images show details of the same product.';
+        self::assertSame($expected, json_decode($params['prompt'], true, 512, JSON_THROW_ON_ERROR));
+        $tenantStory = '本站定制的摄影分镜';
+        Templates::save(1, array_replace($default, ['story'=>$tenantStory]));
+        $local = Templates::find(1, $id, Templates::defaults());
+        self::assertSame($tenantStory, $local['story']);
+        self::assertArrayNotHasKey('allow_prompt_enhancement', $local);
         self::assertStringNotContainsString('电脑', $params['prompt']);
         self::assertSame([[],[]], CaseRemixReferenceRecipe::visionPlan($card, $ids, $roles, false));
         self::assertSame([[],$roles], CaseRemixReferenceRecipe::visionPlan($card, $ids, $roles, true));

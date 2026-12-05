@@ -22,7 +22,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const SHARED_DEFINITIONS = [
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
-        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, 'frosted-glass-floating-product',
+        CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID,
         ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
@@ -35,6 +35,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $rows = [];
             foreach (self::SHARED_DEFINITIONS as $name) {
                 $row = json_decode(file_get_contents(__DIR__.'/templates/'.$name.'.json'), true, 512, JSON_THROW_ON_ERROR);
+                $row['story'] ??= $row['source']['prompt'];
                 if (isset($row['shared_media'])) $row['shared_media'] = array_map([StudioBuiltinCatalog::class,'publicAsset'], $row['shared_media']);
                 $rows[$row['id']] = $row;
             }
@@ -136,6 +137,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             'model_reference_file_id'=>$row['model_reference_file_id'] ?? 0,
             'second_model_reference_file_id'=>$row['second_model_reference_file_id'] ?? 0,
             'product_replacement_fallbacks'=>$row['product_replacement_fallbacks'] ?? []]
+            + array_intersect_key($row, ['allow_prompt_enhancement'=>true])
             + ($row['id'] === HomeTravelRecipe::ID ? ['story'=>$row['story']] : [])
             + ($row['id'] === SummerCanRecipe::ID ? ['brief'=>$row['brief']] : []);
     }
@@ -186,6 +188,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
+        if ($row['id'] === FrostedProductPhotoRecipe::ID) $row = FrostedProductPhotoRecipe::upgrade($row, $defaults[$row['id']]);
         // Promoted product photos still need the same visual adaptation as their tenant overrides.
         if (!empty($defaults[$row['id']]['adapt_builtin_product'])) $row['adapt_builtin_product'] = true;
         if ($row['id'] === HomeTravelRecipe::ID) {
@@ -454,7 +457,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return preg_replace_callback(self::SLOT, static fn($match) => $values[$match[1]], trim($text));
     }
 
-    public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false, ?array $observations = null, ?string &$editorBrief = null, string $direction = ''): string
+    public static function render(array $row, array $input, ?string $editedBrief = null, bool $productImage = false, bool $resolvedFields = false, ?array $observations = null, ?string &$editorBrief = null, string $direction = '', int $referenceCount = 1): string
     {
         $public = array_column(self::briefVariables($row), 'default', 'key');
         $defaults = array_column($row['variables'], 'default', 'key');
@@ -473,6 +476,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $editorBrief = $brief;
         if ($row['id'] === HomeTravelRecipe::ID) $brief = HomeTravelRecipe::generationBrief($row['brief'], $brief, self::text($values, 'cta', 500));
         $catalogDefaults = self::defaults();
+        if ($row['id'] === FrostedProductPhotoRecipe::ID && $row['story'] === $catalogDefaults[$row['id']]['story']) {
+            $note = $brief === $catalogDefaults[$row['id']]['brief'] ? '' : $brief;
+            return FrostedProductPhotoRecipe::render($row['story'], $note, $referenceCount);
+        }
         $productRecipe = self::usesProductRecipe($row, $catalogDefaults);
         if ($productRecipe) {
             [$brief, $values] = OsmanthusProductRecipe::adapt($row, $values, $brief, $brief !== self::substitute($row['brief'], $values), $productImage, $resolvedFields, $observations);
@@ -751,7 +758,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $displayBrief = $row['brief'];
         } else {
             $params['prompt'] = self::render($row, $values, $brief, $productImage,
-                $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction);
+                $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction, $referenceCount);
         }
         if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID], true) || $palace || $cats || $catCall) $displayBrief = $defaultBrief;
         if (($lipstick || $characterOnly) && $subjectWithExtras) {
