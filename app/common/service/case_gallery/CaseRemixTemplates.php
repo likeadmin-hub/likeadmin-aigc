@@ -22,6 +22,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const NYC_FASHION = 'nyc-crosswalk-fashion';
     private const SNEAKER = 'low-angle-sneaker';
     private const LYCHEE = 'sea-salt-lychee-sparkling';
+    private const BRAND_IDENTITY = 'brand-identity-six-panel';
     private const PARTY_GRID = 'direct-flash-party-grid';
     private const FIGURE_BOX = 'collectible-figure-box';
     private const SPATIAL_POSTER = 'spatial-editorial-portrait';
@@ -31,7 +32,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -202,6 +203,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
+        if ($row['id'] === self::BRAND_IDENTITY) {
+            $row['uses_brand_logo'] = true;
+            $row['allow_prompt_enhancement'] = false;
+        }
         if (($row['reference_profile'] ?? '') === HandheldFashionPosterRecipe::PROFILE) {
             $row['allow_prompt_enhancement'] = false;
             $row['product_replacement_fallbacks'] = HandheldFashionPosterRecipe::FALLBACKS;
@@ -516,7 +521,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $values = $defaults;
         foreach ($public as $key => $default) {
             $value = self::text($input, $key, 500);
-            if ($value !== '') $values[$key] = $value;
+            if ($value !== '' || ($row['id'] === self::BRAND_IDENTITY && array_key_exists($key, $input))) $values[$key] = $value;
         }
         if ($row['id'] === GarmentTryOnRecipe::ID && $editedBrief !== null && self::text($input, 'approved_feature', 500) === '') {
             $values['approved_feature'] = '不添加';
@@ -526,6 +531,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         $brief = $editedBrief ?? self::substitute($row['brief'], $values);
         $editorBrief = $brief;
+        if ($row['id'] === self::BRAND_IDENTITY) {
+            $story = self::substitute($row['story'], $values);
+            return $brief === self::substitute($row['brief'], $values) ? $story : $story."\n\n".$brief;
+        }
         if ($row['id'] === HomeTravelRecipe::ID) $brief = HomeTravelRecipe::generationBrief($row['brief'], $brief, self::text($values, 'cta', 500));
         $catalogDefaults = self::defaults();
         if ($row['id'] === FrostedProductPhotoRecipe::ID && $row['story'] === $catalogDefaults[$row['id']]['story']) {

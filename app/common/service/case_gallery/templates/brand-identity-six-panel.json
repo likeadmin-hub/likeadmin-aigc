@@ -1,0 +1,54 @@
+{
+  "id": "brand-identity-six-panel",
+  "version": 1,
+  "name": "品牌视觉识别六格展示",
+  "category": "品牌广告",
+  "brief": "用我的 Logo 制作一张六格品牌视觉展示图。\n品牌名称：{{brand_name}}\n品牌色：{{brand_colors}}",
+  "story": "Create an ultra-realistic premium brand identity presentation for a modern lifestyle and creative brand whose brand name is “{{brand_name}}”. Typeset the supplied name exactly wherever a separate wordmark appears, including below the primary logo. If the name is empty, omit the separate wordmark.\n\nUse the brand logo from the first uploaded image in all six panels. Preserve its outline, proportions, internal shapes, lettering and negative space when embroidering, printing or drawing its construction grid. Additional references may clarify the same mark. The background of the logo reference is not part of the mark. The logo should feel modern, architectural, confident, clean, and memorable.\n\nApply the following brand colors throughout: {{brand_colors}}. Use the specified color roles and HEX values where supplied. If only one color is given, use it as the primary and derive lighter and darker tones for contrast. If the palette is empty, use the logo colors with neutral backgrounds.\n\nCreate a unique supporting brand pattern based on thin diagonal lines, repeated elements derived from the supplied logo’s contours, intersecting geometric paths, and subtle modular grid structures. Use the pattern sparingly across packaging and brand applications so the identity feels cohesive rather than simply placing the logo on every object.\n\nPresent the identity in the same clean 2-column × 3-row editorial grid structure:\n\nTop Left — Branded Cap Mockup:\nA premium primary-color baseball cap photographed against a soft secondary-color studio background. Subtly embroider the supplied logo on the front with contrasting thread from the palette. Realistic fabric texture, stitching, curved brim, natural shadows, and premium product-photography lighting.\n\nTop Right — Primary Logo Presentation:\nA solid primary-color background with the large supplied logo centered in the contrasting secondary color. Minimal, bold, perfectly balanced, with generous negative space.\n\nMiddle Left — Premium Packaging / Stationery:\nA sophisticated rectangular presentation box or stationery package photographed from above. Divide the surface using the primary and secondary colors with subtle accents from the palette. Integrate the supplied logo and the newly created diagonal geometric pattern. Add minimal typography and refined grid alignment.\n\nMiddle Right — Branded Ceramic Mug:\nA glossy primary-color ceramic coffee mug positioned dynamically on a minimal secondary-color architectural pedestal. Apply the supplied logo in the contrasting secondary color. Use soft directional sunlight, realistic reflections, elegant shadows, and premium lifestyle photography.\n\nBottom Left — Logo Construction Grid:\nShow the supplied logo enlarged over a clean secondary-color background with faint geometric construction lines, alignment guides, angles, circles, diagonal measurements, and modular proportions demonstrating how the logo was mathematically constructed. Keep the final logo in the primary color.\n\nBottom Right — Apparel Mockup:\nA neatly folded premium primary-color T-shirt against a slightly darker shade of the primary color. Add a secondary-color collar detail and place a small version of the supplied logo centrally on the chest. Realistic cotton fabric folds, soft shadows, subtle texture, and polished editorial presentation.\n\nMaintain a minimal Swiss-inspired brand-design aesthetic, strong geometric hierarchy, consistent margins, precise alignment, sophisticated negative space, premium materials, realistic shadows, subtle depth, high-end product mockup photography, and professional branding-agency presentation quality.\n\nThe final image should feel like a complete contemporary identity system for the supplied brand, not simply a recolored version of the reference.\n\nStyle: ultra-realistic brand mockups, minimal luxury branding, modern graphic design, geometric identity system, editorial presentation, sophisticated art direction, photorealistic materials, clean studio lighting, high detail, professional Behance-style case study.\n\nLayout: seamless 2 × 3 grid\nQuality: ultra-high resolution, sharp typography, accurate logo reproduction across every mockup, consistent branding throughout.",
+  "source": {
+    "prompt": "Create an ultra-realistic premium brand identity presentation for a modern lifestyle and creative brand called “NIVARO.”\n\nDevelop a completely original minimalist logo for NIVARO. Create an elegant geometric “N” monogram made from two interlocking angular ribbon forms, with strong negative-space construction. The logo should feel modern, architectural, confident, clean, and memorable. It must not resemble the V-shaped symbol from the reference image.\n\nReplace the green-and-white identity with a sophisticated new color system:\n\nDeep cobalt blue as the dominant brand color\n\nWarm ivory as the secondary background color\n\nSoft electric-blue accents\n\nSmall touches of charcoal black where appropriate\n\nCreate a unique supporting brand pattern based on thin diagonal lines, repeated angular N-shaped elements, intersecting geometric paths, and subtle modular grid structures. Use the pattern sparingly across packaging and brand applications so the identity feels cohesive rather than simply placing the logo on every object.\n\nPresent the identity in the same clean 2-column × 3-row editorial grid structure:\n\nTop Left — Branded Cap Mockup:\nA premium deep cobalt-blue baseball cap photographed against a soft warm-ivory studio background. Place the white NIVARO geometric N monogram subtly embroidered on the front. Realistic fabric texture, stitching, curved brim, natural shadows, and premium product-photography lighting.\n\nTop Right — Primary Logo Presentation:\nA solid deep cobalt-blue background with the large NIVARO geometric N monogram centered in warm ivory. Minimal, bold, perfectly balanced, with generous negative space.\n\nMiddle Left — Premium Packaging / Stationery:\nA sophisticated rectangular presentation box or stationery package photographed from above. Divide the surface using cobalt blue, ivory, and subtle electric-blue accents. Integrate the NIVARO monogram and the newly created diagonal geometric pattern. Add minimal typography and refined grid alignment.\n\nMiddle Right — Branded Ceramic Mug:\nA glossy cobalt-blue ceramic coffee mug positioned dynamically on a minimal ivory architectural pedestal. Apply the NIVARO monogram in warm ivory. Use soft directional sunlight, realistic reflections, elegant shadows, and premium lifestyle photography.\n\nBottom Left — Logo Construction Grid:\nShow the NIVARO monogram enlarged over a clean warm-ivory background with faint geometric construction lines, alignment guides, angles, circles, diagonal measurements, and modular proportions demonstrating how the logo was mathematically constructed. Keep the final logo in cobalt blue.\n\nBottom Right — Apparel Mockup:\nA neatly folded premium cobalt-blue T-shirt against a slightly darker blue background. Add a warm-ivory collar detail and place a small NIVARO monogram centrally on the chest. Realistic cotton fabric folds, soft shadows, subtle texture, and polished editorial presentation.\n\nMaintain a minimal Swiss-inspired brand-design aesthetic, strong geometric hierarchy, consistent margins, precise alignment, sophisticated negative space, premium materials, realistic shadows, subtle depth, high-end product mockup photography, and professional branding-agency presentation quality.\n\nThe final image should feel like a complete contemporary identity system for NIVARO, not simply a recolored version of the reference.\n\nStyle: ultra-realistic brand mockups, minimal luxury branding, modern graphic design, geometric identity system, editorial presentation, sophisticated art direction, photorealistic materials, clean studio lighting, high detail, professional Behance-style case study.\n\nAspect ratio: 1:1 square\nLayout: seamless 2 × 3 grid\nQuality: ultra-high resolution, sharp typography, accurate logo reproduction across every mockup, consistent branding throughout."
+  },
+  "kind": "image",
+  "ratio": "1:1",
+  "duration": 0,
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2.6",
+  "sort": 59,
+  "status": 1,
+  "preview_kind": "image",
+  "role_based_references": true,
+  "reference_profile": "product_photo",
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "variables": [
+    {
+      "key": "brand_name",
+      "label": "品牌名称",
+      "default": "NIVARO"
+    },
+    {
+      "key": "brand_colors",
+      "label": "品牌色",
+      "default": "主色深钴蓝，底色暖象牙白，强调色电蓝，少量炭黑"
+    }
+  ],
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/brand-identity-six-panel-logo-92600820418a2f34.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/brand-identity-six-panel-preview-66b4c078d7f5c59a.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}
