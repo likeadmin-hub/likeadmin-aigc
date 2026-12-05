@@ -9,10 +9,10 @@ final class CaseRemixReferenceRecipe
 {
     public const PRODUCT_PROFILE = 'product';
     public const PRODUCT_MODEL_PROFILE = 'product_model';
-    public const CONFIGURABLE_PROFILES = [self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE];
+    public const CONFIGURABLE_PROFILES = [self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE, RunningShoeRecipe::PROFILE];
     private const EXTRA = 'extra';
-    public const TEMPLATE_IDS = ['product'=>'template', 'model'=>'template:model', 'second_model'=>'template:second_model'];
-    public const FILE_FIELDS = ['product'=>'reference_file_id', 'model'=>'model_reference_file_id', 'second_model'=>'second_model_reference_file_id'];
+    public const TEMPLATE_IDS = ['product'=>'template', 'model'=>'template:model', 'second_model'=>'template:second_model', 'detail'=>'template:detail'];
+    public const FILE_FIELDS = ['product'=>'reference_file_id', 'model'=>'model_reference_file_id', 'second_model'=>'second_model_reference_file_id', 'detail'=>'model_reference_file_id'];
 
     public static function templateRole(string $id): ?string
     {
@@ -60,6 +60,7 @@ final class CaseRemixReferenceRecipe
         }
         $allowed = self::productOnly($template) ? ['product',self::EXTRA] : ['product','model',self::EXTRA];
         if (($template['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE) $allowed = [...array_keys(TwoCatsRecipe::ROLE_LABELS), self::EXTRA];
+        if (($template['reference_profile'] ?? '') === RunningShoeRecipe::PROFILE) $allowed = ['product', 'detail', self::EXTRA];
         $roles = [];
         foreach ($ids as $index => $id) {
             if (!is_string($id) || $id === '' || strlen($id) > 100) {
@@ -74,12 +75,14 @@ final class CaseRemixReferenceRecipe
             }
             $roles[] = $role;
         }
+        if (($template['reference_profile'] ?? '') === RunningShoeRecipe::PROFILE) RunningShoeRecipe::validateReferences($ids, $roles, $template);
         return $roles;
     }
 
     public static function visionPlan(array $template, array $ids, array $roles, bool $enhance): array
     {
         $profile = $template['reference_profile'] ?? '';
+        if ($profile === RunningShoeRecipe::PROFILE) return RunningShoeRecipe::visionPlan($template, $ids, $roles, $enhance);
         $definitions = match ($profile) {
             CatSnackCallRecipe::PROFILE => CatSnackCallRecipe::VISION_FIELDS,
             self::PRODUCT_PROFILE => self::PRODUCT_FIELDS,
@@ -140,6 +143,7 @@ final class CaseRemixReferenceRecipe
         }
         if ($profile === CatSnackCallRecipe::PROFILE) $uses['model'] = '小猫的毛色、脸型与体态';
         if ($profile === TwoCatsRecipe::PROFILE) $uses = TwoCatsRecipe::ROLE_LABELS + $uses;
+        if ($profile === RunningShoeRecipe::PROFILE) $uses = ['product'=>'商品主图，确定本次商品的外观与配色', 'detail'=>'同件商品的局部细节', self::EXTRA=>'补充创作风格'];
         $lines = [];
         foreach ($roles as $index => $role) {
             $lines[] = '第'.($index + 1).'张参考图用于'.$uses[$role];
