@@ -699,7 +699,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $id = 'phone-case-ugc-review';
         $source = $defaults[$id];
         self::assertSame('7acc435031190307967685ff07c7b86ce9a3444b0b69d0b60021c3c8629ac905', hash('sha256', $source['brief']));
-        self::assertSame('28e4c1e00e43919d4d3c6278e4190d96f61683d9277b656b4a8b753526be60d6', hash('sha256', $source['story']));
+        self::assertSame('28e4c1e00e43919d4d3c6278e4190d96f61683d9277b656b4a8b753526be60d6', hash('sha256', str_replace('15秒的UGC', '15秒的9:16竖屏UGC', $source['story'])));
         Templates::save(1, $source);
         $row = Templates::find(1, $id, $defaults);
         self::assertSame($source['story'], $row['story']);
@@ -1408,8 +1408,9 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($text, $display);
         $defaults = array_column($admin['variables'], 'default', 'key');
         $example = preg_replace_callback('/\{\{(\w+)\}\}/', static fn($m) => $defaults[$m[1]], $admin['story']);
-        // Digest of the complete v3 Chinese storyboard rendered with its original sample values.
-        self::assertSame('e5f7ee1d7e52837633c39e0e3bc6aa5b551efd7bca18d97b4e6cb9f4b4a42a7a', hash('sha256', $example));
+        // The sample storyboard differs from its original only in the two canvas directions.
+        self::assertSame('e5f7ee1d7e52837633c39e0e3bc6aa5b551efd7bca18d97b4e6cb9f4b4a42a7a', hash('sha256', str_replace(
+            ['制作一条20秒的用户原创', '用于信息流广告'], ['制作一条20秒的竖屏用户原创', '画面比例为9:16，用于信息流广告'], $example)));
         preg_match_all('/\{\{(\w+)\}\}/', $admin['story'], $storySlots);
         self::assertSame(['product_name','benefit','brand_colors','audience','offer','usp'], array_values(array_intersect($storySlots[1], $keys)));
         self::assertEqualsCanonicalizing(array_column($admin['variables'], 'key'), array_unique($storySlots[1]));
@@ -2265,6 +2266,21 @@ STORY;
         self::assertSame([5, 10, '本站自编的10秒镜头'], [$custom['version'], $custom['duration'], $custom['story']]);
         $this->expectExceptionMessage('请选择分镜支持的时长');
         Templates::save(1, array_replace($row, ['duration'=>10]));
+    }
+
+    public function testTenantCopyKeepsPrintedRatiosAndUsesTheSelectedCanvas(): void
+    {
+        $this->createCatalogDatabase('remix_canvas');
+        $id = 'spatial-editorial-portrait';
+        $row = Templates::defaults()[$id];
+        $row['story'] = "Create a 9:16 premium editorial portrait poster. Aspect ratio: 9:16.\n标题为“画面比例为9:16。”\n图案按1:7绘制。";
+        Db::name('tenant_config')->insert(['tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$id,
+            'value'=>json_encode($row, JSON_THROW_ON_ERROR)]);
+        $saved = Templates::find(1, $id, Templates::defaults());
+        self::assertSame("Create a premium editorial portrait poster. \n标题为“画面比例为9:16。”\n图案按1:7绘制。", $saved['story']);
+        foreach (Templates::defaults() as $builtin) {
+            self::assertDoesNotMatchRegularExpression('/(?:画面比例为|秒[，、]|portrait orientation |Create a |一张\h*)\d+[:：]\d+|\d+[:：]\d+\h*(?:竖版|竖屏|画幅)/u', $builtin['brief']."\n".$builtin['story'], $builtin['id']);
+        }
     }
 
     public function testBuiltinSourceNotesOnlyStoreCreativeText(): void

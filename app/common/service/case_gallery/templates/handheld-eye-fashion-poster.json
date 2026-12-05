@@ -87,6 +87,6 @@
       "type": "image"
     }
   },
-  "story": "A stunning high-fashion advertisement photo of {{person}} wearing a deep teal oversized hoodie with black and white geometric stripe accents, holding {{product}} up to cover {{possessive}} left eye, {{product_view}} facing the camera showcasing {{product_details}}, deep midnight teal solid background, {{top_brand}} logo in clean white badge at top center, bold white text at bottom reads '{{bottom_title}} — {{bottom_tagline}}', dramatic cinematic studio lighting, ultra sharp, 4K commercial photography quality, editorial fashion campaign style, professional color grading, luxury tech advertisement aesthetic, portrait orientation 3:4",
+  "story": "A stunning high-fashion advertisement photo of {{person}} wearing a deep teal oversized hoodie with black and white geometric stripe accents, holding {{product}} up to cover {{possessive}} left eye, {{product_view}} facing the camera showcasing {{product_details}}, deep midnight teal solid background, {{top_brand}} logo in clean white badge at top center, bold white text at bottom reads '{{bottom_title}} — {{bottom_tagline}}', dramatic cinematic studio lighting, ultra sharp, 4K commercial photography quality, editorial fashion campaign style, professional color grading, luxury tech advertisement aesthetic",
   "allow_prompt_enhancement": false
 }

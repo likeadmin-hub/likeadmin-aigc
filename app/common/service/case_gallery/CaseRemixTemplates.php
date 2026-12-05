@@ -40,8 +40,6 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             foreach (self::SHARED_DEFINITIONS as $name) {
                 $row = json_decode(file_get_contents(__DIR__.'/templates/'.$name.'.json'), true, 512, JSON_THROW_ON_ERROR);
                 $row['story'] ??= $row['source']['prompt'];
-                $row['brief'] = RemixCanvasFormat::omit($row['brief']);
-                $row['story'] = RemixCanvasFormat::omit($row['story']);
                 if (isset($row['shared_media'])) $row['shared_media'] = array_map([StudioBuiltinCatalog::class,'publicAsset'], $row['shared_media']);
                 $rows[$row['id']] = $row;
             }
@@ -222,8 +220,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $latest = $defaults[$row['id']];
             $row['story'] = $latest['story'];
             $row['duration'] = $latest['duration'];
-            $row['brief'] = preg_replace('/^按上传商品图制作10秒、3:4的生活分享开袋视频。/u',
-                '按上传商品图制作22秒、3:4的生活分享开袋视频。', $row['brief']);
+            $row['brief'] = preg_replace('/^按上传商品图制作10秒(?:、3:4)?的生活分享开袋视频。/u',
+                '按上传商品图制作22秒的生活分享开袋视频。', $row['brief']);
             if (($row['preferred_model_code'] ?? '') === 'minimax-h3') $row['preferred_model_code'] = $latest['preferred_model_code'];
             if (strtolower($row['quality'] ?? '') === '768p') $row['quality'] = $latest['quality'];
             $row['version']++;
