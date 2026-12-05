@@ -11,7 +11,7 @@ final class CaseRemixReferenceRecipe
     public const PRODUCT_PHOTO_PROFILE = 'product_photo';
     public const PRODUCT_MODEL_PROFILE = 'product_model';
     public const CHARACTER_PROFILE = 'single_character';
-    public const CONFIGURABLE_PROFILES = [LipstickFilmRecipe::PROFILE, BillboardPosterRecipe::PROFILE, self::CHARACTER_PROFILE, self::PRODUCT_PROFILE, self::PRODUCT_PHOTO_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE, ProductDetailReferences::PROFILE];
+    public const CONFIGURABLE_PROFILES = [HandheldFashionPosterRecipe::PROFILE, LipstickFilmRecipe::PROFILE, BillboardPosterRecipe::PROFILE, self::CHARACTER_PROFILE, self::PRODUCT_PROFILE, self::PRODUCT_PHOTO_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE, ProductDetailReferences::PROFILE];
     private const EXTRA = 'extra';
     public const TEMPLATE_IDS = ['character'=>'template:character', 'product'=>'template', 'model'=>'template:model', 'second_model'=>'template:second_model', 'detail'=>'template:detail'];
     public const FILE_FIELDS = ['character'=>'reference_file_id', 'product'=>'reference_file_id', 'model'=>'model_reference_file_id', 'second_model'=>'second_model_reference_file_id', 'detail'=>'model_reference_file_id'];
@@ -73,7 +73,8 @@ final class CaseRemixReferenceRecipe
             && (!is_array($provided) || !array_is_list($provided) || count($provided) !== count($ids)))) {
             throw new InvalidArgumentException('请核对参考素材顺序');
         }
-        if (($template['id'] ?? '') === SummerCanRecipe::ID && array_slice($provided ?? [], 0, 2) !== ['product', 'model']) {
+        if ((($template['id'] ?? '') === SummerCanRecipe::ID || ($template['reference_profile'] ?? '') === HandheldFashionPosterRecipe::PROFILE)
+            && array_slice($provided ?? [], 0, 2) !== ['product', 'model']) {
             throw new InvalidArgumentException('请依次选择商品图和人物图');
         }
         $allowed = self::productOnly($template) ? ['product',self::EXTRA] : ['product','model',self::EXTRA];
@@ -112,7 +113,7 @@ final class CaseRemixReferenceRecipe
         if (($template['id'] ?? '') === QuiltShowcaseRecipe::ID) return QuiltShowcaseRecipe::visionPlan($template, $ids, $roles, $enhance);
         if (($template['id'] ?? '') === SnackBagRecipe::ID) return SnackBagRecipe::visionPlan($template, $ids, $roles, $enhance);
         if ($profile === self::PRODUCT_PHOTO_PROFILE) return [[], $enhance ? $roles : []];
-        if ($profile === self::CHARACTER_PROFILE) return [[], []];
+        if (in_array($profile, [self::CHARACTER_PROFILE, HandheldFashionPosterRecipe::PROFILE], true)) return [[], []];
         if ($profile === LipstickFilmRecipe::PROFILE) return LipstickFilmRecipe::visionPlan($template, $ids);
         if ($profile === BillboardPosterRecipe::PROFILE) return BillboardPosterRecipe::visionPlan($template, $ids);
         if ($profile === ProductDetailReferences::PROFILE) return ProductDetailReferences::visionPlan($template, $ids, $roles, $enhance);
@@ -180,6 +181,7 @@ final class CaseRemixReferenceRecipe
     {
         $uses = ['product'=>'球鞋商品外观及可辨认的标识', 'model'=>'模特形象与穿搭', self::EXTRA=>'补充创作风格'];
         $profile = $template['reference_profile'] ?? '';
+        if ($profile === HandheldFashionPosterRecipe::PROFILE) return '';
         if (in_array($profile, self::CONFIGURABLE_PROFILES, true)) $uses['product'] = '商品外观及可辨认的标识';
         if ($profile === self::PRODUCT_MODEL_PROFILE) {
             $uses['model'] = in_array('model_styling', array_column($template['variables'], 'key'), true)
