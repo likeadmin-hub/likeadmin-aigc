@@ -879,6 +879,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringEndsWith('-preview-87973310e5005afd.png', $master['shared_media']['preview']['uri']);
         self::assertNotSame($master['shared_media']['mask']['uri'], $master['shared_media']['preview']['uri']);
         self::assertStringContainsString('第二张图提供人物相貌', $row['story']);
+        $row['version'] = $public['version'];
         $row['ratio'] = '9:16';
         $this->expectExceptionMessage('东方嫁衣底图使用4:5竖幅');
         Templates::save(1, $row);
