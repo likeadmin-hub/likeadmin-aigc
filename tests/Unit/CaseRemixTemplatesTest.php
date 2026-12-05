@@ -1179,8 +1179,8 @@ final class CaseRemixTemplatesTest extends TestCase
             'reference_images'=>['p','c'],'reference_assets'=>[['type'=>'image'],['type'=>'image']]];
         foreach ([1,2] as $tenant) {
             $out = Templates::generation($tenant,'video',$input,false,$display,1);
-            self::assertSame($brief,$display);
-            self::assertStringContainsString('“我能再吃一点小鱼饼干猫零食吗？”',$out['prompt']);
+            self::assertStringNotContainsString('小鱼饼干猫零食',$display);
+            self::assertStringNotContainsString('FISH BITES',$out['prompt']);
             preg_match_all('/“[^”]+”/u',$out['prompt'],$lines);
             self::assertCount(7,$lines[0]);
             $public = array_column(Templates::rows($tenant,true),null,'id')[$id];
