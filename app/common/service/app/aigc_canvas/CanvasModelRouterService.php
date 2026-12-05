@@ -210,7 +210,7 @@ class CanvasModelRouterService
             if ($product->isEmpty() || (string)$product['resource_type'] !== PowerMarketService::TYPE_MODEL || (string)$product['model_type'] !== 'image') {
                 throw new Exception('所选 SKU 不是可用的图片模型');
             }
-            if (IdeogramV3Generation::matches((string)$product['upstream_model_code'])) {
+            if (self::usesImageRuntimeSelection((string)$product['upstream_model_code'])) {
                 return self::resolveImageProductSku($tenantId, $product->toArray(), ['market_sku_id' => $skuId] + $params);
             }
             return self::marketRow($tenantId, $product->toArray(), $sku->toArray());
@@ -239,9 +239,14 @@ class CanvasModelRouterService
         return [];
     }
 
+    private static function usesImageRuntimeSelection(string $code): bool
+    {
+        return IdeogramV3Generation::matches($code) || $code === 'ideogram-character';
+    }
+
     private static function resolveImageProductSku(int $tenantId, array $product, array $params): array
     {
-        if (IdeogramV3Generation::matches((string)$product['upstream_model_code'])) {
+        if (self::usesImageRuntimeSelection((string)$product['upstream_model_code'])) {
             $selection = self::marketSelectionFromParams($params) + ['market_product_id' => (int)$product['id']];
             $snapshot = MarketImageModelRuntimeService::selectionSnapshot($tenantId, $selection);
             return [

@@ -127,6 +127,15 @@ final class MarketGenerationMaterials
         if ($candidates === []) throw new InvalidArgumentException('当前模型不支持所选生成方式');
         $assets = self::assets($request);
         $values = MarketGenerationSchema::array($request['provider_params'] ?? []);
+        // A single character reference cannot also count as the base image of a remix.
+        if (!empty($metadata['_ideogram_character']) && $key === '' && $native === '' && count($assets) <= 1
+            && !array_filter(array_intersect_key($values + $request, array_flip(['image_url', 'image_urls', 'mask_url', 'reference_mask_urls'])))
+            && in_array($assets[0]['field'] ?? '', ['', 'reference_image_urls'], true)
+            && in_array($assets[0]['role'] ?? 'reference_image', ['reference', 'reference_image'], true)) {
+            foreach ($candidates as $candidate) {
+                if ($candidate['native_mode'] === 'reference_to_image') return $candidate;
+            }
+        }
         $strictRoles=MarketGenerationReviewedContract::selected($metadata)!==null;
         $best = null; $score = -PHP_INT_MAX;
         foreach ($candidates as $mode) {
