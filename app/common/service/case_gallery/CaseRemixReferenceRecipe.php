@@ -8,9 +8,10 @@ use InvalidArgumentException;
 final class CaseRemixReferenceRecipe
 {
     public const PRODUCT_PROFILE = 'product';
+    public const PRODUCT_PHOTO_PROFILE = 'product_photo';
     public const PRODUCT_MODEL_PROFILE = 'product_model';
     public const CHARACTER_PROFILE = 'single_character';
-    public const CONFIGURABLE_PROFILES = [LipstickFilmRecipe::PROFILE, BillboardPosterRecipe::PROFILE, self::CHARACTER_PROFILE, self::PRODUCT_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE, ProductDetailReferences::PROFILE];
+    public const CONFIGURABLE_PROFILES = [LipstickFilmRecipe::PROFILE, BillboardPosterRecipe::PROFILE, self::CHARACTER_PROFILE, self::PRODUCT_PROFILE, self::PRODUCT_PHOTO_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE, ProductDetailReferences::PROFILE];
     private const EXTRA = 'extra';
     public const TEMPLATE_IDS = ['character'=>'template:character', 'product'=>'template', 'model'=>'template:model', 'second_model'=>'template:second_model', 'detail'=>'template:detail'];
     public const FILE_FIELDS = ['character'=>'reference_file_id', 'product'=>'reference_file_id', 'model'=>'model_reference_file_id', 'second_model'=>'second_model_reference_file_id', 'detail'=>'model_reference_file_id'];
@@ -62,7 +63,7 @@ final class CaseRemixReferenceRecipe
     public static function primaryRole(array $template): ?string
     {
         if (($template['reference_profile'] ?? '') === self::CHARACTER_PROFILE) return 'character';
-        if (($template['reference_profile'] ?? '') === LipstickFilmRecipe::PROFILE || self::flexibleProductVideo($template)) return 'product';
+        if (in_array($template['reference_profile'] ?? '', [LipstickFilmRecipe::PROFILE, self::PRODUCT_PHOTO_PROFILE], true) || self::flexibleProductVideo($template)) return 'product';
         return null;
     }
 
@@ -110,6 +111,7 @@ final class CaseRemixReferenceRecipe
         if (($template['id'] ?? '') === SummerCanRecipe::ID) return SummerCanRecipe::visionPlan($template, $ids, $roles, $enhance, $brief);
         if (($template['id'] ?? '') === QuiltShowcaseRecipe::ID) return QuiltShowcaseRecipe::visionPlan($template, $ids, $roles, $enhance);
         if (($template['id'] ?? '') === SnackBagRecipe::ID) return SnackBagRecipe::visionPlan($template, $ids, $roles, $enhance);
+        if ($profile === self::PRODUCT_PHOTO_PROFILE) return [[], $enhance ? $roles : []];
         if ($profile === self::CHARACTER_PROFILE) return [[], []];
         if ($profile === LipstickFilmRecipe::PROFILE) return LipstickFilmRecipe::visionPlan($template, $ids);
         if ($profile === BillboardPosterRecipe::PROFILE) return BillboardPosterRecipe::visionPlan($template, $ids);
@@ -165,6 +167,7 @@ final class CaseRemixReferenceRecipe
     {
         if (($template['id'] ?? '') === QuiltShowcaseRecipe::ID) return array_keys(QuiltShowcaseRecipe::FIELDS);
         return match ($template['reference_profile'] ?? '') {
+            self::PRODUCT_PHOTO_PROFILE => [],
             CatSnackCallRecipe::PROFILE => ['product_details','cat_appearance','table_display'],
             TwoCatsRecipe::PROFILE => ['product_details','cat_a','cat_b','closing_detail'],
             self::PRODUCT_PROFILE => ['product_details', 'brand_mark', 'liquid_appearance', 'burst_elements'],
@@ -189,6 +192,9 @@ final class CaseRemixReferenceRecipe
         if ($profile === CatSnackCallRecipe::PROFILE) $uses['model'] = '小猫的毛色、脸型与体态';
         if ($profile === TwoCatsRecipe::PROFILE) $uses = TwoCatsRecipe::ROLE_LABELS + $uses;
         if ($profile === ProductDetailReferences::PROFILE) $uses = ['product'=>'商品主图，确定本次商品的外观与配色', 'detail'=>'同件商品的局部细节', self::EXTRA=>'补充创作风格'];
+        if ($profile === self::PRODUCT_PHOTO_PROFILE) {
+            return count($roles) > 1 ? '第1张图确定唯一主商品，后续参考图仅补充同款商品的角度与可见细节，布景按拍摄要求重建。' : '第1张图确定主商品外观。';
+        }
         $primary = self::primaryRole($template);
         if ($primary !== null && in_array(self::EXTRA, $roles, true)) {
             return $primary === 'character'

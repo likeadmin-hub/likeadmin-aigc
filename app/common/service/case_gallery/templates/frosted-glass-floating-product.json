@@ -1,0 +1,43 @@
+{
+  "id": "frosted-glass-floating-product",
+  "version": 1,
+  "name": "磨砂玻璃悬浮商品海报",
+  "category": "品牌广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "用我的商品图制作一张悬浮海报。商品清晰居中，白色背景留出空间，两只手在后方的磨砂玻璃后若隐若现。",
+  "story": "制作一张写实的高调影棚商品静物摄影。以第一张商品参考图确定唯一主体，忠实保留商品的形状、比例、结构、开合状态、朝向、颜色、材质、表面图案和可辨认的标签原文。补充参考图只用于核对同一商品的细节。不要补写模糊的小字、改变标识或添加配件。\n构图分为前后两层。前景的商品自然悬浮在画面中央，完整入画，四周留出充足的纯白空间。保留参考图中能清楚辨认商品的展示角度。正对主体平视拍摄，采用85mm镜头、f/2.0浅景深的视觉效果。焦点覆盖整个商品轮廓及标签，局部纹理清晰，微对比鲜明。\n在商品后方放一块无边框的磨砂玻璃。玻璃另一侧有两只手，一只从左侧、另一只从右下方轻轻伸向商品。手和商品有清楚的前后距离，手指自然舒展，不抓握、不接触、不遮住商品。手透过玻璃呈现半透明的乳白色漫射、柔软边缘和轻微光晕。磨砂与失焦只作用在手和背景，商品表面保持清透锐利。\n使用纯白无缝背景，正面大面积柔光叠加轻柔顶光，阴影极淡。受控高光沿真实商品表面分布，用细微明暗变化勾出浅色或透明材质的边缘。反射干净，白色中性，只在商品上保留轻微暖意。静止镜头，高分辨率，无颗粒，商业级精修。整体轻盈、安静、细腻，呈现关怀、纯净和精密感。画面只保留商品本身已有的文字，不另加标题、水印、边框或装饰。",
+  "source": {
+    "prompt": "{\n  \"task\": \"photorealistic_product_visual\",\n  \"input\": {\n    \"reference_image\": \"USER_UPLOADED_IMAGE\",\n    \"preserve_product_identity\": true,\n    \"preserve_label_text\": true,\n    \"preserve_object_shape\": true,\n    \"preserve_centered_composition\": true\n  },\n  \"scene\": {\n    \"environment\": \"high-key studio\",\n    \"background\": \"pure white seamless\",\n    \"negative_space\": \"very high\",\n    \"depth_of_field\": \"layered depth with strong subject isolation\"\n  },\n  \"subject\": {\n    \"primary_object\": \"single product object\",\n    \"position\": \"perfectly centered, floating\",\n    \"orientation\": \"upright\",\n    \"scale\": \"natural product scale\",\n    \"clarity\": \"ultra-sharp, high micro-contrast\"\n  },\n  \"human_elements\": {\n    \"hands\": {\n      \"count\": 2,\n      \"layering\": \"positioned behind a frosted glass surface\",\n      \"visual_effect\": \"frosted glass diffusion, milky blur, softened edges\",\n      \"transparency\": \"semi-opaque\",\n      \"focus\": \"intentionally out of focus\",\n      \"gesture\": \"slow, delicate, abstract reach\",\n      \"interaction\": \"no contact with the product\"\n    }\n  },\n  \"optical_effects\": {\n    \"frosted_glass\": {\n      \"applied_to\": \"hands only\",\n      \"blur_type\": \"diffusion blur\",\n      \"edge_softness\": \"high\",\n      \"light_scatter\": \"subtle bloom\"\n    }\n  },\n  \"lighting\": {\n    \"style\": \"soft diffused studio lighting\",\n    \"direction\": \"frontal with gentle top wash\",\n    \"shadows\": \"extremely soft and minimal\",\n    \"highlights\": \"clean, controlled highlights on the product only\",\n    \"contrast\": \"low overall, high on product\"\n  },\n  \"materials_rendering\": {\n    \"product_surface\": \"premium, realistic, tactile\",\n    \"reflections\": \"clean and intentional\",\n    \"imperfections\": \"none\"\n  },\n  \"aesthetic\": {\n    \"mood\": \"ethereal, calm, refined\",\n    \"style\": \"high-end editorial product photography\",\n    \"visual_language\": \"minimal, airy, modern, poetic\",\n    \"emotion\": \"care, purity, precision\"\n  },\n  \"camera\": {\n    \"lens\": \"85mm\",\n    \"aperture\": \"f/2.0\",\n    \"angle\": \"eye-level\",\n    \"camera_motion\": \"none\"\n  },\n  \"post_processing\": {\n    \"retouching\": \"luxury commercial polish\",\n    \"grain\": \"none\",\n    \"color_grading\": \"clean whites with subtle warmth on the product\"\n  },\n  \"output\": {\n    \"resolution\": \"ultra_high_resolution\",\n    \"focus_priority\": \"product only\",\n    \"clarity_separation\": \"product razor sharp, background and hands diffused\",\n    \"artifacts\": \"none\"\n  }\n}"
+  },
+  "kind": "image",
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2.6",
+  "sort": 67,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [],
+  "role_based_references": true,
+  "reference_profile": "product_photo",
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/frosted-glass-floating-product-product-6c0e122ba700145e.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/frosted-glass-floating-product-preview-75b982cca9ab92f0.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}
