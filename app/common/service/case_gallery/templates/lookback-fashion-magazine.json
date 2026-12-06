@@ -1,0 +1,80 @@
+{
+  "id": "lookback-fashion-magazine",
+  "version": 1,
+  "name": "回眸时装封面",
+  "category": "品牌广告",
+  "preferred_existing_category": "电商海报",
+  "brief": "用模特和服装参考图制作回眸杂志封面。\n封面刊名：{{masthead}}\n右上标题：{{cover_headline}}\n刊期：{{issue_line}}\n底部短句：{{footer_line}}\n强调色：{{accent_color}}",
+  "story": "Create one bold modern luxury fashion magazine cover with a close half-body portrait on a clean white background.\n\nUse the person in reference image 2 as the only model. Match their recognizable face, skin tone, hair and proportions. Dress the model in the exact garment from reference image 1, preserving the real neckline, volume, fabric, color and closures. Use minimal styling and no additional accessories.\n\nPose: the upper body turns slightly away, the model looks back over the shoulder directly toward the viewer, and the shoulders draw in slightly for an intimate silhouette. One hand is raised near the garment neckline, fingertips making light natural contact with its fabric. Place the hand on the real collar or closure when present; on garments without one, use the edge of the neckline or the fabric near the shoulder. If the selected garment already has a high padded collar, it can naturally cover part of the lower face. Keep the gesture and the direct, calm, slightly mysterious gaze with relaxed brows and softly parted lips. Preserve the outfit's genuine shape and construction in the pose.\n\nLayout: print the oversized masthead “{{masthead}}” vertically up the left side, behind the model and cropped by the canvas edges, in {{accent_color}}. Use the same masthead as a small editorial wordmark at the bottom. Set “{{issue_line}}” in compact type near the top left and “{{cover_headline}}” as a bold two-line headline at the upper right. Stack two narrow, thin-framed facial detail panels on the right, eye above and lips below, made exclusively from close details of the same current model in the main portrait. Use small editorial captions “EYES DON’T LIE” and “SOFT. COLD. REAL.” beneath those panels. Set “{{footer_line}}” in the lower editorial area. Apply the selected accent to the masthead, headline and small print accents, keeping a clean black-and-white editorial grid. A slash in user-provided copy indicates a line break and is not printed. Preserve all supplied words as typed. Omit empty copy slots and never invent product performance claims, logos or watermarks.\n\nUse soft studio lighting, clean realistic skin texture, crisp contrast, smooth shadows, detailed eyes and lips, and a refined print-magazine finish. Keep the mood polished, restrained and quietly intense.",
+  "source": {
+    "prompt": "A bold fashion editorial poster featuring a young woman model in a close-up half-body portrait, wrapped in an oversized black puffer jacket with a high padded collar partially covering the lower face, styled in a minimal, sleek, modern luxury streetwear aesthetic. The model turns her upper body slightly away from the camera while looking back over her shoulder toward the viewer, creating a tense and magnetic pose, with one hand raised delicately near the jacket zipper and collar, fingers lightly touching the fabric as if adjusting it, giving a controlled, elegant, and intentional gesture that contrasts softly with the heavy oversized jacket, while her shoulders are slightly hunched into the coat to create a protective, stylish, and intimate silhouette. Her facial expression is calm, serious, and subtly mysterious with direct eye contact, slightly parted lips, relaxed brows, and a smooth yet intense gaze, conveying a quiet, emotionally reserved, high-fashion attitude that feels soft, cold, elegant, and untouchable. The overall mood is moody, minimalist, premium, and polished with a quiet luxury winter editorial feel. The outfit consists of an oversized matte black down puffer jacket with dramatic volume, a high collar, and a clean zipper line, with no additional accessories, maintaining a monochrome modern Korean magazine vibe. The poster design features a clean graphic magazine cover style with a white background, oversized red vertical typography behind the subject spelling “GUVET” or similar bold letterforms, a sharp editorial layout, red and black color scheme, modern sans-serif text, small microtext blocks, inset cropped detail frames showing close-up facial features, and subtle fashion publication branding elements at the bottom. The lighting is soft studio lighting with clean skin texture, crisp contrast, smooth shadows, high detail on the eyes and lips, refined print-magazine finishing, ultra sharp focus, and a luxury commercial fashion poster aesthetic in high resolution with a premium composition."
+  },
+  "kind": "image",
+  "ratio": "2:3",
+  "duration": 0,
+  "quality": "4k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 51,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "masthead",
+      "label": "封面刊名",
+      "default": "GUVET"
+    },
+    {
+      "key": "cover_headline",
+      "label": "右上标题",
+      "default": "BOLD / BY NATURE"
+    },
+    {
+      "key": "issue_line",
+      "label": "刊期",
+      "default": "VOLUME.07 / WINTER · 2025"
+    },
+    {
+      "key": "footer_line",
+      "label": "底部短句",
+      "default": "CREATE YOUR OWN STANDARD."
+    },
+    {
+      "key": "accent_color",
+      "label": "强调色",
+      "default": "深红色"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "issue_line": "VOLUME.07 / STYLE EDIT"
+  },
+  "role_based_references": true,
+  "reference_profile": "outfit_poster",
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/lookback-fashion-magazine-product-c4f93646281bfdad.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/lookback-fashion-magazine-model-6a231e376e4bf32f.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/lookback-fashion-magazine-preview-8c71c1d5af251dfe.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}
