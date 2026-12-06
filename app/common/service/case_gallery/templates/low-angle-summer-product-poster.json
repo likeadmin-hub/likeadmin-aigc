@@ -1,0 +1,66 @@
+{
+  "id": "low-angle-summer-product-poster",
+  "version": 1,
+  "name": "低机位夏日手持广告",
+  "category": "品牌广告",
+  "brief": "商品贴近镜头，模特在后方俯视。商品和模特可单独替换。\n右上角小字：{{corner_title}}\n背景渐变配色：{{background_palette}}\n模特穿搭：{{wardrobe}}",
+  "story": "Create one vertical, full-bleed summer product advertising photograph with a dramatic low-angle wide lens. The camera looks upwards past the product held close to the lens on the viewer's left. Place the adult model farther back on the right, framed from head to upper thighs. The model looks slightly down toward the camera with a subtle confident expression. Reserve a small area of clean background in the upper right.\n\nReference image 1 is the only product reference. Show one instance of that product, preserving its shape, color, material, packaging, graphics and clearly legible branding. Turn its front toward the lens and keep it in the sharpest focus. The product should fill roughly the left two-fifths of the frame by perspective, without distorting its real proportions or covering the model's face. Use one naturally extended arm and an anatomically accurate grip appropriate to the pictured object's size and shape. Keep the important visible branding clear of fingers where possible. Use true-to-material reflections and surface details. Preserve visible condensation when present. Any text or numbers on the item come from the selected product alone.\n\nReference image 2 is the only model reference. Preserve the adult person's recognizable face, skin tone, hair color, haircut and other identifying features. Gently soften the focus behind the product while keeping the face recognizable. The model's posture is relaxed yet bold. Dress them in {{wardrobe}}. Use the clothing description for the outfit and keep the person's appearance from their own reference.\n\nCreate a smooth, seamless background gradient blending {{background_palette}} diagonally. Keep bright natural sunlight, soft-edged shadows, clear contrast, realistic skin and hands, and the clean look of a summer commercial photograph. Keep the background clear of props and scenery.\n\nSet “{{corner_title}}” in small, clean white sans-serif type in the upper right with a safe margin. Use the supplied wording exactly. OMIT means leave the corner empty. Keep this label separate from the product packaging. Add no extra captions, advertising claims or watermarks.",
+  "source": {
+    "prompt": "A highly realistic low-angle shot of a confident young woman with long, vibrant red hair, holding a watermelon juice can close to the camera in a dramatic perspective. The can appears large in the foreground due to forced perspective, with sharp focus on the product. The woman has fair skin, natural makeup, and a subtle confident expression, looking slightly down toward the camera.\\\n\\\nShe is wearing a fitted blue sleeveless crop top and light gray sweatpants. Her posture is relaxed yet bold, with one arm extended forward holding the can.\\\n\\\nThe background is a smooth, colorful gradient blending blue, orange, and red tones, creating a vibrant summer aesthetic. Bright natural sunlight illuminates the scene with soft shadows and high contrast, giving a clean commercial photography look.\\\n\\\nThe juice can design features a watermelon theme with red and green colors, minimal modern typography, and realistic texture details like condensation droplets.\\\n\\\nUltra-detailed, photorealistic, 8K resolution, sharp focus, shallow depth of field, professional product photography, vibrant colors, cinematic lighting.\\\n\\\nAdd text: [Your name] in small clean white font at the upper right corner."
+  },
+  "kind": "image",
+  "ratio": "9:16",
+  "duration": 0,
+  "quality": "2k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 46,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "corner_title",
+      "label": "右上角小字",
+      "default": "your name"
+    },
+    {
+      "key": "background_palette",
+      "label": "背景渐变配色",
+      "default": "blue, orange, and red tones"
+    },
+    {
+      "key": "wardrobe",
+      "label": "模特穿搭",
+      "default": "a fitted blue sleeveless crop top and light gray sweatpants"
+    }
+  ],
+  "role_based_references": true,
+  "reference_profile": "direct_product_model",
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/low-angle-summer-product-poster-product-5a4ba6a61adee4a1.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/low-angle-summer-product-poster-model-0331b8797a694338.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/low-angle-summer-product-poster-preview-8d02ba47ec9fc4aa.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

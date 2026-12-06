@@ -236,8 +236,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -1210,6 +1210,50 @@ final class CaseRemixTemplatesTest extends TestCase
 
         $this->expectExceptionMessage('请依次选择商品图和人物图');
         $generate($defaults, ['template'], ['stock-outfit']);
+    }
+
+    public function testSummerHandheldPosterSeparatesTheProductModelAndCopy(): void
+    {
+        $this->createCatalogDatabase('summer_handheld');
+        $id = 'low-angle-summer-product-poster';
+        $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
+        Templates::save(1, $admin);
+        $card = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame('direct_product_model', $card['reference_profile']);
+        self::assertCount(3, array_unique([$card['reference_url'], $card['model_reference_url'], $card['preview_url']]));
+        $defaults = array_column($card['variables'], 'default', 'key');
+        $compile = static function (array $values, array $ids, array $refs, bool $submit = false) use ($card): array {
+            $brief = strtr($card['brief'], [
+                '{{corner_title}}'=>$values['corner_title'],
+                '{{background_palette}}'=>$values['background_palette'],
+                '{{wardrobe}}'=>$values['wardrobe'],
+            ]);
+            $input = ['id'=>$card['id'], 'version'=>$card['version'], 'values'=>$values,
+                'brief_text'=>$brief, 'brief_parts'=>json_encode([$brief]), 'asset_ids'=>$ids, 'asset_roles'=>['product','model']];
+            return Templates::generation(1, 'image', ['reference_images'=>$refs, 'case_remix'=>$input], $submit, $display, 1);
+        };
+
+        $stock = $compile($defaults, ['template','template:model'], ['stock-product','stock-model'], true);
+        self::assertSame([$card['reference_url'], $card['model_reference_url']], $stock['reference_images']);
+        self::assertSame('9:16', $stock['ratio']);
+        $onlyProduct = $compile($defaults, ['upload:result:1','template:model'], ['uploads/speaker.png','stock-model']);
+        self::assertSame(['uploads/speaker.png',$card['model_reference_url']], $onlyProduct['reference_images']);
+        $onlyModel = $compile($defaults, ['template','upload:result:2'], ['stock-product','uploads/portrait.png']);
+        self::assertSame([$card['reference_url'],'uploads/portrait.png'], $onlyModel['reference_images']);
+        self::assertSame($stock['prompt'], $onlyProduct['prompt']);
+        self::assertSame($stock['prompt'], $onlyModel['prompt']);
+
+        $edits = ['corner_title'=>'DAYBREAK', 'background_palette'=>'lavender to warm peach',
+            'wardrobe'=>'a moss-green short-sleeved T-shirt and charcoal trousers'];
+        $both = $compile($edits, ['upload:result:1','upload:result:2'], ['uploads/speaker.png','uploads/portrait.png']);
+        self::assertSame(['uploads/speaker.png','uploads/portrait.png'], $both['reference_images']);
+        foreach ($edits + ['product-role'=>'Reference image 1 is the only product reference',
+            'model-role'=>'Reference image 2 is the only model reference', 'corner'=>'small, clean white sans-serif type in the upper right'] as $text) {
+            self::assertStringContainsString($text, $both['prompt']);
+        }
+        foreach (array_merge($defaults, ['watermelon','330mL','NO ADDED SUGAR','long, vibrant red hair','{{']) as $text) {
+            self::assertStringNotContainsString($text, $both['prompt']);
+        }
     }
 
     public function testKraftPosterReplacesTheReferencesAndPaperCopyIndependently(): void
@@ -3060,9 +3104,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world','handheld-perfume-closeup','tropical-pineapple-product-ad','wide-leg-trousers-poster','kraft-package-inside-poster','blue-sky-action-poster','emerald-suit-chair-poster','lookback-fashion-magazine','morning-commute-product-photo','invisible-seated-outfit-poster','steam-window-private-archive','black-satin-jewelry-editorial'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world','handheld-perfume-closeup','tropical-pineapple-product-ad','wide-leg-trousers-poster','kraft-package-inside-poster','blue-sky-action-poster','emerald-suit-chair-poster','lookback-fashion-magazine','morning-commute-product-photo','invisible-seated-outfit-poster','steam-window-private-archive','black-satin-jewelry-editorial','low-angle-summer-product-poster'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(51, Templates::rows(2, true));
+        self::assertCount(52, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
