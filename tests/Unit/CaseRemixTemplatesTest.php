@@ -1021,7 +1021,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $asset = $definition['shared_media']['edit_source'];
         $base = $asset['storage_domain'].'/'.$asset['uri'];
         $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
-        self::assertNotSame($admin['preview_url'], $base);
+        self::assertSame($admin['preview_url'], $base);
         Templates::save(1, array_replace($admin, ['use_builtin_preview'=>0]));
         $row = array_column(Templates::rows(1, true), null, 'id')[$id];
         self::assertTrue($row['has_builtin_edit_source']);
@@ -1043,7 +1043,8 @@ final class CaseRemixTemplatesTest extends TestCase
         $edited = Templates::generation(1, 'image', $request);
         self::assertSame([$base, 'uploads/portrait.png'], $edited['reference_images']);
         foreach ($input['values'] as $word) self::assertStringContainsString($word, $edited['prompt']);
-        foreach (['侧身','少量上背','衣料完整遮盖胸口和躯干','一侧肩头','单眼','雾面区域并与窄窗分开'] as $word) {
+        foreach (['侧身','少量上背','衣料完整遮盖胸口和躯干','上窄下宽','由发际延伸到下颌',
+            '单眼','鼻梁','部分唇线','下颌边缘','另一只眼和远侧脸庞的雾面遮挡','雾面区域并与窄窗分开'] as $word) {
             self::assertStringContainsString($word, $edited['prompt']);
         }
         self::assertStringNotContainsString('27A-9X', $edited['prompt']);
