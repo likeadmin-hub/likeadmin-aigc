@@ -1083,7 +1083,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame('2:3', $card['ratio']);
         self::assertNotSame($card['reference_url'], $card['preview_url']);
 
-        $input = ['id'=>$id, 'version'=>1, 'values'=>[], 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+        $input = ['id'=>$id, 'version'=>$card['version'], 'values'=>[], 'asset_ids'=>['template'], 'asset_roles'=>['product'],
             'brief_parts'=>json_encode([$card['brief']]), 'brief_text'=>$card['brief']];
         $compiled = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>['sample']], true, $display, 1);
         self::assertSame($row['story'], $compiled['prompt']);
@@ -1092,7 +1092,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $input['asset_ids'] = ['upload:result:11'];
         $input['brief_text'] = 'Put people on a snowy mountain.';
         $input['brief_parts'] = json_encode([$input['brief_text']]);
-        $request = ['case_remix'=>$input, 'reference_images'=>['uploads/blue-tumbler.png'], 'ratio'=>'1:1'];
+        $request = ['case_remix'=>$input, 'reference_images'=>['uploads/mineral-water.png'], 'ratio'=>'1:1'];
         $replacement = Templates::generation(1, 'image', $request, false, $display);
         self::assertSame($compiled['prompt'], $replacement['prompt']);
         self::assertSame($request['reference_images'], $replacement['reference_images']);
@@ -1101,9 +1101,22 @@ final class CaseRemixTemplatesTest extends TestCase
         foreach (['pineapple slices', 'frangipani', 'marble stone platform', 'Warm golden sunlight', 'Do not add people or hands'] as $detail) {
             self::assertStringContainsString($detail, $replacement['prompt']);
         }
-        foreach (['Sami Signature Scents', '10ml', 'gold cap', 'cylindrical bottle', '2:3', 'snowy mountain'] as $detail) {
+        foreach (['Sami Signature Scents', '10ml', 'gold cap', 'cylindrical bottle', 'perfume', 'cosmetic', '2:3', 'snowy mountain'] as $detail) {
             self::assertStringNotContainsString($detail, $replacement['prompt']);
         }
+
+        $legacy = array_replace($row, [
+            'name'=>'本店夏日海报',
+            'version'=>5,
+            'story'=>str_replace(['premium luxury product advertisement', 'premium commercial campaign'],
+                ['premium luxury perfume product advertisement', 'premium cosmetic campaign'], $row['story']),
+        ]);
+        Db::name('tenant_config')->insert(['tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$id, 'value'=>json_encode($legacy)]);
+        $saved = Templates::find(1, $id, Templates::defaults());
+        self::assertSame($row['story'], $saved['story']);
+        self::assertSame('本店夏日海报', $saved['name']);
+        self::assertSame(6, $saved['version']);
+        $request['case_remix']['version'] = $saved['version'];
 
         $request['case_remix']['asset_ids'][] = 'upload:result:12';
         $request['case_remix']['asset_roles'][] = 'extra';

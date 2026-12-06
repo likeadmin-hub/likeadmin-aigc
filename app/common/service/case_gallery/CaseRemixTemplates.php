@@ -27,13 +27,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const PARTY_GRID = 'direct-flash-party-grid';
     private const FIGURE_BOX = 'collectible-figure-box';
     private const SPATIAL_POSTER = 'spatial-editorial-portrait';
+    private const PINEAPPLE_PRODUCT_AD = 'tropical-pineapple-product-ad';
     private const BRIDAL_PORTRAIT = 'paper-bridal-portrait';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, 'tropical-pineapple-product-ad', BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -210,6 +211,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!empty($defaults[$row['id']]['product_image_only'])) {
             $row['product_image_only'] = true;
             $row['allow_prompt_enhancement'] = false;
+        }
+        // Tenant copies may have retained the bundled wording when saving their own media.
+        if ($row['id'] === self::PINEAPPLE_PRODUCT_AD
+            && hash('sha256', trim($row['story'])) === '8201d34558565f53ae459de2895a3a3a56f8251d16fabed77f08340d0dc3b38d') {
+            $row['story'] = $defaults[self::PINEAPPLE_PRODUCT_AD]['story'];
+            if ($row['name'] === '菠萝香氛广告') $row['name'] = $defaults[self::PINEAPPLE_PRODUCT_AD]['name'];
+            $row['version']++;
         }
         if ($row['id'] === self::SECOND_WORLD) {
             $row['uses_original_photo'] = true;
