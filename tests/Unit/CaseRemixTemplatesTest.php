@@ -1108,7 +1108,7 @@ final class CaseRemixTemplatesTest extends TestCase
             self::assertStringNotContainsString($text, $new['prompt']);
         }
         foreach (['Brand wordmark: "AUTO"', 'Small brand line: "OMIT"', 'Collection title: "FINE JEWELRY"',
-            'Fit a ring on the raised hand', 'Fit a necklace along the neckline', 'uncover only the ear'] as $text) {
+            'single natural wearing position', 'every other part of the model and her clothing unadorned', 'no substitute ornament'] as $text) {
             self::assertStringContainsString($text, $new['prompt']);
         }
         $edited = $compile(['jewelry_type'=>'Ring', 'brand_wordmark'=>'NOCTURNE', 'brand_line'=>'STUDIO 04',
