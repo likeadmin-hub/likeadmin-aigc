@@ -1070,7 +1070,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringNotContainsString('CORTILE', $custom);
     }
 
-    public function testPineappleAdUsesOnlyTheSelectedProductPhotoAndTheFixedStory(): void
+    public function testPineappleAdAcceptsOneProductPhotoAndTwoIndependentSceneFields(): void
     {
         $this->createCatalogDatabase('pineapple_ad');
         $id = 'tropical-pineapple-product-ad';
@@ -1079,43 +1079,49 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertTrue($card['product_image_only']);
         self::assertFalse($card['allow_supplemental_references'] ?? false);
         self::assertFalse($card['allow_prompt_enhancement']);
-        self::assertSame([], $card['variables']);
+        $defaults = array_column($card['variables'], 'default', 'key');
+        self::assertSame(['scene_props', 'scene_palette'], array_keys($defaults));
         self::assertSame('2:3', $card['ratio']);
         self::assertNotSame($card['reference_url'], $card['preview_url']);
 
-        $input = ['id'=>$id, 'version'=>$card['version'], 'values'=>[], 'asset_ids'=>['template'], 'asset_roles'=>['product'],
-            'brief_parts'=>json_encode([$card['brief']]), 'brief_text'=>$card['brief']];
+        $input = ['id'=>$id, 'version'=>$card['version'], 'values'=>$defaults, 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+            'brief_parts'=>'["按已选道具和配色拍摄。"]', 'brief_text'=>'按已选道具和配色拍摄。'];
         $compiled = Templates::generation(1, 'image', ['case_remix'=>$input, 'reference_images'=>['sample']], true, $display, 1);
-        self::assertSame($row['story'], $compiled['prompt']);
         self::assertSame([$card['reference_url']], $compiled['reference_images']);
+        self::assertStringContainsString($defaults['scene_props'], $compiled['prompt']);
+        self::assertStringContainsString($defaults['scene_palette'], $compiled['prompt']);
+        self::assertStringNotContainsString('按已选道具和配色拍摄', $compiled['prompt']);
 
         $input['asset_ids'] = ['upload:result:11'];
-        $input['brief_text'] = 'Put people on a snowy mountain.';
-        $input['brief_parts'] = json_encode([$input['brief_text']]);
         $request = ['case_remix'=>$input, 'reference_images'=>['uploads/mineral-water.png'], 'ratio'=>'1:1'];
-        $replacement = Templates::generation(1, 'image', $request, false, $display);
+        $replacement = Templates::generation(1, 'image', $request);
         self::assertSame($compiled['prompt'], $replacement['prompt']);
         self::assertSame($request['reference_images'], $replacement['reference_images']);
-        self::assertSame($card['brief'], $display);
         self::assertSame('1:1', $replacement['ratio']);
-        foreach (['pineapple slices', 'frangipani', 'marble stone platform', 'Warm golden sunlight', 'Do not add people or hands'] as $detail) {
-            self::assertStringContainsString($detail, $replacement['prompt']);
+        $request['case_remix']['values']['scene_palette'] = '冰蓝和银白，冷白侧光';
+        $paletteOnly = Templates::generation(1, 'image', $request)['prompt'];
+        self::assertStringContainsString($defaults['scene_props'], $paletteOnly);
+        self::assertStringNotContainsString('暖金色侧光', $paletteOnly);
+        $request['case_remix']['values']['scene_props'] = '透明冰块和冷凝水珠';
+        $custom = Templates::generation(1, 'image', $request, false, $display);
+        foreach (['透明冰块和冷凝水珠', '冰蓝和银白，冷白侧光', 'natural marble stone platform', 'own colors from the reference image', 'Do not add people or hands'] as $detail) {
+            self::assertStringContainsString($detail, $custom['prompt']);
         }
-        foreach (['Sami Signature Scents', '10ml', 'gold cap', 'cylindrical bottle', 'perfume', 'cosmetic', '2:3', 'snowy mountain'] as $detail) {
-            self::assertStringNotContainsString($detail, $replacement['prompt']);
+        foreach (['菠萝', '鸡蛋花', '绿叶', '暖金', '暖米色', 'tropical', 'fruit', 'perfume', '10ml', '{{'] as $detail) {
+            self::assertStringNotContainsString($detail, $custom['prompt']);
         }
+        self::assertStringContainsString('透明冰块和冷凝水珠', $display);
+        $request['case_remix']['values'] = ['scene_props'=>'无陪衬道具，瓶身四周留白'] + $defaults;
+        $open = Templates::generation(1, 'image', $request)['prompt'];
+        self::assertStringContainsString('无陪衬道具，瓶身四周留白', $open);
+        self::assertStringContainsString($defaults['scene_palette'], $open);
+        self::assertStringNotContainsString('菠萝', $open);
 
-        $legacy = array_replace($row, [
-            'name'=>'本店夏日海报',
-            'version'=>5,
-            'story'=>str_replace(['premium luxury product advertisement', 'premium commercial campaign'],
-                ['premium luxury perfume product advertisement', 'premium cosmetic campaign'], $row['story']),
-        ]);
-        Db::name('tenant_config')->insert(['tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$id, 'value'=>json_encode($legacy)]);
+        $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
+        Templates::save(1, array_replace($admin, ['name'=>'本店夏日海报']));
         $saved = Templates::find(1, $id, Templates::defaults());
-        self::assertSame($row['story'], $saved['story']);
         self::assertSame('本店夏日海报', $saved['name']);
-        self::assertSame(6, $saved['version']);
+        self::assertSame($row['variables'], $saved['variables']);
         $request['case_remix']['version'] = $saved['version'];
 
         $request['case_remix']['asset_ids'][] = 'upload:result:12';

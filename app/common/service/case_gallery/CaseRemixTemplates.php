@@ -212,11 +212,17 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $row['product_image_only'] = true;
             $row['allow_prompt_enhancement'] = false;
         }
-        // Tenant copies may have retained the bundled wording when saving their own media.
-        if ($row['id'] === self::PINEAPPLE_PRODUCT_AD
-            && hash('sha256', trim($row['story'])) === '8201d34558565f53ae459de2895a3a3a56f8251d16fabed77f08340d0dc3b38d') {
-            $row['story'] = $defaults[self::PINEAPPLE_PRODUCT_AD]['story'];
-            if ($row['name'] === '菠萝香氛广告') $row['name'] = $defaults[self::PINEAPPLE_PRODUCT_AD]['name'];
+        // Refresh bundled wording on tenant copies saved with local settings or media.
+        if ($row['id'] === self::PINEAPPLE_PRODUCT_AD && in_array(hash('sha256', trim($row['story'])), [
+            '8201d34558565f53ae459de2895a3a3a56f8251d16fabed77f08340d0dc3b38d',
+            '81b1fe356bd99c15948491a7c1bf3881f12e1e258d6954d19a453e5640641387',
+        ], true)) {
+            $latest = $defaults[self::PINEAPPLE_PRODUCT_AD];
+            $row['story'] = $latest['story'];
+            if ($row['name'] === '菠萝香氛广告') $row['name'] = $latest['name'];
+            $row['brief'] = $row['brief'] === '用商品参考图制作热带菠萝广告。商品居中，搭配新鲜菠萝、绿叶与白色鸡蛋花，置于米色大理石上，以暖金色侧光拍摄。'
+                ? $latest['brief'] : $row['brief']."\n陪衬道具：{{scene_props}}。\n配色：{{scene_palette}}。";
+            $row['variables'] = $latest['variables'];
             $row['version']++;
         }
         if ($row['id'] === self::SECOND_WORLD) {
@@ -426,9 +432,6 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             $referenceFactFields = $current['reference_fact_fields'] ?? [];
             $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story'], $referenceFactFields);
-            if (!empty($current['product_image_only']) && $fields['variables']) {
-                throw new InvalidArgumentException('此模板只使用商品参考图');
-            }
             if ($referenceFactFields) $fields['reference_fact_fields'] = $referenceFactFields;
             $ref = $fields['reference_file_id'];
             if ($ref ? !self::files($tenant)->where('id', $ref)->find() : !self::builtinMedia($defaults, $id, 'product')) throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
@@ -551,6 +554,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         if ($observations !== null && BlackFridayHelicopterRecipe::applies($row)) {
             $values = BlackFridayHelicopterRecipe::resolvedFields($observations) + $values;
+        }
+        if (!empty($row['product_image_only'])) {
+            $editorBrief = self::substitute($row['brief'], $values);
+            return self::substitute($row['story'], $values);
         }
         $brief = $editedBrief ?? self::substitute($row['brief'], $values);
         $editorBrief = $brief;
@@ -850,10 +857,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                     $replacingProduct, $submit, (int)($params['duration'] ?? $row['duration']));
             }
         }
-        if ($productImageOnly) {
-            $params['prompt'] = $row['story'];
-            $displayBrief = $row['brief'];
-        } elseif ($lipstick) {
+        if ($lipstick) {
             $params['prompt'] = $row['story']."\n\n".LipstickFilmRecipe::directions($row, $defaults[$row['id']], $input['asset_ids'], $facts ?? [], $submit);
             $displayBrief = $row['brief'];
         } elseif ($billboard) {
@@ -889,7 +893,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $params['prompt'] = self::render($row, $values, $brief, $productImage,
                 $analyze || ($input['product_fields_resolved'] ?? false) === true, $facts, $defaultBrief, $direction, $referenceCount);
         }
-        if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID, SodaCloseupRecipe::ID], true) || $palace || $cats || $catCall) $displayBrief = $defaultBrief;
+        if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID, SodaCloseupRecipe::ID], true) || $palace || $cats || $catCall || $productImageOnly) $displayBrief = $defaultBrief;
         // The runway story already binds additional views to identity only and defines all seven outfits.
         if (($lipstick || $characterVideo) && $subjectWithExtras && $row['id'] !== self::NYC_FASHION) {
             $params['prompt'] .= "\n\n".$direction;
