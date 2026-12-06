@@ -1000,13 +1000,14 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame('outfit_poster', $card['reference_profile']);
         self::assertNotSame($card['reference_url'], $card['model_reference_url']);
         self::assertNotSame($card['preview_url'], $card['reference_url']);
-        $generate = static function (array $values, array $ids, array $refs, bool $submit = false) use ($id, $card): array {
+        $generate = static function (array $values, array $ids, array $refs, bool $submit = false) use ($id, $card, $defaults): array {
             $parts = preg_split('/(\{\{\w+\}\})/', $card['brief'], -1, PREG_SPLIT_DELIM_CAPTURE);
             $brief = '';
             foreach ($parts as &$part) {
                 if (preg_match('/^\{\{(\w+)\}\}$/', $part, $match)) {
-                    $part = ['field'=>$match[1]];
-                    $brief .= $values[$match[1]];
+                    $key = $match[1];
+                    $part = $values[$key] === $defaults[$key] ? ['field'=>$key] : $values[$key];
+                    $brief .= $values[$key];
                 } else {
                     $brief .= $part;
                 }
