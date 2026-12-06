@@ -30,13 +30,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const SPATIAL_POSTER = 'spatial-editorial-portrait';
     private const PINEAPPLE_PRODUCT_AD = 'tropical-pineapple-product-ad';
     private const STEAM_ARCHIVE = 'steam-window-private-archive';
+    private const STAIRCASE_PORTRAIT = 'staircase-blossom-street-portrait';
     private const BRIDAL_PORTRAIT = 'paper-bridal-portrait';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, self::TROUSERS_POSTER, 'kraft-package-inside-poster', 'blue-sky-action-poster', 'emerald-suit-chair-poster', 'lookback-fashion-magazine', 'morning-commute-product-photo', 'invisible-seated-outfit-poster', self::STEAM_ARCHIVE, 'black-satin-jewelry-editorial', 'low-angle-summer-product-poster', 'japanese-bakery-miniature-poster', BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, self::TROUSERS_POSTER, 'kraft-package-inside-poster', 'blue-sky-action-poster', 'emerald-suit-chair-poster', 'lookback-fashion-magazine', 'morning-commute-product-photo', 'invisible-seated-outfit-poster', self::STEAM_ARCHIVE, 'black-satin-jewelry-editorial', 'low-angle-summer-product-poster', 'japanese-bakery-miniature-poster', self::STAIRCASE_PORTRAIT, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -466,8 +467,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 throw new InvalidArgumentException('请选择有效的参考图识别方式');
             }
             if ($profile === CaseRemixReferenceRecipe::CHARACTER_PROFILE) {
-                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT, self::PARTY_GRID, self::STEAM_ARCHIVE], true) ? 'image' : 'video';
-                $editableCopy = in_array($id, [self::SPATIAL_POSTER, self::STEAM_ARCHIVE], true);
+                $editableCopy = in_array($id, [self::SPATIAL_POSTER, self::STEAM_ARCHIVE, self::STAIRCASE_PORTRAIT], true);
+                $expectedKind = $editableCopy || in_array($id, [self::FIGURE_BOX, self::BRIDAL_PORTRAIT, self::PARTY_GRID], true) ? 'image' : 'video';
                 if ($fields['kind'] !== $expectedKind || (!$editableCopy && $fields['variables']) || $fields['model_reference_file_id']) {
                     throw new InvalidArgumentException('请保留模板生成类型，并使用主角参考图');
                 }
