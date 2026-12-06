@@ -8,7 +8,10 @@ use InvalidArgumentException;
 final class GarmentTryOnRecipe
 {
     public const ID = 'pink-dress-try-on';
+    public const UNBOXING_ID = 'garment-unboxing-try-on';
+    public const IDS = [self::ID, self::UNBOXING_ID];
     public const ACTION_FIELD = '只看商品图，按展示衣物时双手抓握的结构选一项。抹胸填 strapless，细肩带填 straps，有肩线的上衣、外套或连衣裙填 shoulders，单独裤装或半裙填 waistband，成套服装填 set。非衣物或主体不清填 unknown。';
+    public const POCKET_FIELD = '服装图中清楚可见可插手的侧兜才填 pockets，未显示或看不清填 unknown。不要把印花、接缝或装饰当成口袋。';
 
     public static function displayAction(string $shape, bool $submit): string
     {

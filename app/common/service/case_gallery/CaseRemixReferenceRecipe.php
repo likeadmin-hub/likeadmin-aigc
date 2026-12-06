@@ -158,6 +158,9 @@ final class CaseRemixReferenceRecipe
         } elseif ($productModelTrial) {
             $definitions['product']['demo_action'] = ProductModelTrialRecipe::actionField($template['id']);
         }
+        if (($template['id'] ?? '') === GarmentTryOnRecipe::UNBOXING_ID) {
+            $definitions['product']['first_pose'] = GarmentTryOnRecipe::POCKET_FIELD;
+        }
         $schema = $references = [];
         foreach ($roles as $index => $role) {
             $fileId = self::FILE_FIELDS[$role] ?? '';

@@ -299,6 +299,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             && RemixCanvasFormat::omit($row['story']) === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
+        if ($row['id'] === GarmentTryOnRecipe::UNBOXING_ID) {
+            $row['story_durations'] = $defaults[$row['id']]['story_durations'];
+            $row['allow_prompt_enhancement'] = false;
+        }
         // A site may have saved a bundled recipe while editing the category or media.
         $sourceRevisions = [
             self::LYCHEE => ['41305b7e2f91448724d85b91c50556132357398fb25f1009095a4b6d5b0bc714'],
@@ -428,6 +432,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
             if (in_array($id, [HomeTravelRecipe::ID, SummerCanRecipe::ID, SnackBagRecipe::ID, QuiltShowcaseRecipe::ID], true) && $fields['kind'] !== 'video') {
                 throw new InvalidArgumentException('此模板用于视频创作');
+            }
+            if ($id === GarmentTryOnRecipe::UNBOXING_ID && ($fields['kind'] !== 'video' || $fields['duration'] !== $defaults[$id]['duration'])) {
+                throw new InvalidArgumentException('开箱换装模板使用10秒视频分镜');
             }
             if ($id === PalaceDramaRecipe::ID && $fields['kind'] === 'video'
                 && !in_array($fields['duration'], PalaceDramaRecipe::durations($fields), true)) {

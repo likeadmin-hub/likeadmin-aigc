@@ -1,0 +1,100 @@
+{
+  "id": "garment-unboxing-try-on",
+  "version": 1,
+  "name": "穿搭达人开箱种草",
+  "category": "电商广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "用服装和模特参考图制作10秒开箱换装视频。\n开箱台词：{{opening_line}}\n试穿台词：{{try_on_line}}\n结尾台词：{{closing_line}}",
+  "story": "穿搭达人在极简白墙卧室拍摄一支10秒开箱试穿视频。整片只出现同一位真人分享者：{{model_appearance}}。本次从袋中拿出和换装后穿着的服装都是同一件或同一套：{{product_details}}。人物参考只用来确定面孔、肤色和发型。开场穿白色基础T恤。保持服装参考里的款式、件数、颜色、可见印花和面料细节，手举展示、转身和全身镜头里是一套一致的衣服。\n\n0–3秒，中景，47°视角。分享者穿白色基础T恤面对镜头，兴奋地举起购物袋，从袋中取出衣物。{{demo_action}} 举起衣服展示全貌，眼睛睁大，表情惊喜。以兴奋语气对镜头说：“{{opening_line}}”\n3–7秒，3秒处匹配剪辑。相同中景、47°视角，人物位置、画幅和身体朝向接续上一个镜头，瞬间换上刚才展示的服装。原地自信转一圈，面料自然飘动，转完面向镜头双手叉腰、俏皮歪头。用轻快、自信的语气说：“{{try_on_line}}”\n7–10秒，硬切全身远景，63°视角，略仰拍。连续三个短姿势：{{first_pose}}，再单手上扬，最后随意靠墙。以真诚推荐的语气说：“{{closing_line}}” 最后一拍手指向画面上方，保持眼神与镜头交流。\n\n灯光从右侧大窗进入，5500K，自然、柔和且有方向性。身体左侧留浅阴影，白墙反射补光，呈现面料立体感和垂坠度。白墙干净不偏蓝，整体明亮、中性微暖，肤色自然，服装显色与实物一致。保留真实运动速度和24帧每秒的自然观感。三句台词各在所属分镜内说完，嘴型同步。同一人物、衣物和布光全程连续，匹配剪辑点的身体位置一致。",
+  "source": {
+    "prompt": "场景：穿搭达人开箱种草。博主从购物袋掏出衣服展示、瞬间换装旋转、多角度pose。极简白墙卧室，自然日光，活泼有感染力。10秒。 参考占位： @image1：博主人物。100%匹配参考图。 @image4：衣服单品。100%匹配参考图。 镜头1（0-3秒）： 中景，47°视角。@image1穿着白色基础T恤面对镜头，兴奋地举着购物袋说：\"我的快递终于到了我直接爱住！\"从袋中抽出@image4展开举高展示全貌，瞪大眼睛夸张表达惊喜。 3秒 匹配剪辑（同位置瞬间换装） 镜头2（3-7秒）： 中景，47°视角。@image1已穿上@image4，自信原地转一圈，面料随旋转自然飘动。转完面朝镜头双手叉腰说：\"你们说这是不是也太好看了！\"歪头俏皮笑容。 镜头3（7-10秒）硬切： 全身远景，63°视角，略仰拍。@image1快速连续三个pose——插兜、单手上扬、靠墙随意一倚。说：\"版型绝了穿着超舒服，尺码和链接我置顶了。\"最后一拍手指向上指镜头。 口播台词： 0-3秒：\"我的快递终于到了我直接爱住！\"（开箱兴奋） 3-7秒：\"你们说这是不是也太好看了！\"（自信得意） 7-10秒：\"版型绝了穿着超舒服，尺码和链接我置顶了。\"（真诚推荐） 灯光：右侧大窗自然日光，5500K，柔和有方向性，在身体左侧形成轻微阴影展示面料立体感和垂坠度。白墙反射提供补光。干净、自然、杂志编辑级日光效果。 色彩：干净明亮中性微暖。面料质感高清晰度。白墙纯净不偏蓝。肤色自然健康。衣服色彩完全真实饱和。整体清新、亲切、日光编辑风。 输出：竖屏9:16，10秒，24帧，真实速度。 锁定：@image1外貌全程一致。@image4无论手举还是穿上身都完全一致。白色背景不变。日光方向固定右侧。匹配剪辑转场无缝——剪辑点身体位置完全相同。旋转时面料运动自然。嘴型与台词严格对应。"
+  },
+  "kind": "video",
+  "ratio": "9:16",
+  "quality": "720p",
+  "duration": 10,
+  "story_durations": [
+    10
+  ],
+  "sort": 42,
+  "status": 1,
+  "preview_kind": "video",
+  "preferred_model_code": "bytedance-seedance-2-5",
+  "reference_profile": "product_model",
+  "role_based_references": true,
+  "allow_prompt_enhancement": false,
+  "variables": [
+    {
+      "key": "opening_line",
+      "label": "开箱台词",
+      "default": "我的快递终于到了我直接爱住！"
+    },
+    {
+      "key": "try_on_line",
+      "label": "试穿台词",
+      "default": "你们说这是不是也太好看了！"
+    },
+    {
+      "key": "closing_line",
+      "label": "结尾台词",
+      "default": "版型绝了穿着超舒服，尺码和链接我置顶了。"
+    },
+    {
+      "key": "product_details",
+      "label": "试穿服装",
+      "default": "象牙白交叠V领连衣长裙，短宽袖、收腰、浅棕纹样和自然垂坠的不规则裙摆"
+    },
+    {
+      "key": "demo_action",
+      "label": "展示衣物的动作",
+      "default": "双手托住左右肩线，在胸前展开衣物正面。"
+    },
+    {
+      "key": "first_pose",
+      "label": "全身第一姿势",
+      "default": "单手搭在腰侧展示裙身轮廓"
+    },
+    {
+      "key": "model_appearance",
+      "label": "人物面孔与发型",
+      "default": "成年女性，乌黑色偏分长卷发，柔和脸型和自然妆容"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "closing_line": "上身细节给你们看，正面侧面都拍到了。"
+  },
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/garment-unboxing-try-on-product-fc00e222766018b9.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/garment-unboxing-try-on-model-5015c4f7a3160e7f.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/garment-unboxing-try-on-preview-e1c8c40c19b31697.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    },
+    "poster": {
+      "uri": "uploads/builtin/case-gallery-shared/garment-unboxing-try-on-poster-87ff693299d5d7bb.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

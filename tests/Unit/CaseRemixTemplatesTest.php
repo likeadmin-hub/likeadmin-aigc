@@ -10,6 +10,7 @@ use app\common\service\case_gallery\SummerCanRecipe;
 use app\common\service\case_gallery\SnackBagRecipe;
 use app\common\service\case_gallery\QuiltShowcaseRecipe;
 use app\common\service\case_gallery\KitchenUnpackingRecipe;
+use app\common\service\case_gallery\GarmentTryOnRecipe;
 use app\common\service\case_gallery\ProductModelTrialRecipe;
 use app\common\service\case_gallery\CaseRemixReferenceRecipe;
 use app\common\service\case_gallery\BlackFridayHelicopterRecipe;
@@ -236,8 +237,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -2413,6 +2414,53 @@ final class CaseRemixTemplatesTest extends TestCase
         $render($swap, ['product_details'=>'白色运动鞋', 'demo_action'=>'unknown'], []);
     }
 
+    public function testGarmentUnboxingKeepsTheThreeShotsAndReplacesTheGarmentAndPresenter(): void
+    {
+        $this->createCatalogDatabase('garment_unboxing');
+        $id = GarmentTryOnRecipe::UNBOXING_ID;
+        $row = Templates::defaults()[$id];
+        $admin = array_column(Templates::rows(1,false),null,'id')[$id];
+        Templates::save(1,$admin);
+        $card = array_column(Templates::rows(1,true),null,'id')[$id];
+        self::assertSame([10],$card['story_durations']);
+        self::assertSame(['opening_line','try_on_line','closing_line'],array_column($card['variables'],'key'));
+        $stockIds = ['template','template:model'];
+        $roles = ['product','model'];
+        self::assertSame([[],[]],CaseRemixReferenceRecipe::visionPlan($row,$stockIds,$roles,false));
+        $parts = ['开箱台词：',['field'=>'opening_line'],' 试穿台词：',['field'=>'try_on_line'],' 结尾台词：',['field'=>'closing_line']];
+        $defaults = array_column($card['variables'],'default','key');
+        [$brief] = Templates::resolveBrief($admin,$parts,$defaults,[]);
+        $request = ['case_remix'=>['id'=>$id,'version'=>$card['version'],'asset_ids'=>$stockIds,'asset_roles'=>$roles,
+            'values'=>$defaults,'brief_parts'=>json_encode($parts),'brief_text'=>$brief],
+            'reference_images'=>['product','model'],'reference_assets'=>[['type'=>'image'],['type'=>'image']]];
+        $compiled = Templates::generation(1,'video',$request);
+        self::assertSame([$card['reference_url'],$card['model_reference_url']],$compiled['reference_images']);
+        self::assertSame(10,$compiled['duration']);
+        foreach (['0–3秒','3–7秒','7–10秒','白色基础T恤','匹配剪辑','63°视角'] as $shot) {
+            self::assertStringContainsString($shot,$compiled['prompt']);
+        }
+        foreach ($defaults as $line) self::assertStringContainsString($line,$compiled['prompt']);
+
+        $swap = ['upload:garment',$stockIds[1]];
+        [$garmentFields,$garmentRefs] = CaseRemixReferenceRecipe::visionPlan($row,$swap,$roles,false);
+        self::assertSame(['product_details','demo_action','first_pose'],array_keys($garmentFields));
+        self::assertSame([0=>'product'],$garmentRefs);
+        [$modelFields,$modelRefs] = CaseRemixReferenceRecipe::visionPlan($row,[$stockIds[0],'upload:model'],$roles,false);
+        self::assertSame(['model_appearance'],array_keys($modelFields));
+        self::assertSame([1=>'model'],$modelRefs);
+        $facts = ['product_details'=>'深蓝色直筒牛仔裤','demo_action'=>'waistband','first_pose'=>'pockets','model_appearance'=>'银色短发分享者'];
+        $both = ProductModelTrialRecipe::prepare($row,['upload:garment','upload:model'],$facts,true);
+        $alternate = Templates::render($both,$row['product_replacement_fallbacks']);
+        foreach (['深蓝色直筒牛仔裤','双手握住腰头两端','单手插进服装原有的侧兜','银色短发分享者','白色基础T恤',
+            $row['product_replacement_fallbacks']['closing_line']] as $line) self::assertStringContainsString($line,$alternate);
+        foreach (['象牙白','乌黑色偏分长卷发','尺码和链接我置顶了','@image4','{{'] as $old) self::assertStringNotContainsString($old,$alternate);
+
+        $request['case_remix']['asset_ids'] = $swap;
+        $alternate = Templates::generation(1,'video',$request);
+        self::assertStringContainsString($row['product_replacement_fallbacks']['closing_line'],$alternate['prompt']);
+        self::assertStringNotContainsString($defaults['closing_line'],$alternate['prompt']);
+    }
+
     public function testTumblerUsesTheCurrentCupOpeningAndKeepsItsSpokenLines(): void
     {
         $row = Templates::defaults()[ProductModelTrialRecipe::TUMBLER];
@@ -3265,9 +3313,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world','handheld-perfume-closeup','tropical-pineapple-product-ad','wide-leg-trousers-poster','kraft-package-inside-poster','blue-sky-action-poster','emerald-suit-chair-poster','lookback-fashion-magazine','morning-commute-product-photo','invisible-seated-outfit-poster','steam-window-private-archive','black-satin-jewelry-editorial','low-angle-summer-product-poster','japanese-bakery-miniature-poster','staircase-blossom-street-portrait','kiwi-torn-paper-drink-poster'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world','handheld-perfume-closeup','tropical-pineapple-product-ad','wide-leg-trousers-poster','kraft-package-inside-poster','blue-sky-action-poster','emerald-suit-chair-poster','lookback-fashion-magazine','morning-commute-product-photo','invisible-seated-outfit-poster','steam-window-private-archive','black-satin-jewelry-editorial','low-angle-summer-product-poster','japanese-bakery-miniature-poster','staircase-blossom-street-portrait','kiwi-torn-paper-drink-poster','garment-unboxing-try-on'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(55, Templates::rows(2, true));
+        self::assertCount(56, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
