@@ -1070,14 +1070,14 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringNotContainsString('CORTILE', $custom);
     }
 
-    public function testPineappleAdAcceptsOneProductPhotoAndTwoIndependentSceneFields(): void
+    public function testPineappleAdAcceptsProductPhotosAndTwoIndependentSceneFields(): void
     {
         $this->createCatalogDatabase('pineapple_ad');
         $id = 'tropical-pineapple-product-ad';
         $row = Templates::defaults()[$id];
         $card = array_column(Templates::rows(1, true), null, 'id')[$id];
         self::assertTrue($card['product_image_only']);
-        self::assertFalse($card['allow_supplemental_references'] ?? false);
+        self::assertTrue($card['allow_supplemental_references']);
         self::assertFalse($card['allow_prompt_enhancement']);
         $defaults = array_column($card['variables'], 'default', 'key');
         self::assertSame(['scene_props', 'scene_palette'], array_keys($defaults));
@@ -1127,6 +1127,15 @@ final class CaseRemixTemplatesTest extends TestCase
         $request['case_remix']['asset_ids'][] = 'upload:result:12';
         $request['case_remix']['asset_roles'][] = 'extra';
         $request['reference_images'][] = 'uploads/extra.png';
+        $supplemented = Templates::generation(1, 'image', $request);
+        self::assertSame($request['reference_images'], $supplemented['reference_images']);
+        self::assertStringContainsString('第1张图确定唯一主商品，后续参考图仅补充同款商品的角度与可见细节', $supplemented['prompt']);
+        self::assertStringContainsString('无陪衬道具，瓶身四周留白', $supplemented['prompt']);
+        self::assertStringNotContainsString('菠萝', $supplemented['prompt']);
+
+        $request['case_remix']['asset_ids'] = ['upload:result:12'];
+        $request['case_remix']['asset_roles'] = ['extra'];
+        $request['reference_images'] = ['uploads/extra.png'];
         $this->expectExceptionMessage('请选择一张商品参考图');
         Templates::generation(1, 'image', $request);
     }

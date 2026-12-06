@@ -96,8 +96,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($row['id'] === SodaCloseupRecipe::ID) {
                 $row['analyze_replacement_product'] = (bool)array_intersect(array_keys(SodaCloseupRecipe::VISION_FIELDS), array_column($row['variables'], 'key'));
             }
-            if (empty($row['product_image_only'])
-                && (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true))) {
+            if (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true)) {
                 $row['allow_supplemental_references'] = true;
             }
             if (($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE) $row['single_product_reference'] = true;
@@ -557,7 +556,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         if (!empty($row['product_image_only'])) {
             $editorBrief = self::substitute($row['brief'], $values);
-            return self::substitute($row['story'], $values);
+            $story = self::substitute($row['story'], $values);
+            return $referenceCount > 1 && $direction !== '' ? $story."\n\n".$direction : $story;
         }
         $brief = $editedBrief ?? self::substitute($row['brief'], $values);
         $editorBrief = $brief;
@@ -724,7 +724,6 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             || count($params['reference_images']) !== $referenceCount || !empty($params['reference_assets']))) {
             throw new InvalidArgumentException($characterPhoto ? '请核对主角参考图' : '请核对商品参考图');
         }
-        if ($productImageOnly && $referenceCount !== 1) throw new InvalidArgumentException('请选择一张商品参考图');
         $summer = $row['id'] === SummerCanRecipe::ID;
         $subjectWithExtras = ($singleProduct || $characterVideo) && $referenceCount > 1;
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && (!empty($row['reference_file_id']) || !empty($row['adapt_builtin_product'])));
