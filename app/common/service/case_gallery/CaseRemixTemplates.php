@@ -26,6 +26,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const BRAND_IDENTITY = 'brand-identity-six-panel';
     private const PARTY_GRID = 'direct-flash-party-grid';
     private const FIGURE_BOX = 'collectible-figure-box';
+    private const TROUSERS_POSTER = 'wide-leg-trousers-poster';
     private const SPATIAL_POSTER = 'spatial-editorial-portrait';
     private const PINEAPPLE_PRODUCT_AD = 'tropical-pineapple-product-ad';
     private const BRIDAL_PORTRAIT = 'paper-bridal-portrait';
@@ -34,7 +35,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, self::TROUSERS_POSTER, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -455,8 +456,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 throw new InvalidArgumentException('手持产品遮眼海报使用图片生成');
             }
             if ($profile === CaseRemixReferenceRecipe::CHARACTER_PROFILE) {
-                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT, self::PARTY_GRID], true) ? 'image' : 'video';
-                if ($fields['kind'] !== $expectedKind || ($id !== self::SPATIAL_POSTER && $fields['variables']) || $fields['model_reference_file_id']) {
+                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER, self::TROUSERS_POSTER, self::BRIDAL_PORTRAIT, self::PARTY_GRID], true) ? 'image' : 'video';
+                $editableCopy = in_array($id, [self::SPATIAL_POSTER, self::TROUSERS_POSTER], true);
+                if ($fields['kind'] !== $expectedKind || (!$editableCopy && $fields['variables']) || $fields['model_reference_file_id']) {
                     throw new InvalidArgumentException('请保留模板生成类型，并使用主角参考图');
                 }
             }
