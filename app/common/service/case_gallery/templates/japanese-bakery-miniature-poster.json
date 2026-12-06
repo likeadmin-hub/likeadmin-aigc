@@ -1,0 +1,93 @@
+{
+  "id": "japanese-bakery-miniature-poster",
+  "version": 1,
+  "name": "日系烘焙 · 食物小世界",
+  "category": "品牌广告",
+  "brief": "食品参考图决定食物外观。构思可写迷你世界、漂浮食品、风味图鉴或咖啡角。AUTO 随图，OMIT 省略文案。\n品牌：{{brand_name}}\n主食品：{{food_name}}\n画面构思：{{concept}}\n海报标题：{{headline}}\n标语：{{tagline}}\n详情小字：{{details}}\n纸底与墨色：{{palette}}\n年份小字：{{year_line}}",
+  "story": "Create one full-bleed Japanese indie bakery poster that combines authentic food photography, a few tiny flat hand-drawn illustrations and nostalgic editorial typography. The food stays photorealistic. Light it with soft window daylight, natural irregular details, appetizing surfaces and realistic contact shadows so its real textures are easy to see.\n\nFood selection: “{{food_name}}”. The first food reference sets the hero product. Match its actual shape, surface, visible filling or toppings, colors and proportions. Any additional references clarify that food or supply other products explicitly named in the selection. AUTO means use the food in the first reference. The supplied images determine how the selected food looks. Use its real surface finish and ingredients as visible in the supplied references. Leave unverified ingredients, flavor claims, prices and nutrition off the design. Do not use the selection label as poster text unless the same words are supplied in a copy field below.\n\nBuild a single composition using this concept: {{concept}}. Keep a strong food focal point and about 35–40% clean negative space for the editorial hierarchy. Add a few small two-dimensional pen-and-ink figures or purposeful line drawings interacting with the selected food. Keep their story readable and their ink contours delicate and slightly imperfect. They stay visibly flat drawings. Keep the food itself fully photographic, with the illustrations subordinate. Use this paper and ink palette: {{palette}}. Apply it to the paper, lettering and drawings, with quiet print texture. Preserve the natural color of the food.\n\nSet the brand “{{brand_name}}” near the top in a small retro serif, with the year line “{{year_line}}” below it. Place the main title “{{headline}}” prominently in the upper portion, using expressive handwritten lettering and ample room around it. When the title contains two phrases separated by a spaced slash, set the second as a smaller retro-serif subtitle under the first. Use “{{tagline}}” in the lower editorial area, and “{{details}}” below it in small, well-spaced type. Print the supplied copy verbatim and preserve its script and punctuation. OMIT means leave the corresponding field unprinted. Place no other words on illustrations or props. Avoid decorative numbering, sparkles, heavy distressing, CGI textures, three-dimensional cartoon figures, clutter and watermarks. Deliver a single vertical poster edge to edge, free of mockup framing.",
+  "source": {
+    "prompt": "Create a charming Japanese-style bakery poster combining photorealistic food photography, playful hand-drawn illustrations, and nostalgic editorial typography.\\\n\\\nCUSTOMIZE\\\n\\- Brand: [Brand Name]\\\n\\- Food: [Main Food / Products]\\\n\\- Concept: [Miniature World / Floating Food / Flavor Guide / Cozy Scene]\\\n\\- Headline: [Japanese or English Title]\\\n\\- Tagline: [Short Catchy Phrase]\\\n\\- Details: [Flavors / Product Info / Event Details]\\\n\\- Color Palette: [Preferred Colors]\\\n\\- Year: [2026 or Custom]\\\n\\- Aspect Ratio: 9:16\\\n\\\nVISUAL STYLE\\\n\\\nJapanese indie bakery aesthetics with a warm, playful, slightly nostalgic editorial feel. Combine realistic food photography with delicate, imperfect pen-and-ink illustrations.\\\n\\\nUse cream-colored paper backgrounds, cocoa-brown lettering, soft natural colors, and subtle print textures.\\\n\\\nFOOD & STORYTELLING\\\n\\\nMake the food the visual centerpiece, with appetizing textures, golden crusts, natural imperfections, soft daylight, and realistic shadows.\\\n\\\nAdd a few tiny 2D hand-drawn characters interacting with the food—walking across pastries, exploring oversized treats, or enjoying a cozy café moment.\\\n\\\nCreate a charming miniature story through simple, meaningful interactions.\\\n\\\nCOMPOSITION & TYPOGRAPHY\\\n\\\nChoose a distinctive layout based on the concept: oversized food, floating arrangements, asymmetrical product displays, or cozy still-life scenes.\\\n\\\nMaintain a strong focal point, balanced visual hierarchy, and approximately 35–40% clean negative space.\\\n\\\nUse expressive Japanese-style handwritten headlines, elegant retro serif fonts, and small playful annotations.\\\n\\\nKeep all text accurate, readable, and naturally integrated into the design.\\\n\\\nFINAL ART DIRECTION\\\n\\\nThe finished poster should feel like a professionally designed Japanese bakery advertisement—warm, whimsical, visually engaging, and commercially polished.\\\n\\\nKeep illustrations minimal and purposeful. Let the food, typography, and storytelling create the visual impact.\\\n\\\nAvoid excessive doodles, cluttered layouts, CGI-looking food, 3D cartoon characters, random text, heavy distressing, decorative sparkles, numbering, and watermarks.\\\n\\\nGenerate one complete, standalone vertical poster, not a collage or mockup."
+  },
+  "kind": "image",
+  "ratio": "9:16",
+  "duration": 0,
+  "quality": "2k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 45,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "brand_name",
+      "label": "品牌",
+      "default": "CRUMB CLUB"
+    },
+    {
+      "key": "food_name",
+      "label": "主食品",
+      "default": "croissant"
+    },
+    {
+      "key": "concept",
+      "label": "画面构思",
+      "default": "Miniature walking trail. Place the featured food diagonally across the lower half, with two tiny walkers and a dog exploring it and a small pen-and-ink coffee sign at the edge."
+    },
+    {
+      "key": "headline",
+      "label": "海报标题",
+      "default": "クロワッサン散歩 / CROISSANT WALK"
+    },
+    {
+      "key": "tagline",
+      "label": "标语",
+      "default": "A LITTLE WALK, A LOT OF BUTTER."
+    },
+    {
+      "key": "details",
+      "label": "详情小字",
+      "default": "BAKERY & COFFEE · WEEKEND SPECIAL"
+    },
+    {
+      "key": "palette",
+      "label": "纸底与墨色",
+      "default": "warm cream paper, cocoa-brown ink and soft earthy accents"
+    },
+    {
+      "key": "year_line",
+      "label": "年份小字",
+      "default": "EST. 2026"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "brand_name": "OMIT",
+    "food_name": "AUTO",
+    "headline": "おやつ日和 / BAKERY DAYS",
+    "tagline": "A SMALL MOMENT TO SAVOR.",
+    "details": "OMIT",
+    "year_line": "OMIT"
+  },
+  "role_based_references": true,
+  "reference_profile": "product_photo",
+  "product_image_only": true,
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/japanese-bakery-miniature-poster-product-9d570151fbb47143.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/japanese-bakery-miniature-poster-preview-5c5b87d3e948b47c.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

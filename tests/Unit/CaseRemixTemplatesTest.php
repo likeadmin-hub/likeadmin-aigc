@@ -236,8 +236,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -1254,6 +1254,61 @@ final class CaseRemixTemplatesTest extends TestCase
         foreach (array_merge($defaults, ['watermelon','330mL','NO ADDED SUGAR','long, vibrant red hair','{{']) as $text) {
             self::assertStringNotContainsString($text, $both['prompt']);
         }
+    }
+
+    public function testBakeryPosterAdaptsFoodCopyAndRetainsUserEdits(): void
+    {
+        $this->createCatalogDatabase('japanese_bakery');
+        $id = 'japanese-bakery-miniature-poster';
+        $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
+        Templates::save(1, $admin);
+        $card = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame('product_photo', $card['reference_profile']);
+        self::assertTrue($card['allow_supplemental_references']);
+        self::assertNotSame($card['reference_url'], $card['preview_url']);
+        $defaults = array_column($card['variables'], 'default', 'key');
+        $compile = static function (array $edits, array $ids, array $refs, bool $submit = false) use ($defaults, $card): array {
+            $values = $edits + $defaults;
+            $parts = preg_split('/(\{\{\w+\}\})/', $card['brief'], -1, PREG_SPLIT_DELIM_CAPTURE);
+            $brief = '';
+            foreach ($parts as &$part) {
+                if (preg_match('/^\{\{(\w+)\}\}$/', $part, $match)) {
+                    $key = $match[1];
+                    $brief .= $values[$key];
+                    $part = array_key_exists($key, $edits) ? $values[$key] : ['field'=>$key];
+                } else {
+                    $brief .= $part;
+                }
+            }
+            unset($part);
+            $input = ['id'=>$card['id'], 'version'=>$card['version'], 'values'=>$values,
+                'brief_text'=>$brief, 'brief_parts'=>json_encode($parts), 'asset_ids'=>$ids,
+                'asset_roles'=>array_slice(['product','extra'], 0, count($ids))];
+            return Templates::generation(1, 'image', ['reference_images'=>$refs, 'case_remix'=>$input], $submit, $display, 1);
+        };
+        $stock = $compile([], ['template'], ['stock'], true);
+        self::assertSame('9:16', $stock['ratio']);
+        self::assertSame([$card['reference_url']], $stock['reference_images']);
+        foreach ($defaults as $value) self::assertStringContainsString($value, $stock['prompt']);
+
+        $replacement = $compile([], ['upload:result:4'], ['uploads/cookies.png']);
+        self::assertSame(['uploads/cookies.png'], $replacement['reference_images']);
+        foreach ($card['product_replacement_fallbacks'] as $key=>$value) {
+            self::assertStringNotContainsString($defaults[$key], $replacement['prompt']);
+        }
+        self::assertStringContainsString('Food selection: “AUTO”', $replacement['prompt']);
+        self::assertStringContainsString($defaults['concept'], $replacement['prompt']);
+
+        $edits = ['food_name'=>'chocolate chip cookies', 'brand_name'=>'COOKIE STUDIO',
+            'concept'=>'Two cookies floating above a couple of tiny hikers.', 'headline'=>'クッキー日和 / COOKIE DAYS',
+            'tagline'=>'A LITTLE CRUNCH.', 'details'=>'CHOCOLATE CHIP COOKIES',
+            'palette'=>'pale blue paper and navy ink', 'year_line'=>'2026'];
+        $edited = $compile($edits, ['upload:result:4','upload:result:5'], ['uploads/cookies.png','uploads/detail.png']);
+        self::assertSame(['uploads/cookies.png','uploads/detail.png'], $edited['reference_images']);
+        foreach ($edits as $value) self::assertStringContainsString($value, $edited['prompt']);
+        self::assertStringContainsString('The first food reference sets the hero product', $edited['prompt']);
+        self::assertStringContainsString('two-dimensional pen-and-ink figures', $edited['prompt']);
+        self::assertStringNotContainsString('{{', $edited['prompt']);
     }
 
     public function testKraftPosterReplacesTheReferencesAndPaperCopyIndependently(): void
@@ -3104,9 +3159,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world','handheld-perfume-closeup','tropical-pineapple-product-ad','wide-leg-trousers-poster','kraft-package-inside-poster','blue-sky-action-poster','emerald-suit-chair-poster','lookback-fashion-magazine','morning-commute-product-photo','invisible-seated-outfit-poster','steam-window-private-archive','black-satin-jewelry-editorial','low-angle-summer-product-poster'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world','handheld-perfume-closeup','tropical-pineapple-product-ad','wide-leg-trousers-poster','kraft-package-inside-poster','blue-sky-action-poster','emerald-suit-chair-poster','lookback-fashion-magazine','morning-commute-product-photo','invisible-seated-outfit-poster','steam-window-private-archive','black-satin-jewelry-editorial','low-angle-summer-product-poster','japanese-bakery-miniature-poster'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(52, Templates::rows(2, true));
+        self::assertCount(53, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
