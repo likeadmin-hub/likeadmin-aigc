@@ -1300,7 +1300,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertStringContainsString($defaults['concept'], $replacement['prompt']);
 
         $edits = ['food_name'=>'chocolate chip cookies', 'brand_name'=>'COOKIE STUDIO',
-            'concept'=>'Two cookies floating above a couple of tiny hikers.', 'headline'=>'クッキー日和 / COOKIE DAYS',
+            'concept'=>'Two cookies floating above a couple of tiny hikers.', 'headline'=>'曲奇漫游 / COOKIE DAYS',
             'tagline'=>'A LITTLE CRUNCH.', 'details'=>'CHOCOLATE CHIP COOKIES',
             'palette'=>'pale blue paper and navy ink', 'year_line'=>'2026'];
         $edited = $compile($edits, ['upload:result:4','upload:result:5'], ['uploads/cookies.png','uploads/detail.png']);
@@ -1308,6 +1308,7 @@ final class CaseRemixTemplatesTest extends TestCase
         foreach ($edits as $value) self::assertStringContainsString($value, $edited['prompt']);
         self::assertStringContainsString('The first food reference sets the hero product', $edited['prompt']);
         self::assertStringContainsString('two-dimensional pen-and-ink figures', $edited['prompt']);
+        self::assertStringContainsString('All copy fields support any language and mixed scripts', $edited['prompt']);
         self::assertStringNotContainsString('{{', $edited['prompt']);
     }
 
