@@ -1,0 +1,105 @@
+{
+  "id": "kitchen-drink-tasting",
+  "version": 1,
+  "name": "达人饮品种草口播",
+  "category": "电商广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "用饮品参考图和模特参考图，制作10秒厨房试喝种草视频。\n开场台词：{{opening_line}}\n结尾台词：{{closing_line}}",
+  "story": "在明亮清新的厨房里，拍一支10秒带声的真人饮品种草视频。同一位成年分享者贯穿全片，外貌和发型：{{model_appearance}}。穿搭：{{model_styling}}。手中始终是同一款饮品：{{product_details}}。包装标识：{{brand_mark}}。真实保留包装的形状、比例、开口、材质、配色和可辨认字样，正面展示时手指自然避开主标签。\n\n0–3秒，中近景，29°视角，固定机位。分享者看向镜头亲切微笑，右手把饮品举至肩膀，微微倾斜，让包装表面出现一道干净高光。左手随口播比划，语气热情上扬：“{{opening_line}}” 明亮厨房自然虚化。\n3–6秒，硬切近景，29°视角，镜头以约1公里/小时缓慢推近。{{demo_action}} 闭眼品尝，保留轻微喝水声。吞咽后放低手里的饮品，舒服地呼气发出一声“嗯～”，表情从品尝转为惊喜。{{surface_detail}}\n6–10秒，硬切中景，47°视角。右手把同一款饮品举到脸旁，包装正面朝镜头，左手指向饮品，用兴奋的语气推荐：“{{closing_line}}” 对镜头眨眼并竖起左手拇指收尾。\n\n光线来自画面左侧窗户，柔和的4500K暖白自然光，右侧反光板补光。高调、柔阴影、白色干净，肤色自然微暖，饮品颜色与参考图一致。厨房陈设、人物面貌、发型、穿搭及饮品包装在各镜头保持连续。两句台词以自然普通话在本段内说完，口型同步，饮用和吞咽时停话。保留24帧每秒的自然观感与真实动作速度。",
+  "source": {
+    "prompt": "场景：达人饮品种草口播。博主举起饮料、试喝、惊喜反应后安利给观众。明亮清新厨房背景，暖调自然光。10秒。参考占位：@image1：博主人物。100%匹配参考图。@image2：饮料产品。100%匹配参考图。镜头1（0-3秒）：中近景，29°视角，固定机位。@image1面对镜头露出亲切笑容，右手举起@image2至肩膀高度，微微倾斜让瓶身反光。左手比划强调语气说：\"姐妹们这个你们必须试试！\"背景虚化为明亮厨房。镜头2（3-6秒）硬切：近景，29°视角，镜头以1km/h缓慢推近。@image1拧开@image2喝了一大口，闭眼享受，放下后舒服地呼一口气：\"嗯～\"表情从品尝到惊艳。瓶身水珠清晰可见。镜头3（6-10秒）硬切：中景，47°视角。@image1将@image2举到脸旁，另一只手指着它热情安利：\"真的超顺滑而且味道绝了——相信我直接冲！\"最后对镜头眨眼竖大拇指收尾。口播台词：0-3秒：\"姐妹们这个你们必须试试！\"（热情上扬）3-6秒：（喝水声+\"嗯～\"满足叹气）6-10秒：\"真的超顺滑而且味道绝了——相信我直接冲！\"（激动安利）灯光：左侧窗户柔和自然光，4500K暖白。右侧反光板补光，阴影柔和。@image2瓶身有一道干净高光。肤色温暖讨喜。色彩：明亮清新微暖，高调柔阴影，白色干净，肤色自然暖调，产品色彩饱和真实。输出：竖屏9:16，10秒，24帧，真实速度。锁定：@image1外貌全程一致。@image2各镜头相同，水珠始终存在。暖调明亮风格统一。嘴型与台词严格对应。厨房背景各镜头不变。"
+  },
+  "kind": "video",
+  "ratio": "9:16",
+  "quality": "720p",
+  "duration": 10,
+  "story_durations": [
+    10
+  ],
+  "sort": 43,
+  "status": 1,
+  "preview_kind": "video",
+  "preferred_model_code": "bytedance-seedance-2-5",
+  "reference_profile": "product_model",
+  "role_based_references": true,
+  "allow_prompt_enhancement": false,
+  "variables": [
+    {
+      "key": "opening_line",
+      "label": "开场台词",
+      "default": "姐妹们这个你们必须试试！"
+    },
+    {
+      "key": "closing_line",
+      "label": "结尾台词",
+      "default": "真的超顺滑而且味道绝了——相信我直接冲！"
+    },
+    {
+      "key": "product_details",
+      "label": "饮品包装",
+      "default": "330毫升铝制易拉罐，银白至柠檬黄渐变，正面有黄色柠檬切片图案，银色罐口和罐底"
+    },
+    {
+      "key": "brand_mark",
+      "label": "包装标识",
+      "default": "正面是 LEMON & BUBBLE、柠檬气泡风味及净含量330ml"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特外貌与发型",
+      "default": "成年女性，乌黑的及胸长卷发，空气刘海，自然妆容"
+    },
+    {
+      "key": "model_styling",
+      "label": "模特穿搭",
+      "default": "黑色细肩带背心"
+    },
+    {
+      "key": "demo_action",
+      "label": "试喝方式",
+      "default": "右手持罐，左手拉开拉环，从原有饮口喝一口。"
+    },
+    {
+      "key": "surface_detail",
+      "label": "包装表面",
+      "default": "细小冷凝水珠在银黄色罐身上清楚可见，三个镜头保持一致。"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "closing_line": "刚试了一口，喜欢的话你们也可以试试！"
+  },
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/kitchen-drink-tasting-product-a5d85e15549042dc.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/kitchen-drink-tasting-model-a27340778508b237.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/kitchen-drink-tasting-preview-2163a7d12f8d13bc.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    },
+    "poster": {
+      "uri": "uploads/builtin/case-gallery-shared/kitchen-drink-tasting-poster-da478e7b4521f267.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

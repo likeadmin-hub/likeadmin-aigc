@@ -299,7 +299,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             && RemixCanvasFormat::omit($row['story']) === $defaults[$row['id']]['story']) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
         }
-        if ($row['id'] === GarmentTryOnRecipe::UNBOXING_ID) {
+        if (in_array($row['id'], [GarmentTryOnRecipe::UNBOXING_ID, DrinkTastingRecipe::ID], true)) {
             $row['story_durations'] = $defaults[$row['id']]['story_durations'];
             $row['allow_prompt_enhancement'] = false;
         }
@@ -435,6 +435,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             if ($id === GarmentTryOnRecipe::UNBOXING_ID && ($fields['kind'] !== 'video' || $fields['duration'] !== $defaults[$id]['duration'])) {
                 throw new InvalidArgumentException('开箱换装模板使用10秒视频分镜');
+            }
+            if ($id === DrinkTastingRecipe::ID && ($fields['kind'] !== 'video' || $fields['duration'] !== $defaults[$id]['duration'])) {
+                throw new InvalidArgumentException('饮品试喝模板使用10秒视频分镜');
             }
             if ($id === PalaceDramaRecipe::ID && $fields['kind'] === 'video'
                 && !in_array($fields['duration'], PalaceDramaRecipe::durations($fields), true)) {

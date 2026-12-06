@@ -161,6 +161,9 @@ final class CaseRemixReferenceRecipe
         if (($template['id'] ?? '') === GarmentTryOnRecipe::UNBOXING_ID) {
             $definitions['product']['first_pose'] = GarmentTryOnRecipe::POCKET_FIELD;
         }
+        if (($template['id'] ?? '') === DrinkTastingRecipe::ID) {
+            $definitions['product']['surface_detail'] = DrinkTastingRecipe::SURFACE_FIELD;
+        }
         $schema = $references = [];
         foreach ($roles as $index => $role) {
             $fileId = self::FILE_FIELDS[$role] ?? '';
