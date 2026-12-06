@@ -35,7 +35,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, self::TROUSERS_POSTER, 'kraft-package-inside-poster', 'blue-sky-action-poster', BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, self::TROUSERS_POSTER, 'kraft-package-inside-poster', 'blue-sky-action-poster', 'emerald-suit-chair-poster', BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -564,7 +564,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $values = BlackFridayHelicopterRecipe::resolvedFields($observations) + $values;
         }
         if (CaseRemixReferenceRecipe::directProductModel($row['reference_profile'] ?? '')) {
-            if ($productImage && $row['reference_profile'] === CaseRemixReferenceRecipe::OUTFIT_POSTER_PROFILE) {
+            if ($productImage && $row['id'] === self::TROUSERS_POSTER) {
                 $values['detail_view'] = 'a distinctive seam, closure or fabric texture on the same garment worn in the main image';
                 $values['garment_options'] = 'Leave the area below the card uncluttered. Omit swatches and size buttons.';
             }

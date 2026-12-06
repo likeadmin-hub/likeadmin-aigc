@@ -1,0 +1,70 @@
+{
+  "id": "emerald-suit-chair-poster",
+  "version": 1,
+  "name": "祖母绿西装反椅海报",
+  "category": "品牌广告",
+  "preferred_existing_category": "电商海报",
+  "brief": "从低机位拍摄反坐镀铬椅的时装海报。\n主标题（用 / 换行）：{{poster_title}}\n背景色：{{backdrop_color}}\n标题色：{{headline_color}}",
+  "story": "A premium luxury fashion editorial photoshoot and campaign poster.\n\nMain subject: depict the person in reference image 2 as the sole model, preserving their recognizable face, complexion, hair and age. Dress the model in the outfit from reference image 1, preserving its actual silhouette, colors, fabric and construction. The outfit reference supplies the clothing and the model reference supplies the person. If the outfit reference shows only one piece, complete it with understated complementary clothing.\n\nPose: the model sits facing the back of a minimalist chrome chair, elbows and forearms resting naturally across its backrest. Use one chair. Keep the face and hands clear and the feet grounded. Camera angle: dramatic straight-on low-angle full-body portrait, emphasizing confidence and height.\n\nBackground: a solid seamless studio backdrop in {{backdrop_color}}, with a matching floor. The selected backdrop color applies to the set. Keep the garment colors true to reference image 1.\n\nTypography: set “{{poster_title}}” in huge cropped high-contrast editorial serif lettering in {{headline_color}}. A slash marks a line break and is not printed. Use two tight stacked lines where the text permits. Crop the letters at the canvas edges and place them behind the model; the head and shoulders naturally occlude the type. Preserve the supplied words, script, case and punctuation. Leave the background clean when no title is supplied.\n\nLighting: a large softbox key light with crisp rim lighting defining the silhouette. Deep sculpted shadows and subtle chrome highlights. High-end fashion editorial, luxury campaign, realistic skin and textile details. No added captions, brand logos or watermarks.",
+  "source": {
+    "prompt": "A premium 9:16 men's fashion editorial photoshoot.\\\nMain Subject:\\\nA confident young male model wearing a vibrant emerald-green tailored suit.\\\nPose: Sitting backwards on a minimalist chrome chair with elbows resting naturally on the chair back.\\\nCamera Angle: Dramatic low-angle shot emphasizing confidence and height.\\\nBackground: Solid saturated emerald-green studio backdrop.\\\nTypography: Huge cropped typography reading: \"OWN THE ROOM\".\\\nLighting: Large softbox key light with crisp rim lighting defining the silhouette.\\\nStyle: Vogue Men editorial. Luxury campaign. Ultra detailed. 8K masterpiece."
+  },
+  "kind": "image",
+  "ratio": "9:16",
+  "duration": 0,
+  "quality": "4k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 52,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "poster_title",
+      "label": "主标题",
+      "default": "OWN THE / ROOM"
+    },
+    {
+      "key": "backdrop_color",
+      "label": "背景色",
+      "default": "饱和祖母绿"
+    },
+    {
+      "key": "headline_color",
+      "label": "标题色",
+      "default": "暖奶油白"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "backdrop_color": "与服装主色协调的同色系深色"
+  },
+  "role_based_references": true,
+  "reference_profile": "outfit_poster",
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/emerald-suit-chair-poster-product-136acfbcd1691778.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/emerald-suit-chair-poster-model-0376a4d61321381d.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/emerald-suit-chair-poster-preview-d102605b8c74062b.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}
