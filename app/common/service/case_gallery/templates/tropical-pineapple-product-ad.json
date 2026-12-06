@@ -1,0 +1,44 @@
+{
+  "id": "tropical-pineapple-product-ad",
+  "version": 1,
+  "name": "菠萝香氛广告",
+  "category": "品牌广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "用商品参考图制作热带菠萝广告。商品居中，搭配新鲜菠萝、绿叶与白色鸡蛋花，置于米色大理石上，以暖金色侧光拍摄。",
+  "story": "Create a premium luxury perfume product advertisement photograph for the product in reference image 1.\n\nPRODUCT DESIGN:\nPlace a single instance of the product from reference image 1 in the exact center of the composition with its front facing the camera. Match its actual silhouette, proportions, materials, colors and packaging details. Preserve its visible labels and readable printed branding, product name and capacity as shown. Leave unprinted areas blank.\n\nBACKGROUND AND PROPS:\nCreate a luxurious tropical pineapple-inspired setting. Place fresh ripe pineapples, beautifully cut golden-yellow pineapple slices and juicy pineapple chunks around the product.Add fresh green tropical leaves and delicate white frangipani flowers with yellow centers near the base of the product.Place the product on an elegant natural beige marble stone platform.\n\nLIGHTING AND ATMOSPHERE:\nWarm golden sunlight entering from the side, creating beautiful soft shadows and natural reflections. Use a warm beige and golden color palette to communicate freshness, tropical sweetness and luxury.\n\nPHOTOGRAPHY STYLE:\nUltra-realistic luxury product photography, professional commercial advertising, premium cosmetic campaign, natural tropical atmosphere, sharp focus on the product, realistic fruit textures, elegant composition and cinematic lighting.\n\nCAMERA AND FORMAT:\nFront-facing product photography, centered product, slightly blurred background, professional studio quality.\n\nIMPORTANT INSTRUCTIONS:\nThe reference product must remain the main subject. Keep its actual design and show only the lettering present on the product, clearly readable where visible. Do not add people or hands. Do not add extra products.Avoid cartoon or artificial-looking fruit.Create one beautiful finished advertising photograph.",
+  "source": {
+    "prompt": "Create a premium luxury perfume product advertisement photograph for Sami Signature Scents.PRODUCT DESIGN:A transparent cylindrical 10ml perfume spray bottle standing upright in the exact center of the composition. The bottle has a shiny metallic gold cylindrical cap and clear glass containing a subtle golden fragrance.The front of the bottle displays elegant black branding:\"Sami Signature Scents\"Below the brand name, write:\"Pineapple\"And underneath:\"10ml\"BACKGROUND AND PROPS:Create a luxurious tropical pineapple-inspired setting. Place fresh ripe pineapples, beautifully cut golden-yellow pineapple slices and juicy pineapple chunks around the perfume bottle.Add fresh green tropical leaves and delicate white frangipani flowers with yellow centers near the base of the bottle.Place the bottle on an elegant natural beige marble stone platform.LIGHTING AND ATMOSPHERE:Warm golden sunlight entering from the side, creating beautiful soft shadows and natural reflections. Use a warm beige and golden color palette to communicate freshness, tropical sweetness and luxury.PHOTOGRAPHY STYLE:Ultra-realistic luxury perfume product photography, professional commercial advertising, premium cosmetic campaign, natural tropical atmosphere, sharp focus on the perfume bottle, realistic fruit textures, elegant composition and cinematic lighting.CAMERA AND FORMAT:Front-facing product photography, centered bottle, slightly blurred background, professional studio quality, vertical 2:3 aspect ratio, high resolution.IMPORTANT INSTRUCTIONS:The perfume bottle must remain the main subject.Keep the gold cap and transparent cylindrical bottle.Make the brand name and perfume name clearly readable.Do not add people or hands.Do not add extra perfume bottles.Avoid cartoon or artificial-looking fruit.Create one beautiful finished advertising photograph."
+  },
+  "kind": "image",
+  "ratio": "2:3",
+  "duration": 0,
+  "quality": "2k",
+  "preferred_model_code": "gpt-image-2.6",
+  "sort": 56,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [],
+  "role_based_references": true,
+  "reference_profile": "product_photo",
+  "product_image_only": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/tropical-pineapple-product-ad-product-2caac6fd391bc865.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/tropical-pineapple-product-ad-preview-b2a6b4afa3bf07b1.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

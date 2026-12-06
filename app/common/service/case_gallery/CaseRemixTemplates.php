@@ -33,7 +33,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, 'tropical-pineapple-product-ad', BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -95,7 +95,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($row['id'] === SodaCloseupRecipe::ID) {
                 $row['analyze_replacement_product'] = (bool)array_intersect(array_keys(SodaCloseupRecipe::VISION_FIELDS), array_column($row['variables'], 'key'));
             }
-            if (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true)) $row['allow_supplemental_references'] = true;
+            if (empty($row['product_image_only'])
+                && (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true))) {
+                $row['allow_supplemental_references'] = true;
+            }
             if (($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE) $row['single_product_reference'] = true;
             if (CaseRemixReferenceRecipe::flexibleProductVideo($row)) {
                 $row['single_product_reference'] = true;
@@ -204,6 +207,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
+        if (!empty($defaults[$row['id']]['product_image_only'])) {
+            $row['product_image_only'] = true;
+            $row['allow_prompt_enhancement'] = false;
+        }
         if ($row['id'] === self::SECOND_WORLD) {
             $row['uses_original_photo'] = true;
             $row['allow_prompt_enhancement'] = false;
@@ -411,6 +418,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             $referenceFactFields = $current['reference_fact_fields'] ?? [];
             $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story'], $referenceFactFields);
+            if (!empty($current['product_image_only']) && $fields['variables']) {
+                throw new InvalidArgumentException('此模板只使用商品参考图');
+            }
             if ($referenceFactFields) $fields['reference_fact_fields'] = $referenceFactFields;
             $ref = $fields['reference_file_id'];
             if ($ref ? !self::files($tenant)->where('id', $ref)->find() : !self::builtinMedia($defaults, $id, 'product')) throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
@@ -672,6 +682,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $characterVideo = $characterOnly && $kind === 'video';
         $characterPhoto = $characterOnly && $kind === 'image';
         $productPhoto = ($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE;
+        $productImageOnly = !empty($row['product_image_only']);
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $productModelTrial = $roleBased && in_array($row['id'], ProductModelTrialRecipe::IDS, true);
         $productDetail = $roleBased && ($row['reference_profile'] ?? '') === ProductDetailReferences::PROFILE;
@@ -698,6 +709,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             || count($params['reference_images']) !== $referenceCount || !empty($params['reference_assets']))) {
             throw new InvalidArgumentException($characterPhoto ? '请核对主角参考图' : '请核对商品参考图');
         }
+        if ($productImageOnly && $referenceCount !== 1) throw new InvalidArgumentException('请选择一张商品参考图');
         $summer = $row['id'] === SummerCanRecipe::ID;
         $subjectWithExtras = ($singleProduct || $characterVideo) && $referenceCount > 1;
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && (!empty($row['reference_file_id']) || !empty($row['adapt_builtin_product'])));
@@ -760,7 +772,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $brief = trim($safeBrief);
                 $analysisBrief = $brief;
             }
-            if ($submit && !$characterOnly && !$handheld) {
+            if ($submit && !$characterOnly && !$handheld && !$productImageOnly) {
                 if ($travel) $analysisBrief = HomeTravelRecipe::generationBrief($row['brief'], $analysisBrief, self::text($values, 'cta', 500));
                 $facts = CaseProductVision::recognize($tenant, $user, [
                     'id'=>$row['id'], 'version'=>$row['version'], 'asset_ids'=>$input['asset_ids'], 'brief_text'=>$analysisBrief,
@@ -830,7 +842,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                     $replacingProduct, $submit, (int)($params['duration'] ?? $row['duration']));
             }
         }
-        if ($lipstick) {
+        if ($productImageOnly) {
+            $params['prompt'] = $row['story'];
+            $displayBrief = $row['brief'];
+        } elseif ($lipstick) {
             $params['prompt'] = $row['story']."\n\n".LipstickFilmRecipe::directions($row, $defaults[$row['id']], $input['asset_ids'], $facts ?? [], $submit);
             $displayBrief = $row['brief'];
         } elseif ($billboard) {
