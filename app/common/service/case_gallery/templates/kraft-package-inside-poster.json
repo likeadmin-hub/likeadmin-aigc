@@ -1,0 +1,77 @@
+{
+  "id": "kraft-package-inside-poster",
+  "version": 1,
+  "name": "牛皮纸包装内视角海报",
+  "category": "品牌广告",
+  "preferred_existing_category": "电商海报",
+  "brief": "从牛皮纸包装内仰拍人物和商品。\n上方标题：{{top_headline}}\n下方标题：{{bottom_headline}}\n侧墙小字：{{side_labels}}\n场景描述：{{scene}}",
+  "story": "Create one full-bleed photographic campaign poster.\n\nThe camera is physically INSIDE a kraft paper package looking outward. Folded walls converge around an irregular bright aperture that frames a real person and a near object. The foreground object is exactly the product in reference image 1. Preserve its actual silhouette, apparent scale, color, material and visible construction. Use the person in reference image 2 as the only person. Preserve their recognizable face, complexion and hairstyle, with clothing and actions taken from the scene.\n\nMonumental distressed ink lettering is printed ON the paper walls, following their folds and perspective. The opening splits the headline into two surface-bound text elements. Print “{{top_headline}}” on the upper inside panel and “{{bottom_headline}}” on the lower inside panel. Preserve the supplied spelling, script and case, with each text element confined to its assigned panel.\n\nWarm fibrous brown paper and deep navy ink against a bright neutral exterior; natural modern skin, clothing and objects. Set the small utilitarian stamps “{{side_labels}}” on the side walls, visually subordinate. A slash separates stacked label lines and is not printed. Leave a panel clean when no text is provided.\n\nScene: {{scene}}. The setting and gesture support the selected product and person. Adapt the grip or contact point to the selected product's actual shape and weight. Keep the viewer's position inside the package and the product close enough to create depth while the person's face remains visible in the opening.\n\nRealistic extreme wide-angle optics, motivated hand-to-object contact, natural outside light. Fibres and scuffs only on the paper. No floating typography, no sepia filter, no logos, no extra fingers.",
+  "source": {
+    "prompt": "Create one full-bleed photographic campaign poster, 9:16.\\\n\\\nThe camera is physically INSIDE a kraft paper package looking outward. Folded walls converge around an irregular bright aperture that frames a real person and a near object.\\\n\\\nMonumental distressed ink lettering is printed ON the paper walls, following their folds and perspective. The opening splits the headline into two surface-bound words.\\\n\\\nWarm fibrous brown paper and deep colored ink against a bright neutral exterior; natural modern skin, clothing and objects. Small utilitarian stamps sit on the side walls, subordinate.\\\n\\\nTwo main words: \"[MAIN]\"\\\nSmall labels: \"[DETAIL]\"\\\n\\\nScene: [SCENE]\\\n\\\nRealistic extreme wide-angle optics, motivated hand-to-object contact, natural outside light. Fibres and scuffs only on the paper. No floating typography, no sepia filter, no logos, no extra fingers."
+  },
+  "kind": "image",
+  "ratio": "9:16",
+  "duration": 0,
+  "quality": "2k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 54,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "top_headline",
+      "label": "上方标题",
+      "default": "DEEP"
+    },
+    {
+      "key": "bottom_headline",
+      "label": "下方标题",
+      "default": "CUT"
+    },
+    {
+      "key": "side_labels",
+      "label": "侧墙小字",
+      "default": "SIDE A / LISTEN CLOSE / 01"
+    },
+    {
+      "key": "scene",
+      "label": "场景描述",
+      "default": "模特穿钴蓝色夹克和白色内搭，在明亮的室内俯身靠近开口，把商品自然托到镜头前"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "top_headline": "IN",
+    "bottom_headline": "FOCUS",
+    "side_labels": "VIEW CLOSE / 01"
+  },
+  "role_based_references": true,
+  "reference_profile": "direct_product_model",
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/kraft-package-inside-poster-product-6c6e8be28e717c4f.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/kraft-package-inside-poster-model-dd74ab9c1c008a36.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/kraft-package-inside-poster-preview-e8a6b9de3ef45dc2.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}
