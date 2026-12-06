@@ -15,7 +15,7 @@
 
 namespace app\common\cache;
 
-use app\common\cache\BaseCache;
+use app\common\enum\user\UserTerminalEnum;
 use app\common\model\user\User;
 use app\common\model\user\UserSession;
 
@@ -35,11 +35,23 @@ class UserTokenCache extends BaseCache
      * @author 段誉
      * @date 2022/9/16 10:11
      */
-    public function getUserInfo($token)
+    public function getUserInfo($token, int $requestTenantId = 0)
     {
         //直接从缓存获取
         $userInfo = $this->get($this->prefix . $token);
         if ($userInfo) {
+            if ($requestTenantId && (int)$userInfo['tenant_id'] !== $requestTenantId) {
+                // Tell the middleware about the mismatch before any tenant-scoped lookup.
+                return ['tenant_id' => $userInfo['tenant_id']];
+            }
+            if ((int)$userInfo['terminal'] === UserTerminalEnum::PC) {
+                // A concurrent login or logout may have retired this cached identity.
+                $expiry = (int)UserSession::where('token', $token)->value('expire_time');
+                if ($expiry <= time()) {
+                    return false;
+                }
+                $userInfo['expire_time'] = $expiry;
+            }
             return $userInfo;
         }
 
@@ -93,9 +105,19 @@ class UserTokenCache extends BaseCache
 
         $ttl = new \DateTime(Date('Y-m-d H:i:s', $userSession->expire_time));
         $this->set($this->prefix . $token, $userInfo, $ttl);
-        return $this->getUserInfo($token);
+        return $userInfo;
     }
 
+
+    public function markReplaced(string $token, int $expiresAt): void
+    {
+        $this->set('pc_session_replaced_' . hash('sha256', $token), true, max(1, $expiresAt - time()));
+    }
+
+    public function wasReplaced(string $token): bool
+    {
+        return (bool)$this->get('pc_session_replaced_' . hash('sha256', $token));
+    }
 
     /**
      * @notes 删除缓存

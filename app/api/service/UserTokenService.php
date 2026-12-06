@@ -16,115 +16,89 @@
 namespace app\api\service;
 
 use app\common\cache\UserTokenCache;
+use app\common\enum\user\UserTerminalEnum;
+use app\common\model\user\User;
 use app\common\model\user\UserSession;
 use think\facade\Config;
+use think\facade\Db;
 
 class UserTokenService
 {
+    private const PC_IDLE_SECONDS = 7 * 86400;
+    private const PC_MAX_SECONDS = 30 * 86400;
 
-    /**
-     * @notes 设置或更新用户token
-     * @param $userId
-     * @param $terminal
-     * @return array|false|mixed
-     * @throws \think\db\exception\DataNotFoundException
-     * @throws \think\db\exception\DbException
-     * @throws \think\db\exception\ModelNotFoundException
-     * @author 段誉
-     * @date 2022/9/16 10:10
-     */
     public static function setToken($user, $terminal)
     {
-        $time = time();
-        $userSession = UserSession::where([])
-            ->where([['tenant_id', '=', $user->tenant_id], ['user_id', '=', $user->id], ['terminal', '=', $terminal]])
-            ->find();
+        $pc = (int)$terminal === UserTerminalEnum::PC;
+        $token = create_token($user->id);
+        $cache = new UserTokenCache();
+        $previous = Db::transaction(function () use ($user, $terminal, $pc, $token) {
+            $owner = ['tenant_id' => $user->tenant_id, 'id' => $user->id];
+            // Serialize first logins as well as replacements for the same account.
+            User::where($owner)->lock(true)->findOrFail();
+            $now = time();
+            $key = ['tenant_id' => $user->tenant_id, 'user_id' => $user->id, 'terminal' => $terminal];
+            $session = UserSession::where($key)->lock(true)->find();
+            $values = [
+                'token' => $token,
+                'expire_time' => $now + ($pc ? self::PC_IDLE_SECONDS : Config::get('project.user_token.expire_duration')),
+                'update_time' => $now,
+            ];
+            if ($session) {
+                UserSession::where($key)->update($values);
+            } else {
+                UserSession::create($key + $values);
+            }
+            return $session;
+        });
 
-        //获取token延长过期的时间
-        $expireTime = $time + Config::get('project.user_token.expire_duration');
-        $userTokenCache = new UserTokenCache();
-
-        //token处理
-        if ($userSession) {
-            //清空缓存
-            $userTokenCache->deleteUserInfo($userSession->token);
-            //重新获取token
-            $userSession->token = create_token($user->id);
-            $userSession->tenant_id = $user->tenant_id;
-            $userSession->expire_time = $expireTime;
-            $userSession->update_time = $time;
-            UserSession::where(['id' => $userSession->id, 'tenant_id' => $user->tenant_id])->update([
-                'token' => $userSession->token, 'expire_time' => $expireTime, 'update_time' => $time,
-            ]);
-        } else {
-            //找不到在该终端的token记录，创建token记录
-            $userSession = UserSession::create([
-                'user_id' => $user->id,
-                'tenant_id' => $user->tenant_id,
-                'terminal' => $terminal,
-                'token' => create_token($user->id),
-                'expire_time' => $expireTime
-            ]);
+        if ($previous) {
+            if ($pc && (int)$previous->expire_time > time()) {
+                $cache->markReplaced($previous->token, (int)$previous->expire_time);
+            }
+            $cache->deleteUserInfo($previous->token);
         }
-
-        return $userTokenCache->setUserInfo($userSession->token);
+        return $cache->setUserInfo($token);
     }
 
+    public static function touchPcSession(string $token): bool
+    {
+        $now = time();
+        $query = UserSession::where('token', $token)->where('terminal', UserTerminalEnum::PC)->where('expire_time', '>', $now);
+        $session = (clone $query)->find();
+        if (!$session) {
+            return false;
+        }
+        // For PC rows update_time records issuance. Older sessions last wrote it at login or renewal.
+        $issuedAt = (int)$session->getData('update_time');
+        if ($issuedAt <= 0) {
+            $issuedAt = min($now, (int)$session->expire_time - (int)Config::get('project.user_token.expire_duration'));
+        }
+        $deadline = min($now + self::PC_IDLE_SECONDS, $issuedAt + self::PC_MAX_SECONDS);
+        if ($deadline <= $now) {
+            return false;
+        }
+        if ($deadline > (int)$session->expire_time) {
+            // An old or delayed request cannot revive a logged-out token or shorten a newer renewal.
+            $query->where('expire_time', '<', $deadline)->update(['expire_time' => $deadline, 'update_time' => $issuedAt]);
+        }
+        return true;
+    }
 
-    /**
-     * @notes 延长token过期时间
-     * @param $token
-     * @return array|false|mixed
-     * @throws \think\db\exception\DataNotFoundException
-     * @throws \think\db\exception\DbException
-     * @throws \think\db\exception\ModelNotFoundException
-     * @author 段誉
-     * @date 2022/9/16 10:10
-     */
     public static function overtimeToken($token)
     {
         $time = time();
-        $userSession = UserSession::where([])->where('token', '=', $token)->find();
-        if (empty($userSession) || $userSession->isEmpty()) {
-            return false;
-        }
-        //延长token过期时间
-        $userSession->expire_time = $time + Config::get('project.user_token.expire_duration');
-        $userSession->update_time = $time;
-        UserSession::where(['id' => $userSession->id, 'tenant_id' => $userSession->tenant_id])->update([
-            'expire_time' => $userSession->expire_time, 'update_time' => $time,
-        ]);
-
-        return (new UserTokenCache())->setUserInfo($userSession->token);
+        UserSession::where('token', $token)->where('terminal', '<>', UserTerminalEnum::PC)
+            ->where('expire_time', '>', $time)->update([
+                'expire_time' => $time + Config::get('project.user_token.expire_duration'),
+                'update_time' => $time,
+            ]);
+        return (new UserTokenCache())->setUserInfo($token);
     }
 
-
-    /**
-     * @notes 设置token为过期
-     * @param $token
-     * @return bool
-     * @throws \think\db\exception\DataNotFoundException
-     * @throws \think\db\exception\DbException
-     * @throws \think\db\exception\ModelNotFoundException
-     * @author 段誉
-     * @date 2022/9/16 10:10
-     */
     public static function expireToken($token)
     {
-        $userSession = UserSession::where([])->where('token', '=', $token)
-            ->find();
-        if (empty($userSession)) {
-            return false;
-        }
-
-        $time = time();
-        $userSession->expire_time = $time;
-        $userSession->update_time = $time;
-        UserSession::where(['id' => $userSession->id, 'tenant_id' => $userSession->tenant_id])->update([
-            'expire_time' => $userSession->expire_time, 'update_time' => $time,
-        ]);
-
-        return (new  UserTokenCache())->deleteUserInfo($token);
+        UserSession::where('token', $token)->update(['expire_time' => time()]);
+        return (new UserTokenCache())->deleteUserInfo($token);
     }
-
 }

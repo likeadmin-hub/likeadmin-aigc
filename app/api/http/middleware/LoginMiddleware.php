@@ -17,6 +17,7 @@ namespace app\api\http\middleware;
 
 
 use app\common\cache\UserTokenCache;
+use app\common\enum\user\UserTerminalEnum;
 use app\common\service\JsonService;
 use app\api\service\UserTokenService;
 use think\facade\Config;
@@ -55,37 +56,32 @@ class LoginMiddleware
 
         $userInfo = false;
         if (!empty($token)) {
+            $cache = new UserTokenCache();
             try {
-                $userInfo = (new UserTokenCache())->getUserInfo($token);
+                $tenant = (int)($request->tenantId ?? 0);
+                $userInfo = $cache->getUserInfo($token, $tenant);
+                if ($userInfo) {
+                    if ($tenant > 0 && (int)$userInfo['tenant_id'] !== $tenant) {
+                        if (!$isNotNeedLogin) {
+                            return JsonService::fail('当前登录账号不属于该租户，请切换至所属站点后继续', [], 0, 0);
+                        }
+                        $userInfo = false;
+                    } elseif ((int)$userInfo['terminal'] !== UserTerminalEnum::PC &&
+                        time() > $userInfo['expire_time'] - Config::get('project.user_token.be_expire_duration')) {
+                        $userInfo = UserTokenService::overtimeToken($token);
+                    }
+                }
+                if (!$userInfo && !$isNotNeedLogin) {
+                    if ($cache->wasReplaced($token)) {
+                        return JsonService::fail('账号已在其他浏览器登录，请重新登录', ['session_reason' => 'replaced'], -1, 0);
+                    }
+                    return JsonService::fail('登录超时，请重新登录', [], -1, 0);
+                }
             } catch (Throwable $e) {
-                (new UserTokenCache())->deleteUserInfo($token);
-                $userInfo = false;
-            }
-        }
-
-        if (empty($userInfo) && !$isNotNeedLogin) {
-            //token过期无效并且该地址需要登录才能访问
-            return JsonService::fail('登录超时，请重新登录', [], -1, 0);
-        }
-
-        //token临近过期，自动续期
-        if ($userInfo) {
-            //获取临近过期自动续期时长
-            $beExpireDuration = Config::get('project.user_token.be_expire_duration');
-            //token续期
-            if (time() > ($userInfo['expire_time'] - $beExpireDuration)) {
-                $result = UserTokenService::overtimeToken($token);
-                //续期失败（数据表被删除导致）
-                if (empty($result)) {
-                    return JsonService::fail('登录过期', [], -1);
-                }
-            }
-
-            $requestTenantId = (int)($request->tenantId ?? 0);
-            if ($requestTenantId > 0 && (int)$userInfo['tenant_id'] !== $requestTenantId) {
                 if (!$isNotNeedLogin) {
-                    return JsonService::fail('当前登录账号不属于该租户，请切换至所属站点后继续', [], 0, 0);
+                    return JsonService::fail('暂时无法验证登录状态，请稍后重试', [], 0, 0)->code(503);
                 }
+                $userInfo = false;
             }
         }
 
