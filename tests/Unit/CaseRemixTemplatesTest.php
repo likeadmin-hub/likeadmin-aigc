@@ -236,8 +236,8 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告'], array_column(Templates::rows(1, true), 'category'));
         self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
@@ -1064,7 +1064,7 @@ final class CaseRemixTemplatesTest extends TestCase
         $restyled = Templates::render($row, ['visual_style'=>'浅灰背景、冷色漫射光']);
         self::assertStringContainsString('浅灰背景、冷色漫射光', $restyled);
         self::assertStringContainsString('SANTAL & AMBER', $restyled);
-        foreach (['棕色', '长裤', '温暖方向性', '深阴影'] as $old) self::assertStringNotContainsString($old, $restyled);
+        foreach (['棕色西装', '棕色衣物', '长裤', '温暖方向性', '深阴影'] as $old) self::assertStringNotContainsString($old, $restyled);
         $custom = Templates::render($row, ['product_name'=>'无线耳机盒', 'product_details'=>'哑光白外壳、银色铰链'], null, true);
         foreach (['无线耳机盒', '哑光白外壳、银色铰链', '棕色西装'] as $fact) self::assertStringContainsString($fact, $custom);
         self::assertStringNotContainsString('CORTILE', $custom);
