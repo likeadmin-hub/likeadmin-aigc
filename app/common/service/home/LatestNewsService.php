@@ -65,7 +65,6 @@ class LatestNewsService
                 'storage_engine' => substr((string)($row['storage_engine'] ?? ''), 0, 32),
                 'storage_domain' => substr((string)($row['storage_domain'] ?? ''), 0, 255),
             ];
-            if ($home) { $item['titles'] = HomeHighlightsService::translations($row, 'titles'); }
             $clean[] = $item;
         }
         if ($home) {

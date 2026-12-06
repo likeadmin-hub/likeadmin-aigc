@@ -14,19 +14,6 @@ final class HomeHighlightsService
         'aigc_local_redraw', 'smart_clip', 'aigc_pic_lipsync', 'aigc_photo_restore', 'aigc_fitting', 'aigc_background_removal',
     ];
 
-    public static function translations(array $row, string $field): array
-    {
-        $texts = [];
-        foreach (['zh-TW', 'en'] as $locale) {
-            $text = $row[$field][$locale] ?? '';
-            if (!is_string($text) || mb_strlen($text) > 200) {
-                throw new RuntimeException('多语言文案不能超过200字');
-            }
-            if (trim($text) !== '') { $texts[$locale] = trim($text); }
-        }
-        return $texts;
-    }
-
     public static function store(int $tenantId, string $section, array $rows): void
     {
         $value = json_encode($rows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
@@ -58,10 +45,10 @@ final class HomeHighlightsService
             if ($owned) { return $owned; }
         }
         return [
-            ['id' => 'home-product-video', 'title' => '商品视频', 'titles' => ['zh-TW' => '商品影片', 'en' => 'Product video'],
+            ['id' => 'home-product-video', 'title' => '商品视频',
                 'media_url' => 'resource/image/apps/aigc_product_video/cover-v3.webp', 'media_type' => 'image',
                 'poster' => '', 'enabled' => 1, 'link' => ['kind' => 'internal', 'path' => '/ai/tools/aigc_product_video']],
-            ['id' => 'home-short-drama', 'title' => '短剧创作', 'titles' => ['zh-TW' => '短劇創作', 'en' => 'Short drama studio'],
+            ['id' => 'home-short-drama', 'title' => '短剧创作',
                 'media_url' => 'resource/image/apps/aigc_short_drama/style-covers/cinematic.webp', 'media_type' => 'image',
                 'poster' => '', 'enabled' => 1, 'link' => ['kind' => 'internal', 'path' => '/ai/short-drama']],
         ];
@@ -121,8 +108,7 @@ final class HomeHighlightsService
             if (mb_strlen($title) > 120 || mb_strlen($description) > 200) { throw new RuntimeException('工具文案过长'); }
             if ($cover !== '' && !LatestNewsService::safeMedia($cover)) { throw new RuntimeException('请选择有效的工具封面'); }
             $clean[$code] = ['app_code' => $code, 'enabled' => empty($row['enabled']) ? 0 : 1,
-                'title' => $title, 'description' => $description, 'cover' => $cover,
-                'titles' => self::translations($row, 'titles'), 'descriptions' => self::translations($row, 'descriptions')];
+                'title' => $title, 'description' => $description, 'cover' => $cover];
         }
         self::store($tenantId, 'home_tools', array_values($clean));
     }

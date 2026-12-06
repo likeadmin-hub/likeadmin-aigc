@@ -31,10 +31,10 @@ try {
     $catalogue = HomeHighlightsService::tools($tenant);
     $defaults = HomeHighlightsService::tools($tenant, true);
     check(count($defaults) === min(12, count($catalogue['options'])) && count($defaults) >= 2, 'defaults use available PC entries');
-    $first = array_replace($defaults[1], ['title' => '测试标题', 'titles' => ['en' => 'Test'], 'path' => '/forged']);
+    $first = array_replace($defaults[1], ['title' => '测试标题', 'path' => '/forged']);
     HomeHighlightsService::saveTools($tenant, [$first, array_replace($defaults[0], ['enabled' => 0])]);
     $visible = HomeHighlightsService::tools($tenant, true);
-    check(count($visible) === 1 && $visible[0]['titles']['en'] === 'Test' && $visible[0]['path'] === $defaults[1]['path'], 'language, order, visibility and registry-owned route');
+    check(count($visible) === 1 && $visible[0]['title'] === '测试标题' && $visible[0]['path'] === $defaults[1]['path'], 'tenant copy, order, visibility and registry-owned route');
     try {
         HomeHighlightsService::saveTools($tenant, [$first, $first]);
         throw new LogicException('duplicate accepted');
