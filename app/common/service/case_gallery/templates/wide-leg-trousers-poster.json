@@ -1,11 +1,11 @@
 {
   "id": "wide-leg-trousers-poster",
-  "version": 1,
-  "name": "高腰阔腿裤时尚海报",
+  "version": 2,
+  "name": "时尚服饰细节海报",
   "category": "品牌广告",
   "preferred_existing_category": "电商海报",
-  "brief": "用模特参考图制作时尚服饰海报。\n左侧主标题：{{poster_title}}\n左侧竖排标语：{{poster_tagline}}\n右侧卡片标题：{{detail_title}}\n右侧卡片卖点：{{detail_copy}}",
-  "story": "Luxury fashion advertisement poster, ultra-premium editorial style, soft warm beige gradient background with subtle shadows and depth.\n\nUse the person in reference image 1 as the single full-body fashion model. Match the person's recognizable facial features, complexion, age and hair color. Use any additional reference images only to clarify the same person's appearance. Pose naturally beside a minimal stool. Dress the model in flowy rich warm-brown high-waist wide-leg trousers and a silky cream blouse, with soft curls where the model's hair length allows and minimal gold jewelry. Use cinematic soft lighting, realistic skin texture and high-end fashion photography. The reference photos identify the model; dress and pose the person as specified here.\n\nClean modern layout with strong hierarchy and spacing:\nLeft side: Large vertical text “{{poster_title}}” in premium serif type (Didot or Bodoni style), widely spaced, in a slightly faded brown tone.\nSmall vertical subtext: “{{poster_tagline}}” in a thin sans-serif, minimal and elegant.\n\nRight side product card: a rounded soft card with a close-up of the same high waist, waistband and fabric of the very same warm-brown trousers worn in the main image. Crop the card to the waist detail. Set “{{detail_title}}” in serif type and “{{detail_copy}}” in a light sans-serif, with soft shadow and a subtle border.\nBelow the card, align the navy, beige, taupe and black swatches evenly under “COLORS”. Place the XS, S, M and L premium pill buttons under “SIZES”, with S filled and the others outlined.\n\nPrint each provided text value verbatim, including its script, case and punctuation, at its assigned position. Leave its text area clean when a value is empty. Keep the design minimal and breathable. Omit measurements, extra captions, brand logos and watermarks. Retain the high-fashion magazine aesthetic, clean grid and spacing, soft shadows, subtle gradients, ultra-realistic details and sharp finish.",
+  "brief": "用模特与服装参考图制作时尚服饰海报。\n左侧主标题：{{poster_title}}\n左侧竖排标语：{{poster_tagline}}\n右侧卡片标题：{{detail_title}}\n右侧卡片卖点：{{detail_copy}}",
+  "story": "Luxury fashion advertisement poster, ultra-premium editorial style, soft warm beige gradient background with subtle shadows and depth.\n\nUse the person in reference image 2 as the single full-body fashion model. Match their recognizable facial features, complexion, age and hair color. Reference image 1 determines the featured garment or outfit. Preserve its actual silhouette, color, material and visible construction. If image 1 includes a wearer, dress the model from image 2 in the featured garment. Pose naturally beside a minimal stool. Dress the model as shown in reference image 1. If it shows only one garment, style it with understated complementary pieces. Style the model with soft curls where their hair length allows and minimal gold jewelry. Use cinematic soft lighting, realistic skin texture and high-end fashion photography. Keep the same outfit across the portrait and detail card.\n\nClean modern layout with strong hierarchy and spacing:\nLeft side: Large vertical text “{{poster_title}}” in premium serif type (Didot or Bodoni style), widely spaced, in a slightly faded brown tone.\nSmall vertical subtext: “{{poster_tagline}}” in a thin sans-serif, minimal and elegant.\n\nRight side product card: a rounded soft card with a close-up of {{detail_view}}. Set “{{detail_title}}” in serif type and “{{detail_copy}}” in a light sans-serif, with soft shadow and a subtle border.\n{{garment_options}}\n\nPrint each provided text value verbatim, including its script, case and punctuation, at its assigned position. Leave its text area clean when a value is empty. Keep the design minimal and breathable. Omit measurements, extra captions, brand logos and watermarks. Retain the high-fashion magazine aesthetic, clean grid and spacing, soft shadows, subtle gradients, ultra-realistic details and sharp finish.",
   "source": {
     "prompt": "Luxury fashion advertisement poster, ultra-premium editorial style (Gucci aesthetic), soft warm beige gradient background with subtle shadows and depth.\\\nA confident elegant young woman posing naturally beside a minimal stool, wearing flowy high-waist wide-leg trousers (rich warm brown) and a silky cream blouse, soft curls, minimal gold jewelry, cinematic soft lighting, realistic skin texture, high-end fashion photography.\\\nClean modern layout with strong hierarchy and spacing:\\\nLeft side: Large vertical text “TROUSERS” in premium serif font (Didot / Bodoni style), high letter spacing, slightly faded brown tone.\\\nSmall vertical subtext: “EFFORTLESS STYLE. PERFECT FIT.” in thin sans-serif, minimal and elegant.\\\nRight side product card:\\\nRounded soft card showing zoomed-in waist detail (same outfit as model)\\\nTitle: “HIGH WAIST” in serif font\\\nSubtext: Flattering Fit, All-Day Comfort in light sans-serif\\\nSoft shadow and subtle border\\\nBelow:\\\nColor swatches (navy, beige, taupe, black), perfectly aligned, evenly spaced\\\nSizes row (XS S M L) styled as premium pill buttons\\\n“S” filled\\\nothers outlined\\\nRemove unnecessary text like heights, keep layout minimal and breathable.\\\nOverall look:\\\nHigh fashion magazine aesthetic\\\nClean spacing, grid aligned\\\nSoft shadows, subtle gradients\\\nUltra realistic, sharp, 4K, luxury branding feel"
   },
@@ -37,10 +37,20 @@
       "key": "detail_copy",
       "label": "右侧卡片卖点",
       "default": "Flattering Fit, All-Day Comfort"
+    },
+    {
+      "key": "detail_view",
+      "label": "服装细节取景",
+      "default": "the high waist, sash and fabric of the same warm-brown wide-leg trousers worn in the main image"
+    },
+    {
+      "key": "garment_options",
+      "label": "配色与尺码展示",
+      "default": "Below the card, align navy, beige, taupe and black swatches evenly under “COLORS”. Place the XS, S, M and L premium pill buttons under “SIZES”, with S filled and the others outlined."
     }
   ],
   "role_based_references": true,
-  "reference_profile": "single_character",
+  "reference_profile": "outfit_poster",
   "allow_prompt_enhancement": false,
   "reference_file_id": 0,
   "model_reference_file_id": 0,
@@ -48,7 +58,7 @@
   "use_builtin_preview": 1,
   "shared_media": {
     "product": {
-      "uri": "uploads/builtin/case-gallery-shared/wide-leg-trousers-poster-model-eac15c4482579331.png",
+      "uri": "uploads/builtin/case-gallery-shared/wide-leg-trousers-poster-outfit-922041ea33f1844e.png",
       "storage_scope": "platform",
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
@@ -60,6 +70,19 @@
       "storage_engine": "qcloud",
       "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
       "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/wide-leg-trousers-poster-model-eac15c4482579331.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
     }
+  },
+  "product_replacement_fallbacks": {
+    "poster_title": "STYLE EDIT",
+    "poster_tagline": "THE ART OF DRESSING.",
+    "detail_title": "GARMENT DETAILS",
+    "detail_copy": "Silhouette, Texture, Finish"
   }
 }

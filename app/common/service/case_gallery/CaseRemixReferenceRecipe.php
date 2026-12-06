@@ -10,8 +10,9 @@ final class CaseRemixReferenceRecipe
     public const PRODUCT_PROFILE = 'product';
     public const PRODUCT_PHOTO_PROFILE = 'product_photo';
     public const PRODUCT_MODEL_PROFILE = 'product_model';
+    public const OUTFIT_POSTER_PROFILE = 'outfit_poster';
     public const CHARACTER_PROFILE = 'single_character';
-    public const CONFIGURABLE_PROFILES = [HandheldFashionPosterRecipe::PROFILE, LipstickFilmRecipe::PROFILE, BillboardPosterRecipe::PROFILE, self::CHARACTER_PROFILE, self::PRODUCT_PROFILE, self::PRODUCT_PHOTO_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE, ProductDetailReferences::PROFILE];
+    public const CONFIGURABLE_PROFILES = [HandheldFashionPosterRecipe::PROFILE, LipstickFilmRecipe::PROFILE, BillboardPosterRecipe::PROFILE, self::CHARACTER_PROFILE, self::OUTFIT_POSTER_PROFILE, self::PRODUCT_PROFILE, self::PRODUCT_PHOTO_PROFILE, self::PRODUCT_MODEL_PROFILE, CatSnackCallRecipe::PROFILE, TwoCatsRecipe::PROFILE, ProductDetailReferences::PROFILE];
     private const EXTRA = 'extra';
     public const TEMPLATE_IDS = ['character'=>'template:character', 'product'=>'template', 'model'=>'template:model', 'second_model'=>'template:second_model', 'detail'=>'template:detail'];
     public const FILE_FIELDS = ['character'=>'reference_file_id', 'product'=>'reference_file_id', 'model'=>'model_reference_file_id', 'second_model'=>'second_model_reference_file_id', 'detail'=>'model_reference_file_id'];
@@ -77,6 +78,9 @@ final class CaseRemixReferenceRecipe
             && array_slice($provided ?? [], 0, 2) !== ['product', 'model']) {
             throw new InvalidArgumentException('请依次选择商品图和人物图');
         }
+        if (($template['reference_profile'] ?? '') === self::OUTFIT_POSTER_PROFILE && $provided !== ['product', 'model']) {
+            throw new InvalidArgumentException('请依次选择商品图和人物图');
+        }
         $allowed = self::productOnly($template) ? ['product',self::EXTRA] : ['product','model',self::EXTRA];
         if (($template['reference_profile'] ?? '') === TwoCatsRecipe::PROFILE) $allowed = [...array_keys(TwoCatsRecipe::ROLE_LABELS), self::EXTRA];
         if (($template['reference_profile'] ?? '') === ProductDetailReferences::PROFILE) $allowed = ['product', 'detail', self::EXTRA];
@@ -118,7 +122,7 @@ final class CaseRemixReferenceRecipe
             return [$stock ? [] : $fields, $stock && !$enhance ? [] : $roles];
         }
         if ($profile === self::PRODUCT_PHOTO_PROFILE) return [[], $enhance ? $roles : []];
-        if (in_array($profile, [self::CHARACTER_PROFILE, HandheldFashionPosterRecipe::PROFILE], true)) return [[], []];
+        if (in_array($profile, [self::CHARACTER_PROFILE, HandheldFashionPosterRecipe::PROFILE, self::OUTFIT_POSTER_PROFILE], true)) return [[], []];
         if ($profile === LipstickFilmRecipe::PROFILE) return LipstickFilmRecipe::visionPlan($template, $ids);
         if ($profile === BillboardPosterRecipe::PROFILE) return BillboardPosterRecipe::visionPlan($template, $ids);
         if ($profile === ProductDetailReferences::PROFILE) return ProductDetailReferences::visionPlan($template, $ids, $roles, $enhance);

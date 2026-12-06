@@ -988,43 +988,60 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($out['prompt'], $resized['prompt']);
     }
 
-    public function testTrousersPosterUsesTheSelectedModelAndFourIndependentTextFields(): void
+    public function testOutfitPosterBindsModelOutfitAndEditableCopyIndependently(): void
     {
-        $this->createCatalogDatabase('trousers_poster');
+        $this->createCatalogDatabase('outfit_poster');
         $id = 'wide-leg-trousers-poster';
         $row = array_column(Templates::rows(1, false), null, 'id')[$id];
         Templates::save(1, $row);
         $card = array_column(Templates::rows(1, true), null, 'id')[$id];
         $defaults = array_column($card['variables'], 'default', 'key');
         self::assertSame(['poster_title', 'poster_tagline', 'detail_title', 'detail_copy'], array_keys($defaults));
-        self::assertSame('single_character', $card['reference_profile']);
+        self::assertSame('outfit_poster', $card['reference_profile']);
+        self::assertNotSame($card['reference_url'], $card['model_reference_url']);
         self::assertNotSame($card['preview_url'], $card['reference_url']);
         $generate = static function (array $values, array $ids, array $refs, bool $submit = false) use ($id, $card): array {
-            $brief = preg_replace_callback('/\{\{(\w+)\}\}/', static fn(array $match): string => $values[$match[1]], $card['brief']);
+            $parts = preg_split('/(\{\{\w+\}\})/', $card['brief'], -1, PREG_SPLIT_DELIM_CAPTURE);
+            $brief = '';
+            foreach ($parts as &$part) {
+                if (preg_match('/^\{\{(\w+)\}\}$/', $part, $match)) {
+                    $part = ['field'=>$match[1]];
+                    $brief .= $values[$match[1]];
+                } else {
+                    $brief .= $part;
+                }
+            }
+            unset($part);
             return Templates::generation(1, 'image', ['reference_images'=>$refs, 'case_remix'=>[
-                'id'=>$id, 'version'=>$card['version'], 'values'=>$values, 'brief_text'=>$brief, 'brief_parts'=>json_encode([$brief]),
-                'asset_ids'=>$ids, 'asset_roles'=>count($ids) === 1 ? ['character'] : ['character','extra'],
+                'id'=>$id, 'version'=>$card['version'], 'values'=>$values, 'brief_text'=>$brief, 'brief_parts'=>json_encode($parts),
+                'asset_ids'=>$ids, 'asset_roles'=>array_slice(['product','model'], 0, count($ids)),
             ]], $submit, $display, 1);
         };
-        $stock = $generate($defaults, ['template:character'], ['example'], true);
-        self::assertSame([$card['reference_url']], $stock['reference_images']);
+
+        $stock = $generate($defaults, ['template', 'template:model'], ['stock-outfit', 'stock-model'], true);
+        self::assertSame([$card['reference_url'], $card['model_reference_url']], $stock['reference_images']);
         self::assertSame('3:4', $stock['ratio']);
         foreach ($defaults as $text) self::assertStringContainsString($text, $stock['prompt']);
 
-        $photos = ['uploads/model.jpg', 'uploads/model-side.jpg'];
-        $ids = ['upload:result:21', 'upload:result:22'];
-        $titleOnly = $generate(['poster_title'=>'日常阔腿 No. 7'] + $defaults, $ids, $photos);
-        self::assertSame($photos, $titleOnly['reference_images']);
-        self::assertStringContainsString('日常阔腿 No. 7', $titleOnly['prompt']);
-        self::assertStringContainsString($defaults['detail_title'], $titleOnly['prompt']);
-        $values = ['poster_title'=>'日常阔腿 No. 7', 'poster_tagline'=>'轻松穿搭 · 自在垂坠', 'detail_title'=>'腰线细节', 'detail_copy'=>'垂感面料，宽松裤腿'];
-        $changed = $generate($values, $ids, $photos);
+        $model = $generate($defaults, ['template','upload:result:11'], ['stock-outfit', 'uploads/model.jpg']);
+        self::assertSame([$card['reference_url'], 'uploads/model.jpg'], $model['reference_images']);
+        self::assertSame($stock['prompt'], $model['prompt']);
+        $outfit = $generate($defaults, ['upload:result:12','template:model'], ['uploads/coat.jpg','stock-model']);
+        self::assertSame(['uploads/coat.jpg', $card['model_reference_url']], $outfit['reference_images']);
+        foreach (['STYLE EDIT', 'GARMENT DETAILS', 'same garment worn in the main image'] as $text) self::assertStringContainsString($text, $outfit['prompt']);
+        foreach (['TROUSERS', 'HIGH WAIST', 'warm-brown', 'XS, S, M and L'] as $text) self::assertStringNotContainsString($text, $outfit['prompt']);
+
+        $values = ['poster_title'=>'城市叠穿 No. 7', 'poster_tagline'=>'随性出门 · 从容入场', 'detail_title'=>'翻领细节', 'detail_copy'=>'利落剪裁，哑光面料'];
+        $changed = $generate($values, ['upload:result:12','upload:result:11'], ['uploads/coat.jpg','uploads/model.jpg']);
+        self::assertSame(['uploads/coat.jpg','uploads/model.jpg'], $changed['reference_images']);
         foreach ($values as $text) self::assertStringContainsString($text, $changed['prompt']);
         foreach ($defaults as $text) self::assertStringNotContainsString($text, $changed['prompt']);
-        foreach (['person in reference image 1', 'clarify the same person', 'silky cream blouse', 'warm-brown trousers worn in the main image', 'XS, S, M and L'] as $detail) {
-            self::assertStringContainsString($detail, $changed['prompt']);
-        }
+        self::assertStringContainsString('person in reference image 2', $changed['prompt']);
+        self::assertStringContainsString('Reference image 1 determines the featured garment', $changed['prompt']);
         self::assertStringNotContainsString('{{', $changed['prompt']);
+
+        $this->expectExceptionMessage('请依次选择商品图和人物图');
+        $generate($defaults, ['template'], ['stock-outfit']);
     }
 
     public function testCollectibleFigureBindsOnlyCharacterIdentityAndKeepsThePackagingCopy(): void
