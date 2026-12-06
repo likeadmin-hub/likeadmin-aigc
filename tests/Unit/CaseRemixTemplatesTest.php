@@ -1024,6 +1024,52 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($out['prompt'], $resized['prompt']);
     }
 
+    public function testHandheldPerfumeKeepsTheStockPhotoDirectionsAndSeparatesProductFromStyle(): void
+    {
+        $this->createCatalogDatabase('handheld_perfume');
+        $id = 'handheld-perfume-closeup';
+        $row = Templates::defaults()[$id];
+        $card = array_column(Templates::rows(1, true), null, 'id')[$id];
+        $values = array_column($card['variables'], 'default', 'key');
+        self::assertSame(['product_name', 'product_details', 'visual_style'], array_keys($values));
+        self::assertNotSame($card['preview_url'], $card['reference_url']);
+        $parts = ['请帮我生成一张手持', ['field'=>'product_name'], "特写产品图。\n商品细节：",
+            ['field'=>'product_details'], "。\n风格：", ['field'=>'visual_style'], '。'];
+        [$text] = Templates::resolveBrief($row, $parts, $values, []);
+        $input = ['id'=>$id, 'version'=>1, 'values'=>$values, 'asset_ids'=>['template'], 'asset_roles'=>['product'],
+            'brief_parts'=>json_encode($parts), 'brief_text'=>$text, 'display_brief'=>$text];
+        $params = ['reference_images'=>['stock'], 'case_remix'=>$input];
+        $compiled = Templates::generation(1, 'image', $params, true, $display, 1);
+        $stockStory = str_replace(['{{', '}}', "\n时间 待确认"], '', $row['source']['prompt']);
+        self::assertStringEndsWith($stockStory, $compiled['prompt']);
+        self::assertSame([$card['reference_url']], $compiled['reference_images']);
+
+        $input['asset_ids'][] = 'upload:result:12';
+        $input['asset_roles'][] = 'extra';
+        $more = Templates::generation(1, 'image', ['reference_images'=>['stock', 'uploads/detail.jpg'], 'case_remix'=>$input]);
+        self::assertStringEndsWith($stockStory, $more['prompt']);
+        self::assertSame([$card['reference_url'], 'uploads/detail.jpg'], $more['reference_images']);
+
+        $input['asset_ids'][0] = 'upload:result:11';
+        $request = ['reference_images'=>['uploads/earbuds.jpg', 'uploads/detail.jpg'], 'case_remix'=>$input, 'ratio'=>'1:1'];
+        $changed = Templates::generation(1, 'image', $request);
+        self::assertSame('1:1', $changed['ratio']);
+        self::assertSame($request['reference_images'], $changed['reference_images']);
+        foreach (['香水', '瓶盖', '瓶身', '玻璃', '琥珀', 'CORTILE', 'SANTAL', 'EAU DE PARFUM', '50 ml', '3:4', '{{', '待确认'] as $old) {
+            self::assertStringNotContainsString($old, $changed['prompt']);
+        }
+        self::assertStringContainsString('棕色西装', $changed['prompt']);
+        self::assertStringContainsString('顺着实物外形握持', $changed['prompt']);
+
+        $restyled = Templates::render($row, ['visual_style'=>'浅灰背景、冷色漫射光']);
+        self::assertStringContainsString('浅灰背景、冷色漫射光', $restyled);
+        self::assertStringContainsString('SANTAL & AMBER', $restyled);
+        foreach (['棕色', '长裤', '温暖方向性', '深阴影'] as $old) self::assertStringNotContainsString($old, $restyled);
+        $custom = Templates::render($row, ['product_name'=>'无线耳机盒', 'product_details'=>'哑光白外壳、银色铰链'], null, true);
+        foreach (['无线耳机盒', '哑光白外壳、银色铰链', '棕色西装'] as $fact) self::assertStringContainsString($fact, $custom);
+        self::assertStringNotContainsString('CORTILE', $custom);
+    }
+
     public function testSecondWorldUsesThePhotographAndKeepsTheOriginalInstructions(): void
     {
         $this->createCatalogDatabase('torn_paper_second_world');
@@ -2660,9 +2706,9 @@ STORY;
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
         self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
-            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world'],
+            'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world','handheld-perfume-closeup'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(40, Templates::rows(2, true));
+        self::assertCount(41, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }

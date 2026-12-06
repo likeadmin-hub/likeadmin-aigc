@@ -33,7 +33,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -543,6 +543,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             return $brief === self::substitute($row['brief'], $values) ? $story : $story."\n\n".$brief;
         }
+        if ($row['id'] === HandheldPerfumeRecipe::ID) {
+            $stock = array_column(self::defaults()[$row['id']]['variables'], 'default', 'key');
+            $values = HandheldPerfumeRecipe::adapt($values, $stock, $productImage, $brief);
+        }
         if ($row['id'] === HomeTravelRecipe::ID) $brief = HomeTravelRecipe::generationBrief($row['brief'], $brief, self::text($values, 'cta', 500));
         $catalogDefaults = self::defaults();
         if ($row['id'] === FrostedProductPhotoRecipe::ID && $row['story'] === $catalogDefaults[$row['id']]['story']) {
@@ -742,12 +746,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $analysisBrief = ($billboard || $lipstick) ? $row['brief'] : $displayBrief;
             $replacement = $row['product_replacement_fallbacks'] ?? [];
             $replacingProduct = !empty($row['adapt_builtin_product']) || !empty($row['reference_file_id']) || !in_array('template', $input['asset_ids'], true);
-            if ($row['id'] === SodaCloseupRecipe::ID) {
+            if (in_array($row['id'], [SodaCloseupRecipe::ID, HandheldPerfumeRecipe::ID], true)) {
                 $sampleName = array_column($defaults[$row['id']]['variables'], 'default', 'key')['product_name'];
                 $name = self::text($values, 'product_name', 500);
                 $replacingProduct = $replacingProduct || ($name !== '' && $name !== $sampleName);
             }
-            if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID, SodaCloseupRecipe::ID], true)) $productImage = $replacingProduct;
+            if (in_array($row['id'], [CookieStackPosterRecipe::ID, TakeawayPosterRecipe::ID, SodaCloseupRecipe::ID, HandheldPerfumeRecipe::ID], true)) $productImage = $replacingProduct;
             if ($replacement && $replacingProduct) {
                 [$safeBrief, $values] = self::resolveBrief($row, $parts, $values, $replacement, false);
                 foreach ($replacement as $key => $fallback) {
