@@ -35,7 +35,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, self::TROUSERS_POSTER, 'kraft-package-inside-poster', 'blue-sky-action-poster', 'emerald-suit-chair-poster', 'lookback-fashion-magazine', BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, self::TROUSERS_POSTER, 'kraft-package-inside-poster', 'blue-sky-action-poster', 'emerald-suit-chair-poster', 'lookback-fashion-magazine', 'morning-commute-product-photo', BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -90,14 +90,16 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $row['preview_poster_url'] = self::fileUrl($tenant, $poster);
             }
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
-            if ($row['id'] === self::BRIDAL_PORTRAIT) {
+            $fixedProductSource = self::builtinMedia($defaults, $row['id'], 'edit_source');
+            if ($fixedProductSource !== null || $row['id'] === self::BRIDAL_PORTRAIT) {
                 $row['has_builtin_edit_source'] = true;
             }
             if ($row['id'] === SummerCanRecipe::ID) $row['featured_can_reference'] = true;
             if ($row['id'] === SodaCloseupRecipe::ID) {
                 $row['analyze_replacement_product'] = (bool)array_intersect(array_keys(SodaCloseupRecipe::VISION_FIELDS), array_column($row['variables'], 'key'));
             }
-            if (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true)) {
+            if ($fixedProductSource === null
+                && (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true))) {
                 $row['allow_supplemental_references'] = true;
             }
             if (($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE) $row['single_product_reference'] = true;
@@ -716,6 +718,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $characterPhoto = $characterOnly && $kind === 'image';
         $productPhoto = ($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE;
         $productImageOnly = !empty($row['product_image_only']);
+        $fixedProductSource = self::builtinMedia($defaults, $row['id'], 'edit_source');
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $productModelTrial = $roleBased && in_array($row['id'], ProductModelTrialRecipe::IDS, true);
         $productDetail = $roleBased && ($row['reference_profile'] ?? '') === ProductDetailReferences::PROFILE;
@@ -742,6 +745,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             || count($params['reference_images']) !== $referenceCount || !empty($params['reference_assets']))) {
             throw new InvalidArgumentException($characterPhoto ? '请核对主角参考图' : '请核对商品参考图');
         }
+        if ($fixedProductSource !== null && $referenceCount !== 1) throw new InvalidArgumentException('请选择一张商品参考图');
         $summer = $row['id'] === SummerCanRecipe::ID;
         $subjectWithExtras = ($singleProduct || $characterVideo) && $referenceCount > 1;
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && (!empty($row['reference_file_id']) || !empty($row['adapt_builtin_product'])));
@@ -957,6 +961,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 if (!is_array($asset)) throw new InvalidArgumentException('请核对参考素材格式');
                 $assets[$index] = ['type'=>'image', 'uri'=>$uri, 'url'=>$uri] + array_intersect_key($asset, array_flip(['role','field','generation_method','reference_slot_id']));
                 $params['reference_assets'] = $assets;
+            }
+        }
+        if ($fixedProductSource !== null) {
+            array_unshift($params['reference_images'], self::fileUrl($tenant, $fixedProductSource));
+            $selection = CaseRemixModelQuoteException::forCandidate(static fn(): array => AigcImageChannelService::resolveSelection($tenant, $params));
+            if (($selection['channel']['model_code'] ?? '') === 'ideogram-character'
+                || count($params['reference_images']) > $selection['channel']['max_reference_images']) {
+                throw new CaseRemixModelQuoteException('当前模型无法同时接收原图和商品参考图');
             }
         }
         if ($row['id'] === self::BRIDAL_PORTRAIT) {
