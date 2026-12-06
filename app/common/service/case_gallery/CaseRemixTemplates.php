@@ -29,13 +29,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const TROUSERS_POSTER = 'wide-leg-trousers-poster';
     private const SPATIAL_POSTER = 'spatial-editorial-portrait';
     private const PINEAPPLE_PRODUCT_AD = 'tropical-pineapple-product-ad';
+    private const STEAM_ARCHIVE = 'steam-window-private-archive';
     private const BRIDAL_PORTRAIT = 'paper-bridal-portrait';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
-        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, self::TROUSERS_POSTER, 'kraft-package-inside-poster', 'blue-sky-action-poster', 'emerald-suit-chair-poster', 'lookback-fashion-magazine', 'morning-commute-product-photo', 'invisible-seated-outfit-poster', BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
+        ...ProductModelTrialRecipe::IDS, QuiltShowcaseRecipe::ID, SnackBagRecipe::ID, SummerCanRecipe::ID, HomeTravelRecipe::ID, CatSnackCallRecipe::ID, TakeawayPosterRecipe::ID, RunningShoeRecipe::ID, PalaceSkincareRecipe::ID, self::LONDON, self::NYC_FASHION, SodaCloseupRecipe::ID, self::PARTY_GRID, self::BRAND_IDENTITY, self::SECOND_WORLD, HandheldPerfumeRecipe::ID, self::PINEAPPLE_PRODUCT_AD, self::TROUSERS_POSTER, 'kraft-package-inside-poster', 'blue-sky-action-poster', 'emerald-suit-chair-poster', 'lookback-fashion-magazine', 'morning-commute-product-photo', 'invisible-seated-outfit-poster', self::STEAM_ARCHIVE, BillboardPosterRecipe::ID, LipstickFilmRecipe::ID,
     ];
     private const POSTER_VISUAL_FIELDS = ['model_appearance','shoe_style','brand_mark'];
     private const SLOT = '/\{\{([a-z][a-z0-9_]{0,39})\}\}/';
@@ -90,15 +91,15 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $row['preview_poster_url'] = self::fileUrl($tenant, $poster);
             }
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
-            $fixedProductSource = self::builtinMedia($defaults, $row['id'], 'edit_source');
-            if ($fixedProductSource !== null || $row['id'] === self::BRIDAL_PORTRAIT) {
+            $fixedEditSource = self::builtinMedia($defaults, $row['id'], 'edit_source');
+            if ($fixedEditSource !== null || $row['id'] === self::BRIDAL_PORTRAIT) {
                 $row['has_builtin_edit_source'] = true;
             }
             if ($row['id'] === SummerCanRecipe::ID) $row['featured_can_reference'] = true;
             if ($row['id'] === SodaCloseupRecipe::ID) {
                 $row['analyze_replacement_product'] = (bool)array_intersect(array_keys(SodaCloseupRecipe::VISION_FIELDS), array_column($row['variables'], 'key'));
             }
-            if ($fixedProductSource === null
+            if ($fixedEditSource === null
                 && (CaseRemixReferenceRecipe::primaryRole($row) !== null || in_array($row['id'], [SummerCanRecipe::ID, HandheldFashionPosterRecipe::ID], true))) {
                 $row['allow_supplemental_references'] = true;
             }
@@ -465,8 +466,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 throw new InvalidArgumentException('请选择有效的参考图识别方式');
             }
             if ($profile === CaseRemixReferenceRecipe::CHARACTER_PROFILE) {
-                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT, self::PARTY_GRID], true) ? 'image' : 'video';
-                $editableCopy = $id === self::SPATIAL_POSTER;
+                $expectedKind = in_array($id, [self::FIGURE_BOX, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT, self::PARTY_GRID, self::STEAM_ARCHIVE], true) ? 'image' : 'video';
+                $editableCopy = in_array($id, [self::SPATIAL_POSTER, self::STEAM_ARCHIVE], true);
                 if ($fields['kind'] !== $expectedKind || (!$editableCopy && $fields['variables']) || $fields['model_reference_file_id']) {
                     throw new InvalidArgumentException('请保留模板生成类型，并使用主角参考图');
                 }
@@ -718,7 +719,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $characterPhoto = $characterOnly && $kind === 'image';
         $productPhoto = ($row['reference_profile'] ?? '') === CaseRemixReferenceRecipe::PRODUCT_PHOTO_PROFILE;
         $productImageOnly = !empty($row['product_image_only']);
-        $fixedProductSource = self::builtinMedia($defaults, $row['id'], 'edit_source');
+        $fixedEditSource = self::builtinMedia($defaults, $row['id'], 'edit_source');
         $blackFriday = BlackFridayHelicopterRecipe::applies($row);
         $productModelTrial = $roleBased && in_array($row['id'], ProductModelTrialRecipe::IDS, true);
         $productDetail = $roleBased && ($row['reference_profile'] ?? '') === ProductDetailReferences::PROFILE;
@@ -745,7 +746,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             || count($params['reference_images']) !== $referenceCount || !empty($params['reference_assets']))) {
             throw new InvalidArgumentException($characterPhoto ? '请核对主角参考图' : '请核对商品参考图');
         }
-        if ($fixedProductSource !== null && $referenceCount !== 1) throw new InvalidArgumentException('请选择一张商品参考图');
+        if ($fixedEditSource !== null && $referenceCount !== 1) {
+            throw new InvalidArgumentException($characterOnly ? '请选择一张主角参考图' : '请选择一张商品参考图');
+        }
         $summer = $row['id'] === SummerCanRecipe::ID;
         $subjectWithExtras = ($singleProduct || $characterVideo) && $referenceCount > 1;
         $productImage = $referenceCount > (int)$templateReference || ($templateReference && (!empty($row['reference_file_id']) || !empty($row['adapt_builtin_product'])));
@@ -897,7 +900,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $copy[$field['key']] = self::text($values, $field['key'], 500);
             }
             $params['prompt'] = self::substitute($row['story'], $copy);
-            if ($brief !== null && $brief !== self::substitute($row['brief'], $copy)) {
+            if ($fixedEditSource === null && $brief !== null && $brief !== self::substitute($row['brief'], $copy)) {
                 $params['prompt'] .= "\n\n".$brief;
             }
         } elseif ($characterOnly) {
@@ -963,12 +966,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $params['reference_assets'] = $assets;
             }
         }
-        if ($fixedProductSource !== null) {
-            array_unshift($params['reference_images'], self::fileUrl($tenant, $fixedProductSource));
+        if ($fixedEditSource !== null) {
+            array_unshift($params['reference_images'], self::fileUrl($tenant, $fixedEditSource));
             $selection = CaseRemixModelQuoteException::forCandidate(static fn(): array => AigcImageChannelService::resolveSelection($tenant, $params));
             if (($selection['channel']['model_code'] ?? '') === 'ideogram-character'
                 || count($params['reference_images']) > $selection['channel']['max_reference_images']) {
-                throw new CaseRemixModelQuoteException('当前模型无法同时接收原图和商品参考图');
+                throw new CaseRemixModelQuoteException($characterOnly
+                    ? '当前模型无法同时接收原图和人物参考图' : '当前模型无法同时接收原图和商品参考图');
             }
         }
         if ($row['id'] === self::BRIDAL_PORTRAIT) {
