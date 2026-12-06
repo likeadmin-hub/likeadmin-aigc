@@ -13,7 +13,7 @@
   "ratio": "2:3",
   "duration": 0,
   "quality": "2k",
-  "preferred_model_code": "gpt-image-2.6",
+  "preferred_model_code": "gpt-image-2-fast",
   "sort": 56,
   "status": 1,
   "preview_kind": "image",
