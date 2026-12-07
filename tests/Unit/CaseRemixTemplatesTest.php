@@ -26,82 +26,27 @@ use think\facade\Db;
 
 final class CaseRemixTemplatesTest extends TestCase
 {
-    public function testTopdownOutfitChangeKeepsImageAndMotionReferencesInOrder(): void
+    public function testRetiredOutfitTemplateStaysOffTheCatalogWithAnExistingTenantOverride(): void
     {
-        $this->createCatalogDatabase('topdown_outfit_change');
-        $public = array_column(Templates::rows(1, true), null, 'id')['topdown-outfit-change'];
-        self::assertTrue($public['builtin']);
-        self::assertSame('创意视频', $public['category']);
-        self::assertSame('', $public['story']);
-        self::assertArrayNotHasKey('story_durations', $public);
-        self::assertSame(['motion_duration', 'outfit_1', 'outfit_2', 'outfit_3', 'outfit_4', 'motion'], array_keys($public['outfit_change']));
-        $input = [
-            'generation_method'=>'omni_reference', 'duration'=>'15', 'ratio'=>'9:16',
-            'case_remix'=>['id'=>$public['id'], 'version'=>$public['version'], 'asset_ids'=>[
-                'template:character', 'template:outfit_1', 'template:outfit_2', 'template:outfit_3', 'template:outfit_4', 'template:motion',
-            ]],
-        ];
-        $request = Templates::generation(1, 'video', $input);
-        self::assertSame(['image', 'image', 'image', 'image', 'image', 'video'], array_column($request['reference_assets'], 'type'));
-        self::assertSame($public['reference_url'], $request['reference_images'][0]);
-        self::assertSame($public['outfit_change']['outfit_3'], $request['reference_images'][3]);
-        self::assertSame($public['outfit_change']['motion'], $request['reference_assets'][5]['url']);
-        self::assertSame($public['outfit_change']['motion_duration'], $request['reference_assets'][5]['duration']);
-        self::assertStringContainsString('@图片3、@图片4、@图片5', $request['prompt']);
-        self::assertStringContainsString('@视频1', $request['prompt']);
-
-        $custom = Templates::generation(1, 'video', array_replace($input, ['duration'=>8, 'ratio'=>'16:9']));
-        self::assertSame(8, $custom['duration']);
-        self::assertSame('16:9', $custom['ratio']);
-
-        $input['case_remix']['asset_ids'][3] = 'template:outfit_4';
-        $this->expectExceptionMessage('请核对模板素材顺序');
-        Templates::generation(1, 'video', $input);
-    }
-
-    public function testTopdownOutfitAdminOverridesAreTypedAndTenantScoped(): void
-    {
-        $this->createCatalogDatabase('topdown_outfit_overrides');
-        $file = ['source'=>0, 'storage_engine'=>'local', 'storage_domain'=>'', 'storage_scope'=>'tenant', 'delete_time'=>0];
-        Db::name('tenant_file')->insertAll([
-            ['id'=>11, 'tenant_id'=>1, 'type'=>10, 'uri'=>'uploads/second-outfit.jpg'] + $file,
-            ['id'=>12, 'tenant_id'=>1, 'type'=>20, 'uri'=>'uploads/motion.mp4'] + $file,
-            ['id'=>13, 'tenant_id'=>2, 'type'=>10, 'uri'=>'uploads/another-tenant.jpg'] + $file,
-        ]);
+        $this->createCatalogDatabase('retired_outfit_template');
+        $defaults = Templates::defaults();
         $id = 'topdown-outfit-change';
-        $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
-        $defaults = $admin['outfit_change_defaults'];
-        Templates::save(1, array_replace($admin, ['duration'=>8, 'ratio'=>'16:9', 'outfit_change_file_ids'=>['outfit_2'=>11, 'motion'=>12]]));
-        $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
-        $public = array_column(Templates::rows(1, true), null, 'id')[$id];
-        self::assertArrayNotHasKey('outfit_change_file_ids', $public);
-        self::assertSame(8, $public['duration']);
-        self::assertSame('16:9', $public['ratio']);
-        self::assertSame(11, $admin['outfit_change_file_ids']['outfit_2']);
-        self::assertStringEndsWith('/uploads/second-outfit.jpg', $public['outfit_change']['outfit_2']);
-        self::assertStringEndsWith('/uploads/motion.mp4', $public['outfit_change']['motion']);
-        self::assertSame($defaults['outfit_3'], $public['outfit_change']['outfit_3']);
-        self::assertSame($defaults['outfit_2'], array_column(Templates::rows(2, true), null, 'id')[$id]['outfit_change']['outfit_2']);
+        $row = array_replace($defaults['osmanthus-gift'], ['id'=>$id, 'version'=>3, 'sort'=>999, 'status'=>1]);
+        $stored = json_encode($row, JSON_THROW_ON_ERROR);
+        Db::name('tenant_config')->insert(['tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$id, 'value'=>$stored]);
 
-        $case = ['id'=>$id, 'version'=>$public['version'], 'asset_ids'=>[
-            'template:character', 'template:outfit_1', 'template:outfit_2', 'template:outfit_3', 'template:outfit_4', 'template:motion',
-        ]];
-        $request = Templates::generation(1, 'video', ['case_remix'=>$case, 'generation_method'=>'omni_reference']);
-        self::assertSame($public['outfit_change']['outfit_2'], $request['reference_images'][2]);
-        self::assertSame($public['outfit_change']['motion'], $request['reference_assets'][5]['url']);
+        self::assertArrayNotHasKey($id, $defaults);
+        self::assertArrayNotHasKey($id, Templates::catalog(1, $defaults));
+        self::assertNotContains($id, array_column(Templates::rows(1, true), 'id'));
+        self::assertNotContains($id, array_column(Templates::rows(1, false), 'id'));
+        self::assertNotContains($id, array_column(Templates::rows(2, true), 'id'));
+        self::assertContains('osmanthus-gift', array_column(Templates::rows(1, true), 'id'));
+        self::assertNull(Templates::find(1, $id, $defaults));
+        self::assertSame($stored, Db::name('tenant_config')->where(['tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$id])->value('value'));
 
-        foreach ([['outfit_2'=>13], ['motion'=>11], ['outfit_2'=>12]] as $overrides) {
-            try {
-                Templates::save(1, array_replace($admin, ['outfit_change_file_ids'=>$overrides]));
-                self::fail('Cross-tenant files and incompatible media types must be rejected');
-            } catch (InvalidArgumentException $error) {
-                self::assertSame('请选择本站素材库中对应类型的参考素材', $error->getMessage());
-            }
-        }
-        Templates::save(1, array_replace($admin, ['outfit_change_file_ids'=>['outfit_2'=>0]]));
-        $restored = array_column(Templates::rows(1, true), null, 'id')[$id]['outfit_change'];
-        self::assertSame($defaults['outfit_2'], $restored['outfit_2']);
-        self::assertSame($public['outfit_change']['motion'], $restored['motion']);
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('模板已更新或停用，请刷新后重试');
+        Templates::generation(1, 'video', ['case_remix'=>['id'=>$id, 'version'=>3]]);
     }
 
     public function testOriginalAndSubstitutedFactsReachTheRightShots(): void
@@ -316,9 +261,9 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','创意视频','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告','品牌广告','电商广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','创意视频','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告','品牌广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
-        self::assertSame(['图片','视频','品牌广告','创意视频','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
+        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告','品牌广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告','品牌广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
         self::assertSame(['image'=>'摄影','video'=>'影片'], Templates::listing(1, true)['media_categories']);
@@ -358,7 +303,7 @@ final class CaseRemixTemplatesTest extends TestCase
         unset($edit['category_id']);
         Templates::save(1, array_replace($edit, ['category'=>'秋日精选']));
         self::assertSame('秋日精选', Templates::rows(1, true)[0]['category']);
-        self::assertCount(9, Templates::listing(1, false)['categories']);
+        self::assertCount(8, Templates::listing(1, false)['categories']);
     }
 
     public function testDeletingCategoryMovesEnabledAndDisabledTemplatesOnlyForThisTenant(): void
@@ -3449,11 +3394,11 @@ STORY;
         self::assertStringContainsString('Timestamped prompts', $quoted['prompt']);
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
-        self::assertSame(['topdown-outfit-change','custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
+        self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
             'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world','handheld-perfume-closeup','tropical-pineapple-product-ad','wide-leg-trousers-poster','kraft-package-inside-poster','blue-sky-action-poster','emerald-suit-chair-poster','lookback-fashion-magazine','morning-commute-product-photo','invisible-seated-outfit-poster','steam-window-private-archive','black-satin-jewelry-editorial','low-angle-summer-product-poster','japanese-bakery-miniature-poster','staircase-blossom-street-portrait','kitchen-drink-tasting','kiwi-torn-paper-drink-poster','garment-unboxing-try-on'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(58, Templates::rows(2, true));
+        self::assertCount(57, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
