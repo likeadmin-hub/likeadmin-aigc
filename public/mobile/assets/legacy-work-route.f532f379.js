@@ -1,1 +1,0 @@
-import{m as a,au as r,d2 as o,a5 as s}from"./index-cb18347a.js";import{m as e}from"./asset-location.da0e9506.js";function t(t){const u=a(!1),i=a(!1),l=()=>s({url:e(t),fail:()=>{i.value=!0}});return r((a=>{u.value=o(a||{}),u.value||l()})),{showDetail:u,routeError:i,redirect:l}}export{t as u};

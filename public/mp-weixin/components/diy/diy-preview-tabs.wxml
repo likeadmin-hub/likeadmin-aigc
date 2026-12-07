@@ -1,1 +1,1 @@
-<atlas-tabbar wx:if="{{a}}" bindchange="{{b}}" u-i="72034e12-0" bind:__l="__l" u-p="{{c}}"/><u-tabbar wx:elif="{{d}}" bindchange="{{e}}" u-i="72034e12-1" bind:__l="__l" u-p="{{f}}"/>
+<atlas-tabbar wx:if="{{a}}" bindchange="{{b}}" u-i="1351b29f-0" bind:__l="__l" u-p="{{c}}"/><u-tabbar wx:elif="{{d}}" bindchange="{{e}}" u-i="1351b29f-1" bind:__l="__l" u-p="{{f}}"/>

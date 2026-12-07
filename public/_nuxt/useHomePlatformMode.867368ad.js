@@ -1,1 +1,0 @@
-import{R as s,C as a,a2 as n,I as r,k as c}from"./entry.f26e00b2.js";function d(){const t=`home-workspace-mode:${s(a())||"default"}`,o=n(t,()=>"create");return r(()=>{try{const e=sessionStorage.getItem(t);(e==="create"||e==="tools")&&(o.value=e)}catch{}}),c(o,e=>{if(typeof window<"u")try{sessionStorage.setItem(t,e)}catch{}},{flush:"sync"}),o}export{d as u};
