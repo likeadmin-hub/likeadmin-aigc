@@ -19,12 +19,6 @@ final class TopdownOutfitChangeRecipe
         if (!is_array($ids) || !array_is_list($ids) || count($ids) !== count($roles)) {
             throw new InvalidArgumentException('请选择主角图、四套穿搭和参考视频');
         }
-        if (($params['generation_method'] ?? '') !== 'omni_reference'
-            || ($params['ratio'] ?? $row['ratio']) !== $row['ratio']
-            || !in_array($params['duration'] ?? $row['duration'], [$row['duration'], (string)$row['duration']], true)) {
-            throw new InvalidArgumentException('请选择支持此模板规格的全能参考视频模型');
-        }
-
         $assets = [];
         foreach ($roles as $index => $role) {
             $id = $ids[$index];
@@ -43,8 +37,7 @@ final class TopdownOutfitChangeRecipe
         }
 
         $params['prompt'] = $row['story'];
-        $params['ratio'] = $row['ratio'];
-        $params['duration'] = $row['duration'];
+        $params += ['ratio'=>$row['ratio'], 'duration'=>$row['duration']];
         $params['reference_images'] = array_column(array_slice($assets, 0, -1), 'url');
         $params['reference_assets'] = $assets;
         unset($params['case_remix']);

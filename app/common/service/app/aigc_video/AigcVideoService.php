@@ -73,6 +73,7 @@ class AigcVideoService
     public static function estimate(int $tenantId, array $params): array
     {
         $params = \app\common\service\power\MarketCreationParameters::apply($tenantId, $params, 'video');
+        $params = self::normalizeMarketReferenceAssets(ReferenceMentionPromptService::compile(self::sanitizeUtf8Payload($params)));
         $quote = self::marketQuote($tenantId, $params);
         VideoEffectService::resolve(VideoEffectService::catalog($tenantId), $params, (int)$quote['market_product_id']);
         return $quote;
@@ -182,9 +183,8 @@ class AigcVideoService
             $params = ReferenceMentionPromptService::compile(self::sanitizeUtf8Payload($params));
             $prompt = trim((string)($params['prompt'] ?? ''));
             self::checkSensitiveWords($tenantId, $prompt);
-            $referenceAssets = AigcVideoReferenceAssetService::normalizeForMarket($params);
-            $params['reference_assets'] = $referenceAssets;
-            $params['reference_images'] = AigcVideoReferenceAssetService::images($referenceAssets);
+            $params = self::normalizeMarketReferenceAssets($params);
+            $referenceAssets = $params['reference_assets'];
             $selection = self::marketSelection($params);
             $runtime = self::marketRuntime($selection);
             $normalizedDuration = $runtime::normalizeDurationSelection($tenantId, $selection, (int)($params['duration'] ?? 0));
@@ -377,6 +377,13 @@ class AigcVideoService
     private static function marketQuote(int $tenantId, array $params): array
     {
         return MarketGenerationRuntime::selection('video',self::marketSelection($params))->quote($tenantId);
+    }
+
+    private static function normalizeMarketReferenceAssets(array $params): array
+    {
+        $params['reference_assets'] = AigcVideoReferenceAssetService::normalizeForMarket($params);
+        $params['reference_images'] = AigcVideoReferenceAssetService::images($params['reference_assets']);
+        return $params;
     }
 
     private static function marketSelection(array $params): array

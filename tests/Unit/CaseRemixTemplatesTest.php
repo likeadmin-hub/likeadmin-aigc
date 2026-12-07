@@ -33,6 +33,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertTrue($public['builtin']);
         self::assertSame('创意视频', $public['category']);
         self::assertSame('', $public['story']);
+        self::assertArrayNotHasKey('story_durations', $public);
         self::assertSame(['motion_duration', 'outfit_1', 'outfit_2', 'outfit_3', 'outfit_4', 'motion'], array_keys($public['outfit_change']));
         $input = [
             'generation_method'=>'omni_reference', 'duration'=>'15', 'ratio'=>'9:16',
@@ -48,6 +49,10 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($public['outfit_change']['motion_duration'], $request['reference_assets'][5]['duration']);
         self::assertStringContainsString('@图片3、@图片4、@图片5', $request['prompt']);
         self::assertStringContainsString('@视频1', $request['prompt']);
+
+        $custom = Templates::generation(1, 'video', array_replace($input, ['duration'=>8, 'ratio'=>'16:9']));
+        self::assertSame(8, $custom['duration']);
+        self::assertSame('16:9', $custom['ratio']);
 
         $input['case_remix']['asset_ids'][3] = 'template:outfit_4';
         $this->expectExceptionMessage('请核对模板素材顺序');
@@ -66,10 +71,12 @@ final class CaseRemixTemplatesTest extends TestCase
         $id = 'topdown-outfit-change';
         $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
         $defaults = $admin['outfit_change_defaults'];
-        Templates::save(1, array_replace($admin, ['outfit_change_file_ids'=>['outfit_2'=>11, 'motion'=>12]]));
+        Templates::save(1, array_replace($admin, ['duration'=>8, 'ratio'=>'16:9', 'outfit_change_file_ids'=>['outfit_2'=>11, 'motion'=>12]]));
         $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
         $public = array_column(Templates::rows(1, true), null, 'id')[$id];
         self::assertArrayNotHasKey('outfit_change_file_ids', $public);
+        self::assertSame(8, $public['duration']);
+        self::assertSame('16:9', $public['ratio']);
         self::assertSame(11, $admin['outfit_change_file_ids']['outfit_2']);
         self::assertStringEndsWith('/uploads/second-outfit.jpg', $public['outfit_change']['outfit_2']);
         self::assertStringEndsWith('/uploads/motion.mp4', $public['outfit_change']['motion']);

@@ -224,7 +224,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
-        if ($row['id'] === TopdownOutfitChangeRecipe::ID) $row['story_durations'] = [$row['duration']];
+        if ($row['id'] === TopdownOutfitChangeRecipe::ID) {
+            unset($row['story_durations']);
+            if ($row['brief'] === '按顺序选择主角、四套穿搭和参考视频。模特从沙发滚落后用遥控器打开吊扇，扇叶三次遮挡，依次切换到另外三套穿搭。') {
+                $row['brief'] = $defaults[$row['id']]['brief'];
+            }
+        }
         if (!empty($defaults[$row['id']]['product_image_only'])) {
             $row['product_image_only'] = true;
             $row['allow_prompt_enhancement'] = false;
@@ -480,12 +485,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
         $defaults = self::defaults();
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
-            if ($id === TopdownOutfitChangeRecipe::ID && ($fields['kind'] !== 'video'
-                || $fields['ratio'] !== $defaults[$id]['ratio'] || $fields['duration'] !== $defaults[$id]['duration'])) {
-                throw new InvalidArgumentException('俯拍变装模板使用15秒竖屏分镜');
-            }
             if ($id === TopdownOutfitChangeRecipe::ID) $fields['outfit_change_file_ids'] = self::outfitChangeOverrides($tenant, $params, $current ?? []);
-            if (in_array($id, [HomeTravelRecipe::ID, SummerCanRecipe::ID, SnackBagRecipe::ID, QuiltShowcaseRecipe::ID], true) && $fields['kind'] !== 'video') {
+            if (in_array($id, [TopdownOutfitChangeRecipe::ID, HomeTravelRecipe::ID, SummerCanRecipe::ID, SnackBagRecipe::ID, QuiltShowcaseRecipe::ID], true) && $fields['kind'] !== 'video') {
                 throw new InvalidArgumentException('此模板用于视频创作');
             }
             if ($id === GarmentTryOnRecipe::UNBOXING_ID && ($fields['kind'] !== 'video' || $fields['duration'] !== $defaults[$id]['duration'])) {

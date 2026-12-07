@@ -101,35 +101,8 @@ final class MarketGenerationMaterials
                 foreach (['mask_url', 'reference_mask_urls', 'image_urls'] as $field) unset($schema['properties'][$field]);
             }
             $result[$fingerprint] = array_merge($mode, ['key'=>(string)($mode['view_key'] ?? ($code ?: 'default') . ':' . $index), 'native_mode'=>$code, 'method'=>$method, 'fields'=>$fields, 'parameter_schema'=>$schema]);
-            if ($method === 'omni_reference') {
-                $countRules = self::referenceCountRules(MarketGenerationNativeContract::rules($metadata, $code), $fields);
-                if ($countRules !== []) $result[$fingerprint]['reference_count_rules'] = $countRules;
-            }
         }
         return array_values($result);
-    }
-
-    /** Publish bounds decidable from uploaded media counts alone. */
-    private static function referenceCountRules(array $rules, array $fields): array
-    {
-        $media = array_column(array_filter($fields, static fn($field) =>
-            in_array($field['kind'] ?? '', ['image', 'video', 'audio'], true)), 'field');
-        $result = [];
-        foreach ($rules as $rule) {
-            if (!empty($rule['when'])) continue;
-            $weights = match ($rule['kind'] ?? '') {
-                'max' => [$rule['field'] => 1],
-                'sum' => $rule['fields'],
-                default => [],
-            };
-            $present = $rule['when_present'] ?? [];
-            $absent = $rule['when_absent'] ?? [];
-            if ($weights === [] || array_diff(array_keys($weights), $media)
-                || array_diff($present, $media) || array_diff($absent, $media)) continue;
-            $result[] = ['fields' => $weights, 'maximum' => $rule['maximum'],
-                'when_present' => $present, 'when_absent' => $absent];
-        }
-        return $result;
     }
 
     public static function limit(array $metadata, string $kind): int
