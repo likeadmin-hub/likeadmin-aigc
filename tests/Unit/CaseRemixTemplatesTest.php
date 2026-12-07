@@ -49,6 +49,51 @@ final class CaseRemixTemplatesTest extends TestCase
         Templates::generation(1, 'video', ['case_remix'=>['id'=>$id, 'version'=>3]]);
     }
 
+    public function testVideoRemixUsesOnlyCurrentTypedMediaAndKeepsTheStory(): void
+    {
+        $this->createCatalogDatabase('flexible_video_remix');
+        foreach ([21 => [1, 20, 'motion.mp4'], 22 => [1, 30, 'track.mp3'], 23 => [2, 10, 'other.png']] as $id => [$tenant, $type, $file]) {
+            Db::name('tenant_file')->insert([
+                'id' => $id, 'tenant_id' => $tenant, 'source' => 0, 'type' => $type, 'name' => $file,
+                'uri' => 'uploads/'.$file, 'storage_scope' => 'tenant', 'storage_engine' => 'qcloud',
+                'storage_domain' => 'https://references.example.com', 'delete_time' => 0,
+            ]);
+        }
+        $row = array_column(Templates::rows(1, false), null, 'id')['custom_3c7d8cf3674a0413fffa7287'];
+        self::assertSame(['builtin:product', 'builtin:model'], array_column($row['default_references'], 'key'));
+        try {
+            Templates::save(1, ['default_references' => ['file:23']] + $row);
+            self::fail('Other tenants cannot supply template media');
+        } catch (InvalidArgumentException $e) {
+            self::assertStringContainsString('本站素材库', $e->getMessage());
+        }
+        $id = Templates::save(1, ['default_references' => ['file:21', 'file:22']] + $row);
+        $saved = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame(['video', 'audio'], array_column($saved['default_references'], 'type'));
+        self::assertSame('', $saved['story']);
+
+        $input = ['id' => $id, 'version' => $saved['version'], 'default_reference_keys' => ['', 'file:22'],
+            'brief_text' => '使用替换后的商品图', 'display_brief' => '使用替换后的商品图', 'values' => []];
+        $request = ['case_remix' => $input, 'duration' => 11, 'generation_method' => 'omni_reference',
+            'reference_images' => ['stale.png'], 'reference_assets' => [
+                ['type' => 'image', 'uri' => 'current.png', 'role' => 'reference_image'],
+                ['type' => 'audio', 'uri' => 'stale.mp3', 'role' => 'reference_audio'],
+            ]];
+        $result = Templates::generation(1, 'video', $request, false, $brief);
+        self::assertSame('使用替换后的商品图', $brief);
+        self::assertStringContainsString('使用替换后的商品图', $result['prompt']);
+        self::assertStringContainsString('固定高机位', $result['prompt']);
+        self::assertSame(['current.png', 'https://references.example.com/uploads/track.mp3'], array_column($result['reference_assets'], 'uri'));
+        self::assertSame(11, $result['duration']);
+        self::assertArrayNotHasKey('reference_images', $result);
+        self::assertSame($result, Templates::generation(1, 'video', $request, true));
+
+        $current = array_column(Templates::rows(1, false), null, 'id')[$id];
+        Templates::save(1, ['default_references' => []] + $current);
+        $withoutDefaults = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame([], $withoutDefaults['default_references']);
+    }
+
     public function testOriginalAndSubstitutedFactsReachTheRightShots(): void
     {
         $row = Templates::defaults()['osmanthus-gift'];
@@ -241,7 +286,7 @@ final class CaseRemixTemplatesTest extends TestCase
         ]]], 'database');
         Db::execute('CREATE TABLE la_tenant (id INTEGER PRIMARY KEY)');
         Db::execute('CREATE TABLE la_tenant_config (id INTEGER PRIMARY KEY, tenant_id INTEGER, type TEXT, name TEXT, value TEXT, create_time INTEGER, update_time INTEGER)');
-        Db::execute('CREATE TABLE la_tenant_file (id INTEGER PRIMARY KEY, tenant_id INTEGER, source INTEGER, type INTEGER, uri TEXT, storage_scope TEXT, storage_engine TEXT, storage_domain TEXT, delete_time INTEGER)');
+        Db::execute('CREATE TABLE la_tenant_file (id INTEGER PRIMARY KEY, tenant_id INTEGER, source INTEGER, type INTEGER, uri TEXT, name TEXT, storage_scope TEXT, storage_engine TEXT, storage_domain TEXT, delete_time INTEGER)');
         Db::name('tenant')->insertAll([['id'=>1],['id'=>2]]);
     }
 

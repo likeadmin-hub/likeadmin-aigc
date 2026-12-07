@@ -75,8 +75,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $rows = static::catalog($tenant, $defaults);
         $categories = CaseRemixCategories::assign($tenant, $rows);
         if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
-        $ids = array_filter(array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'model_reference_file_id'), array_column($rows, 'second_model_reference_file_id'), array_column($rows, 'preview_file_id')));
-        $files = $ids ? self::mediaFiles($tenant)->whereIn('id', $ids)->column('uri,storage_scope,storage_engine,storage_domain', 'id') : [];
+        $ids = array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'model_reference_file_id'), array_column($rows, 'second_model_reference_file_id'), array_column($rows, 'preview_file_id'));
+        foreach ($rows as $row) {
+            if ($row['kind'] === 'video') array_push($ids, ...CaseRemixVideoReferences::fileIds($row['default_references'] ?? []));
+        }
+        $files = CaseRemixVideoReferences::files($tenant, array_values(array_unique(array_filter($ids))));
         foreach ($rows as &$row) {
             $row = self::currentRecipe($row, $defaults);
             $row['category'] = $categories[$row['category_id']];
@@ -97,6 +100,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if (!empty($row['use_builtin_preview']) && !$row['preview_file_id'] && $row['preview_kind'] === 'video'
                 && ($poster = self::builtinMedia($defaults, $row['id'], 'poster'))) {
                 $row['preview_poster_url'] = self::fileUrl($tenant, $poster);
+            }
+            if ($row['kind'] === 'video') {
+                $row['default_references'] = CaseRemixVideoReferences::resolve($tenant, $row, $defaults[$row['id']]['shared_media'] ?? [], $files);
             }
             unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
             $fixedEditSource = self::builtinMedia($defaults, $row['id'], 'edit_source');
@@ -459,7 +465,12 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story'], $referenceFactFields);
             if ($referenceFactFields) $fields['reference_fact_fields'] = $referenceFactFields;
             $ref = $fields['reference_file_id'];
-            if ($ref ? !self::files($tenant)->where('id', $ref)->find() : !self::builtinMedia($defaults, $id, 'product')) throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
+            $configuredReferences = $params['default_references'] ?? $current['default_references'] ?? null;
+            if ($fields['kind'] === 'video' && $configuredReferences !== null) {
+                $fields['default_references'] = CaseRemixVideoReferences::save($tenant, $configuredReferences, $defaults[$id]['shared_media'] ?? []);
+            } elseif ($ref ? !self::files($tenant)->where('id', $ref)->find() : !self::builtinMedia($defaults, $id, 'product')) {
+                throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
+            }
             $fields['model_reference_file_id'] = self::integer($params + ($current ?? []), 'model_reference_file_id', 0, PHP_INT_MAX);
             if (($current['reference_profile'] ?? '') === ProductDetailReferences::PROFILE && $ref !== $current['reference_file_id']
                 && $fields['model_reference_file_id'] === $current['model_reference_file_id']) $fields['model_reference_file_id'] = 0;
@@ -722,6 +733,18 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $row = self::find($tenant, self::text($input, 'id', 60), $defaults);
         if (!$row || $row['kind'] !== $kind || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
+        }
+        if ($kind === 'video' && array_key_exists('default_reference_keys', $input)) {
+            $assets = CaseRemixVideoReferences::bind($tenant, $row, $defaults[$row['id']]['shared_media'] ?? [], $params['reference_assets'] ?? [], $input['default_reference_keys']);
+            if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
+            $brief = self::text($input, 'brief_text', 10000);
+            $displayBrief = self::text($input, 'display_brief', 10000);
+            $hasImage = in_array('image', array_column($assets, 'type'), true);
+            $params['prompt'] = trim(self::render($row, $input['values'], $brief, $hasImage, true, referenceCount: count($assets)));
+            $params['reference_assets'] = $assets;
+            // The selected mode has already assigned the role of each current reference.
+            unset($params['case_remix'], $params['reference_images'], $params['video_urls'], $params['audio_urls']);
+            return $params;
         }
         $analyze = array_key_exists('asset_ids', $input);
         $roleBased = self::usesRoleBasedReferences($row);
