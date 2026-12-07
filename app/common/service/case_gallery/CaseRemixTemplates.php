@@ -77,7 +77,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
         $ids = array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'model_reference_file_id'), array_column($rows, 'second_model_reference_file_id'), array_column($rows, 'preview_file_id'));
         foreach ($rows as $row) {
-            if ($row['kind'] === 'video') array_push($ids, ...CaseRemixVideoReferences::fileIds($row['default_references'] ?? []));
+            if ($row['kind'] === 'video') array_push($ids, ...CaseRemixVideoReferences::fileIds($row['default_reference_keys'] ?? []));
         }
         $files = CaseRemixVideoReferences::files($tenant, array_values(array_unique(array_filter($ids))));
         foreach ($rows as &$row) {
@@ -104,7 +104,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($row['kind'] === 'video') {
                 $row['default_references'] = CaseRemixVideoReferences::resolve($tenant, $row, $defaults[$row['id']]['shared_media'] ?? [], $files);
             }
-            unset($row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
+            unset($row['default_reference_keys'], $row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
             $fixedEditSource = self::builtinMedia($defaults, $row['id'], 'edit_source');
             if ($fixedEditSource !== null || $row['id'] === self::BRIDAL_PORTRAIT) {
                 $row['has_builtin_edit_source'] = true;
@@ -465,9 +465,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             $fields['variables'] = self::variables($params['variables'] ?? [], $fields['brief']."\n".$fields['story'], $referenceFactFields);
             if ($referenceFactFields) $fields['reference_fact_fields'] = $referenceFactFields;
             $ref = $fields['reference_file_id'];
-            $configuredReferences = $params['default_references'] ?? $current['default_references'] ?? null;
+            $configuredReferences = $params['default_reference_keys'] ?? $current['default_reference_keys'] ?? null;
             if ($fields['kind'] === 'video' && $configuredReferences !== null) {
-                $fields['default_references'] = CaseRemixVideoReferences::save($tenant, $configuredReferences, $defaults[$id]['shared_media'] ?? []);
+                $fields['default_reference_keys'] = CaseRemixVideoReferences::save($tenant, $configuredReferences, $defaults[$id]['shared_media'] ?? []);
             } elseif ($ref ? !self::files($tenant)->where('id', $ref)->find() : !self::builtinMedia($defaults, $id, 'product')) {
                 throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
             }

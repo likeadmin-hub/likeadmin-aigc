@@ -55,19 +55,19 @@ final class CaseRemixTemplatesTest extends TestCase
         foreach ([21 => [1, 20, 'motion.mp4'], 22 => [1, 30, 'track.mp3'], 23 => [2, 10, 'other.png']] as $id => [$tenant, $type, $file]) {
             Db::name('tenant_file')->insert([
                 'id' => $id, 'tenant_id' => $tenant, 'source' => 0, 'type' => $type, 'name' => $file,
-                'uri' => 'uploads/'.$file, 'storage_scope' => 'tenant', 'storage_engine' => 'qcloud',
+                'uri' => 'uploads/'.$file, 'storage_scope' => 'tenant', 'storage_engine' => '',
                 'storage_domain' => 'https://references.example.com', 'delete_time' => 0,
             ]);
         }
         $row = array_column(Templates::rows(1, false), null, 'id')['custom_3c7d8cf3674a0413fffa7287'];
         self::assertSame(['builtin:product', 'builtin:model'], array_column($row['default_references'], 'key'));
         try {
-            Templates::save(1, ['default_references' => ['file:23']] + $row);
+            Templates::save(1, ['default_reference_keys' => ['file:23']] + $row);
             self::fail('Other tenants cannot supply template media');
         } catch (InvalidArgumentException $e) {
             self::assertStringContainsString('本站素材库', $e->getMessage());
         }
-        $id = Templates::save(1, ['default_references' => ['file:21', 'file:22']] + $row);
+        $id = Templates::save(1, ['default_reference_keys' => ['file:21', 'file:22']] + $row);
         $saved = array_column(Templates::rows(1, true), null, 'id')[$id];
         self::assertSame(['video', 'audio'], array_column($saved['default_references'], 'type'));
         self::assertSame('', $saved['story']);
@@ -89,7 +89,7 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame($result, Templates::generation(1, 'video', $request, true));
 
         $current = array_column(Templates::rows(1, false), null, 'id')[$id];
-        Templates::save(1, ['default_references' => []] + $current);
+        Templates::save(1, ['default_reference_keys' => []] + $current);
         $withoutDefaults = array_column(Templates::rows(1, true), null, 'id')[$id];
         self::assertSame([], $withoutDefaults['default_references']);
     }

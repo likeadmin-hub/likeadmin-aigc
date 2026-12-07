@@ -56,7 +56,7 @@ final class CaseRemixVideoReferences
     public static function resolve(int $tenant, array $row, array $builtin, ?array $files = null): array
     {
         // An explicitly empty list means the tenant has removed all sample inputs.
-        $keys = $row['default_references'] ?? self::legacyKeys($row, $builtin);
+        $keys = $row['default_reference_keys'] ?? self::legacyKeys($row, $builtin);
         $files ??= self::files($tenant, self::fileIds($keys));
         $result = [];
         foreach ($keys as $key) {
