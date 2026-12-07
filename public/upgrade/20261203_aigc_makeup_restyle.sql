@@ -19,4 +19,8 @@ INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_
 INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_makeup_restyle','app.aigc_makeup_restyle.template/delete','POST','aigc_makeup_restyle:template:delete','tenant_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
 -- END aigc_makeup_restyle bootstrap
 
-INSERT IGNORE INTO `la_tenant_app` (`tenant_id`,`app_code`,`version`,`buy_status`,`shelf_status`,`enable_status`,`expire_time`,`create_time`,`update_time`) SELECT t.id, 'aigc_makeup_restyle', '1.0.0', 'paid', 'on', 'enabled', 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_tenant` t JOIN `la_app` a ON a.code='aigc_makeup_restyle' AND a.status='installed';
+INSERT IGNORE INTO `la_tenant_app` (`tenant_id`,`app_code`,`version`,`buy_status`,`shelf_status`,`enable_status`,`expire_time`,`create_time`,`update_time`) SELECT t.id, 'aigc_makeup_restyle', '1.0.0', 'paid', 'on', 'enabled', 0, UNIX_TIMESTAMP(), UNIX_TIMESTAMP() FROM `la_tenant` t
+WHERE EXISTS (
+    SELECT 1 FROM `la_app` a
+    WHERE a.code = 'aigc_makeup_restyle' AND a.status = 'installed'
+);

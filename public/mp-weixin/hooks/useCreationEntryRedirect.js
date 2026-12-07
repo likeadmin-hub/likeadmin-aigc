@@ -1,0 +1,1 @@
+"use strict";const e=require("../common/vendor.js"),r=require("../utils/util.js"),t=require("../utils/tenant.js");exports.useCreationEntryRedirect=function(n){const o=e.ref(!0);return o.value=!1,e.onLoad((i=>{const u=r.objectToQuery({...i,mode:n});e.index.redirectTo({url:t.appendTenantIdToUrl("/creation/pages/index?"+u),fail:()=>{o.value=!0}})})),o};
