@@ -94,6 +94,50 @@ final class CaseRemixTemplatesTest extends TestCase
         self::assertSame([], $withoutDefaults['default_references']);
     }
 
+    public function testImageRemixUsesCurrentReferencesAndCarriesOptionalPurposes(): void
+    {
+        $this->createCatalogDatabase('editable_image_remix');
+        $catalog = array_column(Templates::rows(1, false), null, 'id');
+        $poster = $catalog['emerald-suit-chair-poster'];
+        self::assertSame(['wardrobe', 'model'], array_column($poster['default_references'], 'role'));
+        Db::name('tenant_file')->insert([
+            'id' => 24, 'tenant_id' => 1, 'source' => 0, 'type' => 10, 'name' => 'fabric.png',
+            'uri' => 'https://references.example.com/fabric.png', 'storage_scope' => 'tenant',
+            'storage_engine' => '', 'storage_domain' => '', 'delete_time' => 0,
+        ]);
+        $id = Templates::save(1, ['default_reference_keys' => ['builtin:product', 'builtin:model', 'file:24'],
+            'default_reference_roles' => ['file:24' => 'detail']] + $poster);
+        $poster = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame(['wardrobe', 'model', 'detail'], array_column($poster['default_references'], 'role'));
+
+        $request = ['case_remix' => ['id' => $id, 'version' => $poster['version'], 'brief_text' => '改成银色椅背。',
+            'display_brief' => '改成银色椅背。', 'values' => [], 'default_reference_keys' => ['builtin:model', 'file:24'],
+            'asset_ids' => ['', ''], 'reference_roles' => ['model', 'detail']],
+            'reference_assets' => [['type' => 'image', 'uri' => 'stale-person.png'], ['type' => 'image', 'uri' => 'stale-fabric.png']]];
+        $result = Templates::generation(1, 'image', $request, false, $brief);
+        self::assertSame('改成银色椅背。', $brief);
+        self::assertSame(array_column(array_slice($poster['default_references'], 1), 'url'), $result['reference_images']);
+        self::assertStringContainsString('图1：模特或人物外观', $result['prompt']);
+        self::assertStringContainsString('图2：主体细节', $result['prompt']);
+        self::assertStringContainsString('改成银色椅背。', $result['prompt']);
+        self::assertSame($result, Templates::generation(1, 'image', $request, true));
+        $request['reference_assets'] = [];
+        foreach (['default_reference_keys', 'asset_ids', 'reference_roles'] as $key) $request['case_remix'][$key] = [];
+        self::assertSame([], Templates::generation(1, 'image', $request)['reference_images']);
+
+        $fixed = $catalog['steam-window-private-archive'];
+        $request['case_remix']['id'] = $fixed['id'];
+        $request['case_remix']['version'] = $fixed['version'];
+        self::assertSame([$fixed['fixed_reference_url']], Templates::generation(1, 'image', $request)['reference_images']);
+
+        $tornPaper = $catalog['torn-paper-second-world'];
+        self::assertSame('source', $tornPaper['default_references'][0]['role']);
+        $request['case_remix']['id'] = $tornPaper['id'];
+        $request['case_remix']['version'] = $tornPaper['version'];
+        $this->expectExceptionMessage('请选择一张原图');
+        Templates::generation(1, 'image', $request);
+    }
+
     public function testOriginalAndSubstitutedFactsReachTheRightShots(): void
     {
         $row = Templates::defaults()['osmanthus-gift'];

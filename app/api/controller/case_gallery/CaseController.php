@@ -58,6 +58,13 @@ class CaseController extends BaseApiController
                 $data = array_map($withThumbnail, $data);
             }
         }
+        if ($remix && (int)$this->request->get('reference_format', 1) < 2) {
+            foreach ($data['lists'] as &$row) {
+                // The original PC editor builds image slots from the legacy URLs.
+                if ($row['kind'] === 'image') unset($row['default_references'], $row['fixed_reference_url']);
+            }
+            unset($row);
+        }
         return $this->success('获取成功', $data);
     }
 }

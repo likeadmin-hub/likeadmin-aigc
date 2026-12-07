@@ -77,9 +77,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
         $ids = array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'model_reference_file_id'), array_column($rows, 'second_model_reference_file_id'), array_column($rows, 'preview_file_id'));
         foreach ($rows as $row) {
-            if ($row['kind'] === 'video') array_push($ids, ...CaseRemixVideoReferences::fileIds($row['default_reference_keys'] ?? []));
+            array_push($ids, ...CaseRemixReferences::fileIds($row['default_reference_keys'] ?? []));
         }
-        $files = CaseRemixVideoReferences::files($tenant, array_values(array_unique(array_filter($ids))));
+        $files = CaseRemixReferences::files($tenant, array_values(array_unique(array_filter($ids))));
         foreach ($rows as &$row) {
             $row = self::currentRecipe($row, $defaults);
             $row['category'] = $categories[$row['category_id']];
@@ -101,10 +101,11 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 && ($poster = self::builtinMedia($defaults, $row['id'], 'poster'))) {
                 $row['preview_poster_url'] = self::fileUrl($tenant, $poster);
             }
-            if ($row['kind'] === 'video') {
-                $row['default_references'] = CaseRemixVideoReferences::resolve($tenant, $row, $defaults[$row['id']]['shared_media'] ?? [], $files);
-            }
-            unset($row['default_reference_keys'], $row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
+            $builtinMedia = $defaults[$row['id']]['shared_media'] ?? [];
+            $row['default_references'] = CaseRemixReferences::resolve($tenant, $row, $builtinMedia, $files);
+            $fixedSource = self::fixedImageSource($row, $builtinMedia);
+            if ($fixedSource !== null) $row['fixed_reference_url'] = self::fileUrl($tenant, $fixedSource);
+            unset($row['default_reference_keys'], $row['default_reference_roles'], $row['shared_media'], $row['source'], $row['sample_product_facts'], $row['sample_reference_facts'], $row['preferred_existing_category']);
             $fixedEditSource = self::builtinMedia($defaults, $row['id'], 'edit_source');
             if ($fixedEditSource !== null || $row['id'] === self::BRIDAL_PORTRAIT) {
                 $row['has_builtin_edit_source'] = true;
@@ -466,8 +467,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             if ($referenceFactFields) $fields['reference_fact_fields'] = $referenceFactFields;
             $ref = $fields['reference_file_id'];
             $configuredReferences = $params['default_reference_keys'] ?? $current['default_reference_keys'] ?? null;
-            if ($fields['kind'] === 'video' && $configuredReferences !== null) {
-                $fields['default_reference_keys'] = CaseRemixVideoReferences::save($tenant, $configuredReferences, $defaults[$id]['shared_media'] ?? []);
+            if ($configuredReferences !== null) {
+                $fields['default_reference_keys'] = CaseRemixReferences::save($tenant, $configuredReferences, $defaults[$id]['shared_media'] ?? [], $fields['kind']);
+                $previousRoles = array_intersect_key($current['default_reference_roles'] ?? [], array_flip($fields['default_reference_keys']));
+                $fields['default_reference_roles'] = CaseRemixReferences::savedPurposes($params['default_reference_roles'] ?? $previousRoles, $fields['default_reference_keys']);
             } elseif ($ref ? !self::files($tenant)->where('id', $ref)->find() : !self::builtinMedia($defaults, $id, 'product')) {
                 throw new InvalidArgumentException('请选择本站素材库中的商品参考图');
             }
@@ -723,6 +726,71 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     }
 
     /** Expand only on the ordinary image/video endpoints, before their validation, quote and history snapshot. */
+    private static function fixedImageSource(array $row, array $builtinMedia): ?array
+    {
+        if ($row['kind'] !== 'image') return null;
+        return $builtinMedia['edit_source'] ?? ($row['id'] === self::BRIDAL_PORTRAIT ? ($builtinMedia['preview'] ?? null) : null);
+    }
+
+    private static function generationWithEditableReferences(int $tenant, int $user, array $row, array $builtin, array $params, array $input, ?string &$displayBrief): array
+    {
+        $assets = CaseRemixReferences::bind($tenant, $row, $builtin, $params['reference_assets'] ?? [], $input['default_reference_keys']);
+        $roles = $input['reference_roles'] ?? array_fill(0, count($assets), '');
+        if (!is_array($roles) || !array_is_list($roles) || count($roles) !== count($assets)
+            || array_filter($roles, static fn($role) => !CaseRemixReferences::validPurpose($role))) {
+            throw new InvalidArgumentException('请核对素材用途');
+        }
+        if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
+        $brief = self::text($input, 'brief_text', 10000);
+        $displayBrief = self::text($input, 'display_brief', 10000);
+        $image = $row['kind'] === 'image';
+        $fixed = self::fixedImageSource($row, $builtin);
+        unset($params['case_remix'], $params['reference_images'], $params['video_urls'], $params['audio_urls']);
+        if ($image) {
+            $ids = $input['asset_ids'] ?? [];
+            if (!is_array($ids) || !array_is_list($ids) || count($ids) !== count($assets)) {
+                throw new InvalidArgumentException('请核对参考素材');
+            }
+            foreach ($assets as $index => &$asset) {
+                if ($asset['type'] !== 'image') throw new InvalidArgumentException('请使用图片素材');
+                if ($input['default_reference_keys'][$index] !== '') continue;
+                if (!is_string($ids[$index]) || $ids[$index] === '') throw new InvalidArgumentException('请选择已上传的参考图');
+                $file = WorkspaceMediaPickerService::resolve($tenant, $user, $ids[$index]);
+                if (!in_array($file['type'] ?? null, ['image', FileEnum::IMAGE_TYPE], true)) throw new InvalidArgumentException('请使用图片素材');
+                $asset['url'] = $asset['uri'] = $file['url'];
+            }
+            unset($asset);
+            if (!empty($row['uses_original_photo'])) {
+                $sources = array_keys($roles, 'source', true);
+                if (count($sources) !== 1) throw new InvalidArgumentException('请选择一张原图');
+                $index = $sources[0];
+                array_unshift($assets, ...array_splice($assets, $index, 1));
+                array_unshift($roles, ...array_splice($roles, $index, 1));
+            }
+            $images = array_column($assets, 'url');
+            if ($fixed !== null) array_unshift($images, self::fileUrl($tenant, $fixed));
+            $params['reference_images'] = $images;
+            unset($params['reference_assets']);
+            if ($row['id'] === self::BRIDAL_PORTRAIT && count($images) === 2) {
+                $selection = CaseRemixModelQuoteException::forCandidate(static fn(): array => AigcImageChannelService::resolveSelection($tenant, $params));
+                if (($selection['channel']['model_code'] ?? '') === 'ideogram-character') {
+                    $params['reference_assets'] = [
+                        ['type'=>'image', 'field'=>IdeogramCharacterGeneration::SOURCE, 'url'=>$images[0]],
+                        ['type'=>'image', 'field'=>IdeogramCharacterGeneration::CHARACTER, 'url'=>$images[1]],
+                    ];
+                }
+            }
+        } else {
+            $params['reference_assets'] = $assets;
+        }
+        $hasImage = in_array('image', array_column($assets, 'type'), true);
+        $prompt = trim(self::render($row, $input['values'], $brief, $hasImage, true, referenceCount: count($assets)));
+        if ($image && $brief !== '' && !str_contains($prompt, $brief)) $prompt = $brief."\n\n".$prompt;
+        $params['prompt'] = $prompt.CaseRemixReferences::purposeGuidance($roles, $assets, (int)($fixed !== null));
+        $params['ratio'] ??= $row['ratio'];
+        return $params;
+    }
+
     public static function generation(int $tenant, string $kind, array $params, bool $submit = false, ?string &$displayBrief = null, int $user = 0, bool $bindUploads = false): array
     {
         $displayBrief = null;
@@ -734,17 +802,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!$row || $row['kind'] !== $kind || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
         }
-        if ($kind === 'video' && array_key_exists('default_reference_keys', $input)) {
-            $assets = CaseRemixVideoReferences::bind($tenant, $row, $defaults[$row['id']]['shared_media'] ?? [], $params['reference_assets'] ?? [], $input['default_reference_keys']);
-            if (!is_array($input['values'] ?? null)) throw new InvalidArgumentException('请核对模板变量');
-            $brief = self::text($input, 'brief_text', 10000);
-            $displayBrief = self::text($input, 'display_brief', 10000);
-            $hasImage = in_array('image', array_column($assets, 'type'), true);
-            $params['prompt'] = trim(self::render($row, $input['values'], $brief, $hasImage, true, referenceCount: count($assets)));
-            $params['reference_assets'] = $assets;
-            // The selected mode has already assigned the role of each current reference.
-            unset($params['case_remix'], $params['reference_images'], $params['video_urls'], $params['audio_urls']);
-            return $params;
+        if (array_key_exists('default_reference_keys', $input)) {
+            return self::generationWithEditableReferences($tenant, $user, $row, $defaults[$row['id']]['shared_media'] ?? [], $params, $input, $displayBrief);
         }
         $analyze = array_key_exists('asset_ids', $input);
         $roleBased = self::usesRoleBasedReferences($row);
