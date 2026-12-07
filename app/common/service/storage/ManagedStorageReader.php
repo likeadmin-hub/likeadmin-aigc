@@ -64,7 +64,8 @@ final class ManagedStorageReader
             StorageOperationTimeout::oss($client,['operation_timeout'=>$timeout]);
             $meta=$client->getObjectMeta((string)$storage['bucket'],$key);
             $length=$meta['content-length']??$meta['Content-Length']??null;
-            if(!is_numeric($length)||(int)$length<=0||(int)$length>$maxBytes)throw new RuntimeException('素材大小超出读取限制');
+            if(!is_numeric($length)||(int)$length<=0)throw new RuntimeException('素材大小超出读取限制');
+            if((int)$length>$maxBytes)throw new StorageReadLimitExceeded();
             $bytes=$client->getObject((string)$storage['bucket'],$key,[\OSS\OssClient::OSS_RANGE=>'0-'.$maxBytes]);
         }elseif($engine==='qcloud'){
             $bytes=self::readCos($storage,$key,$maxBytes,$timeout);
@@ -72,7 +73,8 @@ final class ManagedStorageReader
             $signed=StorageSignedUrlService::resolve($key,$scope,$engine,(string)$receipt['storage_domain'],$tenant);
             $bytes=OpenSafeHttp::get($signed?:FileService::format((string)$receipt['storage_domain'],$key),$maxBytes,$timeout)['body'];
         }
-        if(!is_string($bytes)||$bytes===''||strlen($bytes)>$maxBytes)throw new RuntimeException('素材读取失败或超出限制');
+        if(!is_string($bytes)||$bytes==='')throw new RuntimeException('素材读取失败或超出限制');
+        if(strlen($bytes)>$maxBytes)throw new StorageReadLimitExceeded();
         return $bytes;
     }
 
@@ -175,14 +177,16 @@ final class ManagedStorageReader
                 'on_headers' => static function ($response) use ($maxBytes): void {
                     $length = $response->getHeaderLine('Content-Length');
                     $range = $response->getHeaderLine('Content-Range');
-                    if (($length !== '' && (!ctype_digit($length) || (int)$length > $maxBytes))
-                        || ($range !== '' && (!preg_match('~^bytes 0-[0-9]+/([0-9]+)$~D', $range, $match)
-                            || (int)$match[1] > $maxBytes))) {
+                    if (($length !== '' && !ctype_digit($length))
+                        || ($range !== '' && !preg_match('~^bytes 0-[0-9]+/([0-9]+)$~D', $range, $match))) {
                         throw new RuntimeException('素材大小超出读取限制');
+                    }
+                    if ((int)$length > $maxBytes || ($range !== '' && (int)$match[1] > $maxBytes)) {
+                        throw new StorageReadLimitExceeded();
                     }
                 },
                 'progress' => static function ($total, $downloaded) use ($maxBytes): void {
-                    if ($total > $maxBytes || $downloaded > $maxBytes) throw new RuntimeException('素材大小超出读取限制');
+                    if ($total > $maxBytes || $downloaded > $maxBytes) throw new StorageReadLimitExceeded();
                 },
             ],
         ]);

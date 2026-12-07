@@ -18,6 +18,7 @@ namespace Qcloud\Cos {
     {
         public static array $objects = [];
         public static array $reads = [];
+        public static array $objectSizes = [];
 
         public function __construct(array $config)
         {
@@ -34,6 +35,9 @@ namespace Qcloud\Cos {
             self::$reads[] = $request['Key'];
             if (!isset(self::$objects[$request['Key']])) {
                 throw new \LogicException('Unexpected COS object');
+            }
+            if (isset(self::$objectSizes[$request['Key']])) {
+                $request['@http']['progress'](self::$objectSizes[$request['Key']], 0);
             }
             return ['Body' => self::$objects[$request['Key']]];
         }
@@ -152,6 +156,21 @@ namespace {
             'Motion sync did not measure tenant-owned COS media');
         check(AnimateReplaceService::media($tenant, $user, $animateInput)['video']['duration'] === $facts['duration'],
             'Animate replace did not measure tenant-owned COS media');
+        foreach (['panel.png' => '目标角色图片', 'clip.mp4' => '原视频'] as $name => $label) {
+            $key = $prefix . $name;
+            Client::$objectSizes[$key] = 10 * 1024 * 1024 + 1;
+            // Clear fixture metadata so the bounded read runs even after a successful quote.
+            Db::name('tenant_file')->where(['tenant_id' => $tenant, 'uri' => $key])->update(['update_time' => time()]);
+            try {
+                AnimateReplaceService::media($tenant, $user, $animateInput);
+                throw new RuntimeException('Animate replace accepted oversized COS media');
+            } catch (InvalidArgumentException $error) {
+                check(str_contains($error->getMessage(), $label) && str_contains($error->getMessage(), '10 MB'),
+                    'Animate replace did not identify the oversized input');
+            } finally {
+                unset(Client::$objectSizes[$key]);
+            }
+        }
         $enhanceFacts = new ReflectionMethod(VideoEnhanceService::class, 'videoFacts');
         check(abs($enhanceFacts->invoke(null, $tenant, $user, '', $videoUrl, 30)['duration'] - $facts['duration']) < 0.01,
             'Video enhancement did not measure a pasted owned COS URL');
