@@ -12,7 +12,7 @@ final class TopdownOutfitChangeRecipe
     public const ID = 'topdown-outfit-change';
     public const SUPPLEMENTAL_ROLES = ['outfit_1', 'outfit_2', 'outfit_3', 'outfit_4', 'motion'];
 
-    public static function generation(int $tenant, int $user, array $row, array $params, callable $defaultUrl): array
+    public static function generation(int $tenant, int $user, array $row, array $params, array $defaults): array
     {
         $roles = ['character', ...self::SUPPLEMENTAL_ROLES];
         $ids = $params['case_remix']['asset_ids'] ?? [];
@@ -32,11 +32,9 @@ final class TopdownOutfitChangeRecipe
             $type = $role === 'motion' ? 'video' : 'image';
             $isDefault = $id === 'template:'.$role;
             if (!$isDefault && str_starts_with($id, 'template:')) throw new InvalidArgumentException('请核对模板素材顺序');
-            $asset = $isDefault
-                ? ['type'=>$type, 'url'=>$defaultUrl($role), 'duration'=>$role === 'motion' ? $row['motion_duration'] : 0]
-                : WorkspaceMediaPickerService::resolve($tenant, $user, $id);
-            $expectedTypes = $type === 'video' ? ['video', FileEnum::VIDEO_TYPE] : ['image', FileEnum::IMAGE_TYPE];
-            if (!in_array($asset['type'] ?? null, $expectedTypes, true) || empty($asset['url'])) {
+            $asset = $isDefault ? $defaults[$role] : WorkspaceMediaPickerService::resolve($tenant, $user, $id);
+            $fileType = $type === 'video' ? FileEnum::VIDEO_TYPE : FileEnum::IMAGE_TYPE;
+            if (!in_array((string)($asset['type'] ?? ''), [$type, (string)$fileType], true) || empty($asset['url'])) {
                 throw new InvalidArgumentException('素材类型与模板槽位不一致');
             }
             $reference = ['type'=>$type, 'role'=>'reference_'.$type, 'uri'=>$asset['url'], 'url'=>$asset['url'], 'reference_slot_id'=>$role];

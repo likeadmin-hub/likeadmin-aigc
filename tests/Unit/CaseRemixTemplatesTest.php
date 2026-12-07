@@ -54,6 +54,49 @@ final class CaseRemixTemplatesTest extends TestCase
         Templates::generation(1, 'video', $input);
     }
 
+    public function testTopdownOutfitAdminOverridesAreTypedAndTenantScoped(): void
+    {
+        $this->createCatalogDatabase('topdown_outfit_overrides');
+        $file = ['source'=>0, 'storage_engine'=>'local', 'storage_domain'=>'', 'storage_scope'=>'tenant', 'delete_time'=>0];
+        Db::name('tenant_file')->insertAll([
+            ['id'=>11, 'tenant_id'=>1, 'type'=>10, 'uri'=>'uploads/second-outfit.jpg'] + $file,
+            ['id'=>12, 'tenant_id'=>1, 'type'=>20, 'uri'=>'uploads/motion.mp4'] + $file,
+            ['id'=>13, 'tenant_id'=>2, 'type'=>10, 'uri'=>'uploads/another-tenant.jpg'] + $file,
+        ]);
+        $id = 'topdown-outfit-change';
+        $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
+        $defaults = $admin['outfit_change_defaults'];
+        Templates::save(1, array_replace($admin, ['outfit_change_file_ids'=>['outfit_2'=>11, 'motion'=>12]]));
+        $admin = array_column(Templates::rows(1, false), null, 'id')[$id];
+        $public = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertArrayNotHasKey('outfit_change_file_ids', $public);
+        self::assertSame(11, $admin['outfit_change_file_ids']['outfit_2']);
+        self::assertStringEndsWith('/uploads/second-outfit.jpg', $public['outfit_change']['outfit_2']);
+        self::assertStringEndsWith('/uploads/motion.mp4', $public['outfit_change']['motion']);
+        self::assertSame($defaults['outfit_3'], $public['outfit_change']['outfit_3']);
+        self::assertSame($defaults['outfit_2'], array_column(Templates::rows(2, true), null, 'id')[$id]['outfit_change']['outfit_2']);
+
+        $case = ['id'=>$id, 'version'=>$public['version'], 'asset_ids'=>[
+            'template:character', 'template:outfit_1', 'template:outfit_2', 'template:outfit_3', 'template:outfit_4', 'template:motion',
+        ]];
+        $request = Templates::generation(1, 'video', ['case_remix'=>$case, 'generation_method'=>'omni_reference']);
+        self::assertSame($public['outfit_change']['outfit_2'], $request['reference_images'][2]);
+        self::assertSame($public['outfit_change']['motion'], $request['reference_assets'][5]['url']);
+
+        foreach ([['outfit_2'=>13], ['motion'=>11], ['outfit_2'=>12]] as $overrides) {
+            try {
+                Templates::save(1, array_replace($admin, ['outfit_change_file_ids'=>$overrides]));
+                self::fail('Cross-tenant files and incompatible media types must be rejected');
+            } catch (InvalidArgumentException $error) {
+                self::assertSame('请选择本站素材库中对应类型的参考素材', $error->getMessage());
+            }
+        }
+        Templates::save(1, array_replace($admin, ['outfit_change_file_ids'=>['outfit_2'=>0]]));
+        $restored = array_column(Templates::rows(1, true), null, 'id')[$id]['outfit_change'];
+        self::assertSame($defaults['outfit_2'], $restored['outfit_2']);
+        self::assertSame($public['outfit_change']['motion'], $restored['motion']);
+    }
+
     public function testOriginalAndSubstitutedFactsReachTheRightShots(): void
     {
         $row = Templates::defaults()['osmanthus-gift'];

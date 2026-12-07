@@ -99,9 +99,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             }
             if ($row['id'] === SummerCanRecipe::ID) $row['featured_can_reference'] = true;
             if ($row['id'] === TopdownOutfitChangeRecipe::ID) {
-                $row['outfit_change'] = ['motion_duration'=>$defaults[$row['id']]['motion_duration']];
-                foreach (TopdownOutfitChangeRecipe::SUPPLEMENTAL_ROLES as $role) {
-                    $row['outfit_change'][$role] = self::fileUrl($tenant, $defaults[$row['id']]['shared_media'][$role]);
+                $assets = self::outfitChangeAssets($tenant, $row, $defaults[$row['id']]);
+                $row['outfit_change'] = ['motion_duration'=>$assets['motion']['duration']] + array_column($assets, 'url', 'role');
+                if ($public) {
+                    unset($row['outfit_change_file_ids']);
+                } else {
+                    $row['outfit_change_file_ids'] = array_column($assets, 'file_id', 'role');
+                    $row['outfit_change_defaults'] = array_column($assets, 'builtin_url', 'role');
                 }
                 unset($row['motion_duration']);
             }
@@ -419,6 +423,43 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             ->whereIn('type', [FileEnum::IMAGE_TYPE, FileEnum::VIDEO_TYPE])->whereRaw('(delete_time IS NULL OR delete_time = 0)');
     }
 
+    private static function outfitChangeAssets(int $tenant, array $row, array $builtin): array
+    {
+        $ids = $row['outfit_change_file_ids'] ?? [];
+        $files = $ids ? self::mediaFiles($tenant)->whereIn('id', array_values($ids))
+            ->column('type,uri,storage_scope,storage_engine,storage_domain', 'id') : [];
+        $assets = [];
+        foreach (TopdownOutfitChangeRecipe::SUPPLEMENTAL_ROLES as $role) {
+            $type = $role === 'motion' ? FileEnum::VIDEO_TYPE : FileEnum::IMAGE_TYPE;
+            $id = $ids[$role] ?? 0;
+            $file = $files[$id] ?? null;
+            $builtinUrl = self::fileUrl($tenant, $builtin['shared_media'][$role]);
+            $useOverride = (int)($file['type'] ?? 0) === $type;
+            $assets[$role] = ['role'=>$role, 'type'=>$type, 'file_id'=>$useOverride ? $id : 0, 'builtin_url'=>$builtinUrl,
+                'url'=>$useOverride ? self::fileUrl($tenant, $file) : $builtinUrl,
+                'duration'=>$role === 'motion' && !$useOverride ? $builtin['motion_duration'] : 0];
+        }
+        return $assets;
+    }
+
+    private static function outfitChangeOverrides(int $tenant, array $params, array $current): array
+    {
+        $changes = $params['outfit_change_file_ids'] ?? [];
+        if (!is_array($changes) || array_diff(array_keys($changes), TopdownOutfitChangeRecipe::SUPPLEMENTAL_ROLES)) {
+            throw new InvalidArgumentException('请核对穿搭模板素材槽位');
+        }
+        $ids = $current['outfit_change_file_ids'] ?? [];
+        foreach (array_keys($changes) as $role) $changes[$role] = self::integer($changes, $role, 0, PHP_INT_MAX);
+        $requested = array_filter($changes);
+        $fileTypes = $requested ? self::mediaFiles($tenant)->whereIn('id', array_values($requested))->column('type', 'id') : [];
+        foreach ($changes as $role => $id) {
+            $type = $role === 'motion' ? FileEnum::VIDEO_TYPE : FileEnum::IMAGE_TYPE;
+            if ($id && (int)($fileTypes[$id] ?? 0) !== $type) throw new InvalidArgumentException('请选择本站素材库中对应类型的参考素材');
+            $ids[$role] = $id;
+        }
+        return $ids;
+    }
+
     public static function save(int $tenant, array $params): string
     {
         $id = self::text($params, 'id', 60);
@@ -443,6 +484,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 || $fields['ratio'] !== $defaults[$id]['ratio'] || $fields['duration'] !== $defaults[$id]['duration'])) {
                 throw new InvalidArgumentException('俯拍变装模板使用15秒竖屏分镜');
             }
+            if ($id === TopdownOutfitChangeRecipe::ID) $fields['outfit_change_file_ids'] = self::outfitChangeOverrides($tenant, $params, $current ?? []);
             if (in_array($id, [HomeTravelRecipe::ID, SummerCanRecipe::ID, SnackBagRecipe::ID, QuiltShowcaseRecipe::ID], true) && $fields['kind'] !== 'video') {
                 throw new InvalidArgumentException('此模板用于视频创作');
             }
@@ -730,11 +772,9 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         }
         if ($row['id'] === TopdownOutfitChangeRecipe::ID) {
             $displayBrief = $row['brief'];
-            $builtin = $defaults[$row['id']];
-            $row['motion_duration'] = $builtin['motion_duration'];
-            return TopdownOutfitChangeRecipe::generation($tenant, $user, $row, $params, static fn(string $role): string =>
-                $role === 'character' ? self::visionReference($tenant, $row, $role)['url']
-                    : self::fileUrl($tenant, $builtin['shared_media'][$role]));
+            $assets = ['character'=>self::visionReference($tenant, $row, 'character')]
+                + self::outfitChangeAssets($tenant, $row, $defaults[$row['id']]);
+            return TopdownOutfitChangeRecipe::generation($tenant, $user, $row, $params, $assets);
         }
         $analyze = array_key_exists('asset_ids', $input);
         $roleBased = self::usesRoleBasedReferences($row);
