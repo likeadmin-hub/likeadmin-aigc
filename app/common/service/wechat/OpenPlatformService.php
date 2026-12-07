@@ -2411,6 +2411,7 @@ JS;
         $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($source, \FilesystemIterator::SKIP_DOTS), \RecursiveIteratorIterator::SELF_FIRST);
         foreach ($iterator as $item) {
             $relative = ltrim(str_replace($source, '', $item->getPathname()), DIRECTORY_SEPARATOR);
+            if ($relative === '.artifact.meta.json') continue;
             $destination = $target . DIRECTORY_SEPARATOR . $relative;
             if ($item->isDir()) {
                 if (!is_dir($destination) && !mkdir($destination, 0700, true) && !is_dir($destination)) throw new \RuntimeException('无法复制小程序产物目录');

@@ -14,6 +14,32 @@ function php(code) {
   assert.equal(r.status, 0, r.stderr || r.stdout)
   return r.stdout
 }
+
+test('isolated upload projects exclude the signed artifact inventory without altering the source', () => {
+  const result = php(service + `
+    $class = \\app\\common\\service\\wechat\\OpenPlatformService::class;
+    $copy = new \\ReflectionMethod($class, 'copyTree');
+    $remove = new \\ReflectionMethod($class, 'removeTree');
+    $root = sys_get_temp_dir() . '/wechat-project-fixture-' . bin2hex(random_bytes(8));
+    mkdir($root . '/source/pages', 0700, true);
+    mkdir($root . '/upload', 0700, true);
+    $meta = str_repeat('a', 224136);
+    file_put_contents($root . '/source/.artifact.meta.json', $meta);
+    file_put_contents($root . '/source/pages/index.js', 'Page({})');
+    try {
+      $copy->invoke(null, $root . '/source', $root . '/upload');
+      echo json_encode([
+        'inventoryCopied' => is_file($root . '/upload/.artifact.meta.json'),
+        'sourceVerified' => file_get_contents($root . '/source/.artifact.meta.json') === $meta,
+        'page' => file_get_contents($root . '/upload/pages/index.js'),
+      ]);
+    } finally {
+      $remove->invoke(null, $root);
+    }
+  `);
+  assert.deepEqual(JSON.parse(result), { inventoryCopied: false, sourceVerified: true, page: 'Page({})' });
+});
+
 function generatedRun(mode) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-ci-safety-'))
   const marker = work + '.upload-called'
