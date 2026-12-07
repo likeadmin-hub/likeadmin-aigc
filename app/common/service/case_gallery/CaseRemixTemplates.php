@@ -34,6 +34,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
     private const BRIDAL_PORTRAIT = 'paper-bridal-portrait';
     private const SHARED_PREFIX = 'uploads/builtin/case-gallery-shared/';
     private const SHARED_DEFINITIONS = [
+        TopdownOutfitChangeRecipe::ID,
         self::BUILTIN, self::SNEAKER, 'coconut-sparkling-ad', 'candy-block-drink', 'high-angle-floating-product',
         self::LYCHEE, 'noio-speaker-ugc-review', 'truck-bridge-product-freeze', 'phone-case-ugc-review',
         CookieStackPosterRecipe::ID, BlackFridayHelicopterRecipe::ID, PalaceDramaRecipe::ID, TwoCatsRecipe::ID, FrostedProductPhotoRecipe::ID, self::FIGURE_BOX, HandheldFashionPosterRecipe::ID, self::SPATIAL_POSTER, self::BRIDAL_PORTRAIT,
@@ -97,6 +98,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 $row['has_builtin_edit_source'] = true;
             }
             if ($row['id'] === SummerCanRecipe::ID) $row['featured_can_reference'] = true;
+            if ($row['id'] === TopdownOutfitChangeRecipe::ID) {
+                $row['outfit_change'] = ['motion_duration'=>$defaults[$row['id']]['motion_duration']];
+                foreach (TopdownOutfitChangeRecipe::SUPPLEMENTAL_ROLES as $role) {
+                    $row['outfit_change'][$role] = self::fileUrl($tenant, $defaults[$row['id']]['shared_media'][$role]);
+                }
+                unset($row['motion_duration']);
+            }
             if ($row['id'] === SodaCloseupRecipe::ID) {
                 $row['analyze_replacement_product'] = (bool)array_intersect(array_keys(SodaCloseupRecipe::VISION_FIELDS), array_column($row['variables'], 'key'));
             }
@@ -212,6 +220,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function currentRecipe(array $row, array $defaults): array
     {
+        if ($row['id'] === TopdownOutfitChangeRecipe::ID) $row['story_durations'] = [$row['duration']];
         if (!empty($defaults[$row['id']]['product_image_only'])) {
             $row['product_image_only'] = true;
             $row['allow_prompt_enhancement'] = false;
@@ -430,6 +439,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         if (!in_array($fields['preview_kind'], ['image','video'], true)) throw new InvalidArgumentException('请选择预览素材类型');
         $defaults = self::defaults();
         return self::write($tenant, $id, $params, $defaults, static function (?array $current) use ($tenant, $id, $fields, $params, $defaults) {
+            if ($id === TopdownOutfitChangeRecipe::ID && ($fields['kind'] !== 'video'
+                || $fields['ratio'] !== $defaults[$id]['ratio'] || $fields['duration'] !== $defaults[$id]['duration'])) {
+                throw new InvalidArgumentException('俯拍变装模板使用15秒竖屏分镜');
+            }
             if (in_array($id, [HomeTravelRecipe::ID, SummerCanRecipe::ID, SnackBagRecipe::ID, QuiltShowcaseRecipe::ID], true) && $fields['kind'] !== 'video') {
                 throw new InvalidArgumentException('此模板用于视频创作');
             }
@@ -714,6 +727,14 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         $row = self::find($tenant, self::text($input, 'id', 60), $defaults);
         if (!$row || $row['kind'] !== $kind || $row['status'] !== 1 || $row['version'] !== self::integer($input, 'version', 1, PHP_INT_MAX)) {
             throw new InvalidArgumentException('模板已更新或停用，请刷新后重试');
+        }
+        if ($row['id'] === TopdownOutfitChangeRecipe::ID) {
+            $displayBrief = $row['brief'];
+            $builtin = $defaults[$row['id']];
+            $row['motion_duration'] = $builtin['motion_duration'];
+            return TopdownOutfitChangeRecipe::generation($tenant, $user, $row, $params, static fn(string $role): string =>
+                $role === 'character' ? self::visionReference($tenant, $row, $role)['url']
+                    : self::fileUrl($tenant, $builtin['shared_media'][$role]));
         }
         $analyze = array_key_exists('asset_ids', $input);
         $roleBased = self::usesRoleBasedReferences($row);

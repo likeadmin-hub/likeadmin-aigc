@@ -26,6 +26,34 @@ use think\facade\Db;
 
 final class CaseRemixTemplatesTest extends TestCase
 {
+    public function testTopdownOutfitChangeKeepsImageAndMotionReferencesInOrder(): void
+    {
+        $this->createCatalogDatabase('topdown_outfit_change');
+        $public = array_column(Templates::rows(1, true), null, 'id')['topdown-outfit-change'];
+        self::assertTrue($public['builtin']);
+        self::assertSame('创意视频', $public['category']);
+        self::assertSame('', $public['story']);
+        self::assertSame(['motion_duration', 'outfit_1', 'outfit_2', 'outfit_3', 'outfit_4', 'motion'], array_keys($public['outfit_change']));
+        $input = [
+            'generation_method'=>'omni_reference', 'duration'=>'15', 'ratio'=>'9:16',
+            'case_remix'=>['id'=>$public['id'], 'version'=>$public['version'], 'asset_ids'=>[
+                'template:character', 'template:outfit_1', 'template:outfit_2', 'template:outfit_3', 'template:outfit_4', 'template:motion',
+            ]],
+        ];
+        $request = Templates::generation(1, 'video', $input);
+        self::assertSame(['image', 'image', 'image', 'image', 'image', 'video'], array_column($request['reference_assets'], 'type'));
+        self::assertSame($public['reference_url'], $request['reference_images'][0]);
+        self::assertSame($public['outfit_change']['outfit_3'], $request['reference_images'][3]);
+        self::assertSame($public['outfit_change']['motion'], $request['reference_assets'][5]['url']);
+        self::assertSame($public['outfit_change']['motion_duration'], $request['reference_assets'][5]['duration']);
+        self::assertStringContainsString('@图片3、@图片4、@图片5', $request['prompt']);
+        self::assertStringContainsString('@视频1', $request['prompt']);
+
+        $input['case_remix']['asset_ids'][3] = 'template:outfit_4';
+        $this->expectExceptionMessage('请核对模板素材顺序');
+        Templates::generation(1, 'video', $input);
+    }
+
     public function testOriginalAndSubstitutedFactsReachTheRightShots(): void
     {
         $row = Templates::defaults()['osmanthus-gift'];
