@@ -266,9 +266,9 @@ final class CaseRemixTemplatesTest extends TestCase
         Categories::save(1, $rename);
         $catalog = Templates::listing(1, false);
         self::assertSame('春日上新', array_column($catalog['categories'], 'name', 'id')[$empty]);
-        self::assertSame(['礼盒精选','礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告','品牌广告','电商广告'], array_column($catalog['lists'], 'category'));
-        self::assertSame(['礼盒精选','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告','品牌广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
-        self::assertSame(['图片','视频','品牌广告','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
+        self::assertSame(['礼盒精选','礼盒精选','创意视频','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告','品牌广告','电商广告'], array_column($catalog['lists'], 'category'));
+        self::assertSame(['礼盒精选','创意视频','电商广告','品牌广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','电商广告','电商广告','品牌广告','品牌广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','电商广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','品牌广告','电商广告','品牌广告','电商广告'], array_column(Templates::rows(1, true), 'category'));
+        self::assertSame(['图片','视频','品牌广告','创意视频','电商广告'], array_column(Templates::listing(2, false)['categories'], 'name'));
         Categories::save(1, ['id'=>'image','previous_name'=>'图片','name'=>'摄影']);
         Categories::save(1, ['id'=>'video','previous_name'=>'视频','name'=>'影片']);
         self::assertSame(['image'=>'摄影','video'=>'影片'], Templates::listing(1, true)['media_categories']);
@@ -308,7 +308,7 @@ final class CaseRemixTemplatesTest extends TestCase
         unset($edit['category_id']);
         Templates::save(1, array_replace($edit, ['category'=>'秋日精选']));
         self::assertSame('秋日精选', Templates::rows(1, true)[0]['category']);
-        self::assertCount(8, Templates::listing(1, false)['categories']);
+        self::assertCount(9, Templates::listing(1, false)['categories']);
     }
 
     public function testDeletingCategoryMovesEnabledAndDisabledTemplatesOnlyForThisTenant(): void
@@ -3304,7 +3304,7 @@ STORY;
     {
         $this->createCatalogDatabase('remix_test');
         $defaults = Templates::defaults();
-        $row = reset($defaults);
+        $row = $defaults['osmanthus-gift'];
         $id = $row['id'];
         $art = $row['shared_media']['product']['storage_domain'].'/'.$row['shared_media']['product']['uri'];
         self::assertSame(array_column(Templates::rows(1, true), null, 'id')[$id]['id'], array_column(Templates::rows(2, true), null, 'id')[$id]['id']);
@@ -3399,11 +3399,11 @@ STORY;
         self::assertStringContainsString('Timestamped prompts', $quoted['prompt']);
         self::assertSame(['prompt'=>'普通生图'], Templates::generation(1, 'image', ['prompt'=>'普通生图'], true));
         Templates::remove(1, ['id'=>$id,'version'=>$row['version'] + 1], $defaults);
-        self::assertSame(['custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
+        self::assertSame(['topdown-outfit-change','custom_3c7d8cf3674a0413fffa7287','custom_0c2d2e30ade21396e40baf3a','custom_0ef0915e1b3c1329361ecbc6',
             'low-angle-sneaker','sea-salt-lychee-sparkling','noio-speaker-ugc-review','premium-perfume-ugc','selfie-dodge-product-trial','truck-bridge-product-freeze','phone-case-ugc-review',
             'chocolate-cookie-stack-poster','black-friday-helicopter-fooh','palace-drama-product-ad','two-cats-stock-up','rainy-street-product-hover','kitten-snack-phone-call','everyday-mango-unpacking','chocolate-takeaway-poster','running-shoe-unboxing','palace-skincare-reversal','london-time-freeze','black-friday-billboard-reach','french-lipstick-film','tulip-tumbler-ugc','pink-dress-try-on','summer-fridge-can-tasting','home-travel-product-comparison','giant-snack-bag-burst','quilt-sale-showcase','frosted-glass-floating-product','collectible-figure-box','handheld-eye-fashion-poster','spatial-editorial-portrait','paper-bridal-portrait','nyc-crosswalk-fashion','green-apple-soda-closeup','direct-flash-party-grid','brand-identity-six-panel','torn-paper-second-world','handheld-perfume-closeup','tropical-pineapple-product-ad','wide-leg-trousers-poster','kraft-package-inside-poster','blue-sky-action-poster','emerald-suit-chair-poster','lookback-fashion-magazine','morning-commute-product-photo','invisible-seated-outfit-poster','steam-window-private-archive','black-satin-jewelry-editorial','low-angle-summer-product-poster','japanese-bakery-miniature-poster','staircase-blossom-street-portrait','kitchen-drink-tasting','kiwi-torn-paper-drink-poster','garment-unboxing-try-on'],
             array_column(Templates::rows(1,true),'id'));
-        self::assertCount(57, Templates::rows(2, true));
+        self::assertCount(58, Templates::rows(2, true));
         $this->expectException(InvalidArgumentException::class);
         Templates::generation(1, 'image', $input);
     }
