@@ -1,0 +1,77 @@
+{
+  "id": "black-satin-jewelry-editorial",
+  "version": 1,
+  "name": "黑缎聚光 · 首饰广告海报",
+  "category": "品牌广告",
+  "brief": "上传首饰图，聚光随佩戴位置移动。AUTO 表示随参考图，OMIT 表示省略该行。\n首饰品类：{{jewelry_type}}\n品牌字标：{{brand_wordmark}}\n品牌小字：{{brand_line}}\n系列标题：{{campaign_title}}",
+  "story": "Create one full-bleed vertical luxury jewelry campaign photograph. Reference image 1 is the fixed editorial layout, pose, wardrobe and lighting reference. Preserve the adult model, dark satin tailored lapel on the right, raised hand near her collar, faint lips and chin at the upper edge, deep black background and generous text space on the left. The face, hair and torso stay mostly in shadow. Preserve the sculptural hand gesture and quiet black-on-black mood.\n\nReference image 2 is the sole source for the hero jewelry. Jewelry type selection: \"{{jewelry_type}}\". AUTO determines the type from the pictured piece. A specified type selects the matching piece when the reference contains several items. Remove the old accessory completely and show a single product design from reference image 2. Match its actual proportions, silhouette, metal tone, finish, stone colors and settings, visible construction and genuine legible markings. Preserve the number and placement of stones or other details shown on the selected piece. Keep added advertising text off the jewelry itself.\n\nThe model wears only the selected piece from reference image 2. Identify its single natural wearing position before composing the image. Leave every other part of the model and her clothing unadorned. Reconstruct bare skin and clean fabric anywhere the original piece has been removed, with no substitute ornament. Adjust only the nearby gesture, crop or garment opening to present the selected piece clearly while keeping the face in shadow. Shift the focused beam and sharpest focus to this one wearing position. Keep accurate contact shadows, hand anatomy and realistic scale.\n\nUse a soft focused beam, rich black and charcoal falloff, restrained skin highlights, subtle print grain and directional sheen on the satin or fine suiting. Preserve the exact colors of the selected jewelry as it enters the brightest zone. Render metal edges, gemstone facets, prongs, links or dial details with photographic clarity wherever present. No extra jewelry, exaggerated sparkles, noisy props, flat light or brightly lit face.\n\nOn the left, use thin, spacious English typography at the restrained scale of the original. Brand wordmark: \"{{brand_wordmark}}\". Small brand line: \"{{brand_line}}\". Collection title: \"{{campaign_title}}\". Reproduce entered English wording verbatim. For brand wordmark AUTO, use only a clearly legible wordmark visible on reference image 2 and leave that line empty if none is visible. OMIT leaves the corresponding line empty. These settings are never printed as copy. Remove the original image's logo, sample copy and creator mark from the new image, then set only the resulting text. Add no monogram, signature or watermark. Keep the jewelry brighter and more prominent than any type.",
+  "source": {
+    "prompt": "Create an ultra-premium vertical luxury watch advertising poster for Côte d’Azur women’s quartz watch, preserving the same dark editorial composition while pushing the main direction into a more intense, more sculptural, and more fashion-house-level result. A healthy athletic European-looking adult woman appears almost entirely hidden in darkness, with only selective planes of her hand, wrist, and a small area of lower face emerging into a precise, elegant beam of light. The watch must remain the absolute visual hero, glowing quietly and beautifully in the brightest zone of the image.\\\n\\\nThe woman must hold a graceful, dynamic fashion-editorial pose that naturally leads the viewer’s eye to the illuminated wrist. One hand rises softly toward the collar or neck, with refined finger tension and elegant gesture, while the wrist wearing the watch turns into the light. Her expression should remain mostly obscured, with perhaps only a subtle line of lips, chin, or jaw contour emerging from shadow. The overall mood must feel intimate, mysterious, refined, and expensive.\\\n\\\nPush the styling further by replacing the clothing with a more luxurious black satin or black tailored suiting material. The garment should feel couture-clean and rich in texture: deep black satin lapel, soft sheen across a sculpted blazer shoulder, or refined suiting fabric with subtle weave and directional highlights. The clothing must merge into the darkness while still revealing premium texture where the light kisses the fabric. This material upgrade should make the image feel more like a high-fashion jewelry campaign rather than a generic watch ad.\\\n\\\nThe Côte d’Azur ladies’ quartz watch is the absolute hero product and must appear hyper-real, precious, and radiant. Show exquisite case finishing, polished bezel, elegant dial, delicate hour markers, crisp crown detail, refined bracelet or strap articulation, and luxurious glass reflections. The watch should shimmer under the light with controlled brilliance, never overdone, never flashy. Every product detail must feel believable and premium, with razor-sharp clarity in the bezel, bracelet links, dial texture, and crystal edge.\\\n\\\nPreserve a composition where nearly everything except the wrist and watch is submerged in darkness. The woman’s face, hair, torso, and clothing should mostly disappear into the black background, with only the most minimal revealed highlights. This contrast is essential: the darkness should act as a stage, and the illuminated wristwatch should feel like the jewel extracted from it. The image must feel like light is sculpting the product out of shadow.\\\n\\\nTypography should remain minimal, official, and elegant, in English only. Include a refined Côte d’Azur wordmark, a concise premium title, and only the lightest handwritten-style accent if absolutely necessary. The typography must feel thin, calm, spaced, and secondary to the image, like a luxury fashion editorial page. Keep the composition uncluttered with generous negative space and beautiful silence.\\\n\\\nLighting must be exceptionally delicate and luxurious. Use a soft but focused beam that reveals the wrist, fingers, and watch in the most flattering way, with elegant shadow falloff over satin or suiting texture. Add refined micro-highlights on skin, subtle sheen on the fabric, and a perfectly controlled luminous point on the watch crystal and metal edges. The image should feel like premium black-on-black luxury photography, with a deep emotional sense of quiet glamour.\\\n\\\nColor palette should remain tightly controlled: deep black, charcoal shadow, soft skin tones, and refined metallic watch tones such as rose gold, polished steel, champagne, or pearl depending on the watch design. The final result should feel like a world-class luxury watch and fashion campaign: dark, sculptural, restrained, feminine, mysterious, and unforgettable.\\\n\\\nUltra-real luxury watch photography, black satin or suiting fashion texture, hidden face in shadow, illuminated wrist and watch, elegant feminine hand gesture, soft cinematic luxury lighting, hyper-detailed dial and bracelet realism, premium print grain, razor-sharp product detail, fashion-house negative space.\\\n\\\nAvoid bright full-face visibility, avoid cluttered styling, avoid loud typography, avoid cheap glamour, avoid exaggerated sparkle effects, avoid flat lighting, avoid generic catalog composition, avoid cartoon rendering, avoid noisy background elements."
+  },
+  "kind": "image",
+  "ratio": "4:5",
+  "duration": 0,
+  "quality": "2k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 47,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "jewelry_type",
+      "label": "首饰品类",
+      "default": "AUTO"
+    },
+    {
+      "key": "brand_wordmark",
+      "label": "品牌字标",
+      "default": "CÔTE D’AZUR"
+    },
+    {
+      "key": "brand_line",
+      "label": "品牌小字",
+      "default": "FRENCH RIVIERA"
+    },
+    {
+      "key": "campaign_title",
+      "label": "系列标题",
+      "default": "LADIES QUARTZ COLLECTION"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "brand_wordmark": "AUTO",
+    "brand_line": "OMIT",
+    "campaign_title": "FINE JEWELRY"
+  },
+  "role_based_references": true,
+  "reference_profile": "product_photo",
+  "product_image_only": true,
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/black-satin-jewelry-editorial-product-d092d449905c193f.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/black-satin-jewelry-editorial-preview-72c19f33e4f19e25.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "edit_source": {
+      "uri": "uploads/builtin/case-gallery-shared/black-satin-jewelry-editorial-preview-72c19f33e4f19e25.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

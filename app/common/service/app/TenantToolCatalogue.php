@@ -22,7 +22,7 @@ final class TenantToolCatalogue
         'commerce' => ['电商商务', ['aigc_product_image', 'aigc_poster_remake', 'aigc_product_detail', 'aigc_product_suite', 'aigc_product_multi_angle',
             'aigc_fashion_lookbook', 'aigc_model_wear', 'aigc_fitting', 'aigc_product_promo_video', 'aigc_product_video',
             'aigc_sale_video', 'aigc_story_commerce', 'aigc_store_visit', 'aigc_geo']],
-        'portrait' => ['人像摄影', ['aigc_hairstyle']],
+        'portrait' => ['人像摄影', ['aigc_hairstyle', 'aigc_makeup_restyle']],
         'text' => ['文案创作', ['aigc_copywriting', 'aigc_llm']],
         'studio' => ['工作室', ['aigc_canvas', 'aigc_short_drama']],
     ];

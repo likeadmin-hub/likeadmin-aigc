@@ -1,0 +1,83 @@
+{
+  "id": "premium-perfume-ugc",
+  "version": 2,
+  "category": "电商广告",
+  "name": "高端UGC香水种草视频",
+  "brief": "按商品和人物参考制作15秒高端UGC分享视频。",
+  "story": "拍摄一段自然、写实的高端UGC分享视频。商品是{{product_details}}。标识处理：{{brand_mark}}。出镜人物：{{model_appearance}}。穿搭及配饰：{{model_styling}}。人物、穿搭、商品形态与标识在全片连续一致。\n置景为现代室内空间，暖色环境光与柔和阴影，背景简洁虚化。采用手持手机视角、浅景深和自然的自动对焦，穿插小幅推镜与产品特写。保留皮肤毛孔、发丝高光和真实反射，曝光与中性色调保持自然。\n0–2秒：人物自然拿着商品，抬眼看向镜头，以轻松自信的英语口吻说“{{opening_line}}”。\n2–6秒：将商品靠近镜头，让自动对焦从眼睛过渡到商品。轻转展示正面和侧面，保持几何结构稳定、可见材质清楚。\n6–11秒：{{demo_action}} 表情和手势放松，短暂停留，不加台词。\n11–15秒：将商品举到脸旁，目光回到镜头，在约13秒处轻声说“It's the one.”，以自然自信的微笑结束。两句口播准确对嘴，保留轻微环境声。\n全片呈现真实手持质感和细微动作，避免夸张表演、塑料感皮肤、美颜滤镜、手指变形、商品变形与虚假反射。",
+  "source": {
+    "prompt": "图1为本次用户上传商品的唯一外观参考，品牌、颜色、形状、包装、图案、材质及配件以图为准，不沿用示例商品。\n创作一段超逼真的高端 UGC 香水广告，主角是一位美丽动人的年轻女性，身着优雅、大胆且前卫的时尚服装。她拥有自然迷人的外表、富有表现力的双眼、精致的妆容、透亮真实的皮肤质感以及精心打理的发型。她的造型显得成熟自信，而非过度华丽。场景：奢华的现代室内空间，配以温暖的环境光、柔和的阴影，营造出高端杂志大片的氛围。保持背景简洁并略微虚化，确保人物和香水始终是视觉焦点。服装：她穿着优雅大胆的晚装，剪裁精致，既前卫、考究又迷人，同时不失品位。服装应与香水的高端定位相得益彰。UGC 表演：她自然地拿着香水瓶，像是在向观众推荐自己真心喜爱的香水，并直接对着镜头说话。从一个随意的吸睛动作开始，然后将香水瓶靠近镜头展示，喷洒在手腕或颈部，闻一闻，并以自信的微笑做出反应。加入自然的手势、轻微的动作、真实的表情和放松的肢体语言。摄影：手持智能手机风格的 UGC 镜头，穿插少量精致的特写镜头。包含自然的微动作、真实的自动对焦、浅景深以及偶尔细微的推镜头。避免传统商业广告那种过度完美的观感。产品焦点：给予香水瓶几个高光时刻，确保焦点清晰、反射真实、实际包装材质与液体细节真实，同时保持品牌标签清晰可见且不失真。灯光与美学：温暖的奢华灯光，面部和头发上的柔和高光，真实的皮肤毛孔和细节，电影感但真实可信的曝光，高级的中性色调，高端美妆广告美学。视频风格：真实的高端 UGC × 奢华香水广告，自然且令人向往，自信的女性力量，照片级真实感，电影级写实，4K，逼真的动态，自然的表情，无 CGI 感，无美颜滤镜效果。结尾：她直视镜头，将香水举在脸庞旁，露出自信的微笑，并以自然的推荐式表情结束。避免夸张的表演、不自然的肢体动作、塑料感皮肤、过度修图、手部变形、香水瓶扭曲、虚假的反射或人工痕迹明显的面部表情。"
+  },
+  "kind": "video",
+  "ratio": "4:3",
+  "duration": 15,
+  "story_durations": [
+    15
+  ],
+  "sort": 87,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "透明长方形玻璃香水瓶，琥珀色液体，透明切面瓶盖与金色喷头，搭配金边象牙白外盒"
+    },
+    {
+      "key": "brand_mark",
+      "label": "包装文字",
+      "default": "瓶身和纸盒的金边象牙白标签均留白"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特外观",
+      "default": "成年女性，深棕色长卷发侧分披肩，自然妆容"
+    },
+    {
+      "key": "model_styling",
+      "label": "模特穿搭",
+      "default": "深酒红色高领长袖上衣、黑色长裤和金色耳饰"
+    },
+    {
+      "key": "opening_line",
+      "label": "开场英文台词",
+      "default": "I found my new signature scent."
+    },
+    {
+      "key": "demo_action",
+      "label": "商品展示动作",
+      "default": "取下瓶盖，向手腕轻喷一次，抬腕轻闻，闭眼片刻后微笑。"
+    }
+  ],
+  "quality": "768p",
+  "reference_profile": "product_model",
+  "preferred_model_code": "minimax-h3",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/00c715e4515ae792527bea1ba7c410e1f43887e9458d5266d1f6b104531666a5.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/51fc6f8e70aff2a5fe47b059ef58ca5b9fc6787bbf8d0ce14b6fd3cdb9d80474.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/premium-perfume-ugc-preview-3ed22ee635777672.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "app_code": "aigc_makeup_restyle",
+  "apis": [
+    {
+      "api_path": "app.aigc_makeup_restyle.config/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_makeup_restyle:config:detail:user",
+      "scene": "user",
+      "need_login": 0,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.generate/estimate",
+      "api_method": "POST",
+      "permission_key": "aigc_makeup_restyle:generate:estimate:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.generate/index",
+      "api_method": "POST",
+      "permission_key": "aigc_makeup_restyle:generate:index:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.task/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_makeup_restyle:task:lists:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.task/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_makeup_restyle:task:detail:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.task/delete",
+      "api_method": "POST",
+      "permission_key": "aigc_makeup_restyle:task:delete:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.config/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_makeup_restyle:config:detail",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.config/setup",
+      "api_method": "POST",
+      "permission_key": "aigc_makeup_restyle:config:setup",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.task/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_makeup_restyle:task:lists",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.task/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_makeup_restyle:task:detail",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.template/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_makeup_restyle:template:lists",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.template/save",
+      "api_method": "POST",
+      "permission_key": "aigc_makeup_restyle:template:save",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_makeup_restyle.template/delete",
+      "api_method": "POST",
+      "permission_key": "aigc_makeup_restyle:template:delete",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    }
+  ]
+}

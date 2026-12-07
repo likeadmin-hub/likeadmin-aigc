@@ -1,0 +1,93 @@
+{
+  "id": "everyday-mango-unpacking",
+  "version": 2,
+  "category": "电商广告",
+  "name": "日常开袋看芒果干",
+  "brief": "按上传商品图制作22秒的生活分享开袋视频。\n商品简称：{{spoken_name}}；真实特点：{{approved_feature}}。",
+  "story": "22秒，商品展示短片。商品外形、材质、颜色、包装和品牌以商品参考图为准。商品简称：{{spoken_name}}。商品外观：{{product_details}}。包装标识：{{brand_mark}}。商品特点以本次预设为准。\n\n人物参考图用于锁定生活分享博主的面孔与发型：{{model_appearance}}。穿日常素色衬衫，袖口挽起便于操作。\n\n【0–11秒】\n柔和日光的生活化厨房。女博主从置物架拿起商品，在镜头前慢慢转动展示正面；切手部近景。{{opening_action}}\n\n【11–22秒】\n微距拍商品的实际纹理与色泽。{{demo_action}}镜头缓慢推近产品结束；无刮脸、揉脸、护肤动作，无夸张功效字幕。\n\n自然商业产品摄影，包装正面与材质清楚，手部与商品接触连续。仅保留正文已明确的对白，其他镜头无旁白；环境声与包装声自然，无教程、网址、水印或额外字幕。",
+  "source": {
+    "prompt": "22秒，3:4，商品展示短片。图1为用户上传的唯一商品图片，商品外形、材质、颜色、包装和品牌直接以图1为准；口播商品简称与特点取自本次预设。\n\n图2对应生活分享博主。人物参考用于锁定面孔，服装适配下述场景。\n\n【0–11秒】\n柔和日光的生活化厨房。女博主从置物架拿起商品包装，在镜头前慢慢转动包装；切手部近景，她撕开封口，把一片食品抽出，弯折展示柔韧质地。\n\n【11–22秒】\n微距拍商品的实际纹理与色泽。女博主闻一下，再轻咬一口，咀嚼后自然点头，把食品放在白色小碟里，与打开的包装同框。镜头缓慢推近产品结束；无刮脸、揉脸、护肤动作，无夸张功效字幕。\n\n自然商业产品摄影，包装正面与材质清楚，手部与商品接触连续。仅保留正文已明确的对白，其他镜头无旁白；环境声与包装声自然，无教程、网址、水印或额外字幕。",
+    "brief": "按上传商品图制作22秒、3:4的生活分享开袋视频。\n商品简称：{{芒果干}}；真实特点：{{厚切果肉、柔韧有嚼劲}}。"
+  },
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 22,
+  "story_durations": [
+    22
+  ],
+  "sort": 79,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "spoken_name",
+      "label": "商品简称",
+      "default": "芒果干"
+    },
+    {
+      "key": "approved_feature",
+      "label": "真实特点",
+      "default": "厚切果肉、柔韧有嚼劲"
+    },
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "黄橙色自立袋，上部有挂孔和封口，透明窗内可见金黄色长片，袋面印着芒果和绿叶"
+    },
+    {
+      "key": "brand_mark",
+      "label": "包装标识",
+      "default": "正面的 SUNNY MANGO 和 DRIED MANGO 字样"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特面孔与发型",
+      "default": "成年女性，浅金色中分及肩微卷发，棕色眼睛，自然妆容"
+    },
+    {
+      "key": "opening_action",
+      "label": "取物动作",
+      "default": "手指捏住袋口撕开封条，抽出一片金黄色芒果干，轻轻弯折展示厚度和柔韧质地。"
+    },
+    {
+      "key": "demo_action",
+      "label": "近景与收尾动作",
+      "default": "博主闻一下芒果片，轻咬一口，咀嚼后自然点头，将余下的果片放在白色小碟里，与打开的袋子同框。"
+    }
+  ],
+  "quality": "720p",
+  "reference_profile": "product_model",
+  "preferred_model_code": "wan-3-0-video",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/everyday-mango-unpacking-product-ab970af55a85.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/everyday-mango-unpacking-model-ee9932222f1f.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/everyday-mango-unpacking-preview-8b0d2c36dd93.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  },
+  "product_replacement_fallbacks": {
+    "spoken_name": "待识别商品名称",
+    "approved_feature": "不添加"
+  }
+}

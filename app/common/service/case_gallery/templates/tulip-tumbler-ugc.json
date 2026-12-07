@@ -1,0 +1,80 @@
+{
+  "id": "tulip-tumbler-ugc",
+  "version": 1,
+  "category": "电商广告",
+  "preferred_existing_category": "产品展示",
+  "name": "LUMORA郁金香吸管保温杯UGC好物分享",
+  "brief": "按商品图和人物图制作10秒的杯具UGC好物分享视频，保留原版普通话口播。",
+  "story": "10秒生活好物分享。以智能手机拍摄，明亮浴室里保持自然曝光、真实肤质和轻微手持感。主要取腰部以上中景，转杯时靠近杯身拍一次细节，随后回到人物。全程在同一位置，布景静止，无电影调色。\n图1的杯子：{{product_details}}。杯身标记：{{brand_mark}}。图2的分享者：{{model_appearance}}；穿搭：{{model_styling}}。\n0–3秒：开场第一帧就单手持杯，杯身正面可见。放松地看镜头，用轻快自然的普通话开口：“好的等等，这个杯子也太好看了吧。”\n3–6秒：仍用同一只手轻轻转杯，近景展示表面细节，边转边说：“转过来给你看一下这个细节，”视线短暂转向实物。\n6–10秒：回中景，接上句说：“日常喝水的时候，我就喜欢这种简单的陪伴。”说完停话。{{demo_action}} 随后轻轻点头，带一点赞许的笑意收尾。\n说话时口型同步，饮用和吞咽时嘴唇动作自然。脸、发型、衣服、杯身轮廓、图案和尺寸在前后镜头一致。保留自然毛孔、发丝的轻微移动和不规则眨眼。只让入镜的那只持杯手做小幅动作；全片一人一杯。避免多手多臂、多余或粘连的手指、断手悬手、产品复制、面容漂移、背景变形和镜像伪影。",
+  "source": {
+    "brief": "按上传商品参考图制作10秒、16:9的郁金香吸管保温杯UGC好物分享视频。",
+    "prompt": "模型为Seedance 2.5，视频时长10秒，画幅比例16:9。创作目标为根据提供的参考图像，制作一段逼真的10秒生活好物UGC视频，同一位成年女性一边自然地对着镜头说话，一边轻松展示并吸饮手中的图1同款杯子，镜头保持简单、稳定且真实可信。参考图像还原优先级为最高，参考图像仅作为产品参考，需完整保留图1真实杯身、材质、颜色、图案、杯盖、杯口、品牌和配件，不固定郁金香印花、侧把手或吸管；只有实物具备时才展示对应结构。整个片段中保持杯子的形状、颜色、图案与比例完全一致。镜头采用真实的智能手机UGC风格，构图以腰部以上取景为主并穿插杯身特写，仅带有非常细微的自然手持移动，始终保持画面清晰稳定，自然的智能手机曝光效果，呈现真实皮肤质感，无电影级调色。人物设定为一位成年女性，穿黑色背心、佩戴项链与灰色运动裤，身处明亮的浴室环境中，其外貌与房间环境在整个片段中保持一致。起始帧从她单手握着保温杯、按真实结构自然握持的画面开始，表情放松且自然投入，立即开始说话。完整口播台词为“好的等等，这个杯子也太好看了吧。转过来给你看一下这个细节，日常喝水的时候，我就喜欢这种简单的陪伴。”，口播语气为休闲的好物分享创作者推荐语气，略带说服力但依然自然、自发且非脚本化。动作要求保持肢体动作最小化，她轻轻转动杯子向镜头展示真实外观，随后按实际杯口方式喝一口，满足地点一下头，然后给出一个表示赞许的微小表情；仅对可见的那只拿着杯子的手做动画，不要生成另一只手、手臂或额外的肢体；保持保温杯的形状、图案和大小稳定一致。人物表现方面，表情微妙、自信且愉悦，仅带有微小的自然头部移动，眨眼为正常的不规则频率，手势极少，整体呈现真实创作者随意展示自己喜爱产品的感觉。真实感要求皮肤呈现自然的毛孔和纹理，头发为真实的发丝质感并带有轻微的自然摆动，嘴唇与吞咽动作自然且口型同步准确，背景中所有浴室物体保持稳定，无物体重复或解剖结构变化。负面约束为禁止出现重复的手、重复的手臂、多余的手、多余的手臂、多余的手指、额外的肢体、悬浮的手、脱离身体的手、畸形的手、粘连的手指、重复的产品、额外的产品、物体重复、身份漂移、面部变形、发型变化、服装变化、解剖结构扭曲、背景扭曲、镜像伪影。"
+  },
+  "kind": "video",
+  "ratio": "4:3",
+  "duration": 10,
+  "story_durations": [
+    10
+  ],
+  "sort": 72,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "product_details",
+      "label": "杯子外观",
+      "default": "奶油白竖棱杯身，印有黄、粉和珊瑚色郁金香与绿叶，浅鼠尾草绿环带与侧把，透明杯盖及粉色吸管帽"
+    },
+    {
+      "key": "brand_mark",
+      "label": "杯身标记",
+      "default": "上沿正面的小花标志和清晰的 LUMORA 字样"
+    },
+    {
+      "key": "model_appearance",
+      "label": "分享者外观",
+      "default": "成年女性，深棕色中分长卷发，发丝披肩，自然妆容"
+    },
+    {
+      "key": "model_styling",
+      "label": "分享者穿搭",
+      "default": "黑色贴身背心、细吊坠项链、灰色抽绳运动裤"
+    },
+    {
+      "key": "demo_action",
+      "label": "饮用动作",
+      "default": "保持单手握住浅绿色侧把，通过已经取下粉色保护帽的吸管轻吸一口，停顿吞咽。"
+    }
+  ],
+  "quality": "768p",
+  "reference_profile": "product_model",
+  "preferred_model_code": "minimax-h3",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/tulip-tumbler-ugc-product-ed969aa7b2264d7d.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/tulip-tumbler-ugc-model-96b0b6628b651a1d.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/tulip-tumbler-ugc-preview-47aaa8de6dc49003.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

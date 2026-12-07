@@ -1,0 +1,46 @@
+{
+  "id": "london-time-freeze",
+  "version": 2,
+  "category": "品牌广告",
+  "preferred_existing_category": "剧情带货",
+  "name": "伦敦街头·响指停时",
+  "brief": "用一张主角参考图制作 10 秒一镜到底短片。主角在伦敦街头打响指，让城市静止，再让时间恢复。",
+  "story": "The uploaded image defines the only protagonist identity. Preserve the exact same face, facial features, hairstyle, clothing style, and overall body shape throughout the entire video. The protagonist must remain identical to the reference image—no alteration, no replacement, no generalization of the character.\n\nOne continuous take, cinematic photorealistic character short film, ARRIAlexa35 texture, 85mm cinema lens, natural lighting, real skin texture, shallow depth of field, refined cinematic color grading. Early morning in the City of London, with thin mist and golden backlight in the air. The camera slowly pushes forward from a distance. The protagonist walks alone through the crowd, hair gently swaying in the breeze, holding a half-empty espresso. Suited commuters hurry past on the street, red telephone booths stand quietly, maple leaves are blown down by the morning wind—the entire city breathes with British life.\n\n0.0–2.0s:\nCamera slowly pushes forward. The protagonist walks alone through the crowd, hair gently swaying, holding a half-empty espresso. Suited commuters hurry past, red telephone booths stand quietly, maple leaves fall—British city atmosphere. Camera gradually moves toward the protagonist's face.\n\n2.0–3.5s:\nCamera captures the protagonist's cold, detached expression. The protagonist stops, looks down at the coffee, lost in brief contemplation. Surrounding sounds fade, leaving only soft breathing. Raises right hand, thumb and middle finger rubbing together in hesitation.\n\n3.5–4.5s:\nAt the snap, a transparent ring of light bursts from the fingertips, spreading like a pulse wave. Air distorts where it passes. Coffee droplets, falling leaves, commuters’ lifted coat tails all freeze mid-air.\n\n4.5–6.5s:\nCamera orbits 360° around the protagonist. The entire city is frozen—pedestrians caught mid-action. Only the protagonist moves freely, walking through the still crowd. Straightens a man's wind-blown tie, passes between a frozen couple. Stands in the street center, looks around, closes eyes, feeling the absolute stillness. Then gives a quiet chuckle—a relieved, composed smile. Raises hand and snaps again.\n\n6.5–8.0s:\nTime resumes. The frozen pedestrians and falling leaves begin to move again—starting from a standstill, gradually returning to normal speed over the first second, then flowing naturally. City sounds return. Camera slowly pulls back.\n\n8.0–10.0s:\nThe protagonist stands among the crowd, looks back at the camera with a faint smile, turns, and walks forward—the fabric of the reference outfit stirring in the breeze as the protagonist disappears into the morning light.\n\nVisual style:\nPhotorealistic cinematography, real actor-level performance, natural micro-expressions, ARRIAlexa35 texture, 85mm lens, shallow depth of field, London golden backlight, delicate hair motion, fabric texture, complex environment interaction, frozen crowd vs. realistic skin contrast.\n\nNegative constraints:\nNo identity change, no face swap, no different person, no extra limbs, no outfit change, no identity drift, no teleportation, no reverse angles, no hard cuts, no subtitles, no UI, no dialogue, no music.",
+  "source": {
+    "prompt": "The uploaded image defines the only protagonist identity. Preserve the exact same face, facial features, hairstyle, clothing style, and overall body shape throughout the entire video. The protagonist must remain identical to the reference image—no alteration, no replacement, no generalization of the character.\n\nOne continuous take, cinematic photorealistic character short film, ARRIAlexa35 texture, 85mm cinema lens, natural lighting, real skin texture, shallow depth of field, refined cinematic color grading. Early morning in the City of London, with thin mist and golden backlight in the air. The camera slowly pushes forward from a distance. The protagonist walks alone through the crowd, hair gently swaying in the breeze, holding a half-empty espresso. Suited commuters hurry past on the street, red telephone booths stand quietly, maple leaves are blown down by the morning wind—the entire city breathes with British life.\n\n0.0–2.0s:\nCamera slowly pushes forward. The protagonist walks alone through the crowd, hair gently swaying, holding a half-empty espresso. Suited commuters hurry past, red telephone booths stand quietly, maple leaves fall—British city atmosphere. Camera gradually moves toward the protagonist's face.\n\n2.0–3.5s:\nCamera captures the protagonist's cold, detached expression. The protagonist stops, looks down at the coffee, lost in brief contemplation. Surrounding sounds fade, leaving only soft breathing. Raises right hand, thumb and middle finger rubbing together in hesitation.\n\n3.5–4.5s:\nAt the snap, a transparent ring of light bursts from the fingertips, spreading like a pulse wave. Air distorts where it passes. Coffee droplets, falling leaves, lifted coat tails all freeze mid-air.\n\n4.5–6.5s:\nCamera orbits 360° around the protagonist. The entire city is frozen—pedestrians caught mid-action. Only the protagonist moves freely, walking through the still crowd. Straightens a man's wind-blown tie, passes between a frozen couple. Stands in the street center, looks around, closes eyes, feeling the absolute stillness. Then gives a quiet chuckle—a relieved, composed smile. Raises hand and snaps again.\n\n6.5–8.0s:\nTime resumes. The frozen pedestrians and falling leaves begin to move again—starting from a standstill, gradually returning to normal speed over the first second, then flowing naturally. City sounds return. Camera slowly pulls back.\n\n8.0–10.0s:\nThe protagonist stands among the crowd, looks back at the camera with a faint smile, turns, and walks forward—coat tails lifting, disappearing into the morning light.\n\nVisual style:\nPhotorealistic cinematography, real actor-level performance, natural micro-expressions, ARRIAlexa35 texture, 85mm lens, shallow depth of field, London golden backlight, delicate hair motion, fabric texture, complex environment interaction, frozen crowd vs. realistic skin contrast.\n\nNegative constraints:\nNo identity change, no face swap, no different person, no extra limbs, no outfit change, no identity drift, no teleportation, no reverse angles, no hard cuts, no subtitles, no UI, no dialogue, no music."
+  },
+  "kind": "video",
+  "ratio": "16:9",
+  "duration": 10,
+  "story_durations": [
+    10
+  ],
+  "sort": 75,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [],
+  "quality": "1080p",
+  "reference_profile": "single_character",
+  "preferred_model_code": "wan-3-0-video",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/london-time-freeze-character-81fd599af5dc.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/london-time-freeze-preview-086cf302b73051a3.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "id": "giant-snack-bag-burst",
+  "version": 1,
+  "name": "巨型零食袋喷涌内容物",
+  "category": "电商广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "按商品参考图制作巨型零食袋喷涌内容物视频。\n喷涌内容物：{{burst_contents}}。",
+  "story": "制作一条9秒的短片。超写实CGI城市巨型零食广告。图1确定本次主商品，补充图仅用于确认同款细节，袋形、封边、薄膜材质、品牌、印刷、颜色与内容物都来自本次参考和用户描述。本片喷涌、飞近镜头和片尾同框使用同一种内容物：{{burst_contents}}。晴天城市直路，两侧中高层公寓与绿树，正常大小的停靠车和少量行人建立比例。摄影机在道路中央接近眼高位置正面拍远处，整体构图不歪斜。\n1. 0–2秒：一只约三层楼高的图1商品袋悬在道路中央，底部离地约1米，正面朝镜头。镜头沿道路缓慢向前推进，商品略微靠近，真实柔性包装有轻微自然起伏，底部投下大块影子。没有其他巨型商品。\n2. 2–3秒：袋子顶部封口沿真实结构分开，向两侧张开成敞口，下部保持完整。第一批少量与图1一致的内容物从开口喷出，不能从袋身或底部漏出。\n3. 3–6秒：大量独立内容物持续从袋口向上喷涌成高高的喷泉，向两侧抛物线散开，先上升再受重力下降。近处颗粒较大、远处较小，个体保持实际形状与材质而不是纸屑或光点。商品袋正面在中景始终可辨。镜头适度后退留出喷泉高度，背景楼房、车、树稳定，商品和路面的关系不变。\n4. 6–8秒：喷涌减弱，部分内容物慢慢落向前景。挑一枚完整内容物从远处向镜头飞近，持续放大并旋转少许，最终以真实表面纹理占据画面，形成自然遮挡转场；不是包装突然放大，不更换成其他口味或其他食品。\n5. 8–9秒：切回道路中的完整商品袋正面，少量内容物在周围缓慢落下，袋和前景一枚内容物清晰同框。保留城市空间，不另做原视频黑底品牌卡。\n真实日光、柔性膜反光、接触投影与空气透视。包装保持图1，内容物与预设一致，不落到或碰到人。声音为包装开口、喷涌与轻落声，轻快节奏，无对白、旁白、额外字幕或独立Logo结束页。",
+  "source": {
+    "brief": "按上传商品图制作9秒、3:4的巨型零食袋喷涌内容物视频。\n喷涌内容物：{{金黄色圆形海苔米饼，表面细孔与少量深绿海苔碎}}。",
+    "prompt": "9秒，3:4，超写实CGI城市巨型零食广告。图1为唯一商品参考，袋形、封边、薄膜材质、品牌、印刷、颜色与内容物都来自上传图及本次预设。晴天城市直路，两侧中高层公寓与绿树，正常大小的停靠车和少量行人建立比例。摄影机在道路中央接近眼高位置正面拍远处，整体构图不歪斜。\n0–2秒：一只约三层楼高的图1商品袋悬在道路中央，底部离地约1米，正面朝镜头。镜头沿道路缓慢向前推进，商品略微靠近，真实柔性包装有轻微自然起伏，底部投下大块影子。没有其他巨型商品。\n2–3秒：袋子顶部封口沿真实结构分开，向两侧张开成敞口，下部保持完整。第一批少量与图1一致的内容物从开口喷出，不能从袋身或底部漏出。\n3–6秒：大量独立内容物持续从袋口向上喷涌成高高的喷泉，向两侧抛物线散开，先上升再受重力下降。近处颗粒较大、远处较小，个体保持实际形状与材质而不是纸屑或光点。商品袋正面在中景始终可辨。镜头适度后退留出喷泉高度，背景楼房、车、树稳定，商品和路面的关系不变。\n6–8秒：喷涌减弱，部分内容物慢慢落向前景。挑一枚完整内容物从远处向镜头飞近，持续放大并旋转少许，最终以真实表面纹理占据画面，形成自然遮挡转场；不是包装突然放大，不更换成其他口味或其他食品。\n8–9秒：切回道路中的完整商品袋正面，少量内容物在周围缓慢落下，袋和前景一枚内容物清晰同框。保留城市空间，不另做原视频黑底品牌卡。\n真实日光、柔性膜反光、接触投影与空气透视。包装保持图1，内容物与预设一致，不落到或碰到人。声音为包装开口、喷涌与轻落声，轻快节奏，无对白、旁白、额外字幕或独立Logo结束页。"
+  },
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 9,
+  "quality": "768p",
+  "preferred_model_code": "minimax-h3",
+  "sort": 69,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "burst_contents",
+      "label": "喷涌内容物",
+      "default": "金黄色圆形海苔米饼，表面细孔与少量深绿海苔碎"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "burst_contents": "按本次商品参考图确定"
+  },
+  "role_based_references": true,
+  "reference_profile": "product",
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/giant-snack-bag-burst-product-8909a3670a0bf4d7.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/giant-snack-bag-burst-preview-36d928a08da8a846.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    },
+    "poster": {
+      "uri": "uploads/builtin/case-gallery-shared/giant-snack-bag-burst-poster-8149685361d9411c.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

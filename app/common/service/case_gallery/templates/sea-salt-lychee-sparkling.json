@@ -1,0 +1,81 @@
+{
+  "id": "sea-salt-lychee-sparkling",
+  "version": 2,
+  "category": "电商广告",
+  "name": "海盐荔枝气泡水",
+  "brief": "参考商品图与模特图，制作一段 15 秒的气泡饮品创意广告。\n口播名称：{{spoken_name}}。\n核准特点：{{approved_feature}}。",
+  "story": "制作一支明亮、带夸张特效的夏日气泡饮品广告。商品外观：{{product_details}}。商品标识：{{brand_mark}}。远景、特写、手持与结尾使用同一件商品，保留容器、开口、配色和可辨认字样。模特脸部与发型：{{model_appearance}}。服饰与配饰：{{model_styling}}。商品与模特以本次参考图为准。\n\n分镜\n0–1.5 秒：广角低机位在模特前方后退跟拍。巨型饮品从画面上方落到街道，尘土扬起，模特回头抬眼。\n1.5–3.5 秒：固定镜头对准容器开口。依实物结构打开，气泡水迅速涌起，日光穿过水雾带出一道彩虹。\n3.5–6.5 秒：切侧面近景，模特举起常规尺寸的同款饮品连喝几口。让人物与商品正面清楚可见。\n6.5–8.5 秒：平视拍模特的反应，先停半拍，再看向镜头露出惊喜的笑容。\n8.5–10.5 秒：切回正面中景，巨型商品占据后景，模特再次举起饮品，水花绕过人物和商品。\n10.5–13.5 秒：在映着城市天际线的浅水面上，用全景同时展示人物与巨型商品。水果道具以本次图片或用户明确给出的口味为准。\n13.5–15 秒：商品正面居中，浅蓝背景上气泡徐徐上升，保留片尾口播空间。画面按用户所选比例构图。\n\n按时间点配口播\n口播品名：{{spoken_name}}。品名能从商品图确认，或由用户明确指定时才念出。品名待确认时，用「这款气泡饮」或省略。核准特点：{{approved_feature}}。只在明确确认时纳入口播或画面，待确认时采用下面给出的无卖点句式。包装字样不清时留白。全片由同一位旁白贯穿，语句简短，与动作切点对齐。\n0–1.5 秒：重物落地时用短促的惊讶问句，如「等等，什么落下来了？」\n1.5–3.5 秒：随开封音效抬高语气，如「哇，气泡冲出来了！」\n3.5–6.5 秒：边喝边转成俏皮的疑问。特点确认时先提一句，再接「喝起来怎么样？」；待确认时直接用疑问句。保留清楚的吞咽声。\n6.5–8.5 秒：在模特回头露出笑容时用短句作热烈回应，如「这口真痛快！」\n8.5–13.5 秒：配合水花和全景，轻快地念出已确认的口播品名，再接一句清爽的感受，如「来一口，清爽一下。」电子节拍从人物反应段进入，持续到结尾。\n13.5–15 秒：商品定格时平稳收尾，品名确认且来得及念清时用「搜」加商品名，其他情况用「来尝一口」。",
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 15,
+  "sort": 89,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "spoken_name",
+      "label": "口播名称",
+      "default": "海盐荔枝气泡水"
+    },
+    {
+      "key": "approved_feature",
+      "label": "核准特点",
+      "default": "0糖0卡"
+    },
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "按本次商品图保留容器轮廓、包装颜色、开口、材质与可见纹样"
+    },
+    {
+      "key": "brand_mark",
+      "label": "商品标识",
+      "default": "保留本次商品图中明确可辨的标签与标识"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特脸部与发型",
+      "default": "保持本次模特参考图中的脸部外观与发型"
+    },
+    {
+      "key": "model_styling",
+      "label": "模特穿搭",
+      "default": "沿用本次模特参考图中的服饰与配饰"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "spoken_name": "待识别商品名称",
+    "approved_feature": "待确认"
+  },
+  "quality": "768p",
+  "reference_profile": "product_model",
+  "preferred_model_code": "minimax-h3",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/0bb04e1170351b70909735174c06424a16e19704908c33c2936c01d288faf299.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/c9b69588f1215ef24ca2ff1a9217ec09aacc39232ccea33daa781eabd091b765.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/b2679cc2b20efaf60d43be435bf7547f2619615ed9bdb897897458c1ac58258f.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

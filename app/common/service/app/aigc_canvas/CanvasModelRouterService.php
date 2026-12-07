@@ -5,6 +5,7 @@ namespace app\common\service\app\aigc_canvas;
 use app\common\model\power\PowerMarketProduct;
 use app\common\model\power\PowerMarketSku;
 use app\common\model\power\TenantPowerMarketSkuPrice;
+use app\common\service\power\IdeogramV3Generation;
 use app\common\service\power\MarketImageModelRuntimeService;
 use app\common\service\power\MarketMusicAppRuntimeService;
 use app\common\service\power\MarketNanoBananaAppRuntimeService;
@@ -209,6 +210,9 @@ class CanvasModelRouterService
             if ($product->isEmpty() || (string)$product['resource_type'] !== PowerMarketService::TYPE_MODEL || (string)$product['model_type'] !== 'image') {
                 throw new Exception('所选 SKU 不是可用的图片模型');
             }
+            if (self::usesImageRuntimeSelection((string)$product['upstream_model_code'])) {
+                return self::resolveImageProductSku($tenantId, $product->toArray(), ['market_sku_id' => $skuId] + $params);
+            }
             return self::marketRow($tenantId, $product->toArray(), $sku->toArray());
         }
 
@@ -235,8 +239,21 @@ class CanvasModelRouterService
         return [];
     }
 
+    private static function usesImageRuntimeSelection(string $code): bool
+    {
+        return IdeogramV3Generation::matches($code) || $code === 'ideogram-character';
+    }
+
     private static function resolveImageProductSku(int $tenantId, array $product, array $params): array
     {
+        if (self::usesImageRuntimeSelection((string)$product['upstream_model_code'])) {
+            $selection = self::marketSelectionFromParams($params) + ['market_product_id' => (int)$product['id']];
+            $snapshot = MarketImageModelRuntimeService::selectionSnapshot($tenantId, $selection);
+            return [
+                'product' => $product,
+                'sku' => ['id' => $snapshot['sku_id'], 'locked_params' => $snapshot['locked_params']],
+            ];
+        }
         $quality = self::firstString($params, ['quality', 'resolution']);
         $ratio = self::normalizedRatio(self::firstString($params, ['ratio', 'size', 'aspect_ratio']));
         $rows = PowerMarketSku::where(['product_id' => (int)$product['id'], 'status' => 1, 'sale_status' => 1])

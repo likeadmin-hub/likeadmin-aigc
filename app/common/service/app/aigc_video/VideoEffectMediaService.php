@@ -52,8 +52,10 @@ final class VideoEffectMediaService
         foreach ($decoded as $id => $files) {
             if (!is_array($files)) continue;
             foreach (['poster', 'video'] as $field) {
-                if (isset($files[$field]) && is_string($files[$field]) && preg_match('/^[a-f0-9]{64}$/D', $files[$field])) {
-                    $result[$id][$field] = $files[$field];
+                foreach ((array)($files[$field] ?? []) as $hash) {
+                    if (is_string($hash) && preg_match('/^[a-f0-9]{64}$/D', $hash)) {
+                        $result[$id][$field][] = $hash;
+                    }
                 }
             }
         }
@@ -66,8 +68,7 @@ final class VideoEffectMediaService
         if ($url === ($default[$field] ?? null)) return true;
         static $legacy;
         $legacy ??= self::legacyHashes(dirname(__DIR__, 4).'/apps/aigc_video/data/video_effect_legacy_media.json');
-        $hash = $legacy[$default['id']][$field] ?? '';
-        return $hash !== '' && hash_equals($hash, hash('sha256', $url));
+        return in_array(hash('sha256', $url), $legacy[$default['id']][$field] ?? [], true);
     }
 
     public static function resolve(array $rows, array $defaults, array $registry, callable $url): array
@@ -78,18 +79,20 @@ final class VideoEffectMediaService
                 $default = $sources[$row['id']] ?? [];
                 $current = (string)($row[$field] ?? '');
                 // Convert only exact historical defaults; keep every custom URL and explicit blank.
-                $isDefault = self::isDefaultPreview($default, $field, $current);
-                if ($isDefault) $row[$field] = $default[$field];
+                if (self::isDefaultPreview($default, $field, $current)) {
+                    $row[$field] = $default[$field];
+                    continue;
+                }
                 $file = $registry[$row['id']][$field] ?? null;
                 // Preserve blank previews and every tenant custom URL or template reference.
                 if (!$file || empty($file['uri']) || ($file['storage_scope'] ?? '') !== 'platform') continue;
                 $path = ltrim((string)parse_url($current, PHP_URL_PATH), '/');
                 $sameManagedFile = $path === ltrim($file['uri'], '/') && (
                     $file['storage_engine'] === 'local'
-                    || parse_url($current, PHP_URL_HOST) === parse_url($file['storage_domain'], PHP_URL_HOST)
+                    ? (!parse_url($current, PHP_URL_HOST) || parse_url($current, PHP_URL_HOST) === parse_url($url($file), PHP_URL_HOST))
+                    : parse_url($current, PHP_URL_HOST) === parse_url($file['storage_domain'], PHP_URL_HOST)
                 );
-                if (!$isDefault && !$sameManagedFile) continue;
-                $row[$field] = $url($file);
+                if ($sameManagedFile && !empty($default[$field])) $row[$field] = $default[$field];
             }
         }
         unset($row);

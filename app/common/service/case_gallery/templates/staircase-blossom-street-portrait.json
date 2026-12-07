@@ -1,0 +1,67 @@
+{
+  "id": "staircase-blossom-street-portrait",
+  "version": 1,
+  "name": "花影抬眸 · 胶片街拍",
+  "category": "品牌广告",
+  "preferred_existing_category": "人物写真",
+  "brief": "楼梯俯拍，抬头拉住背包肩带。头像使用下方穿搭，全身照沿用照片里的穿搭。署名填 OMIT 时留空。\n头像时的穿搭：{{headshot_outfit}}\n街拍光线：{{street_light}}\n右下角署名：{{corner_signature}}",
+  "story": "Make one spontaneous, ultra-photorealistic analog street photograph. Reference image 1 is the fixed guide for camera angle, subject placement, framing, gesture and environment. Preserve the elevated viewpoint looking down from a staircase, the off-center figure against a gray stone sidewalk with dappled tree shadows, out-of-focus white blossoms and leaves at the left and top, and the diagonal dark iron railing and post in the lower foreground. Keep the face unobstructed. Keep the depth, framing and ordinary outdoor setting close to image 1.\n\nRebuild the exact gesture in image 1 with the new person: upright on the sidewalk, upper body slightly turned, head tilted up directly toward the elevated camera, with a natural surprised half-smile. One hand steadies the lower section of a shoulder strap near the upper chest while the other holds the opposite strap a little higher. Keep the backpack on the shoulders and a believable grip at both contacts. The subject stands below the staircase camera. Do not carry a sitting or posing position over from image 2. Use the backpack visible on the new person when present, or a plain dark backpack for this action.\n\nReference image 2 is the sole source of the new adult subject's recognizable facial structure, skin tone, hair, age, and visible body proportions. Choose the wardrobe by inspecting image 2. When it is a head-only portrait or the shoulders show too little clothing to establish an outfit, use this headshot wardrobe: {{headshot_outfit}}. When it shows the whole person or a clearly visible outfit, faithfully keep the visible clothing, garments' cut, material and colors, layering, personal accessories and body proportions from image 2. Preserve what is visible and complete any obscured portion naturally in the same style. The headshot wardrobe is conditional and is skipped for a clearly dressed reference. Image 1 provides only the pose, framing and street environment. It supplies no features of the new person or their outfit.\n\nUse {{street_light}} with a natural outdoor exposure and dappled shadows. Use a Kodak Portra 160-inspired film look, organic colors, visible pores and small natural skin details, genuine film grain, shallow depth of field, delicate highlight roll-off and a subtle vignette. Avoid excessive retouching, studio lighting, HDR, artificial bokeh, oversharpening or unrealistic anatomy. Treat the moment like an unplanned editorial street photograph.\n\nBottom-right signature: “{{corner_signature}}”. OMIT means leave that corner clean. Otherwise render only the supplied signature as small, subtle handwriting, preserving the exact text. No other text or graphics.",
+  "source": {
+    "prompt": "Create an ultra-photorealistic, spontaneous street photograph captured from a slightly elevated angle, as if casually photographed by a passerby standing on a staircase.\\\n\\\nSUBJECT & POSE:\\\nA strikingly beautiful young adult East Asian woman pauses on a sunlit sidewalk while adjusting the strap of her backpack. Her head is slightly tilted upward, looking directly toward the camera with a naturally surprised, half-smiling, unguarded expression. Capture an authentic split-second candid moment rather than a deliberate fashion pose.\\\n\\\nShe has a slightly messy low ponytail with loose flyaway strands framing her face. She wears a pale blue long-sleeved blouse with delicate ruffled detailing and carries a cream-colored canvas tote bag.\\\n\\\nCOMPOSITION & ENVIRONMENT:\\\n\\\n\\- Vertical 9:16 composition.\\\n\\- Slightly elevated, spontaneous street-photography perspective.\\\n\\- Subject positioned slightly off-center.\\\n\\- Out-of-focus white blossoms and a dark metal railing partially obscure the foreground, creating natural visual depth.\\\n\\- Soft stone pavement extends beneath her and gradually fades into the background.\\\n\\- Strong foreground blur with shallow depth of field.\\\n\\- Natural, imperfect framing, as if captured unexpectedly by someone passing by.\\\n\\\nLIGHTING & COLOR:\\\nBright midday sunlight with a mixture of soft and harsh natural light. Realistic shadows beneath her chin, subtle highlights on her hair and face, and slightly uneven exposure. Preserve the authentic warmth of daylight without artificial studio illumination.\\\n\\\nSKIN & FACIAL REALISM:\\\nExtremely realistic human skin with visible pores, subtle cheek redness, delicate skin texture, tiny natural imperfections, realistic facial asymmetry, and authentic expression lines. Preserve natural facial proportions and believable anatomy. Absolutely no plastic, waxy, excessively smooth, or airbrushed skin.\\\n\\\nCAMERA & FILM AESTHETIC:\\\nMedium-format film photography, Kodak Portra 160-inspired color science, organic color rendering, shallow depth of field, soft optical falloff, pronounced authentic film grain, subtle vignette, delicate highlight roll-off, and natural photographic imperfections.\\\n\\\nThe final photograph should feel like an accidental frame from an independent street-photography magazine: intimate, spontaneous, imperfect, atmospheric, and genuinely photographic.\\\n\\\nWATERMARK:\\\nAdd a small, subtle lowercase cursive watermark reading \"[signature]\" in the bottom-right corner.\\\n\\\nNEGATIVE CONSTRAINTS:\\\nNo artificial beauty filters, plastic skin, airbrushing, excessive retouching, CGI appearance, 3D rendering, HDR processing, oversharpening, artificial bokeh, studio lighting, exaggerated facial features, unnatural expressions, or synthetic textures.\\\n\\\nOUTPUT: Vertical 9:16, highly detailed photorealism, authentic analog film aesthetic, natural candid photography."
+  },
+  "kind": "image",
+  "ratio": "9:16",
+  "duration": 0,
+  "quality": "2k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 44,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "headshot_outfit",
+      "label": "头像时的穿搭",
+      "default": "a pale blue long-sleeved blouse with delicate ruffles and a cream-colored canvas tote bag"
+    },
+    {
+      "key": "street_light",
+      "label": "街拍光线",
+      "default": "bright midday sunlight with both soft and hard natural light and slightly uneven exposure"
+    },
+    {
+      "key": "corner_signature",
+      "label": "右下角署名",
+      "default": "OMIT"
+    }
+  ],
+  "role_based_references": true,
+  "reference_profile": "single_character",
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/staircase-blossom-street-portrait-product-62fdf9753854302c.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/staircase-blossom-street-portrait-preview-dfb0b8107da9439f.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "edit_source": {
+      "uri": "uploads/builtin/case-gallery-shared/staircase-blossom-street-portrait-preview-dfb0b8107da9439f.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

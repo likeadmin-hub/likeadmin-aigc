@@ -13,6 +13,12 @@ final class GenerationIntentService
     private const RUNS = 'aigc_short_drama_canvas_run';
     private const VIDEO_PREVIEW_FIELDS = ['taskTrace','videoWidth','videoHeight','mediaWidth','mediaHeight','mediaPreviewRatioActive'];
 
+    private const MEDIA_PREVIEW_FIELDS = [
+        'pending','taskTrace','url','uri','asset_id','storage_scope','storage_engine','storage_domain',
+        'imageWidth','imageHeight','mediaWidth','mediaHeight','mediaPreviewRatioActive',
+        'generationRequestKey','generationRequestSignature',
+    ];
+
     public static function lookup(int $tenant,int $user,int $canvas,string $key,string $nodeId,string $type,array $requestInput): ?array
     {
         $row=Db::name(self::TABLE)->where(['tenant_id'=>$tenant,'user_id'=>$user,'canvas_id'=>$canvas,'request_key'=>$key])->find();
@@ -52,6 +58,7 @@ final class GenerationIntentService
                 'content_revision'=>$node['metadata']['content_revision']??0,'target_signature'=>self::nodeInputSignature($node),
                 'node_id'=>$nodeId,'type'=>$type,'input'=>$input];
             if ($type==='video') $snapshot['target_signature_version']=2;
+            if (in_array($type,['image','audio'],true)) $snapshot['target_signature_version']=3;
             $id=Db::name(self::TABLE)->insertGetId($scope+[
                 'request_key'=>$key,'request_hash'=>$hash,'canvas_run_id'=>$run,'node_id'=>$nodeId,
                 'snapshot_json'=>self::json($snapshot),'state'=>'prepared','fencing_version'=>0,
@@ -354,10 +361,28 @@ final class GenerationIntentService
     private static function requestHash(string $nodeId,string $type,array $input): string {
         return hash('sha256',self::json(self::canonical(['node_id'=>$nodeId,'type'=>$type,'input'=>$input])));
     }
-    private static function matchesTargetInput(array $snapshot, array $node): bool
+    public static function matchesTargetInput(array $snapshot, array $node): bool
     {
         $expected=$snapshot['target_signature']??'';
         if ($expected==='') return false;
+        $type=$node['type']??'';
+        if (in_array($type,['image','audio'],true) && ($snapshot['target_signature_version']??1)<3) {
+            // Original signatures included the revision, the preview and submission bookkeeping.
+            // Test the recorded input before removing fields added by polling and autosave.
+            if (hash_equals($expected,self::nodeInputSignature($node,true))) return true;
+            $node['metadata']['content_revision']=$snapshot['content_revision']??0;
+            if (hash_equals($expected,self::nodeInputSignature($node,true))) return true;
+            foreach (self::MEDIA_PREVIEW_FIELDS as $field) {
+                if (!in_array($field,['generationRequestKey','generationRequestSignature'],true)) unset($node['metadata'][$field]);
+            }
+            unset($node['metadata'][$type==='image'?'image':'audio_url']);
+            if (hash_equals($expected,self::nodeInputSignature($node,true))) return true;
+            unset($node['metadata']['generationRequestKey'],$node['metadata']['generationRequestSignature']);
+            if (hash_equals($expected,self::nodeInputSignature($node,true))) return true;
+            if ($node['metadata']['content_revision']!==0) return false;
+            unset($node['metadata']['content_revision']);
+            return hash_equals($expected,self::nodeInputSignature($node,true));
+        }
         if (($node['type']??'')!=='video' || ($snapshot['target_signature_version']??1)===2) {
             return hash_equals($expected,self::nodeInputSignature($node));
         }
@@ -373,14 +398,17 @@ final class GenerationIntentService
         return hash_equals($expected,self::nodeInputSignature($node,true));
     }
 
-    private static function nodeInputSignature(array $node, bool $legacyVideo=false): string {
+    private static function nodeInputSignature(array $node, bool $legacy=false): string {
         $metadata=(array)($node['metadata']??[]);
         $ignored=['generationTaskRef','status','progress','error','errorDetails','canvasRunId','active_generation_id','projected_generation_id','layout_revision','groupId','agentGroupId','poster_url','poster_uri','poster_status','poster'];
         // Video reads may overlay completed results before a layout-only save.
         // The result fields do not change the video request or its references.
         if (($node['type']??'')==='video') {
             $ignored=array_merge($ignored,['pending','url','video_url','uri','asset_id','storage_scope','storage_engine','storage_domain']);
-            if (!$legacyVideo) $ignored=array_merge($ignored,self::VIDEO_PREVIEW_FIELDS,['content_revision']);
+            if (!$legacy) $ignored=array_merge($ignored,self::VIDEO_PREVIEW_FIELDS,['content_revision']);
+        }
+        if (!$legacy && in_array($node['type']??'',['image','audio'],true)) {
+            $ignored=array_merge($ignored,self::MEDIA_PREVIEW_FIELDS,['content_revision',$node['type']==='image'?'image':'audio_url']);
         }
         foreach ($ignored as $field) unset($metadata[$field]);
         // Layout and progress do not authorize a different generation input.

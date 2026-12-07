@@ -1,0 +1,120 @@
+{
+  "id": "handheld-perfume-closeup",
+  "version": 1,
+  "name": "手持香水瓶照",
+  "category": "品牌广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "请帮我生成一张手持{{product_name}}特写产品图。\n商品细节：{{product_details}}。\n风格：{{visual_style}}。",
+  "story": "视觉描述 一幅特写平视镜头，以{{hero}}为中心，被一只手竖立握住，背景为{{backdrop}}。可见主体为一只浅色皮肤的手，纤细手指从左侧{{grip}}{{wardrobe}}{{lighting}}\n镜头与画面设计 一幅紧密构图特写平视镜头，相机位于产品正前方的略低胸至腰部高度，强调{{focus}}。构图感觉像一幅精致的编辑产品肖像，无隐含相机运动，采用直接的正面呈现和浅至中等景深强调，{{depth_of_field}}视觉重量集中在垂直中心，手从左上向下方中心形成对角支撑，{{main_object}}作为主导主视觉物体呈现。\n空间位置 {{product_name}}位于画面正中央偏下中部，竖立且垂直对齐。{{hand_position}}{{layering}}\n排版与UI布局 {{label_layout}}无其他UI元素、边框、副标题、水印或图形叠加层可见。",
+  "source": {
+    "prompt": "视觉描述 一幅特写平视镜头，以一个{{长方形香水瓶}}为中心，被一只手竖立握住，背景为分层棕色衣物。可见主体为一只浅色皮肤的手，纤细手指从左侧轻柔包裹瓶身，拇指水平横放于金色瓶盖顶部，而下方手指沿玻璃边缘向下弯曲。瓶身装有温暖琥珀棕色液体，具有厚透明玻璃瓶体，下角斜切，一个拉丝金色圆柱盖，以及正面的奶油色标签。标签顶部有一个浮雕拱形符号，品牌名\"CORTILE\"为大号衬线大写字母，下方是\"SANTAL & AMBER\"，以及更小的产品文字，内容为\"EAU DE PARFUM\"和{{\"50 ml - 1.7 FL OZ\"}}。背景完全由穿着者的服装构成：一件{{深巧克力棕色西装外套}}，上半部有{{深翻领褶}}，下方是柔和棕褐色长裤，营造出{{同色调、单色奢华产品场景}}。光线为温暖方向性，在手、金属盖和瓶身边缘产生柔和高光，同时让周围织物褶皱处于深阴影中。\n镜头与画面设计 一幅紧密构图特写平视镜头，相机位于产品正前方的略低胸至腰部高度，强调瓶身标签为焦点中心。构图感觉像一幅{{精致的编辑产品肖像}}，无隐含相机运动，采用直接的正面呈现和浅至中等景深强调，使瓶身、手和附近织物纹理保持可读，而外层衣物褶皱逐渐柔和虚化。视觉重量集中在垂直中心，手从左上向下方中心形成对角支撑，瓶身作为主导主视觉物体呈现。\n空间位置 香水瓶位于画面正中央偏下中部，竖立且垂直对齐。手从左侧中部进入并环绕瓶身，拇指在上方中心附近横跨瓶盖，指尖向下方中心偏左延伸。深色西装外套占据大部分上方背景和两侧侧边距，深翻领褶在瓶身后方向下延伸。浅棕色长裤填满下方背景，在瓶身和手下方形成较亮基底。前景元素仅限于手和瓶身，中景为重叠的西装外套和翻领褶，背景保持为连续的织物场景，无独立环境物体可见。\n排版与UI布局 唯一可见的文字印刷在瓶身中心的香水标签上。{{标签顶部}}是一个简约浮雕拱形标志。其下方，\"CORTILE\"以大号深色衬线大写字母出现。再下方，\"SANTAL & AMBER\"以较小大写文字出现。下部内容为\"EAU DE PARFUM\"和\"50 ml - 1.7 FL OZ\"，采用紧凑大写字母。标签为竖向奶油色长方形，具有干净边距和简约奢华布局。无其他UI元素、边框、副标题、水印或图形叠加层可见。\n时间 待确认",
+    "brief": "请帮我生成一张3:4的手持{{香水瓶}}特写产品图。\n商品细节：{{琥珀色液体、拉丝金盖、奶油色标签}}。\n风格：{{棕色西装同色调背景、温暖方向性光线}}。"
+  },
+  "kind": "image",
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2.6",
+  "sort": 57,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "product_name",
+      "label": "商品名称",
+      "default": "香水瓶"
+    },
+    {
+      "key": "product_details",
+      "label": "商品细节",
+      "default": "琥珀色液体、拉丝金盖、奶油色标签"
+    },
+    {
+      "key": "visual_style",
+      "label": "风格",
+      "default": "棕色西装同色调背景、温暖方向性光线"
+    },
+    {
+      "key": "hero",
+      "label": "商品外形",
+      "default": "一个长方形香水瓶"
+    },
+    {
+      "key": "backdrop",
+      "label": "背景",
+      "default": "分层棕色衣物"
+    },
+    {
+      "key": "grip",
+      "label": "手部与商品细节",
+      "default": "轻柔包裹瓶身，拇指水平横放于金色瓶盖顶部，而下方手指沿玻璃边缘向下弯曲。瓶身装有温暖琥珀棕色液体，具有厚透明玻璃瓶体，下角斜切，一个拉丝金色圆柱盖，以及正面的奶油色标签。标签顶部有一个浮雕拱形符号，品牌名\"CORTILE\"为大号衬线大写字母，下方是\"SANTAL & AMBER\"，以及更小的产品文字，内容为\"EAU DE PARFUM\"和\"50 ml - 1.7 FL OZ\"。"
+    },
+    {
+      "key": "wardrobe",
+      "label": "服装布景",
+      "default": "背景完全由穿着者的服装构成：一件深巧克力棕色西装外套，上半部有深翻领褶，下方是柔和棕褐色长裤，营造出同色调、单色奢华产品场景。"
+    },
+    {
+      "key": "lighting",
+      "label": "光线与高光",
+      "default": "光线为温暖方向性，在手、金属盖和瓶身边缘产生柔和高光，同时让周围织物褶皱处于深阴影中。"
+    },
+    {
+      "key": "focus",
+      "label": "对焦位置",
+      "default": "瓶身标签为焦点中心"
+    },
+    {
+      "key": "depth_of_field",
+      "label": "景深层次",
+      "default": "使瓶身、手和附近织物纹理保持可读，而外层衣物褶皱逐渐柔和虚化。"
+    },
+    {
+      "key": "hand_position",
+      "label": "手部位置",
+      "default": "手从左侧中部进入并环绕瓶身，拇指在上方中心附近横跨瓶盖，指尖向下方中心偏左延伸。"
+    },
+    {
+      "key": "layering",
+      "label": "空间层次",
+      "default": "深色西装外套占据大部分上方背景和两侧侧边距，深翻领褶在瓶身后方向下延伸。浅棕色长裤填满下方背景，在瓶身和手下方形成较亮基底。前景元素仅限于手和瓶身，中景为重叠的西装外套和翻领褶，背景保持为连续的织物场景，无独立环境物体可见。"
+    },
+    {
+      "key": "label_layout",
+      "label": "商品文字",
+      "default": "唯一可见的文字印刷在瓶身中心的香水标签上。标签顶部是一个简约浮雕拱形标志。其下方，\"CORTILE\"以大号深色衬线大写字母出现。再下方，\"SANTAL & AMBER\"以较小大写文字出现。下部内容为\"EAU DE PARFUM\"和\"50 ml - 1.7 FL OZ\"，采用紧凑大写字母。标签为竖向奶油色长方形，具有干净边距和简约奢华布局。"
+    },
+    {
+      "key": "main_object",
+      "label": "视觉主体",
+      "default": "瓶身"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "product_name": "参考图中的商品",
+    "product_details": "主商品实际可见的外形、材质与标识"
+  },
+  "reference_profile": "product_photo",
+  "role_based_references": true,
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/handheld-perfume-closeup-product-dec9500c925fd14f.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/handheld-perfume-closeup-preview-942b4285b596ca6a.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "id": "low-angle-sneaker",
+  "version": 6,
+  "name": "低视角球鞋海报",
+  "category": "品牌广告",
+  "kind": "image",
+  "sort": 90,
+  "status": 1,
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "1k",
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_kind": "image",
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "role_based_references": true,
+  "brief": "请帮我生成一张低视角球鞋广告海报。\n主体：{{subject}}。\n商品外观：{{product_details}}。\n海报文案：{{ad_copy}}。",
+  "story": "制作一张极低视角的运动商品海报。主体以创作描述为准，模特形象：{{model_appearance}}。鞋款：{{shoe_style}}。模特在户外清水混凝土台阶上屈膝迈步，身体前倾，目光从镜头上方掠过，一只手垂在抬起的膝盖附近。以低角度定格动作，午后的硬光照亮鞋面和阶梯，建筑斜线向上延伸到深蓝色天空。\n\n镜头与构图设计\n广角机位贴近前脚下方，鞋头和鞋底朝向观众，近鞋占据左下前景。第二只鞋留在右下远处的台阶，随透视自然缩小。模特肩部和头部在中上方偏右，衣着及鞋面细节以本次参考图为准。\n\n排版与图形\n左侧用红色窄体标题上下叠排，右侧用窄栏白字和{{accent_rule}}承接短句。两侧上角留出小号品牌信息区。左下用白色大字号突出用户给出的编号或系列名，并在周围安排小字号商品资料和{{barcode}}。右缘可用细刻度、对齐线和小十字作图形节奏。品牌标志：{{brand_mark}}。商品编号：{{product_code}}。标题、品牌、编号、配色名和宣传字句按照本次参考图可辨认的文字或用户说明填写，相应信息不足时保留留白。装饰条码只有在用户提供准确数据时才带可读数字。",
+  "variables": [
+    { "key": "subject", "label": "主体", "default": "穿着本次参考鞋款的运动模特" },
+    { "key": "product_details", "label": "商品外观", "default": "按本次商品图呈现鞋型、配色和材质" },
+    { "key": "ad_copy", "label": "海报文案", "default": "优先使用用户提供的文字，缺少文案时保留留白" },
+    { "key": "model_appearance", "label": "模特形象", "default": "按本次模特参考图呈现发型和穿搭" },
+    { "key": "shoe_style", "label": "鞋款", "default": "按本次商品参考图呈现实际鞋型" },
+    { "key": "brand_mark", "label": "商品标志", "default": "无法确认时省略标志" },
+    { "key": "product_code", "label": "商品编号", "default": "无法确认时省略编号" },
+    { "key": "barcode", "label": "条码图形", "default": "装饰性条码线条" },
+    { "key": "accent_rule", "label": "标语装饰", "default": "红色短下划线" }
+  ],
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/38f512035491cb4fedd1c20bfcdd1ad45956ac37c49c8a4fdf836def83510bf2.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/3c924b090844fb9dc28abe48b5c92c5afca75d6dcce3af955f84929b31dd33ea.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/4a30882687357bda809d6e3d99e8d68c9202dfd822a60b807d0cde2183d107f7.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "id": "frosted-glass-floating-product",
+  "version": 2,
+  "name": "磨砂玻璃悬浮商品海报",
+  "category": "品牌广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "以我上传的商品图为准，保留商品的外形、材质和标签。",
+  "source": {
+    "prompt": "{\n  \"task\": \"photorealistic_product_visual\",\n  \"input\": {\n    \"reference_image\": \"USER_UPLOADED_IMAGE\",\n    \"preserve_product_identity\": true,\n    \"preserve_label_text\": true,\n    \"preserve_object_shape\": true,\n    \"preserve_centered_composition\": true\n  },\n  \"scene\": {\n    \"environment\": \"high-key studio\",\n    \"background\": \"pure white seamless\",\n    \"negative_space\": \"very high\",\n    \"depth_of_field\": \"layered depth with strong subject isolation\"\n  },\n  \"subject\": {\n    \"primary_object\": \"single product object\",\n    \"position\": \"perfectly centered, floating\",\n    \"orientation\": \"upright\",\n    \"scale\": \"natural product scale\",\n    \"clarity\": \"ultra-sharp, high micro-contrast\"\n  },\n  \"human_elements\": {\n    \"hands\": {\n      \"count\": 2,\n      \"layering\": \"positioned behind a frosted glass surface\",\n      \"visual_effect\": \"frosted glass diffusion, milky blur, softened edges\",\n      \"transparency\": \"semi-opaque\",\n      \"focus\": \"intentionally out of focus\",\n      \"gesture\": \"slow, delicate, abstract reach\",\n      \"interaction\": \"no contact with the product\"\n    }\n  },\n  \"optical_effects\": {\n    \"frosted_glass\": {\n      \"applied_to\": \"hands only\",\n      \"blur_type\": \"diffusion blur\",\n      \"edge_softness\": \"high\",\n      \"light_scatter\": \"subtle bloom\"\n    }\n  },\n  \"lighting\": {\n    \"style\": \"soft diffused studio lighting\",\n    \"direction\": \"frontal with gentle top wash\",\n    \"shadows\": \"extremely soft and minimal\",\n    \"highlights\": \"clean, controlled highlights on the product only\",\n    \"contrast\": \"low overall, high on product\"\n  },\n  \"materials_rendering\": {\n    \"product_surface\": \"premium, realistic, tactile\",\n    \"reflections\": \"clean and intentional\",\n    \"imperfections\": \"none\"\n  },\n  \"aesthetic\": {\n    \"mood\": \"ethereal, calm, refined\",\n    \"style\": \"high-end editorial product photography\",\n    \"visual_language\": \"minimal, airy, modern, poetic\",\n    \"emotion\": \"care, purity, precision\"\n  },\n  \"camera\": {\n    \"lens\": \"85mm\",\n    \"aperture\": \"f/2.0\",\n    \"angle\": \"eye-level\",\n    \"camera_motion\": \"none\"\n  },\n  \"post_processing\": {\n    \"retouching\": \"luxury commercial polish\",\n    \"grain\": \"none\",\n    \"color_grading\": \"clean whites with subtle warmth on the product\"\n  },\n  \"output\": {\n    \"resolution\": \"ultra_high_resolution\",\n    \"focus_priority\": \"product only\",\n    \"clarity_separation\": \"product razor sharp, background and hands diffused\",\n    \"artifacts\": \"none\"\n  }\n}"
+  },
+  "kind": "image",
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2.6",
+  "sort": 67,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [],
+  "role_based_references": true,
+  "reference_profile": "product_photo",
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/frosted-glass-floating-product-product-6c0e122ba700145e.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/frosted-glass-floating-product-preview-75b982cca9ab92f0.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

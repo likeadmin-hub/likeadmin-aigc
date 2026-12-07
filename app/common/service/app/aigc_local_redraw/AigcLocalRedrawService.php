@@ -17,6 +17,7 @@ use app\common\service\app\aigc_image\AigcImageService;
 use app\common\service\app\aigc_image\ImageAppTaskSync;
 use app\common\service\FileService;
 use app\common\service\point\PointService;
+use app\common\service\power\IdeogramV3Generation;
 use app\common\service\storage\StorageConfigService;
 use Exception;
 
@@ -31,12 +32,22 @@ class AigcLocalRedrawService
     private const LEGACY_NEGATIVE_PROMPT = '非蒙版区域变化，主体变形，边缘破损，涂抹痕迹，拼接痕迹，水印，文字，低清晰度，模糊，畸变，色偏';
     private const DEFAULT_NEGATIVE_PROMPT = '主体变形，结构错误，边缘破损，涂抹痕迹，拼接痕迹，水印，文字，低清晰度，模糊，畸变，色偏';
 
+    private static function redrawOptions(array $options): array
+    {
+        foreach (['channels', 'models'] as $key) {
+            $options[$key] = array_values(array_filter($options[$key] ?? [],
+                static fn(array $model): bool => ($model['model_code'] ?? '') !== 'ideogram-character' && !IdeogramV3Generation::matches((string)($model['model_code'] ?? ''))));
+        }
+        $options['defaults'] = $options['channels'] === [] ? [] : self::alignConfigSelection($options['defaults'] ?? [], $options);
+        return $options;
+    }
+
     public static function config(int $tenantId): array
     {
         $row = AigcLocalRedrawConfig::where('tenant_id', $tenantId)->findOrEmpty();
         $data = $row->isEmpty() ? self::defaults() : array_merge(self::defaults(), $row->toArray());
         $data = self::sanitizeConfig($data);
-        $optionConfig = AigcImageChannelService::userConfig($tenantId);
+        $optionConfig = self::redrawOptions(AigcImageChannelService::userConfig($tenantId));
         $originalConfigJson = $data['config_json'];
         $data['config_json'] = self::alignConfigSelection($data['config_json'], $optionConfig);
         $data['default_channel'] = $data['config_json']['channel'];
@@ -63,7 +74,7 @@ class AigcLocalRedrawService
         ]);
         $configJson = self::alignConfigSelection(
             self::normalizeConfigJson($configJson),
-            AigcImageChannelService::userConfig($tenantId)
+            $current['option_config']
         );
         $data = [
             'tenant_id' => $tenantId,
@@ -274,7 +285,7 @@ class AigcLocalRedrawService
         $tenantEnabled = $tenantId <= 0 ? true : AppAccessService::tenantCanUse($tenantId, self::IMAGE_APP_CODE);
         $channels = [];
         try {
-            $channels = AigcImageService::config($tenantId)['option_config']['channels'] ?? [];
+            $channels = self::redrawOptions(AigcImageChannelService::userConfig($tenantId))['channels'];
         } catch (Exception) {
             $channels = [];
         }
@@ -331,6 +342,10 @@ class AigcLocalRedrawService
         }
         if ($ratio === '') {
             $ratio = (string)($config['default_ratio'] ?: ($config['config_json']['ratio'] ?? ''));
+        }
+        $channels = $config['option_config']['channels'] ?? [];
+        if (!$channels || ($channel !== '' && !self::findOption($channels, 'code', self::canonicalMarketChannel(self::normalizeCode($channel), $channels)))) {
+            throw new Exception('请选择可用于局部重绘的生图模型');
         }
         $selection = self::alignConfigSelection([
             'channel' => $channel,

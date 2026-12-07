@@ -1,0 +1,52 @@
+{
+  "id": "morning-commute-product-photo",
+  "version": 1,
+  "name": "白底晨间通勤手持照",
+  "category": "品牌广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "只替换右手拿着的商品。人物、穿搭、视线、帆布包和白底构图沿用原图。",
+  "story": "Edit reference image 1 as the fixed photograph. Reference image 2 supplies only the new product. Replace just the object in her right hand, on the viewer's left, with the single product shown in reference image 2. Match its actual shape, visible markings, color, materials and proportions. Remove the original object from this area completely. Keep the new item within the same local area, sized to read naturally in her hand. Maintain the right wrist and arm position; adjust only the nearby fingers and contact shadows as needed for a convincing natural grip. Match the light, perspective, reflections and depth of field of the photograph. Keep the original shirt print separate from the item so any product lettering appears only on the product.\n\nKeep the same adult person and exact identity, dark bob, upper-right gaze, facial expression, natural skin texture and makeup. Preserve the existing low camera angle, standing stance, crop, and body and arm positions. Preserve the left hand holding the beige tote strap, the bag, pale watch, milky white sleeveless ribbed top with its original printed mark, light-washed jeans and all clothing seams. Retain the bright white-to-off-white background, soft morning backlight, and the original exposure and color grading. Keep everything outside the held product and nearby right-hand contact area as close to the base photograph as possible. Produce one lifestyle photograph with no added captions or graphic overlays.",
+  "source": {
+    "prompt": "A fresh high-key lifestyle portrait set against a solid pure-white backdrop fading gently to pale off-white gray. The central subject is a young woman in her twenties standing before this bright gradient white background. The camera is positioned close-up at a low angle below her hips, shooting upward. She sits perfectly centered in a vertical 3:4 or 4:5 frame, framed from the top of her head down to below her hips with her calves cropped out of the shot. The overall aesthetic mirrors editorials from Japanese lifestyle magazines, capturing the urban atmosphere of a morning commute right after picking up coffee under bright natural dawn light.\\\n\\\nThe woman sports a chin-length short bob in natural black or dark chestnut brown, paired with wispy air bangs and softly inward-curving ends. Strands along her sides delicately frame her cheeks, with a faint backlit glow outlining the edges of her hair. Her expression is calm and serene, lips resting naturally closed, her gaze drifting to the upper right of the frame as if spotting something in the distance. She wears subtle everyday makeup: a sheer natural skin base, soft unshaped natural brows, faint eyeliner, light sparse lashes, barely perceptible blush, and muted lips in low-saturation nude pink or gentle rose beige apricot tones.\\\n\\\nShe wears a milky white sleeveless cropped high-neck ribbed knit top printed with the ZIHE YUNCHANG brand logo. Fine vertical ribbing texture is clearly visible across the fabric; the material fits closely with slight stretch, and the hem lands at her upper abdomen, marked by tiny natural creases and stretch lines along the sides. She pairs the top with pale washed slim-fit low-rise or mid-low-rise skinny jeans. The jeans feature a lowered waistband fastened with three metal buttons, pale contrast stitching, distinct outlines for the front pockets and fly, and subtle tension wrinkles around the hips and upper thighs from the snug fit.\\\n\\\nHer left hand grips the strap of a large beige tote bag slung over her left shoulder and arm, while her right hand holds the water cup shown in the reference image, her right wrist bent naturally. A pale-toned watch or thin delicate bracelet may adorn her left wrist; her accessories are kept extremely minimal overall.\\\n\\\nExposed skin includes her face, neck, both shoulders, upper arms, forearms, hands and fingers, a small strip of skin near the underarms, a wide expanse of midriff, her navel and side waist. Her chest, hips and legs are mostly covered by the knit top and jeans, with no skin from her back, buttocks or lower legs visible within frame.\\\n\\\nHer complexion is a warm fair ivory tone, luminous and clear against the high-key white backdrop and gentle backlighting, with faint pink-beige undertones showing through shadowed areas. Her skin texture is delicate yet authentic, marked by soft natural creases across the abdomen and realistic color gradients around knuckles. The skin appears warm, supple and lightly elastic with lifelike human texture—no plastic doll-like smoothness, and no over-blurring or excessive skin retouching."
+  },
+  "kind": "image",
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "2k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 50,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [],
+  "role_based_references": true,
+  "reference_profile": "product_photo",
+  "product_image_only": true,
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/morning-commute-product-photo-product-6a8522cc771f9dc8.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/morning-commute-product-photo-preview-d64f7632998f3aae.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "edit_source": {
+      "uri": "uploads/builtin/case-gallery-shared/morning-commute-product-photo-preview-d64f7632998f3aae.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

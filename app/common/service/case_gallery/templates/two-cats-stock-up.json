@@ -1,0 +1,98 @@
+{
+  "id": "two-cats-stock-up",
+  "version": 1,
+  "category": "电商广告",
+  "name": "两只猫聊囤饭",
+  "brief": "按上传商品图制作10秒的宠物拟人剧情带货视频。\n口播简称：{{spoken_name}}；真实特点：{{approved_feature}}。",
+  "story": "剧情带货短剧。本次商品为{{spoken_name}}，外观与包装：{{product_details}}。\n\n角色A在右侧提问：{{cat_a}}。角色B在左侧回答：{{cat_b}}。两张猫参考图只锁定各自的毛色、脸型与真实猫体态。\n\n【0–10秒】\n居家客厅地毯，两只猫面对面坐着，拟人化口型自然但保持真实猫外形。右侧角色A先问：“你妈一个月赚多少钱啊，居然舍得给你买这么好的{{dialogue_name}}？”左侧角色B略得意地回答：“那是她薅羊毛薅的！活动囤的。”两只猫同时看向旁边成组的{{spoken_name}}，再一起笑出声。结尾近景拍{{closing_detail}}，不出现巨碗或食物变大。\n\n自然商业产品摄影，包装正面与材质清楚，前爪与商品接触连续。仅保留正文已明确的对白，其他镜头无旁白；环境声与包装声自然，无教程、网址、水印或额外字幕。",
+  "source": {
+    "prompt": "10秒，3:4，剧情带货短剧。图1为用户上传的唯一商品图片，商品外形、材质、颜色、包装和品牌直接以图1为准；口播商品简称与特点取自本次预设。\n\n图2对应角色A：右侧提问的橘白猫；图3对应角色B：左侧回答的布偶猫。图2、图3只锁定两只猫的毛色、脸型与真实猫体态。\n\n【0–10秒】\n居家客厅地毯，两只猫面对面坐着，拟人化口型自然但保持真实猫外形。右侧橘白猫先问：“你妈一个月赚多少钱啊，居然舍得给你买这么好的宠物食品？”左侧蓝眼布偶猫略得意地回答：“那是她薅羊毛薅的！活动囤的。”两只猫同时看向旁边成组的宠物食品包装，再一起笑出声。结尾近景拍商品对应的内容物与包装，不出现巨碗或食物变大。\n\n自然商业产品摄影，包装正面与材质清楚，前爪与商品接触连续。仅保留正文已明确的对白，其他镜头无旁白；环境声与包装声自然，无教程、网址、水印或额外字幕。",
+    "brief": "按上传商品图制作10秒、3:4的宠物拟人剧情带货视频。\n口播简称：{{猫饭餐盒}}；真实特点：{{鸡肉丝加南瓜泥、主食配方}}。"
+  },
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 10,
+  "sort": 82,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "spoken_name",
+      "label": "口播简称",
+      "default": "猫饭餐盒"
+    },
+    {
+      "key": "approved_feature",
+      "label": "真实特点",
+      "default": "鸡肉丝加南瓜泥、主食配方"
+    },
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "金色方形圆角餐盒，紫金色封盖印有灰猫、PAW KITCHEN 和 CHICKEN CAT MEAL"
+    },
+    {
+      "key": "cat_a",
+      "label": "右侧提问猫",
+      "default": "橘白短毛猫，橘色虎斑头背和环纹尾巴，白色鼻梁、胸腹和前爪"
+    },
+    {
+      "key": "cat_b",
+      "label": "左侧回答猫",
+      "default": "蓝眼布偶猫，奶油色身体，深褐色面罩、耳朵、四爪和蓬松长尾"
+    },
+    {
+      "key": "dialogue_name",
+      "label": "提问中的商品称呼",
+      "default": "宠物食品"
+    },
+    {
+      "key": "closing_detail",
+      "label": "结尾商品特写",
+      "default": "开盖餐盒里的鸡肉丝与南瓜泥，以及后方竖放的同款封盖包装"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "spoken_name": "待识别商品名称",
+    "approved_feature": "不添加"
+  },
+  "quality": "768p",
+  "preferred_model_code": "minimax-h3",
+  "reference_profile": "product_cat_pair",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/270d36869d06a893f4c242f907beb8ab28ba8b02f41d50bfc738480b98a13b5c.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/d31251befd388c29be4a5ea20f71a05283e1c169153cf58f561bb1a89306aad1.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "second_model": {
+      "uri": "uploads/builtin/case-gallery-shared/95b92eec2a16ff4e2caee1296ef89ca0e460996c7385802612f61e0110c8aab5.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/31306f8e886df0590ec9182e66da5d33978ecd67625b61910edbb5533e910f84.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  },
+  "second_model_reference_file_id": 0
+}

@@ -9,7 +9,7 @@ try{
  foreach(['{broken','null','"invalid"','[]'] as $body){file_put_contents($path,$body);check($load->invoke(null,$path)===[],'Invalid optional manifest accepted');}
  $hash=hash('sha256','https://example.test/poster.webp');
  file_put_contents($path,json_encode(['demo'=>['poster'=>$hash,'video'=>['invalid']], 'bad'=>'invalid','url'=>['poster'=>'https://example.test/poster.webp']]));
- check($load->invoke(null,$path)===['demo'=>['poster'=>$hash]],'Only exact URL fingerprints may enter the compatibility map');
+ check($load->invoke(null,$path)===['demo'=>['poster'=>[$hash]]],'Only exact URL fingerprints may enter the compatibility map');
  $defaults=[['id'=>'demo','poster'=>'https://example.test/original.webp','video'=>'original.mp4']];
  $file=['uri'=>'preview.webp','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>''];
  $custom=[['id'=>'demo','poster'=>'tenant.webp','video'=>'']];

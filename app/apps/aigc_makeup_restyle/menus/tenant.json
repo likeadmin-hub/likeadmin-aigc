@@ -1,0 +1,99 @@
+[
+  {
+    "source_menu_key": "aigc_makeup_restyle",
+    "app_code": "aigc_makeup_restyle",
+    "source": "app",
+    "name": "妆造焕新",
+    "type": "M",
+    "sort": 846,
+    "paths": "aigc-makeup-restyle",
+    "component": "",
+    "perms": "",
+    "children": [
+      {
+        "source_menu_key": "aigc_makeup_restyle_config",
+        "app_code": "aigc_makeup_restyle",
+        "source": "app",
+        "name": "创作配置",
+        "type": "C",
+        "sort": 20,
+        "paths": "config",
+        "component": "apps/aigc_makeup_restyle/config",
+        "perms": "app.aigc_makeup_restyle.config/detail",
+        "children": [
+          {
+            "source_menu_key": "aigc_makeup_restyle_config_setup",
+            "app_code": "aigc_makeup_restyle",
+            "source": "app",
+            "name": "保存配置",
+            "type": "A",
+            "sort": 0,
+            "paths": "",
+            "component": "",
+            "perms": "app.aigc_makeup_restyle.config/setup"
+          }
+        ]
+      },
+      {
+        "source_menu_key": "aigc_makeup_restyle_task",
+        "app_code": "aigc_makeup_restyle",
+        "source": "app",
+        "name": "创作记录",
+        "type": "C",
+        "sort": 10,
+        "paths": "task",
+        "component": "apps/aigc_makeup_restyle/task",
+        "perms": "app.aigc_makeup_restyle.task/lists",
+        "children": [
+          {
+            "source_menu_key": "aigc_makeup_restyle_task_detail",
+            "app_code": "aigc_makeup_restyle",
+            "source": "app",
+            "name": "查看详情",
+            "type": "A",
+            "sort": 0,
+            "paths": "",
+            "component": "",
+            "perms": "app.aigc_makeup_restyle.task/detail"
+          }
+        ]
+      },
+      {
+        "source_menu_key": "aigc_makeup_restyle_template_lists",
+        "app_code": "aigc_makeup_restyle",
+        "source": "app",
+        "name": "灵感模板",
+        "type": "C",
+        "sort": 5,
+        "paths": "template",
+        "component": "apps/aigc_makeup_restyle/template",
+        "perms": "app.aigc_makeup_restyle.template/lists",
+        "children": [
+          {
+            "source_menu_key": "aigc_makeup_restyle_template_save",
+            "app_code": "aigc_makeup_restyle",
+            "source": "app",
+            "name": "保存灵感模板",
+            "type": "A",
+            "sort": 0,
+            "paths": "",
+            "component": "",
+            "perms": "app.aigc_makeup_restyle.template/save"
+          },
+          {
+            "source_menu_key": "aigc_makeup_restyle_template_delete",
+            "app_code": "aigc_makeup_restyle",
+            "source": "app",
+            "name": "删除灵感模板",
+            "type": "A",
+            "sort": 0,
+            "paths": "",
+            "component": "",
+            "perms": "app.aigc_makeup_restyle.template/delete"
+          }
+        ]
+      }
+    ],
+    "icon": "el-icon-Picture"
+  }
+]

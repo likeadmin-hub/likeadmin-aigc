@@ -1,0 +1,83 @@
+{
+  "id": "pink-dress-try-on",
+  "version": 1,
+  "name": "粉色长裙试穿记",
+  "category": "电商广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "按商品和人物参考制作15秒的穿搭试穿视频。\n核准特点：{{approved_feature}}。",
+  "story": "15秒穿搭试穿。分享者的脸和发型：{{model_appearance}}。开场穿着：{{model_styling}}。本次试穿的是服装参考图中的完整服装：{{product_details}}。换装后的正面、背面、镜中倒影与转身都展示同一套衣物，保持款式、颜色、纹理和件数一致。人物参考图只提供一个人的形象，镜里镜外都是这位分享者。\n0–0.5秒，中景平视、深景深。分享者坐在地毯上，双手拿灰蓝色快递袋，看镜头自然开口：“刚收到”。左侧暖光落地灯，右侧木质抽屉柜，白色透光窗帘在身后。\n0.5–4.5秒，中景平视。{{demo_action}} 微笑看镜头推荐：“先直接上身试一下，这个版型看起来还挺舒服的”。\n4.5–6.5秒，切换装后的全景。由侧后方微仰拍，木框全身镜里能看到正面。双手放下，对着镜子微笑，镜头缓慢推近。语气满意、略有惊喜：“上身之后比想象中更显版型”。\n6.5–7.5秒，近景微俯拍。穿着试穿服装蹲在地毯上，双手靠近膝盖，面向镜头说：“蹲下来也不卡”。\n7.5–9.5秒，中景平视。站起，双臂自然垂下，轻轻扭身展示衣物的侧面轮廓和贴合情况，轻松地说：“活动起来比较自在”。\n9.5–12.5秒，全景平视。微笑转一圈，再把双手举过头顶并自然放下。镜头完整拍到身体和衣物在动作中的变化，发丝自然随动。边做动作边说：“转一圈抬抬手，版型基本不会乱”。\n12.5–15秒，中全景平视。朝镜头走一小步，站定，双手自然垂下，微笑真诚地说：“想要好穿又好看的，真的可以试试它”。\n全片使用轻松欢快的纯音乐，保留同步普通话人声。画面底部中央逐句同步显示本镜实际台词，白色无底色的常规无衬线中文字幕，配轻微黑色阴影。暖色、低对比、高调亮度，窗外自然柔光、阴影柔和，后期干净清晰，轻微柔光。",
+  "source": {
+    "brief": "按商品和人物参考制作15秒、9:16的穿搭试穿视频。\n核准特点：{{版型舒适、活动自在、大幅动作版型不乱}}。",
+    "prompt": "图1为用户本次服装参考，款式、颜色、印花、面料外观和配件均按图1。人物身份参考其他人物图。按实际服装结构调整持握和整理位置，不添加吊带、裤装或波点；若上传连衣裙则展示同一条连衣裙，不拆为上下装。\nTimestamped prompts\n0-0.5s：中景平视镜头，深景深。一个{{长发}}{{年轻女子}}坐在室内地毯上，身穿米色长袖睡衣套装。背景是白色的透光窗帘，左侧有暖光落地灯，右侧有木质抽屉柜。年轻女子双手拿着一个{{灰蓝色的快递包装袋}}，看向镜头，嘴巴微张正在说话。\n0.5-4.5s：中景平视镜头。年轻女子双手握住图1服装两侧合适位置，将其平铺展示在自己胸前。她看着镜头，面带微笑，嘴巴在动，持续说话。背景保持不变。\n4.5-6.5s：全景微仰拍镜头。镜头从年轻女子侧后方拍摄，年轻女子站在一面带木质边框的全身镜前，背对镜头，面向镜子。她已经换上了刚才展示的图1完整服装。镜子里清晰地反射出她的正面，她微笑着看着镜子里的自己，双手自然下垂。镜头有轻微的缓慢推近。画面带有轻微的柔光滤镜效果。\n6.5-7.5s：近景微俯拍镜头。年轻女子蹲在地毯上，面向镜头。她穿着图1完整服装，双手放在膝盖附近，看着镜头说话。\n7.5-9.5s：中景平视镜头。年轻女子站立在镜头前，双手自然下垂在身体两侧。她稍微扭动身体，展示图1服装的下摆与整体贴合度，看着镜头说话。\n9.5-12.5s：全景平视镜头。年轻女子站在房间中央，先是原地转了一圈，长发随之摆动。接着她将双手高高举过头顶，然后再自然放下，展示衣服在大幅度动作下的稳定性。她全程面带微笑，看着镜头。\n12.5-15.1s：中全景平视镜头。年轻女子站在房间中央，微笑着看着镜头。她稍微向前走动了一小步，然后站定，双手自然下垂，继续对着镜头说话。\nUI / Graphic layout\nFull video： 画面底部中央持续出现白色无底色的中文字幕，字体为常规无衬线体，带有轻微的黑色阴影以增加辨识度。\nColor / Lighting\n色彩逻辑为类比色，整体色调偏暖，呈现高调亮度分布，对比度较低。核心光质为柔质散射光，主要光源模拟窗外透入的自然光，光比小，阴影柔和。背景环境明亮温馨。后期质感干净清晰，带有轻微的柔光效果。\nMusic / SFX\nFull video： 轻松欢快的纯音乐背景铺底。\nDialogue / voice-over\n0-0.5s [年轻女子]语气轻松，语速适中： 刚收到\n0.5-4.5s [年轻女子]面带微笑，语气推荐： 先直接上身试一下，这个版型看起来还挺舒服的\n4.5-6.5s [年轻女子]语气满意，略带惊喜： 上身之后比想象中更显版型\n6.5-7.5s [年轻女子]语气肯定： 蹲下来也不卡\n7.5-9.5s [年轻女子]语气轻松： 活动起来比较自在\n9.5-12.5s [年轻女子]边做动作边说，语气轻快： 转一圈抬抬手，版型基本不会乱\n12.5-15.1s [年轻女子]面带微笑，语气真诚推荐： 想要好穿又好看的，真的可以试试它"
+  },
+  "kind": "video",
+  "ratio": "9:16",
+  "quality": "768p",
+  "duration": 15,
+  "story_durations": [
+    15
+  ],
+  "sort": 71,
+  "status": 1,
+  "preview_kind": "video",
+  "reference_profile": "product_model",
+  "preferred_model_code": "minimax-h3",
+  "role_based_references": true,
+  "variables": [
+    {
+      "key": "approved_feature",
+      "label": "核准特点",
+      "default": "版型舒适、活动自在、大幅动作版型不乱"
+    },
+    {
+      "key": "product_details",
+      "label": "试穿服装",
+      "default": "浅粉色抹胸及地连衣裙，修身收腰，侧腰斜向褶裥，裙身有深浅粉色花蝶纹样，鱼尾裙摆向外展开"
+    },
+    {
+      "key": "demo_action",
+      "label": "展示衣物的动作",
+      "default": "双手轻捏抹胸上沿两端，在胸前展示整条连衣裙的正面。"
+    },
+    {
+      "key": "model_appearance",
+      "label": "人物面孔与发型",
+      "default": "成年女性，深棕色中分长卷发，脸型柔和，自然妆容"
+    },
+    {
+      "key": "model_styling",
+      "label": "换装前的穿着",
+      "default": "浅粉色长袖翻领睡衣和同色长裤，上衣带深色细滚边与胸袋"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "approved_feature": "不添加"
+  },
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/pink-dress-try-on-product-1e32a74cd4eaf8c9.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/pink-dress-try-on-model-ec0fe6746ea1f36b.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/pink-dress-try-on-preview-e5b9a3929bf5ae8e.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "id": "blue-sky-action-poster",
+  "version": 1,
+  "name": "蓝天动势广告海报",
+  "category": "品牌广告",
+  "preferred_existing_category": "电商海报",
+  "brief": "制作蓝天广角动作广告海报。\n主标题：{{main_text}}\n边栏小字：{{secondary_text}}\n底部信息：{{bottom_text}}\n动作场景：{{scene}}\n人物穿搭：{{wardrobe_style}}\n角落符号：{{accent_symbol}}",
+  "story": "Create one full-bleed editorial action poster. Use a bright outdoor photograph with clear open sky dominating a large portion of the frame. The single oversized action figure cuts diagonally across the layout and breaks through the text layer. Alternate flat graphic type with real photography. Keep the action first, oversized typography second, and microcopy third.\n\nUse the person in reference image 2 as the only model. Match their recognizable face, complexion and hair. The featured product is the item in reference image 1. Preserve its visible shape, color, material and construction. Scene: {{scene}}. Integrate the actual product naturally into this action. Adapt the grip or physical interaction to its shape and weight. Show the product prominently close to the camera, with its identifying details clear; the action and product must both read at first glance.\n\nCamera & composition: low or close wide-angle outdoors, oversized foreground scale, decisive frozen motion and one strong diagonal, with the subject cropped by at least one canvas edge.\n\nTypography: set “{{main_text}}” in massive warm-cream ultra-condensed block sans lettering behind the subject, filling over half the canvas, cropped by the frame and partially hidden by the action. Set “{{secondary_text}}” as compact white microcopy in tight editorial blocks along the side edges. Set “{{bottom_text}}” along the bottom in warm cream, emphasizing any supplied large numerals and stacked words. Print only the supplied wording and preserve its script, case and punctuation. A slash separates copy blocks and is not printed. Place one small generic “{{accent_symbol}}” mark near a top corner. Leave any empty text or mark slot blank. Use only small rules or separators as additional ornament.\n\nWardrobe: {{wardrobe_style}}. Keep the environment saturated sky-blue or cyan and neutral, with warm-cream type, crisp white microcopy, deep shadows and one vivid accent concentrated on the featured product or clothing. Keep the product’s actual colors.\n\nLighting & finish: hard midday sunlight with crisp shadows, high-contrast edges, commercial photographic realism and slight print grain. No illustration, 3D rendering, real logos, watermarks, QR codes, comic or halftone effects, dark studio scenes, muted palettes, or a tiny distant subject. Use only the product facts provided in the copy; render standalone numerals as graphic elements without adding units or inventing claims.",
+  "source": {
+    "prompt": "Create a [Aspect Ratio] full-bleed editorial action poster for [Brand Name]. The brand’s visual identity follows these must-visible traits: a bright outdoor photograph with a clear open sky dominating a large portion of the frame; enormous warm-cream extra-condensed block letters cropped by the canvas and sitting behind the main subject; one oversized action figure cutting diagonally across the layout and breaking through the text layer; a low or close wide-angle camera angle that makes the foreground feel physically imposing; secondary text, large numerals, or stacked words in cream placed along bottom and side edges; compact white editorial microcopy in short tight clusters anchored to strong grid positions; one vivid accent color concentrated on the hero product or outfit while the environment stays sky-blue and neutral; hard midday sunlight with crisp shadows and high-contrast edges; a layered structure alternating between flat graphic type and real photography; minimal ornament — only small marks, rules, or separators; a dense, kinetic layout with the action dominant, type second, and microcopy third.\\\n\\\nScene: [Subject] is [Subject Action] with [Product Or Prop] in [Location], surrounded by [Background Elements].\\\n\\\nCamera & Composition: Low or close wide-angle outdoors, oversized foreground scale, decisive frozen motion, one strong diagonal, subject cropped by at least one canvas edge.\\\n\\\nTypography: Place massive warm-cream ultra-condensed block sans lettering reading [Main Text] behind the subject, filling over half the canvas, cropped by the frame and partially hidden by the action. Add compact white microcopy reading [Secondary Text] in tight editorial blocks. Include a small generic [Accent Symbol] mark and bottom information clusters in cream.\\\n\\\nWardrobe: [Wardrobe Style]. Brand colors: saturated sky-blue or cyan dominant, warm cream type, crisp white microcopy, deep shadows, one vivid accent on the hero prop or wardrobe.\\\n\\\nLighting & Finish: Hard midday sun, crisp shadows, high-contrast commercial photo realism, slight print-grain texture. No illustration, 3D rendering, real logos, or watermarks.\\\n\\\nAvoid: [Source Content To Avoid]. Also exclude: real brand logos, watermarks, QR codes, comic or halftone effects, 3D renders, dark studio scenes, muted palettes, or a tiny distant subject.\\\n\\\nGenerate as a 4K ultra-high-resolution raster image."
+  },
+  "kind": "image",
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "4k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 53,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "main_text",
+      "label": "主标题",
+      "default": "GOOD MOVE"
+    },
+    {
+      "key": "secondary_text",
+      "label": "边栏小字",
+      "default": "THIS ISN’T LUCK. THIS IS FUEL. / MATCHA THAT MOVES WITH YOU. / ICED MATCHA"
+    },
+    {
+      "key": "bottom_text",
+      "label": "底部信息",
+      "default": "19 / 72 / YOU GOT THIS"
+    },
+    {
+      "key": "scene",
+      "label": "动作场景",
+      "default": "模特在露天混凝土滑板场跃过镜头，屈膝腾空并将商品递近镜头；背景有碗池边缘、少量棕榈树和云"
+    },
+    {
+      "key": "wardrobe_style",
+      "label": "人物穿搭",
+      "default": "白色宽松短袖、深绿棒球帽和宽松滑板裤、绿白条纹高筒袜、无标识绿白滑板鞋"
+    },
+    {
+      "key": "accent_symbol",
+      "label": "角落符号",
+      "default": "八芒星"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "secondary_text": "MAKE YOUR MOVE. / TAKE IT OUTSIDE.",
+    "wardrobe_style": "白色宽松短袖、深色宽松运动裤、无标识帽和滑板鞋，穿搭以中性色衬托商品"
+  },
+  "role_based_references": true,
+  "reference_profile": "direct_product_model",
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/blue-sky-action-poster-product-44c7250b27240888.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/blue-sky-action-poster-model-d305516bde630a0d.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/blue-sky-action-poster-preview-543d5639bb1be2e0.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

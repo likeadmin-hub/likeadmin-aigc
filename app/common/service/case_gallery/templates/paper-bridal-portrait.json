@@ -1,0 +1,51 @@
+{
+  "id": "paper-bridal-portrait",
+  "version": 2,
+  "name": "纸上成真 · 东方嫁衣",
+  "category": "品牌广告",
+  "preferred_existing_category": "人物写真",
+  "brief": "上传清晰的人脸照片，将原画中新娘的面容换成照片中的人。可补充同一人的其他角度。",
+  "source": {
+    "prompt": "生成一张《纸上成真 · 东方嫁衣》风格图片，4:5 竖版。\n\n主题为[主题]。画面是一张高级米白色嫁衣设定稿纸夹在木质画板上，放在温暖木色设计工作台。主体是一位写实中国新娘从纸上的嫁衣设定稿中自然苏醒。\n\n人物必须非常写实，像真实人物摄影，皮肤白皙但自然，有真实皮肤纹理，不要动漫感、硅胶感、塑料皮肤。眼神与镜头有互动，端庄动人，像刚从嫁衣手稿中醒来。\n\n人物上半身明显从纸面立起来，不是平面插画。头部、肩颈、胸腔、腰部、手臂和手部有真实体积、空间高度 and 自然投影。一只手轻撑纸面，形成“纸上成真”的错觉。\n\n人物比例修长但自然，约 7–7.5 头身。腿部、小腿和脚部保持写实质感和自然结构，不要线稿化，不要小腿过细或过粗，不要下半身过短。\n\n服饰为东方嫁衣高定设计，具有中式婚嫁的端庄、高雅和仪式感。可包含凤冠、霞帔、龙凤纹、盘扣、刺绣、团扇、披帛、珍珠发饰、金线边饰等元素。颜色连续统一，主色明确，不要斑驳杂乱。\n\n画面过渡方式：人物上半身、腿部和主要嫁衣为完整写实成品；裙摆、霞帔、披帛或衣摆主体保持偏写实或淡彩手绘质感；只有裙角、披帛尾端、衣摆末端和右下角铅笔正在绘制的位置保留未完成铅笔线条。\n\n纸面所有文字、箭头、注释、小图案都必须是铅笔手写草稿风，不要印刷体，不要 LOOK 编号。可写：凤冠结构、霞帔走势、龙凤纹样、盘扣位置、裙摆走势、裙角未完成。\n\n桌面加入红金色卡、珍珠配件、刺绣布样、金线布片、铅笔、针管笔、陶瓷茶杯、小型纹样草图卡片。整体写实、清晰、高级、端庄、高雅，真实纸张纹理，准确阴影，干净构图。\n\n避免卡通、动漫脸、硅胶皮肤、影楼感、廉价戏服、文字乱码、印刷字体、人体比例错误、脚部异常、全身平面画、手绘区域过大、颜色斑驳、低清晰度。"
+  },
+  "kind": "image",
+  "ratio": "4:5",
+  "duration": 0,
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2-pro",
+  "sort": 63,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [],
+  "role_based_references": true,
+  "reference_profile": "single_character",
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/paper-bridal-portrait-character-762aa78c5a768e4a.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/paper-bridal-portrait-preview-87973310e5005afd.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "mask": {
+      "uri": "uploads/builtin/case-gallery-shared/paper-bridal-portrait-mask-c92cb8604c91e90a.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  },
+  "story": "生成一张《纸上成真 · 东方嫁衣》风格图片。\n\n主题为东方嫁衣。画面是一张高级米白色嫁衣设定稿纸夹在木质画板上，放在温暖木色设计工作台。主体是一位写实新娘（相貌以第二张人物参考照为准）从纸上的嫁衣设定稿中自然苏醒。\n\n人物必须非常写实，像真实人物摄影，皮肤保留参考人物自然的肤色，有真实皮肤纹理，不要动漫感、硅胶感、塑料皮肤。眼神与镜头有互动，端庄动人，像刚从嫁衣手稿中醒来。\n\n人物上半身明显从纸面立起来，不是平面插画。头部、肩颈、胸腔、腰部、手臂和手部有真实体积、空间高度 and 自然投影。一只手轻撑纸面，形成“纸上成真”的错觉。\n\n人物比例修长但自然，约 7–7.5 头身。腿部、小腿和脚部保持写实质感和自然结构，不要线稿化，不要小腿过细或过粗，不要下半身过短。\n\n服饰为东方嫁衣高定设计，具有中式婚嫁的端庄、高雅和仪式感。可包含凤冠、霞帔、龙凤纹、盘扣、刺绣、团扇、披帛、珍珠发饰、金线边饰等元素。颜色连续统一，主色明确，不要斑驳杂乱。\n\n画面过渡方式：人物上半身、腿部和主要嫁衣为完整写实成品；裙摆、霞帔、披帛或衣摆主体保持偏写实或淡彩手绘质感；只有裙角、披帛尾端、衣摆末端和右下角铅笔正在绘制的位置保留未完成铅笔线条。\n\n纸面所有文字、箭头、注释、小图案都必须是铅笔手写草稿风，不要印刷体，不要 LOOK 编号。可写：凤冠结构、霞帔走势、龙凤纹样、盘扣位置、裙摆走势、裙角未完成。\n\n桌面加入红金色卡、珍珠配件、刺绣布样、金线布片、铅笔、针管笔、陶瓷茶杯、小型纹样草图卡片。整体写实、清晰、高级、端庄、高雅，真实纸张纹理，准确阴影，干净构图。\n\n避免卡通、动漫脸、硅胶皮肤、影楼感、廉价戏服、文字乱码、印刷字体、人体比例错误、脚部异常、全身平面画、手绘区域过大、颜色斑驳、低清晰度。",
+  "allow_prompt_enhancement": false
+}

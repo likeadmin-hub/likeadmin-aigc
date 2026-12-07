@@ -35,6 +35,7 @@ final class MarketGenerationRequest
     public static function payload(array $snapshot, array $request, bool $deferMissingPrompt = false): array
     {
         $metadata = self::metadata($snapshot);
+        if (!empty($metadata['_ideogram_character_auto'])) $request = IdeogramCharacterGeneration::normalizeRequest($request);
         $mode = MarketGenerationMaterials::select($metadata, $request);
         $schema = MarketGenerationNativeContract::schema($metadata, (string)($mode['native_mode'] ?? '')) ?: MarketGenerationSchema::array($metadata['params_schema'] ?? []);
         if (isset($schema['properties']) && isset($metadata['params_schema']['generation_type'])) $schema['properties']['generation_type'] = $metadata['params_schema']['generation_type'];

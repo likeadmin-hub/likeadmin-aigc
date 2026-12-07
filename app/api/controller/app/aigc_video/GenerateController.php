@@ -4,6 +4,8 @@ namespace app\api\controller\app\aigc_video;
 
 use app\api\controller\BaseApiController;
 use app\common\service\app\aigc_video\AigcVideoService;
+use app\common\service\case_gallery\CaseRemixGeneration;
+use app\common\service\case_gallery\CaseRemixModelQuoteException;
 use Exception;
 use think\facade\Log;
 use Throwable;
@@ -13,8 +15,10 @@ class GenerateController extends BaseApiController
     public function estimate()
     {
         try {
-            $result = AigcVideoService::estimate((int)$this->request->tenantId, $this->request->post());
+            $result = CaseRemixGeneration::estimate((int)$this->request->tenantId, 'video', $this->request->post(), (int)$this->userId);
             return $this->success('估价成功', $result);
+        } catch (CaseRemixModelQuoteException $e) {
+            return $this->fail($e->getMessage(), ['retry_remix_model'=>true]);
         } catch (Throwable $e) {
             return $this->fail($this->formatSubmitError($e));
         }
@@ -23,8 +27,13 @@ class GenerateController extends BaseApiController
     public function index()
     {
         try {
-            $result = AigcVideoService::generate((int)$this->request->tenantId, $this->userId, $this->request->post());
+            $tenant = (int)$this->request->tenantId;
+            $request = $this->request->post();
+            $params = CaseRemixGeneration::prepareSubmission($tenant, 'video', $request, (int)$this->userId, $displayBrief);
+            $result = AigcVideoService::generate($tenant, $this->userId, $params, null, $displayBrief);
             return $this->success('生成成功', $result);
+        } catch (CaseRemixModelQuoteException $e) {
+            return $this->fail($e->getMessage(), ['retry_remix_model'=>true]);
         } catch (Throwable $e) {
             return $this->fail($this->formatSubmitError($e));
         }

@@ -1,0 +1,67 @@
+{
+  "id": "custom_3c7d8cf3674a0413fffa7287",
+  "version": 5,
+  "category": "电商广告",
+  "name": "高机位悬浮商品一把抓住",
+  "brief": "参考上传的商品图和模特图，制作一段 9 秒的街头商品广告。镜头从高处俯拍，模特走入画面并一把抓住悬浮的商品。",
+  "story": "用固定高机位拍摄一支写实街头广告。商品外观：{{product_details}}。标识：{{brand_mark}}。保持商品真实尺寸，按本次商品图表现形态、材质、包装及可见内容物。模特脸部与发型：{{model_appearance}}。服饰与配饰：{{model_styling}}。衣着优先采用本次模特图和用户说明；缺少穿搭信息时用简洁运动装。傍晚暖光照着扇形石板路、石墙和绿植，地面留出清晰长影。\n\n相机离地约 2.5 米，始终向下约 35 度，商品先在近处中央悬停，距地约 1.6 米，展示面朝向镜头。\n0–2 秒：模特从左下方跑进画面，在商品后方停住抬头。前景商品清楚，人物与路面形成距离。\n2–4 秒：模特抬起右臂，五指由张开到合拢，抓稳商品侧面。画面连续呈现肩、臂、手腕和手指。握住后，商品随手移动，左臂自然垂放。\n4–6 秒：把商品带回胸前。饮品按实际可见的吸管、杯口或瓶口自然喝一口；其他商品转向镜头呈现真实细节。\n6–9 秒：模特点头，将展示面转正，走出右下方。最后相机仍固定在原地，在空下来的石板路上停一拍。\n\n声音保留脚步、街道环境与商品接触声。画面用商品本身的标识，整段靠动作完成叙事。",
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 9,
+  "sort": 91,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "真实包装、材质、结构、配色及可见内容物以本次商品图为准"
+    },
+    {
+      "key": "brand_mark",
+      "label": "商品标识",
+      "default": "按商品图保留可明确辨认的标识，模糊位置留白"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特脸部与发型",
+      "default": "按本次模特参考图保持脸部外观与发型"
+    },
+    {
+      "key": "model_styling",
+      "label": "模特穿搭",
+      "default": "优先沿用本次模特参考图中清楚可见的服装和配饰"
+    }
+  ],
+  "quality": "768p",
+  "reference_profile": "product_model",
+  "preferred_model_code": "minimax-h3",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/660bab0846867f2e84d50e9a2b6e9990c095b4706b6dbfb66dfa9b606e08430d.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/48fb60590224ae121fbdbcdbee2464e22fb730f729589f3d92e6924d9a68dc2e.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/high-angle-floating-product-preview-58a0d060da0a838a.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

@@ -7,21 +7,29 @@ use RuntimeException;
 
 class LatestNewsService
 {
-    public static function lists(int $tenantId, bool $public = false): array
+    public static function lists(int $tenantId, bool $public = false, bool $home = false): array
     {
         if ($tenantId <= 0) { return []; }
-        $raw = TenantConfig::where(['tenant_id' => $tenantId, 'type' => 'system_default', 'name' => 'latest_news'])->value('value');
-        $rows = $raw === null ? json_decode(file_get_contents(__DIR__ . '/latest-news-defaults.json'), true) : json_decode($raw, true);
-        $rows = self::curateReferenceNews(is_array($rows) ? $rows : []);
+        $where = ['tenant_id' => $tenantId, 'type' => 'system_default'];
+        $raw = TenantConfig::where($where + ['name' => $home ? 'home_banners' : 'latest_news'])->value('value');
+        if ($home) {
+            $rows = $raw === null
+                ? HomeHighlightsService::initialBanners(TenantConfig::where($where + ['name' => 'latest_news'])->value('value'))
+                : json_decode($raw, true);
+        } else {
+            $rows = $raw === null ? json_decode(file_get_contents(__DIR__ . '/latest-news-defaults.json'), true) : json_decode($raw, true);
+            $rows = self::curateReferenceNews(is_array($rows) ? $rows : []);
+        }
+        $rows = is_array($rows) ? $rows : [];
         if ($public) { $rows = array_values(array_filter($rows, fn($row) => !empty($row['enabled']))); }
         foreach ($rows as &$row) {
-            $row['media_url'] = FileService::getFileUrlByStorage($row['media_url'], $row['storage_scope'] ?? '', $row['storage_engine'] ?? '', $row['storage_domain'] ?? '');
+            $row['media_url'] = FileService::getFileUrlByStorage($row['media_url'], $row['storage_scope'] ?? '', $row['storage_engine'] ?? '', $row['storage_domain'] ?? '', $tenantId);
             $row['poster'] = empty($row['poster']) ? '' : FileService::getFileUrl($row['poster']);
         }
         return $rows;
     }
 
-    public static function save(int $tenantId, array $rows): void
+    public static function save(int $tenantId, array $rows, bool $home = false): void
     {
         if ($tenantId <= 0) { throw new RuntimeException('租户不存在'); }
         if (count($rows) > 100) { throw new RuntimeException('最多配置100条动态'); }
@@ -48,7 +56,7 @@ class LatestNewsService
             if ($extension !== '' && !in_array($extension, $extensions, true)) { throw new RuntimeException('素材仅支持所选类型的图片或视频'); }
             $poster = trim((string)($row['poster'] ?? ''));
             if ($poster !== '' && !self::safeMedia($poster)) { throw new RuntimeException('封面地址无效'); }
-            $clean[] = [
+            $item = [
                 'id' => substr((string)($row['id'] ?? bin2hex(random_bytes(8))), 0, 64),
                 'title' => $title, 'media_url' => $media, 'media_type' => $type, 'poster' => $poster,
                 'enabled' => empty($row['enabled']) ? 0 : 1,
@@ -57,6 +65,11 @@ class LatestNewsService
                 'storage_engine' => substr((string)($row['storage_engine'] ?? ''), 0, 32),
                 'storage_domain' => substr((string)($row['storage_domain'] ?? ''), 0, 255),
             ];
+            $clean[] = $item;
+        }
+        if ($home) {
+            HomeHighlightsService::store($tenantId, 'home_banners', $clean);
+            return;
         }
         $where = ['tenant_id' => $tenantId, 'type' => 'system_default', 'name' => 'latest_news'];
         $record = TenantConfig::where($where)->findOrEmpty();
@@ -85,7 +98,7 @@ class LatestNewsService
         return $result;
     }
 
-    private static function safeMedia(string $url): bool
+    public static function safeMedia(string $url): bool
     {
         return $url !== '' && !preg_match('~[\\\\\x00-\x20]~', $url) && (preg_match('~^https?://~i', $url) ? (bool)filter_var($url, FILTER_VALIDATE_URL) : (bool)preg_match('~^/?(?:uploads|storage|resource)/~', $url));
     }

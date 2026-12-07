@@ -1,0 +1,44 @@
+{
+  "id": "direct-flash-party-grid",
+  "version": 1,
+  "name": "直闪派对九宫格写真",
+  "category": "品牌广告",
+  "preferred_existing_category": "人物写真",
+  "brief": "上传主角照片，拍一张直闪派对九宫格。九格都沿用照片里的人物相貌、发型、妆容和穿搭。可补充同一人的其他角度。",
+  "source": {
+    "prompt": "3x3 Photo Collage / 9-Panel Grid.\",\n      \"layout\": \"Nine vertical portrait images arranged in a square grid.\",\n      \"consistency\": \"Same subject, same outfit, and same lighting across all 9 panels.\"\n    },\n    \"aesthetic_style\": {\n      \"theme\": \"Gen Z Home Party / 'Maiden Pavilion' Photoshoot.\",\n      \"lighting_technique\": \"Direct On-Camera Flash (Hard Light).\",\n      \"visuals\": \"High contrast, sharp shadows, chaotic fun, vibrant colors against a white background.\"\n    },\n    \"subject_details\": {\n      \"appearance\": \"Young Asian woman, fair skin, long dark wavy hair with volume.\",\n      \"outfit\": \"White floral camisole top, blue denim shorts.\",\n      \"makeup\": \"Heavy pink blush (Igari style), red lips, glitter on cheeks.\"\n    },\n    \"environment_and_props\": {\n      \"background\": \"White wall with taped photos, white bed sheets.\",\n      \"decor\": \"Silver disco balls (various sizes), colorful metallic confetti scattered everywhere, brown teddy bear, pink retro corded phone.\"\n    },\n    \"panel_pose_breakdown\": {\n      \"1_top_left\": \"Lying on stomach (prone), resting chin on crossed arms, looking at camera. Confetti in hair.\",\n      \"2_top_center\": \"Top-down view lying on back, winking one eye, making a peace sign near face. Hair fanned out.\",\n      \"3_top_right\": \"Sitting sideways, knees bent, laughing candidly while throwing a handful of confetti in the air.\",\n      \"4_middle_left\": \"Leaning upper body over a large silver disco ball, looking intensely at the camera.\",\n      \"5_middle_center\": \"Close-up portrait. Hands touching cheeks in a 'surprised' or 'shy' gesture. Confetti stuck to cheeks.\",\n      \"6_middle_right\": \"Lying on back amongst the disco balls, one arm reaching up towards the ceiling/camera.\",\n      \"7_bottom_left\": \"Upside-down perspective (head at bottom of frame), playful expression, hair cascading down.\",\n      \"8_bottom_center\": \"Sitting cross-legged (Lotus position), hugging the brown teddy bear tight, pouting slightly.\",\n      \"9_bottom_right\": \"Sitting up, holding the pink retro telephone receiver to ear, looking sideways as if listening to gossip.\"\n    },\n    \"camera_technical_values\": {\n      \"focal_length\": \"35mm (Versatile environmental portrait lens).\",\n      \"aperture\": \"f/5.6 (Ensures subject and props are in focus).\",\n      \"shutter_speed\": \"1/200s (Flash sync to freeze confetti motion).\",\n      \"iso\": \"ISO 200.\",\n      \"lighting\": \"Hard flash creates a distinct drop shadow behind the subject on the white wall and specular highlights on the disco balls.\"\n    }\n  },\n  \"midjourney_string\": \"3x3 photo grid collage of a cute Asian girl at a home party, wearing white floral top and"
+  },
+  "kind": "image",
+  "ratio": "1:1",
+  "duration": 0,
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2.6",
+  "sort": 60,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [],
+  "role_based_references": true,
+  "reference_profile": "single_character",
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/direct-flash-party-grid-character-a19162c144707d32.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/direct-flash-party-grid-preview-4ce61159a749e749.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  },
+  "story": "{\n    \"composition\": {\n      \"format\": \"3x3 Photo Collage / 9-Panel Grid.\",\n      \"layout\": \"Nine vertical portrait images arranged in a square grid.\",\n      \"consistency\": \"Same subject, same outfit, and same lighting across all 9 panels.\"\n    },\n    \"aesthetic_style\": {\n      \"theme\": \"Gen Z Home Party / 'Maiden Pavilion' Photoshoot.\",\n      \"lighting_technique\": \"Direct On-Camera Flash (Hard Light).\",\n      \"visuals\": \"High contrast, sharp shadows, chaotic fun, vibrant colors against a white background.\"\n    },\n    \"subject_details\": {\n      \"appearance\": \"Use the person in the first uploaded character photo in all nine panels. Match their visible facial features, skin tone, body proportions, hair color, texture, length and hairstyle. Additional photos, if supplied, show the same person and only clarify details. Use the poses, lighting and props specified for each panel.\",\n      \"outfit\": \"Match the clothing and worn accessories visible in the primary character photo, including their colors, materials and fit. Keep the same outfit across the nine panels. For clothing outside the reference crop, use a simple matching continuation consistently.\",\n      \"makeup\": \"Match the visible makeup or bare-faced look in the character photo across all nine panels.\"\n    },\n    \"environment_and_props\": {\n      \"background\": \"White wall with taped photos, white bed sheets.\",\n      \"decor\": \"Silver disco balls (various sizes), colorful metallic confetti scattered everywhere, brown teddy bear, pink retro corded phone.\"\n    },\n    \"panel_pose_breakdown\": {\n      \"1_top_left\": \"Lying on stomach (prone), resting chin on crossed arms, looking at camera. Confetti in the hair if visible, or beside the head on the sheet.\",\n      \"2_top_center\": \"Top-down view lying on back, winking one eye, making a peace sign near face. Let loose hair fan out only if its actual length and style allow it.\",\n      \"3_top_right\": \"Sitting sideways, knees bent, laughing candidly while throwing a handful of confetti in the air.\",\n      \"4_middle_left\": \"Leaning upper body over a large silver disco ball, looking intensely at the camera.\",\n      \"5_middle_center\": \"Close-up portrait. Hands touching cheeks in a 'surprised' or 'shy' gesture. Confetti stuck to cheeks.\",\n      \"6_middle_right\": \"Lying on back amongst the disco balls, one arm reaching up towards the ceiling/camera.\",\n      \"7_bottom_left\": \"Upside-down perspective (head at bottom of frame), playful expression, hair falling naturally according to the length and style in the reference.\",\n      \"8_bottom_center\": \"Sitting cross-legged (Lotus position), hugging the brown teddy bear tight, pouting slightly.\",\n      \"9_bottom_right\": \"Sitting up, holding the pink retro telephone receiver to ear, looking sideways as if listening to gossip.\"\n    },\n    \"camera_technical_values\": {\n      \"focal_length\": \"35mm (Versatile environmental portrait lens).\",\n      \"aperture\": \"f/5.6 (Ensures subject and props are in focus).\",\n      \"shutter_speed\": \"1/200s (Flash sync to freeze confetti motion).\",\n      \"iso\": \"ISO 200.\",\n      \"lighting\": \"Hard flash creates a distinct drop shadow behind the subject on the white wall and specular highlights on the disco balls.\"\n    }\n}",
+  "allow_prompt_enhancement": false
+}

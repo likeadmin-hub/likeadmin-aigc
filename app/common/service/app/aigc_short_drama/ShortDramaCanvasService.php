@@ -497,7 +497,7 @@ class ShortDramaCanvasService
     public static function submitAgentAutoNode(int $tenantId, int $userId, int $canvasId, string $nodeId): string
     {
         $document=self::ownedDocument($tenantId,$userId,$canvasId);
-        $nodes=GraphService::registeredUploadNodes($document,self::decode((string)($document['nodes_json']??'[]')));
+        $nodes=GraphService::referenceNodes($document,self::decode((string)($document['nodes_json']??'[]')));
         $edges=self::decode((string)($document['edges_json']??'[]'));
         $target=null;
         foreach ($nodes as $node) if ((string)($node['id']??'')===$nodeId) {$target=$node;break;}
@@ -919,7 +919,7 @@ class ShortDramaCanvasService
      * request input without allowing browser-supplied IDs or URLs. */
     private static function withGraphReferenceInputs(array $document,string $nodeId,array $params): array
     {
-        $nodes=GraphService::registeredUploadNodes($document,self::decode((string)($document['nodes_json']??'[]')));
+        $nodes=GraphService::referenceNodes($document,self::decode((string)($document['nodes_json']??'[]')));
         $edges=self::decode((string)($document['edges_json']??'[]'));
         $context=self::agentAutoDependencyState($nodes,$edges,$nodeId);
         if (($context['state']??'waiting')==='blocked') throw new Exception('前序或引用节点生成失败，请先重试前序节点');
@@ -1603,6 +1603,7 @@ class ShortDramaCanvasService
             $current = self::ownedDocument((int)$row['tenant_id'], (int)$row['user_id'], (int)$row['id'], true);
             return self::formatDocument($current, true, true);
         }
+        $data['nodes'] = GraphService::generatedReferenceNodes($row, $data['nodes']);
         $data['runs'] = array_values($latest);
         $data['recovery_pending_node_ids'] = array_values($pendingRecovery);
         return $data;

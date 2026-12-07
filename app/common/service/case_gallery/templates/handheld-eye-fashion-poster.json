@@ -1,0 +1,92 @@
+{
+  "id": "handheld-eye-fashion-poster",
+  "version": 1,
+  "name": "手持产品遮眼时尚海报",
+  "category": "品牌广告",
+  "preferred_existing_category": "电商海报",
+  "brief": "以商品图和人物图制作手持产品遮住一只眼睛的时尚海报。\n顶部品牌：{{top_brand}}\n底部主标题：{{bottom_title}}\n底部副标题：{{bottom_tagline}}",
+  "source": {
+    "prompt": "A stunning high-fashion advertisement photo of a young woman wearing a deep teal oversized hoodie with black and white geometric stripe accents, holding an OPPO Find X9 Ultra smartphone up to cover her left eye, phone back facing the camera showcasing the Hasselblad quad-camera system with premium Moonlight Silver glass back, deep midnight teal solid background, OPPO logo in clean white badge at top center, bold white text at bottom reads 'Find X9 Ultra — See Further. Shoot Sharper.', dramatic cinematic studio lighting, ultra sharp, 4K commercial photography quality, editorial fashion campaign style, professional color grading, luxury tech advertisement aesthetic, portrait orientation 3:4"
+  },
+  "kind": "image",
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2.6",
+  "sort": 65,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "person",
+      "label": "人物",
+      "default": "a young woman"
+    },
+    {
+      "key": "possessive",
+      "label": "人物指代",
+      "default": "her"
+    },
+    {
+      "key": "product",
+      "label": "手持产品",
+      "default": "an OPPO Find X9 Ultra smartphone"
+    },
+    {
+      "key": "product_view",
+      "label": "产品展示面",
+      "default": "phone back"
+    },
+    {
+      "key": "product_details",
+      "label": "产品可见细节",
+      "default": "the Hasselblad quad-camera system with premium Moonlight Silver glass back"
+    },
+    {
+      "key": "top_brand",
+      "label": "顶部品牌文字",
+      "default": "OPPO"
+    },
+    {
+      "key": "bottom_title",
+      "label": "底部主标题",
+      "default": "Find X9 Ultra"
+    },
+    {
+      "key": "bottom_tagline",
+      "label": "底部副标题",
+      "default": "See Further. Shoot Sharper."
+    }
+  ],
+  "role_based_references": true,
+  "reference_profile": "handheld_poster",
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/handheld-eye-fashion-poster-product-ef2a9baf74bc9658.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/handheld-eye-fashion-poster-preview-15b6b5cbacc0ed7c.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/handheld-eye-fashion-poster-model-e2b6be2accd8c779.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  },
+  "story": "A stunning high-fashion advertisement photo of {{person}} wearing a deep teal oversized hoodie with black and white geometric stripe accents, holding {{product}} up to cover {{possessive}} left eye, {{product_view}} facing the camera showcasing {{product_details}}, deep midnight teal solid background, {{top_brand}} logo in clean white badge at top center, bold white text at bottom reads '{{bottom_title}} — {{bottom_tagline}}', dramatic cinematic studio lighting, ultra sharp, 4K commercial photography quality, editorial fashion campaign style, professional color grading, luxury tech advertisement aesthetic",
+  "allow_prompt_enhancement": false
+}

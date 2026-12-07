@@ -1,0 +1,88 @@
+{
+  "id": "kiwi-torn-paper-drink-poster",
+  "version": 1,
+  "name": "奇异果清爽饮料罐海报",
+  "category": "品牌广告",
+  "brief": "商品居中，横向撕纸开口从商品后方穿过。AUTO 随参考图，右下文案填 AUTO 时使用卖点，OMIT 留空。\n商品名称：{{product_name}}\n撕口素材：{{reveal_contents}}\n纸底配色：{{paper_palette}}\n顶部标题：{{headline}}\n左下文案：{{cta}}\n右下文案：{{side_copy}}\n卖点：{{selling_points}}",
+  "story": "制作一张独立的竖版商业产品海报。第一张商品参考图是主体的唯一外观依据。本次商品名称为“{{product_name}}”，AUTO 表示以参考图中的商品为准。保留商品真实的容器形状、比例、材质、颜色、现有图案、品牌和可辨认的包装文字。后续参考图只补充同款的其他角度、材质或细节。让一个商品垂直居中、正面朝镜头，完整展示在画面最前层，包装字样和产品边缘保持清楚。商品名称是主体说明，只有它已经印在包装上或出现在下面指定的海报文案里时才显示为文字。\n\n中下部作一道横贯两侧的宽撕纸开口，从商品后面穿过。用有厚度的纸纤维、不规则浅色断面和真实落影做出上下两条开口边缘，呈现前景商品、纸层和缝内内容的三层关系。缝内内容使用“{{reveal_contents}}”，只出现在开口里。AUTO 表示只使用参考图上明确可辨的口味或配料。果味清楚时可用该果实的真实果片或近景。其余商品使用协调的纸层、色块或与外包装相呼应的中性材质纹理。保持产品表面完整，撕纸和缝内内容不覆盖标签。配色使用“{{paper_palette}}”，AUTO 表示取自商品可见颜色，再配能衬托商品轮廓、保证文字可读的深浅纸色和字色。背景要能看见哑光纸纤维纹理，保留柔和的方向性光线和自然接触阴影。\n\n顶部居中排“{{headline}}”，使用大号复古粗字、厚实的挤出层和向右下方的立体阴影。左下排“{{cta}}”，用较小的手写风格，留开商品轮廓。右下文字为“{{side_copy}}”，使用紧凑的粗无衬线，分行并与左下对齐。本次卖点为“{{selling_points}}”。仅在右下文字为 AUTO 时，使用当前卖点作为右下文案。右下文字有明确内容时按该内容逐字排版。OMIT 表示把对应文字留空；卖点为 OMIT 且右下为 AUTO 时也留空。带前后空格的斜杠用于分行。按用户提供的文字和语言排版，使用能显示相应字形的同风格字体。不要新增价格、产地、配料、营养、功效或容量宣传；商品自身可辨的包装原字可照实保留。成品保持完整海报，不加人物、外框、界面元素或水印。",
+  "source": {
+    "prompt": "请帮我生成一张图片：奇异果风味饮料罐的商业海报，3:4竖版。\n商品细节：{{淡奶油绿罐身、撕纸拼贴露出新鲜奇异果切片、橄榄绿纸质背景}}。\n卖点：天然萃取、清爽补水。"
+  },
+  "kind": "image",
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "1k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 43,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "product_name",
+      "label": "商品名称",
+      "default": "奇异果风味饮料罐"
+    },
+    {
+      "key": "reveal_contents",
+      "label": "撕口素材",
+      "default": "新鲜奇异果切片"
+    },
+    {
+      "key": "paper_palette",
+      "label": "纸底配色",
+      "default": "橄榄绿纸底、奶油白字、深橄榄绿阴影"
+    },
+    {
+      "key": "headline",
+      "label": "顶部标题",
+      "default": "New"
+    },
+    {
+      "key": "cta",
+      "label": "左下文案",
+      "default": "Order / Now"
+    },
+    {
+      "key": "side_copy",
+      "label": "右下文案",
+      "default": "FRESH / KIWI / INFUSED / WATER"
+    },
+    {
+      "key": "selling_points",
+      "label": "卖点",
+      "default": "天然萃取、清爽补水"
+    }
+  ],
+  "product_replacement_fallbacks": {
+    "product_name": "AUTO",
+    "reveal_contents": "AUTO",
+    "paper_palette": "AUTO",
+    "headline": "Featured",
+    "side_copy": "AUTO",
+    "selling_points": "OMIT"
+  },
+  "role_based_references": true,
+  "reference_profile": "product_photo",
+  "product_image_only": true,
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/kiwi-torn-paper-drink-poster-product-32e63d3e9a720b91.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/kiwi-torn-paper-drink-poster-preview-e70eb96277f1a1c3.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

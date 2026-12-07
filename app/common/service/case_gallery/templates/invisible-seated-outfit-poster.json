@@ -1,0 +1,66 @@
+{
+  "id": "invisible-seated-outfit-poster",
+  "version": 1,
+  "name": "无形坐姿概念海报",
+  "category": "品牌广告",
+  "preferred_existing_category": "电商海报",
+  "brief": "用衣鞋参考图制作无形坐姿海报。\n手写标题：{{script_title}}\n衬线标题：{{serif_title}}\n四角小字（用 / 分隔）：{{corner_copy}}\n椅子样式：{{chair_style}}",
+  "story": "Create one minimalist conceptual fashion editorial poster, studio shot on a clean off-white seamless background.\n\nCenter one chair: {{chair_style}}. Arrange the garments in reference image 1 in a coherent seated shape on the chair, with natural drape, believable fabric folds, contact shadows and an empty opening at any neckline and sleeves. Preserve the actual garment types, layers, colors, textiles and visible details. If shoes are shown as part of the outfit, place that same pair neatly on the floor in front of the chair. Leave the foreground clear when the outfit has no shoes. Do not add missing garments or accessories. Use the chair, fabric and negative space to create the illusion of an invisible seated person. No visible person, skin, face, hands, mannequin, hanger or transparent body silhouette.\n\nSet the large text behind the chair in two stacked lines. Use “{{script_title}}” in a flowing luxury cursive display face with a dark accent drawn from the chair. Use “{{serif_title}}” below it in a bold dark editorial serif. Keep the exact supplied script, punctuation and case, and keep the typography subordinate to the seated outfit where the two overlap.\n\nSet small subtle corner copy from “{{corner_copy}}”, with slash-separated phrases assigned in this order: top left, top right, bottom left, bottom right. The slashes are separators and must not be printed. Leave unused corners clean. Print only the supplied lettering. Preserve the soft cinematic studio lighting, muted tones, clear margins, surreal emotional atmosphere and a clean, premium high-fashion magazine composition.",
+  "source": {
+    "prompt": "Minimalist conceptual fashion editorial poster, studio shot on a clean off-white seamless background. A glossy deep blue modern lounge chair placed in the center, with an oversized beige trench coat and tailored charcoal trousers draped naturally over it, creating the illusion of an invisible person sitting there. Polished brown leather loafers placed neatly on the floor in front of the chair. Large elegant typography behind the chair reading “LOST IN SILENCE” — “Lost” in flowing luxury cursive script, “IN SILENCE” in bold serif uppercase. Small subtle text in the corners like “quiet mind,” “fading identity,” “empty presence,” and “distant thoughts.” High-fashion magazine cover aesthetic, cinematic soft lighting, muted tones, surreal emotional atmosphere, clean composition, luxury editorial styling, premium fashion campaign look, artistic and symbolic."
+  },
+  "kind": "image",
+  "ratio": "3:4",
+  "duration": 0,
+  "quality": "2k",
+  "preferred_model_code": "gpt-image-2-fast",
+  "sort": 49,
+  "status": 1,
+  "preview_kind": "image",
+  "variables": [
+    {
+      "key": "script_title",
+      "label": "手写标题",
+      "default": "Lost"
+    },
+    {
+      "key": "serif_title",
+      "label": "衬线标题",
+      "default": "IN SILENCE"
+    },
+    {
+      "key": "corner_copy",
+      "label": "四角小字",
+      "default": "QUIET MIND / FADING IDENTITY / EMPTY PRESENCE / DISTANT THOUGHTS"
+    },
+    {
+      "key": "chair_style",
+      "label": "椅子样式",
+      "default": "亮面深蓝色现代休闲椅"
+    }
+  ],
+  "role_based_references": true,
+  "reference_profile": "product_photo",
+  "product_image_only": true,
+  "allow_prompt_enhancement": false,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/invisible-seated-outfit-poster-product-d8be310214522da5.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/invisible-seated-outfit-poster-preview-340fc06171a9245e.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

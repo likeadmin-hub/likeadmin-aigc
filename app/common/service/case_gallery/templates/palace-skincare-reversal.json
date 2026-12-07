@@ -1,0 +1,72 @@
+{
+  "id": "palace-skincare-reversal",
+  "version": 2,
+  "category": "电商广告",
+  "name": "宫斗剧植入护肤品",
+  "brief": "按商品主图制作21秒冷宫反转剧情，皇后与贵妃用普通话对白。\n口播品名：{{spoken_name}}。\n本次确认的卖点：{{approved_feature}}。",
+  "story": "古风宫斗爽剧，节奏卡点紧凑。同一间阴冷昏暗的冷宫寝殿，窗光、床榻、站位和视线方向连续。皇后身穿红色华服、头戴凤冠，带侍女；贵妃着素衣坐在床榻上。两位成年角色分别使用傲慢尖锐、从容沉稳的普通话女声，按镜头同步对口型。\n\n【0–4秒 开篇冲突】皇后带侍女推门而入，抬手掩鼻，满脸嫌恶，居高临下嘲讽贵妃。皇后说：“冷宫磨人，你这脸怕比树皮还干吧？”\n【4–9秒 反转铺垫】慢推到贵妃脸部特写，她从容抬头看向皇后。她下颌线清晰，面容饱满。切皇后上半身特写，她瞪大眼睛，失态惊呼：“你怎么一点没老？这皮肤怎么回事？”\n【9–17秒 产品露出】贵妃上半身特写，她唇角带笑。她拿起护肤品，将包装正面转向镜头。切商品微距，拍清{{product_details}}。贵妃说：“{{spoken_name}}，{{approved_feature}}。本宫也依旧是皇上心头好。”\n【17–21秒 打脸收尾】双人同框。贵妃示意皇后看清面前的护肤品。贵妃挑眉反讽：“这后位，姐姐还坐得稳吗？”接贵妃的笑声和爽剧魔性笑声配乐收尾。",
+  "source": {
+    "prompt": "抖音平台广告视频风格，16:9 横屏，20s。\n整体调性：古风宫斗爽剧，节奏卡点紧凑。冷宫背景、光线全程保持一致。\n1. 【0-4s 开篇冲突】阴冷昏暗的冷宫寝殿内，皇后身穿华服头戴凤冠，带侍女推门而入，抬手掩鼻满脸嫌恶，居高临下嘲讽坐在床榻上的贵妃。说：“冷宫最磨人，瞧瞧你这脸，怕是比树皮还干吧？”\n2. 【4-9s 反转铺垫】镜头慢推怼脸特写：贵妃在床榻上，从容抬头，看向皇后。她下颌线清晰锐利，脸部肌肤紧致饱满。下一个镜头切换到皇后上半身特写，皇后瞬间瞪大眼睛，失态惊呼，说：“你怎么一点没老？这皮肤怎么回事？”\n3. 【9-17s 产品露出】贵妃上半身特写，她唇角带笑，优雅地拿起深海鱼子酱精华面霜；下一个镜头切到贵妃手中的产品微距特写，瓶身有光彩反射有质感。贵妃从容开口，说：“深海鱼子酱精华面霜，1 周提拉紧致，轮廓立现。就算在冷宫，本宫也依旧是皇上心头好。”\n4. 【17-21s 打脸收尾】双人同框画面，贵妃举着面霜凑到皇后面前，挑眉反讽笑意张扬。贵妃说：“你这脸都垂成这样了，后位怕是也坐不稳了吧，哈哈哈！” 配爽剧魔性笑声 BGM 收尾"
+  },
+  "kind": "video",
+  "ratio": "16:9",
+  "duration": 21,
+  "story_durations": [
+    21
+  ],
+  "sort": 76,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "spoken_name",
+      "label": "口播品名",
+      "default": "深海鱼子酱精华面霜"
+    },
+    {
+      "key": "approved_feature",
+      "label": "本次确认的卖点",
+      "default": "不添加"
+    },
+    {
+      "key": "product_details",
+      "label": "可见商品外观",
+      "default": "宝蓝色矮圆罐、亮银色罐盖和深蓝色底缘"
+    }
+  ],
+  "quality": "1080p",
+  "reference_profile": "product_detail",
+  "preferred_model_code": "wan-3-0-video",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/palace-skincare-reversal-product-03b0074c8099.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "detail": {
+      "uri": "uploads/builtin/case-gallery-shared/palace-skincare-reversal-detail-39ca372f74b0.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/palace-skincare-reversal-preview-e7ccb17f8b6a.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  },
+  "product_replacement_fallbacks": {
+    "spoken_name": "待识别商品名称",
+    "approved_feature": "不添加"
+  }
+}

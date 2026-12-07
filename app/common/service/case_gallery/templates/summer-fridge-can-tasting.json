@@ -1,0 +1,81 @@
+{
+  "id": "summer-fridge-can-tasting",
+  "version": 1,
+  "name": "夏日冰箱开罐试饮",
+  "category": "电商广告",
+  "preferred_existing_category": "产品展示",
+  "kind": "video",
+  "brief": "用商品图和人物图，拍一条夏日开罐试饮短片。可补充同系列单罐正面图。\n主推款／口味（选填）：{{focus_flavor}}",
+  "story": "写实生活方式 UGC 短片。夏日公寓厨房明亮温暖，清晨的自然光从窗边照进来。出镜分享者为{{model_appearance}}。全片以同一人、同一主推罐连续拍摄，主推款外观为{{hero_can}}。冰箱内的陈列为{{fridge_display}}。跟随本次商品的真实标识，在所有近景、手持镜头与定格中保持包装一致。人物图只提供人物形象。\n0–2 秒｜手持第一人称近景，一只手打开冰箱，露出整齐陈列的冷饮罐。罐身轻碰，分享者带着笑意说英文：“Wait... why do these make me so happy?”\n2–5 秒｜她取出主推罐，慢慢转给镜头看。推到微距，晨光在罐壁的冷凝水珠上闪动。她说：“Okay... this one's calling my name.”\n5–7 秒｜罐口极近特写，慢动作拉开拉环，泡沫涌起。保留清脆的开罐声和近距离气泡嘶响，突出 ASMR 质感。这一镜没有对白。\n7–10 秒｜她站在阳光照进的厨房窗边喝一口，镜头缓慢推近，她自然地笑着说：“Mmm... that's exactly what I wanted.”\n10–13 秒｜快切五个画面：主推罐立在大理石台面上、把饮料倒入加冰的玻璃杯、一片橙子落入杯中、手持同款饮料走向阳台、罐身标识特写。橙片用作配饮装饰。无对白，背景音乐在这一段扬起。\n13–15 秒｜她举起同一罐饮料对镜干杯，自然轻笑：“Tiny moment... instantly better.” 再喝一口。结尾定格在画面中央带冷凝水的主推罐，品牌和正面图案与取出时一致。\n摄影采用 iPhone 16 Pro 电影模式的浅景深与手持感，晨光柔和，白平衡偏暖，有轻微镜头光晕。开罐慢动作流畅，保留高质感饮品广告调色与分享者自然的神态。全片配轻快、带夏日气息的独立流行乐，音乐给英文台词、开罐声和气泡声让出空间。",
+  "source": {
+    "prompt": "**Style:** Realistic, lifestyle, cinematic UGC\n**Character:** 22-year-old female influencer\n**Setting:** Bright summer apartment kitchen with natural morning sunlight.\n### **Scene 1 (0-2s)**\n\n**Shot:** Close-up of a hand opening the refrigerator. Bright colorful Poppi cans are lined up inside.\n\n*Camera:* Handheld POV.\n\n**Dialogue (smiling):**\n\n> \"Wait... why do these make me so happy?\"\n\n*SFX:* Can clinking.\n### **Scene 2 (2-5s)**\n\n**Shot:** She grabs a Strawberry Lemon can, slowly turning it toward the camera. Condensation glistens on the can.\n\n*Macro shot of water droplets.*\n\n**Dialogue:**\n\n> \"Okay... this one's calling my name.\"\n### **Scene 3 (5-7s)**\n\n**Shot:** Slow-motion can crack open.\n\nExtreme close-up.\nFizz erupts.\n\n*ASMR audio.*\n\nNo dialogue.\n### **Scene 4 (7-10s)**\n\n**Shot:** She takes a sip while standing by a sunny kitchen window.\n\nCamera slowly pushes in.\n\nShe smiles naturally.\n\n**Dialogue:**\n\n> \"Mmm... that's exactly what I wanted.\"\n### **Scene 5 (10-13s)**\n\n**Montage**\n\nQuick aesthetic shots:\n\n* Can on marble countertop\n* Pouring Poppi into a glass with ice\n* Orange slice falling in\n* Holding the can while walking onto a balcony\n* Close-up of colorful branding\n\nNo dialogue.\n\nBackground music lifts.\n### **Scene 6 (13-15s)**\n\n**Shot:** She cheers the can toward the camera.\n\nNatural laugh.\n\n**Dialogue:**\n\n> \"Tiny moment... instantly better.\"\n\nShe takes another sip.\n\n**End Frame:**\nPoppi can centered on screen with condensation.\n\n---\n\n# 🎥 Camera Style\n\n* iPhone 16 Pro cinematic mode\n* Mostly handheld\n* Soft morning sunlight\n* Warm white balance\n* Slight lens flares\n* Shallow depth of field\n* Smooth slow-motion for the can opening\n* Premium beverage commercial color grading\n* Authentic influencer energy\n\n---\n\n# 🎵 Background Music\n\nLight indie-pop with upbeat summer vibes, keeping the drink-opening sound and fizz crisp and prominent."
+  },
+  "ratio": "16:9",
+  "quality": "720p",
+  "duration": 15,
+  "story_durations": [
+    15
+  ],
+  "sort": 71,
+  "status": 1,
+  "preview_kind": "video",
+  "reference_profile": "product_model",
+  "preferred_model_code": "bytedance-seedance-2-5",
+  "role_based_references": true,
+  "variables": [
+    {
+      "key": "focus_flavor",
+      "label": "主推款／口味",
+      "default": "按商品图选择"
+    },
+    {
+      "key": "hero_can",
+      "label": "主推罐外观",
+      "default": "Poppi 草莓柠檬款，玫红色罐身，正面黄色草莓图案与白色竖排 poppi 字样"
+    },
+    {
+      "key": "fridge_display",
+      "label": "冰箱陈列",
+      "default": "多款 Poppi 气泡饮整齐并排，橙、黄、蓝、粉、绿、紫色的罐身朝向镜头"
+    },
+    {
+      "key": "model_appearance",
+      "label": "出镜人物",
+      "default": "一位 22 岁的女性生活方式博主，深棕色长发、自然妆容，穿黑色抹胸上衣"
+    }
+  ],
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/summer-fridge-can-tasting-product-e5f72d8132d74b97.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/summer-fridge-can-tasting-model-73b6468322d97549.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "poster": {
+      "uri": "uploads/builtin/case-gallery-shared/summer-fridge-can-tasting-poster-9dd73f32fa164e2c.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/summer-fridge-can-tasting-preview-83072b8495a26bcb.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}

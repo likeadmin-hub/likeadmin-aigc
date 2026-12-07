@@ -15,6 +15,8 @@ namespace app\api\controller;
 
 
 use app\api\logic\UserLogic;
+use app\api\service\UserTokenService;
+use app\common\enum\user\UserTerminalEnum;
 use app\api\validate\PasswordValidate;
 use app\api\validate\SetUserInfoValidate;
 use app\api\validate\UserValidate;
@@ -28,6 +30,17 @@ class UserController extends BaseApiController
 {
     public array $notNeedLogin = ['resetPassword'];
 
+
+    public function activity()
+    {
+        if (!$this->request->isPost() || !$this->request->header('token') || (int)$this->userInfo['terminal'] !== UserTerminalEnum::PC) {
+            return $this->fail('请求参数错误', [], 0, 0);
+        }
+        if (!UserTokenService::touchPcSession($this->userInfo['token'])) {
+            return $this->fail('登录超时，请重新登录', [], -1, 0);
+        }
+        return $this->data([]);
+    }
 
     /**
      * @notes 获取个人中心

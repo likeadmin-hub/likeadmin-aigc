@@ -1,0 +1,67 @@
+{
+  "id": "quilt-sale-showcase",
+  "version": 1,
+  "name": "棉被大促视频",
+  "category": "电商广告",
+  "preferred_existing_category": "产品展示",
+  "brief": "按商品参考拍摄一条质感展示短片，可补充本次活动文案。",
+  "story": "制作一条15秒的多场景商品展示短片。采用商业电影质感，温柔、治愈，以“触手可及的温暖”为情感主线。用光影和细节表现商品，节奏紧凑。主商品为{{product_details}}。品牌、色彩、形状、纹样、材质观感及配件与本次商品参考一致。补充图用于核对同款实物的其他角度，环境道具不作为商品属性。\n1. 0–3秒｜产品主视觉开场。60帧慢镜头，3800K暖调侧逆光与柔光。镜头从白纱窗帘快速下移，阳光勾出商品的轮廓，构图干净通透。布景与后面的使用场景连贯。低沉的钢琴单音配合窗帘的轻微布料摩擦声，无口播。\n2. 3–9秒｜质感特写。用慢镜头近距离拍摄：{{touch_action}}。保留可见表面纹理与动作细节。全程从外部拍摄，不透视、不虚构内部结构或填充物，无口播。\n3. 9–12秒｜使用场景展示。全景展示{{display_scene}}。光线柔和温馨，商品在环境中的比例真实。用户填写了活动文字时，按其原意清晰排版，区分主次。未填写时让画面自行表达，不添加价格、折扣、期限或功效承诺。无口播。\n4. 12–15秒｜产品定格收口。慢镜头中，一片羽毛轻落在商品表面或旁边，镜头拉远定格商品整体，画面渐暗，叠加简洁图形装饰，钢琴渐弱收尾。羽毛仅作氛围道具，不暗示填充成分、无静电或透气等功能。无口播。",
+  "source": {
+    "brief": "按商品参考制作15秒棉被展示视频。",
+    "prompt": "图1为本次用户上传商品的唯一外观参考，品牌、颜色、形状、包装、图案、材质及配件以图为准，不沿用示例商品。\n这是一段15秒9:16竖屏多场景商品展示短视频，商业级电影感，温柔治愈，高级质感，不刻意堆砌卖点，以“触手可及的温暖”为情感锚点，用光影和细节传递产品核心优势，适配高端定位，节奏紧凑不拖沓。\n镜头1（0-3秒）：【产品主视觉开场】60帧慢镜头，3800K侧逆光暖调柔光，镜头从白纱窗帘快速下移，聚焦素色床品上的棉被，阳光勾勒细腻光影，画面干净通透，搭配低沉钢琴单音+轻微布料摩擦声，无口播。\n镜头2（3-9秒）：【质感特写】近景特写，慢镜头拍指尖轻抚棉被、按本次被芯实际结构呈现轻压与回弹，清晰呈现商品可见面料纹理，不透视或虚构内部填充，传递棉被柔软蓬松的使用价值，无口播。\n镜头3（9-12秒）：【使用场景展示】全景展示卧室整体铺陈效果，棉被自然铺展在床上，光线柔和温馨，传递舒适睡眠氛围，画面文字层级清晰可读，无口播。\n镜头4（12-15秒）：【产品定格收口】慢镜头，羽毛轻落棉被（仅作氛围道具，不据此宣称无静电或透气功能），镜头拉远定格棉被整体，画面渐暗，叠加图形装饰，钢琴音渐弱收尾，无口播。"
+  },
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 15,
+  "quality": "768p",
+  "preferred_model_code": "minimax-h3",
+  "sort": 68,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "床上的米白色方格绗缝棉被，表面有柔和的隆起和自然褶皱"
+    },
+    {
+      "key": "touch_action",
+      "label": "触感镜头",
+      "default": "指尖轻抚被面并轻压，随手松开展示被面自然回弹，以实物结构为准"
+    },
+    {
+      "key": "display_scene",
+      "label": "使用场景",
+      "default": "明亮卧室中，棉被自然铺展在床上，呈现整体绗缝和垂落的边缘，营造舒适睡眠氛围"
+    }
+  ],
+  "role_based_references": true,
+  "reference_profile": "product",
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/quilt-sale-showcase-product-e34a7d51810b666e.png",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/quilt-sale-showcase-preview-5360f403358964b8.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    },
+    "poster": {
+      "uri": "uploads/builtin/case-gallery-shared/quilt-sale-showcase-poster-ae68341e2167d561.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    }
+  }
+}

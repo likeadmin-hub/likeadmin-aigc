@@ -1,0 +1,79 @@
+{
+  "id": "selfie-dodge-product-trial",
+  "version": 2,
+  "category": "电商广告",
+  "name": "自拍闪躲与商品试用",
+  "brief": "按商品和人物参考制作10秒的自拍闪躲与商品试用视频，沿用模板普通话对白。",
+  "story": "10秒，室内手持前置自拍，保持同一位成年博主、同一件商品和同一自拍轴线。商品外观：{{product_details}}。商品标识：{{brand_mark}}。博主脸部与发型：{{model_appearance}}。服装和配饰：{{model_styling}}。自然肤感，背景清晰。\n0–2秒，博主边走边对着前置镜头自拍，空着的手中还没有商品。嘴部清楚可见，自然地用普通话说「今天我想聊聊……」。\n2–4秒，同款商品从画面左侧横穿到右侧。博主惊呼「哇！」，同时向下闪躲。商品与人物没有接触，从右侧出画。横移轨迹清楚，手机仅短暂晃动。\n4–10秒，沿同一自拍轴线接回，博主将同款商品举到脸旁，面向镜头说「算了，先聊这个吧。」转动商品，让正面与材质清晰入镜。{{demo_action}}\n三句对白分别由出镜博主按顺序亲口说一次，嘴部动作与普通话同步，人声高于环境和音效。不朗读分镜，不加旁白、双语对白、字幕或字卡。可读场景文字使用简体中文，保留商品本身可见的标识。",
+  "source": {
+    "prompt": "自拍闪躲与商品试用\n用 Seedance 2.5 一次生成 10 秒竖版 3:4、480p 商品广告。用已提供的参考图锁定商品和人物外观。\n必须生成清晰的普通话人声。每句引号内台词由对应角色按顺序亲口说出一次；出镜台词口部可见、口型同步，人声高于环境和音效。仅指定的画外角色可在画外说话。不要朗读分镜，不加旁白、双语对白、字幕或字卡。可读场景文字使用简体中文。\n\n镜头一：成年博主在室内边走边以前置镜头自拍，自然说「今天我想聊聊……」此时手中还没有商品。\n镜头二：同一商品从画面左侧横穿到右侧。博主惊呼「哇！」同时向下闪躲。商品未碰到人，从右侧出画。轨迹清楚，手机仅短暂晃动。\n镜头三：沿同一自拍轴线接回，博主把同款商品举到脸旁：「算了，先聊这个吧。」展示包装并完成真实试用。若为饮品，用实际开口或吸管喝一口，吞咽时停话。使用自然肤感和清晰背景。"
+  },
+  "kind": "video",
+  "ratio": "3:4",
+  "duration": 10,
+  "story_durations": [
+    10
+  ],
+  "sort": 87,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "product_details",
+      "label": "商品外观",
+      "default": "透明自立饮料袋，内装黄绿色饮品，袋内可见青柠切片，配一根黑色吸管"
+    },
+    {
+      "key": "brand_mark",
+      "label": "商品标识",
+      "default": "保留袋面白色花边标签、深绿色字样和柑橘图案"
+    },
+    {
+      "key": "model_appearance",
+      "label": "模特外观",
+      "default": "成年女性，黑色齐刘海、及肩层次发，浅色眼睛，自然妆容"
+    },
+    {
+      "key": "model_styling",
+      "label": "模特穿搭",
+      "default": "米色针织开衫、黑色方领短上衣、浅蓝色牛仔裤、黑鞋，佩戴小圈耳环和细项链"
+    },
+    {
+      "key": "demo_action",
+      "label": "试用动作",
+      "default": "博主通过黑色吸管喝一口，吞咽时停话，再将饮料袋正面对准镜头。"
+    }
+  ],
+  "quality": "768p",
+  "reference_profile": "product_model",
+  "preferred_model_code": "minimax-h3",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/selfie-dodge-product-trial-product-75ae5a9579da9f34.webp",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "model": {
+      "uri": "uploads/builtin/case-gallery-shared/f9f889c4faec7877045a2125a3001b4553a76c959a20d25dff7bd70ebb869265.jpg",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/selfie-dodge-product-trial-preview-77e37b07d7a3394b.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  },
+  "adapt_builtin_product": true
+}

@@ -1,0 +1,65 @@
+{
+  "id": "custom_0ef0915e1b3c1329361ecbc6",
+  "version": 4,
+  "category": "品牌广告",
+  "name": "糖果积木饮料罐",
+  "brief": "请制作一段 15 秒、节奏轻快的糖果玩具风 3D 商品广告。\n包装外观：{{product_details}}。\n玩具元素：{{toy_elements}}。\n卖点：{{selling_points}}。",
+  "story": "制作高饱和的潮流 3D 商品广告。包装外观：{{product_details}}。标识：{{brand_mark}}。同一个商品贯穿各镜头，锁定轮廓、比例、配色、结构、标签位置和材质。以明亮蓝天、蓬松白云和彩色货运箱作背景。使用{{toy_elements}}作为有体积、有阴影的玩具道具，沿产品前后错落运动。卖点：{{selling_points}}。文字符号遵循用户要求和实际产品信息。\n\n0–1.8 秒：从包装表面微距开场，掠过真实材质纹理，最后带出可辨认的正面标记。\n1.8–3.6 秒：镜头突然拉远，商品在蓝天中央悬浮慢转。积木从两侧弹入，骰子从前后景掠过。\n3.6–4.8 秒：机位下降，商品落在彩色集装箱顶部，低机位衬出醒目的轮廓。\n4.8–7.2 秒：切换到公路跟拍，路面透视线向后掠过。路牌和有厚度、有阴影的彩色贴纸逐个回弹入画。贴纸可使用箭头、图形或用户指定的短语。\n7.2–8.8 秒：高速升空俯拍彩色箱体，几何排列像游乐地图。道具沿不同高度进入，商品仍然可辨认。\n8.8–10.2 秒：折回蓝天，镜头沿商品做短弧环绕。前景骰子从镜头边缘快速掠过。\n10.2–11.3 秒：商品上抬并快速转向。液体表现：{{liquid_appearance}}。使用与本次商品匹配的飞溅效果，无法确认内容物时用抽象的透明气泡、散射高光和弹飞的道具表现冲击。\n11.3–12.8 秒：回到低机位商品镜头，微微推近箱顶上的商品，背光勾勒边缘，正面包装清楚。\n12.8–15 秒：商品和积木在彩色装箱区定格，顶部留出立体标题，底部弹入圆角 CTA 贴纸。具体文案按用户说明，未给文案时使用简单箭头或留白。\n\n使用轻快电子节拍配合拉远、弹入、碰撞和转场，高潮用飞溅音效，末拍用短促弹响。整体以音乐和拟音完成节奏，无需口播。画幅按用户所选参数构图。",
+  "kind": "video",
+  "ratio": "16:9",
+  "duration": 15,
+  "sort": 90,
+  "status": 1,
+  "preview_kind": "video",
+  "variables": [
+    {
+      "key": "product_details",
+      "label": "包装外观",
+      "default": "以本次商品图为准，呈现包装轮廓、配色、材质与纹样"
+    },
+    {
+      "key": "toy_elements",
+      "label": "玩具元素",
+      "default": "糖果色积木字母、圆角骰子"
+    },
+    {
+      "key": "selling_points",
+      "label": "卖点",
+      "default": "各镜头包装连贯一致，突出鲜明的视觉反差"
+    },
+    {
+      "key": "brand_mark",
+      "label": "商品标识",
+      "default": "使用本次商品图中清晰可辨的标识与字样，无法确认时留白"
+    },
+    {
+      "key": "liquid_appearance",
+      "label": "可见液体",
+      "default": "仅在商品图清楚显示内容物或用户明确给定时表现实际液体色泽"
+    }
+  ],
+  "quality": "480p",
+  "reference_profile": "product",
+  "preferred_model_code": "bytedance-seedance-2",
+  "role_based_references": true,
+  "reference_file_id": 0,
+  "model_reference_file_id": 0,
+  "preview_file_id": 0,
+  "use_builtin_preview": 1,
+  "shared_media": {
+    "product": {
+      "uri": "uploads/builtin/case-gallery-shared/75ae5a9579da9f346fb49793b603d1819916f8bd1c208b50013820683695ea36.webp",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "image"
+    },
+    "preview": {
+      "uri": "uploads/builtin/case-gallery-shared/265e2fb06488319792329594ad6ef7fb63f8d79f10069659367c21e899c858f9.mp4",
+      "storage_scope": "platform",
+      "storage_engine": "qcloud",
+      "storage_domain": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com",
+      "type": "video"
+    }
+  }
+}
