@@ -17,6 +17,7 @@ class SmartClipTask extends AppBaseModel
         'struct_layers',
         'subtitle',
         'provider_payload',
+        'pricing_snapshot',
     ];
     protected $jsonAssoc = true;
 

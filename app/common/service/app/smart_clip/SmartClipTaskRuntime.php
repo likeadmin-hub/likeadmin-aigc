@@ -63,6 +63,7 @@ final class SmartClipTaskRuntime
                     $current=SmartClipTask::where('id',$task['id'])->lock(true)->findOrEmpty();
                     if($current->isEmpty()||(int)$current['delete_time']>0){self::terminal($app,'canceled');return;}
                     if($current['status']!=='running'){if(in_array($current['status'],['failed','canceled'],true))self::terminal($app,(string)$current['status']);return;}
+                    SmartClipService::refundReservation($current);
                     $current->save(['status'=>'failed','error'=>$result->error,'finish_time'=>time(),'update_time'=>time()]);
                     self::terminal($app,'failed');
                 });return true;
@@ -113,7 +114,7 @@ final class SmartClipTaskRuntime
     public static function views(array $apps,int $tenant,int $user): array
     {
         if(!$apps)return [];$owner=['tenant_id'=>$tenant,'user_id'=>$user];
-        $native=SmartClipTask::where($owner+['delete_time'=>0])->whereIn('id',array_column($apps,'business_id'))->field('id,status,error,provider_task_id,finish_time')->select()->toArray();
+        $native=SmartClipTask::where($owner+['delete_time'=>0])->whereIn('id',array_column($apps,'business_id'))->field('id,status,billing_status,error,provider_task_id,finish_time')->select()->toArray();
         $byId=array_column($native,null,'id');$ids=array_column($native,'id');
         $visible=SmartClipResult::where($owner+['delete_time'=>0])->whereIn('task_id',$ids)->field('task_id,video_uri')->select()->toArray();
         $bills=SmartClipBilling::where($owner+['billing_status'=>'deducted'])->whereIn('task_id',$ids)->column('task_id');
@@ -132,7 +133,8 @@ final class SmartClipTaskRuntime
             if($pending)$state='running';
             $stage=match(true){$state==='failed'=>'failed',$state==='canceled'=>'canceled',$state==='success'=>'ready',$deliveryPending=>'transferring',$row['provider_task_id']===''||$row['status']==='pending_confirmation'=>'confirmation',default=>'generating'};
             $error=$state==='failed'?UpstreamErrorMessageService::normalize((string)$row['error']):'';
-            $out[(int)$app['id']]=['schema_version'=>1,'task_ref'=>'app_task:'.$app['id'],'app_task_id'=>(int)$app['id'],'app_code'=>'smart_clip','result_contract'=>'managed_assets','status'=>$state,'execution_status'=>$row['status'],'stage'=>$stage,'progress'=>$state==='success'?100:(int)$app['progress'],'polling_required'=>$pending,'billing_status'=>$paid?'settled':($pending?'pending':'none'),'delivery_status'=>$pending?'pending':'ready','results'=>$results,'error'=>$error===''?null:['code'=>'generation_failed','message'=>$error],'created_at'=>(int)$app['create_time'],'finished_at'=>(int)$row['finish_time']];
+            $billing = $paid ? 'settled' : ($pending ? 'pending' : ($row['billing_status'] === 'refunded' ? 'refunded' : 'none'));
+            $out[(int)$app['id']]=['schema_version'=>1,'task_ref'=>'app_task:'.$app['id'],'app_task_id'=>(int)$app['id'],'app_code'=>'smart_clip','result_contract'=>'managed_assets','status'=>$state,'execution_status'=>$row['status'],'stage'=>$stage,'progress'=>$state==='success'?100:(int)$app['progress'],'polling_required'=>$pending,'billing_status'=>$billing,'delivery_status'=>$pending?'pending':'ready','results'=>$results,'error'=>$error===''?null:['code'=>'generation_failed','message'=>$error],'created_at'=>(int)$app['create_time'],'finished_at'=>(int)$row['finish_time']];
         }return $out;
     }
 
