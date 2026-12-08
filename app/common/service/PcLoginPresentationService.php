@@ -48,6 +48,21 @@ class PcLoginPresentationService
         ];
     }
 
+    public static function website(): array
+    {
+        $pcLoginBg = ConfigService::get('website', 'pc_login_bg', ConfigService::get('tenant', 'login_image', ''));
+        $pcLoginBgPoster = ConfigService::get('website', 'pc_login_bg_poster', '');
+        return self::get() + [
+            'pc_logo' => FileService::getFileUrl(ConfigService::get('website', 'pc_logo')),
+            'pc_title' => ConfigService::get('website', 'pc_title'),
+            'pc_login_bg_type' => ConfigService::get('website', 'pc_login_bg_type', 'image'),
+            'pc_login_bg' => $pcLoginBg,
+            'pc_login_bg_url' => $pcLoginBg ? FileService::getFileUrl($pcLoginBg) : '',
+            'pc_login_bg_poster' => $pcLoginBgPoster,
+            'pc_login_bg_poster_url' => $pcLoginBgPoster ? FileService::getFileUrl($pcLoginBgPoster) : '',
+        ];
+    }
+
     public static function save(array $params): void
     {
         // Older clients omit these keys: do not erase existing carousel settings.

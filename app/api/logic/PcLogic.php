@@ -168,9 +168,6 @@ class PcLogic extends BaseLogic
         ];
 
         // 网站信息
-        $pcLoginBg = ConfigService::get('website', 'pc_login_bg', ConfigService::get('tenant', 'login_image', ''));
-        $pcLoginBgPoster = ConfigService::get('website', 'pc_login_bg_poster', '');
-        $pcLoginPresentation = PcLoginPresentationService::get();
         $pcHomeBg = ConfigService::get('website', 'pc_home_bg', '');
         $pcHomeBgPoster = ConfigService::get('website', 'pc_home_bg_poster', '');
         $pcHomeBgList = self::fileUrlList($pcHomeBg);
@@ -180,21 +177,10 @@ class PcLogic extends BaseLogic
         $website = [
             'shop_name' => ConfigService::get('website', 'shop_name'),
             'shop_logo' => FileService::getFileUrl(ConfigService::get('website', 'shop_logo')),
-            'pc_logo' => FileService::getFileUrl(ConfigService::get('website', 'pc_logo')),
             'pc_default_locale' => \app\common\service\PcDefaultLocaleService::read(),
-            'pc_title' => ConfigService::get('website', 'pc_title'),
             'pc_ico' => FileService::getFileUrl(ConfigService::get('website', 'pc_ico')),
             'pc_desc' => ConfigService::get('website', 'pc_desc'),
             'pc_keywords' => ConfigService::get('website', 'pc_keywords'),
-            'pc_login_slides' => $pcLoginPresentation['pc_login_slides'],
-            'pc_login_caption' => $pcLoginPresentation['pc_login_caption'],
-            'pc_login_notice' => $pcLoginPresentation['pc_login_notice'],
-            'pc_login_default_method' => $pcLoginPresentation['pc_login_default_method'],
-            'pc_login_bg_type' => ConfigService::get('website', 'pc_login_bg_type', 'image'),
-            'pc_login_bg' => $pcLoginBg,
-            'pc_login_bg_url' => $pcLoginBg ? FileService::getFileUrl($pcLoginBg) : '',
-            'pc_login_bg_poster' => $pcLoginBgPoster,
-            'pc_login_bg_poster_url' => $pcLoginBgPoster ? FileService::getFileUrl($pcLoginBgPoster) : '',
             'pc_home_style' => \app\common\service\LikeAdminBrandService::style(ConfigService::get('website', 'pc_home_style', 'default')),
             'pc_canvas_portal' => \app\common\service\CanvasPortalService::public(),
             'pc_home_top_mode' => \app\common\service\PcHomePresentationService::topMode(),
@@ -207,7 +193,7 @@ class PcLogic extends BaseLogic
             'pc_home_immersive_title' => $pcHomeImmersiveTitle,
             'pc_home_immersive_subtitle' => $pcHomeImmersiveSubtitle,
             'pc_home_banners' => self::pcHomeBanners(),
-        ];
+        ] + PcLoginPresentationService::website();
 
         // 站点统计
         $siteStatistics = [
