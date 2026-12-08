@@ -1,1 +1,0 @@
-import{r as i}from"./index-ta8qfi3I.js";const p={get(r,t,e){return i.get({url:`/app.aigc_video_replication.${r}/${t}`,params:e})},post(r,t,e){return i.post({url:`/app.aigc_video_replication.${r}/${t}`,params:e})}};export{p as r};
