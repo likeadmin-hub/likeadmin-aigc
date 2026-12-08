@@ -188,6 +188,8 @@ class PcLogic extends BaseLogic
             'pc_keywords' => ConfigService::get('website', 'pc_keywords'),
             'pc_login_slides' => $pcLoginPresentation['pc_login_slides'],
             'pc_login_caption' => $pcLoginPresentation['pc_login_caption'],
+            'pc_login_notice' => $pcLoginPresentation['pc_login_notice'],
+            'pc_login_default_method' => $pcLoginPresentation['pc_login_default_method'],
             'pc_login_bg_type' => ConfigService::get('website', 'pc_login_bg_type', 'image'),
             'pc_login_bg' => $pcLoginBg,
             'pc_login_bg_url' => $pcLoginBg ? FileService::getFileUrl($pcLoginBg) : '',

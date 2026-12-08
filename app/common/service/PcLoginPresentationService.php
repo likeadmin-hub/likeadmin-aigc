@@ -32,6 +32,8 @@ class PcLoginPresentationService
         return [
             'pc_login_slides' => self::normalizeSlides(ConfigService::get('website', 'pc_login_slides', []), [FileService::class, 'getFileUrl']),
             'pc_login_caption' => (string)ConfigService::get('website', 'pc_login_caption', ''),
+            'pc_login_notice' => (string)ConfigService::get('website', 'pc_login_notice', ''),
+            'pc_login_default_method' => ConfigService::get('website', 'pc_login_default_method', 'auto'),
         ];
     }
 
@@ -40,6 +42,12 @@ class PcLoginPresentationService
         // Older clients omit these keys: do not erase existing carousel settings.
         if (array_key_exists('pc_login_slides', $params)) {
             ConfigService::set('website', 'pc_login_slides', self::normalizeSlides($params['pc_login_slides'], [FileService::class, 'setFileUrl']));
+        }
+        if (array_key_exists('pc_login_notice', $params)) {
+            ConfigService::set('website', 'pc_login_notice', mb_substr(trim((string)$params['pc_login_notice']), 0, 100));
+        }
+        if (isset($params['pc_login_default_method']) && in_array($params['pc_login_default_method'], ['auto', 'wechat', 'mobile', 'account'], true)) {
+            ConfigService::set('website', 'pc_login_default_method', $params['pc_login_default_method']);
         }
         if (array_key_exists('pc_login_caption', $params)) {
             ConfigService::set('website', 'pc_login_caption', mb_substr(trim((string)$params['pc_login_caption']), 0, 60));
