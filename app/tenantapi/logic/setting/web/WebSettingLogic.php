@@ -73,6 +73,7 @@ class WebSettingLogic extends BaseLogic
                 'login_agreement' => ConfigService::get('login', 'login_agreement', config('project.login.login_agreement')),
             ],
             'pc_login_slides' => $pcLoginPresentation['pc_login_slides'],
+            'pc_login_title' => $pcLoginPresentation['pc_login_title'],
             'pc_login_caption' => $pcLoginPresentation['pc_login_caption'],
             'pc_login_notice' => $pcLoginPresentation['pc_login_notice'],
             'pc_login_default_method' => $pcLoginPresentation['pc_login_default_method'],

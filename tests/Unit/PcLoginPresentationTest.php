@@ -17,6 +17,22 @@ final class PcLoginPresentationTest extends TestCase
         self::assertSame('#efebf7', $rows[1]['background']);
     }
 
+    public function testStandaloneVideoIsAcceptedWithoutResolvingAnEmptyPoster(): void
+    {
+        $slide = ['video' => '/showcase.mp4', 'title' => "一段旋律\n一部短片", 'description' => '用音乐讲故事'];
+        $validator = new \app\tenantapi\validate\setting\WebSettingValidate();
+        self::assertTrue($validator->checkLoginSlides([$slide]));
+        self::assertNotSame(true, $validator->checkLoginSlides([['image' => '', 'video' => '']]));
+        $result = PcLoginPresentationService::normalizeSlides([$slide], static function ($path) {
+            self::assertNotSame('', $path);
+            return 'https://assets.test' . $path;
+        });
+        self::assertSame('', $result[0]['image']);
+        self::assertSame('https://assets.test/showcase.mp4', $result[0]['video']);
+        self::assertSame($slide['title'], $result[0]['title']);
+        self::assertSame($slide['description'], $result[0]['description']);
+    }
+
     public function testMalformedAndLegacyEmptyValuesDoNotBreakPublicConfig(): void
     {
         foreach ([null, '', '[]', 1] as $value) self::assertSame([], PcLoginPresentationService::normalizeSlides($value));
