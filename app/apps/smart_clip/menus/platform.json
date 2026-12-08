@@ -20,14 +20,6 @@
         "component": "apps/smart_clip/channel"
       },
       {
-        "source_menu_key": "smart_clip_platform_spec",
-        "type": "C",
-        "name": "规格价格",
-        "perms": "app.smart_clip.spec/lists",
-        "paths": "spec",
-        "component": "apps/smart_clip/spec"
-      },
-      {
         "source_menu_key": "smart_clip_platform_tenant_usage",
         "type": "C",
         "name": "租户用量",

@@ -13,7 +13,7 @@ final class HomeCoverThumbnail
     {
         return match ($collection) {
             'news' => ($row['poster'] ?? '') ?: (($row['media_type'] ?? '') === 'image' ? ($row['media_url'] ?? '') : ''),
-            'remix' => ($row['preview_poster_url'] ?? '') ?: (($row['preview_kind'] ?? '') === 'image' ? ($row['preview_url'] ?? '') : '') ?: ($row['reference_url'] ?? ''),
+            'remix' => ($row['preview_poster_url'] ?? '') ?: (($row['preview_kind'] ?? '') === 'image' ? ($row['preview_url'] ?? '') : '') ?: (array_values(array_filter($row['default_references'] ?? [], static fn(array $asset): bool => $asset['type'] === 'image'))[0]['url'] ?? '') ?: ($row['reference_url'] ?? ''),
             default => ($row['cover_url'] ?? '') ?: (($row['media_type'] ?? '') === 'image' ? ($row['media_url'] ?? '') : ''),
         };
     }

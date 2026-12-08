@@ -26,6 +26,118 @@ use think\facade\Db;
 
 final class CaseRemixTemplatesTest extends TestCase
 {
+    public function testRetiredOutfitTemplateStaysOffTheCatalogWithAnExistingTenantOverride(): void
+    {
+        $this->createCatalogDatabase('retired_outfit_template');
+        $defaults = Templates::defaults();
+        $id = 'topdown-outfit-change';
+        $row = array_replace($defaults['osmanthus-gift'], ['id'=>$id, 'version'=>3, 'sort'=>999, 'status'=>1]);
+        $stored = json_encode($row, JSON_THROW_ON_ERROR);
+        Db::name('tenant_config')->insert(['tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$id, 'value'=>$stored]);
+
+        self::assertArrayNotHasKey($id, $defaults);
+        self::assertArrayNotHasKey($id, Templates::catalog(1, $defaults));
+        self::assertNotContains($id, array_column(Templates::rows(1, true), 'id'));
+        self::assertNotContains($id, array_column(Templates::rows(1, false), 'id'));
+        self::assertNotContains($id, array_column(Templates::rows(2, true), 'id'));
+        self::assertContains('osmanthus-gift', array_column(Templates::rows(1, true), 'id'));
+        self::assertNull(Templates::find(1, $id, $defaults));
+        self::assertSame($stored, Db::name('tenant_config')->where(['tenant_id'=>1, 'type'=>'case_gallery_remix', 'name'=>$id])->value('value'));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('模板已更新或停用，请刷新后重试');
+        Templates::generation(1, 'video', ['case_remix'=>['id'=>$id, 'version'=>3]]);
+    }
+
+    public function testVideoRemixUsesOnlyCurrentTypedMediaAndKeepsTheStory(): void
+    {
+        $this->createCatalogDatabase('flexible_video_remix');
+        foreach ([21 => [1, 20, 'motion.mp4'], 22 => [1, 30, 'track.mp3'], 23 => [2, 10, 'other.png']] as $id => [$tenant, $type, $file]) {
+            Db::name('tenant_file')->insert([
+                'id' => $id, 'tenant_id' => $tenant, 'source' => 0, 'type' => $type, 'name' => $file,
+                'uri' => 'uploads/'.$file, 'storage_scope' => 'tenant', 'storage_engine' => '',
+                'storage_domain' => 'https://references.example.com', 'delete_time' => 0,
+            ]);
+        }
+        $row = array_column(Templates::rows(1, false), null, 'id')['custom_3c7d8cf3674a0413fffa7287'];
+        self::assertSame(['builtin:product', 'builtin:model'], array_column($row['default_references'], 'key'));
+        try {
+            Templates::save(1, ['default_reference_keys' => ['file:23']] + $row);
+            self::fail('Other tenants cannot supply template media');
+        } catch (InvalidArgumentException $e) {
+            self::assertStringContainsString('本站素材库', $e->getMessage());
+        }
+        $id = Templates::save(1, ['default_reference_keys' => ['file:21', 'file:22']] + $row);
+        $saved = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame(['video', 'audio'], array_column($saved['default_references'], 'type'));
+        self::assertSame('', $saved['story']);
+
+        $input = ['id' => $id, 'version' => $saved['version'], 'default_reference_keys' => ['', 'file:22'],
+            'brief_text' => '使用替换后的商品图', 'display_brief' => '使用替换后的商品图', 'values' => []];
+        $request = ['case_remix' => $input, 'duration' => 11, 'generation_method' => 'omni_reference',
+            'reference_images' => ['stale.png'], 'reference_assets' => [
+                ['type' => 'image', 'uri' => 'current.png', 'role' => 'reference_image'],
+                ['type' => 'audio', 'uri' => 'stale.mp3', 'role' => 'reference_audio'],
+            ]];
+        $result = Templates::generation(1, 'video', $request, false, $brief);
+        self::assertSame('使用替换后的商品图', $brief);
+        self::assertStringContainsString('使用替换后的商品图', $result['prompt']);
+        self::assertStringContainsString('固定高机位', $result['prompt']);
+        self::assertSame(['current.png', 'https://references.example.com/uploads/track.mp3'], array_column($result['reference_assets'], 'uri'));
+        self::assertSame(11, $result['duration']);
+        self::assertArrayNotHasKey('reference_images', $result);
+        self::assertSame($result, Templates::generation(1, 'video', $request, true));
+
+        $current = array_column(Templates::rows(1, false), null, 'id')[$id];
+        Templates::save(1, ['default_reference_keys' => []] + $current);
+        $withoutDefaults = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame([], $withoutDefaults['default_references']);
+    }
+
+    public function testImageRemixUsesCurrentReferencesAndCarriesOptionalPurposes(): void
+    {
+        $this->createCatalogDatabase('editable_image_remix');
+        $catalog = array_column(Templates::rows(1, false), null, 'id');
+        $poster = $catalog['emerald-suit-chair-poster'];
+        self::assertSame(['wardrobe', 'model'], array_column($poster['default_references'], 'role'));
+        Db::name('tenant_file')->insert([
+            'id' => 24, 'tenant_id' => 1, 'source' => 0, 'type' => 10, 'name' => 'fabric.png',
+            'uri' => 'https://references.example.com/fabric.png', 'storage_scope' => 'tenant',
+            'storage_engine' => '', 'storage_domain' => '', 'delete_time' => 0,
+        ]);
+        $id = Templates::save(1, ['default_reference_keys' => ['builtin:product', 'builtin:model', 'file:24'],
+            'default_reference_roles' => ['file:24' => 'detail']] + $poster);
+        $poster = array_column(Templates::rows(1, true), null, 'id')[$id];
+        self::assertSame(['wardrobe', 'model', 'detail'], array_column($poster['default_references'], 'role'));
+
+        $request = ['case_remix' => ['id' => $id, 'version' => $poster['version'], 'brief_text' => '改成银色椅背。',
+            'display_brief' => '改成银色椅背。', 'values' => [], 'default_reference_keys' => ['builtin:model', 'file:24'],
+            'asset_ids' => ['', ''], 'reference_roles' => ['model', 'detail']],
+            'reference_assets' => [['type' => 'image', 'uri' => 'stale-person.png'], ['type' => 'image', 'uri' => 'stale-fabric.png']]];
+        $result = Templates::generation(1, 'image', $request, false, $brief);
+        self::assertSame('改成银色椅背。', $brief);
+        self::assertSame(array_column(array_slice($poster['default_references'], 1), 'url'), $result['reference_images']);
+        self::assertStringContainsString('图1：模特或人物外观', $result['prompt']);
+        self::assertStringContainsString('图2：主体细节', $result['prompt']);
+        self::assertStringContainsString('改成银色椅背。', $result['prompt']);
+        self::assertSame($result, Templates::generation(1, 'image', $request, true));
+        $request['reference_assets'] = [];
+        foreach (['default_reference_keys', 'asset_ids', 'reference_roles'] as $key) $request['case_remix'][$key] = [];
+        self::assertSame([], Templates::generation(1, 'image', $request)['reference_images']);
+
+        $fixed = $catalog['steam-window-private-archive'];
+        $request['case_remix']['id'] = $fixed['id'];
+        $request['case_remix']['version'] = $fixed['version'];
+        self::assertSame([$fixed['fixed_reference_url']], Templates::generation(1, 'image', $request)['reference_images']);
+
+        $tornPaper = $catalog['torn-paper-second-world'];
+        self::assertSame('source', $tornPaper['default_references'][0]['role']);
+        $request['case_remix']['id'] = $tornPaper['id'];
+        $request['case_remix']['version'] = $tornPaper['version'];
+        $this->expectExceptionMessage('请选择一张原图');
+        Templates::generation(1, 'image', $request);
+    }
+
     public function testOriginalAndSubstitutedFactsReachTheRightShots(): void
     {
         $row = Templates::defaults()['osmanthus-gift'];
@@ -218,7 +330,7 @@ final class CaseRemixTemplatesTest extends TestCase
         ]]], 'database');
         Db::execute('CREATE TABLE la_tenant (id INTEGER PRIMARY KEY)');
         Db::execute('CREATE TABLE la_tenant_config (id INTEGER PRIMARY KEY, tenant_id INTEGER, type TEXT, name TEXT, value TEXT, create_time INTEGER, update_time INTEGER)');
-        Db::execute('CREATE TABLE la_tenant_file (id INTEGER PRIMARY KEY, tenant_id INTEGER, source INTEGER, type INTEGER, uri TEXT, storage_scope TEXT, storage_engine TEXT, storage_domain TEXT, delete_time INTEGER)');
+        Db::execute('CREATE TABLE la_tenant_file (id INTEGER PRIMARY KEY, tenant_id INTEGER, source INTEGER, type INTEGER, uri TEXT, name TEXT, storage_scope TEXT, storage_engine TEXT, storage_domain TEXT, delete_time INTEGER)');
         Db::name('tenant')->insertAll([['id'=>1],['id'=>2]]);
     }
 
@@ -3276,7 +3388,7 @@ STORY;
     {
         $this->createCatalogDatabase('remix_test');
         $defaults = Templates::defaults();
-        $row = reset($defaults);
+        $row = $defaults['osmanthus-gift'];
         $id = $row['id'];
         $art = $row['shared_media']['product']['storage_domain'].'/'.$row['shared_media']['product']['uri'];
         self::assertSame(array_column(Templates::rows(1, true), null, 'id')[$id]['id'], array_column(Templates::rows(2, true), null, 'id')[$id]['id']);

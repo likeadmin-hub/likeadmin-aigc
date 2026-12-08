@@ -9,10 +9,12 @@ use app\common\service\ai\StudioMediaService;
 use app\common\service\app\AppAccessService;
 use app\common\service\app\AppDisplayConfigService;
 use app\common\service\membership\MembershipService;
+use app\common\service\open_platform\OpenException;
 use app\common\service\power\MarketAnimateReplace as Market;
 use app\common\service\power\MarketGenerationMedia;
 use app\common\service\power\MarketVideoRuntimeService as Video;
 use app\common\service\storage\ManagedStorageReader;
+use app\common\service\storage\StorageReadLimitExceeded;
 use InvalidArgumentException;
 use think\facade\Log;
 use Throwable;
@@ -21,6 +23,8 @@ final class AnimateReplaceService
 {
     private const MAX_BYTES = 10 * 1024 * 1024;
     private const MAX_SECONDS = 30;
+    private const IMAGE_REQUIREMENTS = '目标角色图片须为 JPG、PNG 或 WebP，且不超过 10 MB';
+    private const VIDEO_REQUIREMENTS = '原视频须为 MP4、MOV 或 MKV，且不超过 10 MB';
 
     public static function config(int $tenant): array
     {
@@ -76,13 +80,15 @@ final class AnimateReplaceService
 
     public static function media(int $tenant, int $user, array $input): array
     {
+        $readingVideo = false;
         try {
             $image = StudioMediaInputService::validateImages($tenant, $user, [['uri'=>$input['image_uri']]], 1)[0];
             $facts = StudioMediaService::facts($tenant, $image, FileEnum::IMAGE_TYPE);
             if (($facts['file_size'] ?? 0) <= 0 || $facts['file_size'] > self::MAX_BYTES
                 || !in_array($facts['mime_type'] ?? '', ['image/jpeg', 'image/png', 'image/webp'], true)) {
-                throw new InvalidArgumentException('请上传不超过 10 MB 的 JPG、PNG 或 WebP 图片');
+                throw new InvalidArgumentException(self::IMAGE_REQUIREMENTS);
             }
+            $readingVideo = true;
             $video = StudioMediaInputService::validateVideo($tenant, $user, $input['video_uri'], self::MAX_SECONDS,
                 static fn(array $file, array $storage): string => ManagedStorageReader::read(
                     array_replace($file, $storage), $tenant, self::MAX_BYTES, 30
@@ -90,7 +96,7 @@ final class AnimateReplaceService
             );
             if ($video['file_size'] <= 0 || $video['file_size'] > self::MAX_BYTES
                 || !in_array($video['mime_type'], ['video/mp4', 'video/quicktime', 'video/x-matroska', 'application/x-matroska'], true)) {
-                throw new InvalidArgumentException('请上传不超过 10 MB 的 MP4、MOV 或 MKV 视频');
+                throw new InvalidArgumentException(self::VIDEO_REQUIREMENTS);
             }
             $seconds = (float)$video['duration'];
             if (!is_finite($seconds) || $seconds <= 0 || $seconds > self::MAX_SECONDS) {
@@ -100,8 +106,16 @@ final class AnimateReplaceService
         } catch (InvalidArgumentException $error) {
             throw $error;
         } catch (Throwable $error) {
-            Log::warning('Animate replace media: '.get_class($error));
-            throw new InvalidArgumentException('素材暂时无法读取，请重新上传后重试', 0, $error);
+            // HTTP clients can wrap an exception raised by the bounded storage reader.
+            for ($cause = $error; $cause !== null; $cause = $cause->getPrevious()) {
+                if ($cause instanceof StorageReadLimitExceeded || ($cause instanceof OpenException
+                    && $cause->errorType === 'asset_fetch_failed' && $cause->getMessage() === '素材超出下载上限')) {
+                    throw new InvalidArgumentException($readingVideo ? self::VIDEO_REQUIREMENTS : self::IMAGE_REQUIREMENTS, 0, $error);
+                }
+            }
+            $label = $readingVideo ? '原视频' : '目标角色图片';
+            Log::warning('Animate replace media '.$label.': '.get_class($error));
+            throw new InvalidArgumentException($label.'暂时无法读取，请重新选择或上传', 0, $error);
         }
     }
 

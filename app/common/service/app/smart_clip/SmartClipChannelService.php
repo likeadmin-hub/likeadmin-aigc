@@ -15,14 +15,27 @@ class SmartClipChannelService
 
     public static function userConfig(int $tenantId): array
     {
-        $channels = self::effectiveChannels($tenantId, true);
+        $channels = self::effectiveChannels($tenantId, true, false);
         $defaults = self::defaults($channels);
         return [
             'channels' => self::sanitizeChannels($channels, false),
             'defaults' => $defaults,
             'clip_types' => SmartClipService::clipTypeOptions(),
             'max_duration' => self::DEFAULT_MAX_DURATION,
+            'market_resolutions' => SmartClipMarketPricing::options($tenantId),
         ];
+    }
+
+    public static function resolveMarketChannel(int $tenantId, string $code): array
+    {
+        $channels = self::effectiveChannels($tenantId, true, false);
+        $code = $code !== '' ? $code : ($channels[0]['code'] ?? '');
+        foreach ($channels as $channel) {
+            if ($channel['code'] === $code) {
+                return $channel;
+            }
+        }
+        throw new Exception('剪辑通道不可用');
     }
 
     public static function estimate(int $tenantId, array $params): array
@@ -251,14 +264,16 @@ class SmartClipChannelService
         });
     }
 
-    private static function effectiveChannels(int $tenantId, bool $onlyEnabled): array
+    private static function effectiveChannels(int $tenantId, bool $onlyEnabled, bool $includeSpecs = true): array
     {
-        self::ensurePricingSchema();
+        if ($includeSpecs) {
+            self::ensurePricingSchema();
+        }
         $platformChannels = SmartClipChannel::where('tenant_id', 0)->order(['sort' => 'desc', 'id' => 'asc'])->select()->toArray();
         $tenantChannels = $tenantId > 0 ? SmartClipChannel::where('tenant_id', $tenantId)->select()->toArray() : [];
         $tenantChannelMap = array_column($tenantChannels, null, 'code');
-        $platformSpecs = SmartClipChannelSpec::where('tenant_id', 0)->order(['sort' => 'desc', 'id' => 'asc'])->select()->toArray();
-        $tenantSpecs = $tenantId > 0 ? SmartClipChannelSpec::where('tenant_id', $tenantId)->select()->toArray() : [];
+        $platformSpecs = $includeSpecs ? SmartClipChannelSpec::where('tenant_id', 0)->order(['sort' => 'desc', 'id' => 'asc'])->select()->toArray() : [];
+        $tenantSpecs = $includeSpecs && $tenantId > 0 ? SmartClipChannelSpec::where('tenant_id', $tenantId)->select()->toArray() : [];
         $tenantSpecMap = [];
         foreach ($tenantSpecs as $spec) {
             $tenantSpecMap[$spec['channel_code'] . '|' . $spec['quality'] . '|' . $spec['ratio']] = $spec;
@@ -319,7 +334,7 @@ class SmartClipChannelService
                 ];
                 $channel['specs'][] = $spec;
             }
-            if (!$onlyEnabled || !empty($channel['specs'])) {
+            if (!$includeSpecs || !$onlyEnabled || !empty($channel['specs'])) {
                 $channels[] = $channel;
             }
         }

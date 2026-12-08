@@ -9,7 +9,9 @@ use app\common\model\app\smart_clip\SmartClipSensitiveWord;
 use app\common\model\app\smart_clip\SmartClipTask;
 use app\common\service\app\AppDisplayConfigService;
 use app\common\service\FileService;
+use app\common\service\open_platform\OpenCallContext;
 use app\common\service\point\PointService;
+use app\common\service\power\MarketPriceRuleService;
 use app\common\service\storage\StorageConfigService;
 use Exception;
 use think\facade\Db;
@@ -85,8 +87,8 @@ class SmartClipService
 
     public static function estimate(int $tenantId, array $params): array
     {
-        self::normalizeSubmit($params, false);
-        return SmartClipChannelService::estimate($tenantId, $params);
+        $payload = self::normalizeSubmit($params, false);
+        return SmartClipMarketPricing::quote($tenantId, $payload['api'], $params)['quote'];
     }
 
     public static function generate(int $tenantId, int $userId, array $params): array
@@ -97,67 +99,94 @@ class SmartClipService
             $payload['introduceCard']['name'] ?? '',
             $payload['introduceCard']['description'] ?? '',
         ])));
-        $selection = SmartClipChannelService::resolveSelection($tenantId, $params);
-        $estimate = SmartClipChannelService::estimate($tenantId, $params);
-        PointService::assertCanConsumeAmounts($tenantId, $userId, (float)$estimate['tenant_cost_points'], (float)$estimate['user_charge_points']);
-
+        $selection = SmartClipMarketPricing::quote($tenantId, $payload['api'], $params);
+        $estimate = $selection['quote'];
         $duplicate = \app\common\service\ai\GenerationSubmission::key() !== '' ? null : self::findRecentDuplicateTask($tenantId, $userId, $payload);
-        if ($duplicate) {
+        if ($duplicate && (int)$duplicate['market_sku_id'] === $estimate['market_sku_id']) {
             return self::duplicateResponse($duplicate, $tenantId, $userId);
         }
+        if ((isset($params['market_sku_id']) && (int)$params['market_sku_id'] !== $estimate['market_sku_id'])
+            || (isset($params['expected_user_charge_points']) && round((float)$params['expected_user_charge_points'], 2) !== $estimate['user_charge_points'])) {
+            throw new Exception('算力市场价格已更新，请重新估价后提交');
+        }
+        PointService::assertCanConsumeAmounts($tenantId, $userId, $estimate['tenant_cost_points'], $estimate['user_charge_points']);
 
-        $task = Db::transaction(function()use($tenantId,$userId,$payload,$estimate,$selection){
-        $task = SmartClipTask::create([
-            'tenant_id' => $tenantId,
-            'user_id' => $userId,
-            'clip_type' => $payload['api'],
-            'scene' => self::sceneForApi($payload['api']),
-            'style_id' => $payload['styleId'],
-            'title' => $payload['title'],
-            'video_url' => $payload['videoUrl'],
-            'audio_url' => $payload['audioUrl'],
-            'materials' => $payload['materials'],
-            'introduce_card' => $payload['introduceCard'],
-            'pack_rules' => $payload['packRules'],
-            'process_rules' => $payload['processRules'],
-            'struct_layers' => $payload['structLayers'],
-            'subtitle' => $payload['subtitle'],
-            'source_app' => $payload['source_app'],
-            'source_result_id' => $payload['source_result_id'],
-            'duration' => (int)$estimate['duration'],
-            'quantity' => (int)$estimate['quantity'],
-            'tenant_cost_points' => $estimate['tenant_cost_points'],
-            'user_charge_points' => $estimate['user_charge_points'],
-            'provider' => $selection['channel']['provider'],
-            'model' => $selection['channel']['model'],
-            'channel' => $selection['channel']['code'],
-            'quality' => $selection['spec']['quality'],
-            'ratio' => $selection['spec']['ratio'],
-            'provider_payload' => ['accepted_selection'=>self::freezeSelection($selection)],
-            'status' => 'running',
-            'error' => '',
-            'delete_time' => 0,
-            'create_time' => time(),
-            'update_time' => time(),
-        ]);
+        $openId = OpenCallContext::id();
+        $task = Db::transaction(function () use ($tenantId, $userId, $payload, $estimate, $selection, $openId) {
+            $snapshot = MarketPriceRuleService::captureSnapshot($tenantId, $estimate, ['user_id' => $userId]);
+            $task = SmartClipTask::create([
+                'tenant_id' => $tenantId,
+                'user_id' => $userId,
+                'clip_type' => $payload['api'],
+                'scene' => self::sceneForApi($payload['api']),
+                'style_id' => $payload['styleId'],
+                'title' => $payload['title'],
+                'video_url' => $payload['videoUrl'],
+                'audio_url' => $payload['audioUrl'],
+                'materials' => $payload['materials'],
+                'introduce_card' => $payload['introduceCard'],
+                'pack_rules' => $payload['packRules'],
+                'process_rules' => $payload['processRules'],
+                'struct_layers' => $payload['structLayers'],
+                'subtitle' => $payload['subtitle'],
+                'source_app' => $payload['source_app'],
+                'source_result_id' => $payload['source_result_id'],
+                'duration' => (int)$estimate['duration'],
+                'quantity' => (int)$estimate['quantity'],
+                'tenant_cost_points' => $estimate['tenant_cost_points'],
+                'user_charge_points' => $estimate['user_charge_points'],
+                'provider' => $selection['channel']['provider'],
+                'model' => $selection['channel']['model'],
+                'channel' => $selection['channel']['code'],
+                'quality' => $selection['spec']['quality'],
+                'ratio' => $selection['spec']['ratio'],
+                'market_product_id' => $estimate['market_product_id'],
+                'market_sku_id' => $estimate['market_sku_id'],
+                'pricing_snapshot' => $snapshot,
+                'billing_status' => 'reserved',
+                'provider_payload' => [
+                    'accepted_selection' => self::freezeSelection($selection),
+                    '_open_platform_request_id' => $openId,
+                ],
+                'status' => 'running',
+                'error' => '',
+                'delete_time' => 0,
+                'create_time' => time(),
+                'update_time' => time(),
+            ]);
 
-        SmartClipTaskRuntime::link($task);return $task;
+            PointService::reserveBusinessAmountsInCurrentTransaction(
+                $tenantId,
+                $userId,
+                $estimate['tenant_cost_points'],
+                $estimate['user_charge_points'],
+                self::billingSn($task),
+                'AI视频剪辑预扣',
+                self::billingDetails($task)
+            );
+            SmartClipTaskRuntime::link($task);
+            return $task;
         });
 
         $request = self::buildRequest($task, $selection, $payload);
-        $openId=\app\common\service\open_platform\OpenCallContext::id();
-        if ($openId !== '') $task->save(['provider_payload'=>array_merge((array)$task['provider_payload'],['_open_platform_request_id'=>$openId]),'update_time'=>time()]);
         $result = self::providerFor((string)$selection['channel']['provider'])->generate($request);
-        $task->provider_task_id = $result->providerTaskId;
-        $task->provider_payload = array_merge((array)$task['provider_payload'], ['submit' => $result->raw]);
-        $task->update_time = time();
-        if (!$result->success) {
-            $unknown=$openId!==''&&!\app\common\service\open_platform\OpenTextLifecycle::rejectionConfirmed();
-            $task->status = $unknown?'pending_confirmation':'failed';
-            $task->error = $unknown?'上游受理状态待确认':$result->error;
-            $task->finish_time = $unknown?0:time();
-        }
-        $task->save();
+        $task = Db::transaction(function () use ($task, $result, $openId) {
+            $current = SmartClipTask::where('id', $task['id'])->lock(true)->findOrEmpty();
+            $current->provider_task_id = $result->providerTaskId;
+            $current->provider_payload = array_merge((array)$current['provider_payload'], ['submit' => $result->raw]);
+            $current->update_time = time();
+            if (!$result->success && (int)$current['delete_time'] === 0) {
+                $unknown = $openId !== '' && !\app\common\service\open_platform\OpenTextLifecycle::rejectionConfirmed();
+                if (!$unknown) {
+                    self::refundReservation($current);
+                }
+                $current->status = $unknown ? 'pending_confirmation' : 'failed';
+                $current->error = $unknown ? '上游受理状态待确认' : $result->error;
+                $current->finish_time = $unknown ? 0 : time();
+            }
+            $current->save();
+            return $current;
+        });
 
         $results = [];
         if ($result->success && !empty($result->videos)) {
@@ -302,6 +331,7 @@ class SmartClipService
             'structLayers' => $task['struct_layers'] ?: [],
             'subtitle' => $task['subtitle'] ?: [],
             'duration' => (int)$task['duration'],
+            'resolution' => (int)$task['market_sku_id'] > 0 ? (string)$task['quality'] : '',
             'source_app' => $task['source_app'],
             'source_result_id' => $task['source_result_id'],
         ]);
@@ -309,18 +339,55 @@ class SmartClipService
 
     public static function deleteTask(int $tenantId, int $taskId, int $userId = 0): void
     {
-        $query = SmartClipTask::where(['tenant_id' => $tenantId, 'id' => $taskId]);
-        if ($userId > 0) {
-            $query->where('user_id', $userId);
+        Db::transaction(function () use ($tenantId, $taskId, $userId) {
+            $query = SmartClipTask::where(['tenant_id' => $tenantId, 'id' => $taskId]);
+            if ($userId > 0) {
+                $query->where('user_id', $userId);
+            }
+            $task = $query->lock(true)->findOrEmpty();
+            if ($task->isEmpty()) {
+                throw new Exception('任务不存在');
+            }
+            self::refundReservation($task);
+            $task->save(['delete_time' => time(), 'update_time' => time()]);
+            SmartClipResult::where(['tenant_id' => $tenantId, 'task_id' => $taskId])->update(['delete_time' => time()]);
+        });
+    }
+
+    /** Caller holds the native task row lock and commits the status change with the refund. */
+    public static function refundReservation(SmartClipTask $task): void
+    {
+        if ($task['billing_status'] !== 'reserved') {
+            return;
         }
-        $task = $query->findOrEmpty();
-        if ($task->isEmpty()) {
-            throw new Exception('任务不存在');
-        }
-        $task->delete_time = time();
-        $task->update_time = time();
-        $task->save();
-        SmartClipResult::where(['tenant_id' => $tenantId, 'task_id' => $taskId])->update(['delete_time' => time()]);
+        PointService::releaseReservedBusinessAmountsInCurrentTransaction(
+            (int)$task['tenant_id'],
+            (int)$task['user_id'],
+            (float)$task['tenant_cost_points'],
+            (float)$task['user_charge_points'],
+            self::billingSn($task) . '-refund',
+            'AI视频剪辑退回',
+            self::billingDetails($task)
+        );
+        $task->billing_status = 'refunded';
+    }
+
+    private static function billingSn(SmartClipTask $task): string
+    {
+        return self::APP_CODE . '-' . (int)$task['id'] . '-1';
+    }
+
+    private static function billingDetails(SmartClipTask $task): array
+    {
+        return [
+            'app_code' => self::APP_CODE,
+            'task_id' => (int)$task['id'],
+            '_open_platform_request_id' => (string)($task['provider_payload']['_open_platform_request_id'] ?? ''),
+            'clip_type' => $task['clip_type'],
+            'duration' => (int)$task['duration'],
+            'market_sku_id' => (int)$task['market_sku_id'],
+            'pricing_snapshot' => $task['pricing_snapshot'] ?? [],
+        ];
     }
 
     public static function resultLists(int $tenantId, int $userId = 0, int $taskId = 0, string $status = ''): array
@@ -545,7 +612,7 @@ class SmartClipService
             $storage = StorageConfigService::getEffectiveConfig($tenantId);
             $domain = StorageConfigService::getEffectiveDomain($tenantId);
             $rows = [];
-            foreach (array_slice($videos, 0, 1) as $index => $video) {
+            foreach (array_slice($videos, 0, 1) as $video) {
                 $row = SmartClipResult::create([
                     'tenant_id' => $tenantId,
                     'task_id' => (int)$task['id'],
@@ -566,15 +633,15 @@ class SmartClipService
                     'delete_time' => 0,
                     'create_time' => time(),
                 ]);
-                $sourceSn = self::APP_CODE . '-' . (int)$task['id'] . '-' . ((int)$index + 1);
-                PointService::consumeBusinessAmountsInCurrentTransaction($tenantId, $userId, (float)$task['tenant_cost_points'], (float)$task['user_charge_points'], $sourceSn, 'AI视频剪辑消费', [
-                    'app_code' => self::APP_CODE,
-                    'task_id' => (int)$task['id'],
-                    'result_id' => (int)$row['id'],
-                    '_open_platform_request_id' => (string)(((array)$task['provider_payload'])['_open_platform_request_id'] ?? ''),
-                    'clip_type' => $task['clip_type'],
-                    'duration' => (int)$task['duration'],
-                ]);
+                $sourceSn = self::billingSn($task);
+                if ((int)$task['market_sku_id'] === 0) {
+                    PointService::consumeBusinessAmountsInCurrentTransaction(
+                        $tenantId, $userId, (float)$task['tenant_cost_points'], (float)$task['user_charge_points'],
+                        $sourceSn, 'AI视频剪辑消费', self::billingDetails($task) + ['result_id' => (int)$row['id']]
+                    );
+                } elseif ($task['billing_status'] !== 'reserved') {
+                    throw new Exception('剪辑任务的算力预扣记录待核对');
+                }
                 SmartClipBilling::create([
                     'tenant_id' => $tenantId,
                     'user_id' => $userId,
@@ -599,6 +666,7 @@ class SmartClipService
                 $rows[] = $item;
             }
             $task->status = 'success';
+            $task->billing_status = 'deducted';
             $task->error = '';
             $task->finish_time = time();
             $task->update_time = time();
