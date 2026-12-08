@@ -1073,6 +1073,7 @@ class AppRegistryService
             AigcWatermarkRemovalResult::where('id', '>', 0)->delete();
         }
         if ($appCode === 'aigc_music_cover') {
+            \app\common\service\app\aigc_music_cover\AigcMusicCoverVoiceService::clearRecords();
             AigcMusicCoverConfig::where('id', '>', 0)->delete();
             AigcMusicCoverTask::where('id', '>', 0)->delete();
             AigcMusicCoverResult::where('id', '>', 0)->delete();

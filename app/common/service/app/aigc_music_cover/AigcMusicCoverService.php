@@ -70,10 +70,10 @@ class AigcMusicCoverService
         return AigcMusicAssetService::uploadAudio($tenantId, $userId, $params + ['asset_type' => $assetType]);
     }
 
-    public static function estimate(int $tenantId, array $params): array
+    public static function estimate(int $tenantId, array $params, int $userId = 0): array
     {
         self::assertAvailable($tenantId);
-        $prepared = self::prepare($tenantId, $params, false);
+        $prepared = self::prepare($tenantId, $userId, $params, false);
         $runtime = MarketGenerationRuntime::selection('application', $prepared['selection']);
         $quote = $runtime->quote($tenantId);
         return array_merge($quote, [
@@ -87,7 +87,9 @@ class AigcMusicCoverService
     public static function generate(int $tenantId, int $userId, array $params): array
     {
         self::assertAvailable($tenantId);
-        $prepared = self::prepare($tenantId, $params, true);
+        $voiceId = (int)($params['voice_id'] ?? 0);
+        $savedReference = $voiceId > 0 ? AigcMusicCoverVoiceService::reference($tenantId, $userId, $voiceId) : null;
+        $prepared = self::prepare($tenantId, $userId, $params, true, $savedReference);
         $runtime = MarketGenerationRuntime::selection('application', $prepared['selection']);
         $quote = $runtime->quote($tenantId);
         $task = AigcMusicCoverTask::create([
@@ -303,7 +305,7 @@ class AigcMusicCoverService
         });
     }
 
-    private static function prepare(int $tenantId, array $params, bool $required): array
+    private static function prepare(int $tenantId, int $userId, array $params, bool $required, ?array $savedReference = null): array
     {
         $sourceAssetId = (int)($params['source_asset_id'] ?? $params['source_id'] ?? $params['asset_id'] ?? 0);
         $referenceAssetId = (int)($params['reference_asset_id'] ?? $params['ref_asset_id'] ?? $params['voice_asset_id'] ?? 0);
@@ -312,10 +314,14 @@ class AigcMusicCoverService
         $referenceUri = trim((string)($params['reference_uri'] ?? $params['ref_audio_uri'] ?? ''));
         $referenceUrl = trim((string)($params['reference_url'] ?? $params['ref_audio'] ?? $params['voice_audio_url'] ?? ''));
         if ($sourceAssetId > 0) {
-            [$sourceUri, $sourceUrl] = self::assetInput($tenantId, $sourceAssetId, '原始歌曲');
+            [$sourceUri, $sourceUrl] = self::assetInput($tenantId, $userId, $sourceAssetId, '原始歌曲');
         }
-        if ($referenceAssetId > 0) {
-            [$referenceUri, $referenceUrl] = self::assetInput($tenantId, $referenceAssetId, '目标音色参考音频');
+        if ($savedReference !== null) {
+            $referenceAssetId = (int)$savedReference['id'];
+            $referenceUri = (string)$savedReference['uri'];
+            $referenceUrl = AigcMusicAssetService::assetUrl($savedReference);
+        } elseif ($referenceAssetId > 0) {
+            [$referenceUri, $referenceUrl] = self::assetInput($tenantId, $userId, $referenceAssetId, '目标音色参考音频');
         }
         if ($sourceUrl !== '' && !self::validUrl($sourceUrl)) {
             throw new Exception('原始歌曲地址格式不正确');
@@ -472,10 +478,11 @@ class AigcMusicCoverService
     }
 
     /** @return array{0:string,1:string} */
-    private static function assetInput(int $tenantId, int $assetId, string $label): array
+    private static function assetInput(int $tenantId, int $userId, int $assetId, string $label): array
     {
         $asset = AigcMusicAsset::where([
             'tenant_id' => $tenantId,
+            'user_id' => $userId,
             'id' => $assetId,
             'status' => 1,
             'delete_time' => 0,
@@ -484,7 +491,8 @@ class AigcMusicCoverService
             throw new Exception($label . '不存在或已删除');
         }
         $uri = (string)$asset['uri'];
-        $url = (string)($asset['url'] ?: AigcMusicAssetService::assetUrl($asset->toArray()));
+        $resolvedUrl = $asset['storage_engine'] ? AigcMusicAssetService::assetUrl($asset->toArray()) : '';
+        $url = (string)($resolvedUrl ?: $asset['url'] ?: AigcMusicAssetService::assetUrl($asset->toArray()));
         return [$uri, $url];
     }
 
