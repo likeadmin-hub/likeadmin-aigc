@@ -12,14 +12,13 @@ use think\facade\Db;
 final class AigcMusicCoverVoiceService
 {
     private const TABLE = 'aigc_music_cover_voice';
-    private const LIMIT = 3;
 
     public static function lists(int $tenantId, int $userId): array
     {
         $scope = self::owner($tenantId, $userId);
         $rows = Db::name(self::TABLE)->where($scope)->where('delete_time', 0)
-            ->order('id', 'asc')->limit(self::LIMIT)->select()->toArray();
-        return ['lists' => array_map(self::present(...), $rows), 'limit' => self::LIMIT];
+            ->order('id', 'asc')->select()->toArray();
+        return ['lists' => array_map(self::present(...), $rows)];
     }
 
     public static function save(int $tenantId, int $userId, array $params): array
@@ -42,20 +41,16 @@ final class AigcMusicCoverVoiceService
         }
 
         return Db::transaction(function () use ($scope, $tenantId, $userId, $requestId, $name, $description, $audioId, $audioLibraryId, $avatarLibraryId) {
-            // Serialize inserts for this account, including when the voice list is empty.
+            // Serialize duplicate save requests before registering any reference audio.
             if (!Db::name('user')->where(['tenant_id' => $tenantId, 'id' => $userId])->lock(true)->find()) {
                 throw new InvalidArgumentException('请先登录');
             }
-            $query = Db::name(self::TABLE)->where($scope);
-            $existing = (clone $query)->where('request_id', $requestId)->find();
+            $existing = Db::name(self::TABLE)->where($scope)->where('request_id', $requestId)->find();
             if ($existing) {
                 if ((int)$existing['delete_time'] > 0) {
                     throw new InvalidArgumentException('音色已移除');
                 }
                 return self::present($existing);
-            }
-            if ((clone $query)->where('delete_time', 0)->count() >= self::LIMIT) {
-                throw new InvalidArgumentException('最多保存三个音色，请先移除一个音色');
             }
             $avatar = self::avatar($tenantId, $userId, $avatarLibraryId);
             if ($audioLibraryId !== '') {
