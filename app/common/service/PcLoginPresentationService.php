@@ -4,6 +4,8 @@ namespace app\common\service;
 /** Tenant-scoped presentation only; authentication configuration is independent. */
 class PcLoginPresentationService
 {
+    public const SLIDE_TEXT_LIMITS = ['category' => 20, 'label' => 20, 'description' => 120];
+
     public static function normalizeSlides($value, ?callable $resolve = null): array
     {
         if (!is_array($value)) return [];
@@ -12,12 +14,21 @@ class PcLoginPresentationService
             if (!is_array($slide)) continue;
             $image = is_string($slide['image'] ?? null) ? trim($slide['image']) : '';
             if ($image === '' || strlen($image) > 1000 || preg_match('/^(?:data|javascript):/i', $image)) continue;
-            $slides[] = [
+            $item = [
                 'image' => $resolve ? $resolve($image) : $image,
                 'title' => mb_substr(trim(is_string($slide['title'] ?? null) ? $slide['title'] : ''), 0, 60),
                 'background' => self::color($slide['background'] ?? '', '#efebf7'),
                 'background_dark' => self::color($slide['background_dark'] ?? '', '#24202e'),
             ];
+            $video = is_string($slide['video'] ?? null) ? trim($slide['video']) : '';
+            if ($video !== '' && strlen($video) <= 1000 && !preg_match('/^(?:data|javascript):/i', $video)) {
+                $item['video'] = $resolve ? $resolve($video) : $video;
+            }
+            foreach (self::SLIDE_TEXT_LIMITS as $key => $limit) {
+                $text = is_string($slide[$key] ?? null) ? trim($slide[$key]) : '';
+                if ($text !== '') $item[$key] = mb_substr($text, 0, $limit);
+            }
+            $slides[] = $item;
         }
         return $slides;
     }

@@ -14,6 +14,7 @@
 
 namespace app\tenantapi\validate\setting;
 
+use app\common\service\PcLoginPresentationService;
 use app\common\validate\BaseValidate;
 
 /**
@@ -91,6 +92,10 @@ class WebSettingValidate extends BaseValidate
             if (!is_array($slide) || !is_string($slide['image'] ?? null) || trim($slide['image']) === '') return '请为每一项上传轮播图片';
             if (strlen($slide['image']) > 1000 || preg_match('/^(?:data|javascript):/i', trim($slide['image']))) return '轮播图片地址不正确';
             if (!is_string($slide['title'] ?? '') || mb_strlen($slide['title'] ?? '') > 60) return '轮播标题最长为60个字符';
+            if (isset($slide['video']) && (!is_string($slide['video']) || strlen($slide['video']) > 1000 || preg_match('/^(?:data|javascript):/i', trim($slide['video'])))) return '轮播视频地址不正确';
+            foreach (PcLoginPresentationService::SLIDE_TEXT_LIMITS as $key => $limit) {
+                if (isset($slide[$key]) && (!is_string($slide[$key]) || mb_strlen($slide[$key]) > $limit)) return '轮播标签或说明超过长度限制';
+            }
             foreach (['background', 'background_dark'] as $key) {
                 if (isset($slide[$key]) && $slide[$key] !== '' && (!is_string($slide[$key]) || !preg_match('/^#[0-9a-f]{6}$/i', $slide[$key]))) return '请选择有效的轮播背景颜色';
             }

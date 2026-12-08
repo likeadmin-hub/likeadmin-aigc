@@ -38,7 +38,7 @@ final class PcLoginPresentationPersistenceTest extends TestCase
         request()->source = AdminTerminalEnum::TENANT;
         request()->tenantId = 1;
         Db::name('tenant')->insertAll([['id' => 1], ['id' => 2]]);
-        $params = ['pc_login_slides' => [['image' => 'https://assets.example.test/one.png', 'title' => '第一张', 'background' => '#DFECFF', 'background_dark' => '#142030']], 'pc_login_caption' => '平台宣传文案', 'pc_login_notice' => '租户活动', 'pc_login_default_method' => 'mobile'];
+        $params = ['pc_login_slides' => [['image' => 'https://assets.example.test/one.png', 'title' => '第一张', 'background' => '#DFECFF', 'background_dark' => '#142030', 'video' => 'https://assets.example.test/one.mp4', 'category' => '创作', 'label' => '短片', 'description' => '租户作品']], 'pc_login_caption' => '平台宣传文案', 'pc_login_notice' => '租户活动', 'pc_login_default_method' => 'mobile'];
         PcLoginPresentationService::save($params);
         self::assertSame($params, PcLoginPresentationService::get());
         PcLoginPresentationService::save(['pc_title' => '旧版客户端保存']);
