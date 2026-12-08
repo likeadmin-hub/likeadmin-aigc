@@ -39,6 +39,11 @@ function runMarketClipWorkerHttp($f,$api,$suffix,$token,$supplier,array &$report
     $config = dataHttp($api, '/api/app.smart_clip.config/detail' . $suffix, [], $token, 'GET');
     $check($config['option_config']['market_resolutions']['realman_broadcast'] === ['720p', '1080p'], 'Clipping options did not use market SKUs');
     $form=fn($kind,$title)=>['api'=>$kind,'channel'=>'private-clip','styleId'=>'private-template','title'=>$title,'videoUrl'=>$supplier.'/fixture/result.mp4','audioUrl'=>$supplier.'/fixture/input.wav','materials'=>[['type'=>'video','url'=>$supplier.'/fixture/result.mp4','duration'=>2]],'processRules'=>['videoDuration'=>2],'duration'=>2];
+    $offShelf = $skus['realman_broadcast']['1080p'];
+    $db::name('tenant_power_market_sku_price')->insert(['tenant_id'=>$t, 'sku_id'=>$offShelf, 'sale_status'=>0]);
+    $disabled = callHttp($api, '/api/app.smart_clip.generate/estimate' . $suffix, $form('realman_broadcast', 'Hidden SKU') + ['resolution'=>'1080p'], $token);
+    $check(($disabled['code'] ?? 0) !== 1, 'An explicitly selected off-shelf SKU received a quote');
+    $db::name('tenant_power_market_sku_price')->where(['tenant_id'=>$t, 'sku_id'=>$offShelf])->delete();
     $completed=[];$lastNative=null;
     foreach ($modes as $i => $kind) {
         $input=$form($kind,'Synthetic background '.$kind);$input['idempotency_key']='clip-original-'.$kind;
@@ -54,6 +59,9 @@ function runMarketClipWorkerHttp($f,$api,$suffix,$token,$supplier,array &$report
         if ($i === 0) {
             $db::name('power_market_sku')->where('id', $q['market_sku_id'])->update(['upstream_price' => 3]);
             $check((float)$post('generate/estimate', $input)['user_charge_points'] === 6., 'New quote did not reflect the market price change');
+            $stale = array_replace($input, ['title'=>'Stale quote', 'idempotency_key'=>'clip-stale-quote']);
+            $reply = callHttp($api, '/api/app.smart_clip.generate/index' . $suffix, $stale, $token);
+            $check(($reply['code'] ?? 0) !== 1 && $balances() === $reserved, 'A stale quote created another reservation');
         }
         $provider=(string)$db::name('smart_clip_task')->where('id',$id)->value('provider_task_id');
         if($i===1)file_put_contents($f->dir.'/clip-hold-'.$provider,'1');
