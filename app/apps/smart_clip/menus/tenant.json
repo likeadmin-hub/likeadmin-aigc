@@ -28,14 +28,6 @@
         "component": "apps/smart_clip/task"
       },
       {
-        "source_menu_key": "smart_clip_channel_price",
-        "type": "C",
-        "name": "通道调价",
-        "perms": "app.smart_clip.channel/lists",
-        "paths": "channel-price",
-        "component": "apps/smart_clip/channel-price"
-      },
-      {
         "source_menu_key": "smart_clip_stat",
         "type": "C",
         "name": "用量统计",
