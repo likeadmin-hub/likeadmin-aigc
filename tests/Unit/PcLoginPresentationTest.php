@@ -19,7 +19,7 @@ final class PcLoginPresentationTest extends TestCase
 
     public function testStandaloneVideoIsAcceptedWithoutResolvingAnEmptyPoster(): void
     {
-        $slide = ['video' => '/showcase.mp4', 'title' => "一段旋律\n一部短片", 'description' => '用音乐讲故事'];
+        $slide = ['video' => '/showcase.mp4', 'title' => "一段旋律\n一部短片", 'description' => '用音乐讲故事', 'tag' => '4K Resolution', 'label' => '音乐 / MV'];
         $validator = new \app\tenantapi\validate\setting\WebSettingValidate();
         self::assertTrue($validator->checkLoginSlides([$slide]));
         self::assertNotSame(true, $validator->checkLoginSlides([['image' => '', 'video' => '']]));
@@ -31,6 +31,8 @@ final class PcLoginPresentationTest extends TestCase
         self::assertSame('https://assets.test/showcase.mp4', $result[0]['video']);
         self::assertSame($slide['title'], $result[0]['title']);
         self::assertSame($slide['description'], $result[0]['description']);
+        self::assertSame('4K Resolution', $result[0]['tag']);
+        self::assertSame('音乐 / MV', $result[0]['label']);
     }
 
     public function testMalformedAndLegacyEmptyValuesDoNotBreakPublicConfig(): void

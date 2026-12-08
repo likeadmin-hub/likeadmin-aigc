@@ -4,7 +4,7 @@ namespace app\common\service;
 /** Tenant-scoped presentation only; authentication configuration is independent. */
 class PcLoginPresentationService
 {
-    public const SLIDE_TEXT_LIMITS = ['category' => 20, 'label' => 20, 'description' => 120];
+    public const SLIDE_TEXT_LIMITS = ['category' => 20, 'tag' => 20, 'label' => 20, 'description' => 120];
 
     public static function normalizeSlides($value, ?callable $resolve = null): array
     {
