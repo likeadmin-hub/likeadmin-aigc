@@ -40,3 +40,10 @@ Db::startTrans();try{
  foreach(['lyrics/index','mashuplyrics/index','style/index','voiceclone/create'] as $path)check(R::supported('POST','/api/v1/tools/aigc_music/'.$path),'Real music text operation missing');
  echo "PASS unsupported music operations denied in routing, publication, execution, catalog and OpenAPI; real generation and music text operations remain registered\n";
 }finally{Db::rollback();}
+
+// Reproduce the directory restriction used by the web worker while building the catalog.
+ini_set('open_basedir', dirname(__DIR__, 2) . PATH_SEPARATOR . sys_get_temp_dir());
+putenv('OPEN_PLATFORM_MUSIC_FFMPEG=/outside-site/bin/ffmpeg');
+$music = R::get('aigc_music')['operations'];
+check(!R::ready('aigc_music', $music['POST export/mp4']), 'Restricted decoder must disable MP4 export');
+check(R::ready('aigc_music', $music['POST export/wav']), 'WAV export must remain independent of the decoder');
