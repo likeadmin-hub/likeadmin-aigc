@@ -3,7 +3,7 @@ declare(strict_types=1);
 $root=dirname(__DIR__,2);require $root.'/runtime-loader.php';(new AigcRuntimeApp($root))->initialize();
 use app\common\service\decorate\agent\{DecorationAgentCatalog as C,DecorationAgentDesignContext as D,DecorationAgentService as S,DecorationAgentOperations as O};
 use app\common\service\decorate\DecorateDataSourceService as Sources;
-use app\common\service\app\{AppDisplayConfigService, AppFrontendManifestService};
+use app\common\service\app\{AppDisplayConfigService, AppFrontendManifestService, TenantToolCatalogue};
 use think\facade\Db;
 $n=0;function displayCheck(bool $ok,string $why):void{global $n;if(!$ok)throw new RuntimeException($why);$n++;}
 $widget=C::create('app-collection','apps');$widget['content']['data_mode']='source';$widget['content']['source_key']='app_entries';
@@ -50,6 +50,22 @@ Db::execute('START TRANSACTION READ ONLY');try{
         displayCheck($actual[$index]===$expectedEntry,'cover decorates the original manifest entry and leaves icon and route intact');
     }
     displayCheck(Sources::resolve('app_entries',[],1,['terminal'=>'pc'])===AppFrontendManifestService::tenantEntries(1,'pc'),'PC source retains its original entry payload');
+    $page = ['data' => json_encode([$widget], JSON_THROW_ON_ERROR)];
+    $mobileSource = Sources::applyToPage($page, ['tenant_id' => 1, 'terminal' => 'mobile'])['resolved_sources']['app_entries'];
+    $appCodes = array_values(array_unique(array_column($actual, 'app_code')));
+    $expectedCategories = array_values(array_filter(
+        TenantToolCatalogue::forAvailableApps(1, $appCodes)['categories'],
+        static fn(array $category): bool => $category['app_codes'] !== []
+    ));
+    $assigned = array_merge(...array_column($mobileSource['categories'], 'app_codes'));
+    displayCheck($mobileSource['items'] === $actual, 'adding category metadata preserves the complete application source');
+    displayCheck(array_slice($mobileSource['categories'], 0, count($expectedCategories)) === $expectedCategories, 'mobile categories follow the tenant catalogue and its order');
+    displayCheck(count($assigned) === count($appCodes) && array_diff($appCodes, $assigned) === [], 'each available app belongs to one mobile category');
+    $widget['content']['source_params'] = ['terminal' => 'pc'];
+    $pcPage = ['data' => json_encode([$widget], JSON_THROW_ON_ERROR)];
+    $pcSource = Sources::applyToPage($pcPage, ['tenant_id' => 1, 'terminal' => 'pc'])['resolved_sources']['app_entries'];
+    displayCheck(!isset($pcSource['categories']), 'PC application source shape stays compatible');
+    $widget['content']['source_params'] = ['terminal' => 'uniapp'];
     $expected=D::visibleAppEntries($widget,$actual);$method=new ReflectionMethod(S::class,'applicationEntryContext');
     $facts=$method->invoke(null,1,['data'=>[$widget]]);
     displayCheck($facts[0]['display_limit']===null,'catalog facts report an unlimited default');

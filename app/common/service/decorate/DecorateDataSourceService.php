@@ -9,6 +9,7 @@ use app\common\model\app\aigc_digital_human\AigcDigitalHumanVoice;
 use app\common\model\user\User;
 use app\common\service\app\AppDisplayConfigService;
 use app\common\service\app\AppFrontendManifestService;
+use app\common\service\app\TenantToolCatalogue;
 use app\common\service\case_gallery\CaseGalleryService;
 use app\common\service\case_gallery\CaseRemixTemplates;
 use app\common\service\membership\MembershipService;
@@ -141,6 +142,22 @@ class DecorateDataSourceService
         return $entries;
     }
 
+    private static function appEntryCategories(int $tenantId, array $entries): array
+    {
+        $appCodes = array_values(array_unique(array_column($entries, 'app_code')));
+        if (!$appCodes) {
+            return [];
+        }
+        $catalogue = TenantToolCatalogue::forAvailableApps($tenantId, $appCodes);
+        $categories = array_values(array_filter($catalogue['categories'], static fn(array $category): bool => $category['app_codes'] !== []));
+        $assigned = array_merge(...array_column($categories, 'app_codes'));
+        $uncategorized = array_values(array_diff($appCodes, $assigned));
+        if ($uncategorized) {
+            $categories[] = ['id' => 'uncategorized', 'label' => '未分类', 'app_codes' => $uncategorized];
+        }
+        return $categories;
+    }
+
     private static function resolveRefs(int $tenantId, array $refs, array $context): array
     {
         $resolved = [];
@@ -153,6 +170,9 @@ class DecorateDataSourceService
             $source = $key === 'home_remixes'
                 ? self::homeRemixSource($tenantId, (int)($params['limit'] ?? 12))
                 : ['items' => self::resolve($key, $params, $tenantId, $context)];
+            if ($key === 'app_entries' && in_array($params['terminal'] ?? $context['terminal'] ?? 'pc', ['mobile', 'uniapp'], true)) {
+                $source['categories'] = self::appEntryCategories($tenantId, $source['items']);
+            }
             $row = ['key' => $key, 'params' => $params] + $source;
             $resolved[self::sourceCacheKey($ref)] = $row;
             // Keep the legacy key alias for existing clients, but do not let a
