@@ -160,13 +160,22 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     public static function mobileCards(int $tenant, array $filters = []): array
     {
-        if ($tenant <= 0) return ['lists' => [], 'count' => 0];
+        if ($tenant <= 0) return ['lists' => [], 'count' => 0, 'categories' => []];
         $apps = array_fill_keys(AppAccessService::enabledTenantAppCodes($tenant), true);
         $kind = (string)($filters['kind'] ?? '');
         $keyword = trim((string)($filters['keyword'] ?? ''));
-        $rows = array_values(array_filter(self::listing($tenant, true)['lists'], static fn(array $row): bool =>
+        $category = (string)($filters['category_id'] ?? '');
+        $visible = array_filter(self::listing($tenant, true)['lists'], static fn(array $row): bool =>
             isset($apps['aigc_' . $row['kind']])
             && ($kind === '' || $row['kind'] === $kind)
+        );
+        $categories = [];
+        foreach ($visible as $row) {
+            $id = $row['category_id'];
+            $categories[$id] ??= ['id' => $id, 'name' => $row['category']];
+        }
+        $rows = array_values(array_filter($visible, static fn(array $row): bool =>
+            ($category === '' || $row['category_id'] === $category)
             && ($keyword === '' || mb_stripos($row['name'] . ' ' . $row['category'], $keyword) !== false)
         ));
         $limit = max(1, min(50, (int)($filters['limit'] ?? 12)));
@@ -177,8 +186,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 'id' => $row['id'],
                 'title' => $row['name'],
                 'category' => $row['category'],
+                'category_id' => $row['category_id'],
                 'app_code' => 'aigc_' . $row['kind'],
                 'kind' => $row['kind'],
+                'preview_kind' => $row['preview_kind'],
                 'image' => self::mobileCover($row, $tenant),
                 'link' => [
                     'path' => '/apps/aigc_' . $row['kind'] . '/pages/index/index',
@@ -186,7 +197,7 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 ],
             ];
         }
-        return ['lists' => $cards, 'count' => count($rows)];
+        return ['lists' => $cards, 'count' => count($rows), 'categories' => array_values($categories)];
     }
 
     private static function mobileCover(array $row, int $tenant): string

@@ -10,6 +10,7 @@ use app\common\model\user\User;
 use app\common\service\app\AppDisplayConfigService;
 use app\common\service\app\AppFrontendManifestService;
 use app\common\service\case_gallery\CaseGalleryService;
+use app\common\service\case_gallery\CaseRemixTemplates;
 use app\common\service\membership\MembershipService;
 use app\common\service\distribution\DistributionService;
 
@@ -97,7 +98,7 @@ class DecorateDataSourceService
             'article' => self::articles($tenantId, $limit, (string)($params['sort'] ?? 'new')),
             'image_cases' => self::cases($tenantId, ['aigc_image'], ['limit' => $limit, 'media_type' => 'image']),
             'video_cases' => self::cases($tenantId, ['aigc_video'], ['limit' => $limit, 'media_type' => 'video']),
-            'home_remixes' => \app\common\service\case_gallery\CaseRemixTemplates::mobileCards($tenantId, ['limit' => $limit])['lists'],
+            'home_remixes' => self::homeRemixSource($tenantId, $limit)['items'],
             'digital_human_cases' => self::cases($tenantId, ['aigc_digital_human', 'image_human'], ['limit' => $limit]),
             'app_entries' => AppFrontendManifestService::tenantEntries($tenantId, (string)($params['terminal'] ?? $context['terminal'] ?? 'pc')),
             'copywriting_tools' => self::copywritingTools($tenantId, $limit, $params, $context),
@@ -113,6 +114,12 @@ class DecorateDataSourceService
         };
     }
 
+    public static function homeRemixSource(int $tenantId, int $limit): array
+    {
+        $page = CaseRemixTemplates::mobileCards($tenantId, ['limit' => $limit]);
+        return ['items' => $page['lists'], 'count' => $page['count'], 'categories' => $page['categories']];
+    }
+
     private static function resolveRefs(int $tenantId, array $refs, array $context): array
     {
         $resolved = [];
@@ -121,11 +128,11 @@ class DecorateDataSourceService
             if ($key === '') {
                 continue;
             }
-            $row = [
-                'key' => $key,
-                'params' => (array)($ref['params'] ?? []),
-                'items' => self::resolve($key, (array)($ref['params'] ?? []), $tenantId, $context),
-            ];
+            $params = (array)($ref['params'] ?? []);
+            $source = $key === 'home_remixes'
+                ? self::homeRemixSource($tenantId, (int)($params['limit'] ?? 12))
+                : ['items' => self::resolve($key, $params, $tenantId, $context)];
+            $row = ['key' => $key, 'params' => $params] + $source;
             $resolved[self::sourceCacheKey($ref)] = $row;
             // Keep the legacy key alias for existing clients, but do not let a
             // later widget with different params silently replace the first row.

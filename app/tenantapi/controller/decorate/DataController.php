@@ -61,10 +61,7 @@ class DataController extends BaseAdminController
     {
         if ($this->request->get('terminal/s', '') === 'mobile'
             && $this->request->get('preview/s', '') === 'home_remixes') {
-            return $this->data([
-                'key' => 'home_remixes',
-                'items' => DecorateDataSourceService::resolve('home_remixes', ['limit' => 50], $this->tenantId),
-            ]);
+            return $this->data(['key' => 'home_remixes'] + DecorateDataSourceService::homeRemixSource($this->tenantId, 50));
         }
         return $this->success('获取成功', DecorateDataSourceService::catalog($this->tenantId));
     }
