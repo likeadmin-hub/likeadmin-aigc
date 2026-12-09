@@ -7,6 +7,12 @@ use RuntimeException;
 
 class LatestNewsService
 {
+    public static function defaultsById(): array
+    {
+        static $defaults;
+        return $defaults ??= array_column(json_decode(file_get_contents(__DIR__ . '/latest-news-defaults.json'), true), null, 'id');
+    }
+
     public static function lists(int $tenantId, bool $public = false, bool $home = false): array
     {
         if ($tenantId <= 0) { return []; }
@@ -17,7 +23,7 @@ class LatestNewsService
                 ? HomeHighlightsService::initialBanners(TenantConfig::where($where + ['name' => 'latest_news'])->value('value'))
                 : json_decode($raw, true);
         } else {
-            $rows = $raw === null ? json_decode(file_get_contents(__DIR__ . '/latest-news-defaults.json'), true) : json_decode($raw, true);
+            $rows = $raw === null ? array_values(self::defaultsById()) : json_decode($raw, true);
             $rows = self::curateReferenceNews(is_array($rows) ? $rows : []);
         }
         $rows = is_array($rows) ? $rows : [];
@@ -81,8 +87,8 @@ class LatestNewsService
     /** Apply the current selection to legacy samples without replacing tenant content or enabled states. */
     private static function curateReferenceNews(array $rows): array
     {
-        $defaults = json_decode(file_get_contents(__DIR__ . '/latest-news-defaults.json'), true);
-        $titles = array_column($defaults, 'title', 'id');
+        $defaults = self::defaultsById();
+        $legacy = require __DIR__ . '/latest-news-legacy-media.php';
         $result = [];
         foreach ($rows as $row) {
             $id = (string)($row['id'] ?? '');
@@ -90,8 +96,13 @@ class LatestNewsService
             $isReference = preg_match('/^reference-\d+$/', $id)
                 && preg_match('/(^|\.)(imagine\.art|imagine\.animagic\.art)$/', $host);
             if ($isReference) {
-                if (!isset($titles[$id])) { continue; }
-                $row['title'] = $titles[$id];
+                if (!isset($defaults[$id])) { continue; }
+                $row['title'] = $defaults[$id]['title'];
+            }
+            foreach ($legacy[$id] ?? [] as $field => $previousUrl) {
+                if (isset($defaults[$id]) && ($row[$field] ?? '') === $previousUrl) {
+                    $row[$field] = $defaults[$id][$field];
+                }
             }
             $result[] = $row;
         }

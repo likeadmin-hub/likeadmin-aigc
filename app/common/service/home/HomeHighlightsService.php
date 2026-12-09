@@ -36,6 +36,10 @@ final class HomeHighlightsService
             if (!$old) { return []; }
             // Only inherit tenant content. Historical showcase media stay in the original feed.
             $owned = array_values(array_filter($old, static function ($row) {
+                $stock = LatestNewsService::defaultsById()[$row['id'] ?? ''] ?? null;
+                if ($stock && (($row['media_url'] ?? '') === $stock['media_url'] || ($row['poster'] ?? '') === $stock['poster'])) {
+                    return false;
+                }
                 foreach ([$row['media_url'] ?? '', $row['poster'] ?? '', $row['link']['path'] ?? ''] as $url) {
                     $host = (string)parse_url($url, PHP_URL_HOST);
                     if (preg_match('/(^|\.)(imagine\.art|imagine\.animagic\.art)$/i', $host)) { return false; }

@@ -22,6 +22,33 @@ final class AppCatalogArtwork
         'aigc_video_replication' => ['resource/image/apps/aigc_short_drama/style-covers/cinematic.webp'],
     ];
 
+    private static function stockCovers(): array
+    {
+        static $covers;
+        return $covers ??= require __DIR__ . '/catalog-stock-covers.php';
+    }
+
+    public static function factoryCovers(): array
+    {
+        $defaults = [];
+        foreach (self::stockCovers() as $code => $covers) {
+            if (isset($covers['factory'])) {
+                $defaults[$code] = $covers['factory']['url'];
+            }
+        }
+        return $defaults;
+    }
+
+    private static function resolveStockCover(string $code, string $url): string
+    {
+        foreach (self::stockCovers()[$code] ?? [] as $cover) {
+            if ($url === $cover['source']) {
+                return $cover['url'];
+            }
+        }
+        return $url;
+    }
+
     public static function bundledCoverUri(string $code, string $configuredUri): string
     {
         if (!isset(self::BUNDLED_VIDEO_COVERS[$code])) {
@@ -83,6 +110,11 @@ final class AppCatalogArtwork
         } catch (Throwable) {
             // The last successfully verified artwork is display-only.
         }
+        foreach ($live as $code => $url) {
+            if (is_string($url)) {
+                $live[$code] = self::resolveStockCover((string)$code, $url);
+            }
+        }
         return $live + (array)config('app_catalog_artwork', []);
     }
 
@@ -109,7 +141,7 @@ final class AppCatalogArtwork
             if (in_array(strtolower($parts['scheme'] ?? ''), ['https', 'http'], true)
                 && !empty($parts['host']) && !isset($parts['user']) && !isset($parts['pass'])
                 && strtolower(basename(rawurldecode($parts['path'] ?? ''))) !== 'menu_generator.png') {
-                return $url;
+                return self::resolveStockCover((string)($row['app_code'] ?? $row['code'] ?? ''), $url);
             }
         }
         return '';
