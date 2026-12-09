@@ -100,7 +100,7 @@ class DecorateDataSourceService
             'video_cases' => self::cases($tenantId, ['aigc_video'], ['limit' => $limit, 'media_type' => 'video']),
             'home_remixes' => self::homeRemixSource($tenantId, $limit)['items'],
             'digital_human_cases' => self::cases($tenantId, ['aigc_digital_human', 'image_human'], ['limit' => $limit]),
-            'app_entries' => AppFrontendManifestService::tenantEntries($tenantId, (string)($params['terminal'] ?? $context['terminal'] ?? 'pc')),
+            'app_entries' => self::appEntries($tenantId, (string)($params['terminal'] ?? $context['terminal'] ?? 'pc')),
             'copywriting_tools' => self::copywritingTools($tenantId, $limit, $params, $context),
             'ai_tools' => self::aiTools($tenantId, $limit),
             'assets' => [],
@@ -118,6 +118,27 @@ class DecorateDataSourceService
     {
         $page = CaseRemixTemplates::mobileCards($tenantId, ['limit' => $limit]);
         return ['items' => $page['lists'], 'count' => $page['count'], 'categories' => $page['categories']];
+    }
+
+    private static function appEntries(int $tenantId, string $terminal): array
+    {
+        // The decoration terminal is mobile; application manifests register UniApp entries.
+        $terminal = $terminal === 'mobile' ? 'uniapp' : $terminal;
+        $entries = AppFrontendManifestService::tenantEntries($tenantId, $terminal);
+        if ($terminal !== 'uniapp' || !$entries) {
+            return $entries;
+        }
+
+        $appCodes = array_values(array_unique(array_column($entries, 'app_code')));
+        $displayConfigs = AppDisplayConfigService::map($tenantId, $appCodes);
+        foreach ($entries as &$entry) {
+            $cover = trim((string)($displayConfigs[$entry['app_code']]['cover_url'] ?? ''));
+            if ($cover !== '') {
+                $entry['cover_url'] = $cover;
+            }
+        }
+        unset($entry);
+        return $entries;
     }
 
     private static function resolveRefs(int $tenantId, array $refs, array $context): array

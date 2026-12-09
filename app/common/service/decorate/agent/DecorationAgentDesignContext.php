@@ -31,15 +31,18 @@ final class DecorationAgentDesignContext
     /** Mirror app-collection's source-only filtering and display slice, without copying overrides into source rows. */
     public static function visibleAppEntries(array $widget,array $entries): array
     {
-        $content=$widget['content']??[];
         $binding=self::appSourceBinding($widget);
         if(($binding['key']??'')!=='app_entries'||!in_array($binding['mode'],['source','hybrid'],true))return [];
-        $value=$content['limit']??8;
-        if(in_array($value,[null,false,'',0,0.0],true))$value=8;
-        if($value===true)$value=1;
-        if(!is_numeric($value)||!is_finite((float)$value))return [];
         $rows=array_values(array_filter($entries,fn($entry)=>is_array($entry)&&($entry['is_show']??null)!=='0'));
-        return array_slice($rows,0,(int)$value);
+        return array_slice($rows,0,self::appEntryDisplayLimit($widget));
+    }
+
+    public static function appEntryDisplayLimit(array $widget): ?int
+    {
+        $limit = $widget['content']['limit'] ?? null;
+        if (in_array($limit, [null, false, '', 0, 0.0], true)) return null;
+        if ($limit === true) return 1;
+        return is_numeric($limit) && is_finite((float)$limit) ? (int)$limit : 0;
     }
 
     /** Match both runtime normalizers: canonical presence wins; only a nonempty legacy key is promoted. */

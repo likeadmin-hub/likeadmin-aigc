@@ -22,9 +22,6 @@ function graphicsReject(callable $call,string $why,string $expected=''):void{try
 $entry=['app_code'=>'aigc_image','entry_key'=>'aigc_image'];
 $graphic=$entry+['mode'=>'image','image'=>''];
 $widget=C::create('app-collection','apps');$widget['content']['data_mode']='source';$widget['content']['source_key']='app_entries';$widget['content']['source_params']=['terminal'=>'uniapp'];$widget['content']['source_graphics']=[$graphic];
-// The positive fixture deliberately displays the installed image app even
-// when it is beyond the default first eight manifest entries.
-$widget['content']['limit']=50;
 $base=['data'=>[$widget],'meta'=>[],'name'=>'source graphics','new_page'=>false];
 $op=['type'=>'request_image','widget_id'=>'apps','field'=>'content.source_graphics.0.image','prompt'=>'one independent application icon'];
 $scope=['scope'=>'page','source_graphic_entries'=>[$entry]];
