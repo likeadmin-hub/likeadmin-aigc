@@ -66,7 +66,7 @@ class AigcShortDramaService
     public const MUSIC_APP_CODE = 'aigc_music';
 
     private const SAFE_ERROR = '生成失败，请稍后重试';
-    private const DEFAULT_IMAGE = 'resource/image/common/menu_generator.png';
+    private const DEFAULT_IMAGE = 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png';
     private const SCRIPT_PLAN_STALE_SECONDS = 600;
     private const SCRIPT_PLAN_STREAM_RECOVER_SECONDS = 45;
     private const SCRIPT_PLAN_STALE_ERROR = '剧本生成连接已中断，请重试';
@@ -25687,7 +25687,7 @@ class AigcShortDramaService
 
     private static function fallbackCoverUrl(): string
     {
-        return 'resource/image/common/menu_generator.png';
+        return self::DEFAULT_IMAGE;
     }
 
     private static function fileUrl(string $uri): string
