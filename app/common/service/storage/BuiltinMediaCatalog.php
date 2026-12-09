@@ -51,8 +51,9 @@ final class BuiltinMediaCatalog
 
     public static function identify(string $value): ?array
     {
+        if (strpbrk($value, '?#') !== false || str_starts_with($value, '//')) return null;
         if (str_starts_with($value, self::ORIGIN.'/')) {
-            $key = substr(explode('?', $value, 2)[0], strlen(self::ORIGIN) + 1);
+            $key = substr($value, strlen(self::ORIGIN) + 1);
         } elseif (str_starts_with(ltrim($value, '/'), 'uploads/builtin/') || str_starts_with(ltrim($value, '/'), 'uploads/aigc_canvas/builtin/')) {
             $key = ltrim($value, '/');
         } elseif (str_starts_with(ltrim($value, '/'), 'resource/')) {
@@ -66,7 +67,7 @@ final class BuiltinMediaCatalog
         if (!BuiltinMediaDefinitions::reserved($key)) return null;
         $entries = self::entries();
         // Old links to withdrawn factory definitions never fall back to the publisher's bucket.
-        return $entries[self::$keys[$key] ?? ''] ?? ['id' => hash('sha256', $key), 'key' => $key, 'apps' => []];
+        return $entries[self::$keys[$key] ?? ''] ?? ['id' => hash('sha256', $key), 'key' => $key, 'apps' => [], 'withdrawn' => true];
     }
 
     public static function fromReceipt(array $receipt): ?array
@@ -93,50 +94,105 @@ final class BuiltinMediaCatalog
             ? \app\common\service\FileService::format(request()->domain(), substr($file, 7)) : '';
     }
 
-    public static function link(int $tenant, array $asset): string
+    /** An unchanged form must save the same path spelling that its configuration supplied. */
+    private static function references(array $asset): array
     {
-        return rtrim(request()->domain(), '/').self::ROUTE.'?asset='.$asset['id'].'&tenant_id='.$tenant;
+        $key = $asset['key'];
+        $refs = ['url' => self::ORIGIN.'/'.$key, 'key' => $key, 'path' => '/'.$key];
+        if (str_starts_with($asset['file'] ?? '', 'public/')) {
+            $refs['file'] = substr($asset['file'], 7);
+            $refs['public'] = '/'.$refs['file'];
+        }
+        return $refs;
+    }
+
+    public static function link(int $tenant, array $asset, ?string $original = null): string
+    {
+        $query = empty($asset['withdrawn']) ? ['asset' => $asset['id']] : ['key' => $asset['key']];
+        $query['tenant_id'] = $tenant;
+        $ref = array_search($original, self::references($asset), true);
+        if ($ref !== false && $ref !== 'url') $query['ref'] = $ref;
+        return rtrim(request()->domain(), '/').self::ROUTE.'?'.http_build_query($query);
+    }
+
+    private static function restoreLink(string $value, int $tenant): string
+    {
+        $prefix = rtrim(request()->domain(), '/').self::ROUTE.'?';
+        if (!str_starts_with($value, $prefix)) return $value;
+        parse_str(substr($value, strlen($prefix)), $params);
+        $asset = self::byId(is_string($params['asset'] ?? null) ? $params['asset'] : '');
+        if (!$asset && is_string($params['key'] ?? null) && BuiltinMediaDefinitions::reserved($params['key'])) {
+            $asset = self::identify(self::ORIGIN.'/'.$params['key']);
+        }
+        $ref = $params['ref'] ?? 'url';
+        if (!$asset || !is_string($ref)) return $value;
+        $original = self::references($asset)[$ref] ?? null;
+        return $original !== null && self::link($tenant, $asset, $original) === $value ? $original : $value;
     }
 
     public static function restoreSettings(array $data, int $tenant): array
     {
-        $prefix = rtrim(request()->domain(), '/').self::ROUTE.'?';
+        return self::map($data, $tenant, true);
+    }
+
+    public static function present(array $data, int $tenant): array
+    {
+        return self::map($data, $tenant, false);
+    }
+
+    /** Canonical receipts are input to authorization and file readers; only their presentation URLs change. */
+    private static function map(array $data, int $tenant, bool $restore): array
+    {
+        if (($data['storage_scope'] ?? '') === 'tenant' && (!empty($data['uri']) || !empty($data['video_uri']))) return $data;
         foreach ($data as $field => $value) {
             if (is_array($value)) {
-                $data[$field] = self::restoreSettings($value, $tenant);
-            } elseif (is_string($value) && str_starts_with($value, $prefix)) {
-                parse_str(substr($value, strlen($prefix)), $params);
-                $asset = is_string($params['asset'] ?? null) ? self::byId($params['asset']) : null;
-                if ($asset && $value === self::link($tenant, $asset)) $data[$field] = self::ORIGIN.'/'.$asset['key'];
-            } elseif (is_string($value) && str_contains($value, 'builtinMedia/file') && in_array($value[0] ?? '', ['{','['], true)) {
-                $nested = json_decode($value, true);
-                if (is_array($nested) && ($changed = self::restoreSettings($nested, $tenant)) !== $nested) {
-                    $data[$field] = json_encode($changed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $data[$field] = self::map($value, $tenant, $restore);
+                continue;
+            }
+            if (!is_string($value) || $value === '' || in_array($field, ['uri','video_uri','storage_domain'], true)) continue;
+            $start = ltrim($value)[0] ?? '';
+            if ($start === '{' || $start === '[') {
+                if ($restore ? str_contains($value, 'builtinMedia') : preg_match('~myqcloud|resource|uploads~', $value)) {
+                    $data[$field] = self::mapJson($value, $tenant, $restore);
                 }
+            } elseif ($restore) {
+                if (str_contains($value, self::ROUTE)) $data[$field] = self::restoreLink($value, $tenant);
+            } elseif ($asset = self::identify($value)) {
+                $data[$field] = self::link($tenant, $asset, $value);
             }
         }
         return $data;
     }
 
-    /** Canonical receipts are input to authorization and file readers; only their presentation URLs change. */
-    public static function present(array $data, int $tenant): array
+    /** Patch only string value tokens. Re-encoding the document changes objects, numbers and editor formatting. */
+    private static function mapJson(string $json, int $tenant, bool $restore): string
     {
-        if (($data['storage_scope'] ?? '') === 'tenant' && !empty($data['uri'])) return $data;
-        foreach ($data as $field => $value) {
-            if (is_array($value)) {
-                $data[$field] = self::present($value, $tenant);
-            } elseif (is_string($value) && $value !== '' && !in_array($field, ['uri','video_uri','storage_domain'], true)) {
-                $asset = self::identify($value);
-                if ($asset) {
-                    $data[$field] = self::link($tenant, $asset);
-                } elseif (($value[0] === '[' || $value[0] === '{') && str_contains($value, 'myqcloud.com')) {
-                    $nested = json_decode($value, true);
-                    if (is_array($nested) && ($changed = self::present($nested, $tenant)) !== $nested) {
-                        $data[$field] = json_encode($changed, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-                    }
-                }
+        $decoded = json_decode($json, true);
+        if (!is_array($decoded)) return $json;
+        $mapped = self::map($decoded, $tenant, $restore);
+        if ($mapped === $decoded) return $json;
+
+        $strings = [];
+        array_walk_recursive($mapped, static function ($value) use (&$strings) {
+            if (is_string($value)) $strings[] = $value;
+        });
+        $originals = [];
+        array_walk_recursive($decoded, static function ($value) use (&$originals) {
+            if (is_string($value)) $originals[] = $value;
+        });
+        $index = 0;
+        $aligned = true;
+        $result = preg_replace_callback('~"(?:[^"\\\\]++|\\\\.)*+"(\s*:)?~s', static function ($token) use (&$index, &$aligned, $strings, $originals) {
+            if (isset($token[1])) return $token[0]; // Object member name.
+            $i = $index++;
+            if (($originals[$i] ?? null) !== json_decode($token[0])) {
+                $aligned = false;
+                return $token[0];
             }
-        }
-        return $data;
+            if ($strings[$i] === $originals[$i]) return $token[0];
+            $flags = str_contains($token[0], '\/') ? 0 : JSON_UNESCAPED_SLASHES;
+            return json_encode($strings[$i], $flags | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        }, $json);
+        return $aligned && $index === count($strings) && $result !== null ? $result : $json;
     }
 }

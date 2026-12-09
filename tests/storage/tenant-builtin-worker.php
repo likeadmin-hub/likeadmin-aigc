@@ -8,7 +8,10 @@ namespace app\common\model\tenant {
     }
 }
 namespace app\common\service\app {
-    final class AppAccessService { public static function enabledTenantAppCodes(int $tenant): array { return ['fixture']; } }
+    final class AppAccessService {
+        public static array $disabled = [];
+        public static function enabledTenantAppCodes(int $tenant): array { return isset(self::$disabled[$tenant]) ? [] : ['fixture']; }
+    }
 }
 namespace app\common\service\open_platform {
     final class OpenSafeHttp {
@@ -78,6 +81,9 @@ namespace {
         TenantBuiltinMedia::tick();
         check(TenantBuiltinMedia::status($a)['state']==='ready' && !TenantBuiltinMedia::receipt($b,$asset),'configured tenant only');
         StorageConfigService::$buckets[$b]='second';
+        \app\common\service\app\AppAccessService::$disabled[$b] = true;
+        check(TenantBuiltinMedia::tick() === 0 && TenantBuiltinMedia::status($b)['total'] === 0, 'disabled app enqueued');
+        unset(\app\common\service\app\AppAccessService::$disabled[$b]);
         ManagedStorageReader::$corrupt=true;
         TenantBuiltinMedia::tick();
         check(TenantBuiltinMedia::status($b)['retry']===1 && !TenantBuiltinMedia::receipt($b,$asset),'corrupt copy exposed');
@@ -96,6 +102,7 @@ namespace {
         BuiltinMediaCatalog::$revision = ['sha256'=>hash('sha256', $newBytes)];
         $revision = array_values(BuiltinMediaCatalog::entries())[0];
         check(!TenantBuiltinMedia::receipt($a,$revision), 'stale bytes exposed after upgrade');
+        check(TenantBuiltinMedia::status($a)['state'] === 'syncing' && TenantBuiltinMedia::status($a)['ready'] === 0, 'stale revision reported ready');
         TenantBuiltinMedia::tick();
         check(TenantBuiltinMedia::receipt($a,$revision)['uri'] !== $old['uri'] && OpenSafeHttp::$reads===2, 'incremental version delivery');
     } finally {

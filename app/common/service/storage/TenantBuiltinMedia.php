@@ -34,14 +34,23 @@ final class TenantBuiltinMedia
     {
         $config = StorageConfigService::tenantBucket($tenant);
         if (!$config) return ['state' => 'waiting_storage', 'total' => 0, 'ready' => 0, 'retry' => 0];
-        $ids = array_keys(self::applicable($tenant));
-        $counts = self::query($tenant, $config)->whereIn('asset_id', $ids)->group('status')->column('COUNT(*)', 'status');
-        $ready = (int)($counts['ready'] ?? 0);
-        $retry = (int)($counts['retry'] ?? 0);
-        $missing = (int)($counts['missing'] ?? 0);
-        $finished = $ready + $missing === count($ids);
+        $assets = self::applicable($tenant);
+        $rows = self::query($tenant, $config)->whereIn('asset_id', array_keys($assets))
+            ->field('asset_id,status,object_key')->select();
+        $ready = $retry = $missing = 0;
+        foreach ($rows as $row) {
+            if ($row['status'] === 'ready' && self::matchesRevision($row['object_key'], $assets[$row['asset_id']])) $ready++;
+            if ($row['status'] === 'retry') $retry++;
+            if ($row['status'] === 'missing') $missing++;
+        }
+        $finished = $ready + $missing === count($assets);
         return ['state' => $finished ? ($missing ? 'partial' : 'ready') : ($retry ? 'retry' : 'syncing'),
-            'total' => count($ids), 'ready' => $ready, 'retry' => $retry, 'missing' => $missing];
+            'total' => count($assets), 'ready' => $ready, 'retry' => $retry, 'missing' => $missing];
+    }
+
+    private static function matchesRevision(?string $key, array $asset): bool
+    {
+        return $key !== null && $key !== '' && (!isset($asset['sha256']) || pathinfo($key, PATHINFO_FILENAME) === $asset['sha256']);
     }
 
     public static function receipt(int $tenant, array $asset): ?array
@@ -49,7 +58,7 @@ final class TenantBuiltinMedia
         $config = StorageConfigService::tenantBucket($tenant);
         if (!$config) return null;
         $key = self::query($tenant, $config)->where(['asset_id' => $asset['id'], 'status' => 'ready'])->value('object_key');
-        if (!$key || (isset($asset['sha256']) && pathinfo($key, PATHINFO_FILENAME) !== $asset['sha256'])) return null;
+        if (!self::matchesRevision($key, $asset)) return null;
         return self::coordinates($config, $key);
     }
 
@@ -70,7 +79,7 @@ final class TenantBuiltinMedia
         $existing = self::query($tenant, $config)->column('object_key', 'asset_id');
         foreach ($assets as $id => $asset) {
             $key = $existing[$id] ?? '';
-            if ($key !== '' && isset($asset['sha256']) && pathinfo($key, PATHINFO_FILENAME) !== $asset['sha256']) {
+            if ($key !== '' && !self::matchesRevision($key, $asset)) {
                 self::query($tenant, $config)->where(['asset_id'=>$id, 'status'=>'ready', 'object_key'=>$key])
                     ->update(['status'=>'pending','object_key'=>'','attempts'=>0,'available_at'=>0]);
             }

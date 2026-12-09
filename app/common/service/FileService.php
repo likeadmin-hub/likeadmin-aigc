@@ -45,7 +45,7 @@ class FileService
         $uri = LikeAdminBrandService::assetPath($uri);
         $tenant = StorageConfigService::currentTenantId();
         if ($tenant && $type !== 'public_path' && ($stock = \app\common\service\storage\BuiltinMediaCatalog::identify($uri))) {
-            return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock);
+            return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock, $uri);
         }
         if (strstr($uri, 'http://'))  return $uri;
         if (strstr($uri, 'https://')) return $uri;
@@ -89,7 +89,7 @@ class FileService
                     if (!$copy) throw new \RuntimeException('内置素材尚未同步到租户对象存储');
                     return \app\common\service\storage\TenantBuiltinMedia::url($copy, $tenant);
                 }
-                return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock);
+                return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock, $uri);
             }
         }
         if ($storageEngine === 'local') {
@@ -145,6 +145,7 @@ class FileService
     public static function setFileUrl($uri)
     {
         $tenantId = StorageConfigService::currentTenantId();
+        if ($tenantId && is_string($uri) && \app\common\service\storage\BuiltinMediaCatalog::identify($uri)) return $uri;
         $default = StorageConfigService::getEffectiveDefault($tenantId);
         if ($default === 'local') {
             $domain = request()->domain();
