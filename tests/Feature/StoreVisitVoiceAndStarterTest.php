@@ -57,7 +57,26 @@ final class StoreVisitVoiceAndStarterTest extends TestCase
     }
     public function testEverySeededStyleHasAnInstalledCoverAndCustomCoversSurvive(): void
     {
-        $map=json_decode(file_get_contents(dirname(__DIR__,2).'/app/apps/aigc_short_drama/data/style-covers.json'),true);self::assertCount(94,$map);
-        foreach($map as$name=>$uri){self::assertSame($uri,BuiltinVisualStyleCovers::uri('static/aigc_short_drama/style_library/old.webp',$name));self::assertFileExists(dirname(__DIR__,2).'/public/'.ltrim($uri,'/'));self::assertSame('uploads/tenant-cover.webp',BuiltinVisualStyleCovers::uri('uploads/tenant-cover.webp',$name));}
+        $root = dirname(__DIR__, 2);
+        $app = $root . '/app/apps/aigc_short_drama';
+        $map = json_decode(file_get_contents($app . '/data/style-covers.json'), true, 64, JSON_THROW_ON_ERROR);
+        preg_match_all("~SELECT '([^']+)' AS `name`, '(static/aigc_short_drama/style_library/[^']+)' AS `image`~", file_get_contents($app . '/migrations/install.sql'), $rows, PREG_SET_ORDER);
+        self::assertCount(94, $rows);
+        self::assertCount(count($rows), $map);
+        $shipped = [];
+        foreach (glob($root . '/public/resource/image/apps/aigc_short_drama/style-covers/*.webp') as $file) {
+            $shipped[] = 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/' . hash_file('sha256', $file) . '.webp';
+        }
+        foreach ($rows as [, $name, $path]) {
+            $uri = $map[$name];
+            self::assertContains($uri, $shipped);
+            foreach (['', $path, '/' . $path] as $original) {
+                self::assertSame($uri, BuiltinVisualStyleCovers::uri($original, $name));
+            }
+            foreach (['uploads/tenant-cover.webp', 'https://tenant.example/' . $path, 'static/aigc_short_drama/style_library/custom.webp'] as $custom) {
+                self::assertSame($custom, BuiltinVisualStyleCovers::uri($custom, $name));
+            }
+        }
+        self::assertSame($rows[1][2], BuiltinVisualStyleCovers::uri($rows[1][2], $rows[0][1]));
     }
 }
