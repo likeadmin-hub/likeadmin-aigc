@@ -38,8 +38,10 @@ final class TenantBuiltinMedia
         $counts = self::query($tenant, $config)->whereIn('asset_id', $ids)->group('status')->column('COUNT(*)', 'status');
         $ready = (int)($counts['ready'] ?? 0);
         $retry = (int)($counts['retry'] ?? 0);
-        return ['state' => $ready === count($ids) ? 'ready' : ($retry ? 'retry' : 'syncing'),
-            'total' => count($ids), 'ready' => $ready, 'retry' => $retry];
+        $missing = (int)($counts['missing'] ?? 0);
+        $finished = $ready + $missing === count($ids);
+        return ['state' => $finished ? ($missing ? 'partial' : 'ready') : ($retry ? 'retry' : 'syncing'),
+            'total' => count($ids), 'ready' => $ready, 'retry' => $retry, 'missing' => $missing];
     }
 
     public static function receipt(int $tenant, array $asset): ?array
@@ -86,7 +88,7 @@ final class TenantBuiltinMedia
             $assets = self::applicable($tenant);
             self::enqueue($tenant, $config, $assets);
             $rows = self::query($tenant, $config)->whereIn('asset_id', array_keys($assets))
-                ->where('status', '<>', 'ready')->where('available_at', '<=', time())
+                ->whereIn('status', ['pending', 'copying', 'retry'])->where('available_at', '<=', time())
                 ->order('available_at,id')->limit($limit)->select()->toArray();
             array_push($candidates, ...$rows);
         }
@@ -106,7 +108,7 @@ final class TenantBuiltinMedia
         $config = StorageConfigService::tenantBucket($tenant);
         if (!$config || self::destination($config) !== $row['destination']) return false;
         $lease = bin2hex(random_bytes(16));
-        $claim = Db::name(self::TABLE)->where('id', $row['id'])->where('status', '<>', 'ready')
+        $claim = Db::name(self::TABLE)->where('id', $row['id'])->whereIn('status', ['pending', 'copying', 'retry'])
             ->where('available_at', '<=', time())->update(['lease' => $lease, 'status' => 'copying', 'available_at' => time()+600]);
         if (!$claim) return false;
         $owned = static fn() => Db::name(self::TABLE)->where(['id' => $row['id'], 'lease' => $lease]);
@@ -126,6 +128,8 @@ final class TenantBuiltinMedia
             $current = StorageConfigService::tenantBucket($tenant);
             if (!$current || self::destination($current) !== $row['destination']) throw new RuntimeException('租户存储已切换');
             $owned()->update(['object_key' => $key, 'status' => 'ready', 'lease' => '', 'available_at' => 0]);
+        } catch (BuiltinSourceMissing $error) {
+            $owned()->update(['status' => 'missing', 'lease' => '', 'available_at' => 0]);
         } catch (\Throwable $error) {
             $attempt = (int)$row['attempts'] + 1;
             $owned()->update(['status' => 'retry', 'lease' => '', 'attempts' => $attempt,

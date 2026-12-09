@@ -84,6 +84,7 @@ final class BuiltinMediaCatalog
     /** Canonical receipts are input to authorization and file readers; only their presentation URLs change. */
     public static function present(array $data, int $tenant): array
     {
+        if (($data['storage_scope'] ?? '') === 'tenant' && !empty($data['uri'])) return $data;
         foreach ($data as $field => $value) {
             if (is_array($value)) {
                 $data[$field] = self::present($value, $tenant);

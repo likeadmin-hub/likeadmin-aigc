@@ -2,6 +2,18 @@
 declare(strict_types=1);
 // Only in-memory receipts and local raster fixtures. Never reads credentials or cloud objects.
 namespace app\common\service\storage {
+    class TenantBuiltinMedia {
+        public static bool $ready = true;
+        public static function receipt(int $tenant, array $asset): ?array {
+            return self::$ready && $tenant === 7 ? ['uri'=>'uploads/tenant-builtin/7/poster.png','storage_scope'=>'tenant'] : null;
+        }
+    }
+    class ManagedStorageReader {
+        public static function read(array $receipt, int $tenant, int $limit, int $timeout): string {
+            if ($tenant !== 7 || $receipt['storage_scope'] !== 'tenant') throw new \RuntimeException('wrong bucket');
+            return \Qcloud\Cos\Client::$body;
+        }
+    }
     class StorageConfigService {
         public static array $config = ['scope'=>'tenant','default'=>'qcloud','engine'=>['qcloud'=>['region'=>'ap-chongqing','bucket'=>'fixture-1234567890','access_key'=>'fixture-access','secret_key'=>'fixture-secret','domain'=>'https://fixture-1234567890.cos.ap-chongqing.myqcloud.com','private_access'=>true]]];
         public static function getStoredFileConfig(...$args): array { return self::$config; }
@@ -54,6 +66,7 @@ namespace {
     function public_path():string {return $GLOBALS['fixtureDir'].'/';}
     require dirname(__DIR__).'/app/common/service/distribution/BuiltinPosterService.php';
     require dirname(__DIR__).'/app/common/service/storage/StorageOperationTimeout.php';
+    require dirname(__DIR__).'/app/common/service/storage/BuiltinMediaCatalog.php';
     require dirname(__DIR__).'/app/common/service/distribution/PosterRasterService.php';
     require dirname(__DIR__).'/app/common/service/distribution/PosterService.php';
     $png=base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC1sAAAAASUVORK5CYII=');
@@ -113,7 +126,10 @@ namespace {
     check(PosterRasterService::read($builtin,7,microtime(true)+4)['base64']===base64_encode($png),'Shipped builtin receipt failed');
     foreach(['tenant_id'=>8,'source'=>1,'source_id'=>9,'storage_scope'=>'tenant','storage_engine'=>'qcloud','storage_domain'=>'https://foreign.test'] as $key=>$value){$bad=$builtin;$bad[$key]=$value;rejected(fn()=>PosterRasterService::read($bad,7,microtime(true)+4));}
     foreach(['resource/distribution-posters/../../.env','resource/distribution-posters/unknown.png','resource/distribution-posters/%6eocturne.png','/resource/distribution-posters/nocturne.png'] as $uri){$bad=$builtin;$bad['uri']=$uri;rejected(fn()=>PosterRasterService::read($bad,7,microtime(true)+4));}
-    unlink($fixtureDir.'/'.$builtin['uri']);symlink($fixtureDir.'/outside.png',$fixtureDir.'/'.$builtin['uri']);rejected(fn()=>PosterRasterService::read($builtin,7,microtime(true)+4));unlink($fixtureDir.'/'.$builtin['uri']);
+    unlink($fixtureDir.'/'.$builtin['uri']);
+    check(PosterRasterService::read($builtin,7,microtime(true)+4)['base64']===base64_encode($png),'Verified tenant copy independent of local original');
+    \app\common\service\storage\TenantBuiltinMedia::$ready=false;
+    rejected(fn()=>PosterRasterService::read($builtin,7,microtime(true)+4));
     rmdir($fixtureDir.'/resource/distribution-posters');rmdir($fixtureDir.'/resource');
     unlink($fixtureDir.'/uploads/escape.png');unlink($fixtureDir.'/uploads/fixture.png');unlink($fixtureDir.'/outside.png');rmdir($fixtureDir.'/uploads');rmdir($fixtureDir);
     echo "PASS poster asset boundaries: $checks checks (tenant/qualification/publish/version/receipts/private COS/bounds/raster/local paths); no external I/O\n";

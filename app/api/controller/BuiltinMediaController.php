@@ -22,9 +22,11 @@ final class BuiltinMediaController extends BaseApiController
         }
         $receipt = TenantBuiltinMedia::receipt($tenant, $asset);
         if ($receipt) return redirect(TenantBuiltinMedia::url($receipt, $tenant), 302)->header($headers);
-        if (preg_match('/\.(png|jpe?g|webp|svg|gif|avif)$/i', $asset['key'])) {
+        $preview = $this->request->header('sec-fetch-dest') === 'image'
+            || str_contains((string)$this->request->header('accept'), 'image/');
+        if ($preview && preg_match('/\.(png|jpe?g|webp|svg|gif|avif)$/i', $asset['key'])) {
             return response('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100" viewBox="0 0 160 100"><rect width="160" height="100" rx="6" fill="#eeeff1"/><path d="m60 65 15-18 10 11 7-7 11 14z" fill="#b5b9c0"/><circle cx="93" cy="37" r="5" fill="#b5b9c0"/></svg>', 200, $headers + ['Content-Type' => 'image/svg+xml']);
         }
-        return response('', 204, $headers);
+        return response('', 409, $headers + ['Retry-After' => '60']);
     }
 }

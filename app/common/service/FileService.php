@@ -83,7 +83,14 @@ class FileService
             $stock = \app\common\service\storage\BuiltinMediaCatalog::fromReceipt([
                 'uri' => $uri, 'storage_scope' => $storageScope, 'storage_domain' => $storageDomain, 'storage_engine' => $storageEngine,
             ]);
-            if ($stock) return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock);
+            if ($stock) {
+                if (PHP_SAPI === 'cli' && empty(request()->host())) {
+                    $copy = \app\common\service\storage\TenantBuiltinMedia::receipt($tenant, $stock);
+                    if (!$copy) throw new \RuntimeException('内置素材尚未同步到租户对象存储');
+                    return \app\common\service\storage\TenantBuiltinMedia::url($copy, $tenant);
+                }
+                return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock);
+            }
         }
         if ($storageEngine === 'local') {
             return self::format(request()->domain() ?: $storageDomain, $localUri ?: $uri);
