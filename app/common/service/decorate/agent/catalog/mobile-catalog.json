@@ -19515,11 +19515,11 @@
               "value": ""
             },
             {
-              "label": "双列封面瀑布流",
-              "value": "masonry"
+              "label": "双列方形封面",
+              "value": "cover-grid"
             }
           ],
-          "help": "封面按原比例铺满两列，入口标题显示在图片下方。"
+          "help": "两列等宽，封面裁剪为 1:1，入口标题显示在图片下方。"
         },
         "show_heading": {
           "key": "show_heading",
@@ -20599,6 +20599,7 @@
         "max_depth": 4
       },
       "runtime_notes": [
+        "Optional layout=cover-grid renders two equal columns of 1:1 cropped cover images with single-line titles beneath them. Live app_entries has no default display cap; an explicit content.limit is respected.",
         "Optional source_graphics list max50 matches live app_entries by app_code+entry_key. First matching record wins; absent/source/invalid retains original. Explicit finite icon overrides source image priority; authorized image is a declared managed image leaf. Never override names/routes/permissions/status or create missing entries. Manual/fallback rows and other widgets ignore this list. Without a valid explicit override, images/app brand assets keep their original precedence over finite system glyphs. show_title/show_sub_title control row copy, not block heading.",
         "unsupported: field_map has no runtime consumer; do not recommend arbitrary mappings."
       ],
@@ -28667,5 +28668,5 @@
       "unknown_fields": "preserve"
     }
   },
-  "hash": "ba372ba3cd8a88ca40b52a2a8fad9b131e10c217753a28898aa77e8a780c1560"
+  "hash": "a2f85d5d14a9dca97752ea5ac4945b73a271677bd29d776d9e681f46e23bc730"
 }
