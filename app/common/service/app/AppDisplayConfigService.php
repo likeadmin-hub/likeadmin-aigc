@@ -343,7 +343,7 @@ class AppDisplayConfigService
         $current = self::detail($tenantId, $appCode);
         $cover = (string)($params['cover_uri'] ?? $params['cover_url'] ?? $params['cover'] ?? $current['cover_uri'] ?? '');
         if ($cover !== '') {
-            $cover = AppCatalogArtwork::bundledCoverUri($appCode, $cover) ?: FileService::setFileUrl($cover);
+            $cover = AppCatalogArtwork::bundledCoverUrl($appCode, $cover) ?: FileService::setFileUrl($cover);
         }
         $extra = self::normalizeDisplayExtra($params, $current);
         // Only a selected tenant material ID may change the dynamic cover.
@@ -506,8 +506,7 @@ class AppDisplayConfigService
 
         $bundledCover = AppCatalogArtwork::bundledCoverUrl($app, $uri !== '' ? $uri : $defaultCover);
         if ($bundledCover !== '') {
-            // Keep the editable asset path stable. Only the URL used for display varies with the file.
-            $data['cover_uri'] = AppCatalogArtwork::bundledCoverUri($app, $uri !== '' ? $uri : $defaultCover);
+            $data['cover_uri'] = $bundledCover;
             $data['cover_url'] = $bundledCover;
         } else {
             $data['cover_url'] = !empty($data['cover_uri']) ? FileService::getFileUrl((string)$data['cover_uri']) : '';

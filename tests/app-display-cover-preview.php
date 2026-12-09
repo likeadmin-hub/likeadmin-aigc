@@ -29,10 +29,10 @@ try {
         $stock = $code === 'aigc_video_replication'
             ? 'resource/image/apps/aigc_short_drama/style-covers/cinematic.webp' : $uri;
         $record = Display::save($tenant, $code, ['cover_uri'=>$stock]);
-        checkPreview($record['cover_uri'] === $uri && $record['cover_url'] === $expectedUrl, $code.' uses the shipped artwork');
+        checkPreview($record['cover_uri'] === $expectedUrl && $record['cover_url'] === $expectedUrl, $code.' uses the COS copy of the shipped artwork');
         checkPreview(Display::map($tenant, [$code])[$code]['cover_url'] === $record['cover_url'], $code.' serves the same PC and admin URL');
         Display::save($tenant, $code, ['cover_url'=>$record['cover_url']]);
-        checkPreview(Db::name('tenant_app_config')->where(['tenant_id'=>$tenant,'app_code'=>$code])->value('cover_uri') === $uri, $code.' stores a stable URI');
+        checkPreview(Db::name('tenant_app_config')->where(['tenant_id'=>$tenant,'app_code'=>$code])->value('cover_uri') === $expectedUrl, $code.' saves the verified COS URL');
         $custom = 'https://example.test/tenant/custom.webp?v=123456789abc';
         $record = Display::save($tenant, $code, ['cover_uri'=>$custom]);
         checkPreview($record['cover_url'] === $custom, $code.' preserves custom artwork');
