@@ -77,10 +77,14 @@ final class PosterRasterService
             $domain = $uri === $local ? '' : BuiltinPosterService::STORAGE_DOMAIN;
             if (($receipt['storage_scope'] ?? '') !== 'platform' || ($receipt['storage_engine'] ?? '') !== $engine
                 || ($receipt['storage_domain'] ?? '') !== $domain || (int)($receipt['source'] ?? -1) !== 0
-                || (int)($receipt['source_id'] ?? -1) !== 0) throw new RuntimeException(self::UNAVAILABLE);
+                || (int)($receipt['source_id'] ?? -1) !== 0) {
+                if ($uri === $objectKey) return null;
+                throw new RuntimeException(self::UNAVAILABLE);
+            }
             $root = realpath(public_path().'resource/distribution-posters');
             $path = realpath(public_path().$local);
             if (!$root || !$path || dirname($path) !== $root || basename($path) !== $key.'.png') throw new RuntimeException(self::UNAVAILABLE);
+            if ($uri === $objectKey && hash_file('sha256', $path) !== pathinfo($objectKey, PATHINFO_FILENAME)) return null;
             return $path;
         }
         return null;

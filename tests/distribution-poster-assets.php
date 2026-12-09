@@ -52,6 +52,7 @@ namespace {
     use app\common\service\storage\StorageConfigService as Config;
     $fixtureDir=sys_get_temp_dir().'/poster-raster-'.bin2hex(random_bytes(4));mkdir($fixtureDir.'/uploads',0700,true);
     function public_path():string {return $GLOBALS['fixtureDir'].'/';}
+    require dirname(__DIR__).'/app/common/service/distribution/BuiltinPosterService.php';
     require dirname(__DIR__).'/app/common/service/storage/StorageOperationTimeout.php';
     require dirname(__DIR__).'/app/common/service/distribution/PosterRasterService.php';
     require dirname(__DIR__).'/app/common/service/distribution/PosterService.php';

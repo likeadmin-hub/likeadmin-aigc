@@ -37,7 +37,7 @@ foreach ($rows as $row) {
     check($version===$row['draft_json'],'published layout matches initial draft');
 }
 $files=$db->query('SELECT * FROM custom_tenant_file')->fetchAll(PDO::FETCH_ASSOC);
-check(count($files)===4 && $files[0]['storage_scope']==='platform' && $files[0]['storage_engine']==='local' && $files[0]['storage_domain']==='' && (int)$files[0]['source']===0 && (int)$files[0]['type']===10,'tenant receives local platform image receipts');
+check(count($files)===4 && $files[0]['storage_scope']==='platform' && $files[0]['storage_engine']==='qcloud' && $files[0]['storage_domain']===Builtin::STORAGE_DOMAIN && in_array($files[0]['uri'], Builtin::OBJECT_KEYS, true) && (int)$files[0]['source']===0 && (int)$files[0]['type']===10,'tenant receives verified platform COS image receipts');
 $db->exec("UPDATE custom_distribution_poster_template SET status=0 WHERE builtin_key='nocturne'");
 $db->exec("UPDATE custom_distribution_poster_template SET name='管理员修改',draft_json='{}',revision=8 WHERE builtin_key='atelier'");
 $db->exec("UPDATE custom_distribution_poster_template SET delete_time=123,status=0 WHERE builtin_key='playground'");
