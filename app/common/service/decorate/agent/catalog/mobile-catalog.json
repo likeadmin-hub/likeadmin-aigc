@@ -19503,6 +19503,24 @@
           "value_type": "string",
           "default": "AI 应用"
         },
+        "layout": {
+          "key": "layout",
+          "label": "组件布局",
+          "type": "select",
+          "value_type": "string",
+          "default": "",
+          "options": [
+            {
+              "label": "沿用旧布局",
+              "value": ""
+            },
+            {
+              "label": "双列封面瀑布流",
+              "value": "masonry"
+            }
+          ],
+          "help": "封面按原比例铺满两列，入口标题显示在图片下方。"
+        },
         "show_heading": {
           "key": "show_heading",
           "label": "显示区块标题",
@@ -28649,5 +28667,5 @@
       "unknown_fields": "preserve"
     }
   },
-  "hash": "dc16c9a0daba1713ad175a5dad1febf2ddea84f80a79d35625ee1121dc5b9e70"
+  "hash": "ba372ba3cd8a88ca40b52a2a8fad9b131e10c217753a28898aa77e8a780c1560"
 }
