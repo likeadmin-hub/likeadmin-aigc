@@ -21,7 +21,11 @@ try {
         ->whereIn('name', ['home_banners', 'home_tools', 'latest_news'])->delete();
     $canvas = LatestNewsService::lists($tenant);
     $banners = LatestNewsService::lists($tenant, true, true);
-    check(count($banners) === 2 && strpos($banners[0]['media_url'], '/resource/image/apps/') !== false, 'own banner defaults');
+    $stockPrefix = 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/';
+    check(count($banners) === 2 && str_starts_with($banners[0]['media_url'], $stockPrefix) && str_starts_with($banners[1]['media_url'], $stockPrefix), 'own banner defaults');
+    $customMedia = 'https://media.tenant.example/home/banner.webp';
+    LatestNewsService::save($tenant, [array_replace($banners[0], ['media_url' => $customMedia])], true);
+    check(LatestNewsService::lists($tenant, true, true)[0]['media_url'] === $customMedia, 'tenant banner overrides stock artwork');
     LatestNewsService::save($tenant, [array_replace($banners[0], ['enabled' => 0]), $banners[1]], true);
     check(count(LatestNewsService::lists($tenant, true, true)) === 1, 'disabled banner hidden');
     check(count(LatestNewsService::lists($tenant, false, true)) === 2, 'disabled banner remains editable');
