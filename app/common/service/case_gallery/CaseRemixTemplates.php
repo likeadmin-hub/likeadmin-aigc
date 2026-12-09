@@ -191,6 +191,10 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
 
     private static function mobileCover(array $row, int $tenant): string
     {
+        $source = HomeCoverThumbnail::source($row, 'remix');
+        if (strcasecmp((string)parse_url($source, PHP_URL_PATH), '/api/builtinMedia/file') === 0) {
+            return $source;
+        }
         $url = HomeCoverThumbnail::url($row, 'remix', $tenant);
         return str_starts_with($url, '/') ? rtrim(request()->domain(), '/') . $url : $url;
     }
