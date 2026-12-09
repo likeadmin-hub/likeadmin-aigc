@@ -59,6 +59,13 @@ class DataController extends BaseAdminController
      */
     public function sources(): Json
     {
+        if ($this->request->get('terminal/s', '') === 'mobile'
+            && $this->request->get('preview/s', '') === 'home_remixes') {
+            return $this->data([
+                'key' => 'home_remixes',
+                'items' => DecorateDataSourceService::resolve('home_remixes', ['limit' => 50], $this->tenantId),
+            ]);
+        }
         return $this->success('获取成功', DecorateDataSourceService::catalog($this->tenantId));
     }
 
