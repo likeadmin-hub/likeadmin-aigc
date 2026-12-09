@@ -43,5 +43,7 @@ try{
  verify($middleware->handle($request,$next) instanceof \think\Response && $nextCalls===1,'private GET history remains protected');
  $access=M::appAccess($t,$u,'aigc_pic_lipsync');verify($access['available']===1 && $access['allowed']===0,'app access endpoint distinguishes subscription from availability');
  verify(M::appAccess($t,$u,'nonexistent_fixture')['available']===0,'app access endpoint reports unavailable app');
- echo "PASS $n membership delete / entitlement / access assertions (rolled back)\n";
+ require __DIR__.'/free-plan-orders.php';
+ verifyFreePlanOrders($t);
+ echo "PASS $n membership order / entitlement / access assertions (rolled back)\n";
 }finally{Db::rollback();}

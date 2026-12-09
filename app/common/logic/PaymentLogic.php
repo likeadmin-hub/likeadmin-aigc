@@ -520,7 +520,11 @@ class PaymentLogic extends BaseLogic
                     \app\common\service\promotion\PackagePurchaseAvailability::assertOrder($from, $owned->toArray(), true);
                     $owned->save(['pay_way'=>$payWay, 'pay_sn'=>$paySn]);
                     if ((float)$owned['order_amount'] === 0.0) {
-                        if (PayNotifyLogic::handle($from, (string)($owned['sn'] ?? $owned['order_sn'])) !== true) {
+                        $result = PayNotifyLogic::handle($from, (string)($owned['sn'] ?? $owned['order_sn']));
+                        if ($result === \app\common\service\membership\MembershipService::FREE_PLAN_BLOCKED) {
+                            throw new \RuntimeException($result);
+                        }
+                        if ($result !== true) {
                             throw new \RuntimeException('订单权益发放失败，请重试');
                         }
                     }

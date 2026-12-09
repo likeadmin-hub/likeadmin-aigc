@@ -39,8 +39,8 @@ final class WechatBindingStatusTest extends TestCase
         foreach ([
             'tenant' => 'id INTEGER PRIMARY KEY, sn TEXT, tactics INTEGER DEFAULT 0, delete_time INTEGER',
             'user_membership' => "id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, plan_id INTEGER, plan_name TEXT, status INTEGER, expire_time INTEGER, source_order_sn TEXT DEFAULT '', app_codes TEXT DEFAULT '[]'",
-            'membership_order' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, plan_id INTEGER, order_sn TEXT, pay_status INTEGER, cycle TEXT, duration_months INTEGER',
-            'membership_plan' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, status INTEGER, delete_time INTEGER',
+            'membership_order' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, plan_id INTEGER, order_sn TEXT, pay_status INTEGER, order_amount NUMERIC, cycle TEXT, duration_months INTEGER',
+            'membership_plan' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, status INTEGER, monthly_price NUMERIC DEFAULT 0, yearly_price NUMERIC DEFAULT 0, delete_time INTEGER',
             'distribution_config' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, status INTEGER',
             'tenant_config' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, type TEXT, name TEXT, value TEXT',
             'user' => "id INTEGER PRIMARY KEY, tenant_id INTEGER, sn TEXT, account TEXT, mobile TEXT DEFAULT '', password TEXT DEFAULT '', sex INTEGER DEFAULT 0, real_name TEXT DEFAULT '', nickname TEXT DEFAULT '', avatar TEXT DEFAULT '', is_new_user INTEGER DEFAULT 1, is_disable INTEGER DEFAULT 0, user_money NUMERIC DEFAULT 0, create_time INTEGER, update_time INTEGER, delete_time INTEGER",
@@ -117,6 +117,7 @@ final class WechatBindingStatusTest extends TestCase
     {
         $profile = UserLogic::info(10, 1);
         self::assertSame(0, $profile['is_member']);
+        self::assertFalse($profile['is_active_paid_member']);
         self::assertSame('非会员', $profile['member_status_text']);
         self::assertSame('', $profile['membership_plan']);
         self::assertSame('--', $profile['member_expire_time_text']);
@@ -133,6 +134,7 @@ final class WechatBindingStatusTest extends TestCase
         ]);
         $profile = UserLogic::info(10, 1);
         self::assertSame(1, $profile['is_member']);
+        self::assertTrue($profile['is_active_paid_member']);
         self::assertSame('创作会员', $profile['membership_plan']);
         self::assertSame(0, UserLogic::info(10, 2)['is_member']);
         self::assertTrue($profile['has_mnp_auth']);

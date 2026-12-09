@@ -8,6 +8,7 @@ use app\common\model\recharge\RechargeOrder;
 use app\common\model\membership\MembershipPlan;
 use app\common\model\membership\MembershipPlanApp;
 use app\common\model\membership\MembershipOrder;
+use app\common\service\membership\MembershipService;
 
 /** Authoritative quotes and immutable order rights; every namespace includes its tenant. */
 final class PackagePricingService
@@ -42,11 +43,17 @@ final class PackagePricingService
     {
         if ($user <= 0) throw new \RuntimeException('请先登录后购买套餐');
         // Idempotent transport retries must not revive an order for a stopped package.
-        self::catalog($tenant,$from,$package,$cycle?:'package');
+        $catalog = self::catalog($tenant,$from,$package,$cycle?:'package');
+        if ($from === 'membership' && $catalog['regular_cents'] === 0) {
+            MembershipService::assertFreePlanPurchasable($tenant, $user);
+        }
         return \app\common\service\pay\CashCheckoutService::create($tenant,$user,$from,$requestId,[$terminal,$package,$cycle,$quoteHash],function(string $sn)use($tenant,$user,$terminal,$from,$package,$cycle,$quoteHash){
         return Db::transaction(function()use($tenant,$user,$terminal,$from,$package,$cycle,$quoteHash,$sn){
             $identity=User::where(['tenant_id'=>$tenant,'id'=>$user])->lock(true)->findOrEmpty();if($identity->isEmpty()||!empty($identity['is_disable']))throw new \RuntimeException('用户身份已变化，请重新登录');
             $base=self::catalog($tenant,$from,$package,$cycle?:'package',true,true);$p=PackagePromotionService::get($tenant,$from,$package);$scope=self::scope($tenant,$user,$from,$package);$claim=[];
+            if ($from === 'membership' && $base['regular_cents'] === 0) {
+                MembershipService::assertFreePlanPurchasable($tenant, $user, true);
+            }
             if(!empty($p['enabled'])){
                 Db::name('tenant_package_discount_claim')->extra('IGNORE')->insert($scope+['status'=>'available','create_time'=>time()]);
                 $claim=Db::name('tenant_package_discount_claim')->where($scope)->lock(true)->find();
