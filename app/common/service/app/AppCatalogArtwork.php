@@ -22,6 +22,12 @@ final class AppCatalogArtwork
         'aigc_video_replication' => ['resource/image/apps/aigc_short_drama/style-covers/cinematic.webp'],
     ];
 
+    private const BUNDLED_COVER_URLS = [
+        'aigc_sale_video' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/28b59cc200d2c1bfba1baa25ecceb7e8cd92dfeeb3f97999628a59f5bc247c5f.webp',
+        'aigc_depth_replication' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/17c38bdd3aa3c8abe0612d68c292b8e5a26607a4a60f0f268f2ee8079fae0284.webp',
+        'aigc_video_replication' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/cdaf052c343406db20b6667953058ad5a5496dd02603e6f3145c483142502af3.webp',
+    ];
+
     private static function stockCovers(): array
     {
         static $covers;
@@ -55,7 +61,7 @@ final class AppCatalogArtwork
             return '';
         }
         $uri = 'resource/image/apps/' . $code . '/cover.webp';
-        $defaults = ['', $uri, 'resource/image/common/menu_generator.png', ...self::BUNDLED_VIDEO_COVERS[$code]];
+        $defaults = ['', $uri, self::BUNDLED_COVER_URLS[$code], 'resource/image/common/menu_generator.png', 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png', ...self::BUNDLED_VIDEO_COVERS[$code]];
         $site = rtrim(request()->domain(), '/') . '/';
         if (str_starts_with($configuredUri, $site)) {
             $configuredUri = substr($configuredUri, strlen($site));
@@ -73,9 +79,7 @@ final class AppCatalogArtwork
         if ($uri === '') {
             return '';
         }
-        $file = public_path() . $uri;
-        $hash = is_file($file) && is_readable($file) ? hash_file('sha256', $file) : false;
-        return $hash ? '/' . $uri . '?v=' . substr($hash, 0, 12) : '';
+        return self::BUNDLED_COVER_URLS[$code];
     }
 
     /** Same-app artwork for admin catalogs, even when the cloud cannot be reached. */

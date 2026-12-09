@@ -5,8 +5,8 @@
   "require_core": ">=1.0.459",
   "description": "分析原视频的镜头深度，逐镜头调整白模光影并保留原声导出。",
   "changelog": "1. 提交深度复刻任务后自动打开历史记录。\n2. 改进系统升级后的模型准备和工作进程恢复。",
-  "icon": "resource/image/apps/aigc_depth_replication/cover.webp",
-  "cover": "resource/image/apps/aigc_depth_replication/cover.webp",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/17c38bdd3aa3c8abe0612d68c292b8e5a26607a4a60f0f268f2ee8079fae0284.webp",
+  "cover": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/17c38bdd3aa3c8abe0612d68c292b8e5a26607a4a60f0f268f2ee8079fae0284.webp",
   "category": "aigc",
   "is_builtin": 1,
   "expire_policy": "allow",
@@ -27,7 +27,7 @@
       "entry_key": "aigc_depth_replication",
       "name": "深度复刻",
       "path": "/ai/tools/aigc_depth_replication",
-      "icon": "resource/image/apps/aigc_depth_replication/cover.webp",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/17c38bdd3aa3c8abe0612d68c292b8e5a26607a4a60f0f268f2ee8079fae0284.webp",
       "sort": 84,
       "status": 1
     },
@@ -36,7 +36,7 @@
       "entry_key": "aigc_depth_replication",
       "name": "深度复刻",
       "path": "/apps/aigc_depth_replication/pages/creator/index",
-      "icon": "resource/image/apps/aigc_depth_replication/cover.webp",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/17c38bdd3aa3c8abe0612d68c292b8e5a26607a4a60f0f268f2ee8079fae0284.webp",
       "sort": 84,
       "status": 1,
       "meta": {

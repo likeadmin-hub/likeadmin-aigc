@@ -8,7 +8,7 @@
     "version": 1,
     "status": 1,
     "sort": 100,
-    "cover_url": "/resource/image/apps/aigc_store_visit/types/host_tour-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/8a9cd5a2cd1ee07454b7777a5aa038885fe64f38a90af359d1235da039238b50.webp"
   },
   {
     "code": "first_person",
@@ -19,7 +19,7 @@
     "version": 1,
     "status": 1,
     "sort": 99,
-    "cover_url": "/resource/image/apps/aigc_store_visit/types/first_person-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/d9f29fb9c607cae7a442543bc8f3a16c819238cc752a8ddd1eb40fe8a861d212.webp"
   },
   {
     "code": "atmosphere",
@@ -30,7 +30,7 @@
     "version": 1,
     "status": 1,
     "sort": 98,
-    "cover_url": "/resource/image/apps/aigc_store_visit/types/atmosphere-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/99e7594b90cdb1d381e00a46261205da9cb099d7b6f3757a80949f654ab1ba6a.webp"
   },
   {
     "code": "food_visit",
@@ -41,7 +41,7 @@
     "version": 1,
     "status": 1,
     "sort": 97,
-    "cover_url": "/resource/image/apps/aigc_store_visit/types/food_visit-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/336359a037d71fbb0a47bfbbd0bed5abad325f7025876aa914a3a8bc6aba9315.webp"
   },
   {
     "code": "service_visit",
@@ -52,7 +52,7 @@
     "version": 1,
     "status": 1,
     "sort": 96,
-    "cover_url": "/resource/image/apps/aigc_store_visit/types/service_visit-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/e8d2830b34d7c405b9b86afcc41f7f2f2594e827f97983cba27471a30ef625ca.webp"
   },
   {
     "code": "comedy",
@@ -63,7 +63,7 @@
     "version": 1,
     "status": 1,
     "sort": 95,
-    "cover_url": "/resource/image/apps/aigc_store_visit/types/comedy-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/eec924dbbbcba8029fd6246d68ac0845e501578e07cb115e38ea9ef18dd416cd.webp"
   },
   {
     "code": "couple_visit",
@@ -74,7 +74,7 @@
     "version": 1,
     "status": 1,
     "sort": 94,
-    "cover_url": "/resource/image/apps/aigc_store_visit/types/couple_visit-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/b399049bbf19be361980a55fe3717a846c01f00cfe16c34a3726266c90db4e86.webp"
   },
   {
     "code": "hidden_gem",
@@ -85,6 +85,6 @@
     "version": 1,
     "status": 1,
     "sort": 93,
-    "cover_url": "/resource/image/apps/aigc_store_visit/types/hidden_gem-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/c05df6876667df4e7585e79be8a02435d96fc2792dda1c60fc98382f3d867f6c.webp"
   }
 ]

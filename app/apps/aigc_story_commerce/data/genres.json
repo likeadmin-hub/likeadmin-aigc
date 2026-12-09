@@ -6,7 +6,7 @@
     "version": 1,
     "status": 1,
     "sort": 140,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/ceo-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/97a729007dddf92f25cdf3fc7f8026a03fa95883d381636d8f80cfd89fd43dcc.webp"
   },
   {
     "code": "rebirth",
@@ -15,7 +15,7 @@
     "version": 1,
     "status": 1,
     "sort": 139,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/rebirth-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/28524d92384ec737ff0f3e2d0dd63d500711ee68b71f80afea0f746c2b03f351.webp"
   },
   {
     "code": "palace",
@@ -24,7 +24,7 @@
     "version": 1,
     "status": 1,
     "sort": 138,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/palace-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/fc1cb87153b4ee7f89b75d5918b249a380d242db209489592c992f7636815102.webp"
   },
   {
     "code": "office_romance",
@@ -33,7 +33,7 @@
     "version": 1,
     "status": 1,
     "sort": 137,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/office_romance-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/022835fea257aba5cabfda7912e6a3f1d18ac30358ef752ec00548e3f62bfb67.webp"
   },
   {
     "code": "family",
@@ -42,7 +42,7 @@
     "version": 1,
     "status": 1,
     "sort": 136,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/family-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/d2b7ce1ad2f7f4b9332481e40a94dbe15e278c0152552d032174cce30d41e994.webp"
   },
   {
     "code": "office",
@@ -51,7 +51,7 @@
     "version": 1,
     "status": 1,
     "sort": 135,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/office-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/80ae43b36b582ff3dcbf88385a1e4bc4f306f6b76c4c4efeb3da1ee33b5d4956.webp"
   },
   {
     "code": "suspense",
@@ -60,7 +60,7 @@
     "version": 1,
     "status": 1,
     "sort": 134,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/suspense-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/a19080d86aeb6b19a307e38feb516446918a4723bc3dfa740e9095588745b5fa.webp"
   },
   {
     "code": "comedy",
@@ -69,7 +69,7 @@
     "version": 1,
     "status": 1,
     "sort": 133,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/comedy-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/c7c14d6b4c6d6f8423004278d2d80ac7fc465edce1280633ffa8841db814bbc7.webp"
   },
   {
     "code": "thai",
@@ -78,7 +78,7 @@
     "version": 1,
     "status": 1,
     "sort": 132,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/thai-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/79e5b45897d909d8da2eb53e826dbcc4cdd4ea58e5355828df542c4960b24a53.webp"
   },
   {
     "code": "costume",
@@ -87,7 +87,7 @@
     "version": 1,
     "status": 1,
     "sort": 131,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/costume-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/b47a85fcaf2a966a854641f0112ea209158b0d52240b5fc62fe8fca9c666bc29.webp"
   },
   {
     "code": "survival",
@@ -96,7 +96,7 @@
     "version": 1,
     "status": 1,
     "sort": 130,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/survival-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/4c044f89b84cfeefc6a1e8cbc48e8f582ad72261b2e4b2f0bf74ffe812995fcd.webp"
   },
   {
     "code": "scifi",
@@ -105,7 +105,7 @@
     "version": 1,
     "status": 1,
     "sort": 129,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/scifi-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/437c09dbefeb8e74be28ff558ff116adefc7b276786c408834ba4d471df3dc3e.webp"
   },
   {
     "code": "loop",
@@ -114,7 +114,7 @@
     "version": 1,
     "status": 1,
     "sort": 128,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/loop-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/6061ae271cb46c122e9293c8ad821cf33628e4a9917293bcdc438106323498bf.webp"
   },
   {
     "code": "variety",
@@ -123,6 +123,6 @@
     "version": 1,
     "status": 1,
     "sort": 127,
-    "cover_url": "/resource/image/apps/aigc_story_commerce/types/variety-v2.webp"
+    "cover_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/629d03508405ebef57325770cd1d6adfb1c7e3ce9265b606dda4fbc03043f8b3.webp"
   }
 ]

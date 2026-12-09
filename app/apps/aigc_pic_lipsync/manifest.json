@@ -5,7 +5,7 @@
   "require_core": ">=1.0.442",
   "description": "上传人物图片，使用音频或文案驱动生成数字人视频，支持快速、标准和 MAX 模式。提供应用开通、展示配置、素材管理、任务管理和用量统计。",
   "changelog": "1. 修复文案驱动任务长时间处理中及异常失败问题。\n2. 完善用量结算和失败原因提示。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 1,
@@ -46,7 +46,7 @@
       "entry_key": "aigc_pic_lipsync",
       "name": "图片数字人",
       "path": "/ai/avatar?tab=pic_lipsync",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 98,
       "status": 1
     },
@@ -55,7 +55,7 @@
       "entry_key": "aigc_pic_lipsync",
       "name": "图片数字人",
       "path": "/apps/aigc_pic_lipsync/pages/index/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 98,
       "status": 1,
       "meta": {

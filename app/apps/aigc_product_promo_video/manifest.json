@@ -5,7 +5,7 @@
   "require_core": ">=1.0.0",
   "description": "面向电商产品传播的 AI 产品宣传视频工具，支持产品图生成视频、租户配置视频类型和按秒生成售价。",
   "changelog": "1. 优化历史作品和记录列表的加载速度。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 1,
@@ -35,7 +35,7 @@
       "entry_key": "aigc_product_promo_video",
       "name": "产品宣传视频",
       "path": "/ai/tools/aigc_product_promo_video",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 83,
       "status": 1
     },
@@ -44,7 +44,7 @@
       "entry_key": "aigc_product_promo_video",
       "name": "产品宣传视频",
       "path": "/apps/aigc_product_promo_video/pages/creator/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 847,
       "status": 1,
       "meta": {

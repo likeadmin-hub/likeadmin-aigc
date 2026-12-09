@@ -25,11 +25,11 @@ try {
     foreach (['aigc_sale_video', 'aigc_depth_replication', 'aigc_video_replication'] as $code) {
         $uri = 'resource/image/apps/'.$code.'/cover.webp';
         $source = dirname(__DIR__).'/app/apps/'.$code.'/assets/local/cover.webp';
-        $suffix = '/'.$uri.'?v='.substr(hash_file('sha256', $source), 0, 12);
+        $expectedUrl = 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/'.hash_file('sha256', $source).'.webp';
         $stock = $code === 'aigc_video_replication'
             ? 'resource/image/apps/aigc_short_drama/style-covers/cinematic.webp' : $uri;
         $record = Display::save($tenant, $code, ['cover_uri'=>$stock]);
-        checkPreview($record['cover_uri'] === $uri && str_ends_with($record['cover_url'], $suffix), $code.' uses the shipped artwork');
+        checkPreview($record['cover_uri'] === $uri && $record['cover_url'] === $expectedUrl, $code.' uses the shipped artwork');
         checkPreview(Display::map($tenant, [$code])[$code]['cover_url'] === $record['cover_url'], $code.' serves the same PC and admin URL');
         Display::save($tenant, $code, ['cover_url'=>$record['cover_url']]);
         checkPreview(Db::name('tenant_app_config')->where(['tenant_id'=>$tenant,'app_code'=>$code])->value('cover_uri') === $uri, $code.' stores a stable URI');

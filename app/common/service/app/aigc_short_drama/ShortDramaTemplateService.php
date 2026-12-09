@@ -10,13 +10,13 @@ use Exception;
 /** Read-only homepage workflow-template catalogue. It never creates canvas content or tasks. */
 final class ShortDramaTemplateService
 {
-    /** Existing homepage covers are bundled with the PC application, not tenant uploads. */
+    /** Historical packaged paths for the five default homepage covers. */
     private const BUNDLED_COVER_URLS = [
-        '/likeadmin-home/character.jpeg',
-        '/likeadmin-home/fashion.jpeg',
-        '/likeadmin-home/snooker.jpeg',
-        '/likeadmin-home/sunglasses.jpeg',
-        '/likeadmin-home/social.jpeg',
+        '/likeadmin-home/character.jpeg' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/8c67138c8bbc336fcd43e16675cfd5c5838b18cfed38ba0009a58d88097536ef.jpg',
+        '/likeadmin-home/fashion.jpeg' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/482226b0561636ff4045a9d8ee9278e267ea07d823dc41c839c86a58dc8d05dc.jpg',
+        '/likeadmin-home/snooker.jpeg' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/a546f3f283bed732a156cc04aa59f56b49f51062c55c8cf2bbcae4d6d3b82f4c.jpg',
+        '/likeadmin-home/sunglasses.jpeg' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/7b2abd9c0cd35fc431a5fa57b32552a453d1801fbc9f20d443a9cbf9f87e46b3.jpg',
+        '/likeadmin-home/social.jpeg' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/c0266da6f20a56af630472b3d7fe282cccec8c470673e5bacb9df495c9a0935b.jpg',
     ];
 
     public static function adminLists(int $tenantId, array $params = []): array
@@ -85,6 +85,7 @@ final class ShortDramaTemplateService
         $coverAssetId = max(0, (int)($params['cover_asset_id'] ?? 0));
         if ($coverUrl === '' && $coverAssetId <= 0) throw new Exception('请选择模板封面');
         $bundledCoverUrl = \app\common\service\LikeAdminBrandService::assetPath($coverUrl);
+        $bundledCoverUrl = self::BUNDLED_COVER_URLS[$bundledCoverUrl] ?? $bundledCoverUrl;
         if (in_array($bundledCoverUrl, self::BUNDLED_COVER_URLS, true)) {
             $coverUrl = $bundledCoverUrl;
             // These five legacy homepage covers are a controlled, read-only

@@ -5,7 +5,7 @@
   "require_core": ">=1.0.0",
   "description": "AIGC video generation application framework for the LikeAdmin AIGC SaaS aggregation platform.",
   "changelog": "1. 优化历史作品和记录列表的加载速度。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 1,
@@ -36,7 +36,7 @@
       "entry_key": "aigc_video",
       "name": "AIGC视频",
       "path": "/app/aigc_video",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 100,
       "status": 1
     },
@@ -45,7 +45,7 @@
       "entry_key": "aigc_video",
       "name": "AIGC视频",
       "path": "/apps/aigc_video/pages/index/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 100,
       "status": 1,
       "meta": {

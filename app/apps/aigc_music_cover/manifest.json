@@ -5,7 +5,7 @@
   "require_core": ">=1.0.0 <2.0.0",
   "description": "上传原始歌曲和目标音色参考音频，生成新的演唱版本并支持试听与下载。",
   "changelog": "1. 优化历史作品和记录列表的加载速度。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 1,
@@ -35,7 +35,7 @@
       "entry_key": "aigc_music_cover",
       "name": "音乐翻唱",
       "path": "/ai/tools/aigc_music_cover",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 82,
       "status": 1
     },
@@ -44,7 +44,7 @@
       "entry_key": "aigc_music_cover",
       "name": "音乐翻唱",
       "path": "/apps/aigc_music_cover/pages/index/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 82,
       "status": 1,
       "meta": {

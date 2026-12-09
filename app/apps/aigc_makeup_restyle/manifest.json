@@ -5,7 +5,7 @@
   "require_core": ">=1.0.454",
   "description": "将参考图的妆容、发型、服装和配饰应用到你的人物照片。",
   "changelog": "1. 新增人物妆造迁移、灵感模板和创作记录。",
-  "icon": "resource/image/apps/aigc_makeup_restyle/terracotta.webp",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/acdae2f04863b8f4a0e9a0a3bcba35df8ea0c2caa270408cda86afcc0a18edc3.webp",
   "category": "aigc",
   "is_builtin": 1,
   "expire_policy": "allow",
@@ -31,7 +31,7 @@
       "entry_key": "aigc_makeup_restyle",
       "name": "妆造焕新",
       "path": "/ai/tools/aigc_makeup_restyle",
-      "icon": "resource/image/apps/aigc_makeup_restyle/terracotta.webp",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/acdae2f04863b8f4a0e9a0a3bcba35df8ea0c2caa270408cda86afcc0a18edc3.webp",
       "sort": 846,
       "status": 1
     },
@@ -49,7 +49,7 @@
       "entry_key": "aigc_makeup_restyle",
       "name": "妆造焕新",
       "path": "/apps/aigc_makeup_restyle/pages/creator/index",
-      "icon": "resource/image/apps/aigc_makeup_restyle/terracotta.webp",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/acdae2f04863b8f4a0e9a0a3bcba35df8ea0c2caa270408cda86afcc0a18edc3.webp",
       "sort": 846,
       "status": 1,
       "meta": {

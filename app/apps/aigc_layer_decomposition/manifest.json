@@ -5,7 +5,7 @@
   "require_core": ">=1.0.450",
   "description": "将一张图片拆分为底图与多个独立图层。",
   "changelog": "1. 新增图层分离工具。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "is_builtin": 1,
   "expire_policy": "allow",
@@ -31,7 +31,7 @@
       "entry_key": "aigc_layer_decomposition",
       "name": "图层分离",
       "path": "/ai/tools/aigc_layer_decomposition",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 854,
       "status": 1
     },
@@ -40,7 +40,7 @@
       "entry_key": "aigc_layer_decomposition_admin",
       "name": "图层分离",
       "path": "/apps/aigc_layer_decomposition/config",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 854,
       "status": 1
     },
@@ -61,7 +61,7 @@
           }
         ]
       },
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 854,
       "status": 1
     }

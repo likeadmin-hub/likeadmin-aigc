@@ -16,6 +16,14 @@ final class BuiltinPosterService
         'odyssey'=>['name'=>'星际叙事','title'=>'你的故事，值得成片。','color'=>'#f4f7f6'],
     ];
 
+    public const STORAGE_DOMAIN = 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com';
+    public const OBJECT_KEYS = [
+        'nocturne' => 'uploads/builtin/site-defaults/bc7821b75fd6eeb7f3a7f25da340d01bd1b26e5696a224c22b90827abc94a64f.png',
+        'atelier' => 'uploads/builtin/site-defaults/3d3846a18da35c7e518fc5569a2b99d2ad28b21d9d65fdc9184f3c518359987c.png',
+        'playground' => 'uploads/builtin/site-defaults/c9002b3559301e86a39ec7336a007e2eb8129fe7b87cfcf3991c5b675a7f7913.png',
+        'odyssey' => 'uploads/builtin/site-defaults/7d5f07bb70ad13154932bc71826c257609ecd830f9bac0134d7171966d248b28.png',
+    ];
+
     public static function layout(string $key, int $assetId): array
     {
         $item=self::CATALOG[$key] ?? null;
@@ -95,7 +103,7 @@ final class BuiltinPosterService
                 // unclaimed so the next list/upgrade can fill them when available.
                 if (!in_array($key,$assets['available_assets'],true)) continue;
                 $now=time();
-                $assetId=self::insert($db,$fileTable,['tenant_id'=>$tenantId,'cid'=>0,'source_id'=>0,'source'=>0,'type'=>10,'name'=>$item['name'].'.png','uri'=>'resource/distribution-posters/'.$key.'.png','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'','create_time'=>$now,'update_time'=>$now,'delete_time'=>null]);
+                $assetId=self::insert($db,$fileTable,['tenant_id'=>$tenantId,'cid'=>0,'source_id'=>0,'source'=>0,'type'=>10,'name'=>$item['name'].'.png','uri'=>self::OBJECT_KEYS[$key],'storage_scope'=>'platform','storage_engine'=>'qcloud','storage_domain'=>self::STORAGE_DOMAIN,'create_time'=>$now,'update_time'=>$now,'delete_time'=>null]);
                 $json=json_encode(self::layout($key,$assetId),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
                 $id=self::insert($db,$templates,['tenant_id'=>$tenantId,'builtin_key'=>$key,'name'=>$item['name'],'sort'=>100-(int)array_search($key,array_keys(self::CATALOG),true),'status'=>1,'revision'=>1,'published_version'=>0,'draft_json'=>$json,'create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
                 $version=self::insert($db,$prefix.'distribution_poster_version',['tenant_id'=>$tenantId,'template_id'=>$id,'revision'=>1,'name'=>$item['name'],'layout_json'=>$json,'admin_id'=>0,'create_time'=>$now]);

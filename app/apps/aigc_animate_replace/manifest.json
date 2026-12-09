@@ -5,7 +5,7 @@
   "require_core": ">=1.0.450",
   "description": "用一张角色图片替换原视频中的角色，保留原视频的动作和场景。",
   "changelog": "1. 新增动画替换工具。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "is_builtin": 1,
   "expire_policy": "allow",
@@ -31,7 +31,7 @@
       "entry_key": "aigc_animate_replace",
       "name": "动画替换",
       "path": "/ai/tools/aigc_animate_replace",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 851,
       "status": 1
     },
@@ -40,7 +40,7 @@
       "entry_key": "aigc_animate_replace_admin",
       "name": "动画替换",
       "path": "/apps/aigc_animate_replace/config",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 851,
       "status": 1
     },
@@ -61,7 +61,7 @@
           }
         ]
       },
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 851,
       "status": 1
     }

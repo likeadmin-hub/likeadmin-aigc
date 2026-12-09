@@ -69,14 +69,17 @@ final class PosterRasterService
 
     private static function builtinPath(array $receipt): ?string
     {
-        $allowed = ['nocturne', 'atelier', 'playground', 'odyssey'];
-        foreach ($allowed as $key) {
-            if (($receipt['uri'] ?? '') !== 'resource/distribution-posters/'.$key.'.png') continue;
-            if (($receipt['storage_scope'] ?? '') !== 'platform' || ($receipt['storage_engine'] ?? '') !== 'local'
-                || ($receipt['storage_domain'] ?? '') !== '' || (int)($receipt['source'] ?? -1) !== 0
+        foreach (BuiltinPosterService::OBJECT_KEYS as $key => $objectKey) {
+            $local = 'resource/distribution-posters/'.$key.'.png';
+            $uri = $receipt['uri'] ?? '';
+            if ($uri !== $local && $uri !== $objectKey) continue;
+            $engine = $uri === $local ? 'local' : 'qcloud';
+            $domain = $uri === $local ? '' : BuiltinPosterService::STORAGE_DOMAIN;
+            if (($receipt['storage_scope'] ?? '') !== 'platform' || ($receipt['storage_engine'] ?? '') !== $engine
+                || ($receipt['storage_domain'] ?? '') !== $domain || (int)($receipt['source'] ?? -1) !== 0
                 || (int)($receipt['source_id'] ?? -1) !== 0) throw new RuntimeException(self::UNAVAILABLE);
             $root = realpath(public_path().'resource/distribution-posters');
-            $path = realpath(public_path().$receipt['uri']);
+            $path = realpath(public_path().$local);
             if (!$root || !$path || dirname($path) !== $root || basename($path) !== $key.'.png') throw new RuntimeException(self::UNAVAILABLE);
             return $path;
         }
