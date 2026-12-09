@@ -181,8 +181,8 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
                 'kind' => $row['kind'],
                 'image' => self::mobileCover($row, $tenant),
                 'link' => [
-                    'path' => '/apps/home_inspiration/pages/remix/index',
-                    'query' => ['id' => $row['id'], 'tenant_id' => $tenant],
+                    'path' => '/apps/aigc_' . $row['kind'] . '/pages/index/index',
+                    'query' => ['remix_kind' => $row['kind'], 'remix_id' => $row['id'], 'tenant_id' => $tenant],
                 ],
             ];
         }
