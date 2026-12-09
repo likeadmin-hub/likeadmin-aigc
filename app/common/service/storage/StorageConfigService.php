@@ -93,6 +93,17 @@ class StorageConfigService
         return ['scope' => $scope, 'default' => $engine, 'engine' => [$engine => $config]];
     }
 
+    /** Distribution must never inherit platform credentials, including in a CLI worker. */
+    public static function tenantBucket(int $tenantId): ?array
+    {
+        if (!self::isTenantStorageEnabled($tenantId)) return null;
+        $engine = (string)self::getConfig('tenant', $tenantId, 'default', 'local');
+        if ($engine === 'local' || !isset(self::ENGINE_LABELS[$engine])) return null;
+        $settings = self::getConfig('tenant', $tenantId, $engine, []);
+        if (!is_array($settings) || !self::configuredEngine($engine, $settings)) return null;
+        return ['scope' => 'tenant', 'default' => $engine, 'engine' => [$engine => $settings]];
+    }
+
     public static function getStorageDomain(array $config): string
     {
         $engine = (string)($config['default'] ?? 'local');

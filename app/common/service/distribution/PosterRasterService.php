@@ -26,12 +26,11 @@ final class PosterRasterService
         if (!in_array($scope, ['tenant', 'platform'], true) || !in_array($engine, ['local', 'qcloud', 'aliyun', 'qiniu'], true)) {
             throw new RuntimeException(self::UNAVAILABLE);
         }
-        // Shipped artwork is an immutable, explicit allowlist; it never uses storage URLs.
-        $builtin = self::builtinPath($receipt);
+        $builtin = self::builtinAsset($receipt);
         if ($builtin !== null) {
-            if (!is_file($builtin) || filesize($builtin) > self::MAX_BYTES) throw new RuntimeException(self::UNAVAILABLE);
-            $bytes = file_get_contents($builtin);
-            if ($bytes === false) throw new RuntimeException(self::UNAVAILABLE);
+            $copy = \app\common\service\storage\TenantBuiltinMedia::receipt($tenantId, $builtin);
+            if (!$copy) throw new RuntimeException('分销海报背景尚未同步到租户对象存储');
+            $bytes = \app\common\service\storage\ManagedStorageReader::read($copy, $tenantId, self::MAX_BYTES, (int)ceil($remaining));
             return self::raster($bytes);
         }
         try {
@@ -67,7 +66,7 @@ final class PosterRasterService
         }
     }
 
-    private static function builtinPath(array $receipt): ?string
+    private static function builtinAsset(array $receipt): ?array
     {
         foreach (BuiltinPosterService::OBJECT_KEYS as $key => $objectKey) {
             $local = 'resource/distribution-posters/'.$key.'.png';
@@ -81,11 +80,7 @@ final class PosterRasterService
                 if ($uri === $objectKey) return null;
                 throw new RuntimeException(self::UNAVAILABLE);
             }
-            $root = realpath(public_path().'resource/distribution-posters');
-            $path = realpath(public_path().$local);
-            if (!$root || !$path || dirname($path) !== $root || basename($path) !== $key.'.png') throw new RuntimeException(self::UNAVAILABLE);
-            if ($uri === $objectKey && hash_file('sha256', $path) !== pathinfo($objectKey, PATHINFO_FILENAME)) return null;
-            return $path;
+            return \app\common\service\storage\BuiltinMediaCatalog::identify(BuiltinPosterService::STORAGE_DOMAIN.'/'.$objectKey);
         }
         return null;
     }

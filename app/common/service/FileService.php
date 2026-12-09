@@ -43,6 +43,10 @@ class FileService
     public static function getFileUrl(string $uri = '', string $type = '') : string
     {
         $uri = LikeAdminBrandService::assetPath($uri);
+        $tenant = StorageConfigService::currentTenantId();
+        if ($tenant && $type !== 'public_path' && ($stock = \app\common\service\storage\BuiltinMediaCatalog::identify($uri))) {
+            return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock);
+        }
         if (strstr($uri, 'http://'))  return $uri;
         if (strstr($uri, 'https://')) return $uri;
 
@@ -74,6 +78,13 @@ class FileService
         if (trim($uri) === '') return '';
         $uri = LikeAdminBrandService::assetPath($uri);
         $localUri = self::localUriFromUrl($uri);
+        $tenant = $tenantId ?? StorageConfigService::currentTenantId();
+        if ($tenant > 0) {
+            $stock = \app\common\service\storage\BuiltinMediaCatalog::fromReceipt([
+                'uri' => $uri, 'storage_scope' => $storageScope, 'storage_domain' => $storageDomain, 'storage_engine' => $storageEngine,
+            ]);
+            if ($stock) return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock);
+        }
         if ($storageEngine === 'local') {
             return self::format(request()->domain() ?: $storageDomain, $localUri ?: $uri);
         }
