@@ -11,7 +11,30 @@ final class BuiltinMediaCatalog
     private static array $keys = [];
     private static array $aliases = [];
 
+    private static bool $discovered = false;
+
     public static function entries(): array
+    {
+        self::base();
+        if (!self::$discovered) {
+            foreach (BuiltinMediaDefinitions::discover() as $key => $apps) {
+                if (isset(self::$keys[$key])) continue;
+                $id = hash('sha256', $key);
+                self::$keys[$key] = $id;
+                self::$entries[$id] = ['id' => $id, 'key' => $key, 'apps' => isset($apps['*']) ? [] : array_keys($apps)];
+            }
+            self::$discovered = true;
+        }
+        return self::$entries;
+    }
+
+    public static function byId(string $id): ?array
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/D', $id)) return null;
+        return self::base()[$id] ?? self::entries()[$id] ?? null;
+    }
+
+    private static function base(): array
     {
         if (self::$entries !== null) return self::$entries;
         $entries = [];
@@ -33,13 +56,17 @@ final class BuiltinMediaCatalog
         } elseif (str_starts_with(ltrim($value, '/'), 'uploads/builtin/') || str_starts_with(ltrim($value, '/'), 'uploads/aigc_canvas/builtin/')) {
             $key = ltrim($value, '/');
         } elseif (str_starts_with(ltrim($value, '/'), 'resource/')) {
-            $entries = self::entries();
+            $entries = self::base();
             return $entries[self::$aliases[ltrim($value, '/')] ?? ''] ?? null;
         } else {
             return null;
         }
+        $entries = self::base();
+        if (isset(self::$keys[$key])) return $entries[self::$keys[$key]];
+        if (!BuiltinMediaDefinitions::reserved($key)) return null;
         $entries = self::entries();
-        return $entries[self::$keys[$key] ?? ''] ?? null;
+        // Old links to withdrawn factory definitions never fall back to the publisher's bucket.
+        return $entries[self::$keys[$key] ?? ''] ?? ['id' => hash('sha256', $key), 'key' => $key, 'apps' => []];
     }
 
     public static function fromReceipt(array $receipt): ?array
@@ -56,6 +83,16 @@ final class BuiltinMediaCatalog
         return null;
     }
 
+    /** The platform login does not have a tenant bucket. Its built-in branding already ships with the site. */
+    public static function platformBrand(string $uri): string
+    {
+        $asset = self::identify($uri);
+        if (!$asset) return \app\common\service\FileService::getFileUrl($uri);
+        $file = $asset['file'] ?? '';
+        return str_starts_with($file, 'public/') && is_file(root_path().$file)
+            ? \app\common\service\FileService::format(request()->domain(), substr($file, 7)) : '';
+    }
+
     public static function link(int $tenant, array $asset): string
     {
         return rtrim(request()->domain(), '/').self::ROUTE.'?asset='.$asset['id'].'&tenant_id='.$tenant;
@@ -69,7 +106,7 @@ final class BuiltinMediaCatalog
                 $data[$field] = self::restoreSettings($value, $tenant);
             } elseif (is_string($value) && str_starts_with($value, $prefix)) {
                 parse_str(substr($value, strlen($prefix)), $params);
-                $asset = self::entries()[(string)($params['asset'] ?? '')] ?? null;
+                $asset = is_string($params['asset'] ?? null) ? self::byId($params['asset']) : null;
                 if ($asset && $value === self::link($tenant, $asset)) $data[$field] = self::ORIGIN.'/'.$asset['key'];
             } elseif (is_string($value) && str_contains($value, 'builtinMedia/file') && in_array($value[0] ?? '', ['{','['], true)) {
                 $nested = json_decode($value, true);

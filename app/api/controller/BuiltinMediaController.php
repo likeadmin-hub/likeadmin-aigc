@@ -13,7 +13,7 @@ final class BuiltinMediaController extends BaseApiController
     public function file(): Response
     {
         $tenant = (int)($this->request->tenantId ?? 0);
-        $asset = BuiltinMediaCatalog::entries()[(string)$this->request->get('asset/s', '')] ?? null;
+        $asset = BuiltinMediaCatalog::byId((string)$this->request->get('asset/s', ''));
         $key = (string)$this->request->get('key/s', '');
         if (!$asset && $key !== '') $asset = BuiltinMediaCatalog::identify(BuiltinMediaCatalog::ORIGIN.'/'.$key);
         $headers = ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'];

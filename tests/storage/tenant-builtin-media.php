@@ -15,6 +15,8 @@ foreach ($keys as $name => $key) {
     check($sha === hash_file('sha256', $file) && str_contains($file, 'resource/distribution-posters/'), 'shipped source');
     check(Catalog::identify('resource/distribution-posters/'.$name.'.png') === $asset, 'legacy local identity');
 }
+check(!empty(\app\common\service\storage\BuiltinMediaDefinitions::discover()), 'discover new assets in published definitions');
+check(!\app\common\service\storage\BuiltinMediaDefinitions::reserved('uploads/site-media/22/example.png'), 'custom upload namespace');
 $original = Catalog::ORIGIN.'/'.$keys['atelier'];
 $custom = Catalog::ORIGIN.'/uploads/site-media/22/custom.png';
 $payload = ['cover' => $original, 'settings' => json_encode(['image' => $original], JSON_UNESCAPED_SLASHES), 'custom' => $custom];

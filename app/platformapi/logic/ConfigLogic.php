@@ -30,7 +30,8 @@ use app\common\model\dept\Dept;
 use app\common\model\dept\Jobs;
 use app\common\model\dict\DictData;
 use app\common\model\dict\DictType;
-use app\common\service\{FileService};
+use app\common\service\FileService;
+use app\common\service\storage\BuiltinMediaCatalog;
 
 /**
  * 配置类逻辑层
@@ -56,12 +57,12 @@ class ConfigLogic
             // 网站名称
             'web_name'         => ConfigService::get('platform', 'name'),
             // 网站图标
-            'web_favicon'      => FileService::getFileUrl(ConfigService::get('platform', 'web_favicon')),
+            'web_favicon'      => BuiltinMediaCatalog::platformBrand((string)ConfigService::get('platform', 'web_favicon')),
             // 网站logo
-            'web_logo_light'   => FileService::getFileUrl(ConfigService::get('platform', 'web_logo_light')),
-            'web_logo_dark'    => FileService::getFileUrl(ConfigService::get('platform', 'web_logo_dark')),
+            'web_logo_light'   => BuiltinMediaCatalog::platformBrand((string)ConfigService::get('platform', 'web_logo_light')),
+            'web_logo_dark'    => BuiltinMediaCatalog::platformBrand((string)ConfigService::get('platform', 'web_logo_dark')),
             // 登录页
-            'login_image'      => FileService::getFileUrl(ConfigService::get('platform', 'login_image')),
+            'login_image'      => BuiltinMediaCatalog::platformBrand((string)ConfigService::get('platform', 'login_image')),
 
             // 版权信息
             'copyright_config' => ConfigService::get('copyright', 'config', []),

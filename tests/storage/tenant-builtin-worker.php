@@ -13,18 +13,20 @@ namespace app\common\service\app {
 namespace app\common\service\open_platform {
     final class OpenSafeHttp {
         public static int $reads = 0;
+        public static string $revision = '';
         public static function get(...$args): array {
             self::$reads++;
-            return ['body'=>base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC1sAAAAASUVORK5CYII=')];
+            return ['body'=>base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC1sAAAAASUVORK5CYII=').self::$revision];
         }
     }
 }
 namespace app\common\service\storage {
     final class BuiltinMediaCatalog {
         public const ORIGIN = 'https://fixture.invalid';
+        public static array $revision = [];
         public static function entries(): array {
             $id = hash('sha256', 'fixture');
-            return [$id=>['id'=>$id, 'key'=>'factory.png', 'apps'=>['fixture']]];
+            return [$id=>['id'=>$id, 'key'=>'factory.png', 'apps'=>['fixture']] + self::$revision];
         }
     }
     final class StorageConfigService {
@@ -88,6 +90,14 @@ namespace {
         check(!TenantBuiltinMedia::receipt($b,$asset),'old bucket remained visible');
         TenantBuiltinMedia::tick();
         check(TenantBuiltinMedia::receipt($b,$asset)['storage_domain']==='https://replacement.invalid' && OpenSafeHttp::$reads===1,'bucket replacement');
+        $old = TenantBuiltinMedia::receipt($a,$asset);
+        OpenSafeHttp::$revision = 'v2';
+        $newBytes = Driver::$objects[$old['storage_domain']][$old['uri']].OpenSafeHttp::$revision;
+        BuiltinMediaCatalog::$revision = ['sha256'=>hash('sha256', $newBytes)];
+        $revision = array_values(BuiltinMediaCatalog::entries())[0];
+        check(!TenantBuiltinMedia::receipt($a,$revision), 'stale bytes exposed after upgrade');
+        TenantBuiltinMedia::tick();
+        check(TenantBuiltinMedia::receipt($a,$revision)['uri'] !== $old['uri'] && OpenSafeHttp::$reads===2, 'incremental version delivery');
     } finally {
         Db::rollback();
         if (is_dir($cache)) {

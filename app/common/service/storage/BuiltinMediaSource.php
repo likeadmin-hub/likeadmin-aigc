@@ -17,7 +17,7 @@ final class BuiltinMediaSource
         if ($hasOriginal && strtolower(pathinfo($local, PATHINFO_EXTENSION)) === $ext) return [$local, $expected];
         $siteRoot = $GLOBALS['AIGC_RUNTIME_SITE_ROOT'] ?? app()->getRootPath();
         $dir = rtrim($siteRoot, '/').'/runtime/builtin-media/'.$asset['id'];
-        if (!is_dir($dir) && !mkdir($dir, 0750, true) && !is_dir($dir)) throw new RuntimeException('无法建立素材缓存');
+        if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) throw new RuntimeException('无法建立素材缓存');
         $lock = fopen($dir.'/lock', 'c');
         if (!$lock || !flock($lock, LOCK_EX)) throw new RuntimeException('无法锁定素材缓存');
         $tmp = null;

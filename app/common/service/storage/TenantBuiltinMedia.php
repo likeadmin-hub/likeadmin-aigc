@@ -49,7 +49,8 @@ final class TenantBuiltinMedia
         $config = StorageConfigService::tenantBucket($tenant);
         if (!$config) return null;
         $key = self::query($tenant, $config)->where(['asset_id' => $asset['id'], 'status' => 'ready'])->value('object_key');
-        return $key ? self::coordinates($config, $key) : null;
+        if (!$key || (isset($asset['sha256']) && pathinfo($key, PATHINFO_FILENAME) !== $asset['sha256'])) return null;
+        return self::coordinates($config, $key);
     }
 
     private static function coordinates(array $config, string $key): array
@@ -66,8 +67,15 @@ final class TenantBuiltinMedia
     /** Queue only missing identities. A new bucket or asset revision gets a separate immutable row. */
     private static function enqueue(int $tenant, array $config, array $assets): void
     {
-        $existing = self::query($tenant, $config)->column('asset_id');
-        $missing = array_diff(array_keys($assets), $existing);
+        $existing = self::query($tenant, $config)->column('object_key', 'asset_id');
+        foreach ($assets as $id => $asset) {
+            $key = $existing[$id] ?? '';
+            if ($key !== '' && isset($asset['sha256']) && pathinfo($key, PATHINFO_FILENAME) !== $asset['sha256']) {
+                self::query($tenant, $config)->where(['asset_id'=>$id, 'status'=>'ready', 'object_key'=>$key])
+                    ->update(['status'=>'pending','object_key'=>'','attempts'=>0,'available_at'=>0]);
+            }
+        }
+        $missing = array_diff(array_keys($assets), array_keys($existing));
         $table = Db::name(self::TABLE)->getTable();
         foreach (array_chunk($missing, 150) as $chunk) {
             $params = [];
