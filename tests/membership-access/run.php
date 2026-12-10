@@ -40,7 +40,7 @@ try{
  $request->verb='POST';$denied=$middleware->handle($request,$next)->getData();
  verify(($denied['data']['need_membership']??0)===1 && $nextCalls===1,'POST config and submit remain protected');
  $request->verb='GET';$request->ctl='app.aigc_pic_lipsync.task';
- verify($middleware->handle($request,$next) instanceof \think\Response && $nextCalls===1,'private GET history remains protected');
+ verify($middleware->handle($request,$next)==='render' && $nextCalls===2,'historical GET reaches the owner-scoped controller');
  $access=M::appAccess($t,$u,'aigc_pic_lipsync');verify($access['available']===1 && $access['allowed']===0,'app access endpoint distinguishes subscription from availability');
  verify(M::appAccess($t,$u,'nonexistent_fixture')['available']===0,'app access endpoint reports unavailable app');
  require __DIR__.'/free-plan-orders.php';
