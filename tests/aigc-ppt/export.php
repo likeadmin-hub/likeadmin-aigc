@@ -100,3 +100,8 @@ if (PptDeck::smartSlide($plan,$content,'第一阶段 23 万元，第二阶段 48
     throw new RuntimeException('有来源的图表不应回退');
 }
 echo "Smart quantitative fallback and chart evidence passed\n";
+$block = ['id'=>'item','col'=>0,'row'=>0,'w'=>4,'h'=>2,'heading'=>'主要观点','text'=>str_repeat('用于说明细节的长文字',16)];
+$generated = PptDeck::smartSlide(['title'=>'内容示例','layout'=>'compare'],['scene'=>['version'=>2,'blocks'=>[$block]]],'');
+if (empty($generated['scene']['blocks'][0]['text']) || mb_strwidth($generated['scene']['blocks'][0]['text']) > 56) {
+    throw new RuntimeException('超长模型文案应裁到有效区块容量');
+}

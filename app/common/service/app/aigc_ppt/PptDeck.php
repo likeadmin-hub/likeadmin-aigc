@@ -97,6 +97,30 @@ final class PptDeck
     /** Keep the surrounding Smart deck usable when one proposed data visual lacks evidence. */
     public static function smartSlide(array $plan, array $content, string $source): array
     {
+        if (isset($content['figures'])) {
+            try {
+                $content['figures'] = PptFigures::normalize($content['figures']);
+            } catch (InvalidArgumentException) {
+                unset($content['figures']);
+            }
+        }
+        if (!empty($content['figures'])) unset($content['scene']);
+        if (isset($content['scene'])) {
+            $scene = $content['scene'];
+            $blocks = is_array($scene['blocks'] ?? null) ? $scene['blocks'] : [];
+            foreach ($blocks as $i => $block) {
+                if (!is_array($block) || !is_int($block['w'] ?? null) || !is_int($block['h'] ?? null)) continue;
+                $width = max(1, min(12, $block['w']));
+                $height = max(1, min(6, $block['h']));
+                $scene['blocks'][$i]['heading'] = mb_strimwidth(self::text($block['heading'] ?? '',48), 0, $width*10, '…', 'UTF-8');
+                $scene['blocks'][$i]['text'] = mb_strimwidth(self::text($block['text'] ?? '',240), 0, $width*$height*7, '…', 'UTF-8');
+            }
+            try {
+                $content['scene'] = PptScene::normalize($scene);
+            } catch (InvalidArgumentException) {
+                unset($content['scene']);
+            }
+        }
         $slide = self::slide($plan, $content);
         if ($slide['layout'] === $plan['layout']) {
             try {
