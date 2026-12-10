@@ -207,7 +207,9 @@ final class PptStudio
         $options['agent_turns'] = array_slice($turns,-12);
         unset($options['agent_request']);
         Db::transaction(function () use ($id,$attempt,$values,$options) {
-            if (self::update($id,$attempt,$values)) PptWorkflow::put($id,$options);
+            $saved = Db::name(self::TABLE)->where(['id'=>$id,'attempt'=>$attempt,'delete_time'=>0,'phase'=>'agent_run','status'=>'running'])
+                ->update($values + ['update_time'=>time()]);
+            if ($saved) PptWorkflow::put($id,$options);
         });
     }
 
@@ -344,7 +346,7 @@ final class PptStudio
             if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image'], true)) self::precheck($tenant, $user, $project['model']);
             $values = ['status' => 'pending', 'attempt' => $revision + 1, 'error' => ''];
             if ($project['phase'] === 'working') $values['phase'] = '';
-            if ($project['phase'] === 'agent_working') $values['phase'] = 'agent';
+            if ($project['phase'] === 'agent_run') $values['phase'] = 'agent';
             self::update($id, $revision, $values);
             self::enqueue($id, $revision + 1);
             return self::view(array_replace($project, $values));
@@ -382,11 +384,11 @@ final class PptStudio
         $project = Db::transaction(function () use ($id, $attempt) {
             $row = Db::name(self::TABLE)->where(['id' => $id, 'attempt' => $attempt, 'delete_time' => 0])->lock(true)->find();
             if (!$row || !in_array($row['status'], self::ACTIVE, true)) return null;
-            if ($row['status'] === 'running' && in_array($row['phase'], ['working','agent_working'], true)) {
+            if ($row['status'] === 'running' && in_array($row['phase'], ['working','agent_run'], true)) {
                 self::update($id, $attempt, ['status' => 'failed', 'error' => '生成已中断，请查看原任务后再重试']);
                 return null;
             }
-            self::update($id, $attempt, $row['phase'] === 'agent' ? ['status'=>'running','phase'=>'agent_working'] : ['status'=>'running']);
+            self::update($id, $attempt, $row['phase'] === 'agent' ? ['status'=>'running','phase'=>'agent_run'] : ['status'=>'running']);
             return $row;
         });
         if (!$project) return true;
@@ -610,6 +612,7 @@ final class PptStudio
             $response['slides'] = self::decode($project['slides']);
             $workflow = Db::name(PptWorkflow::TABLE)->where('project_id',(int)$project['id'])->find();
             $options = json_decode((string)($workflow['options'] ?? ''),true) ?: [];
+            $response['editing_with_agent'] = in_array($project['phase'],['agent','agent_run'],true) && in_array($project['status'],self::ACTIVE,true);
             $response['agent_turns'] = $options['agent_turns'] ?? [];
             $response['usage'] = $options['usage'] ?? null;
             $response['directions'] = $options['directions'] ?? [];
