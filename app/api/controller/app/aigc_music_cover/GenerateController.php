@@ -11,7 +11,7 @@ class GenerateController extends BaseApiController
     public function estimate()
     {
         try {
-            return $this->success('估价成功', AigcMusicCoverService::estimate((int)$this->request->tenantId, $this->request->post()));
+            return $this->success('估价成功', AigcMusicCoverService::estimate((int)$this->request->tenantId, $this->request->post(), $this->userId));
         } catch (Exception $e) {
             return $this->fail($e->getMessage());
         }

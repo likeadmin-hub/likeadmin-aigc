@@ -1,8 +1,8 @@
 [
   {
     "title": "热门Nano Banana 应用",
-    "media_url": "https://imagine.animagic.art/imagine-one/home/campaigns/nanoapps_banner.mp4",
-    "poster": "https://imagine.animagic.art/imagine-one/home/campaigns/nanoapps_banner.webp",
+    "media_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/2729177e5456fdc124784b6416ab56a74f07d4eafa9f1172e7bc8de75240915f.mp4",
+    "poster": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/2dfad9f8abf028c6272b427d2cc40764d7decd81e3b306532a45048113c5d7cc.webp",
     "id": "reference-34",
     "media_type": "video",
     "enabled": 1,
@@ -16,8 +16,8 @@
   },
   {
     "title": "工作流",
-    "media_url": "https://cdn.web.imagine.art/imagine-one/home/spotlight-cards/videos/workflow.webm",
-    "poster": "https://cdn.web.imagine.art/imagine-one/home/spotlight-cards/images/workflow.webp",
+    "media_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/76eeec8071bb16409088b295cd7a7a5ab1f391bc6a0fd38a517d327d2e840718.webm",
+    "poster": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/c603e9647b3bc9b656eea7124eee131b1eb69349a13a32be07fe6456d091d6dd.webp",
     "id": "reference-32",
     "media_type": "video",
     "enabled": 1,
@@ -31,8 +31,8 @@
   },
   {
     "title": "局部重绘",
-    "media_url": "https://imagine.animagic.art/imagine-one/home/campaigns/inpaint1.mp4",
-    "poster": "https://imagine.animagic.art/imagine-one/home/campaigns/inpaint1.webp",
+    "media_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/006ee8d63ba2375aee1e77282b412058f11c18256136a7eec842b559adc74871.mp4",
+    "poster": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/5082fb3647213a7d8311a4db321db883bb0ca898622c37d8178ca53763404474.webp",
     "id": "reference-25",
     "media_type": "video",
     "enabled": 1,
@@ -46,8 +46,8 @@
   },
   {
     "title": "音频创作",
-    "media_url": "https://imagine.animagic.art/imagine-one/home/campaigns/audio.mp4",
-    "poster": "https://imagine.animagic.art/imagine-one/home/campaigns/audio.png",
+    "media_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/6ff5d1099769ee62b140701522edbfdd7c881d2b4b58284a4d0f5cb1fb416a11.mp4",
+    "poster": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/814c3eb913242e859171cd5ce735e873d95ba3892ffbaec5f52bec572f06ec4b.png",
     "id": "reference-17",
     "media_type": "video",
     "enabled": 1,
@@ -61,8 +61,8 @@
   },
   {
     "title": "GPT图像2.5",
-    "media_url": "https://imagine.animagic.art/imagine-one/home/campaigns/gpt-2.5.mp4",
-    "poster": "https://imagine.animagic.art/imagine-one/home/campaigns/gpt-2.5.webp",
+    "media_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/a2519bbfac6bb10f4fb8c0d2a0347a9c95a5a5b30da2642cdf5a76f2ff93373f.mp4",
+    "poster": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/7d2d14cb24d411275ad752d848341bb1e3850dd5788ee2271987d80a9c4e21e7.webp",
     "id": "reference-2",
     "media_type": "video",
     "enabled": 1,
@@ -76,8 +76,8 @@
   },
   {
     "title": "电影级镜头视角",
-    "media_url": "https://imagine.animagic.art/imagine-one/home/campaigns/ca.mp4",
-    "poster": "https://imagine.animagic.art/imagine-one/home/campaigns/ca.webp",
+    "media_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/95ee44dc85aff03d8cab6ed89c2a9e56c99303180a01e579a510afcfa8823f79.mp4",
+    "poster": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/81f70fbd494836194c38f22b5828959b95beea3055c62d0c2c4a2e1de7fa4ed6.webp",
     "id": "reference-29",
     "media_type": "video",
     "enabled": 1,
@@ -91,8 +91,8 @@
   },
   {
     "title": "创意应用",
-    "media_url": "https://imagine.animagic.art/imagine-one/home/spotlight-cards/videos/apps.mp4",
-    "poster": "https://imagine.animagic.art/imagine-one/home/spotlight-cards/images/apps.png",
+    "media_url": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/e4c8780c4c0621b70803745666ba5c9f3681582f48a9d12e972d906dc38431f5.mp4",
+    "poster": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/09898e69e99fb7b29a7d9ccb4e2fdaacbf84e4a0741cdfc543f49f43522df2b8.png",
     "id": "reference-36",
     "media_type": "video",
     "enabled": 1,

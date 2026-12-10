@@ -22,13 +22,46 @@ final class AppCatalogArtwork
         'aigc_video_replication' => ['resource/image/apps/aigc_short_drama/style-covers/cinematic.webp'],
     ];
 
+    private const BUNDLED_COVER_URLS = [
+        'aigc_sale_video' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/28b59cc200d2c1bfba1baa25ecceb7e8cd92dfeeb3f97999628a59f5bc247c5f.webp',
+        'aigc_depth_replication' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/17c38bdd3aa3c8abe0612d68c292b8e5a26607a4a60f0f268f2ee8079fae0284.webp',
+        'aigc_video_replication' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/cdaf052c343406db20b6667953058ad5a5496dd02603e6f3145c483142502af3.webp',
+    ];
+
+    private static function stockCovers(): array
+    {
+        static $covers;
+        return $covers ??= require __DIR__ . '/catalog-stock-covers.php';
+    }
+
+    public static function factoryCovers(): array
+    {
+        $defaults = [];
+        foreach (self::stockCovers() as $code => $covers) {
+            if (isset($covers['factory'])) {
+                $defaults[$code] = $covers['factory']['url'];
+            }
+        }
+        return $defaults;
+    }
+
+    private static function resolveStockCover(string $code, string $url): string
+    {
+        foreach (self::stockCovers()[$code] ?? [] as $cover) {
+            if ($url === $cover['source']) {
+                return $cover['url'];
+            }
+        }
+        return $url;
+    }
+
     public static function bundledCoverUri(string $code, string $configuredUri): string
     {
         if (!isset(self::BUNDLED_VIDEO_COVERS[$code])) {
             return '';
         }
         $uri = 'resource/image/apps/' . $code . '/cover.webp';
-        $defaults = ['', $uri, 'resource/image/common/menu_generator.png', ...self::BUNDLED_VIDEO_COVERS[$code]];
+        $defaults = ['', $uri, self::BUNDLED_COVER_URLS[$code], 'resource/image/common/menu_generator.png', 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png', ...self::BUNDLED_VIDEO_COVERS[$code]];
         $site = rtrim(request()->domain(), '/') . '/';
         if (str_starts_with($configuredUri, $site)) {
             $configuredUri = substr($configuredUri, strlen($site));
@@ -46,9 +79,7 @@ final class AppCatalogArtwork
         if ($uri === '') {
             return '';
         }
-        $file = public_path() . $uri;
-        $hash = is_file($file) && is_readable($file) ? hash_file('sha256', $file) : false;
-        return $hash ? '/' . $uri . '?v=' . substr($hash, 0, 12) : '';
+        return self::BUNDLED_COVER_URLS[$code];
     }
 
     /** Same-app artwork for admin catalogs, even when the cloud cannot be reached. */
@@ -83,6 +114,11 @@ final class AppCatalogArtwork
         } catch (Throwable) {
             // The last successfully verified artwork is display-only.
         }
+        foreach ($live as $code => $url) {
+            if (is_string($url)) {
+                $live[$code] = self::resolveStockCover((string)$code, $url);
+            }
+        }
         return $live + (array)config('app_catalog_artwork', []);
     }
 
@@ -109,7 +145,7 @@ final class AppCatalogArtwork
             if (in_array(strtolower($parts['scheme'] ?? ''), ['https', 'http'], true)
                 && !empty($parts['host']) && !isset($parts['user']) && !isset($parts['pass'])
                 && strtolower(basename(rawurldecode($parts['path'] ?? ''))) !== 'menu_generator.png') {
-                return $url;
+                return self::resolveStockCover((string)($row['app_code'] ?? $row['code'] ?? ''), $url);
             }
         }
         return '';

@@ -5,7 +5,7 @@
   "require_core": ">=1.0.0 <2.0.0",
   "description": "输入短视频分享链接，快速生成无水印视频并支持下载。",
   "changelog": "1. 优化历史作品和记录列表的加载速度。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 0,
@@ -35,7 +35,7 @@
       "entry_key": "aigc_watermark_removal",
       "name": "短视频去水印",
       "path": "/ai/tools/aigc_watermark_removal",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 83,
       "status": 1
     },
@@ -44,7 +44,7 @@
       "entry_key": "aigc_watermark_removal",
       "name": "短视频去水印",
       "path": "/apps/aigc_watermark_removal/pages/creator/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 58,
       "status": 1,
       "meta": {

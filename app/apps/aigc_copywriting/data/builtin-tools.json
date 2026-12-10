@@ -4,7 +4,7 @@
     "name": "文案改写",
     "category": "风险优化",
     "description": "润色优化",
-    "icon": "resource/image/copywriting/copy_rewrite.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/7feaff75c7afc5d1adabd925f99b64de4de7a3f1ffee2c85aaf0afe30d32c61a.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -363,7 +363,7 @@
     "name": "违禁词优化",
     "category": "风险优化",
     "description": "合规检查",
-    "icon": "resource/image/copywriting/risk_optimize.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/f51746288aa8ba03d283f5ec91641d68ace02c2b84f2a25cde90a5c8cfb0f15a.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -673,7 +673,7 @@
     "name": "文案仿原创",
     "category": "风险优化",
     "description": "重写降重",
-    "icon": "resource/image/copywriting/original_rewrite.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/dba34dd33b5709b0f5c5b4bd33abb01c778f9c25aa82f203c72ec085419cf94b.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -1052,7 +1052,7 @@
     "name": "错别字检测",
     "category": "风险优化",
     "description": "细节校对",
-    "icon": "resource/image/copywriting/typo_check.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/a4ddc28ec0561bd51db891569f251e8b2362c2798554f3bc3f1380e250fb8204.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -1315,7 +1315,7 @@
     "name": "智能写作",
     "category": "创作输出",
     "description": "多场景",
-    "icon": "resource/image/copywriting/smart_write.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/1b55ab33030628c91893c84f23d2511c61280e9efc622718d25c2c23eb5a8bec.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -1734,7 +1734,7 @@
     "name": "带货文案",
     "category": "创作输出",
     "description": "转化成交",
-    "icon": "resource/image/copywriting/sales_copy.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/2fa1dd8b341a49e9661b9ef4d3ff53d7c7d336c599991de124a0bf8fe100a86d.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -2123,7 +2123,7 @@
     "name": "口播脚本",
     "category": "创作输出",
     "description": "短视频",
-    "icon": "resource/image/copywriting/spoken_script.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/0821fbcfd407fd0a216a40b3996dcacf27a61fb6f3240ca308de3379dfe5fcd0.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -2483,7 +2483,7 @@
     "name": "短视频标题",
     "category": "创作输出",
     "description": "流量标题",
-    "icon": "resource/image/copywriting/video_title.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/477d37e6936f71e1842fa654ddfbbc3095ff38823e74955108eaaff4da9edfa0.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -2808,7 +2808,7 @@
     "name": "文案创作",
     "category": "创作输出",
     "description": "创意表达",
-    "icon": "resource/image/copywriting/copy_create.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/7fd604526c152aadd973fa982084a59b49eda4f9051e5257e255239fe54a5115.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -3143,7 +3143,7 @@
     "name": "小红书文章",
     "category": "平台图文",
     "description": "平台笔记",
-    "icon": "resource/image/copywriting/xiaohongshu_article.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/86852fb5b65f0b2d06349ccb485545812d8e0395f9d1d0aa150c073804cfcccd.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -3602,7 +3602,7 @@
     "name": "公众号文章",
     "category": "平台图文",
     "description": "长图文",
-    "icon": "resource/image/copywriting/wechat_article.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/09fc642b5afaaaf0aa78658f55d2c89001870c2d176ce162aa0378a908852b3c.webp",
     "document": {
       "schema_version": 1,
       "page": {
@@ -4016,7 +4016,7 @@
     "name": "文案提取",
     "category": "内容提取",
     "description": "要点提炼",
-    "icon": "resource/image/copywriting/copy_extract.webp",
+    "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/f35768d3f61bc25d041adf8f31f300c78bb86902ac5d80c013d413b0c3769746.webp",
     "document": {
       "schema_version": 1,
       "page": {

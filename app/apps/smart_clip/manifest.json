@@ -5,7 +5,7 @@
   "require_core": ">=1.0.0",
   "description": "AI视频剪辑应用，支持真人口播混剪、素材混剪、新闻体视频剪辑。",
   "changelog": "1. 新增AI视频剪辑创作入口。\n2. 支持三类智能剪辑任务和模板选择。\n3. 支持剪辑任务、作品、通道价格和用量管理。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 1,
@@ -36,7 +36,7 @@
       "entry_key": "smart_clip",
       "name": "AI视频剪辑",
       "path": "/ai/smart_clip",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 100,
       "status": 1
     },
@@ -45,7 +45,7 @@
       "entry_key": "smart_clip",
       "name": "AI视频剪辑",
       "path": "/apps/smart_clip/pages/index/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 100,
       "status": 1,
       "meta": {

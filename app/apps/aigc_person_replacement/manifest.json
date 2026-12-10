@@ -5,7 +5,7 @@
   "require_core": ">=1.0.0",
   "description": "上传参考人物图片和输入视频，将视频动作替换到人物形象生成新视频。",
   "changelog": "1. 优化历史作品和记录列表的加载速度。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 0,
@@ -35,7 +35,7 @@
       "entry_key": "aigc_person_replacement",
       "name": "动作替换",
       "path": "/ai/tools/aigc_person_replacement",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 82,
       "status": 1
     },
@@ -44,7 +44,7 @@
       "entry_key": "aigc_person_replacement",
       "name": "动作替换",
       "path": "/apps/aigc_person_replacement/pages/creator/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 846,
       "status": 1,
       "meta": {

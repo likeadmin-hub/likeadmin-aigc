@@ -6,7 +6,21 @@ class OfficialSiteOemTemplate
 {
     public static function modules(): array
     {
-        $asset = static fn($name) => '/pc/oem-enterprise/' . $name;
+        $artwork = [
+            'fortune-logo.png' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/3b38ec643cf940169a64668ea349ac382dc630cd9595e528e24786938f38158b.png',
+            'logo-primary-1.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/d337f7c5823d09c661cf6c282f4956ccadd16ec88ae3e269d73be5230093a857.webp',
+            'logo-primary-2.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/0459117fef7c69513d09f41e3b8e96756250df5b8a9f258585e54fe679f8d2e4.webp',
+            'logo-primary-3.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/889e9fed059b988e8ba4cbdc073654aa45c19f0fe7e4302a525e938cc071cab0.webp',
+            'logo-primary-4.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/2aa3d96a4c2e32aeecfe4714be9227a26cd3cf42b0f40bc4cf9152b2e504f5ec.webp',
+            'logo-primary-5.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/84b67b757d4e066734ad1f96e85cb9736179a9c871953d302ecded1c2101d841.webp',
+            'logo-primary-6.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/2819f27966604303a11ae1dfef2f6579c528d21890d22e801a0dd2d5f3e3da4d.webp',
+            'logo-secondary-2.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/5a31e469e4675f7798ec296ea5caf60cf91af3e1cb335972b5b443c3506b4012.webp',
+            'logo-secondary-3.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/440b63040285a9868e0ff59db2b767215982c6c782602eff152fb333b4becf1f.webp',
+            'logo-secondary-4.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/5f45ee7e5f313651f8456b56b2814074037cc4acbca47d88bbfe1266c6953c6a.webp',
+            'logo-secondary-5.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/fdf6c19f17ba333a6500ee474b75eb4645c9cd8d92d8b2f5f57da7a5291e9992.webp',
+            'logo-secondary-6.webp' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/a1d1788d8e8a3811da9e8ec8fdadbf26327d9e448e6274eafedd72b161507ccf.webp',
+        ];
+        $asset = static fn($name) => $artwork[$name];
         $block = static fn($key, $title, $description = '') => ['key'=>$key, 'enabled'=>1, 'sort'=>0, 'title'=>$title, 'description'=>$description, 'cards'=>[]];
         $clients = [
             [2, '制作广泛传播的混合现实营销作品', 'ESPN · Vertex CGI'],

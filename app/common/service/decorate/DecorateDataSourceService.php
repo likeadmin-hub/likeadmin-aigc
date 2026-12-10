@@ -9,7 +9,9 @@ use app\common\model\app\aigc_digital_human\AigcDigitalHumanVoice;
 use app\common\model\user\User;
 use app\common\service\app\AppDisplayConfigService;
 use app\common\service\app\AppFrontendManifestService;
+use app\common\service\app\TenantToolCatalogue;
 use app\common\service\case_gallery\CaseGalleryService;
+use app\common\service\case_gallery\CaseRemixTemplates;
 use app\common\service\membership\MembershipService;
 use app\common\service\distribution\DistributionService;
 
@@ -23,6 +25,7 @@ class DecorateDataSourceService
             ['key' => 'ai_tools', 'name' => 'AI工具入口', 'terminal' => ['mobile', 'pc'], 'params' => ['limit']],
             ['key' => 'image_cases', 'name' => '图片案例', 'terminal' => ['mobile', 'pc'], 'params' => ['limit']],
             ['key' => 'video_cases', 'name' => '视频案例', 'terminal' => ['mobile', 'pc'], 'params' => ['limit']],
+            ['key' => 'home_remixes', 'name' => '首页灵感模板', 'terminal' => ['mobile'], 'params' => ['limit']],
             ['key' => 'digital_human_cases', 'name' => '数字人案例', 'terminal' => ['mobile', 'pc'], 'params' => ['limit']],
             ['key' => 'app_entries', 'name' => '应用入口', 'terminal' => ['mobile', 'pc'], 'params' => ['terminal']],
             ['key' => 'assets', 'name' => '资产/作品', 'terminal' => ['mobile', 'pc'], 'params' => ['limit']],
@@ -96,8 +99,9 @@ class DecorateDataSourceService
             'article' => self::articles($tenantId, $limit, (string)($params['sort'] ?? 'new')),
             'image_cases' => self::cases($tenantId, ['aigc_image'], ['limit' => $limit, 'media_type' => 'image']),
             'video_cases' => self::cases($tenantId, ['aigc_video'], ['limit' => $limit, 'media_type' => 'video']),
+            'home_remixes' => self::homeRemixSource($tenantId, $limit)['items'],
             'digital_human_cases' => self::cases($tenantId, ['aigc_digital_human', 'image_human'], ['limit' => $limit]),
-            'app_entries' => AppFrontendManifestService::tenantEntries($tenantId, (string)($params['terminal'] ?? $context['terminal'] ?? 'pc')),
+            'app_entries' => self::appEntries($tenantId, (string)($params['terminal'] ?? $context['terminal'] ?? 'pc')),
             'copywriting_tools' => self::copywritingTools($tenantId, $limit, $params, $context),
             'ai_tools' => self::aiTools($tenantId, $limit),
             'assets' => [],
@@ -111,6 +115,49 @@ class DecorateDataSourceService
         };
     }
 
+    public static function homeRemixSource(int $tenantId, int $limit): array
+    {
+        $page = CaseRemixTemplates::mobileCards($tenantId, ['limit' => $limit]);
+        return ['items' => $page['lists'], 'count' => $page['count'], 'categories' => $page['categories']];
+    }
+
+    private static function appEntries(int $tenantId, string $terminal): array
+    {
+        // The decoration terminal is mobile; application manifests register UniApp entries.
+        $terminal = $terminal === 'mobile' ? 'uniapp' : $terminal;
+        $entries = AppFrontendManifestService::tenantEntries($tenantId, $terminal);
+        if ($terminal !== 'uniapp' || !$entries) {
+            return $entries;
+        }
+
+        $appCodes = array_values(array_unique(array_column($entries, 'app_code')));
+        $displayConfigs = AppDisplayConfigService::map($tenantId, $appCodes);
+        foreach ($entries as &$entry) {
+            $cover = trim((string)($displayConfigs[$entry['app_code']]['cover_url'] ?? ''));
+            if ($cover !== '') {
+                $entry['cover_url'] = $cover;
+            }
+        }
+        unset($entry);
+        return $entries;
+    }
+
+    private static function appEntryCategories(int $tenantId, array $entries): array
+    {
+        $appCodes = array_values(array_unique(array_column($entries, 'app_code')));
+        if (!$appCodes) {
+            return [];
+        }
+        $catalogue = TenantToolCatalogue::forAvailableApps($tenantId, $appCodes);
+        $categories = array_values(array_filter($catalogue['categories'], static fn(array $category): bool => $category['app_codes'] !== []));
+        $assigned = array_merge(...array_column($categories, 'app_codes'));
+        $uncategorized = array_values(array_diff($appCodes, $assigned));
+        if ($uncategorized) {
+            $categories[] = ['id' => 'uncategorized', 'label' => '未分类', 'app_codes' => $uncategorized];
+        }
+        return $categories;
+    }
+
     private static function resolveRefs(int $tenantId, array $refs, array $context): array
     {
         $resolved = [];
@@ -119,11 +166,14 @@ class DecorateDataSourceService
             if ($key === '') {
                 continue;
             }
-            $row = [
-                'key' => $key,
-                'params' => (array)($ref['params'] ?? []),
-                'items' => self::resolve($key, (array)($ref['params'] ?? []), $tenantId, $context),
-            ];
+            $params = (array)($ref['params'] ?? []);
+            $source = $key === 'home_remixes'
+                ? self::homeRemixSource($tenantId, (int)($params['limit'] ?? 12))
+                : ['items' => self::resolve($key, $params, $tenantId, $context)];
+            if ($key === 'app_entries' && in_array($params['terminal'] ?? $context['terminal'] ?? 'pc', ['mobile', 'uniapp'], true)) {
+                $source['categories'] = self::appEntryCategories($tenantId, $source['items']);
+            }
+            $row = ['key' => $key, 'params' => $params] + $source;
             $resolved[self::sourceCacheKey($ref)] = $row;
             // Keep the legacy key alias for existing clients, but do not let a
             // later widget with different params silently replace the first row.

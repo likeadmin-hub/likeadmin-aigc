@@ -11,7 +11,27 @@ use app\common\service\case_gallery\CaseRemixTemplates;
 
 class CaseController extends BaseApiController
 {
-    public array $notNeedLogin = ['lists', 'palette', 'thumbnail'];
+    public array $notNeedLogin = ['lists', 'palette', 'thumbnail', 'mobileRemixes', 'mobileRemix'];
+
+    public function mobileRemixes()
+    {
+        return $this->success('获取成功', CaseRemixTemplates::mobileCards(
+            (int)$this->request->tenantId,
+            $this->request->get()
+        ));
+    }
+
+    public function mobileRemix()
+    {
+        try {
+            return $this->success('获取成功', CaseRemixTemplates::mobileDetail(
+                (int)$this->request->tenantId,
+                (string)$this->request->get('id/s', '')
+            ));
+        } catch (\InvalidArgumentException $error) {
+            return $this->fail($error->getMessage());
+        }
+    }
 
     public function recognizeProduct()
     {

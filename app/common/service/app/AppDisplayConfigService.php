@@ -343,7 +343,7 @@ class AppDisplayConfigService
         $current = self::detail($tenantId, $appCode);
         $cover = (string)($params['cover_uri'] ?? $params['cover_url'] ?? $params['cover'] ?? $current['cover_uri'] ?? '');
         if ($cover !== '') {
-            $cover = AppCatalogArtwork::bundledCoverUri($appCode, $cover) ?: FileService::setFileUrl($cover);
+            $cover = AppCatalogArtwork::bundledCoverUrl($appCode, $cover) ?: FileService::setFileUrl($cover);
         }
         $extra = self::normalizeDisplayExtra($params, $current);
         // Only a selected tenant material ID may change the dynamic cover.
@@ -496,14 +496,18 @@ class AppDisplayConfigService
     {
         $app=(string)($data['app_code']??'');$uri=(string)($data['cover_uri']??'');
         if(in_array($app,['aigc_store_visit','aigc_story_commerce','aigc_product_video','aigc_motion_sync'],true)
-            &&($uri===''||in_array(ltrim($uri,'/'),['resource/image/common/menu_generator.png','resource/image/apps/'.$app.'/cover.png','resource/image/apps/'.$app.'/cover-v2.webp','resource/image/apps/'.$app.'/cover.gif'],true)))
-            $data['cover_uri']='resource/image/apps/'.$app.'/cover-v3.gif';
+            &&($uri===''||in_array(ltrim($uri,'/'),['resource/image/common/menu_generator.png','https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png','resource/image/apps/'.$app.'/cover.png','resource/image/apps/'.$app.'/cover-v2.webp','resource/image/apps/'.$app.'/cover.gif'],true)))
+            $data['cover_uri'] = [
+                'aigc_store_visit' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/4a9b09253aef4ca8e47f21cf6ed338ffb8e84750601a944961ce1f60a7006506.gif',
+                'aigc_story_commerce' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/21b5981d66c00981394f85fc4ae3e38fd85a1415c9b65846382ad9936e8aefd7.gif',
+                'aigc_product_video' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/10636a11e511d285bb549c824d2532cac83c846adb5db42131c62fbb5414d5d0.gif',
+                'aigc_motion_sync' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/de32df6fc086c42c4f4d3f2eaa3d3eca914fe7d65a10de9ddba6a07d49e784dc.gif',
+            ][$app];
 
         $bundledCover = AppCatalogArtwork::bundledCoverUrl($app, $uri !== '' ? $uri : $defaultCover);
         if ($bundledCover !== '') {
-            // Keep the editable asset path stable. Only the URL used for display varies with the file.
-            $data['cover_uri'] = ltrim(explode('?', $bundledCover, 2)[0], '/');
-            $data['cover_url'] = FileService::format(request()->domain(), $bundledCover);
+            $data['cover_uri'] = $bundledCover;
+            $data['cover_url'] = $bundledCover;
         } else {
             $data['cover_url'] = !empty($data['cover_uri']) ? FileService::getFileUrl((string)$data['cover_uri']) : '';
         }

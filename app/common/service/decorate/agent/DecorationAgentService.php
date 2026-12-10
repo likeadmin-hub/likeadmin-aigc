@@ -249,7 +249,7 @@ final class DecorationAgentService
         foreach(DecorationAgentOperations::index($page['data']??[]) as $id=>$node){
             $widget=$node['widget'];if(($widget['name']??'')!=='app-collection')continue;
             $entries=self::sourceGraphicEntries($tenant,$widget);
-            $result[]=['widget_id'=>$id,'visible_count'=>count($entries),'display_limit'=>$widget['content']['limit']??8,
+            $result[]=['widget_id'=>$id,'visible_count'=>count($entries),'display_limit'=>DecorationAgentDesignContext::appEntryDisplayLimit($widget),
                 'entries'=>array_map(fn($entry)=>array_intersect_key($entry,array_flip(['app_code','entry_key','name','title'])),array_slice($entries,0,50)),
                 'meaning'=>'Current rendered source entries before graphic overrides; not persisted source_graphics rows.'];
         }

@@ -27,7 +27,7 @@ final class PosterService
     private static function asset(int $tenantId, int $id): string {
         $file = TenantFile::where(['tenant_id'=>$tenantId,'id'=>$id,'type'=>10,'source'=>0])->findOrEmpty();
         if ($file->isEmpty()) throw new RuntimeException('背景图片不存在，请从当前租户素材库重新选择');
-        return FileService::getFileUrlByStorage((string)$file['uri'], (string)($file['storage_scope']??'tenant'), (string)($file['storage_engine']??''), (string)($file['storage_domain']??''));
+        return FileService::getFileUrlByStorage((string)$file['uri'], (string)($file['storage_scope']??'tenant'), (string)($file['storage_engine']??''), (string)($file['storage_domain']??''), $tenantId);
     }
     private static function decode(array $row, bool $published=false): array {
         $layout = json_decode((string)$row[$published?'layout_json':'draft_json'],true) ?: [];

@@ -5,7 +5,7 @@
   "require_core": ">=1.0.272 <2.0.0",
   "description": "短剧设定与大纲确认、分段剧本生成、跨集连续性复核与独立分集制作。",
   "changelog": "1. 优化历史作品和记录列表的加载速度。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 1,
@@ -45,7 +45,7 @@
       "entry_key": "aigc_short_drama",
       "name": "AI短剧",
       "path": "/ai/short-drama",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 100,
       "status": 1,
       "meta": {

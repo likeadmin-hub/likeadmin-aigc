@@ -13,10 +13,12 @@ try {
     check(array_column($defaults, 'title') === ['热门Nano Banana 应用', '工作流', '局部重绘', '音频创作', 'GPT图像2.5', '电影级镜头视角', '创意应用'], 'seven requested defaults in order');
     \app\common\model\TenantConfig::where($where)->delete();
     check(count(LatestNewsService::lists(1, true)) === 7, 'unconfigured tenant receives seven defaults');
-    $legacy = $defaults;
+    $previous = require dirname(__DIR__, 2) . '/app/common/service/home/latest-news-legacy-media.php';
+    $legacy = array_map(fn($row) => array_replace($row, $previous[$row['id']]), $defaults);
     $legacy[0]['enabled'] = 0;
+    $legacy[1]['poster'] = 'https://example.com/tenant-poster.webp';
     $legacy[2]['title'] = 'ImagineArt Inpaint';
-    $legacy[] = array_replace($defaults[0], ['id'=>'reference-35', 'title'=>'ImagineArt Teams is Here']);
+    $legacy[] = array_replace($legacy[0], ['id'=>'reference-35', 'title'=>'ImagineArt Teams is Here']);
     $custom = array_replace($defaults[0], ['id'=>'tenant-news', 'title'=>'自己的动态', 'media_url'=>'https://example.com/custom.mp4']);
     $legacy[] = $custom;
     // Seed the old payload directly to exercise existing installations before their next save.
@@ -24,6 +26,10 @@ try {
     $curated = LatestNewsService::lists(1);
     check(count($curated) === 8, 'admin list removes unselected samples and preserves custom news');
     check($curated[2]['title'] === '局部重绘', 'legacy brand title localized');
+    check($curated[1]['poster'] === $legacy[1]['poster'] && $curated[1]['media_url'] === $defaults[1]['media_url'], 'preserve edited poster while migrating stock video');
+    check($curated[2]['poster'] === $defaults[2]['poster'], 'legacy poster resolves to archived copy');
+    $banners = \app\common\service\home\HomeHighlightsService::initialBanners(json_encode($curated));
+    check(array_column($banners, 'id') === ['tenant-news'], 'migrated stock cards stay out of inherited banners');
     check(count(LatestNewsService::lists(1, true)) === 7, 'legacy disabled state preserved');
     check($curated[7]['title'] === $custom['title'], 'tenant title preserved');
     LatestNewsService::save(1, $legacy);

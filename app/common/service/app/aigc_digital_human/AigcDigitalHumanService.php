@@ -1556,7 +1556,6 @@ class AigcDigitalHumanService
             return;
         }
         if (AigcDigitalHumanAvatar::where(['tenant_id' => $tenantId, 'source' => 'official'])->count() <= 0) {
-            $storage = StorageConfigService::getEffectiveConfig($tenantId);
             AigcDigitalHumanAvatar::create([
                 'tenant_id' => $tenantId,
                 'user_id' => 0,
@@ -1564,12 +1563,12 @@ class AigcDigitalHumanService
                 'source' => 'official',
                 'gender' => 'female',
                 'scene' => '口播',
-                'cover_uri' => 'resource/image/common/menu_generator.png',
-                'media_uri' => 'resource/image/common/menu_generator.png',
+                'cover_uri' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png',
+                'media_uri' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png',
                 'media_type' => 'image',
-                'storage_scope' => $storage['scope'],
-                'storage_engine' => $storage['default'],
-                'storage_domain' => self::storageDomainForTenant($tenantId),
+                'storage_scope' => 'platform',
+                'storage_engine' => 'qcloud',
+                'storage_domain' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com',
                 'provider' => 'mock',
                 'provider_asset_id' => 'official-avatar',
                 'status' => 'ready',
@@ -1579,7 +1578,6 @@ class AigcDigitalHumanService
             ]);
         }
         if (AigcDigitalHumanVoice::where(['tenant_id' => $tenantId, 'source' => 'official'])->count() <= 0) {
-            $storage = StorageConfigService::getEffectiveConfig($tenantId);
             AigcDigitalHumanVoice::create([
                 'tenant_id' => $tenantId,
                 'user_id' => 0,
@@ -1587,12 +1585,12 @@ class AigcDigitalHumanService
                 'source' => 'official',
                 'gender' => 'female',
                 'age_group' => 'young',
-                'cover_uri' => 'resource/image/common/menu_generator.png',
+                'cover_uri' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png',
                 'audio_uri' => '',
                 'preview_audio_uri' => '',
-                'storage_scope' => $storage['scope'],
-                'storage_engine' => $storage['default'],
-                'storage_domain' => self::storageDomainForTenant($tenantId),
+                'storage_scope' => 'platform',
+                'storage_engine' => 'qcloud',
+                'storage_domain' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com',
                 'duration' => 0,
                 'provider' => 'mock',
                 'provider_asset_id' => 'official-voice',

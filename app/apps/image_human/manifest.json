@@ -5,7 +5,7 @@
   "require_core": ">=1.0.0",
   "description": "基于人物图片和参考音频生成全驱数字人视频，首版提供PC端创作、任务轮询和作品展示。",
   "changelog": "1. 支持在工具管理中独立设置形象克隆价格。\\n2. 保存形象前展示当前价格，编辑已有形象不重复收费。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 1,
@@ -46,7 +46,7 @@
       "entry_key": "image_human",
       "name": "全驱数字人",
       "path": "/ai/avatar?tab=image_human",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 98,
       "status": 1
     },
@@ -55,7 +55,7 @@
       "entry_key": "image_human",
       "name": "全驱数字人",
       "path": "/apps/image_human/pages/index/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 98,
       "status": 1,
       "meta": {

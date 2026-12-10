@@ -5,7 +5,7 @@
   "require_core": ">=1.0.0",
   "description": "面向服饰展示的 AI 服饰套图工具，支持多张服饰图、模特图、预设模特和一次穿戴或分开穿戴，按生成张数计费。",
   "changelog": "1. 优化历史作品和记录列表的加载速度。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 1,
@@ -35,7 +35,7 @@
       "entry_key": "aigc_fashion_lookbook",
       "name": "服饰套图",
       "path": "/ai/tools/aigc_fashion_lookbook",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 84,
       "status": 1
     },
@@ -44,7 +44,7 @@
       "entry_key": "aigc_fashion_lookbook",
       "name": "服饰套图",
       "path": "/apps/aigc_fashion_lookbook/pages/creator/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 849,
       "status": 1,
       "meta": {

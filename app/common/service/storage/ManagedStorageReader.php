@@ -13,6 +13,10 @@ final class ManagedStorageReader
     /** Read an already-authorized cloud receipt. Keep guarded URL reads for legacy receipts and other providers. */
     public static function readCloud(array $receipt, int $tenant, int $maxBytes, int $timeout, ?string $url = null): string
     {
+        if ($tenant > 0 && ($asset = BuiltinMediaCatalog::fromReceipt($receipt))) {
+            $receipt = TenantBuiltinMedia::receipt($tenant, $asset) ?? throw new RuntimeException('内置素材尚未同步到租户存储');
+            return self::read($receipt, $tenant, $maxBytes, $timeout);
+        }
         if (($receipt['storage_engine'] ?? '') === 'qcloud') {
             $deadline = microtime(true) + $timeout;
             try {
@@ -48,6 +52,9 @@ final class ManagedStorageReader
 
     public static function read(array $receipt,int $tenant,int $maxBytes,int $timeout=30): string
     {
+        if ($tenant > 0 && ($asset = BuiltinMediaCatalog::fromReceipt($receipt))) {
+            $receipt = TenantBuiltinMedia::receipt($tenant, $asset) ?? throw new RuntimeException('内置素材尚未同步到租户存储');
+        }
         $scope=(string)($receipt['storage_scope']??'');$engine=(string)($receipt['storage_engine']??'');$key=(string)($receipt['uri']??'');
         if(!in_array($scope,['tenant','platform'],true)||!in_array($engine,['aliyun','qcloud','qiniu'],true)
             ||!self::validKey($key)

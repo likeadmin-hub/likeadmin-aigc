@@ -31,6 +31,7 @@ class MembershipService
     public const MEMBER_ACTIVE = 'active';
     public const MEMBER_EXPIRED = 'expired';
     public const MEMBER_NONE = 'none';
+    public const FREE_PLAN_BLOCKED = '付费会员有效期内不可订阅免费套餐';
 
     public static function grantDefaultFreeMembership(int $tenantId, int $userId): void
     {
@@ -211,10 +212,16 @@ class MembershipService
             if ((int)$order['pay_status'] === PayEnum::ISPAID) {
                 return;
             }
+            $scope = ['tenant_id' => (int)$order['tenant_id'], 'user_id' => (int)$order['user_id']];
+            // Serialize legacy orders, current checkouts and admin grants on the same account.
+            User::where(['tenant_id' => $scope['tenant_id'], 'id' => $scope['user_id']])->lock(true)->findOrEmpty();
+            $current = UserMembership::where($scope)->lock(true)->findOrEmpty();
+            if ((float)$order['order_amount'] === 0.0 && self::hasActivePaidMembership($current->toArray(), true)) {
+                throw new RuntimeException(self::FREE_PLAN_BLOCKED);
+            }
             \app\common\service\pay\CashCheckoutService::claimReceipt($order->toArray(), 'membership', $orderSn, $extra);
             $snapshot = \app\common\service\promotion\PackagePricingService::snapshot((int)$order['tenant_id'], 'membership', (int)$order['id']);
             if ($snapshot) {
-                User::where(['tenant_id'=>(int)$order['tenant_id'],'id'=>(int)$order['user_id']])->lock(true)->findOrEmpty();
                 $rights = json_decode($snapshot['rights'], true, 512, JSON_THROW_ON_ERROR);
                 $appCodes = $rights['app_codes'];
                 $features = $rights['features'];
@@ -226,10 +233,6 @@ class MembershipService
                 $features = (array)($plan['features'] ?? []);
                 $appCodes = MembershipPlanApp::where(['tenant_id' => (int)$order['tenant_id'], 'plan_id' => (int)$order['plan_id']])->column('app_code');
             }
-            $current = UserMembership::where([
-                'tenant_id' => (int)$order['tenant_id'],
-                'user_id' => (int)$order['user_id'],
-            ])->lock(true)->findOrEmpty();
             $beforeExpireTime = $current->isEmpty() ? 0 : (int)$current['expire_time'];
             $afterExpireTime = self::calcExpire($beforeExpireTime, (int)$order['duration_months']);
 
@@ -389,6 +392,7 @@ class MembershipService
         if (empty($current)) {
             return [
                 'is_member' => 0,
+                'is_active_paid_member' => false,
                 'member_status' => self::MEMBER_NONE,
                 'member_status_text' => '非会员',
                 'member_plan_id' => 0,
@@ -405,6 +409,7 @@ class MembershipService
         $cycle = self::membershipOrderCycle($current);
         return [
             'is_member' => $isActive ? 1 : 0,
+            'is_active_paid_member' => $isActive && self::hasActivePaidMembership($current),
             'member_status' => $isActive ? self::MEMBER_ACTIVE : self::MEMBER_EXPIRED,
             'member_status_text' => $isActive ? '有效会员' : '会员已过期',
             'member_plan_id' => (int)$current['plan_id'],
@@ -520,13 +525,47 @@ class MembershipService
         }
     }
 
-    private static function currentMembership(int $tenantId, int $userId): array
+    public static function assertFreePlanPurchasable(int $tenantId, int $userId, bool $lock = false): void
+    {
+        if (self::hasActivePaidMembership(self::currentMembership($tenantId, $userId, $lock), $lock)) {
+            throw new RuntimeException(self::FREE_PLAN_BLOCKED);
+        }
+    }
+
+    private static function hasActivePaidMembership(array $current, bool $lock = false): bool
+    {
+        if (!$current || (int)$current['status'] !== self::STATUS_ENABLED || (int)$current['expire_time'] <= time()) {
+            return false;
+        }
+        $source = (string)$current['source_order_sn'];
+        if (str_starts_with($source, 'register_free_')) {
+            return false;
+        }
+        if ($source !== '') {
+            // Use the settled amount even if the tenant subsequently reprices or removes the plan.
+            $amount = MembershipOrder::where([
+                'tenant_id' => $current['tenant_id'], 'user_id' => $current['user_id'],
+                'order_sn' => $source, 'pay_status' => PayEnum::ISPAID,
+            ])->lock($lock)->value('order_amount');
+            if ($amount !== null) {
+                return (float)$amount > 0;
+            }
+        }
+        // Admin and card grants can have no purchase order. Preserve orphaned active entitlements.
+        $plan = MembershipPlan::withTrashed()->where([
+            'tenant_id' => $current['tenant_id'], 'id' => $current['plan_id'],
+        ])->field('monthly_price,yearly_price')->lock($lock)->findOrEmpty();
+        return $plan->isEmpty() || (float)$plan['monthly_price'] > 0 || (float)$plan['yearly_price'] > 0;
+    }
+
+    private static function currentMembership(int $tenantId, int $userId, bool $lock = false): array
     {
         if ($tenantId <= 0 || $userId <= 0) {
             return [];
         }
         $row = UserMembership::where(['tenant_id' => $tenantId, 'user_id' => $userId])
             ->order('id', 'desc')
+            ->lock($lock)
             ->findOrEmpty();
         return $row->isEmpty() ? [] : $row->toArray();
     }

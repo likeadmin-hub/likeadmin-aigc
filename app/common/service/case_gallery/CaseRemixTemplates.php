@@ -4,12 +4,14 @@ declare(strict_types=1);
 namespace app\common\service\case_gallery;
 
 use app\common\service\app\TenantImageTemplateCatalog;
+use app\common\service\app\AppAccessService;
 use app\common\service\app\StudioBuiltinCatalog;
 use app\common\service\FileService;
 use app\common\service\app\aigc_image\AigcImageChannelService;
 use app\common\service\power\IdeogramCharacterGeneration;
 use app\common\service\power\MarketImageModelRuntimeService;
 use app\common\service\WorkspaceMediaPickerService;
+use app\common\service\home\HomeCoverThumbnail;
 use app\common\enum\FileEnum;
 use think\facade\Db;
 use InvalidArgumentException;
@@ -69,12 +71,13 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
         return array_diff_key(parent::catalog($tenant, $defaults), self::RETIRED_TEMPLATES);
     }
 
-    public static function listing(int $tenant, bool $public): array
+    public static function listing(int $tenant, bool $public, ?string $id = null): array
     {
         $defaults = self::defaults();
         $rows = static::catalog($tenant, $defaults);
         $categories = CaseRemixCategories::assign($tenant, $rows);
         if ($public) $rows = array_filter($rows, static fn(array $row): bool => $row['status'] === 1);
+        if ($id !== null) $rows = array_intersect_key($rows, [$id => true]);
         $ids = array_merge(array_column($rows, 'reference_file_id'), array_column($rows, 'model_reference_file_id'), array_column($rows, 'second_model_reference_file_id'), array_column($rows, 'preview_file_id'));
         foreach ($rows as $row) {
             array_push($ids, ...CaseRemixReferences::fileIds($row['default_reference_keys'] ?? []));
@@ -143,6 +146,68 @@ final class CaseRemixTemplates extends TenantImageTemplateCatalog
             foreach ($categories as $id => $name) $result['categories'][] = ['id'=>$id, 'name'=>$name];
         }
         return $result;
+    }
+
+    public static function mobileDetail(int $tenant, string $id): array
+    {
+        $row = $tenant > 0 ? (self::listing($tenant, true, $id)['lists'][0] ?? null) : null;
+        if (!$row || !AppAccessService::tenantCanUse($tenant, 'aigc_' . $row['kind'], false)) {
+            throw new InvalidArgumentException('模板已停用或当前站点不可用');
+        }
+        $row['thumbnail_url'] = self::mobileCover($row, $tenant);
+        return $row;
+    }
+
+    public static function mobileCards(int $tenant, array $filters = []): array
+    {
+        if ($tenant <= 0) return ['lists' => [], 'count' => 0, 'categories' => []];
+        $apps = array_fill_keys(AppAccessService::enabledTenantAppCodes($tenant), true);
+        $kind = (string)($filters['kind'] ?? '');
+        $keyword = trim((string)($filters['keyword'] ?? ''));
+        $category = (string)($filters['category_id'] ?? '');
+        $visible = array_filter(self::listing($tenant, true)['lists'], static fn(array $row): bool =>
+            isset($apps['aigc_' . $row['kind']])
+            && ($kind === '' || $row['kind'] === $kind)
+        );
+        $categories = [];
+        foreach ($visible as $row) {
+            $id = $row['category_id'];
+            $categories[$id] ??= ['id' => $id, 'name' => $row['category']];
+        }
+        $rows = array_values(array_filter($visible, static fn(array $row): bool =>
+            ($category === '' || $row['category_id'] === $category)
+            && ($keyword === '' || mb_stripos($row['name'] . ' ' . $row['category'], $keyword) !== false)
+        ));
+        $limit = max(1, min(50, (int)($filters['limit'] ?? 12)));
+        $page = max(1, min(10000, (int)($filters['page'] ?? 1)));
+        $cards = [];
+        foreach (array_slice($rows, ($page - 1) * $limit, $limit) as $row) {
+            $cards[] = [
+                'id' => $row['id'],
+                'title' => $row['name'],
+                'category' => $row['category'],
+                'category_id' => $row['category_id'],
+                'app_code' => 'aigc_' . $row['kind'],
+                'kind' => $row['kind'],
+                'preview_kind' => $row['preview_kind'],
+                'image' => self::mobileCover($row, $tenant),
+                'link' => [
+                    'path' => '/apps/aigc_' . $row['kind'] . '/pages/index/index',
+                    'query' => ['remix_kind' => $row['kind'], 'remix_id' => $row['id'], 'tenant_id' => $tenant],
+                ],
+            ];
+        }
+        return ['lists' => $cards, 'count' => count($rows), 'categories' => array_values($categories)];
+    }
+
+    private static function mobileCover(array $row, int $tenant): string
+    {
+        $source = HomeCoverThumbnail::source($row, 'remix');
+        if (strcasecmp((string)parse_url($source, PHP_URL_PATH), '/api/builtinMedia/file') === 0) {
+            return $source;
+        }
+        $url = HomeCoverThumbnail::url($row, 'remix', $tenant);
+        return str_starts_with($url, '/') ? rtrim(request()->domain(), '/') . $url : $url;
     }
 
     public static function find(int $tenant, string $id, array $defaults): ?array

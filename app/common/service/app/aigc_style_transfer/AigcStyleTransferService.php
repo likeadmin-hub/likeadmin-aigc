@@ -833,6 +833,13 @@ class AigcStyleTransferService
 
     private static function formatTemplate(array $row): array
     {
+        foreach (self::defaultTemplates() as $stock) {
+            if (isset($stock['previous_image']) && $row['image'] === $stock['previous_image']
+                && $row['name'] === $stock['name'] && $row['category_code'] === $stock['category_code']) {
+                $row['image'] = $stock['image'];
+                break;
+            }
+        }
         $row['image_url'] = self::imageUrl((string)($row['image'] ?? ''));
         return $row;
     }
@@ -1161,13 +1168,56 @@ class AigcStyleTransferService
     private static function defaultTemplates(): array
     {
         return [
-            ['category_code' => 'ecommerce', 'name' => '写实增强', 'image' => 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=640&q=80', 'prompt' => '增强摄影质感、皮肤/材质细节和自然光影，画面保持真实高级。'],
-            ['category_code' => 'art', 'name' => '莫奈花园', 'image' => 'https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=640&q=80', 'prompt' => '参考印象派柔和笔触、花园色块和温柔光感，形成油画氛围。'],
-            ['category_code' => 'ecommerce', 'name' => '中国红', 'image' => 'https://images.unsplash.com/photo-1513289950934-91b4a1f1a8ee?auto=format&fit=crop&w=640&q=80', 'prompt' => '增强东方红金配色、节庆氛围和视觉张力，保持主体清晰。'],
-            ['category_code' => 'future', 'name' => '赛博机械', 'image' => 'https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=640&q=80', 'prompt' => '加入霓虹、金属、机械和未来科技细节，形成赛博视觉。', 'vip' => 1],
-            ['category_code' => 'portrait', 'name' => '玩偶手办', 'image' => 'https://images.unsplash.com/photo-1555685812-4b943f1cb0eb?auto=format&fit=crop&w=640&q=80', 'prompt' => '转换为玩偶手办质感，强化立体塑形、柔和材质和精致陈列。'],
-            ['category_code' => 'portrait', 'name' => '动画电影', 'image' => 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=640&q=80', 'prompt' => '强化动画电影镜头感、层次、氛围光和角色主视觉效果。', 'vip' => 1],
-            ['category_code' => 'art', 'name' => '国风水墨', 'image' => 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=640&q=80', 'prompt' => '用留白、水墨、宣纸纹理和东方笔意重绘画面，保持主体辨识度。'],
+            [
+                'category_code' => 'ecommerce',
+                'name' => '写实增强',
+                'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/f97d17b25944cb8d4669e01b9327d36197e5d6a1c2b03b800109cabbab8962cf.jpg',
+                'previous_image' => 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=640&q=80',
+                'prompt' => '增强摄影质感、皮肤/材质细节和自然光影，画面保持真实高级。',
+            ],
+            [
+                'category_code' => 'art',
+                'name' => '莫奈花园',
+                'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/3282436ae9505b05af534a06647ff284dd304b89b3f4f897fd0fb84ae4a7d49c.jpg',
+                'previous_image' => 'https://images.unsplash.com/photo-1490750967868-88aa4486c946?auto=format&fit=crop&w=640&q=80',
+                'prompt' => '参考印象派柔和笔触、花园色块和温柔光感，形成油画氛围。',
+            ],
+            [
+                'category_code' => 'ecommerce',
+                'name' => '中国红',
+                'image' => 'https://images.unsplash.com/photo-1513289950934-91b4a1f1a8ee?auto=format&fit=crop&w=640&q=80',
+                'prompt' => '增强东方红金配色、节庆氛围和视觉张力，保持主体清晰。',
+            ],
+            [
+                'category_code' => 'future',
+                'name' => '赛博机械',
+                'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/4b41c7a7d0e52122b144e3b8a5d43411539b0554d545b18091db2317dcf64a46.jpg',
+                'previous_image' => 'https://images.unsplash.com/photo-1519608487953-e999c86e7455?auto=format&fit=crop&w=640&q=80',
+                'prompt' => '加入霓虹、金属、机械和未来科技细节，形成赛博视觉。',
+                'vip' => 1,
+            ],
+            [
+                'category_code' => 'portrait',
+                'name' => '玩偶手办',
+                'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/8b21a91a288d5a7ffed3c8e05345ab14a1fcf010dcc10a56212946cd2782c230.jpg',
+                'previous_image' => 'https://images.unsplash.com/photo-1555685812-4b943f1cb0eb?auto=format&fit=crop&w=640&q=80',
+                'prompt' => '转换为玩偶手办质感，强化立体塑形、柔和材质和精致陈列。',
+            ],
+            [
+                'category_code' => 'portrait',
+                'name' => '动画电影',
+                'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/869de12b343c952740e02f0d0db28010ef915d3352bfbee3f59f371ea2ae5b53.jpg',
+                'previous_image' => 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=640&q=80',
+                'prompt' => '强化动画电影镜头感、层次、氛围光和角色主视觉效果。',
+                'vip' => 1,
+            ],
+            [
+                'category_code' => 'art',
+                'name' => '国风水墨',
+                'image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/default-media/7ba2afe902b4cdc97cffb25ffb692fd13c53a89891c752e6b31a6d5782e3a780.jpg',
+                'previous_image' => 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=640&q=80',
+                'prompt' => '用留白、水墨、宣纸纹理和东方笔意重绘画面，保持主体辨识度。',
+            ],
         ];
     }
 

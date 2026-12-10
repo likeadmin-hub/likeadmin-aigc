@@ -5,7 +5,7 @@
   "require_core": ">=1.0.0",
   "description": "面向商品图、素材图和内容图的 AI 一键消除工具，支持批量上传、多选消除项和租户独立单张定价。",
   "changelog": "1. 优化历史作品和记录列表的加载速度。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "cover": "",
   "is_builtin": 1,
@@ -35,7 +35,7 @@
       "entry_key": "aigc_one_click_cleanup",
       "name": "一键消除",
       "path": "/ai/tools/aigc_one_click_cleanup",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 84,
       "status": 1
     },
@@ -44,7 +44,7 @@
       "entry_key": "aigc_one_click_cleanup",
       "name": "一键消除",
       "path": "/apps/aigc_one_click_cleanup/pages/creator/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 849,
       "status": 1,
       "meta": {

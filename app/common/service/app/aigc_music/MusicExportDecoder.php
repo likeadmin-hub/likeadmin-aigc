@@ -11,7 +11,12 @@ final class MusicExportDecoder
         if(!function_exists('proc_open'))return '';
         $configured=(string)getenv('OPEN_PLATFORM_MUSIC_FFMPEG');
         $candidates=$configured!==''?[$configured]:['/usr/bin/ffmpeg','/usr/local/bin/ffmpeg','/www/server/ffmpeg/bin/ffmpeg','/opt/homebrew/bin/ffmpeg'];
-        foreach($candidates as $path)if(str_starts_with($path,'/')&&is_file($path)&&is_executable($path))return $path;
+        foreach ($candidates as $path) {
+            // PHP-FPM may restrict system directories through open_basedir.
+            if (str_starts_with($path, '/') && @is_file($path) && @is_executable($path)) {
+                return $path;
+            }
+        }
         return '';
     }
     public static function assertAvailable(): void

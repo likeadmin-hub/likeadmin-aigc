@@ -43,6 +43,10 @@ class FileService
     public static function getFileUrl(string $uri = '', string $type = '') : string
     {
         $uri = LikeAdminBrandService::assetPath($uri);
+        $tenant = StorageConfigService::currentTenantId();
+        if ($tenant && $type !== 'public_path' && ($stock = \app\common\service\storage\BuiltinMediaCatalog::identify($uri))) {
+            return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock, $uri);
+        }
         if (strstr($uri, 'http://'))  return $uri;
         if (strstr($uri, 'https://')) return $uri;
 
@@ -74,6 +78,20 @@ class FileService
         if (trim($uri) === '') return '';
         $uri = LikeAdminBrandService::assetPath($uri);
         $localUri = self::localUriFromUrl($uri);
+        $tenant = $tenantId ?? StorageConfigService::currentTenantId();
+        if ($tenant > 0) {
+            $stock = \app\common\service\storage\BuiltinMediaCatalog::fromReceipt([
+                'uri' => $uri, 'storage_scope' => $storageScope, 'storage_domain' => $storageDomain, 'storage_engine' => $storageEngine,
+            ]);
+            if ($stock) {
+                if (PHP_SAPI === 'cli' && empty(request()->host())) {
+                    $copy = \app\common\service\storage\TenantBuiltinMedia::receipt($tenant, $stock);
+                    if (!$copy) throw new \RuntimeException('内置素材尚未同步到租户对象存储');
+                    return \app\common\service\storage\TenantBuiltinMedia::url($copy, $tenant);
+                }
+                return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock, $uri);
+            }
+        }
         if ($storageEngine === 'local') {
             return self::format(request()->domain() ?: $storageDomain, $localUri ?: $uri);
         }
@@ -127,6 +145,7 @@ class FileService
     public static function setFileUrl($uri)
     {
         $tenantId = StorageConfigService::currentTenantId();
+        if ($tenantId && is_string($uri) && \app\common\service\storage\BuiltinMediaCatalog::identify($uri)) return $uri;
         $default = StorageConfigService::getEffectiveDefault($tenantId);
         if ($default === 'local') {
             $domain = request()->domain();

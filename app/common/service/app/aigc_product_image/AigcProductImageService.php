@@ -520,6 +520,11 @@ class AigcProductImageService
                     self::assertVipTemplateAllowed($tenantId, $userId);
                 }
                 $sceneImage = (string)($template['image'] ?? '');
+                if ($requireImages && ($asset = \app\common\service\storage\BuiltinMediaCatalog::identify($sceneImage))) {
+                    $copy = \app\common\service\storage\TenantBuiltinMedia::receipt($tenantId, $asset);
+                    if (!$copy) throw new Exception('场景素材尚未同步到租户对象存储');
+                    $sceneImage = \app\common\service\storage\TenantBuiltinMedia::url($copy, $tenantId);
+                }
                 $sceneLabel = (string)($template['name'] ?? '场景模板');
             }
         } else {

@@ -11,34 +11,34 @@ return [
         'name' => env('project.web_name', '贵州猿创科技有限责任公司'), // 网站名称
         'url' => env('project.web_url', ''), // 网站地址
         'shop_name' => '贵州猿创科技有限责任公司', // 商城名称
-        'shop_logo' => 'resource/image/common/shop_logo.png', // 商城图标
-        'pc_logo' => 'resource/image/tenantapi/default/pc_logo.png', // pc_logo
-        'pc_ico' => 'resource/image/tenantapi/default/web_favicon.ico', // pc_ico
+        'shop_logo' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/aaa858520e79e6a93540e5ca06dcb75360f0f1f12ab0839f65e0895bc6f3bcf6.png', // 商城图标
+        'pc_logo' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/88ecc9cf6d6311927d151a2e0facc5cbb80033fe5d355d464d287c3ccaa5fd4e.png', // pc_logo
+        'pc_ico' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/95585adf5057c2b3380792fcfb007e36b8ade44f48137991015d336498783fba.png', // pc_ico
         'pc_title' => '贵州猿创科技有限责任公司', // PC网站标题
         'pc_keywords' => '贵州猿创科技有限责任公司,后台管理系统', // PC网站关键词
         'pc_desc' => '贵州猿创科技有限责任公司', // PC网站描述
-        'h5_favicon' => 'resource/image/tenantapi/default/web_favicon.ico', // 网站图标
+        'h5_favicon' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/95585adf5057c2b3380792fcfb007e36b8ade44f48137991015d336498783fba.png', // 网站图标
     ],
 
     // 租户端
     'tenant' => [
-        'admin_avatar' => 'resource/image/common/shop_logo.png',
+        'admin_avatar' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/aaa858520e79e6a93540e5ca06dcb75360f0f1f12ab0839f65e0895bc6f3bcf6.png',
         'name' => env('project.web_name', 'SaaS租户端'), // 网站名称
         'url' => env('project.web_url', ''), // 网站地址
-        'login_image' => 'resource/image/tenantapi/default/login_image.png',
-        'web_logo' => 'resource/image/tenantapi/default/web_logo.jpg', // 网站logo
-        'web_favicon' => 'resource/image/tenantapi/default/web_favicon.ico', // 网站图标
+        'login_image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/0da1d497927bd48c03a7705c5d63c1815cf5c0a525dd24654eaea912d1b461ae.png',
+        'web_logo' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/a5237bf92684f6035d7a7c58879b74472466d2eb8d286a78d1d6d975d6392802.jpg', // 网站logo
+        'web_favicon' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/95585adf5057c2b3380792fcfb007e36b8ade44f48137991015d336498783fba.png', // 网站图标
     ],
 
     // 平台端
     'platform' => [
-        'admin_avatar' => 'resource/image/common/avatar.png',
+        'admin_avatar' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/35a07b05d367a7217145c07fd5e3b439990e4e499f4a6ae6e0fc90abb32c199f.png',
         'name' => env('project.web_name', 'SaaS平台端'), // 网站名称
         'url' => env('project.web_url', ''), // 网站地址
-        'login_image' => 'resource/image/platformapi/default/login_image.png',
-        'web_logo_light' => 'resource/image/platformapi/default/web_logo_light.png', // 网站logo
-        'web_logo_dark' => 'resource/image/platformapi/default/web_logo_dark.png', // 网站logo
-        'web_favicon' => 'resource/image/platformapi/default/web_favicon.ico', // 网站图标
+        'login_image' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/bfc81f858ae2fa61da29202bb31bc28ccfc4f2107a723ec2dddfcafc7fd92f1a.jpg',
+        'web_logo_light' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/6bdb862fcce20de8a5fd0d315de754dc9c21286faa894ae648b299f57d9e4812.png', // 网站logo
+        'web_logo_dark' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/e35c0c9b42f82d8635f7daa3e36d0a271be7fede93a68a853553ef941769464b.png', // 网站logo
+        'web_favicon' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/dad23db8442bb85c09947f97b564f126c08b2604bc3a3c71ce0bf474e749280e.png', // 网站图标
     ],
 
     // 后台登录
@@ -96,18 +96,18 @@ return [
 
     // 各种默认图片
     'default_image' => [
-        'admin_avatar' => 'resource/image/common/avatar.png',
-        'user_avatar' => 'resource/image/common/default_avatar.png',
-        'qq_group' => 'resource/image/common/qq_group.png', // qq群
-        'customer_service' => 'resource/image/common/customer_service.jpg', // 客服
-        'menu_admin' => 'resource/image/common/menu_admin.png',// 首页快捷菜单-管理员
-        'menu_role' => 'resource/image/common/menu_role.png', // 首页快捷菜单-角色
-        'menu_dept' => 'resource/image/common/menu_dept.png',// 首页快捷菜单-部门
-        'menu_dict' => 'resource/image/common/menu_dict.png',// 首页快捷菜单-字典
-        'menu_generator' => 'resource/image/common/menu_generator.png',// 首页快捷菜单-代码生成器
-        'menu_auth' => 'resource/image/common/menu_auth.png',// 首页快捷菜单-菜单权限
-        'menu_web' => 'resource/image/common/menu_web.png',// 首页快捷菜单-网站信息
-        'menu_file' => 'resource/image/common/menu_file.png',// 首页快捷菜单-素材中心
+        'admin_avatar' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/35a07b05d367a7217145c07fd5e3b439990e4e499f4a6ae6e0fc90abb32c199f.png',
+        'user_avatar' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/dbceaaf16754c3f552a3619fe0cf8e1738213f41c25a8313378e55b670f4844e.png',
+        'qq_group' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/3084d3167e6335003e01bf2aafc830faf807eda21792793229aec39bd91a9777.png', // qq群
+        'customer_service' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/1276d79b65c41d4d8af74dae0576f70c3e999a4f024e53c35afb7f381c7a0b52.png', // 客服
+        'menu_admin' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/ab1ad9ae653d216bd96a4b0dab908baef8daf8aecb240442d796bab151bc9250.png',// 首页快捷菜单-管理员
+        'menu_role' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/bad7305ca125e28ff17a552c99199407a1afedab75bf975a7b40d153291d93d4.png', // 首页快捷菜单-角色
+        'menu_dept' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/90d466edc70b9a664cd7b9ba84788970d2a8245981dde296eee0036ae3229f86.png',// 首页快捷菜单-部门
+        'menu_dict' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/fc6236b4bcab9ae84b6fe0f26bea8654764ba0e923d3512690f915bc6afb7591.png',// 首页快捷菜单-字典
+        'menu_generator' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png',// 首页快捷菜单-代码生成器
+        'menu_auth' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/4694812b781b08e8481496c2acf9b5f29a55c549ef2f5092d964f3030fd7dcf7.png',// 首页快捷菜单-菜单权限
+        'menu_web' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/3d639082a0131f70126383936f2ffa1253577b25b3ecb2ceaad62e893b912a6e.png',// 首页快捷菜单-网站信息
+        'menu_file' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/f92b2d182bc9d4591601d44bc1d9e3fb896188acea93be46ef6473c1dcf75480.png',// 首页快捷菜单-素材中心
     ],
 
     // 文件上传限制 (图片)

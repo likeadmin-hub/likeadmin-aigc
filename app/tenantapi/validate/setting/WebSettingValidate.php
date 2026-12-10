@@ -14,6 +14,7 @@
 
 namespace app\tenantapi\validate\setting;
 
+use app\common\service\PcLoginPresentationService;
 use app\common\validate\BaseValidate;
 
 /**
@@ -39,6 +40,8 @@ class WebSettingValidate extends BaseValidate
         'pc_login_bg_type' => 'in:image,video,none,carousel',
         'pc_login_slides' => 'array|max:8|checkLoginSlides',
         'pc_login_caption' => 'max:60',
+        'pc_login_notice' => 'max:100',
+        'pc_login_default_method' => 'in:auto,wechat,mobile,account',
         'pc_login_bg' => 'max:500',
         'pc_login_bg_poster' => 'max:500',
         'pc_home_style' => 'in:default,immersive,coral,likeadmin,inspiration,imagine',
@@ -78,7 +81,7 @@ class WebSettingValidate extends BaseValidate
     ];
 
     protected $scene = [
-        'website' => ['name', 'web_favicon', 'web_logo', 'login_image', 'shop_name', 'shop_logo', 'h5_favicon', 'pc_logo', 'pc_title', 'pc_ico', 'pc_desc', 'pc_keywords', 'pc_login_slides', 'pc_login_caption', 'pc_login_bg_type', 'pc_login_bg', 'pc_login_bg_poster', 'pc_home_style', 'pc_home_top_mode', 'pc_home_bg_type', 'pc_home_bg', 'pc_home_bg_poster', 'pc_home_immersive_title', 'pc_home_immersive_subtitle'],
+        'website' => ['name', 'web_favicon', 'web_logo', 'login_image', 'shop_name', 'shop_logo', 'h5_favicon', 'pc_logo', 'pc_title', 'pc_ico', 'pc_desc', 'pc_keywords', 'pc_login_slides', 'pc_login_caption', 'pc_login_notice', 'pc_login_default_method', 'pc_login_bg_type', 'pc_login_bg', 'pc_login_bg_poster', 'pc_home_style', 'pc_home_top_mode', 'pc_home_bg_type', 'pc_home_bg', 'pc_home_bg_poster', 'pc_home_immersive_title', 'pc_home_immersive_subtitle'],
         'siteStatistics' => [''],
         'tutorial' => ['enabled', 'url', 'icon'],
     ];
@@ -86,9 +89,16 @@ class WebSettingValidate extends BaseValidate
     public function checkLoginSlides($value): bool|string
     {
         foreach ($value as $slide) {
-            if (!is_array($slide) || !is_string($slide['image'] ?? null) || trim($slide['image']) === '') return '请为每一项上传轮播图片';
-            if (strlen($slide['image']) > 1000 || preg_match('/^(?:data|javascript):/i', trim($slide['image']))) return '轮播图片地址不正确';
+            if (!is_array($slide)) return '请为每一项选择图片或视频';
+            foreach (['image', 'video'] as $key) {
+                $path = $slide[$key] ?? '';
+                if (!is_string($path) || strlen($path) > 1000 || preg_match('/^(?:data|javascript):/i', trim($path))) return '轮播素材地址不正确';
+            }
+            if (trim($slide['image'] ?? '') === '' && trim($slide['video'] ?? '') === '') return '请为每一项选择图片或视频';
             if (!is_string($slide['title'] ?? '') || mb_strlen($slide['title'] ?? '') > 60) return '轮播标题最长为60个字符';
+            foreach (PcLoginPresentationService::SLIDE_TEXT_LIMITS as $key => $limit) {
+                if (isset($slide[$key]) && (!is_string($slide[$key]) || mb_strlen($slide[$key]) > $limit)) return '轮播标签或说明超过长度限制';
+            }
             foreach (['background', 'background_dark'] as $key) {
                 if (isset($slide[$key]) && $slide[$key] !== '' && (!is_string($slide[$key]) || !preg_match('/^#[0-9a-f]{6}$/i', $slide[$key]))) return '请选择有效的轮播背景颜色';
             }

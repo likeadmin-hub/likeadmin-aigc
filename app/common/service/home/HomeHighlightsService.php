@@ -36,6 +36,10 @@ final class HomeHighlightsService
             if (!$old) { return []; }
             // Only inherit tenant content. Historical showcase media stay in the original feed.
             $owned = array_values(array_filter($old, static function ($row) {
+                $stock = LatestNewsService::defaultsById()[$row['id'] ?? ''] ?? null;
+                if ($stock && (($row['media_url'] ?? '') === $stock['media_url'] || ($row['poster'] ?? '') === $stock['poster'])) {
+                    return false;
+                }
                 foreach ([$row['media_url'] ?? '', $row['poster'] ?? '', $row['link']['path'] ?? ''] as $url) {
                     $host = (string)parse_url($url, PHP_URL_HOST);
                     if (preg_match('/(^|\.)(imagine\.art|imagine\.animagic\.art)$/i', $host)) { return false; }
@@ -46,10 +50,10 @@ final class HomeHighlightsService
         }
         return [
             ['id' => 'home-product-video', 'title' => '商品视频',
-                'media_url' => 'resource/image/apps/aigc_product_video/cover-v3.webp', 'media_type' => 'image',
+                'media_url' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/37c54f7106344d8c22bf39e3b43763a218d109419993904726e96bc6aa3488d6.webp', 'media_type' => 'image',
                 'poster' => '', 'enabled' => 1, 'link' => ['kind' => 'internal', 'path' => '/ai/tools/aigc_product_video']],
             ['id' => 'home-short-drama', 'title' => '短剧创作',
-                'media_url' => 'resource/image/apps/aigc_short_drama/style-covers/cinematic.webp', 'media_type' => 'image',
+                'media_url' => 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/53210465aa48b8d92df7ed640ac936973f70a7993af704cf1861cf820e6b55b1.webp', 'media_type' => 'image',
                 'poster' => '', 'enabled' => 1, 'link' => ['kind' => 'internal', 'path' => '/ai/short-drama']],
         ];
     }

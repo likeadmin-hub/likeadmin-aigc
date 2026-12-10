@@ -5,7 +5,7 @@
   "require_core": ">=1.0.454",
   "description": "参考海报版式或选择模板，替换商品并生成新海报。",
   "changelog": "1. 支持在微信小程序中复刻广告海报和查看创作记录。",
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "category": "aigc",
   "is_builtin": 1,
   "expire_policy": "allow",
@@ -31,7 +31,7 @@
       "entry_key": "aigc_poster_remake",
       "name": "广告海报复刻",
       "path": "/ai/tools/aigc_poster_remake",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 847,
       "status": 1
     },
@@ -49,7 +49,7 @@
       "entry_key": "aigc_poster_remake",
       "name": "广告海报复刻",
       "path": "/apps/aigc_poster_remake/pages/creator/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 847,
       "status": 1,
       "meta": {

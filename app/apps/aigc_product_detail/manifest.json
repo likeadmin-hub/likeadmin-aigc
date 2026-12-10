@@ -22,7 +22,7 @@
       "entry_key": "aigc_product_detail",
       "name": "A+ 详情页",
       "path": "/ai/tools/aigc_product_detail",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 84,
       "status": 1
     },
@@ -31,7 +31,7 @@
       "entry_key": "aigc_product_detail",
       "name": "A+ 详情页",
       "path": "/apps/aigc_product_detail/pages/creator/index",
-      "icon": "resource/image/common/menu_generator.png",
+      "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
       "sort": 84,
       "status": 1,
       "meta": {
@@ -63,7 +63,7 @@
     }
   ],
   "dependencies": [],
-  "icon": "resource/image/common/menu_generator.png",
+  "icon": "https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png",
   "changelog": "1. 优化详情页分屏、长图和 Amazon A+ 素材的生成与导出。\n2. 改进系统升级后的生成服务恢复。",
   "menus": "menus/tenant.json",
   "permissions": "permissions/tenant.json"

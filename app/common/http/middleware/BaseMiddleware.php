@@ -25,6 +25,22 @@ class BaseMiddleware
 {
     public function handle($request, \Closure $next)
     {
-        return $next($request);
+        $tenant = (int)($request->tenantId ?? 0);
+        if ($tenant && $request->isPost() && str_contains((string)$request->baseUrl(), '/tenantapi/')) {
+            $post = $request->post(false);
+            $canonical = \app\common\service\storage\BuiltinMediaCatalog::restoreSettings($post, $tenant);
+            if ($canonical !== $post) $request->replaceTenantSettingsPost($canonical);
+        }
+        $response = $next($request);
+        $tenant = (int)($request->tenantId ?? 0);
+        if ($tenant > 0 && $response instanceof \think\response\Json
+            && preg_match('~/(?:api|tenantapi)/~i', (string)$request->baseUrl())) {
+            $data = $response->getData();
+            if (is_array($data)) {
+                $presented = \app\common\service\storage\BuiltinMediaCatalog::present($data, $tenant);
+                if ($presented !== $data) $response->data($presented)->header(['Cache-Control' => 'private, no-store']);
+            }
+        }
+        return $response;
     }
 }

@@ -29,7 +29,7 @@ class OemBrandService
     public static function values(array $b): array
     {
         if (!$b) return [];
-        $name=$b['name'];$logo=$b['logo'];$ico=$b['favicon'] ?? $logo;$bg=$b['login_background'] ?? 'resource/image/common/oem-login-background.png';
+        $name=$b['name'];$logo=$b['logo'];$ico=$b['favicon'] ?? $logo;$bg=$b['login_background'] ?? 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/0fbdc83ece966d6eef2c150649dc88bcc41a954d3ada5f2287054463e0609371.png';
         $copy=[];
         if (empty($b['copyright_text']) && !empty($b['company_name'])) $copy[]=['key'=>$b['company_name'],'value'=>''];
         foreach (['copyright_text','icp','police_icp'] as $key) if (!empty($b[$key])) $copy[]=['key'=>$b[$key],'value'=>''];

@@ -36,6 +36,7 @@ class StorageController extends BaseAdminController
             'allow_custom_storage' => $this->allowCustomStorage(),
             'allow_local_storage' => $allowLocalStorage,
             'result_transfer_enabled' => AiTaskResultStorageService::transferEnabled($this->tenantId) ? 1 : 0,
+            'builtin_media' => \app\common\service\storage\TenantBuiltinMedia::status($this->tenantId),
             'lists' => $lists,
         ]);
     }

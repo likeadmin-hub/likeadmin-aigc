@@ -24,6 +24,7 @@ use app\common\service\decorate\DecorateTemplateService;
 use app\common\service\ConfigService;
 use app\common\service\license\CopyrightPolicyService;
 use app\common\service\FileService;
+use app\common\service\PcLoginPresentationService;
 use app\common\service\wechat\WeChatOaService;
 use app\common\service\PointUnitService;
 
@@ -173,6 +174,9 @@ class IndexLogic extends BaseLogic
             'shop_name' => ConfigService::get('website', 'shop_name'),
             'shop_logo' => FileService::getFileUrl(ConfigService::get('website', 'shop_logo')),
         ];
+        if ((int)request()->get('login_presentation', 0) === 1) {
+            $website += PcLoginPresentationService::website();
+        }
         // H5配置
         $webPage = [
             // 渠道状态 0-关闭 1-开启

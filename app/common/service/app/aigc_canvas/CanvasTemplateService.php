@@ -180,7 +180,11 @@ final class CanvasTemplateService
             $card=null;
             foreach (CanvasPortalService::public()['cards'] as $row) if ($row['id']===$id && $row['section']==='template' && $row['workflow_ready']) $card=$row;
             if (!$card) throw new InvalidArgumentException('模板未发布或已停用，请刷新列表');
-            $snapshot=($card['source'] ?? '')==='builtin'?CanvasBuiltinPresetService::graph($id):self::read($tenant,self::key($id));
+            if (($card['source'] ?? '') === 'builtin') {
+                $snapshot = \app\common\service\storage\BuiltinMediaCatalog::present(CanvasBuiltinPresetService::graph($id), $tenant);
+            } else {
+                $snapshot = self::read($tenant, self::key($id));
+            }
             if (($params['mode'] ?? 'create')==='insert') {
                 $target=self::source($tenant,(int)($params['project_id'] ?? 0));
                 if ((int)$target['user_id']!==$user) throw new InvalidArgumentException('无权操作此项目');

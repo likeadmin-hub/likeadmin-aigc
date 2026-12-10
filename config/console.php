@@ -5,6 +5,7 @@
 return [
     // 指令定义
     'commands' => [
+        'storage:sync-builtin' => \app\common\command\SyncBuiltinMedia::class,
         'copywriting:worker' => 'app\common\command\CopywritingWorker',
         'copywriting:repair' => 'app\common\command\CopywritingRepair',
         'point-alert:maintain' => 'app\\common\\command\\PointAlertMaintain',
