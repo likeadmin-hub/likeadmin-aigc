@@ -1,0 +1,1 @@
+function e(e,n){return`/creation/pages/index?mode=${e}&${`remix_kind=${e}&remix_id=${encodeURIComponent(n)}`}`}const n=(e,n=!1)=>`/apps/home_inspiration/pages/detail/index?id=${encodeURIComponent(e)}${n?"&play=1":""}`;export{n as a,e as h};

@@ -1,1 +1,1 @@
-<u-swiper wx:if="{{a}}" bindclick="{{b}}" bindchange="{{c}}" u-i="bef9b812-0" bind:__l="__l" u-p="{{d}}"></u-swiper>
+<u-swiper wx:if="{{a}}" bindclick="{{b}}" bindchange="{{c}}" u-i="bfc51fe8-0" bind:__l="__l" u-p="{{d}}"></u-swiper>

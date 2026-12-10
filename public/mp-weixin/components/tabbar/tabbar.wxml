@@ -1,1 +1,1 @@
-<atlas-tabbar wx:if="{{a}}" bindchange="{{b}}" u-i="74d26dd7-0" bind:__l="__l" u-p="{{c}}"/><u-tabbar wx:elif="{{d}}" bindchange="{{e}}" u-i="74d26dd7-1" bind:__l="__l" u-p="{{f}}"></u-tabbar>
+<atlas-tabbar wx:if="{{a}}" style="{{b}}" bindchange="{{c}}" u-i="178fe728-0" bind:__l="__l" u-p="{{d}}"/><u-tabbar wx:elif="{{e}}" style="{{f}}" bindchange="{{g}}" u-i="178fe728-1" bind:__l="__l" u-p="{{h}}"></u-tabbar><creation-popup wx:if="{{i}}" u-i="178fe728-2" bind:__l="__l" bindupdateVisible="{{j}}" u-p="{{k}}"/>

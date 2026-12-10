@@ -1,0 +1,1 @@
+"use strict";const e=require("../utils/request/index.js");exports.getHomeRemix=function(t,r=!0){return e.request.get({url:"/case_gallery.case/mobileRemix",data:{id:t}},{withToken:r})},exports.getHomeRemixCards=function(t){return e.request.get({url:"/case_gallery.case/mobileRemixes",data:t},{withToken:!1})};

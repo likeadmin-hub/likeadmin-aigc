@@ -1,0 +1,1 @@
+"use strict";exports.homeRemixCreationPath=function(e,i){return`/creation/pages/index?mode=${e}&${`remix_kind=${e}&remix_id=${encodeURIComponent(i)}`}`},exports.homeRemixDetailPath=(e,i=!1)=>`/apps/home_inspiration/pages/detail/index?id=${encodeURIComponent(e)}${i?"&play=1":""}`;

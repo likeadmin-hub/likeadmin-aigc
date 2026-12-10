@@ -1,0 +1,1 @@
+import{d as o,az as a,a as t,e as n}from"./index-acdfa25a.js";import{C as e}from"./CreationWorkspace.7f2ccfa4.js";const i=o({__name:"index-content",props:{decorationTabSlot:null},setup:o=>(a(),(a,i)=>(t(),n(e,{"initial-kind":"video","decoration-tab-slot":o.decorationTabSlot},null,8,["decoration-tab-slot"])))});export{i as _};

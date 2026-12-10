@@ -1,0 +1,1 @@
+"use strict";const e=require("../config/index.js"),r=require("../common/vendor.js");exports.homeRemixMediaUrl=function(i,n){if(!i)return"";const o=r.homeRemixMediaPath(i);return o?e.config.baseUrl.replace(/\/+$/,"")+o:n(i)};

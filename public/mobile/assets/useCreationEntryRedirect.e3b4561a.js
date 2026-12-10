@@ -1,0 +1,1 @@
+import{y as a,S as s,dX as e,O as n,P as o}from"./index-acdfa25a.js";function r(r){const t=a(!0);return t.value=!1,s((a=>{const s=e({...a,mode:r});n({url:o("/creation/pages/index?"+s),fail:()=>{t.value=!0}})})),t}export{r as u};

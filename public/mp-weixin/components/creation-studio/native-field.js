@@ -1,1 +1,1 @@
-"use strict";exports.nativeFieldPlaceholderStyle="font-family:inherit;font-size:inherit;font-weight:inherit;line-height:inherit;letter-spacing:inherit;text-align:inherit;color:var(--tool-text-muted,var(--pc-theme-text-2,#929292));";
+"use strict";function t(t){return`font-family:inherit;font-size:inherit;font-weight:inherit;line-height:inherit;letter-spacing:inherit;text-align:inherit;color:${t};`}const e=t("var(--tool-text-muted,var(--pc-theme-text-2,#929292))");exports.nativeFieldPlaceholderColor=t,exports.nativeFieldPlaceholderStyle=e;

@@ -1,1 +1,1 @@
-{"component":true,"usingComponents":{"package-offer":"../../../components/package-offer/package-offer","payment":"../../../components/payment/payment","studio-icon":"../../../components/creation-studio/StudioIcon"}}
+{"component":true,"usingComponents":{"package-offer":"../../../components/package-offer/package-offer","payment":"../../components/payment","studio-icon":"../../../components/creation-studio/StudioIcon"}}

@@ -1,0 +1,1 @@
+<view wx:if="{{a}}" class="remix-draft-notice vsX7lCTg"><text class="vsX7lCTg">{{b}}</text><button wx:if="{{c}}" class="vsX7lCTg w0" bindtap="{{d}}">重试</button></view>

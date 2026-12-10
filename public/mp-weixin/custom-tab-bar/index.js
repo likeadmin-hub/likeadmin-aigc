@@ -1,5 +1,5 @@
 Component({
-    data: { items: [], selected: 0, color: '#999999', selectedColor: '#2f80ed', backgroundColor: '#ffffff', iconAtlas: '', barHeight: 100, iconSize: 44 },
+    data: { items: [], selected: 0, color: '#999999', selectedColor: '#2f80ed', backgroundColor: '#ffffff', backdropFilter: '', iconAtlas: '', barHeight: 100, iconSize: 44, covered: false },
     lifetimes: {
         attached: function () {
             var app = getApp()
@@ -16,6 +16,9 @@ Component({
     },
     pageLifetimes: { show: function () { this.refresh() } },
     methods: {
+        setCovered: function (covered) {
+            if (this.data.covered !== covered) this.setData({ covered: covered })
+        },
         refresh: function (slot) {
             // Each cached native page owns a separate bar. Only its page show
             // hook can bind the slot; a broadcast must never adopt another page.
@@ -36,6 +39,7 @@ Component({
                 return Object.assign({}, item, { hasAtlas: !!useAtlas && column >= 0 && column < 4 && Math.floor(column) === column, atlasLeft: (-column * 100) + '%', atlasTop: selected === index ? '-100%' : '0%' })
             })
             this.setData({ items: items, color: style.color, selectedColor: style.selectedColor, backgroundColor: style.backgroundColor, selected: selected,
+                backdropFilter: style.backdropFilter || '',
                 iconAtlas: style.iconAtlas || '', barHeight: style.iconAtlas ? style.barHeight || 122 : 100, iconSize: style.iconAtlas ? style.iconSize || 72 : 44 })
         },
         select: function (event) {

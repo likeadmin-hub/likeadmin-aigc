@@ -1,0 +1,1 @@
+import{ab as a,z as e,bI as o,aB as r}from"./index-acdfa25a.js";function t(){const t=a(),f=e((()=>t.appearanceMode)),n=e((()=>o[f.value]));return r((()=>({frontColor:"dark"===f.value?"#ffffff":"#000000",backgroundColor:n.value["--pc-theme-page"]}))),{mode:f,paletteStyle:n}}export{t as u};

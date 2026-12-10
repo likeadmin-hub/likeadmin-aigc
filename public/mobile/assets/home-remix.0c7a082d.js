@@ -1,0 +1,1 @@
+import{bH as e}from"./index-acdfa25a.js";function a(a){return e.get({url:"/case_gallery.case/mobileRemixes",data:a},{withToken:!1})}function t(a,t=!0){return e.get({url:"/case_gallery.case/mobileRemix",data:{id:a}},{withToken:t})}export{a,t as g};

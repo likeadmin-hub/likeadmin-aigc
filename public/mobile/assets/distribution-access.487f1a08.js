@@ -1,0 +1,1 @@
+import{cL as a,s as e,bD as n,bE as s,au as i,ap as d,P as r}from"./index-acdfa25a.js";async function t(){const t=await a(),o=1===Number(null==t?void 0:t.enabled);return e().config.distribution_enabled=o?1:0,!!o||(n({url:s({path:"/pages/index/index"})||i[0],fail:()=>d({url:r("/pages/index/index")})}),!1)}export{t as e};

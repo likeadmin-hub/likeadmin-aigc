@@ -1,0 +1,1 @@
+import{d as e,az as a,y as s,aF as o,a as t,e as n,bL as r}from"./index-acdfa25a.js";const u=e({__name:"webview-content",props:{decorationTabSlot:{type:Number,default:void 0}},setup(e){a();const u=s("");return o((e=>{u.value=decodeURIComponent(e.url)})),(e,a)=>{const s=r;return t(),n(s,{src:u.value},null,8,["src"])}}});export{u as _};

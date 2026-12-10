@@ -1,0 +1,1 @@
+import{J as e}from"./index-acdfa25a.js";import{h as r}from"./mobile-assets.708420b9.js";function n(n,o){if(!n)return"";const i=r(n);if(!i)return o(n);let t=e.baseUrl;return"undefined"!=typeof window&&(t=new URL(t||"/",window.location.origin).href),t.replace(/\/+$/,"")+i}export{n as h};

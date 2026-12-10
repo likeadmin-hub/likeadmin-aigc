@@ -1,4 +1,4 @@
-<view wx:if="{{items.length}}" class="decoration-tabbar {{iconAtlas ? 'has-atlas' : ''}}" style="background-color:{{backgroundColor}};height:{{barHeight}}rpx">
+<view wx:if="{{items.length && !covered}}" class="decoration-tabbar {{iconAtlas ? 'has-atlas' : ''}}" style="background-color:{{backgroundColor}};height:{{barHeight}}rpx;-webkit-backdrop-filter:{{backdropFilter}};backdrop-filter:{{backdropFilter}}">
   <view wx:for="{{items}}" wx:key="index" class="decoration-tabbar__item" data-index="{{index}}" bindtap="select" style="color:{{selected === index ? selectedColor : color}}">
     <view wx:if="{{iconAtlas && item.hasAtlas}}" class="decoration-tabbar__atlas" style="width:{{iconSize}}rpx;height:{{iconSize}}rpx">
       <image class="decoration-tabbar__sheet" src="{{iconAtlas}}" mode="scaleToFill" style="left:{{item.atlasLeft}};top:{{item.atlasTop}}" />

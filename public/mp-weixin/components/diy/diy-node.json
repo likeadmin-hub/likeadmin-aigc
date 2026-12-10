@@ -1,1 +1,1 @@
-{"component":true,"usingComponents":{"u-icon":"../../uni_modules/vk-uview-ui/components/u-icon/u-icon","tool-entry-icon":"./ToolEntryIcon","diy-render":"./diy-render"}}
+{"component":true,"usingComponents":{"u-icon":"../../uni_modules/vk-uview-ui/components/u-icon/u-icon","tool-entry-icon":"./ToolEntryIcon","comic-profile-runtime":"../../packages/components/ComicProfileRuntime","borderless-profile-widget":"./BorderlessProfileWidget","home-remix-feed":"../home-remix-feed/HomeRemixFeed","diy-render":"./diy-render"},"componentPlaceholder":{"comic-profile-runtime":"view"}}

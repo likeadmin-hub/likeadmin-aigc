@@ -1,0 +1,1 @@
+"use strict";const e=require("../../common/vendor.js"),r=e.defineComponent({__name:"RemixDraftNotice",props:{pending:{type:Boolean},error:null},setup:r=>(o,n)=>e.e({a:r.pending||r.error},r.pending||r.error?e.e({b:e.t(r.error||"正在回填模板…"),c:r.error},r.error?{d:e.o((e=>o.$emit("retry")))}:{}):{})}),o=e._export_sfc(r,[["__scopeId","vsX7lCTg"]]);wx.createComponent(o);

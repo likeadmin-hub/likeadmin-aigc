@@ -1,0 +1,1 @@
+<comic-profile-widget wx:if="{{h}}" bindlink="{{a}}" bindtab="{{b}}" bindadd="{{c}}" bindretry="{{d}}" bindopenAvatars="{{e}}" bindinspect="{{f}}" bindlisten="{{g}}" u-i="06914b26-0" bind:__l="__l" u-p="{{h}}"/><profile-avatar-detail wx:if="{{i}}" key="{{j}}" bindclose="{{k}}" bindsaved="{{l}}" bindremoved="{{m}}" bindcreate="{{n}}" u-i="06914b26-1" bind:__l="__l" u-p="{{o}}"/>

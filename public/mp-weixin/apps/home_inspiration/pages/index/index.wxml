@@ -1,0 +1,1 @@
+<mp-page-navbar wx:if="{{a}}" class="vsKgawqw" u-i="2a06b0ab-0" bind:__l="__l" u-p="{{a}}"/><view class="remix-library vsKgawqw" style="{{c}}"><home-remix-feed wx:if="{{b}}" class="vsKgawqw" u-i="2a06b0ab-1" bind:__l="__l" u-p="{{b}}"/></view><mp-privacy-popup class="vsKgawqw" u-i="2a06b0ab-2" bind:__l="__l"/>

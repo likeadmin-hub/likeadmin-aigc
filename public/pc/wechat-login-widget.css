@@ -1,0 +1,7 @@
+/* WeChat loads this stylesheet inside its official QR frame. */
+html, body, .impowerBox { margin: 0; padding: 0; width: 100%; min-width: 0; background: white; }
+.impowerBox .title { display: none; }
+.impowerBox .wrp_code, .impowerBox .wrp_code .qrcode {
+    display: block; box-sizing: border-box; width: 100%; height: auto; margin: 0; padding: 0; border: 0;
+}
+.impowerBox .info { width: 100%; margin: 0; }
