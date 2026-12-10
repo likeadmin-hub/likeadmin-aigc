@@ -1,7 +1,7 @@
 {
   "code": "aigc_ppt",
   "name": "AI PPT 工作室",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "require_core": ">=1.0.0",
   "description": "从主题、文本或文档生成可编辑的演示文稿。",
   "changelog": "新增标准和智能创作、逐页编辑、模板及后台工具管理。",
@@ -23,7 +23,7 @@
       "terminal": "tenant",
       "entry_key": "aigc_ppt_tenant",
       "name": "AI PPT 工作室",
-      "path": "/app/aigc_ppt",
+      "path": "/admin/aigc-ppt/detail",
       "icon": "el-icon-Document",
       "sort": 94,
       "status": 1
@@ -32,7 +32,7 @@
       "terminal": "platform",
       "entry_key": "aigc_ppt_platform",
       "name": "AI PPT 工作室",
-      "path": "/platform/aigc-ppt",
+      "path": "/platform/aigc-ppt/detail",
       "icon": "el-icon-Document",
       "sort": 94,
       "status": 1

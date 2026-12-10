@@ -54,8 +54,37 @@ final class PptWorkflow
         if (!empty($value['sequence']) && is_array($value['sequence'])) {
             $template['sequence'] = array_slice(array_values(array_filter($value['sequence'],static fn($layout) => in_array($layout,$layouts,true))),0,PptDeck::MAX_PAGES);
         }
+        if (isset($value['headings']) && is_array($value['headings'])) {
+            foreach (array_slice($value['headings'],0,PptDeck::MAX_PAGES) as $raw) {
+                $heading = [];
+                foreach (['heading_x'=>[0,55],'heading_y'=>[0,65],'font_size'=>[16,56]] as $key=>[$min,$max]) {
+                    if (is_numeric($raw[$key] ?? null)) $heading[$key] = max($min,min($max,(float)$raw[$key]));
+                }
+                $template['headings'][] = $heading;
+            }
+        }
         if (count($palette) === 4) $template['palette'] = $palette;
         return $template;
+    }
+
+    public static function remember(int $tenant, int $user, array $template): array
+    {
+        $json = json_encode($template,JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $where = ['tenant_id'=>$tenant,'user_id'=>$user,'fingerprint'=>hash('sha256',$json)];
+        Db::name('aigc_ppt_template')->extra('IGNORE')->insert($where + ['definition'=>$json,'update_time'=>time()]);
+        return $template + ['id'=>(int)Db::name('aigc_ppt_template')->where($where)->value('id')];
+    }
+
+    public static function library(int $tenant, int $user): array
+    {
+        $rows = Db::name('aigc_ppt_template')->where(['tenant_id'=>$tenant,'user_id'=>$user])->order('id','desc')->field('id,definition')->select()->toArray();
+        return array_map(static fn($row) => json_decode($row['definition'],true) + ['id'=>(int)$row['id']],$rows);
+    }
+
+    public static function forget(int $tenant, int $user, int $id): array
+    {
+        Db::name('aigc_ppt_template')->where(['tenant_id'=>$tenant,'user_id'=>$user,'id'=>$id])->delete();
+        return [];
     }
 
     public static function brief(array $options): string

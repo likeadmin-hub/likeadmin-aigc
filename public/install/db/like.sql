@@ -15278,3 +15278,22 @@ INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,sort,icon,perms,pat
 INSERT IGNORE INTO `la_app_api` (app_code,api_path,api_method,permission_key,scene,need_login,need_role_permission,status,create_time,update_time) VALUES ('aigc_ppt','app.aigc_ppt.task/outline','POST','aigc_ppt:task:outline','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
 INSERT IGNORE INTO `la_app_api` (app_code,api_path,api_method,permission_key,scene,need_login,need_role_permission,status,create_time,update_time) VALUES ('aigc_ppt','app.aigc_ppt.task/image','POST','aigc_ppt:task:image','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
 INSERT IGNORE INTO `la_app_api` (app_code,api_path,api_method,permission_key,scene,need_login,need_role_permission,status,create_time,update_time) VALUES ('aigc_ppt','app.aigc_ppt.task/illustrate','POST','aigc_ppt:task:illustrate','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
+
+CREATE TABLE IF NOT EXISTS `la_aigc_ppt_template` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `tenant_id` int unsigned NOT NULL,
+  `user_id` int unsigned NOT NULL,
+  `fingerprint` char(64) NOT NULL,
+  `definition` text NOT NULL,
+  `update_time` int unsigned NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `owner_design` (`tenant_id`,`user_id`,`fingerprint`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户导入的演示模板';
+
+INSERT IGNORE INTO `la_app_api` (app_code,api_path,api_method,permission_key,scene,need_login,need_role_permission,status,create_time,update_time) VALUES ('aigc_ppt','app.aigc_ppt.task/templates','GET','aigc_ppt:task:templates','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
+INSERT IGNORE INTO `la_app_api` (app_code,api_path,api_method,permission_key,scene,need_login,need_role_permission,status,create_time,update_time) VALUES ('aigc_ppt','app.aigc_ppt.task/removeTemplate','POST','aigc_ppt:task:removeTemplate','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
+UPDATE `la_app_frontend_entry` SET path='/platform/aigc-ppt/detail' WHERE app_code='aigc_ppt' AND terminal='platform' AND entry_key='aigc_ppt_platform';
+UPDATE `la_app_frontend_entry` SET path='/admin/aigc-ppt/detail' WHERE app_code='aigc_ppt' AND terminal='tenant' AND entry_key='aigc_ppt_tenant';
+UPDATE `la_app` SET current_version='1.1.1' WHERE code='aigc_ppt' AND current_version IN ('1.0.0','1.1.0');
+UPDATE `la_tenant_app` SET version='1.1.1' WHERE app_code='aigc_ppt' AND version IN ('1.0.0','1.1.0');
+INSERT IGNORE INTO `la_app_version` (app_code,version,require_core,package_path,manifest_json,changelog,status,create_time) VALUES ('aigc_ppt','1.1.1','>=1.0.0','local','{"code":"aigc_ppt","name":"AI PPT 工作室","version":"1.1.1","require_core":">=1.0.0","description":"从主题、文本或文档生成可编辑的演示文稿。","changelog":"新增标准和智能创作、逐页编辑、模板及后台工具管理。","icon":"resource/image/common/menu_generator.png","category":"aigc","cover":"","is_builtin":1,"expire_policy":"allow","sort":879,"frontends":["platform","tenant","pc"],"api_prefix":"/app/aigc_ppt","migrations":"migrations","frontend_entries":[{"terminal":"tenant","entry_key":"aigc_ppt_tenant","name":"AI PPT 工作室","path":"/admin/aigc-ppt/detail","icon":"el-icon-Document","sort":94,"status":1},{"terminal":"platform","entry_key":"aigc_ppt_platform","name":"AI PPT 工作室","path":"/platform/aigc-ppt/detail","icon":"el-icon-Document","sort":94,"status":1},{"terminal":"pc","entry_key":"aigc_ppt","name":"AI PPT 工作室","path":"/app/aigc_ppt","icon":"resource/image/common/menu_generator.png","sort":94,"status":1}],"menus":"menus/tenant.json","platform_menus":"menus/platform.json","permissions":"permissions/tenant.json"}','保留用户导入模板和参考设计',1,UNIX_TIMESTAMP());

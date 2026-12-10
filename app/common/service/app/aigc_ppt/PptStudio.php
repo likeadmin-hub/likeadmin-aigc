@@ -50,6 +50,13 @@ final class PptStudio
         if ($existing) return self::view(self::owned($tenant, $user, (int)$existing['id']));
         $policy = PptPolicy::detail($tenant);
         $options = PptWorkflow::options($input, $policy['modes']);
+        if ($options['workflow'] === 'smart' && !empty($input['reference_id'])) {
+            $reference = self::owned($tenant,$user,(int)$input['reference_id']);
+            $styles = array_map(static fn(array $slide) => array_intersect_key($slide,array_flip(['layout','frame','heading_x','heading_y','font_size'])), self::decode($reference['slides']));
+            if ($reference['stage'] !== 'render' || !$styles) throw new InvalidArgumentException('请选择已生成的参考作品');
+            $options['design_reference'] = $styles;
+            $theme = isset(PptDeck::THEMES[$reference['theme']]) ? $reference['theme'] : $theme;
+        }
         if ($count > $policy['max_pages']) throw new InvalidArgumentException('超过当前允许的最大页数');
         if (!empty($input['files'])) {
             if (!is_array($input['files']) || count($input['files']) > 6) throw new InvalidArgumentException('一次最多使用 6 份文档');
@@ -112,6 +119,7 @@ final class PptStudio
             $change = PptDeck::text($input['instruction'] ?? '',800);
             if ($change !== '') $options['outline_requests'] = array_slice([...($options['outline_requests'] ?? []),$change],-8);
             $options['outline_request'] = $change;
+            if (isset($input['page_count']) && (int)$input['page_count'] !== (int)$project['page_count']) $options['auto_pages'] = false;
             $count = (int)($input['page_count'] ?? $project['page_count']);
             if ($count < 2 || $count > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
             if (!empty($input['language'])) $options['language'] = PptDeck::text($input['language'],40);
@@ -143,7 +151,6 @@ final class PptStudio
                 $options['template'] = PptWorkflow::template($template);
                 foreach ($outline as $i => &$row) {
                     $allowed = $options['template']['layouts'];
-                    if (isset($options['template']['sequence'][$i])) $row['layout'] = $options['template']['sequence'][$i];
                     if ($row['layout'] !== 'cover' && !in_array($row['layout'],$allowed,true)) $row['layout'] = $allowed[0];
                 }
                 unset($row);
@@ -330,6 +337,10 @@ final class PptStudio
                 $prompt = $outlineOnly ? "策划演示大纲。每项包含{$schema}。" : ($smart
                     ? "直接设计完整演示。根据每页内容决定版式和视觉结构 frame（classic/band/rail）。每项包含{$schema}、{$body}"
                     : "按给定页面顺序和版式制作正文，每项包含{$body} 大纲：".self::json($requested));
+                if ($smart) {
+                    $prompt .= '可按内容设置每页标题位置 heading_x（0 到 55）、heading_y（0 到 65），均为画布百分比，字号 font_size（16 到 56）。';
+                    if (!empty($options['design_reference'])) $prompt .= "\n参考作品的设计：".self::json($options['design_reference']);
+                }
                 $prompt .= "\n输出严格 JSON 对象，slides 为数组。{$length}。".PptWorkflow::brief($options);
                 if ($outlineOnly && !empty($options['template'])) {
                     $prompt .= "\n模板约束：".self::json($options['template']);
@@ -337,11 +348,20 @@ final class PptStudio
                 }
                 if ($target >= 0) $prompt .= "\n当前页面：".self::json($slides[$target])."\n修改要求：".($options['edit_instruction'] ?? '');
                 $prompt .= "\n材料：\n".$source;
-                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options): array {
-                    if ($outlineOnly) return PptDeck::outlinePage($raw);
+                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target): array {
+                    if ($outlineOnly) {
+                        $page = PptDeck::outlinePage($raw);
+                        $template = $options['template'] ?? [];
+                        if (isset($template['sequence'][$i])) $page['layout'] = $template['sequence'][$i];
+                        elseif (!empty($template['layouts']) && $page['layout'] !== 'cover' && !in_array($page['layout'],$template['layouts'],true)) $page['layout'] = $template['layouts'][0];
+                        return $page;
+                    }
                     $plan = $smart ? PptDeck::outlinePage($raw) : ($requested[$i] ?? null);
                     if (!$plan) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
-                    if (!$smart && isset($options['template'])) $raw['frame'] = $options['template']['frame'];
+                    if (!$smart && isset($options['template'])) {
+                        $raw['frame'] = $options['template']['frame'];
+                        $raw = array_replace($raw,$options['template']['headings'][$target >= 0 ? $target : $i] ?? []);
+                    }
                     return PptDeck::slide($plan,$raw);
                 };
                 $parser = new PptSlideStream();

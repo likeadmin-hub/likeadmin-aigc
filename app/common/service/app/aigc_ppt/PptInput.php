@@ -64,15 +64,32 @@ final class PptInput
                     if ($node) $palette[$key] = $node->getAttribute('lastClr') ?: $node->getAttribute('val');
                 }
             }
-            $layouts = [];
+            $canvas = self::xmlPart($archive,'ppt/presentation.xml')->query('//*[local-name()="sldSz"]')->item(0);
+            $width = $canvas ? max(1,(int)$canvas->getAttribute('cx')) : 9144000;
+            $height = $canvas ? max(1,(int)$canvas->getAttribute('cy')) : 5143500;
+            $layouts = []; $headings = [];
             foreach ($slides as $i=>$name) {
                 $slide = self::xmlPart($archive,$name);
+                $heading = [];
+                foreach ($slide->query('//*[local-name()="sp"][*[local-name()="txBody"]]') as $shape) {
+                    $title = trim((string)$slide->evaluate('string(.//*[local-name()="t"])',$shape));
+                    if ($title === '' || is_numeric($title)) continue;
+                    $offset = $slide->query('./*[local-name()="spPr"]/*[local-name()="xfrm"]/*[local-name()="off"]',$shape)->item(0);
+                    if ($offset) {
+                        $heading['heading_x'] = round((int)$offset->getAttribute('x')*100/$width,1);
+                        $heading['heading_y'] = round((int)$offset->getAttribute('y')*100/$height,1);
+                    }
+                    $size = (int)$slide->evaluate('string(.//*[local-name()="rPr"]/@sz)',$shape);
+                    if ($size) $heading['font_size'] = round($size/100);
+                    break;
+                }
+                $headings[] = $heading;
                 if ($slide->evaluate('count(//*[local-name()="tbl"])')) $layouts[] = 'table';
                 elseif ($slide->evaluate('count(//*[local-name()="chart"])')) $layouts[] = 'chart';
                 elseif ($i === 0) $layouts[] = 'cover';
                 else $layouts[] = $slide->evaluate('count(//*[local-name()="sp"]/*[local-name()="txBody"])') > 2 ? 'compare' : 'list';
             }
-            return PptWorkflow::template(['name' => pathinfo($file->getOriginalName(),PATHINFO_FILENAME),'theme'=>'business','frame'=>'classic','palette'=>$palette,'layouts'=>array_values(array_unique([...$layouts,'list'])),'sequence'=>$layouts]);
+            return PptWorkflow::template(['name' => pathinfo($file->getOriginalName(),PATHINFO_FILENAME),'theme'=>'business','frame'=>'classic','palette'=>$palette,'layouts'=>array_values(array_unique([...$layouts,'list'])),'sequence'=>$layouts,'headings'=>$headings]);
         } finally { $archive->close(); }
     }
 

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace app\api\controller\app\aigc_ppt;
 
 use app\api\controller\BaseApiController;
-use app\common\service\app\aigc_ppt\{PptInput, PptStudio};
+use app\common\service\app\aigc_ppt\{PptInput, PptStudio, PptWorkflow};
 
 final class TaskController extends BaseApiController
 {
@@ -62,7 +62,17 @@ final class TaskController extends BaseApiController
 
     public function template()
     {
-        return $this->call(fn() => PptInput::template($this->request->file('file')));
+        return $this->call(fn($tenant,$user) => PptWorkflow::remember($tenant,$user,PptInput::template($this->request->file('file'))));
+    }
+
+    public function templates()
+    {
+        return $this->call(fn($tenant,$user) => PptWorkflow::library($tenant,$user));
+    }
+
+    public function removeTemplate()
+    {
+        return $this->call(fn($tenant,$user) => PptWorkflow::forget($tenant,$user,(int)$this->request->post('id')));
     }
 
     public function retry()
