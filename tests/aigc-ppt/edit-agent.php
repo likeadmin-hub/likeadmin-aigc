@@ -171,3 +171,9 @@ try {
 $fallback = PptDeck::smartSlide(['title'=>'培训计划','layout'=>'chart'],['scene'=>$composition,'chart'=>$sample['chart']], '没有量化数据');
 expect($fallback['layout'] === 'list' && !in_array('chart',array_column($fallback['scene']['visuals'],'type'),true),'unsupported chart survived fallback');
 echo "Composite layout, authorized image, atomic rejection and source fallback passed\n";
+
+$designCall = static fn()=>['tool'=>'design_page','page'=>2,'composition'=>'image-right','cards'=>[
+    ['heading'=>'复核记录','text'=>'复核样方边界'],['heading'=>'交接','text'=>'二次记录同一位置']],'image_brief'=>'样方样貌'];
+$one = PptEditAgent::run([$cover,$scenePage],'',1,'保留标题，左侧两条说明，右侧补图',[],8,$designCall,'page',true);
+expect($one['image_job']['page']===1 && $one['tools']===['design_page','apply'] && $one['slides'][0]===$cover
+    && $one['slides'][1]['scene']['visuals'][0]['col']===5,'single action scene and image failed');

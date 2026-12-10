@@ -87,6 +87,7 @@ final class PptStudio
         $model = self::precheck($tenant, $user, $selection);
         $chooseTemplate = $options['workflow'] === 'standard' && isset($input['workflow']);
         $designFirst = $options['workflow'] === 'smart' && !empty($input['design_options']);
+        if (!$designFirst && $options['workflow'] === 'smart' && !empty($input['auto_design'])) $options['auto_design'] = true;
         $imageModel = PptDeck::text($input['image_model'] ?? '', 100);
         $imageProduct = $imageModel !== '' ? PptCover::selection($tenant, $imageModel) : [];
         if (isset($input['auto_image_limit'])) {
@@ -556,12 +557,22 @@ final class PptStudio
                 $outline = self::decode($project['outline']);
                 $target = (int)$project['target_page'];
                 $smart = !$outlineOnly && !$outline && ($options['workflow'] ?? '') === 'smart';
+                if ($smart && !empty($options['auto_design'])) {
+                    $reference = $options['design_reference']['direction'] ?? [];
+                    if (!empty($reference['colors'])) $options['design'] = $reference;
+                    else {
+                        $response = self::generate($project,'ppt_design',PptDesign::PROMPT."\n".PptWorkflow::brief($options)."\n材料：\n".$source,static function () {});
+                        $options['design'] = PptDesign::choices($response['directions'] ?? null)[0];
+                    }
+                    unset($options['auto_design']);
+                    PptWorkflow::put($id,$options);
+                }
                 $requested = $outlineOnly ? [] : ($target >= 0 ? [$outline[$target]] : $outline);
                 $count = $requested ? count($requested) : (int)$project['page_count'];
                 $auto = !$requested && !empty($options['auto_pages']);
                 $length = $auto ? "2 到 {$count} 页，由内容决定" : "严格 {$count} 页";
-                $prompt = $outlineOnly ? PptPrompts::OUTLINE : ($smart ? (PptPrompts::SMART."\n".PptPrompts::COMPOSITION) : '按给定的大纲和版式填充页面内容：'.self::json($requested));
-                if (!$outlineOnly) $prompt .= "\n".PptPrompts::BODY;
+                $prompt = $outlineOnly ? PptPrompts::OUTLINE : ($smart ? (PptSmartComposer::FORMAT."\n".PptPrompts::COMPOSITION) : '按给定的大纲和版式填充页面内容：'.self::json($requested));
+                if (!$outlineOnly && !$smart) $prompt .= "\n".PptPrompts::BODY;
                 if (!empty($options['design'])) $prompt .= "\n遵循用户选定的字体、布局、配色和视觉方向：".self::json($options['design']);
                 if (!empty($options['design_reference'])) $prompt .= "\n参考作品的设计（只复用视觉特征）：".self::json($options['design_reference']);
                 $prompt .= "\n输出严格 JSON 对象，slides 为数组。{$length}。".PptWorkflow::brief($options);
@@ -582,20 +593,13 @@ final class PptStudio
                         elseif (!empty($template['layouts']) && $page['layout'] !== 'cover' && !in_array($page['layout'],$template['layouts'],true)) $page['layout'] = $template['layouts'][0];
                         return $page;
                     }
-                    $plan = $smart ? PptDeck::outlinePage($raw) : ($requested[$i] ?? null);
+                    if ($smart) return PptSmartComposer::page($raw,$i === 0 && !empty($options['include_title']),$evidence);
+                    $plan = $requested[$i] ?? null;
                     if (!$plan) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
-                    if (!$smart && isset($options['template'])) {
+                    if (isset($options['template'])) {
                         $raw['frame'] = $options['template']['frame'];
                         $raw = array_replace($raw,$options['template']['headings'][$target >= 0 ? $target : $i] ?? []);
                     }
-                    if ($smart) {
-                        // Reserve space for the content, including when the optional image is absent.
-                        $raw['heading_x'] = min(12, max(5, (float)($raw['heading_x'] ?? 6)));
-                        $raw['heading_y'] = $plan['layout'] === 'cover' ? 27 : 7;
-                        $raw['font_size'] = min((int)($raw['font_size'] ?? ($plan['layout'] === 'cover' ? 44 : 30)),
-                            mb_strwidth($plan['title']) > 52 ? 28 : 48);
-                    }
-                    if ($smart) return PptDeck::smartSlide($plan, $raw, $evidence);
                     $slide = PptDeck::slide($plan,$raw);
                     if ($slide['layout'] !== $plan['layout']) throw new InvalidArgumentException('本页缺少有效的图表或表格数据，请补充材料后重试');
                     PptDeck::checkChartEvidence($slide,$evidence);
@@ -603,12 +607,22 @@ final class PptStudio
                 };
                 $parser = new PptSlideStream();
                 $preview = [];
-                $onEvent = static function ($type,$event) use ($parser,&$preview,$count,$projector,$id,$attempt,$target) {
+                $previewBlocked = false;
+                $onEvent = static function ($type,$event) use ($parser,&$preview,&$previewBlocked,$count,$projector,$id,$attempt,$target,$smart,$evidence) {
+                    if ($previewBlocked) return;
                     if ($type !== 'delta' || $target >= 0) return;
                     $completed = $parser->append((string)($event['delta'] ?? ''));
                     foreach ($completed as $raw) {
                         if (count($preview) >= $count) break;
-                        $preview[] = $projector($raw,count($preview));
+                        try {
+                            $page = $projector($raw,count($preview));
+                            if ($smart && PptSmartComposer::issue($page,$evidence) !== '') { $previewBlocked = true; break; }
+                            $preview[] = $page;
+                        } catch (InvalidArgumentException $error) {
+                            if (!$smart) throw $error;
+                            $previewBlocked = true;
+                            break;
+                        }
                     }
                     if ($completed) Db::name(PptWorkflow::TABLE)->where('project_id',$id)->update(['progress' => self::json(['attempt' => $attempt,'rows' => $preview])]);
                 };
@@ -621,7 +635,7 @@ final class PptStudio
                         $remaining = $count - count($raw);
                         $titles = self::json(array_column($raw, 'title'));
                         $extensionUsage = [];
-                        $extension = self::generate($project,'ppt_content',(PptPrompts::SMART."\n".PptPrompts::COMPOSITION)."\n".PptPrompts::BODY
+                        $extension = self::generate($project,'ppt_content',(PptSmartComposer::FORMAT."\n".PptPrompts::COMPOSITION)."\n".PptPrompts::BODY
                             ."\n".PptWorkflow::brief($options)
                             ."\n设计方向：".self::json($options['design'] ?? [])
                             ."\n已有页面标题：".$titles
@@ -633,12 +647,21 @@ final class PptStudio
                         foreach ($extensionUsage as $key => $value) $usage[$key] = ($usage[$key] ?? 0) + $value;
                     }
                 }
+                if (!is_array($raw) || !array_is_list($raw) || ($auto ? count($raw)<2 || count($raw)>$count : count($raw)!==$count)) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
+                if ($smart) {
+                    $generated = PptSmartComposer::compose($raw,$projector,$evidence,static function(array $issues) use ($project,$options,$source,&$usage) {
+                        $repairUsage = [];
+                        $result = self::generate($project,'ppt_content',PptSmartComposer::FORMAT."\n只重新设计列出的页面，slides 中每项保留整数 page，其他页已经完成。每页都要可直接展示。严格按给定问题修正。\n"
+                            .self::json($issues)."\n设计与语言：".self::json([$options['design'] ?? [],$options['language'] ?? ''])."\n可引用的原始材料：\n".$source,
+                            static function () {},$repairUsage);
+                        foreach ($repairUsage as $key=>$value) $usage[$key] = ($usage[$key] ?? 0)+$value;
+                        return $result['slides'] ?? [];
+                    });
+                } else $generated = array_map($projector,$raw,array_keys($raw));
                 if ($usage) {
                     $options['usage'] = $usage;
                     PptWorkflow::put($id,$options);
                 }
-                if (!is_array($raw) || !array_is_list($raw) || ($auto ? count($raw)<2 || count($raw)>$count : count($raw)!==$count)) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
-                $generated = array_map($projector,$raw,array_keys($raw));
                 if ($outlineOnly) {
                     self::update($id,$attempt,['title' => $generated[0]['title'],'outline' => self::json($generated),'page_count' => count($generated),'status' => 'success','phase' => '','error' => '']);
                     return true;

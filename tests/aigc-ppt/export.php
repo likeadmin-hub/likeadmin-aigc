@@ -136,3 +136,13 @@ try {
     $zip->close();
 } finally {unlink($file);}
 echo "Native chart, table, missing-image caption and editable observations exported\n";
+
+$projectPage=static fn(array $raw,int $i)=>\app\common\service\app\aigc_ppt\PptSmartComposer::page($raw,$i===0,'湿地季度巡查');
+$rows=[['title'=>'湿地季度巡查','layout'=>'unknown'],['title'=>'水位','composition'=>'focus','cards'=>[['heading'=>'年度变化','text'=>'增长35%']]],
+    ['title'=>'样方边界','composition'=>'image-left','cards'=>[['heading'=>'复查','text'=>'沿样方边界巡查']],'image_brief'=>'湿地样方全貌']];
+$fixed=\app\common\service\app\aigc_ppt\PptSmartComposer::compose($rows,$projectPage,'湿地季度巡查',static function($issues){
+    if (array_column($issues,'page')!==[2]) throw new RuntimeException('incorrect repair scope');
+    return [['page'=>2,'title'=>'水位记录','composition'=>'sequence','cards'=>[['heading'=>'定位','text'=>'确认点位'],['heading'=>'复测','text'=>'记录水位']]]];
+});
+if ($fixed[0]['layout']!=='cover'||count($fixed[1]['scene']['blocks'])!==2||$fixed[2]['scene']['visuals'][0]['col']!==0)throw new RuntimeException('Smart creation produced plain outline');
+echo "Direct Smart creation, sourced repair and picture geometry passed\n";
