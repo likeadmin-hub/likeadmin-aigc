@@ -84,7 +84,7 @@ final class TaskController extends BaseApiController
 
     public function retry()
     {
-        return $this->call(fn($tenant, $user) => PptStudio::retry($tenant, $user, (int)$this->request->post('id'), (int)$this->request->post('revision')));
+        return $this->call(fn($tenant, $user) => PptStudio::retry($tenant, $user, (int)$this->request->post('id'), (int)$this->request->post('revision'), $this->request->post('', [], null)));
     }
 
     public function detail()

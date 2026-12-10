@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_ppt;
 
 use DOMDocument;
-use InvalidArgumentException;
 use RuntimeException;
 
 /** Presenton Smart delimiter protocol, ported to the application's PHP runtime. */
@@ -13,7 +12,6 @@ final class PptSmartHtml
 {
     public const FORMAT = 'smart-html';
     public const DEFAULT_PAGES = 8;
-    public const MAX_ATTEMPTS = 8;
     public const FONTS = ['Inter'];
     public const BLOCK = '~<!--\s*SLIDE_START\s*-->\s*(.*?)\s*<!--\s*SLIDE_END\s*-->~is';
     public const TITLE = '~<!--\s*PRESENTATION_TITLE\s*:\s*(.*?)\s*-->~i';
@@ -125,7 +123,7 @@ PROMPT;
     public static function slide(string $html, int $index, array $options): array
     {
         $html = trim($html);
-        if (strlen($html) > 96000) throw new InvalidArgumentException('The Smart slide is too large.');
+        if (strlen($html) > 96000) throw new PptSmartValidation('slide_size', 'The Smart slide is too large.');
         $html = preg_replace('~</?(?:html|head|body|style|link|meta|base|iframe|object|embed|form)\b[^>]*>~i', '', $html);
         $html = preg_replace_callback(self::SCRIPT, static function (array $part): string {
             if (preg_match('~\bsrc\s*=~i', $part[1]) || !preg_match(self::CHART, $part[2]) || preg_match(self::UNSAFE_SCRIPT, $part[2])
@@ -135,11 +133,11 @@ PROMPT;
         $html = preg_replace('~\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)~i', '', $html);
         $html = preg_replace('~\s+(href|src)\s*=\s*(["\'])\s*javascript:[^"\']*\2~i', '', $html);
         if (!preg_match('~^\s*<section\b([^>]*)>~i', $html, $root) || !preg_match('~</section>\s*$~i', $html)) {
-            throw new InvalidArgumentException('The model returned an invalid Smart slide');
+            throw new PptSmartValidation('slide_structure', 'The model returned an invalid Smart slide');
         }
         $classes = preg_split('/\s+/', self::attribute($root[1], 'class'));
         if (array_diff(['relative', 'h-[720px]', 'w-[1280px]', 'overflow-hidden'], $classes)) {
-            throw new InvalidArgumentException('The model returned a Smart slide with an invalid canvas');
+            throw new PptSmartValidation('slide_canvas', 'The model returned a Smart slide with an invalid canvas');
         }
         $type = strtolower(self::attribute($root[1], 'data-slide-type')) ?: 'content';
         self::validatePosition($type, $index, $options);
@@ -162,10 +160,10 @@ PROMPT;
         $title = $options['include_title'] && $index === 0;
         $toc = $options['include_toc'] && $index === (int)$options['include_title'];
         if ($title !== ($type === 'title')) {
-            throw new InvalidArgumentException($title ? 'The first Smart slide must be a title slide' : 'The model repeated the Smart title slide');
+            throw new PptSmartValidation('slide_position', $title ? 'The first Smart slide must be a title slide' : 'The model repeated the Smart title slide');
         }
         if ($toc !== in_array($type, ['toc','table_of_contents'], true)) {
-            throw new InvalidArgumentException($toc ? 'The Smart table of contents is missing' : 'The model repeated the Smart table of contents');
+            throw new PptSmartValidation('slide_position', $toc ? 'The Smart table of contents is missing' : 'The model repeated the Smart table of contents');
         }
     }
 
@@ -175,16 +173,16 @@ PROMPT;
         preg_match_all('~<canvas\b[^>]*\bid\s*=\s*(["\'])(chart-[a-z0-9_-]+)\1~i', $html, $canvases);
         $chartScripts = implode("\n", $scripts[2]);
         foreach ($canvases[2] as $id) {
-            if (!str_contains($chartScripts, $id)) throw new InvalidArgumentException('The Smart slide chart canvas is missing its inline Chart.js initialization script: '.$id);
+            if (!str_contains($chartScripts, $id)) throw new PptSmartValidation('slide_chart', 'The Smart slide chart canvas is missing its inline Chart.js initialization script: '.$id);
         }
         preg_match_all('~\bclass\s*=\s*(?:"([^"]*)"|\'([^\']*)\')~i', $html, $classes, PREG_SET_ORDER);
         foreach ($classes as $value) {
             if (preg_match('~(?:^|\s)(?:overflow-(?:auto|scroll)|overflow-[xy]-(?:auto|scroll)|line-clamp-[^\s]+|truncate|text-ellipsis)(?:\s|$)~i', $value[2] ?? $value[1])) {
-                throw new InvalidArgumentException('The Smart slide uses scrolling or text clipping. Refit the content inside the 1280x720 canvas without scrollbars, clamps, truncation, or ellipses.');
+                throw new PptSmartValidation('slide_overflow', 'The Smart slide uses scrolling or text clipping. Refit the content inside the 1280x720 canvas without scrollbars, clamps, truncation, or ellipses.');
             }
         }
         if (preg_match('~\boverflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b~i', $html)) {
-            throw new InvalidArgumentException('The Smart slide uses scrolling or text clipping.');
+            throw new PptSmartValidation('slide_overflow', 'The Smart slide uses scrolling or text clipping.');
         }
         $visible = preg_replace('~<!--.*?-->|<[^>]+>~s', ' ', preg_replace(self::SCRIPT, '', $html));
         $visible = trim(preg_replace('/\s+/u', ' ', html_entity_decode($visible, ENT_QUOTES | ENT_HTML5, 'UTF-8')));
@@ -196,7 +194,7 @@ PROMPT;
             default => preg_match('~<(?:canvas|img|svg|video)\b~i', $html) ? [1400,160] : [1700,190],
         };
         if ($characters > $charLimit || $words > $wordLimit) {
-            throw new InvalidArgumentException("The Smart {$type} slide is too text-dense for its 1280x720 composition ({$words} words, {$characters} characters). Shorten or reflow the copy, or redistribute it across the fixed deck without dropping important content.");
+            throw new PptSmartValidation('slide_density', "The Smart {$type} slide is too text-dense for its 1280x720 composition ({$words} words, {$characters} characters). Shorten or reflow the copy, or redistribute it across the fixed deck without dropping important content.");
         }
         PptSmartHtmlLayout::validate($html);
     }

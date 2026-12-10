@@ -6,7 +6,6 @@ namespace app\common\service\app\aigc_ppt;
 
 use DOMDocument;
 use DOMElement;
-use InvalidArgumentException;
 
 /** The deterministic box checks in Presenton's smart_slide_layout.py. */
 final class PptSmartHtmlLayout
@@ -18,7 +17,7 @@ final class PptSmartHtmlLayout
         $document = new DOMDocument();
         @$document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
         $root = $document->getElementsByTagName('section')->item(0);
-        if (!$root instanceof DOMElement) throw new InvalidArgumentException('The model returned an invalid Smart slide');
+        if (!$root instanceof DOMElement) throw new PptSmartValidation('slide_structure', 'The model returned an invalid Smart slide');
         self::validateChildren($root, [1280.0, 720.0]);
     }
 
@@ -43,28 +42,28 @@ final class PptSmartHtmlLayout
             if ($text !== '' || $media) {
                 if (preg_match('~(?:^|\s)-(?:m[trblxy]?|translate-[xy])-(?:\[|\d)~i', $node->getAttribute('class'))
                     || preg_match('~(?:margin(?:-top|-right|-bottom|-left)?\s*:\s*-|transform\s*:[^;]*translate(?:X|Y|3d)?\([^)]*-)~i', $style)) {
-                    throw new InvalidArgumentException('Meaningful content uses a negative margin or translation that can overlap nearby content.');
+                    throw new PptSmartValidation('slide_overflow', 'Meaningful content uses a negative margin or translation that can overlap nearby content.');
                 }
                 if ($text !== '' && (in_array('overflow-hidden', $classes, true) || ($styles['overflow'] ?? '') === 'hidden')) {
-                    throw new InvalidArgumentException('A nested container hides text overflow instead of fitting all text visibly.');
+                    throw new PptSmartValidation('slide_overflow', 'A nested container hides text overflow instead of fitting all text visibly.');
                 }
                 if (array_intersect(['absolute','fixed'], $classes) || in_array($styles['position'] ?? '', ['absolute','fixed'], true)) {
                     [$left,$width] = self::axis('left', 'right', $size[0], $parentSize[0], $classes, $styles);
                     [$top,$height] = self::axis('top', 'bottom', $size[1], $parentSize[1], $classes, $styles);
                     if (in_array(null, [$left,$top,$width,$height], true)) {
-                        throw new InvalidArgumentException('Absolutely positioned meaningful content is missing a complete pixel box; use flex/grid or provide left/top/width/height.');
+                        throw new PptSmartValidation('slide_overflow', 'Absolutely positioned meaningful content is missing a complete pixel box; use flex/grid or provide left/top/width/height.');
                     }
                     if ($left < 0 || $top < 0 || $width <= 0 || $height <= 0) {
-                        throw new InvalidArgumentException('Positioned meaningful content has invalid or off-canvas geometry.');
+                        throw new PptSmartValidation('slide_overflow', 'Positioned meaningful content has invalid or off-canvas geometry.');
                     }
                     $right = $left + $width;
                     $bottom = $top + $height;
                     if (($parentSize[0] !== null && $right > $parentSize[0] + 1) || ($parentSize[1] !== null && $bottom > $parentSize[1] + 1)) {
-                        throw new InvalidArgumentException('Positioned meaningful content crosses the slide or container boundary.');
+                        throw new PptSmartValidation('slide_overflow', 'Positioned meaningful content crosses the slide or container boundary.');
                     }
                     foreach ($siblings as [$x,$y,$endX,$endY]) {
                         if (min($endX,$right) - max($x,$left) > 4 && min($endY,$bottom) - max($y,$top) > 4) {
-                            throw new InvalidArgumentException('Absolutely positioned sibling content boxes overlap; reflow them with flex/grid and explicit gaps.');
+                            throw new PptSmartValidation('slide_overflow', 'Absolutely positioned sibling content boxes overlap; reflow them with flex/grid and explicit gaps.');
                         }
                     }
                     $siblings[] = [$left,$top,$right,$bottom];

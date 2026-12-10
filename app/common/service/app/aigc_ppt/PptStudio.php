@@ -9,7 +9,7 @@ use app\common\service\ai\AiTaskJobService;
 use app\common\service\app\AppAccessService;
 use app\common\service\open_platform\OpenAssets;
 use app\common\service\point\PointService;
-use app\common\service\power\{MarketFileQaAppRuntimeService, MarketTextModelRuntimeService, TextSettlementPending};
+use app\common\service\power\{MarketFileQaAppRuntimeService, MarketTextModelProviderException, MarketTextModelRuntimeService, TextAdmissionRejected, TextSettlementPending};
 use InvalidArgumentException;
 use RuntimeException;
 use think\facade\{Db, Log};
@@ -29,10 +29,16 @@ final class PptStudio
             'workflows' => $policy['modes'], 'smart_html' => in_array('smart', $policy['modes'], true), 'templates' => PptWorkflow::TEMPLATES,
             'themes' => PptDeck::THEMES,
             'max_pages' => $policy['max_pages'],
+            'smart_budget' => [
+                'default_calls'=>PptSmartBudget::DEFAULT_CALLS,
+                'max_calls'=>PptSmartBudget::MAX_CALLS,
+                'output_tokens_per_page'=>PptSmartBudget::OUTPUT_TOKENS_PER_PAGE,
+            ],
             'image_models' => array_map(static fn(array $row): array => array_intersect_key($row, array_flip(['id', 'label','supports_reference','price_label'])), PptCover::models($tenant)),
             'models' => array_map(static fn(array $option): array => [
                 'id' => (string)$option['id'],
                 'label' => (string)($option['label'] ?? $option['name'] ?? $option['model_code'] ?? $option['id']),
+                'rates' => PptSmartBudget::rates($option),
             ], MarketTextModelRuntimeService::textOptions($tenant)),
         ];
     }
@@ -54,6 +60,7 @@ final class PptStudio
         $html = $options['workflow'] === 'smart' && ($input['page_format'] ?? '') === PptSmartHtml::FORMAT;
         if ($html) {
             $options['page_format'] = PptSmartHtml::FORMAT;
+            $options['smart_budget'] = PptSmartBudget::options($input);
             if ($options['auto_pages']) $count = min($policy['max_pages'], PptSmartHtml::DEFAULT_PAGES);
         }
         if ($options['workflow'] === 'smart' && !empty($input['reference_id'])) {
@@ -491,9 +498,9 @@ final class PptStudio
         });
     }
 
-    public static function retry(int $tenant, int $user, int $id, int $revision): array
+    public static function retry(int $tenant, int $user, int $id, int $revision, array $input = []): array
     {
-        return Db::transaction(function () use ($tenant, $user, $id, $revision) {
+        return Db::transaction(function () use ($tenant, $user, $id, $revision, $input) {
             $project = self::owned($tenant, $user, $id, true);
             if ($project['status'] !== 'failed' || (int)$project['attempt'] !== $revision) return self::view($project);
             $options = PptWorkflow::get($id);
@@ -501,6 +508,10 @@ final class PptStudio
                 throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
             }
             if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image'], true)) self::precheck($tenant, $user, $project['model']);
+            if (($options['page_format'] ?? '') === PptSmartHtml::FORMAT && $project['phase'] === 'working') {
+                $options['smart_budget'] = PptSmartBudget::options($input, $options['smart_budget'] ?? []);
+                Db::name(PptWorkflow::TABLE)->where('project_id', $id)->update(['options'=>self::json($options)]);
+            }
             $values = ['status' => 'pending', 'attempt' => $revision + 1, 'error' => ''];
             if ($project['phase'] === 'working') $values['phase'] = '';
             if ($project['phase'] === 'slide_image') {
@@ -784,7 +795,11 @@ final class PptStudio
             'business_table'=>self::TABLE, 'business_id'=>(int)$project['id'], 'app_code'=>self::CODE,
         ])->field('id')->buildSql();
         return AiConsumptionLog::whereIn('app_task_id', Db::raw($taskIds))
-            ->where('billing_status','settlement_failed')->count() > 0;
+            ->where(function ($query) {
+                $query->where('billing_status', 'settlement_failed')->whereOr(function ($text) {
+                    $text->where('action_code', 'ppt_content')->whereIn('billing_status', ['pending_usage', 'reserved']);
+                });
+            })->count() > 0;
     }
 
     private static function generateSmartHtml(array $project, array $options, string $source): bool
@@ -799,50 +814,83 @@ final class PptStudio
         $content = $project['mode'] === 'prompt' ? ($options['original_prompt'] ?? $source) : '';
         $sourceContext = $project['mode'] === 'prompt' && empty($project['file_name']) && $source === $content ? '' : $source;
         $error = (string)($checkpoint['validation'] ?? '');
-        $publish = static function (?array $settings = null, string $validation = '') use ($id, $attempt, &$title, &$slides): void {
+        $budget = $options['smart_budget'] ?? PptSmartBudget::options([]);
+        $run = ['calls'=>0, 'limit'=>$budget['calls'], 'budget_points'=>$budget['points'], 'settled_points'=>0.0];
+        $publish = static function (?array $settings = null) use ($id, $attempt, &$title, &$slides, &$error, &$run): void {
             $record = ['progress'=>self::json([
-                'format'=>PptSmartHtml::FORMAT, 'attempt'=>$attempt, 'title'=>$title, 'rows'=>$slides, 'validation'=>$validation,
+                'format'=>PptSmartHtml::FORMAT, 'attempt'=>$attempt, 'title'=>$title, 'rows'=>$slides,
+                'validation'=>$error, 'run'=>$run,
             ])];
             if ($settings !== null) $record['options'] = self::json($settings);
             Db::name(PptWorkflow::TABLE)->where('project_id', $id)->update($record);
         };
-        if ($slides) $publish(null, $error);
+        $publish();
         $stalled = 0;
         $deadline = microtime(true) + 510;
-        for ($round = 0; count($slides) < $count && $round < PptSmartHtml::MAX_ATTEMPTS; $round++) {
+
+        while (count($slides) < $count && $run['calls'] < $run['limit']) {
             $before = count($slides);
             $remainingTime = (int)($deadline - microtime(true));
-            if ($remainingTime < 35) break;
+            if ($remainingTime < 35) {
+                $run['stop'] = 'time_limit';
+                break;
+            }
             $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error);
-            $stream = '';
-            $position = 0;
-            $error = '';
-            $consume = static function (string $delta) use (&$stream, &$position, &$slides, &$title, &$error, $count, $options, $publish): void {
-                if ($error !== '') return;
-                $stream .= $delta;
-                if ($title === '' && preg_match(PptSmartHtml::TITLE, $stream, $match)) {
-                    $title = PptDeck::text(trim($match[1]), 92);
+            $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
+            $maxTokens = PptSmartBudget::outputLimit($model, $count - $before);
+            if ($budget['points'] !== null) {
+                $planned = PptSmartBudget::plannedPoints($model, $messages, $maxTokens);
+                if (round($run['settled_points'] + $planned, 2) > $budget['points']) {
+                    $run['stop'] = 'point_budget';
+                    $run['next_estimated_points'] = $planned;
+                    break;
                 }
-                while (preg_match(PptSmartHtml::BLOCK, $stream, $block, PREG_OFFSET_CAPTURE, $position)) {
-                    $position = $block[0][1] + strlen($block[0][0]);
-                    if (count($slides) >= $count) break;
-                    try {
-                        $slides[] = PptSmartHtml::slide($block[1][0], count($slides), $options);
-                    } catch (InvalidArgumentException $validation) {
-                        $error = $validation->getMessage();
-                        return;
-                    }
-                    $publish();
-                }
+            }
+            $response = new PptSmartResponse($before, $count, $options);
+            $run['calls']++;
+            $receiptId = 0;
+            $providerRequestId = '';
+            $append = static function (array $added) use ($response, &$slides, &$title, $publish): void {
+                if (!$added) return;
+                array_push($slides, ...$added);
+                $title = $title ?: $response->title();
+                $publish();
             };
-            $result = MarketTextModelRuntimeService::generate((int)$project['tenant_id'], (int)$project['user_id'], $messages + [
-                'model_selection'=>$project['model'], 'source_app_code'=>self::CODE, 'app_code'=>self::CODE,
-                'business_table'=>self::TABLE, 'business_id'=>$id, 'action_code'=>'ppt_content',
-                '_use_provider_output_budget'=>true, '_disable_model_fallback'=>true, '_disable_transient_retry'=>true,
-                'request_timeout_seconds'=>min(180,$remainingTime),
-            ], static function ($type, $event) use ($consume): void {
-                if ($type === 'delta') $consume((string)($event['delta'] ?? ''));
-            });
+            $publish();
+            try {
+                $result = MarketTextModelRuntimeService::generate((int)$project['tenant_id'], (int)$project['user_id'], $messages + [
+                    'model_selection'=>$project['model'], 'source_app_code'=>self::CODE, 'app_code'=>self::CODE,
+                    'business_table'=>self::TABLE, 'business_id'=>$id, 'action_code'=>'ppt_content',
+                    'max_tokens'=>$maxTokens, '_strict_output_budget'=>true, '_disable_model_fallback'=>true,
+                    '_disable_transient_retry'=>true, '_disable_compatibility_retry'=>true,
+                    'request_timeout_seconds'=>min(180,$remainingTime),
+                ], static function ($type, $event) use ($response, $append, &$receiptId, &$providerRequestId, &$run, $publish): void {
+                    if ($type === 'delta') $append($response->feed((string)($event['delta'] ?? '')));
+                    if ($type === 'app_task') {
+                        $receiptId = (int)($event['consumption_id'] ?? 0);
+                        $run['last_receipt_id'] = $receiptId;
+                        $publish();
+                    }
+                    if ($type === 'provider_request') $providerRequestId = (string)($event['provider_request_id'] ?? '');
+                });
+            } catch (\Throwable $failure) {
+                if ($failure instanceof TextSettlementPending) {
+                    $partial = $failure->result;
+                    if (($partial['content_source'] ?? '') !== 'reasoning') $append($response->finish((string)($partial['content'] ?? '')));
+                    $receiptId = $failure->consumptionId;
+                }
+                $kind = match (true) {
+                    $failure instanceof TextSettlementPending => 'settlement_pending',
+                    $failure instanceof TextAdmissionRejected => 'admission_rejected',
+                    $failure instanceof MarketTextModelProviderException => 'provider_failed',
+                    default => 'generation_failed',
+                };
+                self::recordSmartIssue($run, $kind, min($count,count($slides)+1), $receiptId, $providerRequestId);
+                $publish($options);
+                throw $failure;
+            }
+            $receiptId = (int)($result['consumption_id'] ?? $receiptId);
+            $providerRequestId = (string)($result['provider_request_id'] ?? $providerRequestId);
             $receipt = $result['usage'] ?? [];
             if (!empty($receipt['provider_reported']) && !empty($receipt['token_fields']['valid'])) {
                 foreach (['input'=>'prompt_tokens','output'=>'completion_tokens'] as $side=>$key) {
@@ -850,18 +898,40 @@ final class PptStudio
                 }
                 $options['usage'] = $usage;
             }
-            // Some market products return only a final response.
-            $body = (string)($result['content'] ?? '');
-            if ($stream === '') $consume($body);
-            elseif (str_starts_with($body, $stream) && strlen($body) > strlen($stream)) $consume(substr($body, strlen($stream)));
-            if ($error === '' && count($slides) < $count) $error = 'The model returned fewer slide blocks than requested.';
-            $publish($options, $error);
+            $billing = $result['billing'] ?? [];
+            if (($billing['billing_status'] ?? '') === 'settled') {
+                $run['settled_points'] = round($run['settled_points'] + (float)($billing['user_charge_points'] ?? 0), 2);
+            }
+            $run['last_receipt_id'] = $receiptId;
+            if (($result['content_source'] ?? '') !== 'reasoning') $append($response->finish((string)($result['content'] ?? '')));
+            if (in_array($billing['billing_status'] ?? '', ['pending_usage', 'reserved', 'settlement_failed'], true)) {
+                self::recordSmartIssue($run, 'settlement_pending', min($count,count($slides)+1), $receiptId, $providerRequestId);
+                $publish($options);
+                throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
+            }
+            if (count($slides) === $count) {
+                unset($run['issue']);
+                $error = '';
+                break;
+            }
+            $issue = $response->issue((string)($result['finish_reason'] ?? ''));
+            $error = $issue->getMessage();
+            self::recordSmartIssue($run, $issue->reason, count($slides)+1, $receiptId, $providerRequestId);
+            $publish($options);
             $stalled = count($slides) === $before ? $stalled + 1 : 0;
-            if ($stalled >= 2) break;
+            if ($stalled >= 2) {
+                $run['stop'] = 'no_progress';
+                break;
+            }
         }
         if (count($slides) !== $count) {
-            throw new RuntimeException('模型返回的演示稿格式有误，请重试');
+            $run['stop'] ??= 'call_limit';
+            $publish($options);
+            throw new InvalidArgumentException($run['stop'] === 'point_budget'
+                ? '下次文本调用的预估费用超过预算'
+                : '本轮创作已暂停，已完成页面可以继续使用');
         }
+        $options['smart_run'] = $run;
         $outline = PptDeck::outline($slides);
         $settings = $options['auto_images'] ?? null;
         $jobs = $settings ? PptFigures::automaticPlan($slides, $settings['limit']) : [];
@@ -879,6 +949,15 @@ final class PptStudio
             return true;
         });
         return !$saved || !$jobs;
+    }
+
+    private static function recordSmartIssue(array &$run, string $reason, int $page, int $receiptId, string $providerRequestId): void
+    {
+        $issue = ['code'=>$reason, 'page'=>$page, 'receipt_id'=>$receiptId];
+        $providerRequestId = preg_replace('/[^a-zA-Z0-9._:\-]/', '', $providerRequestId);
+        if ($providerRequestId !== '') $issue['provider_request_id'] = substr($providerRequestId, 0, 128);
+        $run['issue'] = $issue;
+        $run['issues'][] = $issue;
     }
 
     private static function assertNativePages(array $slides): void
@@ -1027,7 +1106,20 @@ final class PptStudio
             $response['outline_requests'] = $options['outline_requests'] ?? [];
             $response['language'] = $options['language'] ?? '';
             $progress = json_decode((string)($workflow['progress'] ?? ''),true) ?: [];
-            $showPartialSmart = $project['status'] === 'failed' && ($options['page_format'] ?? '') === PptSmartHtml::FORMAT && $project['phase'] === 'working';
+            $isSmartHtml = ($options['page_format'] ?? '') === PptSmartHtml::FORMAT;
+            $showPartialSmart = $project['status'] === 'failed' && $isSmartHtml && $project['phase'] === 'working';
+            if ($isSmartHtml) {
+                $response['smart_budget'] = $options['smart_budget'] ?? PptSmartBudget::options([]);
+                $run = $progress['run'] ?? $options['smart_run'] ?? null;
+                if ($run) {
+                    unset($run['issue']['provider_request_id']);
+                    foreach ($run['issues'] ?? [] as $index=>$issue) unset($run['issues'][$index]['provider_request_id']);
+                    $response['smart_run'] = $run;
+                }
+                if ($project['status'] === 'pending' && ($progress['format'] ?? '') === PptSmartHtml::FORMAT) {
+                    $response['slides'] = $progress['rows'] ?? $response['slides'];
+                }
+            }
             if ((in_array($project['status'],self::ACTIVE,true) || $showPartialSmart) && $project['phase'] === 'working'
                 && (int)($progress['attempt'] ?? 0) === (int)$project['attempt']) {
                 $response[$project['stage'] === 'outline' ? 'outline' : 'slides'] = $progress['rows'];
