@@ -34,6 +34,11 @@ final class TaskController extends BaseApiController
         return $this->call(fn($tenant, $user) => PptStudio::render($tenant, $user, (int)($input['id'] ?? 0), (int)($input['revision'] ?? 0), (array)($input['outline'] ?? []), (int)($input['page'] ?? -1), $input['template'] ?? null, (string)($input['instruction'] ?? '')));
     }
 
+    public function outline()
+    {
+        return $this->call(fn($tenant,$user) => PptStudio::startOutline($tenant,$user,$this->request->post('',[],null)));
+    }
+
     public function save()
     {
         $input = $this->request->post('', [], null);
@@ -43,6 +48,16 @@ final class TaskController extends BaseApiController
     public function export()
     {
         return $this->call(fn($tenant,$user) => PptStudio::export($tenant,$user,(int)$this->request->post('id'),(int)$this->request->post('revision')));
+    }
+
+    public function image()
+    {
+        return $this->call(fn($tenant,$user) => PptInput::uploadImage($tenant,$user,$this->request->file('file')));
+    }
+
+    public function illustrate()
+    {
+        return $this->call(fn($tenant,$user) => PptStudio::illustrate($tenant,$user,$this->request->post('',[],null)));
     }
 
     public function template()

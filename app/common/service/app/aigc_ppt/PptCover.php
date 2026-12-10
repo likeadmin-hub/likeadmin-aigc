@@ -31,7 +31,7 @@ final class PptCover
         throw new InvalidArgumentException('所选封面配图模型不可用');
     }
 
-    public static function resolve(array $project, callable $checkpoint): ?array
+    public static function resolve(array $project, callable $checkpoint, string $action = 'ppt_cover'): ?array
     {
         if (!$project['image_model']) return [];
         $current = json_decode($project['cover'], true);
@@ -40,11 +40,11 @@ final class PptCover
         $user = (int)$project['user_id'];
         $id = (int)$project['id'];
         $imageTask = (int)$project['image_id'];
-        $key = 'ppt-cover-' . $id . '-' . (int)$project['attempt'];
-        $request = ['prompt' => '创建一张演示文稿封面用配图。构图简洁，主体突出，不含文字或水印。主题：' . $project['title'], 'quantity' => 1, 'idempotency_key' => $key];
+        $key = ($action === 'ppt_cover' ? 'ppt-cover-' : 'ppt-page-image-') . $id . '-' . (int)$project['attempt'];
+        $request = ['prompt' => '创建一张演示文稿用配图。构图简洁，主体突出，不含文字或水印。主题：' . $project['title'], 'quantity' => 1, 'idempotency_key' => $key];
         if (!$imageTask) {
             $selection = self::selection($tenant, $project['image_model']);
-            $reserved = MarketImage::reserve($tenant, $user, 'ppt_cover', $key, $selection, $request, 1, PptStudio::CODE, PptStudio::TABLE);
+            $reserved = MarketImage::reserve($tenant, $user, $action, $key, $selection, $request, 1, PptStudio::CODE, PptStudio::TABLE);
             $imageTask = (int)$reserved['consumption_id'];
             MarketImage::linkBusinessTask((int)$reserved['app_task_id'], $id);
             $checkpoint(['phase' => 'cover_wait', 'image_id' => $imageTask]);

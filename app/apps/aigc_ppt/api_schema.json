@@ -136,6 +136,30 @@
       "scene": "tenant_admin",
       "need_login": 1,
       "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_ppt.task/outline",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:task:outline",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_ppt.task/image",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:task:image",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_ppt.task/illustrate",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:task:illustrate",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
     }
   ]
 }

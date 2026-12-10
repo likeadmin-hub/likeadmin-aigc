@@ -76,25 +76,51 @@ final class PptStudio
         if ($file !== '') self::pdf($tenant, $user, $file);
         $selection = PptDeck::text($input['model'] ?? '', 100);
         $model = self::precheck($tenant, $user, $selection);
+        $chooseTemplate = $options['workflow'] === 'standard' && isset($input['workflow']);
         $imageModel = PptDeck::text($input['image_model'] ?? '', 100);
         if ($imageModel !== '') PptCover::selection($tenant, $imageModel);
-        return Db::transaction(function () use ($where, $name, $source, $count, $mode, $theme, $file, $model, $imageModel, $options) {
+        return Db::transaction(function () use ($where, $name, $source, $count, $mode, $theme, $file, $model, $imageModel, $options, $chooseTemplate) {
             $now = time();
             $created = Db::name(self::TABLE)->extra('IGNORE')->insert($where + [
                 'title' => PptDeck::text($name ?: $source, 92),
                 'mode' => $mode, 'theme' => $theme, 'page_count' => $count,
                 'model' => (string)$model['id'], 'file_id' => $file, 'file_name' => $name,
                 'source' => $source, 'image_model' => $imageModel, 'cover' => '{}', 'outline' => '[]', 'slides' => '[]', 'result' => '{}',
-                'status' => 'pending', 'stage' => $options['workflow'] === 'smart' ? 'render' : 'outline', 'attempt' => 1,
+                'status' => $chooseTemplate ? 'success' : 'pending', 'stage' => $chooseTemplate ? 'template' : ($options['workflow'] === 'smart' ? 'render' : 'outline'), 'attempt' => 1,
                 'create_time' => $now, 'update_time' => $now,
             ]);
             $project = Db::name(self::TABLE)->where($where)->lock(true)->find();
             if (!$project || (int)$project['delete_time'] !== 0) throw new InvalidArgumentException('项目不存在，请重新创建');
             if ($created) {
                 PptWorkflow::put((int)$project['id'], $options);
-                self::enqueue((int)$project['id'], 1);
+                if (!$chooseTemplate) self::enqueue((int)$project['id'], 1);
             }
             return self::view($project);
+        });
+    }
+
+    public static function startOutline(int $tenant, int $user, array $input): array
+    {
+        $id = (int)($input['id'] ?? 0);
+        $revision = (int)($input['revision'] ?? 0);
+        return Db::transaction(function () use ($tenant,$user,$input,$id,$revision) {
+            $project = self::owned($tenant,$user,$id,true);
+            if ((int)$project['attempt'] !== $revision || in_array($project['status'],self::ACTIVE,true)) return self::view($project);
+            if (!in_array($project['stage'],['template','outline'],true)) throw new InvalidArgumentException('请在大纲阶段修改模板');
+            $options = PptWorkflow::get($id);
+            $options['template'] = PptWorkflow::template($input['template'] ?? $options['template'] ?? 'report');
+            $change = PptDeck::text($input['instruction'] ?? '',800);
+            if ($change !== '') $options['outline_requests'] = array_slice([...($options['outline_requests'] ?? []),$change],-8);
+            $options['outline_request'] = $change;
+            $count = (int)($input['page_count'] ?? $project['page_count']);
+            if ($count < 2 || $count > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
+            if (!empty($input['language'])) $options['language'] = PptDeck::text($input['language'],40);
+            self::precheck($tenant,$user,$project['model']);
+            PptWorkflow::put($id,$options);
+            $values = ['stage'=>'outline','status'=>'pending','attempt'=>$revision+1,'theme'=>$options['template']['theme'],'phase'=>'','page_count'=>$count,'error'=>''];
+            self::update($id,$revision,$values);
+            self::enqueue($id,$revision+1);
+            return self::view(array_replace($project,$values));
         });
     }
 
@@ -106,6 +132,7 @@ final class PptStudio
             if (in_array($project['status'], self::ACTIVE, true)) return self::view($project);
             if ($revision !== (int)$project['attempt']) return self::view($project);
             if ($project['stage'] === 'outline' && $project['status'] !== 'success') throw new InvalidArgumentException('请先生成大纲');
+            if ($project['stage'] === 'template') throw new InvalidArgumentException('请先选择模板并生成大纲');
             $slides = self::decode($project['slides']);
             if ($page >= 0 && (!isset($slides[$page]) || !isset($outline[$page]) || count($slides) !== count($outline) || $outline !== self::decode($project['outline']))) {
                 throw new InvalidArgumentException('大纲已修改，请先生成整份 PPT');
@@ -142,12 +169,19 @@ final class PptStudio
             $project = self::owned($tenant,$user,$id,true);
             if ($revision !== (int)$project['attempt']) throw new InvalidArgumentException('项目已更新，请重新打开后编辑');
             if ($project['status'] !== 'success') throw new InvalidArgumentException('请等待当前任务完成');
+            if ($project['stage'] === 'template') throw new InvalidArgumentException('请先选择模板并生成大纲');
             $outline = PptDeck::outline($rows);
             if (count($outline) > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
             $values = ['attempt' => $revision+1, 'title' => $outline[0]['title'], 'outline' => self::json($outline), 'page_count' => count($outline)];
             if ($project['stage'] === 'render') {
                 $slides = array_map([PptDeck::class,'slide'],$outline,$rows);
+                $ownedAssets = array_column(self::decode($project['slides']),'asset','asset_key');
                 foreach ($slides as $index => $slide) {
+                    $key = PptDeck::text($rows[$index]['asset_key'] ?? '',80);
+                    if ($key !== '') {
+                        $slides[$index]['asset'] = $ownedAssets[$key] ?? PptInput::imageReceipt($tenant,$user,$key);
+                        $slides[$index]['asset_key'] = $key;
+                    }
                     if ($slide['layout'] !== $outline[$index]['layout']) throw new InvalidArgumentException('表格或图表至少需要两行有效数据');
                 }
                 $values += ['slides' => self::json($slides),'result' => '{}','phase' => 'edited'];
@@ -155,6 +189,53 @@ final class PptStudio
             self::update($id,$revision,$values);
             return self::view(array_replace($project,$values));
         });
+    }
+
+    public static function illustrate(int $tenant, int $user, array $input): array
+    {
+        $id = (int)($input['id'] ?? 0);
+        return Db::transaction(function () use ($tenant,$user,$id,$input) {
+            $project = self::owned($tenant,$user,$id,true);
+            $revision = (int)($input['revision'] ?? 0);
+            if ((int)$project['attempt'] !== $revision || in_array($project['status'],self::ACTIVE,true)) return self::view($project);
+            $slides = self::decode($project['slides']);
+            $page = (int)($input['page'] ?? -1);
+            if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset($slides[$page])) throw new InvalidArgumentException('请选择已生成的页面');
+            $model = PptDeck::text($input['model'] ?? '',100,true);
+            PptCover::selection($tenant,$model);
+            $options = PptWorkflow::get($id);
+            $options['illustration'] = ['page'=>$page,'model'=>$model,'prompt'=>PptDeck::text($input['prompt'] ?? '',800),'image_id'=>0,'attempt'=>$revision+1];
+            PptWorkflow::put($id,$options);
+            $values = ['phase'=>'slide_image','attempt'=>$revision+1,'status'=>'pending','error'=>''];
+            self::update($id,$revision,$values);
+            self::enqueue($id,$revision+1);
+            return self::view(array_replace($project,$values));
+        });
+    }
+
+    private static function illustratePage(array $project, array $options, array $slides): bool
+    {
+        $job = $options['illustration'];
+        $page = (int)$job['page'];
+        $id = (int)$project['id'];
+        $attempt = (int)$project['attempt'];
+        $image = array_replace($project,['cover'=>'{}','image_id'=>$job['image_id'],'image_model'=>$job['model'],
+            'title'=>$slides[$page]['title'].' '.$job['prompt'],'attempt'=>$job['attempt']]);
+        $receipt = PptCover::resolve($image, static function (array $checkpoint) use ($id,&$options) {
+            if (isset($checkpoint['image_id'])) {
+                $options['illustration']['image_id'] = $checkpoint['image_id'];
+                PptWorkflow::put($id,$options);
+            }
+        },'ppt_slide_image');
+        if ($receipt === null) return false;
+        $slides[$page]['asset'] = $receipt;
+        $slides[$page]['asset_key'] = bin2hex(random_bytes(12));
+        unset($options['illustration']);
+        Db::transaction(function () use ($id,$attempt,$options,$slides) {
+            PptWorkflow::put($id,$options);
+            self::update($id,$attempt,['slides'=>self::json($slides),'phase'=>'edited','result'=>'{}','status'=>'success']);
+        });
+        return true;
     }
 
     public static function export(int $tenant, int $user, int $id, int $revision): array
@@ -174,7 +255,7 @@ final class PptStudio
         return Db::transaction(function () use ($tenant, $user, $id, $revision) {
             $project = self::owned($tenant, $user, $id, true);
             if ($project['status'] !== 'failed' || (int)$project['attempt'] !== $revision) return self::view($project);
-            if (!in_array($project['phase'], ['export', 'cover_wait'], true)) self::precheck($tenant, $user, $project['model']);
+            if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image'], true)) self::precheck($tenant, $user, $project['model']);
             $values = ['status' => 'pending', 'attempt' => $revision + 1, 'error' => ''];
             if ($project['phase'] === 'working') $values['phase'] = '';
             self::update($id, $revision, $values);
@@ -230,6 +311,7 @@ final class PptStudio
             }
             $options = PptWorkflow::get($id);
             $slides = self::decode($project['slides']);
+            if ($project['phase'] === 'slide_image') return self::illustratePage($project,$options,$slides);
             if (!in_array($project['phase'], ['export','cover_wait'],true)) {
                 $source = self::materials($project,$options);
                 if ($source === null) return false;
@@ -239,7 +321,7 @@ final class PptStudio
                 $outline = self::decode($project['outline']);
                 $target = (int)$project['target_page'];
                 $smart = !$outlineOnly && !$outline && ($options['workflow'] ?? '') === 'smart';
-                $requested = $target >= 0 ? [$outline[$target]] : $outline;
+                $requested = $outlineOnly ? [] : ($target >= 0 ? [$outline[$target]] : $outline);
                 $count = $requested ? count($requested) : (int)$project['page_count'];
                 $auto = !$requested && !empty($options['auto_pages']);
                 $length = $auto ? "2 到 {$count} 页，由内容决定" : "严格 {$count} 页";
@@ -249,6 +331,10 @@ final class PptStudio
                     ? "直接设计完整演示。根据每页内容决定版式和视觉结构 frame（classic/band/rail）。每项包含{$schema}、{$body}"
                     : "按给定页面顺序和版式制作正文，每项包含{$body} 大纲：".self::json($requested));
                 $prompt .= "\n输出严格 JSON 对象，slides 为数组。{$length}。".PptWorkflow::brief($options);
+                if ($outlineOnly && !empty($options['template'])) {
+                    $prompt .= "\n模板约束：".self::json($options['template']);
+                    if ($outline) $prompt .= "\n原大纲：".self::json($outline)."\n本轮修改要求：".($options['outline_request'] ?? '');
+                }
                 if ($target >= 0) $prompt .= "\n当前页面：".self::json($slides[$target])."\n修改要求：".($options['edit_instruction'] ?? '');
                 $prompt .= "\n材料：\n".$source;
                 $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options): array {
@@ -277,7 +363,7 @@ final class PptStudio
                     self::update($id,$attempt,['title' => $generated[0]['title'],'outline' => self::json($generated),'page_count' => count($generated),'status' => 'success','phase' => '','error' => '']);
                     return true;
                 }
-                if ($target >= 0) $slides[$target] = $generated[0];
+                if ($target >= 0) $slides[$target] = $generated[0] + array_intersect_key($slides[$target],array_flip(['asset','asset_key']));
                 else $slides = $generated;
                 $values = ['slides' => self::json($slides),'phase' => 'export'];
                 if ($smart) $values += ['title' => $slides[0]['title'],'outline' => self::json(PptDeck::outline($raw)),'page_count' => count($slides)];
@@ -400,10 +486,19 @@ final class PptStudio
             $options = json_decode((string)($workflow['options'] ?? ''),true) ?: [];
             $response['workflow'] = $options['workflow'] ?? 'standard';
             $response['template'] = $options['template'] ?? null;
+            $response['outline_requests'] = $options['outline_requests'] ?? [];
+            $response['language'] = $options['language'] ?? '';
             $progress = json_decode((string)($workflow['progress'] ?? ''),true) ?: [];
             if (in_array($project['status'],self::ACTIVE,true) && $project['phase'] === 'working' && (int)($progress['attempt'] ?? 0) === (int)$project['attempt']) {
                 $response[$project['stage'] === 'outline' ? 'outline' : 'slides'] = $progress['rows'];
             }
+            foreach ($response['slides'] as &$slide) {
+                if (!empty($slide['asset'])) {
+                    $slide['asset_url'] = PptExport::url($slide['asset'],(int)$project['tenant_id']);
+                    unset($slide['asset']);
+                }
+            }
+            unset($slide);
             $response['cover_url'] = PptExport::url(self::decode($project['cover']), (int)$project['tenant_id']);
             $response['download_url'] = $project['stage'] === 'render' && $project['status'] === 'success'
                 ? PptExport::url(self::decode($project['result']), (int)$project['tenant_id']) : '';

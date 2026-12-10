@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_ppt;
 
 use app\common\service\app\aigc_llm\agent\AgentDocumentReader;
-use app\common\service\open_platform\OpenAssets;
+use app\common\service\open_platform\{OpenAssets, OpenStore};
 use InvalidArgumentException;
 use ZipArchive;
 
@@ -29,6 +29,22 @@ final class PptInput
         }
         $text = $ext === 'pptx' ? self::readPowerPoint($file->getPathname()) : AgentDocumentReader::extract($file->getPathname(), $name);
         return ['name' => $name, 'text' => PptDeck::text($text, PptDeck::MAX_SOURCE, true), 'file_id' => ''];
+    }
+
+    public static function uploadImage(int $tenant, int $user, $file): array
+    {
+        if (!$file || $file->getSize() > AgentDocumentReader::MAX_BYTES) throw new InvalidArgumentException('请选择 10 MB 以内的图片');
+        $size = @getimagesize($file->getPathname());
+        if (!$size || !in_array($size[2],[IMAGETYPE_JPEG,IMAGETYPE_PNG,IMAGETYPE_WEBP],true) || $size[0]*$size[1] > 20000000) throw new InvalidArgumentException('请选择有效的 JPG、PNG 或 WebP 图片');
+        return OpenAssets::upload($tenant,$user,'image');
+    }
+
+    public static function imageReceipt(int $tenant, int $user, string $id): array
+    {
+        $asset = OpenAssets::detail($tenant,$user,$id);
+        if (!in_array($asset['mime'],['image/jpeg','image/png','image/webp'],true)) throw new InvalidArgumentException('图片素材无效');
+        $row = OpenStore::owner('file',$tenant,$user)->where('file_id',$id)->find();
+        return array_intersect_key($row,array_flip(['uri','storage_scope','storage_engine','storage_domain']));
     }
 
     public static function template($file): array

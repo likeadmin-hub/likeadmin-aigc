@@ -31,7 +31,7 @@ final class PptDeck
         if (!is_array($row)) throw new InvalidArgumentException('大纲内容格式有误');
         return [
             'title' => self::text($row['title'] ?? '', 100, true),
-            'summary' => self::text($row['summary'] ?? '', 500),
+            'summary' => self::text($row['summary'] ?? $row['subtitle'] ?? '', 500),
             'layout' => in_array($row['layout'] ?? null, self::LAYOUTS, true) ? $row['layout'] : 'list',
         ];
     }

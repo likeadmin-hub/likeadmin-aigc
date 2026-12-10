@@ -15,7 +15,7 @@ use RuntimeException;
 
 final class PptExport
 {
-    public static function write(array $slides, string $theme, string $path, ?string $cover = null, ?array $customPalette = null): void
+    public static function write(array $slides, string $theme, string $path, ?string $cover = null, ?array $customPalette = null, array $images = []): void
     {
         $palette = $customPalette ?? PptDeck::theme($theme);
         $deck = new PhpPresentation();
@@ -33,24 +33,31 @@ final class PptExport
             self::text($slide, ' ' . str_pad((string)($index + 1), 2, '0', STR_PAD_LEFT), 786, 474, 102, 35, 14, $palette['accent']);
             $isCover = $page['layout'] === 'cover';
             $size = mb_strwidth($page['title']) > 72 ? 25 : ($isCover ? 44 : 32);
-            $width = $isCover && $index === 0 && $cover ? 495 : 820;
+            $image = $images[$index] ?? ($isCover && $index === 0 ? $cover : null);
+            $bodyWidth = $image ? 470 : 820;
+            $width = $image ? 495 : 820;
             $headingX = (int)round(($page['heading_x'] ?? 6) * 9.6);
             $headingY = (int)round(($page['heading_y'] ?? ($isCover ? 25 : 6.5)) * 5.4);
             $width = min($width, 950-$headingX);
             self::text($slide, $page['title'], $headingX, $headingY, $width, $isCover ? 150 : 105, ($page['font_size'] ?? $size), $palette['ink'], true);
             if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+($isCover ? 150 : 102), $width, 68, 17, $palette['accent']);
-            if ($isCover && $index === 0 && $cover) $slide->createDrawingShape()->setPath($cover)->setWidth(350)->setOffsetX(555)->setOffsetY(82);
+            if ($image) {
+                [$imageWidth,$imageHeight] = getimagesize($image);
+                $drawing = $slide->createDrawingShape()->setPath($image)->setOffsetX(555)->setOffsetY(82);
+                if ($imageWidth/$imageHeight >= 350/360) $drawing->setWidth(350);
+                else $drawing->setHeight(360);
+            }
             if ($page['layout'] === 'table') {
-                self::table($slide, $page['rows'], $palette);
+                self::table($slide, $page['rows'], $palette,$bodyWidth);
             } elseif ($page['layout'] === 'chart') {
-                self::chart($slide, $page['chart'], $palette);
+                self::chart($slide, $page['chart'], $palette,$bodyWidth);
             } elseif (!$isCover) {
                 $columns = $page['layout'] === 'compare' ? 2 : 1;
                 foreach ($page['points'] as $i => $point) {
-                    $x = 60 + ($i % $columns) * 425;
+                    $x = 60 + ($i % $columns) * (int)($bodyWidth/2);
                     $y = 218 + intdiv($i, $columns) * ($columns === 1 ? 61 : 103);
                     $prefix = $page['layout'] === 'timeline' ? str_pad((string)($i + 1), 2, '0', STR_PAD_LEFT) . '   ' : '•   ';
-                    self::text($slide, $prefix . $point, $x, $y, $columns === 1 ? 820 : 395, $columns === 1 ? 59 : 100, $columns === 1 ? 19 : 17, $palette['ink']);
+                    self::text($slide, $prefix . $point, $x, $y, $columns === 1 ? $bodyWidth : (int)($bodyWidth/2)-12, $columns === 1 ? 59 : 100, $columns === 1 ? 19 : 17, $palette['ink']);
                 }
             }
         }
@@ -66,23 +73,23 @@ final class PptExport
         $shape->createTextRun($text)->getFont()->setName('Microsoft YaHei')->setSize($size)->setColor(new Color('FF' . $ink))->setBold($bold);
     }
 
-    private static function table($slide, array $rows, array $palette): void
+    private static function table($slide, array $rows, array $palette, int $width): void
     {
         $columns = count($rows[0]);
-        $table = $slide->createTableShape($columns)->setOffsetX(60)->setOffsetY(213)->setWidth(840)->setHeight(235);
+        $table = $slide->createTableShape($columns)->setOffsetX(60)->setOffsetY(213)->setWidth($width)->setHeight(235);
         foreach ($rows as $index => $values) {
             $row = $table->createRow()->setHeight(43);
             foreach ($values as $value) {
-                $cell = $row->nextCell()->setWidth(840 / $columns);
+                $cell = $row->nextCell()->setWidth($width / $columns);
                 if ($index === 0) $cell->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . $palette['panel']));
                 $cell->createTextRun($value)->getFont()->setName('Microsoft YaHei')->setSize(14)->setColor(new Color('FF' . $palette['ink']))->setBold($index === 0);
             }
         }
     }
 
-    private static function chart($slide, array $data, array $palette): void
+    private static function chart($slide, array $data, array $palette, int $width): void
     {
-        $shape = $slide->createChartShape()->setOffsetX(70)->setOffsetY(198)->setWidth(815)->setHeight(272);
+        $shape = $slide->createChartShape()->setOffsetX(70)->setOffsetY(198)->setWidth($width)->setHeight(272);
         $shape->getLegend()->setVisible(false);
         $shape->setIncludeSpreadsheet(true);
         $series = new Series(' ', array_column($data, 'value', 'label'));
@@ -98,8 +105,12 @@ final class PptExport
         $workspace = sys_get_temp_dir() . '/aigc-ppt-' . bin2hex(random_bytes(16));
         if (!mkdir($workspace, 0700)) throw new RuntimeException('无法创建导出文件');
         $temp = $workspace . '/presentation.pptx';
+        $images = [];
         try {
-            self::write($slides, $theme, $temp, $cover, $customPalette);
+            foreach ($slides as $index=>$slide) {
+                if (!empty($slide['asset'])) $images[$index] = PptCover::temporary($slide['asset'],$tenant);
+            }
+            self::write($slides, $theme, $temp, $cover, $customPalette, $images);
             $config = StorageConfigService::getEffectiveConfig($tenant);
             $driver = new Driver($config);
             $file = bin2hex(random_bytes(16)) . '.pptx';
@@ -115,6 +126,7 @@ final class PptExport
                 'file_size' => $size,
             ];
         } finally {
+            foreach ($images as $image) if ($image && is_file($image)) unlink($image);
             if (is_file($temp)) unlink($temp);
             rmdir($workspace);
         }
