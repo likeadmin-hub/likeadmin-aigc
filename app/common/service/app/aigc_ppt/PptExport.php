@@ -25,7 +25,7 @@ final class PptExport
         foreach ($slides as $index => $page) {
             $slide = $index === 0 ? $deck->getActiveSlide() : $deck->createSlide();
             $slide->setBackground((new SlideBackground())->setColor(new Color('FF' . $palette['background'])));
-            $pattern = $palette['pattern'] ?? 'plain';
+            $pattern = $page['layout'] === 'cover' || !empty($page['figures']) ? 'plain' : ($palette['pattern'] ?? 'plain');
             if ($pattern === 'grid' || $pattern === 'rules') {
                 $lineColor = new Color('FF' . $palette['panel']);
                 for ($y = 60; $y < 540; $y += 60) $slide->createLineShape(0,$y,960,$y)->getBorder()->setLineWidth(0.5)->setColor($lineColor);
@@ -43,21 +43,27 @@ final class PptExport
             self::text($slide, ' ' . str_pad((string)($index + 1), 2, '0', STR_PAD_LEFT), 786, 474, 102, 35, 14, $palette['accent']);
             $isCover = $page['layout'] === 'cover';
             $size = mb_strwidth($page['title']) > 72 ? 25 : ($isCover ? 44 : 32);
-            $image = $images[$index] ?? ($isCover && $index === 0 ? $cover : null);
+            $image = empty($page['figures']) ? ($images[$index]['hero'] ?? (is_string($images[$index] ?? null) ? $images[$index] : null)
+                ?? ($isCover && $index === 0 ? $cover : null)) : null;
             $bodyWidth = $image ? 470 : 820;
             $width = $image ? 495 : 820;
             $headingX = (int)round(($page['heading_x'] ?? 6) * 9.6);
             $headingY = (int)round(($page['heading_y'] ?? ($isCover ? 25 : 6.5)) * 5.4);
-            $width = min($width, 950-$headingX);
+            $mediaLeft = $image && ($page['media_side'] ?? '') === 'left' && !in_array($page['layout'], ['table','chart'], true);
+            if ($mediaLeft) $headingX = max(430, $headingX);
+            if ($isCover && !$image) $headingX = min(115, $headingX);
+            $width = max(200, min($width, 900-$headingX));
+            if ($image && !$mediaLeft) $width = min($width, 542-$headingX);
+            $headingSize = min($page['font_size'] ?? $size, max(16, (int)floor($width*2 / max(1,min(58,mb_strwidth($page['title']))))));
+            $headingHeight = $isCover ? 112 : (!empty($page['figures']) ? 66 : 100);
             if (!empty($page['eyebrow'])) self::text($slide,$page['eyebrow'],$headingX,max(0,$headingY-23),$width,21,12,$palette['accent'],true,$bodyFont);
             if (!empty($page['source_label'])) self::text($slide,$page['source_label'],60,490,710,34,11,$palette['ink'],false,$bodyFont);
-            self::text($slide, $page['title'], $headingX, $headingY, $width, $isCover ? 150 : 105, ($page['font_size'] ?? $size), $palette['ink'], true, $headingFont);
-            if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+($isCover ? 150 : 102), $width, 68, 17, $palette['accent'], false, $bodyFont);
-            if ($image) {
-                [$imageWidth,$imageHeight] = getimagesize($image);
-                $drawing = $slide->createDrawingShape()->setPath($image)->setOffsetX(555)->setOffsetY(82);
-                if ($imageWidth/$imageHeight >= 350/360) $drawing->setWidth(350);
-                else $drawing->setHeight(360);
+            self::text($slide, $page['title'], $headingX, $headingY, $width, $headingHeight, $headingSize, $palette['ink'], true, $headingFont);
+            if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+$headingHeight, $width, $isCover ? 68 : 48, 17, $palette['accent'], false, $bodyFont);
+            if ($image) self::image($slide,$image,$mediaLeft ? 58 : 554,82,350,360);
+            if (!empty($page['figures'])) {
+                self::figures($slide,$page['figures'],$images[$index]['figures'] ?? [],$palette);
+                continue;
             }
             if ($page['layout'] === 'table') {
                 self::table($slide, $page['rows'], $palette,$bodyWidth);
@@ -71,11 +77,11 @@ final class PptExport
                     self::text($slide,$metric['detail'],638,$y+55,250,34,11,$palette['ink'],false,$bodyFont);
                 }
             } elseif (!empty($page['scene']['blocks'])) {
-                self::blocks($slide,$page['scene']['blocks'],$palette,(bool)$image);
+                self::blocks($slide,$page['scene']['blocks'],$palette,(bool)$image,$mediaLeft ? 430 : 58);
             } elseif (!$isCover) {
                 $columns = $page['layout'] === 'compare' ? 2 : 1;
                 foreach ($page['points'] as $i => $point) {
-                    $x = 60 + ($i % $columns) * (int)($bodyWidth/2);
+                    $x = ($mediaLeft ? 430 : 60) + ($i % $columns) * (int)($bodyWidth/2);
                     $y = 218 + intdiv($i, $columns) * ($columns === 1 ? 61 : 103);
                     $prefix = $page['layout'] === 'timeline' ? str_pad((string)($i + 1), 2, '0', STR_PAD_LEFT) . '   ' : '•   ';
                     self::text($slide, $prefix . $point, $x, $y, $columns === 1 ? $bodyWidth : (int)($bodyWidth/2)-12, $columns === 1 ? 59 : 100, $columns === 1 ? 19 : 17, $palette['ink'], false, $bodyFont);
@@ -86,11 +92,45 @@ final class PptExport
         if (!is_file($path) || filesize($path) === 0) throw new RuntimeException('PPTX 导出失败');
     }
 
-    private static function blocks($slide, array $blocks, array $palette, bool $withImage): void
+    private static function image($slide, string $path, int $x, int $y, int $width, int $height): void
+    {
+        [$sourceWidth, $sourceHeight] = getimagesize($path);
+        $scale = min($width/$sourceWidth, $height/$sourceHeight);
+        $w = (int)round($sourceWidth*$scale);
+        $h = (int)round($sourceHeight*$scale);
+        $slide->createDrawingShape()->setPath($path)->setWidth($w)
+            ->setOffsetX($x+intdiv($width-$w,2))->setOffsetY($y+intdiv($height-$h,2));
+    }
+
+    private static function figures($slide, array $figures, array $pictures, array $palette): void
+    {
+        $width = intdiv(844, count($figures));
+        foreach ($figures as $i => $figure) {
+            $x = 58 + $i*$width;
+            $picture = $pictures[$figure['id']] ?? null;
+            $y = 160;
+            if ($picture) {
+                self::image($slide,$picture,$x+14,$y,$width-40,175);
+                $y += 190;
+            }
+            $shape = $slide->createRichTextShape()->setOffsetX($x)->setOffsetY($y)->setWidth($width-12)
+                ->setHeight(min(118,470-$y))->setName($figure['id']);
+            $shape->setInsetTop(11)->setInsetLeft(13)->setInsetRight(13)->setInsetBottom(7);
+            $shape->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF'.$palette['panel']));
+            $shape->setAutoFit(\PhpOffice\PhpPresentation\Shape\RichText::AUTOFIT_NORMAL);
+            $ink = new Color('FF'.$palette['ink']);
+            $shape->createTextRun($figure['heading'])->getFont()->setName($palette['heading_font'] ?? 'Microsoft YaHei')->setSize(18)->setBold(true)->setColor($ink);
+            if ($figure['text'] !== '') {
+                $shape->createParagraph()->createTextRun($figure['text'])->getFont()->setName($palette['body_font'] ?? 'Microsoft YaHei')->setSize(13)->setColor($ink);
+            }
+        }
+    }
+
+    private static function blocks($slide, array $blocks, array $palette, bool $withImage, int $left): void
     {
         $areaWidth = $withImage ? 470 : 845;
         foreach ($blocks as $block) {
-            $x = (int)round(58 + $block['col']*$areaWidth/12);
+            $x = (int)round($left + $block['col']*$areaWidth/12);
             $y = (int)round(186 + $block['row']*280/6);
             $width = (int)round($block['w']*$areaWidth/12)-8;
             $height = (int)round($block['h']*280/6)-8;
@@ -159,7 +199,10 @@ final class PptExport
         $images = [];
         try {
             foreach ($slides as $index=>$slide) {
-                if (!empty($slide['asset'])) $images[$index] = PptCover::temporary($slide['asset'],$tenant);
+                if (!empty($slide['asset'])) $images[$index]['hero'] = PptCover::temporary($slide['asset'],$tenant);
+                foreach ($slide['figures'] ?? [] as $figure) {
+                    if (!empty($figure['asset'])) $images[$index]['figures'][$figure['id']] = PptCover::temporary($figure['asset'],$tenant);
+                }
             }
             self::write($slides, $theme, $temp, $cover, $customPalette, $images);
             $config = StorageConfigService::getEffectiveConfig($tenant);
@@ -177,7 +220,9 @@ final class PptExport
                 'file_size' => $size,
             ];
         } finally {
-            foreach ($images as $image) if ($image && is_file($image)) unlink($image);
+            array_walk_recursive($images, static function ($image) {
+                if ($image && is_file($image)) unlink($image);
+            });
             if (is_file($temp)) unlink($temp);
             rmdir($workspace);
         }

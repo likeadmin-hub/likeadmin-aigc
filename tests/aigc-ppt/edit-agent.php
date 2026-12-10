@@ -103,3 +103,25 @@ try {
     $zip->close();
 } finally { unlink($file); }
 echo "Semantic slide blocks, overlap rejection, stable element editing and PowerPoint text export passed\n";
+
+$media = [
+    ['title'=>'城市更新','layout'=>'cover'],
+    ['title'=>'步行网络','layout'=>'compare','figures'=>[
+        ['id'=>'entry','heading'=>'入口','text'=>'入口空间','brief'=>'街景','asset_key'=>'one','asset'=>['uri'=>'first.png']],
+        ['id'=>'exit','heading'=>'出口','text'=>'交通转接','brief'=>'路口','asset_key'=>'two','asset'=>['uri'=>'second.png']],
+    ]],
+];
+$reply = [
+    ['tool'=>'read_pages','pages'=>[2]],
+    ['tool'=>'apply','message'=>'已交换图片','changes'=>[
+        ['op'=>'swap_figure_images','page'=>2,'id'=>'entry','with'=>'exit'],
+        ['op'=>'patch_figure','page'=>2,'id'=>'exit','fields'=>['heading'=>'换乘出口']],
+    ]],
+];
+$result = PptEditAgent::run($media,'',1,'交换图片区块并修改出口标题',[],16,
+    static function () use (&$reply): array { return array_shift($reply); });
+$figures = $result['slides'][1]['figures'];
+if ($figures[0]['asset']['uri'] !== 'second.png' || $figures[1]['asset_key'] !== 'one' || $figures[1]['heading'] !== '换乘出口' || $figures[0]['text'] !== '入口空间') {
+    throw new RuntimeException('局部修改破坏图片资产或未选中的内容');
+}
+echo "Independent figure edits passed\n";

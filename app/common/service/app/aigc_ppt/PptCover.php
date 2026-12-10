@@ -18,7 +18,10 @@ final class PptCover
         $models = [];
         foreach (MarketImage::options($tenant) as $row) {
             if (empty($row['skus'])) continue;
-            $models[] = ['id' => (string)$row['id'], 'label' => (string)$row['name'], 'product_id' => (int)$row['market_product_id']];
+            $models[] = ['id' => (string)$row['id'], 'label' => (string)$row['name'], 'product_id' => (int)$row['market_product_id'],
+                'supports_reference'=>!empty($row['supports_reference_images']),
+                'price_label'=>array_values(array_unique(array_map(static fn(array $sku): string =>
+                    ($sku['settlement_mode'] ?? '') === 'actual_usage' ? 'metered' : (string)$sku['tenant_unit_price'].' / '.($sku['usage_unit_size'] ?? 1).' '.($sku['usage_unit'] ?? ''), $row['skus'])))];
         }
         return $models;
     }
@@ -26,12 +29,12 @@ final class PptCover
     public static function selection(int $tenant, string $value): array
     {
         foreach (self::models($tenant) as $row) {
-            if ($row['id'] === $value) return ['market_product_id' => $row['product_id']];
+            if ($row['id'] === $value) return ['market_product_id' => $row['product_id'], 'supports_reference'=>$row['supports_reference']];
         }
         throw new InvalidArgumentException('所选封面配图模型不可用');
     }
 
-    public static function resolve(array $project, callable $checkpoint, string $action = 'ppt_cover'): ?array
+    public static function resolve(array $project, callable $checkpoint, string $action = 'ppt_cover', ?callable $reserveSlot = null): ?array
     {
         if (!$project['image_model']) return [];
         $current = json_decode($project['cover'], true);
@@ -41,13 +44,21 @@ final class PptCover
         $id = (int)$project['id'];
         $imageTask = (int)$project['image_id'];
         $key = ($action === 'ppt_cover' ? 'ppt-cover-' : 'ppt-page-image-') . $id . '-' . (int)$project['attempt'];
+        if (($project['image_slot'] ?? '') !== '') $key .= '-'.$project['image_slot'];
         $request = ['prompt' => $project['image_brief'] ?? PptPrompts::image($project['title']), 'quantity' => 1, 'idempotency_key' => $key];
+        if (!empty($project['reference_images'])) $request['reference_images'] = $project['reference_images'];
         if (!$imageTask) {
-            $selection = self::selection($tenant, $project['image_model']);
-            $reserved = MarketImage::reserve($tenant, $user, $action, $key, $selection, $request, 1, PptStudio::CODE, PptStudio::TABLE);
-            $imageTask = (int)$reserved['consumption_id'];
-            MarketImage::linkBusinessTask((int)$reserved['app_task_id'], $id);
-            $checkpoint(['phase' => 'cover_wait', 'image_id' => $imageTask]);
+            $reserve = static function () use ($tenant,$user,$action,$key,$project,$request,$id,$checkpoint): int {
+                $selection = self::selection($tenant, $project['image_model']);
+                unset($selection['supports_reference']);
+                $reserved = MarketImage::reserve($tenant, $user, $action, $key, $selection, $request, 1, PptStudio::CODE, PptStudio::TABLE);
+                MarketImage::linkBusinessTask((int)$reserved['app_task_id'], $id);
+                $imageTask = (int)$reserved['consumption_id'];
+                $checkpoint(['phase' => 'cover_wait', 'image_id' => $imageTask]);
+                return $imageTask;
+            };
+            $imageTask = $reserveSlot ? $reserveSlot($reserve) : $reserve();
+            if (!$imageTask) return null;
         }
         $state = AiConsumptionLog::where(['id' => $imageTask, 'tenant_id' => $tenant, 'user_id' => $user])->value('run_status');
         if ($state === 'reserved') MarketImage::submit($imageTask, $request);

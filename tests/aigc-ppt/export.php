@@ -53,3 +53,39 @@ $pages = [];
 foreach (str_split($json,3) as $part) array_push($pages,...$stream->append($part));
 if ($pages !== json_decode($json,true)['slides']) throw new RuntimeException('流式分页丢失内容');
 if ($slides[0]['frame'] !== 'classic') throw new RuntimeException('旧项目默认版式有误');
+
+$media = [
+    PptDeck::slide(['title'=>'新品手机发布会','layout'=>'cover'],['subtitle'=>'移动体验与工业设计','media_side'=>'left','image_brief'=>'产品主视觉']),
+    PptDeck::slide(['title'=>'细节结构','layout'=>'compare'],['figures'=>[
+        ['id'=>'frame','heading'=>'金属边框','text'=>'连续曲面','brief'=>'侧面细节'],
+        ['id'=>'back','heading'=>'磨砂背板','text'=>'表面处理','brief'=>'背板细节'],
+        ['id'=>'lens','heading'=>'镜头模组','text'=>'光学布局','brief'=>'镜头细节'],
+    ]]),
+    $slides[2],
+];
+if (count(\app\common\service\app\aigc_ppt\PptFigures::plan($media, false)) !== 4) throw new RuntimeException('配图计划与页面内容不符');
+$png = tempnam(sys_get_temp_dir(), 'ppt-media-');
+$file = tempnam(sys_get_temp_dir(), 'ppt-smart-');
+try {
+    $fixture = imagecreatetruecolor(960, 540);
+    imagefill($fixture, 0, 0, imagecolorallocate($fixture, 21, 57, 91));
+    imagepng($fixture, $png);
+    PptExport::write($media, 'technology', $file, $png, null, [1 => ['figures'=>array_fill_keys(['frame','back','lens'],$png)]]);
+    $zip = new ZipArchive();
+    if ($zip->open($file) !== true) throw new RuntimeException('Smart 文件不可读取');
+    $page = new DOMDocument();
+    $page->loadXML($zip->getFromName('ppt/slides/slide2.xml'));
+    $namespace = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+    if ($page->getElementsByTagNameNS($namespace,'pic')->length !== 3 || !str_contains($page->textContent,'磨砂背板')) {
+        throw new RuntimeException('图文页缺少单独可编辑的图片或文字对象');
+    }
+    $page->loadXML($zip->getFromName('ppt/slides/slide3.xml'));
+    if (!$page->getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/chart','chart')->length) {
+        throw new RuntimeException('Smart 数据页缺少可编辑的图表');
+    }
+    $zip->close();
+    echo "Smart cover, independent figures and native chart passed\n";
+} finally {
+    unlink($png);
+    unlink($file);
+}

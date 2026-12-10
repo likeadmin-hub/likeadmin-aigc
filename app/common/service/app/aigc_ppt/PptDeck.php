@@ -71,8 +71,12 @@ final class PptDeck
         if (($layout === 'table' && count($rows) < 2) || ($layout === 'chart' && count($chart) < 2)) $layout = 'list';
         $scene = [];
         if (isset($content['scene']) && in_array($layout,['list','compare','timeline'],true)) $scene['scene'] = PptScene::normalize($content['scene']);
+        if (!empty($content['figures']) && in_array($layout, ['list','compare','timeline'], true)) {
+            $scene = ['figures' => PptFigures::normalize($content['figures'])];
+        }
         return $scene + [
             'title' => $outline['title'], 'layout' => $layout,
+            'media_side' => ($content['media_side'] ?? '') === 'left' ? 'left' : 'right',
             'subtitle' => self::text($content['subtitle'] ?? '', 84),
             'points' => $points ?: self::texts([$outline['summary']], 1, 100),
             'rows' => $rows, 'chart' => array_values($chart),

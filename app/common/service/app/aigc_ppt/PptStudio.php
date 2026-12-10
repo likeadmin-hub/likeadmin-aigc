@@ -29,7 +29,7 @@ final class PptStudio
             'workflows' => $policy['modes'], 'templates' => PptWorkflow::TEMPLATES,
             'themes' => PptDeck::THEMES,
             'max_pages' => $policy['max_pages'],
-            'image_models' => array_map(static fn(array $row): array => array_intersect_key($row, array_flip(['id', 'label'])), PptCover::models($tenant)),
+            'image_models' => array_map(static fn(array $row): array => array_intersect_key($row, array_flip(['id', 'label','supports_reference','price_label'])), PptCover::models($tenant)),
             'models' => array_map(static fn(array $option): array => [
                 'id' => (string)$option['id'],
                 'label' => (string)($option['label'] ?? $option['name'] ?? $option['model_code'] ?? $option['id']),
@@ -264,12 +264,12 @@ final class PptStudio
             $values = ['attempt' => $revision+1, 'title' => $outline[0]['title'], 'outline' => self::json($outline), 'page_count' => count($outline)];
             if ($project['stage'] === 'render') {
                 $slides = array_map([PptDeck::class,'slide'],$outline,$rows);
-                $ownedAssets = array_column(self::decode($project['slides']),'asset','asset_key');
+                $ownedAssets = PptFigures::owned(self::decode($project['slides']));
+                $lookup = static fn(string $key): array => PptInput::imageReceipt($tenant,$user,$key);
                 foreach ($slides as $index => $slide) {
-                    $key = PptDeck::text($rows[$index]['asset_key'] ?? '',80);
-                    if ($key !== '') {
-                        $slides[$index]['asset'] = $ownedAssets[$key] ?? PptInput::imageReceipt($tenant,$user,$key);
-                        $slides[$index]['asset_key'] = $key;
+                    PptFigures::attach($slides[$index], $rows[$index], $ownedAssets, $lookup);
+                    foreach ($slide['figures'] ?? [] as $i => $figure) {
+                        PptFigures::attach($slides[$index]['figures'][$i], $rows[$index]['figures'][$i], $ownedAssets, $lookup);
                     }
                     if ($slide['layout'] !== $outline[$index]['layout']) throw new InvalidArgumentException('表格或图表至少需要两行有效数据');
                 }
@@ -289,11 +289,28 @@ final class PptStudio
             if ((int)$project['attempt'] !== $revision || in_array($project['status'],self::ACTIVE,true)) return self::view($project);
             $slides = self::decode($project['slides']);
             $page = (int)($input['page'] ?? -1);
+            if (!empty($input['dismiss']) && $project['phase'] === 'slide_image' && $project['status'] === 'failed') {
+                $options = PptWorkflow::get($id);
+                unset($options['illustration']);
+                PptWorkflow::put($id, $options);
+                $values = ['status'=>'success','phase'=>'edited','attempt'=>$revision+1,'error'=>''];
+                self::update($id, $revision, $values);
+                return self::view(array_replace($project,$values));
+            }
             if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset($slides[$page])) throw new InvalidArgumentException('请选择已生成的页面');
             $model = PptDeck::text($input['model'] ?? '',100,true);
-            PptCover::selection($tenant,$model);
+            $product = PptCover::selection($tenant, $model);
             $options = PptWorkflow::get($id);
-            $options['illustration'] = ['page'=>$page,'model'=>$model,'prompt'=>PptDeck::text($input['prompt'] ?? '',800),'image_id'=>0,'attempt'=>$revision+1];
+            $figureId = PptDeck::text($input['figure'] ?? '',32);
+            if (!empty($input['plan'])) {
+                $jobs = PptFigures::plan($slides, !empty(self::decode($project['cover'])['uri']));
+                if (!$jobs || count($jobs) !== (int)($input['quantity'] ?? 0)) throw new InvalidArgumentException('配图计划已变化，请重新查看');
+            } else {
+                if ($figureId !== '' && !in_array($figureId, array_column($slides[$page]['figures'] ?? [],'id'),true)) throw new InvalidArgumentException('图文区块标识无效');
+                $jobs = [['page'=>$page,'figure'=>$figureId,'prompt'=>PptDeck::text($input['prompt'] ?? '',800)]];
+            }
+            $options['illustration'] = ['jobs'=>$jobs,'cursor'=>0,'model'=>$model,'image_id'=>0,
+                'reference'=>!empty($input['use_reference']) && $product['supports_reference'], 'attempt'=>$revision+1];
             PptWorkflow::put($id,$options);
             $values = ['phase'=>'slide_image','attempt'=>$revision+1,'status'=>'pending','error'=>''];
             self::update($id,$revision,$values);
@@ -305,26 +322,73 @@ final class PptStudio
     private static function illustratePage(array $project, array $options, array $slides): bool
     {
         $job = $options['illustration'];
-        $page = (int)$job['page'];
+        $cursor = (int)($job['cursor'] ?? 0);
+        $jobs = $job['jobs'] ?? [$job]; // Previously queued single-page requests.
+        $item = $jobs[$cursor];
+        $page = (int)$item['page'];
         $id = (int)$project['id'];
         $attempt = (int)$project['attempt'];
-        $image = array_replace($project,['cover'=>'{}','image_id'=>$job['image_id'],'image_model'=>$job['model'],
-            'image_brief'=>PptPrompts::image($slides[$page]['title'],$slides[$page],$options['design'] ?? [],$job['prompt']),'attempt'=>$job['attempt']]);
-        $receipt = PptCover::resolve($image, static function (array $checkpoint) use ($id,&$options) {
-            if (isset($checkpoint['image_id'])) {
-                $options['illustration']['image_id'] = $checkpoint['image_id'];
+        $figureId = $item['figure'] ?? '';
+        $image = array_replace($project, ['cover'=>'{}','image_id'=>$job['image_id'],'image_model'=>$job['model'],
+            'image_brief'=>PptPrompts::image($project['title'], $slides[$page], $options['design'] ?? [], $item['prompt']),
+            'attempt'=>$job['attempt'], 'image_slot'=>isset($job['jobs']) ? (string)$cursor : '']);
+        if (!empty($job['reference'])) {
+            $reference = $slides[0]['asset'] ?? self::decode($project['cover']);
+            if ($reference) $image['reference_images'] = [PptExport::url($reference,(int)$project['tenant_id'])];
+        }
+        $checkpoint = static function (array $values) use ($id,$attempt,$cursor) {
+            Db::transaction(static function () use ($id,$attempt,$cursor,$values) {
+                $options = self::lockIllustration($id,$attempt,$cursor);
+                if (!$options) return;
+                $options['illustration']['image_id'] = $values['image_id'];
+                if (!$values['image_id']) $options['illustration']['terminal_failure'] = true;
                 PptWorkflow::put($id,$options);
-            }
-        },'ppt_slide_image');
+            });
+        };
+        $receipt = PptCover::resolve($image,$checkpoint,'ppt_slide_image',
+            static function (callable $reserve) use ($id,$attempt,$cursor): int {
+                return Db::transaction(static function () use ($id,$attempt,$cursor,$reserve): int {
+                    $options = self::lockIllustration($id,$attempt,$cursor);
+                    if (!$options) return 0;
+                    return (int)$options['illustration']['image_id'] ?: $reserve();
+                });
+            });
         if ($receipt === null) return false;
-        $slides[$page]['asset'] = $receipt;
-        $slides[$page]['asset_key'] = bin2hex(random_bytes(12));
-        unset($options['illustration']);
-        Db::transaction(function () use ($id,$attempt,$options,$slides) {
+        return Db::transaction(static function () use ($id,$attempt,$cursor,$jobs,$receipt,$page,$figureId) {
+            $current = Db::name(self::TABLE)->where(['id'=>$id,'attempt'=>$attempt,'phase'=>'slide_image'])->lock(true)->find();
+            if (!$current) return true;
+            $options = PptWorkflow::get($id);
+            if ((int)($options['illustration']['cursor'] ?? 0) !== $cursor) return false;
+            $slides = self::decode($current['slides']);
+            $target = &$slides[$page];
+            if ($figureId !== '') {
+                $index = array_search($figureId,array_column($target['figures'],'id'),true);
+                if ($index === false) throw new InvalidArgumentException('图文区块标识无效');
+                $target = &$slides[$page]['figures'][$index];
+            }
+            $target['asset'] = $receipt;
+            $target['asset_key'] = bin2hex(random_bytes(12));
+            $finished = $cursor+1 >= count($jobs);
+            if ($finished) unset($options['illustration']);
+            else {
+                $options['illustration']['cursor'] = $cursor+1;
+                $options['illustration']['image_id'] = 0;
+            }
             PptWorkflow::put($id,$options);
-            self::update($id,$attempt,['slides'=>self::json($slides),'phase'=>'edited','result'=>'{}','status'=>'success']);
+            self::update($id,$attempt,['slides'=>self::json($slides),'result'=>'{}','phase'=>$finished ? 'edited' : 'slide_image','status'=>$finished ? 'success' : 'running']);
+            return $finished;
         });
-        return true;
+    }
+
+    private static function lockIllustration(int $id, int $attempt, int $cursor): array
+    {
+        $project = Db::name(self::TABLE)->where([
+            'id'=>$id,'attempt'=>$attempt,'phase'=>'slide_image','status'=>'running','delete_time'=>0,
+        ])->lock(true)->find();
+        if (!$project) return [];
+        $options = PptWorkflow::get($id);
+        $job = $options['illustration'] ?? null;
+        return $job && (int)($job['cursor'] ?? 0) === $cursor ? $options : [];
     }
 
     public static function export(int $tenant, int $user, int $id, int $revision): array
@@ -347,6 +411,14 @@ final class PptStudio
             if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image'], true)) self::precheck($tenant, $user, $project['model']);
             $values = ['status' => 'pending', 'attempt' => $revision + 1, 'error' => ''];
             if ($project['phase'] === 'working') $values['phase'] = '';
+            if ($project['phase'] === 'slide_image') {
+                $opts = PptWorkflow::get($id);
+                if (!empty($opts['illustration']['terminal_failure'])) {
+                    $opts['illustration']['attempt'] = $revision+1;
+                    unset($opts['illustration']['terminal_failure']);
+                    PptWorkflow::put($id,$opts);
+                }
+            }
             if ($project['phase'] === 'agent_run') $values['phase'] = 'agent';
             self::update($id, $revision, $values);
             self::enqueue($id, $revision + 1);
@@ -376,6 +448,7 @@ final class PptStudio
             if ($slide && $row['stage'] === 'render') {
                 $slide = self::slideForDisplay($slide, $tenant);
                 unset($slide['notes'], $slide['image_brief'], $slide['asset_key']);
+                foreach ($slide['figures'] ?? [] as $i => $_) unset($slide['figures'][$i]['brief'], $slide['figures'][$i]['asset_key']);
                 $palette = isset($settings['design']) ? PptDesign::palette($settings['design'])
                     : ($settings['template']['palette'] ?? PptDeck::theme($row['theme']));
                 $card['preview'] = ['slide' => $slide, 'theme' => $palette, 'cover_url' => PptExport::url(self::decode($row['cover']), $tenant)];
@@ -419,7 +492,7 @@ final class PptStudio
         try {
             $tenant = (int)$project['tenant_id'];
             $user = (int)$project['user_id'];
-            if ($project['status'] === 'pending' && $project['phase'] !== 'export' && AppAccessService::assertTenantCanUse($tenant, self::CODE, $user)) {
+            if (($project['status'] === 'pending' || $project['phase'] === 'slide_image') && $project['phase'] !== 'export' && AppAccessService::assertTenantCanUse($tenant, self::CODE, $user)) {
                 throw new InvalidArgumentException('当前应用不可用');
             }
             $options = PptWorkflow::get($id);
@@ -479,6 +552,13 @@ final class PptStudio
                         $raw['frame'] = $options['template']['frame'];
                         $raw = array_replace($raw,$options['template']['headings'][$target >= 0 ? $target : $i] ?? []);
                     }
+                    if ($smart) {
+                        // Reserve space for the content, including when the optional image is absent.
+                        $raw['heading_x'] = min(12, max(5, (float)($raw['heading_x'] ?? 6)));
+                        $raw['heading_y'] = $plan['layout'] === 'cover' ? 27 : 7;
+                        $raw['font_size'] = min((int)($raw['font_size'] ?? ($plan['layout'] === 'cover' ? 44 : 30)),
+                            mb_strwidth($plan['title']) > 52 ? 28 : 48);
+                    }
                     $slide = PptDeck::slide($plan,$raw);
                     if ($slide['layout'] !== $plan['layout']) throw new InvalidArgumentException('本页缺少有效的图表或表格数据，请补充材料后重试');
                     PptDeck::checkChartEvidence($slide,$evidence);
@@ -508,14 +588,21 @@ final class PptStudio
                     self::update($id,$attempt,['title' => $generated[0]['title'],'outline' => self::json($generated),'page_count' => count($generated),'status' => 'success','phase' => '','error' => '']);
                     return true;
                 }
-                if ($target >= 0) $slides[$target] = $generated[0] + array_intersect_key($slides[$target],array_flip(['asset','asset_key']));
+                if ($target >= 0) {
+                    $old = $slides[$target];
+                    $slides[$target] = $generated[0] + array_intersect_key($old,array_flip(['asset','asset_key']));
+                    $oldFigures = array_column($old['figures'] ?? [],null,'id');
+                    foreach ($slides[$target]['figures'] ?? [] as $i => $figure) {
+                        $slides[$target]['figures'][$i] += array_intersect_key($oldFigures[$figure['id']] ?? [],array_flip(['asset','asset_key']));
+                    }
+                }
                 else $slides = $generated;
                 $values = ['slides' => self::json($slides),'phase' => 'export'];
                 if ($smart) $values += ['title' => $slides[0]['title'],'outline' => self::json(PptDeck::outline($raw)),'page_count' => count($slides)];
                 if (!self::update($id,$attempt,$values)) return true;
                 $project = array_replace($project,$values);
             }
-            $project['image_brief'] = PptPrompts::image($project['title'],$slides[0] ?? [],$options['design'] ?? []);
+            $project['image_brief'] = PptPrompts::image($project['title'],$slides[0] ?? [],$options['design'] ?? [],$slides[0]['image_brief'] ?? '');
             $cover = PptCover::resolve($project, static fn(array $values) => self::update($id, $attempt, $values));
             if ($cover === null) return false;
             self::update($id, $attempt, ['cover' => self::json($cover), 'phase' => 'export']);
@@ -634,6 +721,12 @@ final class PptStudio
             $slide['asset_url'] = PptExport::url($slide['asset'], $tenant);
             unset($slide['asset']);
         }
+        foreach ($slide['figures'] ?? [] as $i => $figure) {
+            if (!empty($figure['asset'])) {
+                $slide['figures'][$i]['asset_url'] = PptExport::url($figure['asset'], $tenant);
+                unset($slide['figures'][$i]['asset']);
+            }
+        }
         return $slide;
     }
 
@@ -648,6 +741,11 @@ final class PptStudio
             $response['editing_with_agent'] = in_array($project['phase'],['agent','agent_run'],true) && in_array($project['status'],self::ACTIVE,true);
             $response['agent_turns'] = $options['agent_turns'] ?? [];
             $response['usage'] = $options['usage'] ?? null;
+            if ($project['phase'] === 'slide_image' && !empty($options['illustration'])) {
+                $illustration = $options['illustration'];
+                $response['illustration'] = ['done'=>(int)($illustration['cursor'] ?? 0),'total'=>count($illustration['jobs'] ?? [$illustration])];
+            }
+            $response['image_count'] = count(PptFigures::plan($response['slides'], !empty(self::decode($project['cover'])['uri'])));
             $response['directions'] = $options['directions'] ?? [];
             $response['design'] = isset($options['design']) ? PptDesign::palette($options['design']) : null;
             $response['workflow'] = $options['workflow'] ?? 'standard';
