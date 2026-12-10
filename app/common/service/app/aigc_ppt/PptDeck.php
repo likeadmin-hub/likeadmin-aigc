@@ -1,0 +1,83 @@
+<?php
+
+declare(strict_types=1);
+
+namespace app\common\service\app\aigc_ppt;
+
+use InvalidArgumentException;
+
+/** Validated document shared by the workspace and the PowerPoint writer. */
+final class PptDeck
+{
+    public const MAX_PAGES = 16;
+    public const MAX_SOURCE = 30000;
+    public const LAYOUTS = ['cover', 'list', 'compare', 'timeline', 'table', 'chart'];
+    public const THEMES = [
+        'business' => ['background' => 'F3F7FC', 'ink' => '142940', 'accent' => '086A9F', 'panel' => 'DDECF7'],
+        'minimal' => ['background' => 'FAF8F3', 'ink' => '272820', 'accent' => '526C44', 'panel' => 'E8EDDF'],
+        'technology' => ['background' => '111E35', 'ink' => 'F5F8FD', 'accent' => '64DEEF', 'panel' => '233651'],
+    ];
+
+    public static function outline(array $rows, ?int $expected = null): array
+    {
+        if (!array_is_list($rows) || count($rows) < 2 || count($rows) > self::MAX_PAGES || ($expected !== null && count($rows) !== $expected)) {
+            throw new InvalidArgumentException('大纲页数不符合要求');
+        }
+        return array_map(static function ($row): array {
+            if (!is_array($row)) throw new InvalidArgumentException('大纲内容格式有误');
+            return [
+                'title' => self::text($row['title'] ?? '', 100, true),
+                'summary' => self::text($row['summary'] ?? '', 500),
+                'layout' => in_array($row['layout'] ?? null, self::LAYOUTS, true) ? $row['layout'] : 'list',
+            ];
+        }, $rows);
+    }
+
+    public static function slide(array $outline, array $content): array
+    {
+        $points = self::texts($content['points'] ?? [], 4, 100);
+        $rows = [];
+        foreach (array_slice(is_array($content['rows'] ?? null) ? $content['rows'] : [], 0, 5) as $row) {
+            $cells = self::texts($row, 4, 30);
+            if ($cells) $rows[] = $cells;
+        }
+        if ($rows) {
+            $columns = count($rows[0]);
+            $rows = array_values(array_filter($rows, static fn(array $row): bool => count($row) === $columns));
+        }
+        $chart = [];
+        foreach (array_slice(is_array($content['chart'] ?? null) ? $content['chart'] : [], 0, 5) as $row) {
+            if (!is_array($row) || !is_numeric($row['value'] ?? null)) continue;
+            $label = self::text($row['label'] ?? '', 21);
+            $value = (float)$row['value'];
+            if ($label !== '' && is_finite($value) && $value >= 0) $chart[$label] = ['label' => $label, 'value' => $value];
+        }
+        $layout = $outline['layout'];
+        if (($layout === 'table' && count($rows) < 2) || ($layout === 'chart' && count($chart) < 2)) $layout = 'list';
+        return [
+            'title' => $outline['title'], 'layout' => $layout,
+            'subtitle' => self::text($content['subtitle'] ?? '', 84),
+            'points' => $points ?: self::texts([$outline['summary']], 1, 100),
+            'rows' => $rows, 'chart' => array_values($chart),
+        ];
+    }
+
+    public static function text(mixed $value, int $limit, bool $required = false): string
+    {
+        $value = is_string($value) ? trim($value) : '';
+        $value = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F]/u', '', $value) ?? '';
+        if ($required && $value === '') throw new InvalidArgumentException('请填写必填内容');
+        return mb_substr($value, 0, $limit);
+    }
+
+    private static function texts(mixed $value, int $count, int $limit): array
+    {
+        if (!is_array($value)) return [];
+        return array_values(array_filter(array_map(static fn($item) => self::text($item, $limit), array_slice($value, 0, $count)), static fn($item) => $item !== ''));
+    }
+
+    public static function theme(string $selection): array
+    {
+        return self::THEMES[$selection] ?? self::THEMES['business'];
+    }
+}

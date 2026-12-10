@@ -1,0 +1,69 @@
+{
+  "app_code": "aigc_ppt",
+  "apis": [
+    {
+      "api_path": "app.aigc_ppt.config/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_ppt:config:detail",
+      "scene": "user",
+      "need_login": 0,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_ppt.task/upload",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:task:upload",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_ppt.task/create",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:task:create",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_ppt.task/render",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:task:render",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_ppt.task/retry",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:task:retry",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_ppt.task/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_ppt:task:detail",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_ppt.task/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_ppt:task:lists",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_ppt.task/delete",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:task:delete",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    }
+  ]
+}

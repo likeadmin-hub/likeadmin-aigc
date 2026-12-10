@@ -24,7 +24,7 @@ final class TenantToolCatalogue
             'aigc_sale_video', 'aigc_story_commerce', 'aigc_store_visit', 'aigc_geo']],
         'portrait' => ['人像摄影', ['aigc_hairstyle', 'aigc_makeup_restyle']],
         'text' => ['文案创作', ['aigc_copywriting', 'aigc_llm']],
-        'studio' => ['工作室', ['aigc_canvas', 'aigc_short_drama']],
+        'studio' => ['工作室', ['aigc_canvas', 'aigc_short_drama', 'aigc_ppt']],
     ];
     private const DEFAULT_RECOMMENDED = ['aigc_image', 'aigc_video', 'aigc_product_suite', 'aigc_product_detail', 'aigc_canvas', 'smart_clip'];
     private const RESERVED_NAMES = ['全部', '推荐', '收藏', '未分类', 'all', 'recommended', 'favorites', 'uncategorized'];

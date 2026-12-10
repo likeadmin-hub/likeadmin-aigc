@@ -1,0 +1,30 @@
+{
+  "code": "aigc_ppt",
+  "name": "AI PPT 工作室",
+  "version": "1.0.0",
+  "require_core": ">=1.0.0",
+  "description": "从主题、文本或文档生成可编辑的演示文稿。",
+  "changelog": "1. 支持主题、文本、文档生成演示文稿。\n2. 支持大纲编辑、逐页预览和 PPTX 下载。",
+  "icon": "resource/image/common/menu_generator.png",
+  "category": "aigc",
+  "cover": "",
+  "is_builtin": 1,
+  "expire_policy": "allow",
+  "sort": 879,
+  "frontends": [
+    "pc"
+  ],
+  "api_prefix": "/app/aigc_ppt",
+  "migrations": "migrations",
+  "frontend_entries": [
+    {
+      "terminal": "pc",
+      "entry_key": "aigc_ppt",
+      "name": "AI PPT 工作室",
+      "path": "/app/aigc_ppt",
+      "icon": "resource/image/common/menu_generator.png",
+      "sort": 94,
+      "status": 1
+    }
+  ]
+}
