@@ -578,11 +578,29 @@ final class PptStudio
                 };
                 $usage = [];
                 $data = self::generate($project,$outlineOnly ? 'ppt_outline' : 'ppt_content',$prompt,$onEvent,$usage);
+                $raw = $data['slides'] ?? null;
+                if ($smart && !$auto && is_array($raw) && array_is_list($raw) && $raw) {
+                    $raw = array_slice($raw, 0, $count);
+                    if (count($raw) < $count) {
+                        $remaining = $count - count($raw);
+                        $titles = self::json(array_column($raw, 'title'));
+                        $extensionUsage = [];
+                        $extension = self::generate($project,'ppt_content',PptPrompts::SMART."\n".PptPrompts::BODY
+                            ."\n".PptWorkflow::brief($options)
+                            ."\n设计方向：".self::json($options['design'] ?? [])
+                            ."\n已有页面标题：".$titles
+                            ."\n只输出 ".$remaining." 张尚未覆盖的新页面，承接上述页面，不要重复标题、重复封面或返回已有页面。"
+                            ."\n输出严格 JSON 对象，slides 数组中必须恰好有 ".$remaining." 项。\n原始材料：\n".$source,
+                            static function () {}, $extensionUsage);
+                        $extra = $extension['slides'] ?? null;
+                        if (is_array($extra) && array_is_list($extra)) $raw = [...$raw, ...array_slice($extra, 0, $remaining)];
+                        foreach ($extensionUsage as $key => $value) $usage[$key] = ($usage[$key] ?? 0) + $value;
+                    }
+                }
                 if ($usage) {
                     $options['usage'] = $usage;
                     PptWorkflow::put($id,$options);
                 }
-                $raw = $data['slides'] ?? null;
                 if (!is_array($raw) || !array_is_list($raw) || ($auto ? count($raw)<2 || count($raw)>$count : count($raw)!==$count)) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
                 $generated = array_map($projector,$raw,array_keys($raw));
                 if ($outlineOnly) {
