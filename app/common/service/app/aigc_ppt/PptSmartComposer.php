@@ -119,6 +119,9 @@ TEXT;
         array_walk_recursive($fields, static function($v) use (&$content){if (is_string($v)) $content .= ' '.$v;});
         $units = '%|％|TOPS|mAh|Hz|GHz|W|GB|TB|mm|MP|英寸|毫安时|瓦|亿元|万元|元|美元|小时|分钟|毫秒|年|倍|万像素';
         preg_match_all('/(?<![\d.])\d+(?:\.\d+)?\s*(?:'.$units.')(?![a-z])/iu',$content,$matches);
+        // Written and numeric quantities in offers or admission limits also need source evidence.
+        preg_match_all('/(?:首批|首轮|首|前)\s*(?:[零〇一二两三四五六七八九十百千万亿]+|[0-9][0-9,]*)\s*(?:名|位|席|份|台|套|件)/u',$content,$quotas);
+        $matches[0] = array_merge($matches[0],$quotas[0]);
         $normalize = static fn(string $v): string => strtolower(str_replace([' ','％'],['','%'],$v));
         $available = $normalize($source);
         foreach (array_unique($matches[0]) as $value) {

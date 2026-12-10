@@ -132,7 +132,7 @@ try {
     $tableXml = $zip->getFromName('ppt/slides/slide1.xml');
     $chartXml = $zip->getFromName('ppt/slides/slide2.xml');
     if (!str_contains($tableXml,'a:tbl') || !str_contains($tableXml,'记录') || !str_contains($chartXml,'c:chart')
-        || !str_contains($chartXml,'样方位置') || !str_contains($chartXml,'秋季复测')) throw new RuntimeException('native evidence and notes missing from same slide');
+        || str_contains($chartXml,'样方位置') || !str_contains($chartXml,'秋季复测')) throw new RuntimeException('native evidence and notes missing from same slide');
     $zip->close();
 } finally {unlink($file);}
 echo "Native chart, table, missing-image caption and editable observations exported\n";
@@ -146,3 +146,18 @@ $fixed=\app\common\service\app\aigc_ppt\PptSmartComposer::compose($rows,$project
 });
 if ($fixed[0]['layout']!=='cover'||count($fixed[1]['scene']['blocks'])!==2||$fixed[2]['scene']['visuals'][0]['col']!==0)throw new RuntimeException('Smart creation produced plain outline');
 echo "Direct Smart creation, sourced repair and picture geometry passed\n";
+
+$photoScene = \app\common\service\app\aigc_ppt\PptScene::placeImage($fixed[1]);
+if (array_column($photoScene['blocks'],'id') !== array_column($fixed[1]['scene']['blocks'],'id')
+    || array_column($photoScene['blocks'],'text') !== array_column($fixed[1]['scene']['blocks'],'text')
+    || array_column($photoScene['blocks'],'row') !== [0,3]
+    || !in_array('image',array_column($photoScene['visuals'],'type'),true)) throw new RuntimeException('Agent photo missing its own space');
+$geometry = \app\common\service\app\aigc_ppt\PptScene::imageFreeBlocks($mixed['scene']);
+if ($geometry !== ['observed'=>['col'=>7,'row'=>0,'w'=>5,'h'=>6]]) throw new RuntimeException('missing image must keep chart geometry');
+echo "Missing and late image geometry passed\n";
+
+$offer = array_replace($fixed[1], ['subtitle'=>'前一千名参与者可领取礼包']);
+if (\app\common\service\app\aigc_ppt\PptSmartComposer::issue($offer,'活动计划') === ''
+    || \app\common\service\app\aigc_ppt\PptSmartComposer::issue($offer,'前一千名参与者可领取礼包') !== '') {
+    throw new RuntimeException('unsupported eligibility limit');
+}

@@ -19,7 +19,22 @@ TEXT;
 叙事页、对比页与时间线可用 scene={"version":2,"blocks":[...]} 作独立设计。正文区域为 12 列 6 行，坐标从 0 开始，最多六个互不重叠的区块。每块必填 id（小写英文开头的稳定标识）、col、row、w、h（整数，w 至少 3，h 至少 2）、heading、text、style（plain/card/accent）。优先按内容选两栏对比、左大右小、跨栏结论加底部行动等构图。区块内标题和正文要适合实际占位。示例：左侧重点 col=0,row=0,w=7,h=6；右上结论 col=7,row=0,w=5,h=3；右下行动 col=7,row=3,w=5,h=3。写入 scene 时仍给 points 提供相应的简短文本摘要；数据图和表格使用自身的原生字段。
 TEXT;
 
+    // Includes original framework-independent visual and fit rules from Presenton. See presenton/ORIGIN.md.
     public const COMPOSITION = <<<'TEXT'
+- Before choosing visuals, identify what each slide needs to communicate:
+  a concept, process, product, people story, comparison, hierarchy, timeline,
+  quote, qualitative insight, or quantitative relationship.
+- Do not force data visualization into decks whose value is strategic,
+  educational, narrative, conceptual, operational, or design-oriented. Use
+  charts only when quantitative evidence materially improves the slide.
+- Use generated images only for genuinely photographic, illustrative, or
+  atmospheric storytelling. Do not fill a data-driven deck with decorative
+  images while omitting the charts needed to support its conclusions.
+- Preserve the user's important facts, evidence, and requested points. When one
+  slide is crowded, redistribute content across the fixed deck, simplify
+  decoration, or use a clearer multi-column structure; do not silently discard
+  substance merely to make the slide sparse.
+只有主题时将未给出的销售安排、权益、日期、技术能力与验证结果写成拟议方案或待确认事项。避免把设想叙述成已发生的事实。
 正文混排的 scene 必须包含 version=2、blocks、visuals。版心横向 12 列、纵向 6 行。blocks 包含 1–6 个文字区块，每块含稳定 id、heading、text、style（plain/card/accent）和整数 col,row,w,h。visuals 含 1–2 个视觉区域，每项也用 col,row,w,h；所有区域从 (0,0) 起算、互不重叠，至少 3 列 2 行。type=image 表示本页主图，同时提供 image_brief 和不依赖图片的简短 caption；type=chart 或 table 使用本页同名原生数据，至少 6 列 4 行，layout 必须相同。视觉区域各类型只能出现一次。区块分别解释观察、原因、影响或下一步，结论不能仅复述数字。优先依据内容安排占比与顺序，例如用大区域讲趋势，紧邻放解读，或用两块文字比较方案并在另一侧放图。采用混排时不另填 figures 或 metrics。无真实数据可用定位图文和定性比较，有数据但不需要图片时仅安排数据和结论；封面无需 scene。
 TEXT;
 

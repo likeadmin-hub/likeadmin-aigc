@@ -50,6 +50,54 @@ final class PptScene
         return self::normalize(['version'=>2,'blocks'=>$blocks,'visuals'=>[['type'=>$layout,'col'=>0,'row'=>0,'w'=>8,'h'=>6]]]);
     }
 
+    /** Add a photo to a narrative page whose original scene only allocated text boxes. */
+    public static function placeImage(array $page): array
+    {
+        $scene = $page['scene'] ?? [];
+        $blocks = $scene['blocks'] ?? [];
+        if (!$blocks || count($blocks) > 3 || !empty($scene['visuals']) || !empty($page['figures'])
+            || !in_array($page['layout'], ['list','compare','timeline'], true)) return $scene;
+        $side = ($page['media_side'] ?? '') === 'left' ? 'image-left' : 'image-right';
+        $arranged = PptSmartComposer::arrange($side, $blocks);
+        foreach ($blocks as $i => $block) {
+            $arranged['blocks'][$i] = array_replace($block, array_intersect_key($arranged['blocks'][$i], array_flip(['col','row','w','h'])));
+        }
+        try {
+            return self::normalize($arranged);
+        } catch (InvalidArgumentException $error) {
+            return $scene; // Keep the complete text and use the existing image-and-text renderer.
+        }
+    }
+
+    /** Extend neighbours on one edge into a missing image's rectangle; keep all other evidence in place. */
+    public static function imageFreeBlocks(array $scene): array
+    {
+        $image = array_column($scene['visuals'] ?? [], null, 'type')['image'] ?? null;
+        if (!$image) return [];
+        $best = [];
+        $bestArea = 0;
+        foreach ([['col','w','row','h'], ['row','h','col','w']] as [$main,$size,$cross,$span]) {
+            foreach ([true,false] as $before) {
+                $boxes = [];
+                $area = 0;
+                foreach ($scene['blocks'] as $block) {
+                    $touches = $before ? $block[$main]+$block[$size] === $image[$main] : $image[$main]+$image[$size] === $block[$main];
+                    if (!$touches || $block[$cross] < $image[$cross] || $block[$cross]+$block[$span] > $image[$cross]+$image[$span]) continue;
+                    $box = array_intersect_key($block,array_flip(['col','row','w','h']));
+                    if (!$before) $box[$main] = $image[$main];
+                    $box[$size] += $image[$size];
+                    $boxes[$block['id']] = $box;
+                    $area += $image[$size]*$block[$span];
+                }
+                if ($area > $bestArea) {
+                    $best = $boxes;
+                    $bestArea = $area;
+                }
+            }
+        }
+        return $best;
+    }
+
     public static function normalize(mixed $scene): array
     {
         if (!is_array($scene) || ($scene['version'] ?? null) !== 2 || !is_array($scene['blocks'] ?? null)

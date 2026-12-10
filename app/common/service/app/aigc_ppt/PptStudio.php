@@ -816,6 +816,13 @@ final class PptStudio
 
     private static function slideForDisplay(array $slide, int $tenant): array
     {
+        if (!empty($slide['scene'])) {
+            if (!empty($slide['asset'])) $slide['scene'] = PptScene::placeImage($slide);
+            else {
+                $boxes = PptScene::imageFreeBlocks($slide['scene']);
+                if ($boxes) $slide['image_free_blocks'] = $boxes;
+            }
+        }
         if (!empty($slide['asset'])) {
             $slide['asset_url'] = PptExport::url($slide['asset'], $tenant);
             unset($slide['asset']);

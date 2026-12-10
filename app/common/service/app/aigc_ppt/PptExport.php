@@ -45,6 +45,8 @@ final class PptExport
             $size = mb_strwidth($page['title']) > 72 ? 25 : ($isCover ? 44 : 32);
             $image = empty($page['figures']) ? ($images[$index]['hero'] ?? (is_string($images[$index] ?? null) ? $images[$index] : null)
                 ?? ($isCover && $index === 0 ? $cover : null)) : null;
+            if ($image && !empty($page['scene'])) $page['scene'] = PptScene::placeImage($page);
+            $imageFree = $image ? [] : PptScene::imageFreeBlocks($page['scene'] ?? []);
             $slots = array_column($page['scene']['visuals'] ?? [],null,'type');
             $composed = $slots && (!$image || isset($slots['image'])) && empty($page['metrics']);
             $bodyWidth = $image ? 470 : 820;
@@ -69,7 +71,9 @@ final class PptExport
             self::text($slide, $page['title'], $headingX, $headingY, $width, $headingHeight, $headingSize, $palette['ink'], true, $headingFont);
             if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+$headingHeight, $width, $isCover ? 68 : 48, 17, $palette['accent'], false, $bodyFont);
             if ($composed) {
-                self::blocks($slide,$page['scene']['blocks'],$palette,false,58);
+                $blocks = $page['scene']['blocks'];
+                foreach ($blocks as $i=>$block) $blocks[$i] = array_replace($block,$imageFree[$block['id']] ?? []);
+                self::blocks($slide,$blocks,$palette,false,58);
                 foreach ($slots as $type=>$slot) {
                     $x = 58 + (int)round(845*$slot['col']/12);
                     $y = 186 + (int)round(280*$slot['row']/6);
@@ -81,7 +85,7 @@ final class PptExport
                         self::table($slide,$page['rows'],$palette,$w,$x,$y,$h);
                     } elseif ($image) {
                         self::image($slide,$image,$x,$y,$w,$h);
-                    } else {
+                    } elseif (!$imageFree) {
                         self::text($slide,$slot['caption'],$x,$y,$w,$h,18,$palette['accent'],true,$headingFont);
                     }
                 }
