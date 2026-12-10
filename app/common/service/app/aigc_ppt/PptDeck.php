@@ -78,7 +78,7 @@ final class PptDeck
             'title' => $outline['title'], 'layout' => $layout,
             'media_side' => ($content['media_side'] ?? '') === 'left' ? 'left' : 'right',
             'subtitle' => self::text($content['subtitle'] ?? '', 84),
-            'points' => $points ?: self::texts([$outline['summary']], 1, 100),
+            'points' => $points ?: self::texts([$outline['summary'] ?? ''], 1, 100),
             'rows' => $rows, 'chart' => array_values($chart),
             'heading_x' => max(0,min(55,(float)($content['heading_x'] ?? 6))),
             'heading_y' => max(0,min(65,(float)($content['heading_y'] ?? ($layout === 'cover' ? 25 : 6.5)))),

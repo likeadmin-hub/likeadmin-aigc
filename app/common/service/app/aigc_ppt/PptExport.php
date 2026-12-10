@@ -51,6 +51,7 @@ final class PptExport
             $headingY = (int)round(($page['heading_y'] ?? ($isCover ? 25 : 6.5)) * 5.4);
             $mediaLeft = $image && ($page['media_side'] ?? '') === 'left' && !in_array($page['layout'], ['table','chart'], true);
             if ($mediaLeft) $headingX = max(430, $headingX);
+            elseif ($image) $headingX = min(230, $headingX);
             if ($isCover && !$image) $headingX = min(115, $headingX);
             $width = max(200, min($width, 900-$headingX));
             if ($image && !$mediaLeft) $width = min($width, 542-$headingX);
@@ -96,8 +97,8 @@ final class PptExport
     {
         [$sourceWidth, $sourceHeight] = getimagesize($path);
         $scale = min($width/$sourceWidth, $height/$sourceHeight);
-        $w = (int)round($sourceWidth*$scale);
-        $h = (int)round($sourceHeight*$scale);
+        $w = max(1,(int)round($sourceWidth*$scale));
+        $h = max(1,(int)round($sourceHeight*$scale));
         $slide->createDrawingShape()->setPath($path)->setWidth($w)
             ->setOffsetX($x+intdiv($width-$w,2))->setOffsetY($y+intdiv($height-$h,2));
     }
