@@ -1,0 +1,81 @@
+<?php
+
+declare(strict_types=1);
+
+require dirname(__DIR__, 2).'/vendor/autoload.php';
+
+use app\common\service\app\aigc_ppt\{PptDeck,PptEditAgent,PptExport};
+
+function expect(bool $ok, string $reason): void
+{
+    if (!$ok) throw new RuntimeException($reason);
+}
+$source = '用户提供的用地平衡表，面积单位万平方米。2024年仓储45.2、公园11.2；2027年仓储5.0、公园32.0。';
+$cover = PptDeck::slide(['title'=>'城市更新','layout'=>'cover','summary'=>''],[]);
+$chart = PptDeck::slide(['title'=>'用地对比','layout'=>'chart','summary'=>'折线说明'],[
+    'chart_type'=>'line','chart'=>[['label'=>'2024','value'=>45.2],['label'=>'2027','value'=>5]],
+    'series'=>[['name'=>'仓储','values'=>[45.2,5]],['name'=>'公园','values'=>[11.2,32]]],
+    'unit'=>'万平方米','source_label'=>'用户提供的用地平衡表','notes'=>'保留原备注',
+]);
+PptDeck::checkChartEvidence($chart,$source);
+$chart['asset'] = ['uri'=>'private/fixture.png'];
+$chart['asset_key'] = 'fixture-key';
+$slides = [$cover,$chart];
+$steps = [
+    ['tool'=>'read_source'],['tool'=>'read_pages','pages'=>[2]],
+    ['tool'=>'apply','changes'=>[['op'=>'patch','page'=>2,'fields'=>['title'=>'土地用途转型']]],'message'=>'第二页标题已修改'],
+];
+$call = static function (string $prompt) use (&$steps): array {
+    expect(!str_contains($prompt,'private/fixture.png'),'asset receipt disclosed to model');
+    if (count($steps) === 1) expect(str_contains($prompt,'2027年仓储') && str_contains($prompt,'保留原备注'),'missing tool results');
+    return array_shift($steps);
+};
+$turn = PptEditAgent::run($slides,$source,1,'只改第二页标题',[],16,$call);
+expect($turn['slides'][1] === array_replace($chart,['title'=>'土地用途转型']) && $turn['slides'][0] === $cover,'partial edit changed original data');
+expect($turn['tools'] === ['read_source','read_pages','apply'],'trace missing');
+$steps = [
+    ['tool'=>'read_pages','pages'=>[1,2]],
+    ['tool'=>'apply','changes'=>[['op'=>'insert','page'=>2,'fields'=>['layout'=>'list','title'=>'行动','points'=>['复核材料']]],
+        ['op'=>'move','page'=>3,'to'=>1],['op'=>'delete','page'=>2]],'message'=>'已调整顺序'],
+];
+$turn2 = PptEditAgent::run($turn['slides'],$source,1,'调整页序',[['user'=>'上一轮','assistant'=>$turn['message']]],16,
+    static function (string $prompt) use (&$steps): array {
+        expect(str_contains($prompt,'第二页标题已修改'),'lost conversation history');
+        return array_shift($steps);
+    });
+expect(array_column($turn2['slides'],'title')===['土地用途转型','行动'],'wrong insertion/move/delete order');
+$count = 0;
+try {
+    PptEditAgent::run($slides,$source,1,'修改',[],16,static function () use (&$count): array {
+        $count++;
+        return $count===1 ? ['tool'=>'read_pages','pages'=>[2]] : ['tool'=>'apply','message'=>'完成','changes'=>[
+            ['op'=>'patch','page'=>2,'fields'=>['title'=>'不得部分保存']],['op'=>'patch','page'=>1,'fields'=>['asset'=>[]]]]];
+    });
+    throw new RuntimeException('invalid edit accepted');
+} catch (InvalidArgumentException $e) {
+    expect($count===5 && $slides[1]['title']==='用地对比','budget exceeded or leaked partial edit');
+}
+try {
+    PptDeck::checkChartEvidence($chart,'仅要求介绍城市更新。');
+    throw new RuntimeException('chart without quantitative evidence accepted');
+} catch (InvalidArgumentException $e) {}
+$loss = PptDeck::slide(['title'=>'变化','layout'=>'chart','summary'=>''],[
+    'chart'=>[['label'=>'甲','value'=>-2],['label'=>'乙','value'=>4]],'chart_type'=>'line',
+]);
+PptDeck::checkChartEvidence($loss,'甲为−2，乙为4。');
+expect($loss['chart'][0]['value']===-2.0,'lost negative values');
+$file = tempnam(sys_get_temp_dir(),'ppt-line-');
+try {
+    PptExport::write([$cover,$chart],'minimal',$file);
+    $zip = new ZipArchive();
+    expect($zip->open($file)===true,'invalid PPTX');
+    $chartXml = '';
+    for ($i=0;$i<$zip->numFiles;$i++) {
+        $name = $zip->getNameIndex($i);
+        if (preg_match('~^ppt/charts/chart[^/]*\\.xml$~',$name)) $chartXml .= $zip->getFromIndex($i);
+    }
+    expect(str_contains($chartXml,'lineChart') && str_contains($chartXml,'万平方米') && str_contains($chartXml,'45.2'),'missing editable trend/units');
+    expect(str_contains($zip->getFromName('ppt/slides/slide2.xml'),'用户提供的用地平衡表'),'missing source');
+    $zip->close();
+} finally { unlink($file); }
+echo "Scoped editing tools, atomic edits, bounded repair, conversation, quantitative evidence and native line chart passed\n";

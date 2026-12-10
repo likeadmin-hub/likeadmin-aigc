@@ -8,9 +8,9 @@ use app\common\service\FileService;
 use app\common\service\storage\{Driver, StorageConfigService};
 use PhpOffice\PhpPresentation\{DocumentLayout, IOFactory, PhpPresentation};
 use PhpOffice\PhpPresentation\Shape\Chart\Series;
-use PhpOffice\PhpPresentation\Shape\Chart\Type\Bar;
+use PhpOffice\PhpPresentation\Shape\Chart\Type\{Bar, Line};
 use PhpOffice\PhpPresentation\Slide\Background\Color as SlideBackground;
-use PhpOffice\PhpPresentation\Style\{Color, Fill};
+use PhpOffice\PhpPresentation\Style\{Color, Fill, Outline};
 use RuntimeException;
 
 final class PptExport
@@ -49,6 +49,8 @@ final class PptExport
             $headingX = (int)round(($page['heading_x'] ?? 6) * 9.6);
             $headingY = (int)round(($page['heading_y'] ?? ($isCover ? 25 : 6.5)) * 5.4);
             $width = min($width, 950-$headingX);
+            if (!empty($page['eyebrow'])) self::text($slide,$page['eyebrow'],$headingX,max(0,$headingY-23),$width,21,12,$palette['accent'],true,$bodyFont);
+            if (!empty($page['source_label'])) self::text($slide,$page['source_label'],60,490,710,34,11,$palette['ink'],false,$bodyFont);
             self::text($slide, $page['title'], $headingX, $headingY, $width, $isCover ? 150 : 105, ($page['font_size'] ?? $size), $palette['ink'], true, $headingFont);
             if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+($isCover ? 150 : 102), $width, 68, 17, $palette['accent'], false, $bodyFont);
             if ($image) {
@@ -61,7 +63,7 @@ final class PptExport
                 self::table($slide, $page['rows'], $palette,$bodyWidth);
             } elseif ($page['layout'] === 'chart') {
                 $metrics = $image ? [] : ($page['metrics'] ?? []);
-                self::chart($slide, $page['chart'], $page['series'] ?? [], $palette, $metrics ? 540 : $bodyWidth);
+                self::chart($slide, $page['chart'], $page['series'] ?? [], $palette, $metrics ? 540 : $bodyWidth, $page['chart_type'] ?? 'bar', $page['unit'] ?? '');
                 foreach ($metrics as $i => $metric) {
                     $y = 196 + $i * 91;
                     self::text($slide,$metric['label'],638,$y,250,22,13,$palette['ink'],false,$bodyFont);
@@ -104,21 +106,24 @@ final class PptExport
         }
     }
 
-    private static function chart($slide, array $data, array $groups, array $palette, int $width): void
+    private static function chart($slide, array $data, array $groups, array $palette, int $width, string $type, string $unit): void
     {
         $shape = $slide->createChartShape()->setOffsetX(70)->setOffsetY(198)->setWidth($width)->setHeight(272);
         $shape->getLegend()->setVisible(count($groups) > 0);
         $shape->setIncludeSpreadsheet(true);
         $colors = [$palette['accent'], $palette['secondary'] ?? $palette['ink'], $palette['muted'] ?? $palette['panel']];
         $labels = array_column($data,'label');
-        $bars = new Bar();
+        $plot = $type === 'line' ? new Line() : new Bar();
+        if ($unit !== '') $shape->getPlotArea()->getAxisY()->setTitle($unit);
         foreach ($groups ?: [['name'=>' ', 'values'=>array_column($data,'value')]] as $index => $group) {
             $series = new Series($group['name'],array_combine($labels,$group['values']));
             $series->setShowValue(true);
-            $series->setFill((new Fill())->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF'.$colors[$index])));
-            $bars->addSeries($series);
+            $fill = (new Fill())->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF'.$colors[$index]));
+            $series->setFill($fill);
+            if ($type === 'line') $series->setOutline((new Outline())->setFill($fill)->setWidth(2));
+            $plot->addSeries($series);
         }
-        $shape->getPlotArea()->setType($bars);
+        $shape->getPlotArea()->setType($plot);
     }
 
     public static function store(int $tenant, int $user, int $id, array $slides, string $theme, ?string $cover = null, ?array $customPalette = null): array

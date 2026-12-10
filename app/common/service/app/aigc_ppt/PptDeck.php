@@ -53,12 +53,12 @@ final class PptDeck
             if (!is_array($row) || !is_numeric($row['value'] ?? null)) continue;
             $label = self::text($row['label'] ?? '', 21);
             $value = (float)$row['value'];
-            if ($label !== '' && is_finite($value) && $value >= 0) $chart[$label] = ['label' => $label, 'value' => $value];
+            if ($label !== '' && is_finite($value)) $chart[$label] = ['label' => $label, 'value' => $value];
         }
         $series = [];
         foreach (array_slice((array)($content['series'] ?? []),0,3) as $group) {
             if (!is_array($group) || !is_array($group['values'] ?? null) || count($group['values']) !== count($chart)) continue;
-            $values = array_filter($group['values'],static fn($v) => is_numeric($v) && is_finite((float)$v) && $v>=0);
+            $values = array_filter($group['values'],static fn($v) => is_numeric($v) && is_finite((float)$v));
             if (count($values) === count($chart)) $series[] = ['name'=>self::text($group['name'] ?? '',40),'values'=>array_values(array_map('floatval',$values))];
         }
         $metrics = [];
@@ -78,9 +78,28 @@ final class PptDeck
             'heading_y' => max(0,min(65,(float)($content['heading_y'] ?? ($layout === 'cover' ? 25 : 6.5)))),
             'font_size' => max(16,min(56,(int)($content['font_size'] ?? (mb_strwidth($outline['title']) > 72 ? 25 : ($layout === 'cover' ? 44 : 32))))),
             'metrics' => $metrics, 'series' => $series,
+            'chart_type' => ($content['chart_type'] ?? '') === 'line' ? 'line' : 'bar',
+            'unit' => self::text($content['unit'] ?? '', 24),
+            'source_label' => self::text($content['source_label'] ?? '', 96),
+            'eyebrow' => self::text($content['eyebrow'] ?? '', 45),
             'notes' => self::text($content['notes'] ?? '', 1500),
             'frame' => in_array($content['frame'] ?? '', PptWorkflow::FRAMES, true) ? $content['frame'] : 'classic',
         ];
+    }
+
+    /** Require the data points on a generated quantitative page to be present in the supplied material. */
+    public static function checkChartEvidence(array $page, string $source): void
+    {
+        if ($page['layout'] !== 'chart') return;
+        $normalize = static fn(string $text): string => str_replace(['−','，'],['-',','],mb_convert_kana($text,'n','UTF-8'));
+        preg_match_all('/[+\-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?/u',$normalize($source),$matches);
+        $available = array_map(static fn(string $number): float => (float)str_replace(',','',$number),$matches[0]);
+        $datasets = $page['series'] ? array_column($page['series'],'values') : [array_column($page['chart'],'value')];
+        foreach ($datasets as $values) {
+            foreach ($values as $value) {
+                if (!in_array((float)$value,$available,true)) throw new InvalidArgumentException('材料中找不到图表数值，请核对原始数据');
+            }
+        }
     }
 
     public static function text(mixed $value, int $limit, bool $required = false): string

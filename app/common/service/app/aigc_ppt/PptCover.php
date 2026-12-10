@@ -41,7 +41,7 @@ final class PptCover
         $id = (int)$project['id'];
         $imageTask = (int)$project['image_id'];
         $key = ($action === 'ppt_cover' ? 'ppt-cover-' : 'ppt-page-image-') . $id . '-' . (int)$project['attempt'];
-        $request = ['prompt' => '创建一张演示文稿用配图。构图简洁，主体突出，不含文字或水印。主题：' . $project['title'], 'quantity' => 1, 'idempotency_key' => $key];
+        $request = ['prompt' => $project['image_brief'] ?? PptPrompts::image($project['title']), 'quantity' => 1, 'idempotency_key' => $key];
         if (!$imageTask) {
             $selection = self::selection($tenant, $project['image_model']);
             $reserved = MarketImage::reserve($tenant, $user, $action, $key, $selection, $request, 1, PptStudio::CODE, PptStudio::TABLE);

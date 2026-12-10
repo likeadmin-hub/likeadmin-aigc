@@ -31,6 +31,7 @@ final class TaskController extends BaseApiController
     public function render()
     {
         $input = $this->request->post('', [], null);
+        if (($input['action'] ?? '') === 'assist') return $this->call(fn($tenant,$user) => PptStudio::assist($tenant,$user,$input));
         return $this->call(fn($tenant, $user) => PptStudio::render($tenant, $user, (int)($input['id'] ?? 0), (int)($input['revision'] ?? 0), (array)($input['outline'] ?? []), (int)($input['page'] ?? -1), $input['template'] ?? null, (string)($input['instruction'] ?? '')));
     }
 
