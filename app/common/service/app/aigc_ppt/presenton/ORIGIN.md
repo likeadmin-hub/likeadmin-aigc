@@ -4,3 +4,9 @@ PptPrompts::COMPOSITION incorporates four original bullets from SMART_VISUAL_EVI
 
 - [Smart generation and validation](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/utils/llm_calls/generate_smart_presentation.py)
 - [Smart geometry checks](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/utils/smart_slide_layout.py)
+
+`smart-agent.txt` preserves the upstream Smart assistant's instructions. `smart-agent-tools.json` maps its tool descriptions, aliases, and schema constraints to the marketplace function format. The application applies its existing per-tenant page limit and defers opted-in image generation to its image queue.
+
+- [Smart assistant instructions](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/services/chat/prompts.py#L169)
+- [Smart tool definitions](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/services/chat/tools.py#L386)
+- [Upstream input models](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/services/chat/schemas.py)

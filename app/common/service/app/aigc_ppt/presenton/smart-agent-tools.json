@@ -1,0 +1,296 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "getSmartPresentationContext",
+      "description": "Read Smart deck metadata, fonts, outlines, structure, and live HTML slide previews. Use before new slides, style changes, or multi-slide edits. Prefer includeSlideHtml=false; fetch exact target HTML with getSlideAtIndex.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "includeSlideHtml": {
+            "type": "boolean",
+            "default": false
+          },
+          "maxHtmlCharsPerSlide": {
+            "type": "integer",
+            "default": 0,
+            "minimum": 0,
+            "maximum": 50000,
+            "description": "Optional HTML prefix length per slide. Use 0 for complete HTML when includeSlideHtml is true."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "readSourceDocuments",
+      "description": "Read parsed source documents linked to this presentation when the user asks to use, summarize, quote, or visualize their content.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional focus query for retrieving uploaded/source document content. Use null when the user asks for a general summary."
+          },
+          "maxChars": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 30000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Maximum document text characters to return. Use null for the default."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "query",
+          "maxChars"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "searchSlide",
+      "description": "Search rendered Smart slide text and return matching slide indices and snippets.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "query",
+          "limit"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "getSlideAtIndex",
+      "description": "Read one live Smart HTML slide by zero-based index. Set includeFullContent=true before every edit to receive the complete authoritative html field.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "includeFullContent": {
+            "type": "boolean"
+          },
+          "elementPath": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "componentId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elementOffset": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Discovery offset; null means 0."
+          },
+          "elementLimit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Discovery page size; null means 30."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "index",
+          "includeFullContent",
+          "elementPath",
+          "componentId",
+          "elementOffset",
+          "elementLimit"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "generateAssets",
+      "description": "Generate image or icon assets before inserting new visual URLs into Smart slide HTML.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "icon"
+                  ]
+                },
+                "prompt": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000,
+                  "description": "Image prompt or icon search query."
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "kind",
+                "prompt"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 12
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "assets"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "saveSlide",
+      "description": "Replace or insert one Smart HTML slide. Pass the complete HTML fragment in html. For an edit, first read the slide, keep its design and scripts, and use replaceOldSlideAtIndex=true.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "html": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500000,
+            "description": "Complete replacement HTML fragment for one Smart slide."
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "replaceOldSlideAtIndex": {
+            "type": "boolean"
+          },
+          "speakerNote": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "editPrompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "html",
+          "index",
+          "replaceOldSlideAtIndex"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "deleteSlide",
+      "description": "Delete a Smart slide by zero-based index and reindex the rest.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "index"
+        ]
+      }
+    }
+  }
+]

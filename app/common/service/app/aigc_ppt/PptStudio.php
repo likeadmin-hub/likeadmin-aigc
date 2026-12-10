@@ -183,8 +183,12 @@ final class PptStudio
             if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset($slides[$page])) throw new InvalidArgumentException('请选择已生成的页面');
             $target = $input['target'] ?? '';
             if (!is_string($target)) throw new InvalidArgumentException('所选元素已变化，请重新选择');
-            self::assertNativePages($slides);
-            PptEditAgent::target($slides[$page],$target);
+            $html = isset($slides[$page]['html']);
+            if ($html) {
+                if (str_starts_with($target, 'html:')) PptSmartHtmlAgent::selection($slides[$page]['html'], substr($target, 5));
+                elseif (!in_array($target, ['', 'page'], true)) throw new InvalidArgumentException('所选元素已变化，请重新选择');
+                MarketTextModelRuntimeService::resolveAgentModel($tenant, $project['model']);
+            } else PptEditAgent::target($slides[$page], $target);
             self::precheck($tenant,$user,$project['model']);
             $options = PptWorkflow::get($id);
             $options['agent_request'] = ['page'=>$page,'target'=>$target,'message'=>PptDeck::text($input['instruction'] ?? '',800,true),'previous_phase'=>$project['phase']];
@@ -216,8 +220,10 @@ final class PptStudio
             $outline = self::decode($project['outline']);
             foreach ($slides as $index => &$slide) $slide['summary'] = $outline[$index]['summary'] ?? ($slide['subtitle'] ?? '');
             unset($slide);
-            $reply = PptEditAgent::run($slides,(string)$project['source'],$request['page'],$request['message'],$turns,$limit,
-                static fn(string $prompt): array => self::generate($project,'ppt_edit_agent',$prompt,static function () {}), $request['target'] ?? '', !empty($request['image_model']));
+            $html = isset($slides[0]['html']);
+            $reply = $html ? PptSmartHtmlAgent::run($project,$options,$slides,$limit)
+                : PptEditAgent::run($slides,(string)$project['source'],$request['page'],$request['message'],$turns,$limit,
+                    static fn(string $prompt): array => self::generate($project,'ppt_edit_agent',$prompt,static function () {}), $request['target'] ?? '', !empty($request['image_model']));
             $message = $reply['message'];
             $tools = $reply['tools'];
             if ($reply['changed']) {
@@ -226,7 +232,7 @@ final class PptStudio
                 foreach ($slides as &$slide) unset($slide['summary']);
                 unset($slide);
                 $values = ['status'=>'success','phase'=>'edited','result'=>'{}','slides'=>self::json($slides),'outline'=>self::json($outline),
-                    'title'=>$slides[0]['title'],'page_count'=>count($slides)];
+                    'title'=>$html ? $project['title'] : $slides[0]['title'],'page_count'=>count($slides)];
                 if ($reply['image_job']) {
                     $options['illustration'] = ['jobs'=>[$reply['image_job']],'cursor'=>0,'model'=>$request['image_model'],
                         'image_id'=>0,'attempt'=>$attempt,'reference'=>$request['reference'],'from_agent'=>true];
@@ -296,7 +302,8 @@ final class PptStudio
             if ($revision !== (int)$project['attempt']) throw new InvalidArgumentException('项目已更新，请重新打开后编辑');
             if ($project['status'] !== 'success') throw new InvalidArgumentException('请等待当前任务完成');
             if (in_array($project['stage'],['template','design'],true)) throw new InvalidArgumentException('请先完成设计或模板选择');
-            self::assertNativePages(self::decode($project['slides']));
+            $previous = self::decode($project['slides']);
+            if (isset($previous[0]['html'])) return self::saveSmartHtml($project, $rows, $previous);
             $outline = PptDeck::outline($rows);
             if (count($outline) > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
             $values = ['attempt' => $revision+1, 'title' => $outline[0]['title'], 'outline' => self::json($outline), 'page_count' => count($outline)];
@@ -316,6 +323,37 @@ final class PptStudio
             self::update($id,$revision,$values);
             return self::view(array_replace($project,$values));
         });
+    }
+
+    private static function saveSmartHtml(array $project, array $rows, array $previous): array
+    {
+        $id = (int)$project['id'];
+        $attempt = (int)$project['attempt'];
+        $options = PptWorkflow::get($id);
+        $outline = PptDeck::outline($rows);
+        $limit = max((int)$project['page_count'], PptPolicy::detail((int)$project['tenant_id'])['max_pages']);
+        if (count($outline) > $limit) throw new InvalidArgumentException('超过当前允许的最大页数');
+        $owned = PptFigures::owned($previous) + ($options['html_assets'] ?? []);
+        $slides = [];
+        foreach ($rows as $index=>$row) {
+            $slide = PptSmartHtml::slide((string)($row['html'] ?? ''), $index, $options);
+            $slide['notes'] = PptDeck::text($row['notes'] ?? '', 960);
+            $figures = array_column($row['figures'] ?? [], null, 'id');
+            foreach ($slide['figures'] ?? [] as $i=>$figure) {
+                $key = (string)($figures[$figure['id']]['asset_key'] ?? '');
+                if (isset($owned[$key])) {
+                    $slide['figures'][$i]['asset'] = $owned[$key];
+                    $slide['figures'][$i]['asset_key'] = $key;
+                }
+            }
+            $slides[] = $slide;
+        }
+        $options['html_assets'] = array_slice($owned, 0, 96, true);
+        PptWorkflow::put($id, $options);
+        $values = ['attempt'=>$attempt+1,'page_count'=>count($slides),'slides'=>self::json($slides),
+            'outline'=>self::json(PptDeck::outline($slides)),'result'=>'{}','phase'=>'edited'];
+        self::update($id, $attempt, $values);
+        return self::view(array_replace($project,$values));
     }
 
     public static function illustrate(int $tenant, int $user, array $input): array
