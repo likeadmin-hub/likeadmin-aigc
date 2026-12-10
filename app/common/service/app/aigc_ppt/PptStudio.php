@@ -30,7 +30,7 @@ final class PptStudio
             'models' => array_map(static fn(array $option): array => [
                 'id' => (string)$option['id'],
                 'label' => (string)($option['label'] ?? $option['name'] ?? $option['model_code'] ?? $option['id']),
-            ], MarketTextModelRuntimeService::options($tenant)),
+            ], MarketTextModelRuntimeService::textOptions($tenant)),
         ];
     }
 
