@@ -142,3 +142,32 @@ try {
     throw new RuntimeException('missing selection accepted');
 } catch (InvalidArgumentException) {}
 echo "Selected element restriction and recovery passed\n";
+
+$composition = ['version'=>2,'visuals'=>[
+    ['type'=>'chart','col'=>0,'row'=>0,'w'=>7,'h'=>6],
+    ['type'=>'image','col'=>7,'row'=>0,'w'=>5,'h'=>3,'caption'=>'调查样方']
+], 'blocks'=>[['id'=>'finding','col'=>7,'row'=>3,'w'=>5,'h'=>3,'heading'=>'优先复查','text'=>'记录低水位位置','style'=>'accent']]];
+$sample = PptDeck::smartSlide(['title'=>'湿地调查','layout'=>'chart'],['scene'=>$composition,
+    'chart'=>[['label'=>'春','value'=>16],['label'=>'秋','value'=>24]],'image_brief'=>'调查样方'], '春季16，秋季24');
+expect(count($sample['scene']['visuals']) === 2 && count(\app\common\service\app\aigc_ppt\PptFigures::plan([$sample],false)) === 1,'mixed evidence or photo request missing');
+$apply = ['tool'=>'apply','message'=>'调整版面','changes'=>[['op'=>'patch','page'=>2,'fields'=>['subtitle'=>'按两季读数复查样点']]],
+    'image'=>['page'=>2,'figure'=>'','prompt'=>'水位调查样方']];
+$read = ['tool'=>'read_pages','pages'=>[2]];
+$steps = [$read,$apply];
+$next = static function () use (&$steps): array {return array_shift($steps);};
+$reply = PptEditAgent::run([$cover,$sample],'',1,'补图并修改本页副标题',[],8,$next,'page',true);
+expect($reply['image_job'] === ['page'=>1,'figure'=>'','prompt'=>'水位调查样方'] && $reply['slides'][0] === $cover && $reply['slides'][1]['subtitle'] !== $sample['subtitle'],'combined edit or image target lost');
+foreach ([[$apply,'page',false],[$apply,'title',true],[array_replace($apply,['image'=>['page'=>1,'prompt'=>'图']]),'page',true]] as [$invalid,$target,$enabled]) {
+    $steps = [$read,$invalid,['tool'=>'answer','message'=>'请调整范围']];
+    $rejected = PptEditAgent::run([$cover,$sample],'',1,'改稿',[],8,$next,$target,$enabled);
+    expect(!$rejected['changed'] && !$rejected['image_job'] && $rejected['slides'] === [$cover,$sample],'unauthorized image or partial patch applied');
+}
+$invalid = $composition;
+$invalid['visuals'][0]['w'] = 9;
+try {
+    \app\common\service\app\aigc_ppt\PptScene::normalize($invalid);
+    throw new RuntimeException('overlapping chart and image accepted');
+} catch (InvalidArgumentException) {}
+$fallback = PptDeck::smartSlide(['title'=>'培训计划','layout'=>'chart'],['scene'=>$composition,'chart'=>$sample['chart']], '没有量化数据');
+expect($fallback['layout'] === 'list' && !in_array('chart',array_column($fallback['scene']['visuals'],'type'),true),'unsupported chart survived fallback');
+echo "Composite layout, authorized image, atomic rejection and source fallback passed\n";

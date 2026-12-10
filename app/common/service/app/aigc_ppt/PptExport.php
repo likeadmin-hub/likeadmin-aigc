@@ -45,26 +45,48 @@ final class PptExport
             $size = mb_strwidth($page['title']) > 72 ? 25 : ($isCover ? 44 : 32);
             $image = empty($page['figures']) ? ($images[$index]['hero'] ?? (is_string($images[$index] ?? null) ? $images[$index] : null)
                 ?? ($isCover && $index === 0 ? $cover : null)) : null;
+            $slots = array_column($page['scene']['visuals'] ?? [],null,'type');
+            $composed = $slots && (!$image || isset($slots['image'])) && empty($page['metrics']);
             $bodyWidth = $image ? 470 : 820;
             $width = $image ? 495 : 820;
             $headingX = (int)round(($page['heading_x'] ?? 6) * 9.6);
             $headingY = (int)round(($page['heading_y'] ?? ($isCover ? 25 : 6.5)) * 5.4);
-            $mediaLeft = $image && ($page['media_side'] ?? '') === 'left' && !in_array($page['layout'], ['table','chart'], true);
+            $mediaLeft = !$composed && $image && ($page['media_side'] ?? '') === 'left' && !in_array($page['layout'], ['table','chart'], true);
             if ($mediaLeft) $headingX = max(430, $headingX);
-            elseif ($image) $headingX = min(230, $headingX);
+            elseif (!$composed && $image) $headingX = min(230, $headingX);
             if ($isCover && !$image) $headingX = min(115, $headingX);
             $width = max(200, min($width, 900-$headingX));
-            if ($image && !$mediaLeft) $width = min($width, 542-$headingX);
+            if (!$composed && $image && !$mediaLeft) $width = min($width, 542-$headingX);
             if ($isCover && $image) {
                 $headingX = $mediaLeft ? max(480, $headingX) : $headingX;
                 $width = ($mediaLeft ? 902 : 482) - $headingX;
             }
+            if ($composed) $width = max(200,900-$headingX);
             $headingSize = min($page['font_size'] ?? $size, max(16, (int)floor($width*2 / max(1,min(58,mb_strwidth($page['title']))))));
             $headingHeight = $isCover ? 112 : (!empty($page['figures']) ? 66 : 100);
             if (!empty($page['eyebrow'])) self::text($slide,$page['eyebrow'],$headingX,max(0,$headingY-23),$width,21,12,$palette['accent'],true,$bodyFont);
             if (!empty($page['source_label'])) self::text($slide,$page['source_label'],60,490,710,34,11,$palette['ink'],false,$bodyFont);
             self::text($slide, $page['title'], $headingX, $headingY, $width, $headingHeight, $headingSize, $palette['ink'], true, $headingFont);
             if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+$headingHeight, $width, $isCover ? 68 : 48, 17, $palette['accent'], false, $bodyFont);
+            if ($composed) {
+                self::blocks($slide,$page['scene']['blocks'],$palette,false,58);
+                foreach ($slots as $type=>$slot) {
+                    $x = 58 + (int)round(845*$slot['col']/12);
+                    $y = 186 + (int)round(280*$slot['row']/6);
+                    $w = (int)round(845*$slot['w']/12)-8;
+                    $h = (int)round(280*$slot['h']/6)-8;
+                    if ($type === 'chart') {
+                        self::chart($slide,$page['chart'],$page['series'] ?? [],$palette,$w,$page['chart_type'] ?? 'bar',$page['unit'] ?? '',$x,$y,$h);
+                    } elseif ($type === 'table') {
+                        self::table($slide,$page['rows'],$palette,$w,$x,$y,$h);
+                    } elseif ($image) {
+                        self::image($slide,$image,$x,$y,$w,$h);
+                    } else {
+                        self::text($slide,$slot['caption'],$x,$y,$w,$h,18,$palette['accent'],true,$headingFont);
+                    }
+                }
+                continue;
+            }
             if ($image && $isCover) self::image($slide,$image,$mediaLeft ? 20 : 514,40,426,426);
             elseif ($image) self::image($slide,$image,$mediaLeft ? 58 : 554,82,350,360);
             if (!empty($page['figures'])) {
@@ -167,12 +189,12 @@ final class PptExport
         $shape->createTextRun($text)->getFont()->setName($font)->setSize($size)->setColor(new Color('FF' . $ink))->setBold($bold);
     }
 
-    private static function table($slide, array $rows, array $palette, int $width): void
+    private static function table($slide, array $rows, array $palette, int $width, int $x = 60, int $y = 213, int $height = 235): void
     {
         $columns = count($rows[0]);
-        $table = $slide->createTableShape($columns)->setOffsetX(60)->setOffsetY(213)->setWidth($width)->setHeight(235);
+        $table = $slide->createTableShape($columns)->setOffsetX($x)->setOffsetY($y)->setWidth($width)->setHeight($height);
         foreach ($rows as $index => $values) {
-            $row = $table->createRow()->setHeight(43);
+            $row = $table->createRow()->setHeight(min(43,intdiv($height,count($rows))));
             foreach ($values as $column => $value) {
                 $cellWidth = intdiv(($column+1)*$width,$columns) - intdiv($column*$width,$columns);
                 $cell = $row->nextCell()->setWidth($cellWidth);
@@ -182,9 +204,9 @@ final class PptExport
         }
     }
 
-    private static function chart($slide, array $data, array $groups, array $palette, int $width, string $type, string $unit): void
+    private static function chart($slide, array $data, array $groups, array $palette, int $width, string $type, string $unit, int $x = 70, int $y = 198, int $height = 272): void
     {
-        $shape = $slide->createChartShape()->setOffsetX(70)->setOffsetY(198)->setWidth($width)->setHeight(272);
+        $shape = $slide->createChartShape()->setOffsetX($x)->setOffsetY($y)->setWidth($width)->setHeight($height);
         $shape->getLegend()->setVisible(count($groups) > 0);
         $shape->setIncludeSpreadsheet(true);
         $colors = [$palette['accent'], $palette['secondary'] ?? $palette['ink'], $palette['muted'] ?? $palette['panel']];

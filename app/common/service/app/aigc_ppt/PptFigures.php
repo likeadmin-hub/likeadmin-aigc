@@ -61,7 +61,7 @@ final class PptFigures
                         $jobs[] = ['page'=>$page, 'figure'=>$figure['id'], 'prompt'=>$figure['brief']];
                     }
                 }
-            } elseif (!in_array($slide['layout'], ['chart','table'], true) && !empty($slide['image_brief'])
+            } elseif ((!in_array($slide['layout'], ['chart','table'], true) || in_array('image',array_column($slide['scene']['visuals'] ?? [],'type'),true)) && !empty($slide['image_brief'])
                 && empty($slide['asset']) && !($hasCover && $page === 0 && $slide['layout'] === 'cover')) {
                 $jobs[] = ['page'=>$page, 'figure'=>'', 'prompt'=>$slide['image_brief']];
             }

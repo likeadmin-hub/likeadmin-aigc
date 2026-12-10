@@ -33,6 +33,23 @@ final class PptScene
         }
     }
 
+    /** Pair native evidence with the observations actually supplied for the page. */
+    public static function evidence(string $layout, array $points): ?array
+    {
+        if (!in_array($layout,['chart','table'],true) || !$points || count($points) > 3) return null;
+        $height = intdiv(6,count($points));
+        $blocks = [];
+        foreach ($points as $i=>$point) {
+            $parts = preg_split('/[：:，,。]|(?<=\.)\s/u',$point,2);
+            $heading = trim($parts[0]);
+            $text = trim($parts[1] ?? '');
+            if (!$heading || mb_strwidth($heading)>40 || mb_strwidth($text)>4*$height*7) return null;
+            $blocks[] = ['id'=>'observation-'.($i+1),'col'=>8,'row'=>$i*$height,'w'=>4,'h'=>$height,
+                'heading'=>$heading,'text'=>$text,'style'=>$i === 0 ? 'accent' : 'plain'];
+        }
+        return self::normalize(['version'=>2,'blocks'=>$blocks,'visuals'=>[['type'=>$layout,'col'=>0,'row'=>0,'w'=>8,'h'=>6]]]);
+    }
+
     public static function normalize(mixed $scene): array
     {
         if (!is_array($scene) || ($scene['version'] ?? null) !== 2 || !is_array($scene['blocks'] ?? null)
@@ -44,18 +61,7 @@ final class PptScene
         foreach ($scene['blocks'] as $block) {
             $id = $block['id'] ?? null;
             if (!is_string($id) || !preg_match('/^[a-z][a-z0-9_-]{0,31}$/D',$id) || isset($blocks[$id])) throw new InvalidArgumentException('页面区块标识无效');
-            foreach (['col','row','w','h'] as $key) {
-                if (!isset($block[$key]) || !is_int($block[$key])) throw new InvalidArgumentException('页面区块位置无效');
-            }
-            ['col'=>$col,'row'=>$row,'w'=>$w,'h'=>$h] = $block;
-            if ($col<0 || $row<0 || $w<3 || $h<2 || $col+$w>12 || $row+$h>6) throw new InvalidArgumentException('页面区块超出版心');
-            for ($y=$row; $y<$row+$h; $y++) {
-                for ($x=$col; $x<$col+$w; $x++) {
-                    $cell = $y*12+$x;
-                    if (isset($occupied[$cell])) throw new InvalidArgumentException('页面区块发生重叠');
-                    $occupied[$cell] = true;
-                }
-            }
+            ['col'=>$col,'row'=>$row,'w'=>$w,'h'=>$h] = self::reserve($block,$occupied);
             $heading = PptDeck::text($block['heading'] ?? '',48,true);
             $text = PptDeck::text($block['text'] ?? '',240);
             if (mb_strwidth($heading)>$w*10 || mb_strwidth($text)>$w*$h*7) throw new InvalidArgumentException('区块内容超过版面容量，请精简文字');
@@ -63,6 +69,44 @@ final class PptScene
             if (!in_array($style,['plain','card','accent'],true)) throw new InvalidArgumentException('页面区块样式无效');
             $blocks[$id] = compact('id','col','row','w','h','heading','text','style');
         }
-        return ['version'=>2,'blocks'=>array_values($blocks)];
+        $normalized = ['version'=>2,'blocks'=>array_values($blocks)];
+        if (!isset($scene['visuals'])) return $normalized;
+        if (!is_array($scene['visuals']) || !array_is_list($scene['visuals']) || count($scene['visuals']) > 2) {
+            throw new InvalidArgumentException('视觉区域格式无效');
+        }
+        $visuals = [];
+        foreach ($scene['visuals'] as $visual) {
+            $type = $visual['type'] ?? '';
+            if (!in_array($type,['chart','table','image'],true) || isset($visuals[$type])) throw new InvalidArgumentException('视觉区域类型无效');
+            $box = self::reserve($visual,$occupied);
+            if ($type !== 'image' && ($box['w'] < 6 || $box['h'] < 4)) throw new InvalidArgumentException('数据区域空间不足');
+            $visuals[$type] = $box + ['type'=>$type,'caption'=>PptDeck::text($visual['caption'] ?? '',42,$type === 'image')];
+        }
+        if ($visuals) $normalized['visuals'] = array_values($visuals);
+        return $normalized;
+    }
+
+    public static function fitsLayout(array $scene, string $layout): bool
+    {
+        $types = array_column($scene['visuals'] ?? [],'type');
+        $data = array_values(array_intersect($types,['chart','table']));
+        return $layout !== 'cover' && $data === (in_array($layout,['chart','table'],true) ? [$layout] : []);
+    }
+
+    private static function reserve(array $block, array &$occupied): array
+    {
+        foreach (['col','row','w','h'] as $key) {
+            if (!isset($block[$key]) || !is_int($block[$key])) throw new InvalidArgumentException('页面区块位置无效');
+        }
+        ['col'=>$col,'row'=>$row,'w'=>$w,'h'=>$h] = $block;
+        if ($col<0 || $row<0 || $w<3 || $h<2 || $col+$w>12 || $row+$h>6) throw new InvalidArgumentException('页面区块超出版心');
+        for ($y=$row; $y<$row+$h; $y++) {
+            for ($x=$col; $x<$col+$w; $x++) {
+                $cell = $y*12+$x;
+                if (isset($occupied[$cell])) throw new InvalidArgumentException('页面区块发生重叠');
+                $occupied[$cell] = true;
+            }
+        }
+        return compact('col','row','w','h');
     }
 }

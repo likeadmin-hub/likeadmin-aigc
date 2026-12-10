@@ -70,7 +70,12 @@ final class PptDeck
         $layout = $outline['layout'];
         if (($layout === 'table' && count($rows) < 2) || ($layout === 'chart' && count($chart) < 2)) $layout = 'list';
         $scene = [];
-        if (isset($content['scene']) && in_array($layout,['list','compare','timeline'],true)) $scene['scene'] = PptScene::normalize($content['scene']);
+        if (isset($content['scene']) && $layout !== 'cover') {
+            $candidate = PptScene::normalize($content['scene']);
+            if (PptScene::fitsLayout($candidate,$layout)) {
+                $scene['scene'] = $candidate;
+            }
+        }
         if (!empty($content['figures']) && in_array($layout, ['list','compare','timeline'], true)) {
             $scene = ['figures' => PptFigures::normalize($content['figures'])];
         }
@@ -129,6 +134,10 @@ final class PptDeck
         if ($slide['layout'] === $plan['layout']) {
             try {
                 self::checkChartEvidence($slide, $source);
+                if (empty($slide['scene']) && !$slide['metrics'] && !$slide['image_brief']) {
+                    $scene = PptScene::evidence($slide['layout'],$slide['points']);
+                    if ($scene) $slide['scene'] = $scene;
+                }
                 return $slide;
             } catch (InvalidArgumentException) {
                 // The title and qualitative explanation can still be used.
@@ -136,6 +145,9 @@ final class PptDeck
         }
 
         $plan['layout'] = 'list';
+        if (isset($content['scene']['visuals'])) {
+            $content['scene']['visuals'] = array_values(array_filter($content['scene']['visuals'],static fn(array $v): bool => $v['type'] === 'image'));
+        }
         unset($content['chart'], $content['series'], $content['metrics'], $content['rows'], $content['unit'], $content['source_label']);
         return self::slide($plan, $content);
     }

@@ -179,6 +179,13 @@ final class PptStudio
             self::precheck($tenant,$user,$project['model']);
             $options = PptWorkflow::get($id);
             $options['agent_request'] = ['page'=>$page,'target'=>$target,'message'=>PptDeck::text($input['instruction'] ?? '',800,true),'previous_phase'=>$project['phase']];
+            $model = PptDeck::text($input['image_model'] ?? '',100);
+            if ($model !== '') {
+                if (!in_array($target,['','page'],true) && !str_starts_with($target,'figure:')) throw new InvalidArgumentException('配图超出授权范围');
+                $product = PptCover::selection($tenant,$model);
+                $options['agent_request']['image_model'] = $model;
+                $options['agent_request']['reference'] = !empty($product['supports_reference']);
+            }
             PptWorkflow::put($id,$options);
             $values = ['phase'=>'agent','attempt'=>$attempt+1,'status'=>'pending','error'=>''];
             self::update($id,$attempt,$values);
@@ -187,7 +194,7 @@ final class PptStudio
         });
     }
 
-    private static function editWithAgent(array $project, array $options, array $slides): void
+    private static function editWithAgent(array $project, array $options, array $slides): bool
     {
         $id = (int)$project['id'];
         $attempt = (int)$project['attempt'];
@@ -201,7 +208,7 @@ final class PptStudio
             foreach ($slides as $index => &$slide) $slide['summary'] = $outline[$index]['summary'] ?? ($slide['subtitle'] ?? '');
             unset($slide);
             $reply = PptEditAgent::run($slides,(string)$project['source'],$request['page'],$request['message'],$turns,$limit,
-                static fn(string $prompt): array => self::generate($project,'ppt_edit_agent',$prompt,static function () {}), $request['target'] ?? '');
+                static fn(string $prompt): array => self::generate($project,'ppt_edit_agent',$prompt,static function () {}), $request['target'] ?? '', !empty($request['image_model']));
             $message = $reply['message'];
             $tools = $reply['tools'];
             if ($reply['changed']) {
@@ -211,6 +218,13 @@ final class PptStudio
                 unset($slide);
                 $values = ['status'=>'success','phase'=>'edited','result'=>'{}','slides'=>self::json($slides),'outline'=>self::json($outline),
                     'title'=>$slides[0]['title'],'page_count'=>count($slides)];
+                if ($reply['image_job']) {
+                    $options['illustration'] = ['jobs'=>[$reply['image_job']],'cursor'=>0,'model'=>$request['image_model'],
+                        'image_id'=>0,'attempt'=>$attempt,'reference'=>$request['reference'],'from_agent'=>true];
+                    $values['phase'] = 'slide_image';
+                    $values['status'] = 'running';
+                    $message = '配图任务已提交';
+                }
             }
         } catch (\Throwable $error) {
             $message = self::publicError($error);
@@ -219,10 +233,11 @@ final class PptStudio
         $turns[] = ['user'=>$request['message'],'assistant'=>$message,'tools'=>$tools];
         $options['agent_turns'] = array_slice($turns,-12);
         unset($options['agent_request']);
-        Db::transaction(function () use ($id,$attempt,$values,$options) {
+        return Db::transaction(function () use ($id,$attempt,$values,$options) {
             $saved = Db::name(self::TABLE)->where(['id'=>$id,'attempt'=>$attempt,'delete_time'=>0,'phase'=>'agent_run','status'=>'running'])
                 ->update($values + ['update_time'=>time()]);
             if ($saved) PptWorkflow::put($id,$options);
+            return !$saved || $values['phase'] !== 'slide_image';
         });
     }
 
@@ -303,6 +318,9 @@ final class PptStudio
             $page = (int)($input['page'] ?? -1);
             if (!empty($input['dismiss']) && $project['phase'] === 'slide_image' && $project['status'] === 'failed') {
                 $options = PptWorkflow::get($id);
+                if (!empty($options['illustration']['from_agent'])) {
+                    $options['agent_turns'][array_key_last($options['agent_turns'])]['assistant'] = '已结束配图，页面修改已保留';
+                }
                 unset($options['illustration']);
                 PptWorkflow::put($id, $options);
                 $values = ['status'=>'success','phase'=>'edited','attempt'=>$revision+1,'error'=>''];
@@ -382,6 +400,11 @@ final class PptStudio
             $target['asset_key'] = bin2hex(random_bytes(12));
             $finished = $cursor+1 >= count($jobs);
             $export = $finished && !empty($options['illustration']['export_after']);
+            if ($finished && !empty($options['illustration']['from_agent'])) {
+                $turn = array_key_last($options['agent_turns']);
+                $options['agent_turns'][$turn]['assistant'] = '修改已应用，配图已写入当前页';
+                $options['agent_turns'][$turn]['tools'][] = 'generate_image';
+            }
             if ($finished) unset($options['illustration']);
             else {
                 $options['illustration']['cursor'] = $cursor+1;
@@ -512,8 +535,7 @@ final class PptStudio
             $options = PptWorkflow::get($id);
             $slides = self::decode($project['slides']);
             if ($project['phase'] === 'agent') {
-                self::editWithAgent($project,$options,$slides);
-                return true;
+                return self::editWithAgent($project,$options,$slides);
             }
             if ($project['phase'] === 'slide_image') return self::illustratePage($project,$options,$slides);
             if (!in_array($project['phase'], ['export','cover_wait'],true)) {
@@ -538,7 +560,7 @@ final class PptStudio
                 $count = $requested ? count($requested) : (int)$project['page_count'];
                 $auto = !$requested && !empty($options['auto_pages']);
                 $length = $auto ? "2 到 {$count} 页，由内容决定" : "严格 {$count} 页";
-                $prompt = $outlineOnly ? PptPrompts::OUTLINE : ($smart ? PptPrompts::SMART : '按给定的大纲和版式填充页面内容：'.self::json($requested));
+                $prompt = $outlineOnly ? PptPrompts::OUTLINE : ($smart ? (PptPrompts::SMART."\n".PptPrompts::COMPOSITION) : '按给定的大纲和版式填充页面内容：'.self::json($requested));
                 if (!$outlineOnly) $prompt .= "\n".PptPrompts::BODY;
                 if (!empty($options['design'])) $prompt .= "\n遵循用户选定的字体、布局、配色和视觉方向：".self::json($options['design']);
                 if (!empty($options['design_reference'])) $prompt .= "\n参考作品的设计（只复用视觉特征）：".self::json($options['design_reference']);
@@ -599,7 +621,7 @@ final class PptStudio
                         $remaining = $count - count($raw);
                         $titles = self::json(array_column($raw, 'title'));
                         $extensionUsage = [];
-                        $extension = self::generate($project,'ppt_content',PptPrompts::SMART."\n".PptPrompts::BODY
+                        $extension = self::generate($project,'ppt_content',(PptPrompts::SMART."\n".PptPrompts::COMPOSITION)."\n".PptPrompts::BODY
                             ."\n".PptWorkflow::brief($options)
                             ."\n设计方向：".self::json($options['design'] ?? [])
                             ."\n已有页面标题：".$titles

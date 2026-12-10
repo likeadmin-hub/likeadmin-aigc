@@ -117,3 +117,22 @@ $jobs = \app\common\service\app\aigc_ppt\PptFigures::automaticPlan([
 ],3);
 if (array_column($jobs,'page') !== [0,1,3] || array_column($jobs,'figure') !== ['','east','']) throw new RuntimeException('image allocation exceeded budget or duplicated a page');
 echo "Adaptive comparison and capped automatic illustration passed\n";
+
+$evidence = PptDeck::smartSlide(['title'=>'产线验收','layout'=>'table'],['rows'=>[['项目','状态'],['校准','待复核']],
+    'points'=>['校准：先对准基准标记','记录：保留验收照片']], '产线验收记录');
+if (($evidence['scene']['visuals'][0]['type'] ?? '') !== 'table') throw new RuntimeException('table and observations not composed');
+$mixed = PptDeck::smartSlide(['title'=>'湿地水位','layout'=>'chart'],['chart'=>[['label'=>'春','value'=>16],['label'=>'秋','value'=>24]],
+    'scene'=>['version'=>2,'visuals'=>[['type'=>'chart','col'=>0,'row'=>0,'w'=>7,'h'=>6],['type'=>'image','col'=>7,'row'=>0,'w'=>5,'h'=>3,'caption'=>'样方位置']],
+    'blocks'=>[['id'=>'observed','heading'=>'秋季复测','text'=>'保留同一采样位置','style'=>'card','col'=>7,'row'=>3,'w'=>5,'h'=>3]]]], '春16，秋24');
+$file = tempnam(sys_get_temp_dir(),'ppt-evidence-');
+try {
+    PptExport::write([$evidence,$mixed],'minimal',$file);
+    $zip = new ZipArchive();
+    if ($zip->open($file) !== true) throw new RuntimeException('missing export');
+    $tableXml = $zip->getFromName('ppt/slides/slide1.xml');
+    $chartXml = $zip->getFromName('ppt/slides/slide2.xml');
+    if (!str_contains($tableXml,'a:tbl') || !str_contains($tableXml,'记录') || !str_contains($chartXml,'c:chart')
+        || !str_contains($chartXml,'样方位置') || !str_contains($chartXml,'秋季复测')) throw new RuntimeException('native evidence and notes missing from same slide');
+    $zip->close();
+} finally {unlink($file);}
+echo "Native chart, table, missing-image caption and editable observations exported\n";
