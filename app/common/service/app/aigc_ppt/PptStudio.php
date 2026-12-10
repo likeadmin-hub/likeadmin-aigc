@@ -559,6 +559,7 @@ final class PptStudio
                         $raw['font_size'] = min((int)($raw['font_size'] ?? ($plan['layout'] === 'cover' ? 44 : 30)),
                             mb_strwidth($plan['title']) > 52 ? 28 : 48);
                     }
+                    if ($smart) return PptDeck::smartSlide($plan, $raw, $evidence);
                     $slide = PptDeck::slide($plan,$raw);
                     if ($slide['layout'] !== $plan['layout']) throw new InvalidArgumentException('本页缺少有效的图表或表格数据，请补充材料后重试');
                     PptDeck::checkChartEvidence($slide,$evidence);
@@ -598,7 +599,11 @@ final class PptStudio
                 }
                 else $slides = $generated;
                 $values = ['slides' => self::json($slides),'phase' => 'export'];
-                if ($smart) $values += ['title' => $slides[0]['title'],'outline' => self::json(PptDeck::outline($raw)),'page_count' => count($slides)];
+                if ($smart) {
+                    $outlineRows = array_map(static fn(array $slide, array $input): array =>
+                        ['summary'=>$input['summary'] ?? $slide['subtitle']] + $slide, $slides, $raw);
+                    $values += ['title'=>$slides[0]['title'],'outline'=>self::json(PptDeck::outline($outlineRows)),'page_count'=>count($slides)];
+                }
                 if (!self::update($id,$attempt,$values)) return true;
                 $project = array_replace($project,$values);
             }

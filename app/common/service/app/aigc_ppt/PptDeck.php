@@ -94,6 +94,24 @@ final class PptDeck
         ];
     }
 
+    /** Keep the surrounding Smart deck usable when one proposed data visual lacks evidence. */
+    public static function smartSlide(array $plan, array $content, string $source): array
+    {
+        $slide = self::slide($plan, $content);
+        if ($slide['layout'] === $plan['layout']) {
+            try {
+                self::checkChartEvidence($slide, $source);
+                return $slide;
+            } catch (InvalidArgumentException) {
+                // The title and qualitative explanation can still be used.
+            }
+        }
+
+        $plan['layout'] = 'list';
+        unset($content['chart'], $content['series'], $content['metrics'], $content['rows'], $content['unit'], $content['source_label']);
+        return self::slide($plan, $content);
+    }
+
     /** Require the data points on a generated quantitative page to be present in the supplied material. */
     public static function checkChartEvidence(array $page, string $source): void
     {

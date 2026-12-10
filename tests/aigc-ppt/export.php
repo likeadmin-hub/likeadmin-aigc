@@ -89,3 +89,14 @@ try {
     unlink($png);
     unlink($file);
 }
+
+$plan = ['title'=>'阶段比较','layout'=>'chart','summary'=>'列出需核实的阶段指标'];
+$content = ['chart'=>[['label'=>'第一阶段','value'=>23],['label'=>'第二阶段','value'=>48]],'unit'=>'万元'];
+$fallback = PptDeck::smartSlide($plan,$content,'项目阶段比较');
+if ($fallback['layout'] !== 'list' || $fallback['chart'] || $fallback['unit'] !== '' || !$fallback['points']) {
+    throw new RuntimeException('缺少数据时应保留定性内容并移除无依据的图表');
+}
+if (PptDeck::smartSlide($plan,$content,'第一阶段 23 万元，第二阶段 48 万元')['layout'] !== 'chart') {
+    throw new RuntimeException('有来源的图表不应回退');
+}
+echo "Smart quantitative fallback and chart evidence passed\n";
