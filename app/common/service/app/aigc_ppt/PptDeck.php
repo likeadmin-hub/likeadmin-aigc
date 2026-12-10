@@ -122,6 +122,10 @@ final class PptDeck
             }
         }
         $slide = self::slide($plan, $content);
+        if ($slide['layout'] === 'compare' && empty($slide['scene']) && empty($slide['figures']) && empty($slide['image_brief'])) {
+            $scene = PptScene::comparison($slide['points']);
+            if ($scene) $slide['scene'] = $scene;
+        }
         if ($slide['layout'] === $plan['layout']) {
             try {
                 self::checkChartEvidence($slide, $source);

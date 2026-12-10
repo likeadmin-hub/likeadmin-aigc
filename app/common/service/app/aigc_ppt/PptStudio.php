@@ -88,7 +88,15 @@ final class PptStudio
         $chooseTemplate = $options['workflow'] === 'standard' && isset($input['workflow']);
         $designFirst = $options['workflow'] === 'smart' && !empty($input['design_options']);
         $imageModel = PptDeck::text($input['image_model'] ?? '', 100);
-        if ($imageModel !== '') PptCover::selection($tenant, $imageModel);
+        $imageProduct = $imageModel !== '' ? PptCover::selection($tenant, $imageModel) : [];
+        if (isset($input['auto_image_limit'])) {
+            $limit = filter_var($input['auto_image_limit'], FILTER_VALIDATE_INT);
+            if ($limit === false || $limit < 1 || $limit > PptDeck::MAX_PAGES || $imageModel === '') {
+                throw new InvalidArgumentException('请选择配图模型和有效的配图张数');
+            }
+            $options['auto_images'] = ['model'=>$imageModel, 'limit'=>$limit, 'reference'=>$imageProduct['supports_reference']];
+            $imageModel = ''; // The automatic plan includes the cover in its budget.
+        }
         return Db::transaction(function () use ($where, $name, $source, $count, $mode, $theme, $file, $model, $imageModel, $options, $chooseTemplate, $designFirst) {
             $now = time();
             $created = Db::name(self::TABLE)->extra('IGNORE')->insert($where + [
@@ -163,10 +171,14 @@ final class PptStudio
             $attempt = (int)$project['attempt'];
             if ($attempt !== (int)($input['revision'] ?? 0) || in_array($project['status'],self::ACTIVE,true)) return self::view($project);
             $page = (int)($input['page'] ?? -1);
-            if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset(self::decode($project['slides'])[$page])) throw new InvalidArgumentException('请选择已生成的页面');
+            $slides = self::decode($project['slides']);
+            if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset($slides[$page])) throw new InvalidArgumentException('请选择已生成的页面');
+            $target = $input['target'] ?? '';
+            if (!is_string($target)) throw new InvalidArgumentException('所选元素已变化，请重新选择');
+            PptEditAgent::target($slides[$page],$target);
             self::precheck($tenant,$user,$project['model']);
             $options = PptWorkflow::get($id);
-            $options['agent_request'] = ['page'=>$page,'message'=>PptDeck::text($input['instruction'] ?? '',800,true),'previous_phase'=>$project['phase']];
+            $options['agent_request'] = ['page'=>$page,'target'=>$target,'message'=>PptDeck::text($input['instruction'] ?? '',800,true),'previous_phase'=>$project['phase']];
             PptWorkflow::put($id,$options);
             $values = ['phase'=>'agent','attempt'=>$attempt+1,'status'=>'pending','error'=>''];
             self::update($id,$attempt,$values);
@@ -189,7 +201,7 @@ final class PptStudio
             foreach ($slides as $index => &$slide) $slide['summary'] = $outline[$index]['summary'] ?? ($slide['subtitle'] ?? '');
             unset($slide);
             $reply = PptEditAgent::run($slides,(string)$project['source'],$request['page'],$request['message'],$turns,$limit,
-                static fn(string $prompt): array => self::generate($project,'ppt_edit_agent',$prompt,static function () {}));
+                static fn(string $prompt): array => self::generate($project,'ppt_edit_agent',$prompt,static function () {}), $request['target'] ?? '');
             $message = $reply['message'];
             $tools = $reply['tools'];
             if ($reply['changed']) {
@@ -369,14 +381,16 @@ final class PptStudio
             $target['asset'] = $receipt;
             $target['asset_key'] = bin2hex(random_bytes(12));
             $finished = $cursor+1 >= count($jobs);
+            $export = $finished && !empty($options['illustration']['export_after']);
             if ($finished) unset($options['illustration']);
             else {
                 $options['illustration']['cursor'] = $cursor+1;
                 $options['illustration']['image_id'] = 0;
             }
             PptWorkflow::put($id,$options);
-            self::update($id,$attempt,['slides'=>self::json($slides),'result'=>'{}','phase'=>$finished ? 'edited' : 'slide_image','status'=>$finished ? 'success' : 'running']);
-            return $finished;
+            $phase = $finished ? ($export ? 'export' : 'edited') : 'slide_image';
+            self::update($id,$attempt,['slides'=>self::json($slides),'result'=>'{}','phase'=>$phase,'status'=>$phase === 'edited' ? 'success' : 'running']);
+            return $phase === 'edited';
         });
     }
 
@@ -622,7 +636,24 @@ final class PptStudio
                         ['summary'=>$input['summary'] ?? $slide['subtitle']] + $slide, $slides, $raw);
                     $values += ['title'=>$slides[0]['title'],'outline'=>self::json(PptDeck::outline($outlineRows)),'page_count'=>count($slides)];
                 }
-                if (!self::update($id,$attempt,$values)) return true;
+                if ($target < 0 && isset($options['auto_images'])) {
+                    $settings = $options['auto_images'];
+                    $jobs = PptFigures::automaticPlan($slides, $settings['limit']);
+                    unset($options['auto_images']);
+                    if ($jobs) {
+                        $options['illustration'] = ['jobs'=>$jobs, 'cursor'=>0, 'image_id'=>0, 'attempt'=>$attempt,
+                            'model'=>$settings['model'], 'export_after'=>true,
+                            'reference'=>!empty($settings['reference']) && $slides[0]['layout'] === 'cover'];
+                        $values['phase'] = 'slide_image';
+                    }
+                    $saved = Db::transaction(static function () use ($id,$attempt,$values,$options) {
+                        if (!self::update($id,$attempt,$values)) return false;
+                        PptWorkflow::put($id,$options);
+                        return true;
+                    });
+                    if (!$saved) return true;
+                    if ($jobs) return false;
+                } elseif (!self::update($id,$attempt,$values)) return true;
                 $project = array_replace($project,$values);
             }
             $project['image_brief'] = PptPrompts::image($project['title'],$slides[0] ?? [],$options['design'] ?? [],$slides[0]['image_brief'] ?? '');

@@ -125,3 +125,20 @@ if ($figures[0]['asset']['uri'] !== 'second.png' || $figures[1]['asset_key'] !==
     throw new RuntimeException('局部修改破坏图片资产或未选中的内容');
 }
 echo "Independent figure edits passed\n";
+
+$outside = ['op'=>'patch_block','page'=>2,'id'=>'finding','fields'=>['heading'=>'越界修改']];
+$inside = ['op'=>'patch_block','page'=>2,'id'=>'action','fields'=>['heading'=>'已复核']];
+$round = 0;
+$focused = PptEditAgent::run([$cover,$scenePage],$source,1,'修改选区标题',[],16,
+    static function (string $prompt) use (&$round,$outside,$inside): array {
+        $round++;
+        if ($round === 2) expect(str_contains($prompt,'修改超出所选元素范围'),'missing selection feedback');
+        return ['tool'=>'apply','message'=>'已完成','changes'=>$round === 1 ? [$inside,$outside] : [$inside]];
+    }, 'block:action');
+expect($round === 2 && $focused['slides'][1]['scene']['blocks'][0] === $scenePage['scene']['blocks'][0]
+    && $focused['slides'][1]['scene']['blocks'][1]['heading'] === '已复核','selected edit escaped its scope');
+try {
+    PptEditAgent::target($scenePage,'block:missing');
+    throw new RuntimeException('missing selection accepted');
+} catch (InvalidArgumentException) {}
+echo "Selected element restriction and recovery passed\n";

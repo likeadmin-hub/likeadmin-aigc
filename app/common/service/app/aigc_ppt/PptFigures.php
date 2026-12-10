@@ -68,4 +68,18 @@ final class PptFigures
         }
         return $jobs;
     }
+
+    /** Give each page a visual before spending the remaining slots on detail images. */
+    public static function automaticPlan(array $slides, int $limit): array
+    {
+        $rounds = [];
+        $counts = [];
+        foreach (self::plan($slides, false) as $job) {
+            $page = $job['page'];
+            $round = $counts[$page] ?? 0;
+            $rounds[$round][] = $job;
+            $counts[$page] = $round + 1;
+        }
+        return array_slice(array_merge([], ...$rounds), 0, $limit);
+    }
 }

@@ -55,13 +55,18 @@ final class PptExport
             if ($isCover && !$image) $headingX = min(115, $headingX);
             $width = max(200, min($width, 900-$headingX));
             if ($image && !$mediaLeft) $width = min($width, 542-$headingX);
+            if ($isCover && $image) {
+                $headingX = $mediaLeft ? max(480, $headingX) : $headingX;
+                $width = ($mediaLeft ? 902 : 482) - $headingX;
+            }
             $headingSize = min($page['font_size'] ?? $size, max(16, (int)floor($width*2 / max(1,min(58,mb_strwidth($page['title']))))));
             $headingHeight = $isCover ? 112 : (!empty($page['figures']) ? 66 : 100);
             if (!empty($page['eyebrow'])) self::text($slide,$page['eyebrow'],$headingX,max(0,$headingY-23),$width,21,12,$palette['accent'],true,$bodyFont);
             if (!empty($page['source_label'])) self::text($slide,$page['source_label'],60,490,710,34,11,$palette['ink'],false,$bodyFont);
             self::text($slide, $page['title'], $headingX, $headingY, $width, $headingHeight, $headingSize, $palette['ink'], true, $headingFont);
             if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+$headingHeight, $width, $isCover ? 68 : 48, 17, $palette['accent'], false, $bodyFont);
-            if ($image) self::image($slide,$image,$mediaLeft ? 58 : 554,82,350,360);
+            if ($image && $isCover) self::image($slide,$image,$mediaLeft ? 20 : 514,40,426,426);
+            elseif ($image) self::image($slide,$image,$mediaLeft ? 58 : 554,82,350,360);
             if (!empty($page['figures'])) {
                 self::figures($slide,$page['figures'],$images[$index]['figures'] ?? [],$palette);
                 continue;
@@ -106,16 +111,21 @@ final class PptExport
     private static function figures($slide, array $figures, array $pictures, array $palette): void
     {
         $width = intdiv(844, count($figures));
+        $spread = count($figures) === 1 && !empty($pictures[$figures[0]['id']]);
         foreach ($figures as $i => $figure) {
             $x = 58 + $i*$width;
             $picture = $pictures[$figure['id']] ?? null;
             $y = 160;
-            if ($picture) {
+            if ($spread) {
+                self::image($slide,$picture,$x,160,470,306);
+                $x += 494;
+                $y = 205;
+            } elseif ($picture) {
                 self::image($slide,$picture,$x+14,$y,$width-40,175);
-                $y += 190;
             }
-            $shape = $slide->createRichTextShape()->setOffsetX($x)->setOffsetY($y)->setWidth($width-12)
-                ->setHeight(min(118,470-$y))->setName($figure['id']);
+            if (!$spread && $pictures) $y += 190;
+            $shape = $slide->createRichTextShape()->setOffsetX($x)->setOffsetY($y)->setWidth($spread ? 350 : $width-12)
+                ->setHeight($spread ? 205 : min(118,470-$y))->setName($figure['id']);
             $shape->setInsetTop(11)->setInsetLeft(13)->setInsetRight(13)->setInsetBottom(7);
             $shape->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF'.$palette['panel']));
             $shape->setAutoFit(\PhpOffice\PhpPresentation\Shape\RichText::AUTOFIT_NORMAL);

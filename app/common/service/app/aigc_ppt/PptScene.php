@@ -9,6 +9,30 @@ use InvalidArgumentException;
 /** Narrative content on a 12-column, 6-row grid, shared by browser and PowerPoint. */
 final class PptScene
 {
+    /** Compose labelled comparisons when the model supplies evidence but omits coordinates. */
+    public static function comparison(array $points): ?array
+    {
+        if (count($points) < 2 || count($points) > 4) return null;
+        $blocks = [];
+        foreach ($points as $index => $point) {
+            if (!preg_match('/^([^：:\n]{1,28})[：:]\s*(.+)$/us', $point, $parts)) return null;
+            $blocks[] = ['id'=>'point-'.($index+1), 'heading'=>trim($parts[1]), 'text'=>trim($parts[2]), 'style'=>'card'];
+        }
+        // Two long comparisons read better side by side. Four entries use two rows.
+        $columns = count($blocks) === 3 ? 3 : 2;
+        $width = intdiv(12, $columns);
+        $height = count($blocks) === 4 ? 3 : 6;
+        foreach ($blocks as $index => &$block) {
+            $block += ['col'=>($index % $columns)*$width, 'row'=>intdiv($index,$columns)*$height, 'w'=>$width, 'h'=>$height];
+        }
+        unset($block);
+        try {
+            return self::normalize(['version'=>2, 'blocks'=>$blocks]);
+        } catch (InvalidArgumentException) {
+            return null; // Keep the complete editable points when text exceeds the grid.
+        }
+    }
+
     public static function normalize(mixed $scene): array
     {
         if (!is_array($scene) || ($scene['version'] ?? null) !== 2 || !is_array($scene['blocks'] ?? null)

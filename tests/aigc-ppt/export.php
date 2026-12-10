@@ -105,3 +105,15 @@ $generated = PptDeck::smartSlide(['title'=>'内容示例','layout'=>'compare'],[
 if (empty($generated['scene']['blocks'][0]['text']) || mb_strwidth($generated['scene']['blocks'][0]['text']) > 56) {
     throw new RuntimeException('超长模型文案应裁到有效区块容量');
 }
+
+$qualitative = PptDeck::smartSlide(['title'=>'场地选择','layout'=>'compare'],['points'=>['园区：通勤方便','郊区：场地充足']],'');
+if (array_column($qualitative['scene']['blocks'],'heading') !== ['园区','郊区']) throw new RuntimeException('qualitative comparison missing');
+$jobs = \app\common\service\app\aigc_ppt\PptFigures::automaticPlan([
+    ['layout'=>'cover','image_brief'=>'入口'],
+    ['layout'=>'compare','figures'=>[['id'=>'east','brief'=>'东侧'],['id'=>'west','brief'=>'西侧']]],
+    ['layout'=>'chart','image_brief'=>'忽略'],
+    ['layout'=>'list','image_brief'=>'步行路线'],
+    ['layout'=>'list','image_brief'=>'已上传','asset'=>['uri'=>'existing']],
+],3);
+if (array_column($jobs,'page') !== [0,1,3] || array_column($jobs,'figure') !== ['','east','']) throw new RuntimeException('image allocation exceeded budget or duplicated a page');
+echo "Adaptive comparison and capped automatic illustration passed\n";

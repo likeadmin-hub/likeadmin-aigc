@@ -23,12 +23,35 @@ changes 项示例：{"op":"patch","page":2,"fields":{"title":"新标题"}}，{"o
 
 TEXT;
 
-    public static function run(array $slides, string $source, int $selected, string $instruction, array $history, int $limit, callable $call): array
+    public static function target(array $slide, string $target): array
+    {
+        if ($target === '') return [];
+        if (in_array($target,['title','subtitle'],true)) {
+            return ['op'=>'patch','field'=>$target,'value'=>$slide[$target] ?? ''];
+        }
+        foreach (['block'=>($slide['scene']['blocks'] ?? []),'figure'=>($slide['figures'] ?? [])] as $type=>$items) {
+            foreach ($items as $item) {
+                if ($target === $type.':'.$item['id']) {
+                    return ['op'=>'patch_'.$type,'id'=>$item['id'],
+                        'value'=>array_intersect_key($item,array_flip(['heading','text','style','brief','col','row','w','h']))];
+                }
+            }
+        }
+        throw new InvalidArgumentException('所选元素已变化，请重新选择');
+    }
+
+    public static function run(array $slides, string $source, int $selected, string $instruction, array $history, int $limit, callable $call, string $target = ''): array
     {
         $context = ['titles'=>array_column($slides,'title'), 'selected_page'=>$selected+1,
             'previous_turns'=>array_slice($history,-4), 'request'=>$instruction, 'editable_fields'=>self::FIELDS];
         $results = [];
         $seen = [];
+        $selection = self::target($slides[$selected],$target);
+        if ($selection) {
+            $context['selection'] = $selection;
+            $context['selection_rule'] = '已读取选中元素。仅可在 selected_page 使用 selection.op 修改该元素。若要求超出选区，用 answer 请用户调整编辑范围。';
+            $seen[$selected] = true;
+        }
         $trace = [];
         for ($round = 0; $round < self::MAX_CALLS; $round++) {
             $reply = $call(self::POLICY."\n".PptPrompts::BODY."\n".json_encode($context + ['tool_results'=>$results], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
@@ -51,7 +74,19 @@ TEXT;
                     $data = ['text'=>mb_substr($source,$offset,8000),'length'=>mb_strlen($source),'offset'=>$offset];
                 } elseif ($tool === 'answer' || $tool === 'apply') {
                     $message = PptDeck::text($reply['message'] ?? '',800,true);
-                    if ($tool === 'apply') $slides = self::apply($slides,$seen,$reply['changes'] ?? null,$limit,$source."\n".$instruction);
+                    if ($tool === 'apply') {
+                        $changes = $reply['changes'] ?? null;
+                        if ($selection && is_array($changes)) {
+                            foreach ($changes as $change) {
+                                if (($change['page'] ?? null) !== $selected+1 || ($change['op'] ?? null) !== $selection['op']
+                                    || (isset($selection['field']) && (!is_array($change['fields'] ?? null) || array_keys($change['fields']) !== [$selection['field']]))
+                                    || (isset($selection['id']) && ($change['id'] ?? null) !== $selection['id'])) {
+                                    throw new InvalidArgumentException('修改超出所选元素范围');
+                                }
+                            }
+                        }
+                        $slides = self::apply($slides,$seen,$changes,$limit,$source."\n".$instruction);
+                    }
                     return ['slides'=>$slides, 'message'=>$message, 'changed'=>$tool==='apply', 'tools'=>[...$trace,$tool]];
                 } else {
                     throw new InvalidArgumentException('未知编辑工具');
