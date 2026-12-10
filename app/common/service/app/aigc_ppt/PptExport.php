@@ -22,7 +22,7 @@ final class PptExport
         $deck->getLayout()->setDocumentLayout(DocumentLayout::LAYOUT_SCREEN_16X9);
         foreach ($slides as $index => $page) {
             $slide = $index === 0 ? $deck->getActiveSlide() : $deck->createSlide();
-            $slide->setBackground(new SlideBackground(new Color('FF' . $palette['background'])));
+            $slide->setBackground((new SlideBackground())->setColor(new Color('FF' . $palette['background'])));
             self::text($slide, ' ' . str_pad((string)($index + 1), 2, '0', STR_PAD_LEFT), 786, 474, 102, 35, 14, $palette['accent']);
             $isCover = $page['layout'] === 'cover';
             $size = mb_strwidth($page['title']) > 72 ? 25 : ($isCover ? 44 : 32);

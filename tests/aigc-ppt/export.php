@@ -24,12 +24,25 @@ try {
     $zip = new ZipArchive();
     if ($zip->open($file) !== true) throw new RuntimeException('导出文件不可读取');
     $chart = false;
+    $spreadsheet = false;
     for ($i = 0; $i < $zip->numFiles; $i++) {
-        if (preg_match('~^ppt/charts/chart[^/]*\.xml$~', (string)$zip->getNameIndex($i))) $chart = true;
+        $name = (string)$zip->getNameIndex($i);
+        if (preg_match('~^ppt/charts/chart[^/]*\.xml$~', $name)) $chart = true;
+        if (preg_match('~^ppt/embeddings/[^/]+\.xlsx$~i', $name)) $spreadsheet = true;
     }
+    if (!$chart || !$spreadsheet) throw new RuntimeException('缺少可编辑的图表或图表数据');
+    $xml = new DOMDocument();
+    $xml->loadXML($zip->getFromName('ppt/presentation.xml'));
+    $ids = $xml->getElementsByTagNameNS('http://schemas.openxmlformats.org/presentationml/2006/main', 'sldId');
+    $first = $ids->item(0);
+    $first->parentNode->insertBefore($ids->item(1), $first);
+    $zip->addFromString('ppt/presentation.xml', $xml->saveXML());
     $zip->close();
-    if (!$chart) throw new RuntimeException('没有可编辑的 PowerPoint 图表对象');
-    echo "PPTX text, table, chart and re-import passed\n";
+    $reordered = explode("\n\n第 2 页", PptInput::readPowerPoint($file), 2);
+    if (count($reordered) !== 2 || !str_contains($reordered[0], '实施计划') || !str_contains($reordered[1], '城市更新方案')) {
+        throw new RuntimeException('重新排序后的 PPTX 导入页序有误');
+    }
+    echo "PPTX text, table, editable chart and reordered slide import passed\n";
 } finally {
     if (is_string($file) && is_file($file)) unlink($file);
 }

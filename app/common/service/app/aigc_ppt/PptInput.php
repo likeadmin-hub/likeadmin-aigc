@@ -39,23 +39,12 @@ final class PptInput
             if ($archive->numFiles > 4096 || $archive->locateName('ppt/presentation.xml') === false) {
                 throw new InvalidArgumentException('不是可读取的 PPTX 文件');
             }
-            $slideNames = [];
-            for ($i = 0; $i < $archive->numFiles; $i++) {
-                $name = $archive->getNameIndex($i);
-                if (preg_match('~^ppt/slides/slide([1-9][0-9]*)\.xml$~D', (string)$name, $match)) $slideNames[(int)$match[1]] = $name;
-            }
-            ksort($slideNames, SORT_NUMERIC);
             $pages = [];
             $total = 0;
-            foreach ($slideNames as $index => $name) {
-                $max = 524288;
+            foreach (self::orderedSlides($archive) as $index => $name) {
                 $size = (int)($archive->statName($name)['size'] ?? 0);
-                if ($size < 1 || $size > $max || ($total += $size) > 4194304) throw new InvalidArgumentException('PPTX 页面过大，请拆分后上传');
-                $xml = $archive->getFromName($name, $max + 1);
-                if (!is_string($xml) || stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) throw new InvalidArgumentException('PPTX 页面格式有误');
-                $document = new \DOMDocument();
-                if (!@$document->loadXML($xml, LIBXML_NONET) || $document->doctype) throw new InvalidArgumentException('PPTX 页面格式有误');
-                $xpath = new \DOMXPath($document);
+                if (($total += $size) > 4194304) throw new InvalidArgumentException('PPTX 页面过大，请拆分后上传');
+                $xpath = self::xmlPart($archive, $name);
                 $xpath->registerNamespace('a', 'http://schemas.openxmlformats.org/drawingml/2006/main');
                 $paragraphs = [];
                 foreach ($xpath->query('//a:p') as $paragraph) {
@@ -63,12 +52,50 @@ final class PptInput
                     foreach ($xpath->query('.//a:t', $paragraph) as $node) $line .= $node->textContent;
                     if (trim($line) !== '') $paragraphs[] = trim($line);
                 }
-                if ($paragraphs) $pages[] = '第 ' . $index . " 页\n" . implode("\n", $paragraphs);
+                if ($paragraphs) $pages[] = '第 ' . ($index + 1) . " 页\n" . implode("\n", $paragraphs);
             }
             if (!$pages) throw new InvalidArgumentException('PPTX 没有可读取的文字，请上传含文本的原稿');
             return implode("\n\n", $pages);
         } finally {
             $archive->close();
         }
+    }
+
+    private static function orderedSlides(ZipArchive $archive): array
+    {
+        $relationships = self::xmlPart($archive, 'ppt/_rels/presentation.xml.rels');
+        $relationships->registerNamespace('rel', 'http://schemas.openxmlformats.org/package/2006/relationships');
+        $targets = [];
+        foreach ($relationships->query('/rel:Relationships/rel:Relationship') as $relation) {
+            $target = $relation->getAttribute('Target');
+            if ($relation->getAttribute('TargetMode') !== 'External'
+                && str_ends_with($relation->getAttribute('Type'), '/slide')
+                && preg_match('~^(?:/ppt/)?(slides/[^/\\\\]+\.xml)$~D', $target, $match)) {
+                $targets[$relation->getAttribute('Id')] = 'ppt/' . $match[1];
+            }
+        }
+        $presentation = self::xmlPart($archive, 'ppt/presentation.xml');
+        $presentation->registerNamespace('p', 'http://schemas.openxmlformats.org/presentationml/2006/main');
+        $names = [];
+        foreach ($presentation->query('/p:presentation/p:sldIdLst/p:sldId') as $slide) {
+            $id = $slide->getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+            if (!isset($targets[$id])) throw new InvalidArgumentException('PPTX 页面引用无效');
+            $names[] = $targets[$id];
+        }
+        return $names;
+    }
+
+    private static function xmlPart(ZipArchive $archive, string $name): \DOMXPath
+    {
+        $limit = 524288;
+        $size = (int)($archive->statName($name)['size'] ?? 0);
+        if ($size < 1 || $size > $limit) throw new InvalidArgumentException('PPTX 部件缺失或过大');
+        $xml = $archive->getFromName($name, $limit + 1);
+        if (!is_string($xml) || stripos($xml, '<!DOCTYPE') !== false || stripos($xml, '<!ENTITY') !== false) {
+            throw new InvalidArgumentException('PPTX 页面格式有误');
+        }
+        $document = new \DOMDocument();
+        if (!@$document->loadXML($xml, LIBXML_NONET) || $document->doctype) throw new InvalidArgumentException('PPTX 页面格式有误');
+        return new \DOMXPath($document);
     }
 }
