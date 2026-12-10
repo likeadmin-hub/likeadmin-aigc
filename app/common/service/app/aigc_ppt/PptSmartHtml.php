@@ -19,7 +19,7 @@ final class PptSmartHtml
     public const TITLE = '~<!--\s*PRESENTATION_TITLE\s*:\s*(.*?)\s*-->~i';
     private const SCRIPT = '~<script\b([^>]*)>(.*?)</script\b[^>]*>~is';
     private const CHART = '~\bnew\s+(?:window\.)?Chart\s*\(~';
-    private const UNSAFE_SCRIPT = '~\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|eval|import|Function)\s*\(|\b(?:parent|top|opener|localStorage|sessionStorage)\s*(?:\.|\[)|\bwindow\s*\.\s*(?:parent|top|opener|localStorage|sessionStorage|open)\b|\b(?:document|window)\s*\.\s*(?:cookie|location)\b|\bnavigator\s*\.\s*sendBeacon\b~i';
+    private const UNSAFE_SCRIPT = '~\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|eval|import)\s*\(|\b(?:parent|top|opener|localStorage|sessionStorage)\s*(?:\.|\[)|\bwindow\s*\.\s*(?:parent|top|opener|localStorage|sessionStorage|open)\b|\b(?:document|window)\s*\.\s*(?:cookie|location)\b|\bnavigator\s*\.\s*sendBeacon\b~i';
 
     public static function messages(
         string $content,
@@ -128,7 +128,8 @@ PROMPT;
         if (strlen($html) > 96000) throw new InvalidArgumentException('The Smart slide is too large.');
         $html = preg_replace('~</?(?:html|head|body|style|link|meta|base|iframe|object|embed|form)\b[^>]*>~i', '', $html);
         $html = preg_replace_callback(self::SCRIPT, static function (array $part): string {
-            if (preg_match('~\bsrc\s*=~i', $part[1]) || !preg_match(self::CHART, $part[2]) || preg_match(self::UNSAFE_SCRIPT, $part[2])) return '';
+            if (preg_match('~\bsrc\s*=~i', $part[1]) || !preg_match(self::CHART, $part[2]) || preg_match(self::UNSAFE_SCRIPT, $part[2])
+                || preg_match('~\b(?:new\s+)?Function\s*\(~', $part[2])) return '';
             return '<script>'.$part[2].'</script>';
         }, $html);
         $html = preg_replace('~\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)~i', '', $html);
