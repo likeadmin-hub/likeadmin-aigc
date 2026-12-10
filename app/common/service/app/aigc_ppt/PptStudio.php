@@ -9,7 +9,7 @@ use app\common\service\ai\AiTaskJobService;
 use app\common\service\app\AppAccessService;
 use app\common\service\open_platform\OpenAssets;
 use app\common\service\point\PointService;
-use app\common\service\power\{MarketFileQaAppRuntimeService, MarketTextModelRuntimeService};
+use app\common\service\power\{MarketFileQaAppRuntimeService, MarketTextModelRuntimeService, TextSettlementPending};
 use InvalidArgumentException;
 use RuntimeException;
 use think\facade\{Db, Log};
@@ -334,17 +334,17 @@ final class PptStudio
         $limit = max((int)$project['page_count'], PptPolicy::detail((int)$project['tenant_id'])['max_pages']);
         if (count($outline) > $limit) throw new InvalidArgumentException('超过当前允许的最大页数');
         $owned = PptFigures::owned($previous) + ($options['html_assets'] ?? []);
+        $lookup = static fn(string $key): array => PptInput::imageReceipt((int)$project['tenant_id'], (int)$project['user_id'], $key);
         $slides = [];
         foreach ($rows as $index=>$row) {
             $slide = PptSmartHtml::slide((string)($row['html'] ?? ''), $index, $options);
             $slide['notes'] = PptDeck::text($row['notes'] ?? '', 960);
             $figures = array_column($row['figures'] ?? [], null, 'id');
             foreach ($slide['figures'] ?? [] as $i=>$figure) {
-                $key = (string)($figures[$figure['id']]['asset_key'] ?? '');
-                if (isset($owned[$key])) {
-                    $slide['figures'][$i]['asset'] = $owned[$key];
-                    $slide['figures'][$i]['asset_key'] = $key;
-                }
+                $provided = $figures[$figure['id']] ?? [];
+                $brief = PptDeck::text($provided['brief'] ?? '', 400);
+                if ($brief !== '') $slide['figures'][$i]['brief'] = $brief;
+                PptFigures::attach($slide['figures'][$i], $provided, $owned, $lookup);
             }
             $slides[] = $slide;
         }
@@ -496,6 +496,10 @@ final class PptStudio
         return Db::transaction(function () use ($tenant, $user, $id, $revision) {
             $project = self::owned($tenant, $user, $id, true);
             if ($project['status'] !== 'failed' || (int)$project['attempt'] !== $revision) return self::view($project);
+            $options = PptWorkflow::get($id);
+            if (($options['page_format'] ?? '') === PptSmartHtml::FORMAT && self::smartSettlementPending($project)) {
+                throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
+            }
             if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image'], true)) self::precheck($tenant, $user, $project['model']);
             $values = ['status' => 'pending', 'attempt' => $revision + 1, 'error' => ''];
             if ($project['phase'] === 'working') $values['phase'] = '';
@@ -773,6 +777,16 @@ final class PptStudio
         return true;
     }
 
+    private static function smartSettlementPending(array $project): bool
+    {
+        $taskIds = Db::name('ai_app_task')->where([
+            'tenant_id'=>(int)$project['tenant_id'], 'user_id'=>(int)$project['user_id'],
+            'business_table'=>self::TABLE, 'business_id'=>(int)$project['id'], 'app_code'=>self::CODE,
+        ])->field('id')->buildSql();
+        return AiConsumptionLog::whereIn('app_task_id', Db::raw($taskIds))
+            ->where('billing_status','settlement_failed')->count() > 0;
+    }
+
     private static function generateSmartHtml(array $project, array $options, string $source): bool
     {
         $id = (int)$project['id'];
@@ -784,14 +798,21 @@ final class PptStudio
         $usage = $options['usage'] ?? [];
         $content = $project['mode'] === 'prompt' ? ($options['original_prompt'] ?? $source) : '';
         $sourceContext = $project['mode'] === 'prompt' && empty($project['file_name']) && $source === $content ? '' : $source;
-        $error = '';
-        $publish = static function () use ($id, $attempt, &$title, &$slides): void {
-            Db::name(PptWorkflow::TABLE)->where('project_id', $id)->update(['progress'=>self::json([
-                'format'=>PptSmartHtml::FORMAT, 'attempt'=>$attempt, 'title'=>$title, 'rows'=>$slides,
-            ])]);
+        $error = (string)($checkpoint['validation'] ?? '');
+        $publish = static function (?array $settings = null, string $validation = '') use ($id, $attempt, &$title, &$slides): void {
+            $record = ['progress'=>self::json([
+                'format'=>PptSmartHtml::FORMAT, 'attempt'=>$attempt, 'title'=>$title, 'rows'=>$slides, 'validation'=>$validation,
+            ])];
+            if ($settings !== null) $record['options'] = self::json($settings);
+            Db::name(PptWorkflow::TABLE)->where('project_id', $id)->update($record);
         };
-        if ($slides) $publish();
+        if ($slides) $publish(null, $error);
+        $stalled = 0;
+        $deadline = microtime(true) + 510;
         for ($round = 0; count($slides) < $count && $round < PptSmartHtml::MAX_ATTEMPTS; $round++) {
+            $before = count($slides);
+            $remainingTime = (int)($deadline - microtime(true));
+            if ($remainingTime < 35) break;
             $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error);
             $stream = '';
             $position = 0;
@@ -818,7 +839,7 @@ final class PptStudio
                 'model_selection'=>$project['model'], 'source_app_code'=>self::CODE, 'app_code'=>self::CODE,
                 'business_table'=>self::TABLE, 'business_id'=>$id, 'action_code'=>'ppt_content',
                 '_use_provider_output_budget'=>true, '_disable_model_fallback'=>true, '_disable_transient_retry'=>true,
-                'request_timeout_seconds'=>180,
+                'request_timeout_seconds'=>min(180,$remainingTime),
             ], static function ($type, $event) use ($consume): void {
                 if ($type === 'delta') $consume((string)($event['delta'] ?? ''));
             });
@@ -828,13 +849,15 @@ final class PptStudio
                     if (!empty($receipt['token_fields'][$side])) $usage[$side] = ($usage[$side] ?? 0) + (int)$receipt[$key];
                 }
                 $options['usage'] = $usage;
-                PptWorkflow::put($id, $options);
             }
             // Some market products return only a final response.
             $body = (string)($result['content'] ?? '');
             if ($stream === '') $consume($body);
             elseif (str_starts_with($body, $stream) && strlen($body) > strlen($stream)) $consume(substr($body, strlen($stream)));
             if ($error === '' && count($slides) < $count) $error = 'The model returned fewer slide blocks than requested.';
+            $publish($options, $error);
+            $stalled = count($slides) === $before ? $stalled + 1 : 0;
+            if ($stalled >= 2) break;
         }
         if (count($slides) !== $count) {
             throw new RuntimeException('模型返回的演示稿格式有误，请重试');
@@ -1004,8 +1027,14 @@ final class PptStudio
             $response['outline_requests'] = $options['outline_requests'] ?? [];
             $response['language'] = $options['language'] ?? '';
             $progress = json_decode((string)($workflow['progress'] ?? ''),true) ?: [];
-            if (in_array($project['status'],self::ACTIVE,true) && $project['phase'] === 'working' && (int)($progress['attempt'] ?? 0) === (int)$project['attempt']) {
+            $showPartialSmart = $project['status'] === 'failed' && ($options['page_format'] ?? '') === PptSmartHtml::FORMAT && $project['phase'] === 'working';
+            if ((in_array($project['status'],self::ACTIVE,true) || $showPartialSmart) && $project['phase'] === 'working'
+                && (int)($progress['attempt'] ?? 0) === (int)$project['attempt']) {
                 $response[$project['stage'] === 'outline' ? 'outline' : 'slides'] = $progress['rows'];
+            }
+            if ($showPartialSmart && self::smartSettlementPending($project)) {
+                $response['billing_pending'] = true;
+                $response['error'] = '算力账单正在核对，请稍后继续';
             }
             $response['slides'] = array_map(static fn(array $slide): array =>
                 self::slideForDisplay($slide, (int)$project['tenant_id']), $response['slides']);
@@ -1028,6 +1057,7 @@ final class PptStudio
 
     public static function publicError(\Throwable $error): string
     {
+        if ($error instanceof TextSettlementPending) return '算力账单正在核对，请稍后继续';
         if ($error instanceof InvalidArgumentException) return $error->getMessage();
         foreach (['租户点数不足', '用户余额不足', '点数不足', '余额不足', '暂无可用的文本模型', '所选文本模型未上架或已不可用', '模型返回的演示稿格式有误，请重试', 'PPT 页数与大纲不一致，请重试', 'PPTX 保存失败'] as $known) {
             if (str_contains($error->getMessage(), $known)) return $known;
