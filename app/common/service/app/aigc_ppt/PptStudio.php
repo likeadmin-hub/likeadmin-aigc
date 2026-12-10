@@ -20,6 +20,7 @@ final class PptStudio
     public const JOB = 'native_ppt_studio';
     public const TABLE = 'aigc_ppt_project';
     private const ACTIVE = ['pending', 'running'];
+    private const SUMMARY_FIELDS = ['id', 'title', 'mode', 'theme', 'model', 'page_count', 'file_name', 'status', 'stage', 'attempt', 'error', 'update_time'];
 
     public static function config(int $tenant): array
     {
@@ -353,12 +354,35 @@ final class PptStudio
         });
     }
 
-    public static function lists(int $tenant, int $user, int $page): array
+    public static function lists(int $tenant, int $user, int $page, bool $recent = false): array
     {
         $where = ['tenant_id' => $tenant, 'user_id' => $user, 'delete_time' => 0];
-        $query = Db::name(self::TABLE)->where($where);
-        $rows = $query->order('update_time', 'desc')->order('id', 'desc')->page(max(1, min($page, 1000)), 20)->select()->toArray();
-        return ['lists' => array_map(static fn(array $row): array => self::view($row, false), $rows), 'count' => Db::name(self::TABLE)->where($where)->count()];
+        $query = Db::name(self::TABLE)->where($where)->order('update_time', 'desc')->order('id', 'desc');
+        $count = Db::name(self::TABLE)->where($where)->count();
+        if (!$recent) {
+            $rows = $query->field(self::SUMMARY_FIELDS)->page(max(1, min($page, 1000)), 20)->select()->toArray();
+            return ['lists' => $rows, 'count' => $count];
+        }
+
+        $rows = $query->field(array_merge(self::SUMMARY_FIELDS, ['slides', 'cover']))->limit(6)->select()->toArray();
+        $options = $rows ? Db::name(PptWorkflow::TABLE)->whereIn('project_id', array_column($rows, 'id'))
+            ->column('options', 'project_id') : [];
+        $cards = [];
+        foreach ($rows as $row) {
+            $settings = self::decode($options[$row['id']] ?? '{}');
+            $card = self::view($row, false);
+            $card['workflow'] = $settings['workflow'] ?? 'standard';
+            $slide = self::decode($row['slides'])[0] ?? null;
+            if ($slide && $row['stage'] === 'render') {
+                $slide = self::slideForDisplay($slide, $tenant);
+                unset($slide['notes'], $slide['image_brief'], $slide['asset_key']);
+                $palette = isset($settings['design']) ? PptDesign::palette($settings['design'])
+                    : ($settings['template']['palette'] ?? PptDeck::theme($row['theme']));
+                $card['preview'] = ['slide' => $slide, 'theme' => $palette, 'cover_url' => PptExport::url(self::decode($row['cover']), $tenant)];
+            }
+            $cards[] = $card;
+        }
+        return ['lists' => $cards, 'count' => $count];
     }
 
     public static function detail(int $tenant, int $user, int $id): array
@@ -604,9 +628,18 @@ final class PptStudio
         return $project;
     }
 
+    private static function slideForDisplay(array $slide, int $tenant): array
+    {
+        if (!empty($slide['asset'])) {
+            $slide['asset_url'] = PptExport::url($slide['asset'], $tenant);
+            unset($slide['asset']);
+        }
+        return $slide;
+    }
+
     private static function view(array $project, bool $detail = true): array
     {
-        $response = array_intersect_key($project, array_flip(['id', 'title', 'mode', 'theme', 'model', 'page_count', 'file_name', 'status', 'stage', 'attempt', 'error', 'update_time']));
+        $response = array_intersect_key($project, array_flip(self::SUMMARY_FIELDS));
         if ($detail) {
             $response['outline'] = self::decode($project['outline']);
             $response['slides'] = self::decode($project['slides']);
@@ -625,13 +658,8 @@ final class PptStudio
             if (in_array($project['status'],self::ACTIVE,true) && $project['phase'] === 'working' && (int)($progress['attempt'] ?? 0) === (int)$project['attempt']) {
                 $response[$project['stage'] === 'outline' ? 'outline' : 'slides'] = $progress['rows'];
             }
-            foreach ($response['slides'] as &$slide) {
-                if (!empty($slide['asset'])) {
-                    $slide['asset_url'] = PptExport::url($slide['asset'],(int)$project['tenant_id']);
-                    unset($slide['asset']);
-                }
-            }
-            unset($slide);
+            $response['slides'] = array_map(static fn(array $slide): array =>
+                self::slideForDisplay($slide, (int)$project['tenant_id']), $response['slides']);
             $response['cover_url'] = PptExport::url(self::decode($project['cover']), (int)$project['tenant_id']);
             $response['download_url'] = $project['stage'] === 'render' && $project['status'] === 'success'
                 ? PptExport::url(self::decode($project['result']), (int)$project['tenant_id']) : '';

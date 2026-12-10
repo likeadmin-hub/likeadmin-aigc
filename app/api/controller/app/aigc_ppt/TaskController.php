@@ -94,7 +94,9 @@ final class TaskController extends BaseApiController
 
     public function lists()
     {
-        return $this->call(fn($tenant, $user) => PptStudio::lists($tenant, $user, (int)$this->request->get('page_no', 1)));
+        return $this->call(fn($tenant, $user) => PptStudio::lists(
+            $tenant, $user, (int)$this->request->get('page_no', 1), $this->request->get('view') === 'recent'
+        ));
     }
 
     public function delete()
