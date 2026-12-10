@@ -1,0 +1,45 @@
+[
+  {
+    "source_menu_key": "aigc_ppt_platform",
+    "app_code": "aigc_ppt",
+    "source": "app",
+    "type": "M",
+    "name": "AI PPT 工作室",
+    "icon": "el-icon-Document",
+    "sort": 94,
+    "perms": "",
+    "paths": "aigc-ppt",
+    "component": "",
+    "children": [
+      {
+        "source_menu_key": "aigc_ppt_platform_detail",
+        "type": "C",
+        "name": "创作设置",
+        "sort": 20,
+        "perms": "app.aigc_ppt.manage/detail",
+        "paths": "detail",
+        "component": "apps/aigc_ppt/detail",
+        "children": [
+          {
+            "source_menu_key": "aigc_ppt_platform_setup",
+            "type": "A",
+            "name": "保存设置",
+            "sort": 10,
+            "perms": "app.aigc_ppt.manage/setup",
+            "paths": "",
+            "component": ""
+          }
+        ]
+      },
+      {
+        "source_menu_key": "aigc_ppt_platform_lists",
+        "type": "C",
+        "name": "创作记录",
+        "sort": 10,
+        "perms": "app.aigc_ppt.manage/lists",
+        "paths": "lists",
+        "component": "apps/aigc_ppt/lists"
+      }
+    ]
+  }
+]

@@ -15,21 +15,31 @@ use RuntimeException;
 
 final class PptExport
 {
-    public static function write(array $slides, string $theme, string $path, ?string $cover = null): void
+    public static function write(array $slides, string $theme, string $path, ?string $cover = null, ?array $customPalette = null): void
     {
-        $palette = PptDeck::theme($theme);
+        $palette = $customPalette ?? PptDeck::theme($theme);
         $deck = new PhpPresentation();
         $deck->getLayout()->setDocumentLayout(DocumentLayout::LAYOUT_SCREEN_16X9);
         foreach ($slides as $index => $page) {
             $slide = $index === 0 ? $deck->getActiveSlide() : $deck->createSlide();
             $slide->setBackground((new SlideBackground())->setColor(new Color('FF' . $palette['background'])));
+            $frame = $page['frame'] ?? 'classic';
+            if ($frame === 'band' || $frame === 'rail') {
+                $band = $slide->createRichTextShape()->setOffsetX(0)->setOffsetY(0)
+                    ->setWidth($frame === 'rail' ? 24 : 960)->setHeight($frame === 'rail' ? 540 : 18);
+                $band->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF'.$palette['accent']));
+            }
+            if (!empty($page['notes'])) $slide->getNote()->createRichTextShape()->createTextRun($page['notes']);
             self::text($slide, ' ' . str_pad((string)($index + 1), 2, '0', STR_PAD_LEFT), 786, 474, 102, 35, 14, $palette['accent']);
             $isCover = $page['layout'] === 'cover';
             $size = mb_strwidth($page['title']) > 72 ? 25 : ($isCover ? 44 : 32);
-            $width = $isCover && $cover ? 495 : 820;
-            self::text($slide, $page['title'], 58, $isCover ? 135 : 35, $width, $isCover ? 150 : 105, $size, $palette['ink'], true);
-            if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], 60, $isCover ? 294 : 145, $width, 68, 17, $palette['accent']);
-            if ($isCover && $cover) $slide->createDrawingShape()->setPath($cover)->setWidth(350)->setOffsetX(555)->setOffsetY(82);
+            $width = $isCover && $index === 0 && $cover ? 495 : 820;
+            $headingX = (int)round(($page['heading_x'] ?? 6) * 9.6);
+            $headingY = (int)round(($page['heading_y'] ?? ($isCover ? 25 : 6.5)) * 5.4);
+            $width = min($width, 950-$headingX);
+            self::text($slide, $page['title'], $headingX, $headingY, $width, $isCover ? 150 : 105, ($page['font_size'] ?? $size), $palette['ink'], true);
+            if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+($isCover ? 150 : 102), $width, 68, 17, $palette['accent']);
+            if ($isCover && $index === 0 && $cover) $slide->createDrawingShape()->setPath($cover)->setWidth(350)->setOffsetX(555)->setOffsetY(82);
             if ($page['layout'] === 'table') {
                 self::table($slide, $page['rows'], $palette);
             } elseif ($page['layout'] === 'chart') {
@@ -83,13 +93,13 @@ final class PptExport
         $shape->getPlotArea()->setType($bars);
     }
 
-    public static function store(int $tenant, int $user, int $id, array $slides, string $theme, ?string $cover = null): array
+    public static function store(int $tenant, int $user, int $id, array $slides, string $theme, ?string $cover = null, ?array $customPalette = null): array
     {
         $workspace = sys_get_temp_dir() . '/aigc-ppt-' . bin2hex(random_bytes(16));
         if (!mkdir($workspace, 0700)) throw new RuntimeException('无法创建导出文件');
         $temp = $workspace . '/presentation.pptx';
         try {
-            self::write($slides, $theme, $temp, $cover);
+            self::write($slides, $theme, $temp, $cover, $customPalette);
             $config = StorageConfigService::getEffectiveConfig($tenant);
             $driver = new Driver($config);
             $file = bin2hex(random_bytes(16)) . '.pptx';

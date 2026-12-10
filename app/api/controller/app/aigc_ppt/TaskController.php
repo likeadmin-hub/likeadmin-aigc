@@ -31,7 +31,23 @@ final class TaskController extends BaseApiController
     public function render()
     {
         $input = $this->request->post('', [], null);
-        return $this->call(fn($tenant, $user) => PptStudio::render($tenant, $user, (int)($input['id'] ?? 0), (int)($input['revision'] ?? 0), (array)($input['outline'] ?? []), (int)($input['page'] ?? -1)));
+        return $this->call(fn($tenant, $user) => PptStudio::render($tenant, $user, (int)($input['id'] ?? 0), (int)($input['revision'] ?? 0), (array)($input['outline'] ?? []), (int)($input['page'] ?? -1), $input['template'] ?? null, (string)($input['instruction'] ?? '')));
+    }
+
+    public function save()
+    {
+        $input = $this->request->post('', [], null);
+        return $this->call(fn($tenant,$user) => PptStudio::save($tenant,$user,(int)($input['id'] ?? 0),(int)($input['revision'] ?? 0),(array)($input['rows'] ?? [])));
+    }
+
+    public function export()
+    {
+        return $this->call(fn($tenant,$user) => PptStudio::export($tenant,$user,(int)$this->request->post('id'),(int)$this->request->post('revision')));
+    }
+
+    public function template()
+    {
+        return $this->call(fn() => PptInput::template($this->request->file('file')));
     }
 
     public function retry()

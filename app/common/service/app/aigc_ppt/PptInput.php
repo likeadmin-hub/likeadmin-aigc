@@ -31,6 +31,35 @@ final class PptInput
         return ['name' => $name, 'text' => PptDeck::text($text, PptDeck::MAX_SOURCE, true), 'file_id' => ''];
     }
 
+    public static function template($file): array
+    {
+        if (!$file || strtolower(pathinfo($file->getOriginalName(),PATHINFO_EXTENSION)) !== 'pptx' || $file->getSize() > AgentDocumentReader::MAX_BYTES) throw new InvalidArgumentException('请选择 10 MB 以内的 PPTX 模板');
+        $archive = new ZipArchive();
+        if ($archive->open($file->getPathname(),ZipArchive::RDONLY) !== true) throw new InvalidArgumentException('模板无法读取');
+        try {
+            if ($archive->numFiles > 4096) throw new InvalidArgumentException('模板部件过多');
+            $slides = array_slice(self::orderedSlides($archive),0,PptDeck::MAX_PAGES);
+            if (!$slides) throw new InvalidArgumentException('模板中没有幻灯片');
+            $palette = PptDeck::THEMES['business'];
+            if ($archive->locateName('ppt/theme/theme1.xml') !== false) {
+                $theme = self::xmlPart($archive,'ppt/theme/theme1.xml');
+                foreach (['background'=>'lt1','ink'=>'dk1','accent'=>'accent1','panel'=>'lt2'] as $key=>$tag) {
+                    $node = $theme->query('//*[local-name()="clrScheme"]/*[local-name()="'.$tag.'"]/*')->item(0);
+                    if ($node) $palette[$key] = $node->getAttribute('lastClr') ?: $node->getAttribute('val');
+                }
+            }
+            $layouts = [];
+            foreach ($slides as $i=>$name) {
+                $slide = self::xmlPart($archive,$name);
+                if ($slide->evaluate('count(//*[local-name()="tbl"])')) $layouts[] = 'table';
+                elseif ($slide->evaluate('count(//*[local-name()="chart"])')) $layouts[] = 'chart';
+                elseif ($i === 0) $layouts[] = 'cover';
+                else $layouts[] = $slide->evaluate('count(//*[local-name()="sp"]/*[local-name()="txBody"])') > 2 ? 'compare' : 'list';
+            }
+            return PptWorkflow::template(['name' => pathinfo($file->getOriginalName(),PATHINFO_FILENAME),'theme'=>'business','frame'=>'classic','palette'=>$palette,'layouts'=>array_values(array_unique([...$layouts,'list'])),'sequence'=>$layouts]);
+        } finally { $archive->close(); }
+    }
+
     public static function readPowerPoint(string $path): string
     {
         $archive = new ZipArchive();

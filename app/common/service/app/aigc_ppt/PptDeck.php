@@ -23,14 +23,17 @@ final class PptDeck
         if (!array_is_list($rows) || count($rows) < 2 || count($rows) > self::MAX_PAGES || ($expected !== null && count($rows) !== $expected)) {
             throw new InvalidArgumentException('大纲页数不符合要求');
         }
-        return array_map(static function ($row): array {
-            if (!is_array($row)) throw new InvalidArgumentException('大纲内容格式有误');
-            return [
-                'title' => self::text($row['title'] ?? '', 100, true),
-                'summary' => self::text($row['summary'] ?? '', 500),
-                'layout' => in_array($row['layout'] ?? null, self::LAYOUTS, true) ? $row['layout'] : 'list',
-            ];
-        }, $rows);
+        return array_map([self::class, 'outlinePage'], $rows);
+    }
+
+    public static function outlinePage(mixed $row): array
+    {
+        if (!is_array($row)) throw new InvalidArgumentException('大纲内容格式有误');
+        return [
+            'title' => self::text($row['title'] ?? '', 100, true),
+            'summary' => self::text($row['summary'] ?? '', 500),
+            'layout' => in_array($row['layout'] ?? null, self::LAYOUTS, true) ? $row['layout'] : 'list',
+        ];
     }
 
     public static function slide(array $outline, array $content): array
@@ -59,6 +62,11 @@ final class PptDeck
             'subtitle' => self::text($content['subtitle'] ?? '', 84),
             'points' => $points ?: self::texts([$outline['summary']], 1, 100),
             'rows' => $rows, 'chart' => array_values($chart),
+            'heading_x' => max(0,min(55,(float)($content['heading_x'] ?? 6))),
+            'heading_y' => max(0,min(65,(float)($content['heading_y'] ?? ($layout === 'cover' ? 25 : 6.5)))),
+            'font_size' => max(16,min(56,(int)($content['font_size'] ?? (mb_strwidth($outline['title']) > 72 ? 25 : ($layout === 'cover' ? 44 : 32))))),
+            'notes' => self::text($content['notes'] ?? '', 1500),
+            'frame' => in_array($content['frame'] ?? '', PptWorkflow::FRAMES, true) ? $content['frame'] : 'classic',
         ];
     }
 

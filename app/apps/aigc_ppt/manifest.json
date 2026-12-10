@@ -1,10 +1,10 @@
 {
   "code": "aigc_ppt",
   "name": "AI PPT 工作室",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "require_core": ">=1.0.0",
   "description": "从主题、文本或文档生成可编辑的演示文稿。",
-  "changelog": "1. 支持主题、文本、文档生成演示文稿。\n2. 支持大纲编辑、逐页预览和 PPTX 下载。",
+  "changelog": "新增标准和智能创作、逐页编辑、模板及后台工具管理。",
   "icon": "resource/image/common/menu_generator.png",
   "category": "aigc",
   "cover": "",
@@ -12,11 +12,31 @@
   "expire_policy": "allow",
   "sort": 879,
   "frontends": [
+    "platform",
+    "tenant",
     "pc"
   ],
   "api_prefix": "/app/aigc_ppt",
   "migrations": "migrations",
   "frontend_entries": [
+    {
+      "terminal": "tenant",
+      "entry_key": "aigc_ppt_tenant",
+      "name": "AI PPT 工作室",
+      "path": "/app/aigc_ppt",
+      "icon": "el-icon-Document",
+      "sort": 94,
+      "status": 1
+    },
+    {
+      "terminal": "platform",
+      "entry_key": "aigc_ppt_platform",
+      "name": "AI PPT 工作室",
+      "path": "/platform/aigc-ppt",
+      "icon": "el-icon-Document",
+      "sort": 94,
+      "status": 1
+    },
     {
       "terminal": "pc",
       "entry_key": "aigc_ppt",
@@ -26,5 +46,8 @@
       "sort": 94,
       "status": 1
     }
-  ]
+  ],
+  "menus": "menus/tenant.json",
+  "platform_menus": "menus/platform.json",
+  "permissions": "permissions/tenant.json"
 }

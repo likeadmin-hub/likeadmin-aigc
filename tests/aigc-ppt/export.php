@@ -46,3 +46,10 @@ try {
 } finally {
     if (is_string($file) && is_file($file)) unlink($file);
 }
+
+$stream = new \app\common\service\app\aigc_ppt\PptSlideStream();
+$json = json_encode(['slides'=>[['title'=>'括号 } 和 " 引号','chart'=>[['label'=>'甲','value'=>17]]],['title'=>'结束']]],JSON_UNESCAPED_UNICODE);
+$pages = [];
+foreach (str_split($json,3) as $part) array_push($pages,...$stream->append($part));
+if ($pages !== json_decode($json,true)['slides']) throw new RuntimeException('流式分页丢失内容');
+if ($slides[0]['frame'] !== 'classic') throw new RuntimeException('旧项目默认版式有误');

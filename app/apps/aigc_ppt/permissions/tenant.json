@@ -1,0 +1,20 @@
+[
+  {
+    "permission_key": "aigc_ppt:manage:detail",
+    "name": "创作设置",
+    "api_path": "app.aigc_ppt.manage/detail",
+    "api_method": "GET"
+  },
+  {
+    "permission_key": "aigc_ppt:manage:setup",
+    "name": "保存设置",
+    "api_path": "app.aigc_ppt.manage/setup",
+    "api_method": "POST"
+  },
+  {
+    "permission_key": "aigc_ppt:manage:lists",
+    "name": "创作记录",
+    "api_path": "app.aigc_ppt.manage/lists",
+    "api_method": "GET"
+  }
+]
