@@ -85,8 +85,9 @@ final class PptExport
 
     public static function store(int $tenant, int $user, int $id, array $slides, string $theme, ?string $cover = null): array
     {
-        $temp = tempnam(sys_get_temp_dir(), 'aigc-ppt-');
-        if ($temp === false) throw new RuntimeException('无法创建导出文件');
+        $workspace = sys_get_temp_dir() . '/aigc-ppt-' . bin2hex(random_bytes(16));
+        if (!mkdir($workspace, 0700)) throw new RuntimeException('无法创建导出文件');
+        $temp = $workspace . '/presentation.pptx';
         try {
             self::write($slides, $theme, $temp, $cover);
             $config = StorageConfigService::getEffectiveConfig($tenant);
@@ -105,6 +106,7 @@ final class PptExport
             ];
         } finally {
             if (is_file($temp)) unlink($temp);
+            rmdir($workspace);
         }
     }
 
