@@ -186,6 +186,9 @@ TEXT;
                 $page = array_replace($original,$fields);
                 if (!in_array($page['layout'] ?? null,PptDeck::LAYOUTS,true)) throw new InvalidArgumentException('版式无效');
                 $validated = PptDeck::slide(PptDeck::outlinePage($page),$page);
+                if (!empty($original['figures']) && empty($validated['figures'])) {
+                    throw new InvalidArgumentException('此版式无法保留原图文区块，请调整版式或修改现有区块');
+                }
                 if (isset($fields['scene']) && (!isset($validated['scene']) || (!empty($validated['scene']['visuals']) && !empty($validated['metrics'])))) throw new InvalidArgumentException('视觉区域与页面数据不匹配');
                 if ($validated['layout'] !== $page['layout']) throw new InvalidArgumentException('图表或表格数据不足');
                 if (isset($fields['chart']) || isset($fields['series'])) {

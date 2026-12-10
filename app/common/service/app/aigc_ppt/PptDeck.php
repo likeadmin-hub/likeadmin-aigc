@@ -134,7 +134,7 @@ final class PptDeck
         if ($slide['layout'] === $plan['layout']) {
             try {
                 self::checkChartEvidence($slide, $source);
-                if (empty($slide['scene']) && !$slide['metrics'] && !$slide['image_brief']) {
+                if (!empty($content['points']) && empty($slide['scene']) && !$slide['metrics'] && !$slide['image_brief']) {
                     $scene = PptScene::evidence($slide['layout'],$slide['points']);
                     if ($scene) $slide['scene'] = $scene;
                 }

@@ -20,7 +20,7 @@ TEXT;
 TEXT;
 
     public const COMPOSITION = <<<'TEXT'
-在正文混排时，scene.visuals 指定一至两个视觉区域，与 blocks 共用同一网格并互不重叠。type=image 表示本页主图，同时提供 image_brief 和不依赖图片的简短 caption；type=chart 或 table 使用本页同名原生数据，至少 6 列 4 行，layout 必须相同。视觉区域各类型只能出现一次。区块分别解释观察、原因、影响或下一步，结论不能仅复述数字。优先依据内容安排占比与顺序，例如用大区域讲趋势，紧邻放解读，或用两块文字比较方案并在另一侧放图。采用混排时不另填 figures 或 metrics。无真实数据可用定位图文和定性比较，有数据但不需要图片时仅安排数据和结论；封面无需 scene。
+正文混排的 scene 必须包含 version=2、blocks、visuals。版心横向 12 列、纵向 6 行。blocks 包含 1–6 个文字区块，每块含稳定 id、heading、text、style（plain/card/accent）和整数 col,row,w,h。visuals 含 1–2 个视觉区域，每项也用 col,row,w,h；所有区域从 (0,0) 起算、互不重叠，至少 3 列 2 行。type=image 表示本页主图，同时提供 image_brief 和不依赖图片的简短 caption；type=chart 或 table 使用本页同名原生数据，至少 6 列 4 行，layout 必须相同。视觉区域各类型只能出现一次。区块分别解释观察、原因、影响或下一步，结论不能仅复述数字。优先依据内容安排占比与顺序，例如用大区域讲趋势，紧邻放解读，或用两块文字比较方案并在另一侧放图。采用混排时不另填 figures 或 metrics。无真实数据可用定位图文和定性比较，有数据但不需要图片时仅安排数据和结论；封面无需 scene。
 TEXT;
 
     public const BODY = <<<'TEXT'
