@@ -49,11 +49,23 @@ final class PptDeck
             $rows = array_values(array_filter($rows, static fn(array $row): bool => count($row) === $columns));
         }
         $chart = [];
-        foreach (array_slice(is_array($content['chart'] ?? null) ? $content['chart'] : [], 0, 5) as $row) {
+        foreach (array_slice(is_array($content['chart'] ?? null) ? $content['chart'] : [], 0, 8) as $row) {
             if (!is_array($row) || !is_numeric($row['value'] ?? null)) continue;
             $label = self::text($row['label'] ?? '', 21);
             $value = (float)$row['value'];
             if ($label !== '' && is_finite($value) && $value >= 0) $chart[$label] = ['label' => $label, 'value' => $value];
+        }
+        $series = [];
+        foreach (array_slice((array)($content['series'] ?? []),0,3) as $group) {
+            if (!is_array($group) || !is_array($group['values'] ?? null) || count($group['values']) !== count($chart)) continue;
+            $values = array_filter($group['values'],static fn($v) => is_numeric($v) && is_finite((float)$v) && $v>=0);
+            if (count($values) === count($chart)) $series[] = ['name'=>self::text($group['name'] ?? '',40),'values'=>array_values(array_map('floatval',$values))];
+        }
+        $metrics = [];
+        foreach (array_slice((array)($content['metrics'] ?? []),0,3) as $item) {
+            if (!is_array($item)) continue;
+            $value = self::text((string)($item['value'] ?? ''),40);
+            if ($value !== '') $metrics[] = ['label'=>self::text($item['label'] ?? '',40),'value'=>$value,'detail'=>self::text($item['detail'] ?? '',80)];
         }
         $layout = $outline['layout'];
         if (($layout === 'table' && count($rows) < 2) || ($layout === 'chart' && count($chart) < 2)) $layout = 'list';
@@ -65,6 +77,7 @@ final class PptDeck
             'heading_x' => max(0,min(55,(float)($content['heading_x'] ?? 6))),
             'heading_y' => max(0,min(65,(float)($content['heading_y'] ?? ($layout === 'cover' ? 25 : 6.5)))),
             'font_size' => max(16,min(56,(int)($content['font_size'] ?? (mb_strwidth($outline['title']) > 72 ? 25 : ($layout === 'cover' ? 44 : 32))))),
+            'metrics' => $metrics, 'series' => $series,
             'notes' => self::text($content['notes'] ?? '', 1500),
             'frame' => in_array($content['frame'] ?? '', PptWorkflow::FRAMES, true) ? $content['frame'] : 'classic',
         ];

@@ -18,11 +18,21 @@ final class PptExport
     public static function write(array $slides, string $theme, string $path, ?string $cover = null, ?array $customPalette = null, array $images = []): void
     {
         $palette = $customPalette ?? PptDeck::theme($theme);
+        $bodyFont = $palette['body_font'] ?? 'Microsoft YaHei';
+        $headingFont = $palette['heading_font'] ?? $bodyFont;
         $deck = new PhpPresentation();
         $deck->getLayout()->setDocumentLayout(DocumentLayout::LAYOUT_SCREEN_16X9);
         foreach ($slides as $index => $page) {
             $slide = $index === 0 ? $deck->getActiveSlide() : $deck->createSlide();
             $slide->setBackground((new SlideBackground())->setColor(new Color('FF' . $palette['background'])));
+            $pattern = $palette['pattern'] ?? 'plain';
+            if ($pattern === 'grid' || $pattern === 'rules') {
+                $lineColor = new Color('FF' . $palette['panel']);
+                for ($y = 60; $y < 540; $y += 60) $slide->createLineShape(0,$y,960,$y)->getBorder()->setLineWidth(0.5)->setColor($lineColor);
+                if ($pattern === 'grid') {
+                    for ($x = 60; $x < 960; $x += 60) $slide->createLineShape($x,0,$x,540)->getBorder()->setLineWidth(0.5)->setColor($lineColor);
+                }
+            }
             $frame = $page['frame'] ?? 'classic';
             if ($frame === 'band' || $frame === 'rail') {
                 $band = $slide->createRichTextShape()->setOffsetX(0)->setOffsetY(0)
@@ -39,8 +49,8 @@ final class PptExport
             $headingX = (int)round(($page['heading_x'] ?? 6) * 9.6);
             $headingY = (int)round(($page['heading_y'] ?? ($isCover ? 25 : 6.5)) * 5.4);
             $width = min($width, 950-$headingX);
-            self::text($slide, $page['title'], $headingX, $headingY, $width, $isCover ? 150 : 105, ($page['font_size'] ?? $size), $palette['ink'], true);
-            if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+($isCover ? 150 : 102), $width, 68, 17, $palette['accent']);
+            self::text($slide, $page['title'], $headingX, $headingY, $width, $isCover ? 150 : 105, ($page['font_size'] ?? $size), $palette['ink'], true, $headingFont);
+            if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+($isCover ? 150 : 102), $width, 68, 17, $palette['accent'], false, $bodyFont);
             if ($image) {
                 [$imageWidth,$imageHeight] = getimagesize($image);
                 $drawing = $slide->createDrawingShape()->setPath($image)->setOffsetX(555)->setOffsetY(82);
@@ -50,14 +60,21 @@ final class PptExport
             if ($page['layout'] === 'table') {
                 self::table($slide, $page['rows'], $palette,$bodyWidth);
             } elseif ($page['layout'] === 'chart') {
-                self::chart($slide, $page['chart'], $palette,$bodyWidth);
+                $metrics = $image ? [] : ($page['metrics'] ?? []);
+                self::chart($slide, $page['chart'], $page['series'] ?? [], $palette, $metrics ? 540 : $bodyWidth);
+                foreach ($metrics as $i => $metric) {
+                    $y = 196 + $i * 91;
+                    self::text($slide,$metric['label'],638,$y,250,22,13,$palette['ink'],false,$bodyFont);
+                    self::text($slide,$metric['value'],638,$y+21,250,35,23,$palette['accent'],true,$headingFont);
+                    self::text($slide,$metric['detail'],638,$y+55,250,34,11,$palette['ink'],false,$bodyFont);
+                }
             } elseif (!$isCover) {
                 $columns = $page['layout'] === 'compare' ? 2 : 1;
                 foreach ($page['points'] as $i => $point) {
                     $x = 60 + ($i % $columns) * (int)($bodyWidth/2);
                     $y = 218 + intdiv($i, $columns) * ($columns === 1 ? 61 : 103);
                     $prefix = $page['layout'] === 'timeline' ? str_pad((string)($i + 1), 2, '0', STR_PAD_LEFT) . '   ' : '•   ';
-                    self::text($slide, $prefix . $point, $x, $y, $columns === 1 ? $bodyWidth : (int)($bodyWidth/2)-12, $columns === 1 ? 59 : 100, $columns === 1 ? 19 : 17, $palette['ink']);
+                    self::text($slide, $prefix . $point, $x, $y, $columns === 1 ? $bodyWidth : (int)($bodyWidth/2)-12, $columns === 1 ? 59 : 100, $columns === 1 ? 19 : 17, $palette['ink'], false, $bodyFont);
                 }
             }
         }
@@ -65,12 +82,12 @@ final class PptExport
         if (!is_file($path) || filesize($path) === 0) throw new RuntimeException('PPTX 导出失败');
     }
 
-    private static function text($slide, string $text, int $x, int $y, int $width, int $height, int $size, string $ink, bool $bold = false): void
+    private static function text($slide, string $text, int $x, int $y, int $width, int $height, int $size, string $ink, bool $bold = false, string $font = 'Microsoft YaHei'): void
     {
         $shape = $slide->createRichTextShape()->setOffsetX($x)->setOffsetY($y)->setWidth($width)->setHeight($height);
         $shape->setInsetLeft(0)->setInsetRight(0)->setInsetTop(0)->setInsetBottom(0);
         $shape->setAutoFit(\PhpOffice\PhpPresentation\Shape\RichText::AUTOFIT_NORMAL);
-        $shape->createTextRun($text)->getFont()->setName('Microsoft YaHei')->setSize($size)->setColor(new Color('FF' . $ink))->setBold($bold);
+        $shape->createTextRun($text)->getFont()->setName($font)->setSize($size)->setColor(new Color('FF' . $ink))->setBold($bold);
     }
 
     private static function table($slide, array $rows, array $palette, int $width): void
@@ -82,21 +99,25 @@ final class PptExport
             foreach ($values as $value) {
                 $cell = $row->nextCell()->setWidth($width / $columns);
                 if ($index === 0) $cell->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . $palette['panel']));
-                $cell->createTextRun($value)->getFont()->setName('Microsoft YaHei')->setSize(14)->setColor(new Color('FF' . $palette['ink']))->setBold($index === 0);
+                $cell->createTextRun($value)->getFont()->setName($palette['body_font'] ?? 'Microsoft YaHei')->setSize(14)->setColor(new Color('FF' . $palette['ink']))->setBold($index === 0);
             }
         }
     }
 
-    private static function chart($slide, array $data, array $palette, int $width): void
+    private static function chart($slide, array $data, array $groups, array $palette, int $width): void
     {
         $shape = $slide->createChartShape()->setOffsetX(70)->setOffsetY(198)->setWidth($width)->setHeight(272);
-        $shape->getLegend()->setVisible(false);
+        $shape->getLegend()->setVisible(count($groups) > 0);
         $shape->setIncludeSpreadsheet(true);
-        $series = new Series(' ', array_column($data, 'value', 'label'));
-        $series->setShowValue(true);
-        $series->setFill((new Fill())->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . $palette['accent'])));
+        $colors = [$palette['accent'], $palette['secondary'] ?? $palette['ink'], $palette['muted'] ?? $palette['panel']];
+        $labels = array_column($data,'label');
         $bars = new Bar();
-        $bars->addSeries($series);
+        foreach ($groups ?: [['name'=>' ', 'values'=>array_column($data,'value')]] as $index => $group) {
+            $series = new Series($group['name'],array_combine($labels,$group['values']));
+            $series->setShowValue(true);
+            $series->setFill((new Fill())->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF'.$colors[$index])));
+            $bars->addSeries($series);
+        }
         $shape->getPlotArea()->setType($bars);
     }
 
