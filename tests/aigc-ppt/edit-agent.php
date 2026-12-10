@@ -79,3 +79,27 @@ try {
     $zip->close();
 } finally { unlink($file); }
 echo "Scoped editing tools, atomic edits, bounded repair, conversation, quantitative evidence and native line chart passed\n";
+
+$parts = [
+    ['id'=>'finding','col'=>0,'row'=>0,'w'=>7,'h'=>6,'heading'=>'调整用途','text'=>'核对工业仓储的实际利用情况。','style'=>'accent'],
+    ['id'=>'action','col'=>7,'row'=>0,'w'=>5,'h'=>6,'heading'=>'下一步','text'=>'审阅用地平衡表。','style'=>'card'],
+];
+$scenePage = PptDeck::slide(['title'=>'方案','summary'=>'','layout'=>'compare'],['scene'=>['version'=>2,'blocks'=>$parts]]);
+$steps = [['tool'=>'read_pages','pages'=>[2]],['tool'=>'apply','message'=>'已修改区块','changes'=>[['op'=>'patch_block','page'=>2,'id'=>'action','fields'=>['heading'=>'复核步骤']]]]];
+$edit = PptEditAgent::run([$cover,$scenePage],$source,1,'只改右侧标题',[],16,static function () use (&$steps) {return array_shift($steps);});
+$updated = $edit['slides'][1]['scene']['blocks'];
+expect($updated[0]===$scenePage['scene']['blocks'][0] && $updated[1]['heading']==='复核步骤','element edit changed sibling');
+$parts[1]['col']=4;
+try {
+    \app\common\service\app\aigc_ppt\PptScene::normalize(['version'=>2,'blocks'=>$parts]);
+    throw new RuntimeException('overlapping regions accepted');
+} catch (InvalidArgumentException $e) {}
+$file = tempnam(sys_get_temp_dir(),'ppt-block-');
+try {
+    PptExport::write($edit['slides'],'minimal',$file);
+    $zip=new ZipArchive();expect($zip->open($file)===true,'invalid scene export');
+    $xml=$zip->getFromName('ppt/slides/slide2.xml');
+    expect(str_contains($xml,'复核步骤') && str_contains($xml,'审阅用地平衡表。') && str_contains($xml,'调整用途'),'lost native block text');
+    $zip->close();
+} finally { unlink($file); }
+echo "Semantic slide blocks, overlap rejection, stable element editing and PowerPoint text export passed\n";

@@ -14,6 +14,7 @@ TEXT;
 
     public const SMART = <<<'TEXT'
 直接设计完整演示。先统一整稿的叙事、视觉语气、字体和色彩角色，再逐页根据内容安排版式。每页含 title、summary、layout。封面写项目主题和副标题，主体可提供短 eyebrow（栏目或章节名）。并列观点选 compare、时间顺序选 timeline、精确查数选 table、数值关系选 chart。不同功能的页面用不同构图，保留文字和图表的留白。标题位置 heading_x、heading_y 以画布百分比表示，非封面标题应位于内容区上方；字号 font_size 16–56，frame 可用 classic/band/rail。不要用装饰文本填满空间。
+叙事页、对比页与时间线可用 scene={"version":2,"blocks":[...]} 作独立设计。正文区域为 12 列 6 行，坐标从 0 开始，最多六个互不重叠的区块。每块必填 id（小写英文开头的稳定标识）、col、row、w、h（整数，w 至少 3，h 至少 2）、heading、text、style（plain/card/accent）。优先按内容选两栏对比、左大右小、跨栏结论加底部行动等构图。区块内标题和正文要适合实际占位。示例：左侧重点 col=0,row=0,w=7,h=6；右上结论 col=7,row=0,w=5,h=3；右下行动 col=7,row=3,w=5,h=3。写入 scene 时仍给 points 提供相应的简短文本摘要；数据图和表格使用自身的原生字段。
 TEXT;
 
     public const BODY = <<<'TEXT'

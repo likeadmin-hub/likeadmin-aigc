@@ -70,6 +70,8 @@ final class PptExport
                     self::text($slide,$metric['value'],638,$y+21,250,35,23,$palette['accent'],true,$headingFont);
                     self::text($slide,$metric['detail'],638,$y+55,250,34,11,$palette['ink'],false,$bodyFont);
                 }
+            } elseif (!empty($page['scene']['blocks'])) {
+                self::blocks($slide,$page['scene']['blocks'],$palette,(bool)$image);
             } elseif (!$isCover) {
                 $columns = $page['layout'] === 'compare' ? 2 : 1;
                 foreach ($page['points'] as $i => $point) {
@@ -82,6 +84,28 @@ final class PptExport
         }
         IOFactory::createWriter($deck, 'PowerPoint2007')->save($path);
         if (!is_file($path) || filesize($path) === 0) throw new RuntimeException('PPTX 导出失败');
+    }
+
+    private static function blocks($slide, array $blocks, array $palette, bool $withImage): void
+    {
+        $areaWidth = $withImage ? 470 : 845;
+        foreach ($blocks as $block) {
+            $x = (int)round(58 + $block['col']*$areaWidth/12);
+            $y = (int)round(186 + $block['row']*280/6);
+            $width = (int)round($block['w']*$areaWidth/12)-8;
+            $height = (int)round($block['h']*280/6)-8;
+            $shape = $slide->createRichTextShape()->setName($block['id'])->setOffsetX($x)->setOffsetY($y)->setWidth($width)->setHeight($height);
+            $shape->setInsetLeft(10)->setInsetRight(10)->setInsetTop(7)->setInsetBottom(5);
+            $shape->setAutoFit(\PhpOffice\PhpPresentation\Shape\RichText::AUTOFIT_NORMAL);
+            $tone = $block['style'];
+            if ($tone !== 'plain') {
+                $fill = $tone === 'accent' ? $palette['ink'] : $palette['panel'];
+                $shape->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF'.$fill));
+            }
+            $ink = new Color('FF'.($tone === 'accent' ? $palette['background'] : $palette['ink']));
+            $shape->createTextRun($block['heading'])->getFont()->setName($palette['heading_font'] ?? 'Microsoft YaHei')->setSize($withImage ? 14 : 18)->setBold(true)->setColor($ink);
+            if ($block['text'] !== '') $shape->createParagraph()->createTextRun($block['text'])->getFont()->setName($palette['body_font'] ?? 'Microsoft YaHei')->setSize($withImage ? 11 : 14)->setColor($ink);
+        }
     }
 
     private static function text($slide, string $text, int $x, int $y, int $width, int $height, int $size, string $ink, bool $bold = false, string $font = 'Microsoft YaHei'): void
