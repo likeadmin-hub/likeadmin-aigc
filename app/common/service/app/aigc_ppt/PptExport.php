@@ -122,8 +122,9 @@ final class PptExport
         $table = $slide->createTableShape($columns)->setOffsetX(60)->setOffsetY(213)->setWidth($width)->setHeight(235);
         foreach ($rows as $index => $values) {
             $row = $table->createRow()->setHeight(43);
-            foreach ($values as $value) {
-                $cell = $row->nextCell()->setWidth($width / $columns);
+            foreach ($values as $column => $value) {
+                $cellWidth = intdiv(($column+1)*$width,$columns) - intdiv($column*$width,$columns);
+                $cell = $row->nextCell()->setWidth($cellWidth);
                 if ($index === 0) $cell->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF' . $palette['panel']));
                 $cell->createTextRun($value)->getFont()->setName($palette['body_font'] ?? 'Microsoft YaHei')->setSize(14)->setColor(new Color('FF' . $palette['ink']))->setBold($index === 0);
             }

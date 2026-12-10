@@ -13,7 +13,7 @@ $outline = PptDeck::outline([
 ]);
 $slides = [
     PptDeck::slide($outline[0], ['subtitle' => '汇报材料']),
-    PptDeck::slide($outline[1], ['rows' => [['阶段', '投入'], ['第一阶段', '23 万元']]]),
+    PptDeck::slide($outline[1], ['rows' => [['阶段', '投入', '单位'], ['第一阶段', '23 万元', '人民币']]]),
     PptDeck::slide($outline[2], ['chart' => [['label' => '第一阶段', 'value' => 23], ['label' => '第二阶段', 'value' => 48]]]),
 ];
 $file = tempnam(sys_get_temp_dir(), 'ppt-export-test-');
