@@ -18,7 +18,7 @@ TEXT;
 TEXT;
 
     public const BODY = <<<'TEXT'
-每页提供适用字段。subtitle 在 84 字内点出结论或范围；points 最多四项，各写一个事实或行动；rows 最多五行四列（首行表头）；notes 为口头讲解或限定条件。图表写 chart（最多八个不同的 label 与有限数值 value），多组对比写 series（最多三组 name、values，顺序与类别一致），unit 为资料中的单位，source_label 为可核对的文件名、表名或出处。时间趋势可选 chart_type=line，类别对比选 bar。metrics 最多三个，每项 label、value、detail；与主图互补。保留原始数字、符号、年份、单位和口径，不臆造来源、金额、百分比或未来预测。只有主题时可以提出方案和待验证的问题。图表和表格保留原生可编辑数据，不请求将它们画成一张图。每页只安排能读完的信息。
+每页提供适用字段。subtitle 在 84 字内点出结论或范围；points 最多四项，各写一个事实或行动；rows 最多五行四列（首行表头）；notes 为口头讲解或限定条件。图表写 chart（最多八个不同的 label 与有限数值 value），多组对比写 series（最多三组 name、values，顺序与类别一致），unit 为资料中的单位，source_label 为可核对的文件名、表名或出处。时间趋势可选 chart_type=line，类别对比选 bar。metrics 最多三个，每项 label、value、detail；与主图互补。保留原始数字、符号、年份、单位和口径，不臆造来源、金额、百分比或未来预测。只有主题时可以提出方案和待验证的问题。图表和表格保留原生可编辑数据，不请求将它们画成一张图。每页只安排能读完的信息。若照片或插画能解释场景，写 image_brief 描述具体主体、环境、构图和留白；纯数据或没有明确用途时留空。配图请求由用户在算力市场选商品后执行。
 TEXT;
 
     public static function image(string $subject, array $slide = [], array $direction = [], string $request = ''): string

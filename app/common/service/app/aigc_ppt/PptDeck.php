@@ -82,6 +82,7 @@ final class PptDeck
             'metrics' => $metrics, 'series' => $series,
             'chart_type' => ($content['chart_type'] ?? '') === 'line' ? 'line' : 'bar',
             'unit' => self::text($content['unit'] ?? '', 24),
+            'image_brief' => self::text($content['image_brief'] ?? '',400),
             'source_label' => self::text($content['source_label'] ?? '', 96),
             'eyebrow' => self::text($content['eyebrow'] ?? '', 45),
             'notes' => self::text($content['notes'] ?? '', 1500),
