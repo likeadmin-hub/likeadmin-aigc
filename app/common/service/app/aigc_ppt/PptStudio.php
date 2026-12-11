@@ -149,7 +149,9 @@ final class PptStudio
         return Db::transaction(function () use ($tenant,$user,$id,$input) {
             $project = self::owned($tenant,$user,$id,true);
             $attempt = (int)$project['attempt'];
-            if ($attempt !== (int)($input['revision'] ?? 0) || in_array($project['status'],self::ACTIVE,true)) return self::view($project);
+            if ($attempt !== (int)($input['revision'] ?? 0) || in_array($project['status'],self::ACTIVE,true)) {
+                return ['agent_request_accepted'=>false] + self::view($project);
+            }
             $page = (int)($input['page'] ?? -1);
             $slides = self::decode($project['slides']);
             if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset($slides[$page])) throw new InvalidArgumentException('请选择已生成的页面');
@@ -180,7 +182,7 @@ final class PptStudio
             $values = ['phase'=>'agent','attempt'=>$attempt+1,'status'=>'pending','error'=>''];
             self::update($id,$attempt,$values);
             self::enqueue($id,$attempt+1);
-            return self::view(array_replace($project,$values));
+            return ['agent_request_accepted'=>true] + self::view(array_replace($project,$values));
         });
     }
 
@@ -219,13 +221,11 @@ final class PptStudio
                 if ($reply['image_job']) {
                     $options['illustration'] = ['jobs'=>[$reply['image_job']],'cursor'=>0,'model'=>$request['image_model'],
                         'image_id'=>0,'attempt'=>$attempt,'reference'=>$request['reference'],'from_agent'=>true];
-                    if ($standard) {
-                        // Publish a combined edit only after the replacement image is ready.
-                        $options['illustration']['draft'] = ['slides'=>$slides, 'outline'=>$outline, 'title'=>$slides[0]['title']];
-                        $values = [];
-                    }
-                    $values['phase'] = 'slide_image';
-                    $values['status'] = 'running';
+                    // Save the edit and its assets together. Keep the published deck available until then.
+                    $options['illustration']['draft'] = [
+                        'slides'=>$slides, 'outline'=>$outline, 'title'=>$values['title'], 'previous_phase'=>$request['previous_phase'],
+                    ];
+                    $values = ['phase'=>'slide_image','status'=>'running'];
                     $message = '配图任务已提交';
                 }
             }
@@ -261,18 +261,39 @@ final class PptStudio
             $options = PptWorkflow::get($id);
             if (count($outline) > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
             $standard = $page < 0 && $options['workflow'] === 'standard';
-            if ($standard) {
-                $options['template'] = PptWorkflow::template($template ?? $options['template'] ?? 'report');
+            $repairStandard = $page >= 0 && !empty($options['standard_schema']);
+            if ($standard || $repairStandard) {
+                $options['template'] = PptWorkflow::template(($standard ? $template : null) ?? $options['template'] ?? 'report');
                 $options['standard_schema'] = 1;
                 $previous = self::decode($project['outline']);
                 $drafts = $options['generated_outline'] ?? array_column($previous, 'summary');
                 $edits = array_diff(array_column($outline, 'summary'), $drafts);
-                $options['standard_run'] = ['assets' => [], 'reviewed_edits' => $edits];
-                $options['standard_run']['concept_only'] = !$edits && PptStandardCopy::conceptBrief($options, (string)$project['source']);
-                unset($options['auto_images'], $options['usage'], $options['image_warning_count']);
-                $product = PptCover::models($tenant)[0] ?? null;
+                $concept = !$edits && PptStandardCopy::conceptBrief($options, (string)$project['source']);
+                $options['standard_run'] = ['assets'=>[], 'reviewed_edits'=>$edits, 'concept_only'=>$concept];
+                $imageLimit = min(4, (int)ceil(count($outline) / 3));
+                unset($options['auto_images']);
+                if ($repairStandard) {
+                    $currentSlide = $slides[$page];
+                    $profile = PptStandardLayouts::find((string)($currentSlide['planned_layout_id'] ?? ''));
+                    if ($project['status'] !== 'success' || empty($currentSlide['layout_warning']) || !$profile
+                        || !in_array($profile['layout'], ['list', 'cover', ...$options['template']['layouts']], true)) {
+                        throw new InvalidArgumentException('此页没有可以重试的版式');
+                    }
+                    if (PptFigures::owned([$currentSlide])) throw new InvalidArgumentException('请保留此页已有图片，通过编辑助手调整版式');
+                    $options['standard_run'] += [
+                        'repair_page'=>$page, 'previous_phase'=>$project['phase'],
+                        'layouts'=>[$page=>$profile['layout']], 'layout_ids'=>[$page=>$profile['id']],
+                        'visual_direction'=>PptStandardVisuals::deckDirection($options['standard_visual_direction'] ?? null, $options['template']['theme'], $concept),
+                    ];
+                    $imageLimit = count($profile['assets']);
+                } else {
+                    unset($options['usage'], $options['image_warning_count'], $options['standard_visual_direction']);
+                }
+                $product = $imageLimit ? (PptCover::models($tenant)[0] ?? null) : null;
                 if ($product && !PptStandardPrompts::noImages((string)$project['source'], $options['instructions'] ?? '')) {
-                    $options['auto_images'] = ['model'=>(string)$product['id'], 'limit'=>min(4, (int)ceil(count($outline) / 3))];
+                    $options['auto_images'] = ['model'=>(string)$product['id'], 'limit'=>$imageLimit, 'ratios'=>$product['ratio_options'] ?? []];
+                } elseif ($repairStandard && $imageLimit) {
+                    throw new InvalidArgumentException('此版式需要可用的配图商品');
                 }
             }
             $options['edit_instruction'] = PptDeck::text($instruction,800);
@@ -355,6 +376,7 @@ final class PptStudio
     private static function illustratePage(array $project, array $options, array $slides): bool
     {
         $job = $options['illustration'];
+        $published = $slides;
         $slides = $job['draft']['slides'] ?? $slides;
         $cursor = (int)($job['cursor'] ?? 0);
         $jobs = $job['jobs'] ?? [$job]; // Previously queued single-page requests.
@@ -369,11 +391,12 @@ final class PptStudio
         if (!empty($job['reference'])) {
             $reference = [];
             if (isset($job['draft'])) {
-                $oldSlide = $slides[$page] ?? [];
+                $oldSlide = $published[$item['reference_page'] ?? $page] ?? [];
+                $referenceFigure = $item['reference_figure'] ?? $figureId;
                 $oldFigures = array_column($oldSlide['figures'] ?? [], null, 'id');
-                $reference = $figureId === '' ? ($oldSlide['asset'] ?? []) : ($oldFigures[$figureId]['asset'] ?? []);
+                $reference = $referenceFigure === '' ? ($oldSlide['asset'] ?? []) : ($oldFigures[$referenceFigure]['asset'] ?? []);
             }
-            $reference = $reference ?: ($slides[0]['asset'] ?? $slides[0]['figures'][0]['asset'] ?? self::decode($project['cover']));
+            $reference = $reference ?: ($published[0]['asset'] ?? $published[0]['figures'][0]['asset'] ?? self::decode($project['cover']));
             if ($reference) $image['reference_images'] = [PptExport::url($reference,(int)$project['tenant_id'])];
         }
         $checkpoint = static function (array $values) use ($id,$attempt,$cursor) {
@@ -395,7 +418,7 @@ final class PptStudio
             });
         if ($receipt === null) return false;
         return Db::transaction(static function () use ($id,$attempt,$cursor,$jobs,$receipt,$page,$figureId) {
-            $current = Db::name(self::TABLE)->where(['id'=>$id,'attempt'=>$attempt,'phase'=>'slide_image'])->lock(true)->find();
+            $current = Db::name(self::TABLE)->where(['id'=>$id,'attempt'=>$attempt,'phase'=>'slide_image','delete_time'=>0])->lock(true)->find();
             if (!$current) return true;
             $options = PptWorkflow::get($id);
             if ((int)($options['illustration']['cursor'] ?? 0) !== $cursor) return false;
@@ -420,15 +443,39 @@ final class PptStudio
             else {
                 $options['illustration']['cursor'] = $cursor+1;
                 $options['illustration']['image_id'] = 0;
+                if ($draft !== null) $options['illustration']['draft']['slides'] = $slides;
             }
             PptWorkflow::put($id,$options);
             $phase = $finished ? ($export ? 'export' : 'edited') : 'slide_image';
-            $values = ['slides'=>self::json($slides),'result'=>'{}','phase'=>$phase,'status'=>$phase === 'edited' ? 'success' : 'running'];
+            $values = ['phase'=>$phase,'status'=>$phase === 'edited' ? 'success' : 'running'];
+            if ($finished || $draft === null) $values += ['slides'=>self::json($slides),'result'=>'{}'];
             if ($finished && $draft !== null) {
                 $values += ['title'=>$draft['title'], 'outline'=>self::json($draft['outline']), 'page_count'=>count($slides)];
             }
             self::update($id,$attempt,$values);
             return $phase === 'edited';
+        });
+    }
+
+    private static function discardFailedAgentImage(int $id, int $attempt): bool
+    {
+        return Db::transaction(static function () use ($id,$attempt): bool {
+            $current = Db::name(self::TABLE)->where([
+                'id'=>$id,'attempt'=>$attempt,'phase'=>'slide_image','status'=>'running','delete_time'=>0,
+            ])->lock(true)->find();
+            if (!$current) return false;
+            $options = PptWorkflow::get($id);
+            $job = $options['illustration'] ?? [];
+            if (empty($job['from_agent']) || empty($job['draft'])
+                || (!empty($job['image_id']) && empty($job['terminal_failure']))) return false;
+            unset($options['illustration']);
+            $turn = array_key_last($options['agent_turns'] ?? []);
+            if ($turn !== null) $options['agent_turns'][$turn]['assistant'] = '配图未完成，本轮修改未应用，原稿已保留。';
+            PptWorkflow::put($id,$options);
+            self::update($id,$attempt,[
+                'phase'=>$job['draft']['previous_phase'] ?? 'edited','status'=>'success','error'=>'',
+            ]);
+            return true;
         });
     }
 
@@ -766,6 +813,7 @@ final class PptStudio
             self::update($id, $attempt, ['result' => self::json($result), 'status' => 'success', 'phase' => '', 'error' => '']);
         } catch (\Throwable $error) {
             Log::warning('AI PPT project ' . $id . ' stage ' . $project['stage'] . ' failed: ' . $error::class);
+            if ($project['phase'] === 'slide_image' && self::discardFailedAgentImage($id, $attempt)) return true;
             self::update($id, $attempt, ['status' => 'failed', 'error' => self::publicError($error)]);
         }
         return true;
@@ -801,13 +849,16 @@ final class PptStudio
             });
         }
 
-        $page = count(self::decode($project['slides']));
+        $repairPage = $run['repair_page'] ?? null;
+        $page = $repairPage ?? count(self::decode($project['slides']));
         if (!isset($outline[$page])) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
         $plan = $outline[$page];
         $profileId = $run['layout_ids'][$page] ?? '';
         $profile = PptStandardLayouts::find($profileId)
             ?? PptStandardLayouts::find($plan['layout'] === 'cover' ? 'cover-text' : 'feature-cards');
         $profileId = $profile['id'];
+        $plannedProfile = $profileId;
+        $warning = '';
         $plan['layout'] = $profile['layout'];
         $evidence .= "\n".($run['reviewed_edits'][$page] ?? '');
         $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence);
@@ -829,10 +880,12 @@ final class PptStudio
                 $content = PptStandardCopy::fallback($content, $repair, $plan, $evidence);
                 $sourceTable = $plan['layout'] === 'table' ? PptStandardEvidence::singleTable($evidence) : [];
                 if ($sourceTable) {
+                    $warning = 'source_table';
                     $content['rows'] = $sourceTable;
                     // The original table provides the evidence even if generated interpretation did not pass.
                     $plan['summary'] = '';
                 } else {
+                    $warning = 'layout_fallback';
                     if (in_array($plan['layout'], ['chart', 'table'], true) && !PptStandardCopy::fallbackEvidence($plan['summary'], $evidence)) {
                         $plan['summary'] = '';
                     }
@@ -845,14 +898,7 @@ final class PptStudio
         }
         $plan['summary'] = PptStandardCopy::line($plan['summary'], $evidence);
         $hasImage = !empty($profile['assets']) && !empty($options['auto_images']);
-        if (!$hasImage) {
-            unset($content['image_brief']);
-        } else {
-            $asset = $profile['assets'][0];
-            $content['image_brief'] = PptStandardVisuals::brief($content['visual_scene'] ?? null, $content['image_brief'] ?? null)
-                ?: PptDeck::text(($asset['role'] ?? 'Editorial illustration').'. '.$plan['title']
-                    .'. Illustrate the idea without implying unconfirmed details or using text.', 400);
-        }
+        if (!$hasImage) unset($content['image_brief']);
         $content = array_replace($content, ['frame'=>$template['frame']], $template['headings'][$page] ?? []);
         if (!empty($run['concept_only'])) {
             $content['eyebrow'] = PptStandardCopy::conceptLabel($options['language'] ?? '', $plan['title']);
@@ -864,27 +910,40 @@ final class PptStudio
         } catch (InvalidArgumentException) {
             unset($content['scene'], $content['chart'], $content['series'], $content['metrics']);
             $slide = PptDeck::slide(array_replace($plan, ['layout'=>'list']), $content);
+            $warning = 'chart_evidence';
+        }
+        if ($warning === '' && ($slide['layout_id'] ?? '') !== $plannedProfile) $warning = 'layout_fallback';
+        if ($warning !== '') {
+            $slide['planned_layout_id'] = $plannedProfile;
+            $slide['layout_warning'] = $warning;
         }
 
-        return !Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage): bool {
+        return Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage, $repairPage, $warning): bool {
             $current = Db::name(self::TABLE)->where([
                 'id'=>$id, 'attempt'=>$attempt, 'status'=>'running', 'phase'=>'working', 'delete_time'=>0,
             ])->lock(true)->find();
-            if (!$current) return false;
+            if (!$current) return true;
             // An earlier page's asset may have finished during the model call.
             $slides = self::decode($current['slides']);
-            if (count($slides) !== $page) return false;
+            if ($repairPage === null ? count($slides) !== $page : !isset($slides[$page])) return true;
             $settings = PptWorkflow::get($id);
             self::addUsage($settings, $usage);
-            $slides[] = $slide;
+            if ($repairPage !== null && $warning !== '') {
+                $previousPhase = $settings['standard_run']['previous_phase'];
+                unset($settings['standard_run'], $settings['auto_images']);
+                PptWorkflow::put($id, $settings);
+                self::update($id, $attempt, ['phase'=>$previousPhase, 'status'=>'success']);
+                return true;
+            }
+            $slides[$page] = $slide;
             PptStandardAssets::queue($project, $settings, $page, $slide);
             PptWorkflow::put($id, $settings);
             $outline[$page]['layout'] = $slide['layout'];
             self::update($id, $attempt, [
                 'slides'=>self::json($slides), 'outline'=>self::json($outline),
-                'phase'=>count($slides) === count($outline) ? 'std_assets' : 'std_next',
+                'phase'=>$repairPage !== null || count($slides) === count($outline) ? 'std_assets' : 'std_next',
             ]);
-            return true;
+            return false;
         });
     }
 
@@ -905,9 +964,10 @@ final class PptStudio
         $cover = PptStandardLayouts::find('cover-text') ?? ['id'=>'cover', 'layout'=>'cover'];
         if ($remaining > 0 && ($options['include_title'] ?? true)) {
             foreach ($catalog as $profile) {
-                if ($profile['layout'] === 'cover' && !empty($profile['assets'])) {
+                $slots = count($profile['assets']);
+                if ($profile['layout'] === 'cover' && $slots > 0 && $slots <= $remaining) {
                     $cover = $profile;
-                    --$remaining;
+                    $remaining -= $slots;
                     break;
                 }
             }
@@ -941,10 +1001,9 @@ final class PptStudio
                 $profile = $body[$indices[$index]] ?? null;
             }
             $profile ??= $default;
-            if (!empty($profile['assets'])) {
-                if ($remaining > 0) --$remaining;
-                else $profile = $default;
-            }
+            $slots = count($profile['assets'] ?? []);
+            if ($slots <= $remaining) $remaining -= $slots;
+            else $profile = $default;
             $plan[] = $profile;
         }
         if ($remaining > 0 && !$sequence) {
@@ -970,9 +1029,14 @@ final class PptStudio
         $selected = [];
         foreach (array_keys($candidates) as $index) {
             if (in_array($index - 1, $selected, true) || in_array($index + 1, $selected, true)) continue;
-            $plan[$index] = $visuals[count($selected) % count($visuals)];
+            $fitting = array_values(array_filter($visuals, static fn(array $profile): bool =>
+                $profile['layout'] === $plan[$index]['layout'] && count($profile['assets']) <= $remaining
+            ));
+            if (!$fitting) continue;
+            $plan[$index] = $fitting[count($selected) % count($fitting)];
+            $remaining -= count($plan[$index]['assets']);
             $selected[] = $index;
-            if (count($selected) >= $remaining) break;
+            if (!$remaining) break;
         }
         return $plan;
     }
@@ -988,10 +1052,23 @@ final class PptStudio
             if (!$current) return true;
             $options = PptWorkflow::get($id);
             if (PptStandardAssets::pending($options)) return false;
-            $options['image_warning_count'] = PptStandardAssets::progress($options)['failed'] ?? 0;
+            $slides = self::decode($current['slides']);
+            foreach (PptStandardAssets::pageStatuses($options) as $page => $statuses) {
+                if (isset($slides[$page])) $slides[$page]['asset_slots'] = $statuses;
+            }
+            $failed = 0;
+            foreach ($slides as $slide) {
+                foreach ($slide['asset_slots'] ?? [] as $slot) {
+                    if ($slot['status'] === 'failed') ++$failed;
+                }
+            }
+            $options['image_warning_count'] = $failed;
+            if (isset($options['standard_run']['visual_direction'])) {
+                $options['standard_visual_direction'] = $options['standard_run']['visual_direction'];
+            }
             unset($options['standard_run'], $options['auto_images']);
             PptWorkflow::put($id, $options);
-            self::update($id, $attempt, ['phase'=>'export']);
+            self::update($id, $attempt, ['phase'=>'export', 'slides'=>self::json($slides)]);
             return false;
         });
     }
@@ -1319,6 +1396,9 @@ final class PptStudio
             if ($project['status'] === 'failed' && self::textSettlementPending($project)) {
                 $response['billing_pending'] = true;
                 $response['error'] = '算力账单正在核对，请稍后继续';
+            }
+            foreach (PptStandardAssets::pageStatuses($options) as $page => $slots) {
+                if (isset($response['slides'][$page])) $response['slides'][$page]['asset_slots'] = $slots;
             }
             $response['slides'] = array_map(static fn(array $slide): array =>
                 self::slideForDisplay($slide, (int)$project['tenant_id']), $response['slides']);

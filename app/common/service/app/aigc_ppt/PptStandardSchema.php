@@ -9,7 +9,7 @@ final class PptStandardSchema
 {
     private const LEGACY_FIELDS = [
         'title', 'layout', 'layout_id', 'style', 'frame', 'eyebrow', 'points', 'blocks', 'rows', 'chart', 'series',
-        'chart_type', 'unit', 'source_label', 'metrics', 'scene', 'figures', 'media_side', 'image_brief', 'visual_scene',
+        'chart_type', 'unit', 'source_label', 'metrics', 'scene', 'figures', 'media_side', 'image_brief', 'visual_scene', 'visual_scenes',
         'image_caption', 'heading_x', 'heading_y', 'font_size',
     ];
 
@@ -39,12 +39,19 @@ final class PptStandardSchema
             $fields['source_label'] = self::text(96, 0);
             $required[] = 'chart';
         }
-        if ($profile['assets']) {
-            $fields['visual_scene'] = self::object([
+        $imageSlots = array_column($profile['assets'], 'id');
+        if ($imageSlots) {
+            $scene = self::object([
                 'subject'=>self::text(65), 'scene'=>self::text(120), 'focus'=>self::text(90), 'framing'=>self::text(55),
             ], ['subject', 'scene', 'focus', 'framing']);
-            $fields['image_caption'] = self::text(42, 0);
-            $required[] = 'visual_scene';
+            if (count($imageSlots) === 1) {
+                $fields['visual_scene'] = $scene;
+                $fields['image_caption'] = self::text(42, 0);
+                $required[] = 'visual_scene';
+            } else {
+                $fields['visual_scenes'] = self::object(array_fill_keys($imageSlots, $scene), $imageSlots);
+                $required[] = 'visual_scenes';
+            }
         }
         return self::object($fields, $required);
     }

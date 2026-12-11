@@ -49,10 +49,12 @@ final class PptStandardVisuals
         ];
     }
 
-    public static function marketPrompt(array $project, array $options, array $slide, string $brief): string
+    public static function marketPrompt(array $project, array $options, array $slide, string $brief, ?array $slot = null, array $figure = []): string
     {
-        $profile = PptStandardLayouts::find((string)($slide['layout_id'] ?? ''));
-        $slot = $profile['assets'][0] ?? [];
+        if ($slot === null) {
+            $profile = PptStandardLayouts::find((string)($slide['layout_id'] ?? ''));
+            $slot = $profile['assets'][0] ?? [];
+        }
         $run = $options['standard_run'] ?? [];
         $context = array_filter([
             'deck_topic' => self::line($project['title'] ?? '', 90),
@@ -61,6 +63,8 @@ final class PptStandardVisuals
             'slide_details' => self::details($slide),
             'image_slot_role' => $slot['role'] ?? '',
             'target_crop' => $slot['aspect_ratio'] ?? '',
+            'image_card_heading' => self::line($figure['heading'] ?? '', 40),
+            'image_card_detail' => self::line($figure['text'] ?? '', 100),
             'shared_direction' => self::direction($run['visual_direction'] ?? null),
             'scene_brief' => $brief,
         ]);

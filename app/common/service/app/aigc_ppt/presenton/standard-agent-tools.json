@@ -291,6 +291,54 @@
   {
     "type": "function",
     "function": {
+      "name": "getAvailableBlocks",
+      "description": "Read the currently supported native text block and the position-specific capacity for adding it to a slide.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "index": {"type": "integer", "minimum": 0, "maximum": 1000}
+        },
+        "required": ["index"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "addElement",
+      "description": "Insert one native text block on a fully read slide after getAvailableBlocks. Pass a JSON string with type textBlock and the heading and text fields. Supply an optional zero-based block insertIndex.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "index": {"type": "integer", "minimum": 0, "maximum": 1000},
+          "element": {"type": "string", "minLength": 2, "maxLength": 1600},
+          "insertIndex": {"type": ["integer", "null"], "minimum": 0, "maximum": 6}
+        },
+        "required": ["index", "element"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "deleteElement",
+      "description": "Remove a whole native text block after reading its heading or text elementPath. Use only for an explicit block deletion request.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "index": {"type": "integer", "minimum": 0, "maximum": 1000},
+          "elementPath": {"type": "string", "maxLength": 500}
+        },
+        "required": ["index", "elementPath"],
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "addNewSlideLayout",
       "description": "Add a slide at a zero-based index after reading the selected layout content schema. Pass complete content as a JSON-serialized object.",
       "parameters": {

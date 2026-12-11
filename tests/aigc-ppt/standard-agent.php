@@ -136,4 +136,32 @@ $result = replayStandardAgent($slides, '调整当前页标题。', []);
 expectStandardAgent(!$result['changed'] && $result['message'] === '本轮未修改演示文稿。',
     'The model claimed a change without executing a tool');
 
-echo "Standard agent reflow, data/asset preservation, pending image replacement, scoped and atomic edits passed\n";
+$newBlock = ['heading'=>'保留码头', 'text'=>'用原有平台连接步道。'];
+$insert = ['addElement', ['index'=>1, 'insertIndex'=>1, 'element'=>json_encode(
+    ['type'=>'textBlock'] + $newBlock, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+)]];
+$result = replayStandardAgent($slides, '在本页添加一张说明卡片。', [
+    [$read(1), ['getAvailableBlocks', ['index'=>1]]],
+    static function (array $responses) use ($insert): array {
+        expectStandardAgent($responses[1]['result']['currentBlocks'] === 1 && $responses[1]['result']['maxBlocks'] === 3,
+            'The native block discovery did not inspect the current template layout');
+        return [$insert];
+    },
+]);
+$edited = $result['slides'];
+$block = $edited[1]['scene']['blocks'][1];
+expectStandardAgent($result['changed'] && $block['heading'] === $newBlock['heading'] && $block['text'] === $newBlock['text']
+    && $edited[1]['scene']['blocks'][0]['id'] === $slides[1]['scene']['blocks'][0]['id']
+    && $edited[1]['scene']['visuals'] === $slides[1]['scene']['visuals'] && $edited[1]['asset'] === $receipt
+    && $edited[2] === $slides[2], 'Adding a block did not preserve the existing text, image or neighbouring page');
+
+$result = replayStandardAgent($edited, '删除选中的卡片。', [
+    [$read(1)],
+    [['deleteElement', ['index'=>1, 'elementPath'=>'blocks.'.$block['id'].'.heading']]],
+], ['target'=>'block:'.$block['id']]);
+expectStandardAgent($result['changed'] && $result['slides'] === $slides, 'Deleting the selected block did not restore the original layout');
+
+$result = replayStandardAgent($slides, '改一下标题。', [[$read(1)], [$insert]], ['target'=>'title']);
+expectStandardAgent(!$result['changed'] && $result['slides'] === $slides, 'Selected title scope allowed a block insertion');
+
+echo "Standard agent reflow, data and asset preservation, native blocks, pending image replacement and scoped edits passed\n";

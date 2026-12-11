@@ -20,6 +20,7 @@ final class PptCover
             if (empty($row['skus'])) continue;
             $models[] = ['id' => (string)$row['id'], 'label' => (string)$row['name'], 'product_id' => (int)$row['market_product_id'],
                 'supports_reference'=>!empty($row['supports_reference_images']),
+                'ratio_options'=>(array)($row['ratio_options'] ?? []),
                 'price_label'=>array_values(array_unique(array_map(static fn(array $sku): string =>
                     ($sku['settlement_mode'] ?? '') === 'actual_usage' ? 'metered' : (string)$sku['tenant_unit_price'].' / '.($sku['usage_unit_size'] ?? 1).' '.($sku['usage_unit'] ?? ''), $row['skus'])))];
         }
@@ -46,11 +47,14 @@ final class PptCover
         $key = ($action === 'ppt_cover' ? 'ppt-cover-' : 'ppt-page-image-') . $id . '-' . (int)$project['attempt'];
         if (($project['image_slot'] ?? '') !== '') $key .= '-'.$project['image_slot'];
         $request = ['prompt' => $project['image_brief'] ?? PptPrompts::image($project['title']), 'quantity' => 1, 'idempotency_key' => $key];
+        $ratio = (string)($project['image_ratio'] ?? '');
+        if ($ratio !== '') $request['ratio'] = $ratio;
         if (!empty($project['reference_images'])) $request['reference_images'] = $project['reference_images'];
         if (!$imageTask) {
-            $reserve = static function () use ($tenant,$user,$action,$key,$project,$request,$id,$checkpoint): int {
+            $reserve = static function () use ($tenant,$user,$action,$key,$project,$request,$id,$checkpoint,$ratio): int {
                 $selection = self::selection($tenant, $project['image_model']);
                 unset($selection['supports_reference']);
+                if ($ratio !== '') $selection['ratio'] = $ratio;
                 $reserved = MarketImage::reserve($tenant, $user, $action, $key, $selection, $request, 1, PptStudio::CODE, PptStudio::TABLE);
                 MarketImage::linkBusinessTask((int)$reserved['app_task_id'], $id);
                 $imageTask = (int)$reserved['consumption_id'];
@@ -69,7 +73,10 @@ final class PptCover
         }
         if (($result['status'] ?? '') !== 'success') return null;
         $image = $result['images'][0] ?? [];
-        if (empty($image['image_uri'])) throw new InvalidArgumentException('封面配图没有可用结果');
+        if (empty($image['image_uri'])) {
+            $checkpoint(['image_id' => 0]);
+            throw new InvalidArgumentException('封面配图没有可用结果');
+        }
         return [
             'uri' => (string)$image['image_uri'], 'storage_scope' => (string)($image['storage_scope'] ?? ''),
             'storage_engine' => (string)($image['storage_engine'] ?? ''), 'storage_domain' => (string)($image['storage_domain'] ?? ''),

@@ -20,25 +20,43 @@ final class PptStandardAssets
     /** Called while saving a finished page under its project row lock. */
     public static function queue(array $project, array &$options, int $page, array $slide): void
     {
-        $model = (string)($options['auto_images']['model'] ?? '');
-        $job = PptFigures::plan([$page => $slide], false)[0] ?? null;
-        if ($model === '' || $job === null) return;
+        $settings = $options['auto_images'] ?? [];
+        $model = (string)($settings['model'] ?? '');
+        $assets = $options['standard_run']['assets'] ?? [];
+        $remaining = (int)($settings['limit'] ?? 0) - count($assets);
+        if ($model === '' || $remaining < 1) return;
 
-        // Use the first authored visual on each page within the existing deck allowance.
-        $key = 'p'.$page;
-        if (isset($options['standard_run']['assets'][$key])) return;
+        $profile = PptStandardLayouts::find((string)($slide['layout_id'] ?? ''));
+        $slots = $profile['assets'] ?? [];
+        $named = array_column($slots, null, 'id');
+        $figures = array_column($slide['figures'] ?? [], null, 'id');
+        $primary = 'p'.$page;
         $attempt = (int)$project['attempt'];
-        $options['standard_run']['assets'][$key] = [
-            'page' => $page,
-            'figure' => $job['figure'],
-            'prompt' => PptStandardVisuals::marketPrompt($project, $options, $slide, $job['prompt']),
-            'model' => $model,
-            'status' => 'pending',
-            'image_id' => 0,
-            'reserved_at' => 0,
-            'attempt' => $attempt,
-        ];
-        self::enqueue((int)$project['id'], $attempt, $key);
+        foreach (PptFigures::plan([$page => $slide], false) as $job) {
+            if ($remaining < 1) break;
+            $figure = $job['figure'];
+            $key = $figure === '' ? $primary : $primary.'-'.$figure;
+            // Older projects may already have reserved their first named figure under the primary key.
+            if (isset($assets[$key]) || ($assets[$primary]['figure'] ?? null) === $figure) continue;
+            $slot = $figure === '' ? ($slots[0] ?? []) : ($named[$figure] ?? []);
+            $target = (string)($slot['aspect_ratio'] ?? '');
+            $ratio = in_array($target, $settings['ratios'] ?? [], true) ? $target : '';
+            $assets[$key] = [
+                'page' => $page,
+                'figure' => $figure,
+                'slot' => $slot['id'] ?? ($figure ?: 'main-image'),
+                'prompt' => PptStandardVisuals::marketPrompt($project, $options, $slide, $job['prompt'], $slot, $figures[$figure] ?? []),
+                'model' => $model,
+                'ratio' => $ratio,
+                'status' => 'pending',
+                'image_id' => 0,
+                'reserved_at' => 0,
+                'attempt' => $attempt,
+            ];
+            self::enqueue((int)$project['id'], $attempt, $key);
+            $remaining--;
+        }
+        $options['standard_run']['assets'] = $assets;
     }
 
     /** Resume the same asset requests and billing receipts after an explicit retry. */
@@ -66,6 +84,19 @@ final class PptStandardAssets
             'total' => count($assets),
             'failed' => count(array_filter($assets, static fn(array $asset): bool => $asset['status'] === 'failed')),
         ];
+    }
+
+    /** Report only safe slot identifiers and terminal states to the studio. */
+    public static function pageStatuses(array $options): array
+    {
+        $pages = [];
+        foreach ($options['standard_run']['assets'] ?? [] as $asset) {
+            $pages[(int)$asset['page']][] = [
+                'id' => $asset['slot'] ?? (($asset['figure'] ?? '') ?: 'main-image'),
+                'status' => $asset['status'],
+            ];
+        }
+        return $pages;
     }
 
     public static function run(array $payload): bool
@@ -98,6 +129,7 @@ final class PptStandardAssets
             'image_id' => $consumption,
             'image_model' => $asset['model'],
             'image_brief' => $asset['prompt'],
+            'image_ratio' => $asset['ratio'] ?? '',
             'attempt' => $asset['attempt'],
             'image_slot' => 'standard-'.$key,
         ]);
@@ -225,6 +257,7 @@ final class PptStandardAssets
             $slides = json_decode((string)$project['slides'], true) ?: [];
             $page = (int)$asset['page'];
             $attached = false;
+            $updated = false;
             if ($receipt && isset($slides[$page])) {
                 $target = &$slides[$page];
                 if ($asset['figure'] !== '') {
@@ -236,15 +269,18 @@ final class PptStandardAssets
                     }
                 }
                 if (isset($target)) {
-                    $target['asset'] = $receipt;
-                    $target['asset_key'] = bin2hex(random_bytes(12));
+                    if (empty($target['asset'])) {
+                        $target['asset'] = $receipt;
+                        $target['asset_key'] = bin2hex(random_bytes(12));
+                        $updated = true;
+                    }
                     $attached = true;
                 }
                 unset($target);
             }
             $options['standard_run']['assets'][$key]['status'] = $attached ? 'success' : 'failed';
             PptWorkflow::put($id, $options);
-            if ($attached) {
+            if ($updated) {
                 Db::name(PptStudio::TABLE)->where(['id' => $id, 'attempt' => $attempt])->update([
                     'slides' => json_encode($slides, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                     'update_time' => time(),

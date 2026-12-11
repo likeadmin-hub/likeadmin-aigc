@@ -15,6 +15,17 @@
     "slots": [{"role": "feature", "min": 1, "max": 3, "heading_chars": 20, "body_chars": 38}],
     "assets": [{"id": "main-image", "type": "image", "role": "Show a relevant use moment or detail that makes the adjacent points easier to understand.", "aspect_ratio": "16:9", "required": true}]
   },
+  "paired-image-cards": {
+    "layout": "compare",
+    "description": "Two equal photo cards with a label and short explanation under each. Use to compare two real places, cases or distinct use situations.",
+    "source": {"template": "editorial", "layout": "title_with_row_of_image_heading_subheading_cards", "components": ["header_text_block", "portrait_cards_row"]},
+    "composition": "paired-image-cards",
+    "slots": [{"role": "illustrated_case", "min": 2, "max": 2, "heading_chars": 22, "body_chars": 48}],
+    "assets": [
+      {"id": "visual-1", "type": "image", "role": "Illustrate the distinct subject or setting named by the first card.", "aspect_ratio": "16:9", "required": true},
+      {"id": "visual-2", "type": "image", "role": "Illustrate the contrasting subject or setting named by the second card.", "aspect_ratio": "16:9", "required": true}
+    ]
+  },
   "feature-cards": {
     "layout": "list",
     "description": "A horizontal row or compact matrix of equally weighted cards, each with one short label and an explanation.",
@@ -39,6 +50,14 @@
     "slots": [{"role": "milestone", "min": 2, "max": 4, "heading_chars": 16, "body_chars": 40}],
     "assets": []
   },
+  "vertical-timeline": {
+    "layout": "timeline",
+    "description": "Offset rows alternate between the left and right for two or three sequential milestones. Use for phases that each need a short explanation.",
+    "source": {"template": "pulse", "layout": "split_title_with_alternating_vertical_timeline_6035", "components": ["split_title", "alternating_timeline"]},
+    "composition": "vertical-timeline",
+    "slots": [{"role": "milestone", "min": 2, "max": 3, "heading_chars": 22, "body_chars": 44}],
+    "assets": []
+  },
   "summary-split": {
     "layout": "list",
     "description": "An asymmetric feature statement with a large takeaway card and a vertical stack of supporting details.",
@@ -53,6 +72,14 @@
     "source": {"template": "general", "layout": "title_description_chart_cards", "components": ["large_chart_card", "right_info_cards"]},
     "composition": "chart",
     "slots": [{"role": "analysis", "min": 1, "max": 3, "heading_chars": 16, "body_chars": 26}],
+    "assets": []
+  },
+  "evidence-chart-wide": {
+    "layout": "chart",
+    "description": "A wide editable chart below one or two compact observations. Use for long category labels or a series that benefits from horizontal reading room. Requires supplied chart data.",
+    "source": {"template": "dynamic", "layout": "title_chart_layout_4067", "components": ["top_text_columns", "wide_chart_area"]},
+    "composition": "chart-wide",
+    "slots": [{"role": "analysis", "min": 1, "max": 2, "heading_chars": 20, "body_chars": 29}],
     "assets": []
   },
   "evidence-table": {

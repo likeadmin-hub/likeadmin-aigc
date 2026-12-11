@@ -88,7 +88,9 @@ if (!PptStandardPrompts::noImages('社区活动策划', '整套不配图')
 
 $template = PptWorkflow::TEMPLATES['report'];
 $profiles = PptStandardLayouts::catalog($template, PptDeck::LAYOUTS, true);
-if (count($profiles) !== 12) throw new RuntimeException('Upstream layout profiles are missing');
+if (array_diff(['paired-image-cards', 'vertical-timeline', 'evidence-chart-wide'], array_column($profiles, 'id'))) {
+    throw new RuntimeException('Upstream layout profiles are missing');
+}
 foreach ($profiles as $profile) {
     $layout = $profile['layout'];
     $outline = ['title'=>'门店试点', 'summary'=>'小范围验证顾客取货体验。', 'layout'=>$layout];
@@ -102,10 +104,11 @@ foreach ($profiles as $profile) {
         'rows'=>[['服务', '范围'], ['到店自提', '试点']],
     ];
     $slide = PptDeck::slide($outline, PptStandardLayouts::compose($outline, $content, $profile['id'], true));
-    if (($slide['layout_id'] ?? '') !== $profile['id'] || ($layout !== 'cover' && empty($slide['scene']['blocks']))) {
+    if (($slide['layout_id'] ?? '') !== $profile['id']
+        || ($layout !== 'cover' && empty($slide['scene']['blocks']) && empty($slide['figures']))) {
         throw new RuntimeException('Layout did not retain editable geometry: '.$profile['id']);
     }
-    if (count(PptFigures::plan([$slide], false)) !== (empty($profile['assets']) ? 0 : 1)) {
+    if (count(PptFigures::plan([$slide], false)) !== count($profile['assets'])) {
         throw new RuntimeException('Image slots and billable jobs differ: '.$profile['id']);
     }
 }
@@ -118,6 +121,40 @@ $check = static function (array $row, string $profile, string $source = ''): str
 $firstBlock = ['heading'=>'等候区', 'text'=>'保留靠窗的座位。引导顾客有序等候。'];
 $secondBlock = ['heading'=>'交付区', 'text'=>'专用窗口集中处理交付。'];
 $shortBlocks = ['blocks'=>[$firstBlock, $secondBlock]];
+$pair = PptStandardLayouts::find('paired-image-cards');
+$pairOutline = ['title'=>'服务动线', 'summary'=>'等候和交付各有空间。', 'layout'=>'compare'];
+$pairScenes = ['visual-1'=>$conceptScene, 'visual-2'=>array_replace($conceptScene, ['scene'=>'Picking up a parcel at a counter'])];
+$pairContent = $shortBlocks + ['visual_scenes'=>$pairScenes];
+$pairSlide = PptDeck::slide($pairOutline, PptStandardLayouts::compose($pairOutline, $pairContent, $pair['id'], true));
+$pairPrompt = PptStandardPrompts::slide($audience, $pairOutline, 1, $pair, '');
+if ($check($pairContent, $pair['id']) !== ''
+    || $check($shortBlocks + ['visual_scenes'=>['visual-1'=>$conceptScene]], $pair['id']) === ''
+    || $pairPrompt['schema']['properties']['visual_scenes']['required'] !== array_keys($pairScenes)
+    || array_column($pairSlide['figures'], 'heading') !== ['等候区', '交付区']
+    || array_column(PptFigures::plan([$pairSlide], false), 'figure') !== array_keys($pairScenes)
+    || !str_contains($pairSlide['figures'][1]['brief'], 'Picking up a parcel at a counter')) {
+    throw new RuntimeException('Paired template visuals lost the per-slot descriptions or editable captions');
+}
+$timeline = PptDeck::slide(
+    array_replace($pairOutline, ['layout'=>'timeline']),
+    PptStandardLayouts::compose(array_replace($pairOutline, ['layout'=>'timeline']), $shortBlocks, 'vertical-timeline', false)
+);
+$wideChart = PptStandardLayouts::compose(
+    array_replace($pairOutline, ['layout'=>'chart']), $shortBlocks, 'evidence-chart-wide', false
+);
+if (array_column($timeline['scene']['blocks'], 'col') !== [0, 4]
+    || array_column($timeline['scene']['blocks'], 'row') !== [0, 3]
+    || $wideChart['scene']['visuals'][0] !== ['type'=>'chart', 'col'=>0, 'row'=>2, 'w'=>12, 'h'=>4]) {
+    throw new RuntimeException('Mapped timeline or wide chart lost its layout geometry');
+}
+$warning = PptDeck::slide($pairOutline, $pairSlide + [
+    'planned_layout_id'=>'paired-image-cards', 'layout_warning'=>'layout_fallback',
+    'asset_slots'=>[['id'=>'visual-1', 'status'=>'failed'], ['id'=>'unrelated', 'status'=>'success']],
+]);
+if (($warning['planned_layout_id'] ?? '') !== 'paired-image-cards' || ($warning['layout_warning'] ?? '') !== 'layout_fallback'
+    || ($warning['asset_slots'] ?? []) !== [['id'=>'visual-1', 'status'=>'failed']]) {
+    throw new RuntimeException('Page layout and asset statuses did not survive an editable slide save');
+}
 if ($check($shortBlocks, 'comparison-cards') !== ''
     || $check(['blocks'=>[$firstBlock]], 'comparison-cards') === ''
     || $check(['blocks'=>[$firstBlock]], 'visual-left') === ''

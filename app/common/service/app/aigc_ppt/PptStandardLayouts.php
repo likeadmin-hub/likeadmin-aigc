@@ -13,9 +13,9 @@ final class PptStandardLayouts
     public static function catalog(array $template, array $allowedNative, bool $images): array
     {
         $preferred = match ($template['frame'] ?? 'classic') {
-            'rail' => ['visual-left', 'step-cards', 'summary-split', 'cover-visual-left'],
-            'band' => ['evidence-chart', 'evidence-table', 'comparison-cards', 'cover-visual-right'],
-            default => ['comparison-cards', 'feature-cards', 'visual-right', 'cover-visual-right'],
+            'rail' => ['visual-left', 'step-cards', 'vertical-timeline', 'summary-split', 'cover-visual-left'],
+            'band' => ['evidence-chart', 'evidence-chart-wide', 'evidence-table', 'comparison-cards', 'cover-visual-right'],
+            default => ['comparison-cards', 'feature-cards', 'visual-right', 'paired-image-cards', 'cover-visual-right'],
         };
 
         $result = [];
@@ -62,13 +62,28 @@ final class PptStandardLayouts
         $content['layout_id'] = $id;
         unset($content['scene'], $content['figures']);
 
+        if ($layout === 'paired-image-cards') {
+            $items = self::items($content, $outline, count($profile['assets']));
+            unset($content['image_brief']);
+            if (count($items) !== count($profile['assets'])) {
+                unset($content['layout_id']);
+                return $content;
+            }
+            foreach ($profile['assets'] as $index => $asset) {
+                [$heading, $text] = $items[$index];
+                $brief = PptStandardVisuals::brief($content['visual_scenes'][$asset['id']] ?? null)
+                    ?: self::defaultBrief($heading, $asset['role']);
+                $content['figures'][] = ['id'=>$asset['id'], 'heading'=>$heading, 'text'=>$text, 'brief'=>$brief];
+            }
+            return $content;
+        }
+
         if (!$profile['assets']) {
             unset($content['image_brief']);
-        } elseif (!PptDeck::text($content['image_brief'] ?? '', 400)) {
+        } else {
             $asset = $profile['assets'][0];
-            $subject = PptDeck::text($outline['title'] ?? '', 75);
-            $content['image_brief'] = 'Editorial visual for '.$subject.'. '.$asset['role']
-                .' Show an illustrative concept unless the source specifies the actual subject appearance. Exclude text and logos.';
+            $brief = PptStandardVisuals::brief($content['visual_scene'] ?? null) ?: PptDeck::text($content['image_brief'] ?? '', 400);
+            $content['image_brief'] = $brief ?: self::defaultBrief(PptDeck::text($outline['title'] ?? '', 75), $asset['role']);
         }
         if ($profile['layout'] === 'cover') {
             $content['media_side'] = $layout === 'cover-left' ? 'left' : 'right';
@@ -101,6 +116,7 @@ final class PptStandardLayouts
             'split-image-left' => ['type'=>'image', 'col'=>0, 'row'=>0, 'w'=>6, 'h'=>6, 'caption'=>$caption],
             'split-image-right' => ['type'=>'image', 'col'=>5, 'row'=>0, 'w'=>7, 'h'=>6, 'caption'=>$caption],
             'chart' => ['type'=>'chart', 'col'=>0, 'row'=>0, 'w'=>8, 'h'=>6],
+            'chart-wide' => ['type'=>'chart', 'col'=>0, 'row'=>2, 'w'=>12, 'h'=>4],
             'table' => ['type'=>'table', 'col'=>0, 'row'=>0, 'w'=>12, 'h'=>4],
             default => null,
         };
@@ -162,6 +178,14 @@ final class PptStandardLayouts
     {
         if ($layout === 'table') return [[0, 4, 12, 2, 'plain']];
         if ($layout === 'focus') return [[1, 1, 10, 4, 'accent']];
+        if ($layout === 'chart-wide') {
+            $width = intdiv(12, $count);
+            return array_map(static fn(int $i) => [$i * $width, 0, $width, 2, 'plain'], range(0, $count - 1));
+        }
+        if ($layout === 'vertical-timeline') {
+            $height = intdiv(6, $count);
+            return array_map(static fn(int $i) => [($i % 2) * 4, $i * $height, 8, $height, $i === 0 ? 'accent' : 'card'], range(0, $count - 1));
+        }
 
         $vertical = match ($layout) {
             'split-image-left' => [6, 6],
@@ -191,5 +215,11 @@ final class PptStandardLayouts
     private static function fit(string $text, int $width): string
     {
         return rtrim(mb_strimwidth($text, 0, $width, '…', 'UTF-8'));
+    }
+
+    private static function defaultBrief(string $subject, string $role): string
+    {
+        return 'Editorial visual for '.$subject.'. '.$role
+            .' Show an illustrative concept unless the source specifies the actual subject appearance. Exclude text and logos.';
     }
 }

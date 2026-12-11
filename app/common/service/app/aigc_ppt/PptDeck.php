@@ -82,6 +82,23 @@ final class PptDeck
         $layoutId = is_string($content['layout_id'] ?? null) ? $content['layout_id'] : '';
         $profile = $layoutId !== '' ? PptStandardLayouts::find($layoutId) : null;
         $profileMeta = ($profile['layout'] ?? null) === $layout ? ['layout_id'=>$layoutId] : [];
+        $planned = $content['planned_layout_id'] ?? null;
+        $warning = $content['layout_warning'] ?? null;
+        if (is_string($planned) && PptStandardLayouts::find($planned)
+            && in_array($warning, ['layout_fallback', 'source_table', 'chart_evidence'], true)) {
+            $profileMeta += ['planned_layout_id'=>$planned, 'layout_warning'=>$warning];
+        }
+        $slots = [];
+        $slotIds = ['main-image', ...array_column($scene['figures'] ?? [], 'id')];
+        foreach (array_slice((array)($content['asset_slots'] ?? []), 0, count($slotIds)) as $slot) {
+            if (!is_array($slot)) continue;
+            $id = $slot['id'] ?? null;
+            $status = $slot['status'] ?? null;
+            if (in_array($id, $slotIds, true) && in_array($status, ['success', 'failed'], true)) {
+                $slots[$id] = ['id'=>$id, 'status'=>$status];
+            }
+        }
+        if ($slots) $profileMeta['asset_slots'] = array_values($slots);
         return $scene + $profileMeta + [
             'title' => $outline['title'], 'layout' => $layout,
             'media_side' => ($content['media_side'] ?? '') === 'left' ? 'left' : 'right',
