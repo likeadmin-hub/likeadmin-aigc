@@ -245,7 +245,10 @@ final class PptStudio
             $standard = $page < 0 && $options['workflow'] === 'standard';
             if ($standard) {
                 $options['template'] = PptWorkflow::template($template ?? $options['template'] ?? 'report');
-                $options['standard_run'] = ['assets' => []];
+                $previous = self::decode($project['outline']);
+                $drafts = array_column($previous, 'summary');
+                $edits = array_diff(array_column($outline, 'summary'), $drafts);
+                $options['standard_run'] = ['assets' => [], 'reviewed_edits' => $edits];
                 unset($options['auto_images'], $options['usage'], $options['image_warning_count']);
                 $product = PptCover::models($tenant)[0] ?? null;
                 if ($product) $options['auto_images'] = ['model' => (string)$product['id']];
@@ -568,8 +571,9 @@ final class PptStudio
                 $evidence = $source."\n".($options['instructions'] ?? '');
                 if ($requested) $evidence .= "\n".self::json($requested);
                 if ($target >= 0) $evidence .= "\n".self::json($slides[$target])."\n".($options['edit_instruction'] ?? '');
-                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence): array {
+                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence,$outline): array {
                     if ($outlineOnly) {
+                        $raw['summary'] = self::omitUnsupportedNumbers((string)($raw['summary'] ?? ''), $evidence."\n".self::json($outline));
                         return PptDeck::outlinePage(array_replace($raw, ['layout'=>'list']));
                     }
                     if ($smart) return PptSmartComposer::page($raw,$i === 0 && !empty($options['include_title']),$evidence);
@@ -715,13 +719,23 @@ final class PptStudio
         $outline = self::decode($project['outline']);
         $template = $options['template'];
         $run = $options['standard_run'];
+        $evidence = $source."\n".($options['instructions'] ?? '');
         $usage = [];
         $onEvent = static function () {};
         if (!isset($run['layouts'])) {
             $layouts = $template['layouts'];
+            $layoutEvidence = $evidence."\n".implode("\n", $run['reviewed_edits'] ?? []);
+            if (count(self::numbers($layoutEvidence)) < 2) $layouts = array_values(array_diff($layouts, ['chart']));
+            if (!preg_match('/[^\s|]\s*[|\t]\s*[^\s|]/u', $layoutEvidence)) {
+                $layouts = array_values(array_diff($layouts, ['table']));
+            }
+            if (!$layouts) $layouts = ['list'];
             $sequence = $template['sequence'] ?? [];
             if ($sequence) {
-                $plan = array_map(static fn(int $index): string => $sequence[$index] ?? $layouts[0], array_keys($outline));
+                $plan = array_map(static function (int $index) use ($sequence, $layouts): string {
+                    $layout = $sequence[$index] ?? '';
+                    return in_array($layout, $layouts, true) ? $layout : $layouts[0];
+                }, array_keys($outline));
             } else {
                 $prompt = PptStandardPrompts::structure($options, $outline, $layouts, $source);
                 $data = self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $usage, $prompt['system']);
@@ -754,12 +768,24 @@ final class PptStudio
             throw new RuntimeException('模型返回的演示稿格式有误，请重试');
         }
         $content = array_replace($content, ['frame'=>$template['frame']], $template['headings'][$page] ?? []);
-        $evidence = $source."\n".($options['instructions'] ?? '')."\n".$outline[$page]['summary'];
-        $slide = PptDeck::slide($outline[$page], $content);
-        if ($slide['layout'] !== $outline[$page]['layout']) {
-            throw new InvalidArgumentException('本页缺少有效的图表或表格数据，请补充材料后重试');
+        $evidence .= "\n".($run['reviewed_edits'][$page] ?? '');
+        foreach (['subtitle', 'notes'] as $field) {
+            if (is_string($content[$field] ?? null)) $content[$field] = self::omitUnsupportedNumbers($content[$field], $evidence);
         }
-        PptDeck::checkChartEvidence($slide, $evidence);
+        if (is_array($content['points'] ?? null)) {
+            $content['points'] = array_map(static fn(mixed $point): string =>
+                is_string($point) ? self::omitUnsupportedNumbers($point, $evidence) : '', $content['points']);
+        }
+        if ($outline[$page]['layout'] === 'cover' && isset($options['auto_images']) && empty($content['image_brief'])) {
+            $content['image_brief'] = 'Create a clean editorial hero image for this topic with a single clear focal point. '
+                .'Use an illustrative concept when no actual reference appearance is supplied. Leave clear space for a separate title.';
+        }
+        $slide = PptDeck::slide($outline[$page], $content);
+        try {
+            PptDeck::checkChartEvidence($slide, $evidence);
+        } catch (InvalidArgumentException) {
+            $slide = PptDeck::slide(array_replace($outline[$page], ['layout'=>'list']), $content);
+        }
 
         return !Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage): bool {
             $current = Db::name(self::TABLE)->where([
@@ -774,8 +800,10 @@ final class PptStudio
             $slides[] = $slide;
             PptStandardAssets::queue($project, $settings, $page, $slide);
             PptWorkflow::put($id, $settings);
+            $outline[$page]['layout'] = $slide['layout'];
             self::update($id, $attempt, [
-                'slides'=>self::json($slides), 'phase'=>count($slides) === count($outline) ? 'std_assets' : 'std_next',
+                'slides'=>self::json($slides), 'outline'=>self::json($outline),
+                'phase'=>count($slides) === count($outline) ? 'std_assets' : 'std_next',
             ]);
             return true;
         });
@@ -803,6 +831,21 @@ final class PptStudio
     private static function addUsage(array &$options, array $usage): void
     {
         foreach ($usage as $key => $value) $options['usage'][$key] = ($options['usage'][$key] ?? 0) + $value;
+    }
+
+    private static function omitUnsupportedNumbers(string $text, string $evidence): string
+    {
+        $allowed = self::numbers($evidence);
+        $sentences = preg_split('/(?<=[。！？；!?;])|\R/u', $text) ?: [];
+        return trim(implode("\n", array_filter($sentences, static fn(string $sentence): bool =>
+            array_diff(self::numbers($sentence), $allowed) === [])));
+    }
+
+    private static function numbers(string $text): array
+    {
+        preg_match_all('/[+-]?\d+(?:[.,]\d+)*/u', mb_convert_kana($text, 'n', 'UTF-8'), $matches);
+        return array_values(array_unique(array_map(static fn(string $number): string =>
+            (string)(float)str_replace(',', '', $number), $matches[0])));
     }
 
     private static function textSettlementPending(array $project): bool
