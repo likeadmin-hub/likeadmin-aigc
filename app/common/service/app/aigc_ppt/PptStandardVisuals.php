@@ -38,6 +38,16 @@ final class PptStandardVisuals
         return implode("\n", $parts);
     }
 
+    public static function deckDirection(mixed $value, string $theme, bool $concept): array
+    {
+        $colors = PptDeck::THEMES[$theme] ?? PptDeck::THEMES['business'];
+        return self::direction($value) + [
+            'identity' => $concept ? 'Use the same generic conceptual silhouette and colors whenever the subject recurs.'
+                : 'Keep a repeated subject consistent with the source and its description across slides.',
+            'style' => 'Consistent editorial lighting and restrained accents in #'.$colors['accent'].'.',
+        ];
+    }
+
     public static function marketPrompt(array $project, array $options, array $slide, string $brief): string
     {
         $profile = PptStandardLayouts::find((string)($slide['layout_id'] ?? ''));

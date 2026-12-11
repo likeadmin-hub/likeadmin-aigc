@@ -767,7 +767,11 @@ final class PptStudio
             unset($row);
             $options['standard_run']['layouts'] = array_column($profiles, 'layout');
             $options['standard_run']['layout_ids'] = array_column($profiles, 'id');
-            $options['standard_run']['visual_direction'] = $visualDirection;
+            if (!empty($options['auto_images'])) {
+                $options['standard_run']['visual_direction'] = PptStandardVisuals::deckDirection(
+                    $visualDirection, $template['theme'], !empty($run['concept_only'])
+                );
+            }
             self::addUsage($options, $usage);
             return !Db::transaction(static function () use ($id, $attempt, $outline, $options): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;

@@ -40,6 +40,12 @@ if (!str_contains($coverVisual, 'Oak shelves') || !str_contains($insideVisual, '
     || PptStandardVisuals::brief(null, 'Existing image description') !== 'Existing image description') {
     throw new RuntimeException('Page-specific illustration lost its scene or shared identity');
 }
+$fallbackDirection = PptStandardVisuals::deckDirection(null, 'business', true);
+if (!str_contains($fallbackDirection['identity'], 'generic conceptual silhouette')
+    || !str_contains($fallbackDirection['style'], PptDeck::THEMES['business']['accent'])
+    || PptStandardVisuals::deckDirection($direction, 'business', true) !== $direction) {
+    throw new RuntimeException('Missing model direction did not receive stable visual defaults');
+}
 
 $evidence = '新门店试点。首批门店支持到店自提。已验证核销耗时 30 秒。';
 $copy = PptStandardCopy::page([
@@ -58,6 +64,16 @@ if ($copy['blocks'] !== [['heading'=>'取货路径','text'=>'建议把等候区�
     || PptStandardCopy::line('The device ships with an integrated thermal sensor.', 'Field trial proposal') !== ''
     || PptStandardCopy::line('Explain the service offering to the audience.', 'Field trial proposal') !== '') {
     throw new RuntimeException('Supported facts, instructions and unsourced specifications were not distinguished');
+}
+$claimCopy = PptStandardCopy::page(['blocks'=>[
+    ['heading'=>'品牌认证','text'=>'采用 ABC 认证材料，实现零废弃。'],
+    ['heading'=>'跨端体验','text'=>'在所有设备间自动同步任务状态。'],
+    ['heading'=>'参考来源','text'=>'获得本地无障碍认证。'],
+    ['heading'=>'无障碍愿景','text'=>'目标是让视障来访者也能沿触感指引找到服务台。'],
+]], '获得本地无障碍认证。');
+if (array_column($claimCopy['blocks'], 'heading') !== ['参考来源', '无障碍愿景']
+    || PptStandardCopy::line('总结核心理念，重申品牌愿景。','') !== '') {
+    throw new RuntimeException('Unsupported promises and empty cards reached the generated slide');
 }
 if (!PptStandardPrompts::noImages('社区活动策划', '整套不配图')
     || PptStandardPrompts::noImages('社区活动策划', '重点展示到访路线')) {
