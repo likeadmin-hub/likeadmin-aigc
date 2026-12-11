@@ -71,12 +71,12 @@ $claimCopy = PptStandardCopy::page(['blocks'=>[
     ['heading'=>'跨端体验','text'=>'在所有设备间自动同步任务状态。'],
     ['heading'=>'活动参与','text'=>'现在即可预订，首批用户享专属服务。'],
     ['heading'=>'隐私保护','text'=>'敏感信息仅在设备端处理，不上传云端。'],
-    ['heading'=>'出行保障','text'=>'短暂补能即可恢复全天所需基础电量。'],
     ['heading'=>'参考来源','text'=>'获得本地无障碍认证。'],
     ['heading'=>'无障碍愿景','text'=>'目标是让视障来访者也能沿触感指引找到服务台。'],
 ]], '获得本地无障碍认证。');
 if (array_column($claimCopy['blocks'], 'heading') !== ['参考来源', '无障碍愿景']
     || PptStandardCopy::line('总结核心理念，重申品牌愿景。','') !== ''
+    || PptStandardCopy::line('短暂补能即可恢复全天所需基础电量。','') !== ''
     || PptStandardCopy::line('目标是让敏感信息仅在设备端处理。','') === ''
     || PptStandardCopy::outline(['title'=>'本页讲解试点','summary'=>"以自提体验验证门店动线。\n将签收流程分开。"], '')['title'] !== '以自提体验验证门店动线') {
     throw new RuntimeException('Unsupported promises and empty cards reached the generated slide');
