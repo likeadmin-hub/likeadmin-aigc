@@ -85,7 +85,8 @@ TEXT;
         foreach (array_slice($blocks, 0, 6) as $block) {
             if (!is_array($block)) continue;
             $heading = self::line($block['heading'] ?? '', $evidence, 48);
-            $text = self::line($block['text'] ?? '', $evidence, 240);
+            // Normalize compatible provider aliases before checking or composing the text slot.
+            $text = self::line($block['text'] ?? $block['body'] ?? $block['description'] ?? '', $evidence, 240);
             if ($heading !== '') $row['blocks'][] = ['heading'=>$heading, 'text'=>$text];
             elseif ($text !== '') $row['points'][] = $text;
         }
@@ -109,11 +110,12 @@ TEXT;
     public static function ready(array $copy, string $layout, array $profile): bool
     {
         $minimum = max(1, min(2, array_sum(array_column($profile['slots'] ?? [['max'=>2]], 'max'))));
+        $written = count(array_filter($copy['blocks'], static fn(array $block): bool => $block['text'] !== ''));
         return match ($layout) {
             'cover' => $copy['subtitle'] !== '',
             'chart' => count($copy['chart'] ?? []) >= 2,
             'table' => count($copy['rows'] ?? []) >= 2,
-            default => max(count($copy['blocks']), count($copy['points'])) >= $minimum,
+            default => max($written, count($copy['points'])) >= $minimum,
         };
     }
 

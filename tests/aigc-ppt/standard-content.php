@@ -12,13 +12,13 @@ $copy = PptStandardCopy::page([
     'points'=>['首批门店支持到店自提。', '设备内置独立传感器。', '退款响应快两倍。', '小范围验证顾客取货体验。'],
     'blocks'=>[
         ['heading'=>'重点讲解功能', 'text'=>'描述门店如何组织动线。'],
-        ['heading'=>'取货路径', 'text'=>'建议把等候区和交付区分开。'],
+        ['heading'=>'取货路径', 'body'=>'建议把等候区和交付区分开。'],
     ],
 ], $evidence);
 if ($copy['subtitle'] !== '' || $copy['points'] !== ['首批门店支持到店自提。', '小范围验证顾客取货体验。']) {
     throw new RuntimeException('Audience copy and claim filtering failed');
 }
-if (array_column($copy['blocks'],'heading') !== ['取货路径']
+if ($copy['blocks'] !== [['heading'=>'取货路径','text'=>'建议把等候区和交付区分开。']]
     || PptStandardCopy::line('已验证核销耗时 30 秒。', $evidence) === ''
     || PptStandardCopy::line('The device ships with an integrated thermal sensor.', 'Field trial proposal') !== ''
     || PptStandardCopy::line('Explain the service offering to the audience.', 'Field trial proposal') !== '') {
