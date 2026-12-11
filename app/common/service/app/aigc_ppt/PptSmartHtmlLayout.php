@@ -12,33 +12,33 @@ final class PptSmartHtmlLayout
 {
     private const MEDIA = ['canvas', 'img', 'svg', 'table', 'video'];
 
-    public static function validate(string $html): void
+    public static function validate(string $html, bool $acceptEquivalentCss = false): void
     {
         $document = new DOMDocument();
         @$document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
         $root = $document->getElementsByTagName('section')->item(0);
         if (!$root instanceof DOMElement) throw new PptSmartValidation('slide_structure', 'The model returned an invalid Smart slide');
-        self::validateChildren($root, [1280.0, 720.0]);
+        self::validateChildren($root, [1280.0, 720.0], $acceptEquivalentCss);
     }
 
-    private static function validateChildren(DOMElement $parent, array $parentSize): void
+    private static function validateChildren(DOMElement $parent, array $parentSize, bool $acceptEquivalentCss): void
     {
         $siblings = [];
         foreach ($parent->childNodes as $node) {
-            if (!$node instanceof DOMElement || in_array($node->tagName, ['script','style'], true)
-                || strtolower($node->getAttribute('aria-hidden')) === 'true' || strtolower($node->getAttribute('data-decorative')) === 'true') continue;
+            if (!$node instanceof DOMElement || in_array($node->tagName, ['script','style'], true) || self::decorative($node)) continue;
             $classes = preg_split('/\s+/', trim($node->getAttribute('class')));
             $style = $node->getAttribute('style');
-            preg_match_all('~(?:^|;)\s*(left|right|top|bottom|width|height|position|overflow)\s*:\s*([^;]+)~i', $style, $rules, PREG_SET_ORDER);
-            $styles = [];
-            foreach ($rules as $rule) $styles[strtolower($rule[1])] = strtolower(trim($rule[2]));
+            $styles = self::styles($style, false);
+            $fixed = in_array('fixed', $classes, true) || ($styles['position'] ?? '') === 'fixed';
+            $positioned = $fixed || in_array('absolute', $classes, true) || ($styles['position'] ?? '') === 'absolute';
+            $equivalentDimensions = $acceptEquivalentCss && (!$positioned || (!$fixed && self::explicitContainingBlock($parent)));
+            if ($equivalentDimensions) $styles = self::styles($style, true);
             $size = [
-                in_array('w-full', $classes, true) ? $parentSize[0] : self::dimension('width', $classes, $styles),
-                in_array('h-full', $classes, true) ? $parentSize[1] : self::dimension('height', $classes, $styles),
+                self::size('width', 'w-full', $classes, $styles, $parentSize[0], $equivalentDimensions),
+                self::size('height', 'h-full', $classes, $styles, $parentSize[1], $equivalentDimensions),
             ];
-            $text = self::visibleText($node);
-            $media = in_array($node->tagName, self::MEDIA, true);
-            foreach (self::MEDIA as $tag) $media = $media || $node->getElementsByTagName($tag)->length > 0;
+            $text = self::visibleText($node, $acceptEquivalentCss);
+            $media = self::hasMedia($node, $acceptEquivalentCss);
             if ($text !== '' || $media) {
                 if (preg_match('~(?:^|\s)-(?:m[trblxy]?|translate-[xy])-(?:\[|\d)~i', $node->getAttribute('class'))
                     || preg_match('~(?:margin(?:-top|-right|-bottom|-left)?\s*:\s*-|transform\s*:[^;]*translate(?:X|Y|3d)?\([^)]*-)~i', $style)) {
@@ -47,9 +47,9 @@ final class PptSmartHtmlLayout
                 if ($text !== '' && (in_array('overflow-hidden', $classes, true) || ($styles['overflow'] ?? '') === 'hidden')) {
                     throw new PptSmartValidation('slide_overflow', 'A nested container hides text overflow instead of fitting all text visibly.');
                 }
-                if (array_intersect(['absolute','fixed'], $classes) || in_array($styles['position'] ?? '', ['absolute','fixed'], true)) {
-                    [$left,$width] = self::axis('left', 'right', $size[0], $parentSize[0], $classes, $styles);
-                    [$top,$height] = self::axis('top', 'bottom', $size[1], $parentSize[1], $classes, $styles);
+                if ($positioned) {
+                    [$left,$width] = self::axis('left', 'right', $size[0], $parentSize[0], $classes, $styles, $equivalentDimensions);
+                    [$top,$height] = self::axis('top', 'bottom', $size[1], $parentSize[1], $classes, $styles, $equivalentDimensions);
                     if (in_array(null, [$left,$top,$width,$height], true)) {
                         throw new PptSmartValidation('slide_overflow', 'Absolutely positioned meaningful content is missing a complete pixel box; use flex/grid or provide left/top/width/height.');
                     }
@@ -69,24 +69,77 @@ final class PptSmartHtmlLayout
                     $siblings[] = [$left,$top,$right,$bottom];
                 }
             }
-            self::validateChildren($node, $size);
+            self::validateChildren($node, $size, $acceptEquivalentCss);
         }
     }
 
-    private static function visibleText(DOMElement $node): string
+    private static function decorative(DOMElement $node): bool
+    {
+        return strtolower($node->getAttribute('aria-hidden')) === 'true'
+            || strtolower($node->getAttribute('data-decorative')) === 'true';
+    }
+
+    private static function explicitContainingBlock(DOMElement $node): bool
+    {
+        $styles = self::styles($node->getAttribute('style'), false);
+        $positioned = ['relative', 'absolute', 'fixed', 'sticky'];
+        if (isset($styles['position'])) return in_array($styles['position'], $positioned, true);
+        return (bool)array_intersect($positioned, preg_split('/\s+/', trim($node->getAttribute('class'))));
+    }
+
+    private static function hasMedia(DOMElement $node, bool $ignoreDecorative): bool
+    {
+        if (in_array($node->tagName, self::MEDIA, true)) return true;
+        foreach ($node->childNodes as $child) {
+            if ($child instanceof DOMElement && (!$ignoreDecorative || !self::decorative($child))
+                && self::hasMedia($child, $ignoreDecorative)) return true;
+        }
+        return false;
+    }
+
+    private static function visibleText(DOMElement $node, bool $ignoreDecorative): string
     {
         $text = '';
         foreach ($node->childNodes as $child) {
             if ($child->nodeType === XML_TEXT_NODE) $text .= ' '.$child->nodeValue;
-            elseif ($child instanceof DOMElement && !in_array($child->tagName, ['script','style'], true)) $text .= ' '.self::visibleText($child);
+            elseif ($child instanceof DOMElement && !in_array($child->tagName, ['script','style'], true)
+                && (!$ignoreDecorative || !self::decorative($child))) $text .= ' '.self::visibleText($child, $ignoreDecorative);
         }
         return trim($text);
     }
 
-    private static function axis(string $start, string $end, ?float $size, ?float $available, array $classes, array $styles): array
+    private static function styles(string $style, bool $acceptEquivalentCss): array
     {
-        $leading = in_array('inset-0', $classes, true) || in_array($start.'-0', $classes, true) ? 0.0 : self::dimension($start, $classes, $styles);
-        $trailing = in_array('inset-0', $classes, true) || in_array($end.'-0', $classes, true) ? 0.0 : self::dimension($end, $classes, $styles);
+        preg_match_all('~(?:^|;)\s*(left|right|top|bottom|width|height|position|overflow|inset)\s*:\s*([^;]+)~i', $style, $rules, PREG_SET_ORDER);
+        $styles = [];
+        foreach ($rules as $rule) {
+            $property = strtolower($rule[1]);
+            $value = strtolower(trim($rule[2]));
+            if ($property !== 'inset') {
+                $styles[$property] = $value;
+            } elseif ($acceptEquivalentCss) {
+                // Only expand explicit CSS lengths. Unknown expressions stay unknown.
+                $edges = preg_split('/\s+/', $value);
+                if (count($edges) > 4) $edges = [$value];
+                $styles['top'] = $edges[0];
+                $styles['right'] = $edges[1] ?? $edges[0];
+                $styles['bottom'] = $edges[2] ?? $edges[0];
+                $styles['left'] = $edges[3] ?? $styles['right'];
+            }
+        }
+        return $styles;
+    }
+
+    private static function size(string $property, string $fill, array $classes, array $styles, ?float $available, bool $acceptEquivalentCss): ?float
+    {
+        if (in_array($fill, $classes, true) && (!$acceptEquivalentCss || !isset($styles[$property]))) return $available;
+        return self::dimension($property, $classes, $styles, $available, $acceptEquivalentCss);
+    }
+
+    private static function axis(string $start, string $end, ?float $size, ?float $available, array $classes, array $styles, bool $acceptEquivalentCss): array
+    {
+        $leading = self::edge($start, $classes, $styles, $available, $acceptEquivalentCss);
+        $trailing = self::edge($end, $classes, $styles, $available, $acceptEquivalentCss);
         if ($available !== null && $trailing !== null) {
             if ($size === null && $leading !== null) $size = $available - $leading - $trailing;
             if ($leading === null && $size !== null) $leading = $available - $trailing - $size;
@@ -94,13 +147,37 @@ final class PptSmartHtmlLayout
         return [$leading, $size];
     }
 
-    private static function dimension(string $property, array $classes, array $styles): ?float
+    private static function edge(string $property, array $classes, array $styles, ?float $available, bool $acceptEquivalentCss): ?float
+    {
+        if (!$acceptEquivalentCss && (in_array('inset-0', $classes, true) || in_array($property.'-0', $classes, true))) return 0.0;
+        $coordinate = self::dimension($property, $classes, $styles, $available, $acceptEquivalentCss);
+        if (!$acceptEquivalentCss || $coordinate !== null || isset($styles[$property])) return $coordinate;
+
+        $axis = in_array($property, ['left', 'right'], true) ? 'x' : 'y';
+        return self::dimension('inset-'.$axis, $classes, [], $available, true)
+            ?? self::dimension('inset', $classes, [], $available, true);
+    }
+
+    private static function dimension(string $property, array $classes, array $styles, ?float $available, bool $acceptEquivalentCss): ?float
     {
         if (preg_match('~^(-?\d+(?:\.\d+)?)px$~i', $styles[$property] ?? '', $value)) return (float)$value[1];
+        if ($acceptEquivalentCss && isset($styles[$property])) return self::length($styles[$property], $available);
         $property = ['width'=>'w','height'=>'h'][$property] ?? $property;
         foreach ($classes as $class) {
             if (preg_match('~^'.$property.'-\[(-?\d+(?:\.\d+)?)px\]$~i', $class, $value)) return (float)$value[1];
             if (preg_match('~^'.$property.'-(\d+(?:\.5)?)$~i', $class, $value)) return 4 * (float)$value[1];
+            if ($acceptEquivalentCss && preg_match('~^'.$property.'-\[([^\]]+)\]$~i', $class, $value)) {
+                return self::length($value[1], $available);
+            }
+        }
+        return null;
+    }
+
+    private static function length(string $value, ?float $available): ?float
+    {
+        if ($value === '0') return 0.0;
+        if ($available !== null && preg_match('~^(-?\d+(?:\.\d+)?)%$~', $value, $match)) {
+            return $available * (float)$match[1] / 100;
         }
         return null;
     }

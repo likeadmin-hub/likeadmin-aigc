@@ -23,12 +23,22 @@ $options = ['include_title'=>true, 'include_toc'=>true, 'language'=>'Chinese (Si
 $topic = '社区活动开幕式';
 $initial = PptSmartHtml::messages($topic, 8, $options, '', [], '', 2);
 expectSmartGeneration(str_contains($initial['system_prompt'], 'output only the page range specified by the user message')
+    && str_contains($initial['system_prompt'], 'one unmistakable main subject')
+    && str_contains($initial['system_prompt'], 'Change the dominant arrangement')
     && str_contains($initial['content'], 'Total presentation: 8 slides')
     && str_contains($initial['content'], 'covering only deck pages 1–2')
-    && str_contains($initial['content'], 'page 1: title; page 2: toc'), 'Initial Smart batch lost the global cover/TOC positions');
+    && str_contains($initial['content'], 'page 1: title; page 2: toc')
+    && !str_contains($initial['content'], 'new Chart')
+    && str_contains($initial['content'], 'Do not output charts or canvas'), 'Topic-only Smart prompt lost global positions, visual guidance, or chart restriction');
+
+$evidence = PptSmartHtml::messages($topic, 8, $options, '2024 年有 120 人参加，2025 年有 160 人参加。', [], '', 2);
+expectSmartGeneration(str_contains($evidence['content'], 'Only chart quantitative values actually provided by the source')
+    && str_contains($evidence['content'], 'new Chart') && str_contains($evidence['content'], '2025 年有 160 人参加'),
+    'Source-backed chart instructions were lost');
 
 $html = static fn(string $type, string $title): string =>
-    '<section class="relative h-[720px] w-[1280px] overflow-hidden" data-slide-type="'.$type.'"><h2>'.$title.'</h2></section>';
+    '<section class="relative h-[720px] w-[1280px] overflow-hidden bg-slate-950" data-slide-type="'.$type.'"'
+    .' data-slide-composition="'.($type === 'title' ? 'hero' : 'editorial').'"><h2>'.$title.'</h2></section>';
 $block = static fn(string $html): string => '<!-- SLIDE_START -->'.$html.'<!-- SLIDE_END -->';
 $first = new PptSmartResponse(0, 2, $options);
 $firstBody = '<!-- PRESENTATION_TITLE: 社区活动 -->'.$block($html('title', '欢迎开幕')).$block($html('toc', '活动议程'));
@@ -40,10 +50,14 @@ $resume = PptSmartHtml::messages($topic, 8, $options, '', $accepted, 'Keep text 
 expectSmartGeneration(str_contains($resume, 'covering only deck pages 3–4')
     && str_contains($resume, 'page 3: content; page 4: content')
     && str_contains($resume, 'Slides 1-2 below are an accepted, immutable prefix')
-    && str_contains($resume, 'Accepted slide 2 HTML:')
+    && str_contains($resume, 'Slide 1: type=title; title=欢迎开幕; composition=hero')
+    && str_contains($resume, 'Slide 2: type=toc; title=活动议程; composition=editorial')
+    && str_contains($resume, 'bg-slate-950')
+    && !str_contains($resume, '<h2>活动议程</h2>')
     && str_contains($resume, 'Keep text in bounds.'), 'Continuation lost its global positions, reference, or retry feedback');
 $repair = PptSmartHtml::messages($topic, 8, $options, '', $accepted, 'Keep text in bounds.', 3, true);
 expectSmartGeneration(str_contains($repair['system_prompt'], 'On descendants, do not write the classes absolute, fixed, overflow-hidden')
+    && str_contains($repair['system_prompt'], 'On a layout repair')
     && str_contains($repair['content'], 'covering only deck pages 3–3')
     && str_contains($repair['content'], 'Slide 2: type=toc; title=活动议程')
     && !str_contains($repair['content'], 'Accepted slide 2 HTML:'), 'Single-page repair copied raw layout patterns from an accepted page');

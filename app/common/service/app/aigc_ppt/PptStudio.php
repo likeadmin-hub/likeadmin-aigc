@@ -1135,6 +1135,8 @@ final class PptStudio
         if ($content !== '' && str_starts_with($sourceContext, $content)) {
             $sourceContext = trim(substr($sourceContext, strlen($content)));
         }
+        $evidence = trim($source."\n".($options['instructions'] ?? ''));
+        $title = $title ?: PptCreationIntent::coverTitle($options, $slides);
         $error = (string)($checkpoint['validation'] ?? '');
         $previousRun = $checkpoint['run'] ?? [];
         $singlePage = !empty($previousRun['single_page'])
@@ -1164,7 +1166,7 @@ final class PptStudio
             $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error, $end,
                 $singlePage || $error !== '');
             $maxTokens = PptSmartGeneration::outputLimit($model, $end - $before);
-            $response = new PptSmartResponse($before, $end, $options);
+            $response = new PptSmartResponse($before, $end, $options, $evidence);
             $run['calls']++;
             $receiptId = 0;
             $providerRequestId = '';
@@ -1227,6 +1229,10 @@ final class PptStudio
             if (count($slides) === $end) {
                 unset($run['issue']);
                 $error = '';
+                // A small, fully settled page gives the continuation headroom to
+                // use the ordinary paired output, even after a previous repair.
+                $output = (int)($receipt['completion_tokens'] ?? 0);
+                if ($end - $before === 1 && $output > 0 && $output <= 1500) unset($run['single_page']);
             } else {
                 $issue = $response->issue((string)($result['finish_reason'] ?? ''));
                 $error = $issue->getMessage();
