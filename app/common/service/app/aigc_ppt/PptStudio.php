@@ -1137,7 +1137,8 @@ final class PptStudio
         }
         $error = (string)($checkpoint['validation'] ?? '');
         $previousRun = $checkpoint['run'] ?? [];
-        $singlePage = !empty($previousRun['single_page']) || ($previousRun['issue']['code'] ?? '') === 'output_limit';
+        $singlePage = !empty($previousRun['single_page'])
+            || in_array($previousRun['issue']['code'] ?? '', ['output_limit', 'slide_overflow'], true);
         $run = (int)($checkpoint['attempt'] ?? 0) === $attempt ? $previousRun : [];
         $run += ['calls'=>0, 'stalled'=>0];
         if ($singlePage) $run['single_page'] = true;
@@ -1160,7 +1161,8 @@ final class PptStudio
             $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
             $end = PptSmartGeneration::batchEnd($model, $before, $count,
                 $singlePage || $error !== '' ? 1 : PptSmartGeneration::MAX_BATCH_PAGES);
-            $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error, $end);
+            $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error, $end,
+                $singlePage || $error !== '');
             $maxTokens = PptSmartGeneration::outputLimit($model, $end - $before);
             $response = new PptSmartResponse($before, $end, $options);
             $run['calls']++;
@@ -1228,7 +1230,7 @@ final class PptStudio
             } else {
                 $issue = $response->issue((string)($result['finish_reason'] ?? ''));
                 $error = $issue->getMessage();
-                if ($issue->reason === 'output_limit') $run['single_page'] = true;
+                if (in_array($issue->reason, ['output_limit', 'slide_overflow'], true)) $run['single_page'] = true;
                 self::recordSmartIssue($run, $issue->reason, count($slides)+1, $receiptId, $providerRequestId);
             }
             $run['stalled'] = count($slides) === $before ? $run['stalled'] + 1 : 0;

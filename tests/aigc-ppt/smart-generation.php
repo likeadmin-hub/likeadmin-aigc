@@ -42,6 +42,11 @@ expectSmartGeneration(str_contains($resume, 'covering only deck pages 3–4')
     && str_contains($resume, 'Slides 1-2 below are an accepted, immutable prefix')
     && str_contains($resume, 'Accepted slide 2 HTML:')
     && str_contains($resume, 'Keep text in bounds.'), 'Continuation lost its global positions, reference, or retry feedback');
+$repair = PptSmartHtml::messages($topic, 8, $options, '', $accepted, 'Keep text in bounds.', 3, true);
+expectSmartGeneration(str_contains($repair['system_prompt'], 'On descendants, do not write the classes absolute, fixed, overflow-hidden')
+    && str_contains($repair['content'], 'covering only deck pages 3–3')
+    && str_contains($repair['content'], 'Slide 2: type=toc; title=活动议程')
+    && !str_contains($repair['content'], 'Accepted slide 2 HTML:'), 'Single-page repair copied raw layout patterns from an accepted page');
 
 $next = new PptSmartResponse(2, 4, $options);
 expectSmartGeneration(count($next->feed($block($html('content', '社区分享')).$block($html('content', '现场行动')))) === 2,
