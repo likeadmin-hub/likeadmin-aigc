@@ -31,7 +31,7 @@ final class PptCover
         foreach (self::models($tenant) as $row) {
             if ($row['id'] === $value) return ['market_product_id' => $row['product_id'], 'supports_reference'=>$row['supports_reference']];
         }
-        throw new InvalidArgumentException('所选封面配图模型不可用');
+        throw new InvalidArgumentException('市场中的默认配图商品不可用');
     }
 
     public static function resolve(array $project, callable $checkpoint, string $action = 'ppt_cover', ?callable $reserveSlot = null): ?array

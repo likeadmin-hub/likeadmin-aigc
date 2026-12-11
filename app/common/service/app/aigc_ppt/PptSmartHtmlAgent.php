@@ -28,8 +28,8 @@ final class PptSmartHtmlAgent
         $tools = json_decode(file_get_contents(__DIR__.'/presenton/smart-agent-tools.json'), true, 40, JSON_THROW_ON_ERROR);
         $system .= "The application's current page limit is {$limit}. Keep at least two slides. Assets must come from this deck or generateAssets. ";
         $system .= empty($request['image_model'])
-            ? 'The user has not selected a marketplace image product for this turn.'
-            : 'One marketplace image is authorized. A generateAssets result is an owned placeholder URL. Use it as the img src in saveSlide; the app fills the approved slot after saving.';
+            ? 'Image generation is unavailable for this tenant.'
+            : 'Image generation is available through the tenant default marketplace product. Use generateAssets only when the user asks for new visual assets. A result is an owned placeholder URL; use it as the img src in saveSlide so the app can fill the approved slot after saving.';
         $messages = [];
         foreach (array_slice($options['agent_turns'] ?? [], -4) as $turn) {
             $messages[] = ['role'=>'user', 'content'=>$turn['user']];

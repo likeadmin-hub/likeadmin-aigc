@@ -25,51 +25,39 @@ final class PptStudio
     public static function config(int $tenant): array
     {
         $policy = PptPolicy::detail($tenant);
+        $textModels = MarketTextModelRuntimeService::textOptions($tenant);
+        $imageModels = PptCover::models($tenant);
         return [
-            'workflows' => $policy['modes'], 'smart_html' => in_array('smart', $policy['modes'], true), 'templates' => PptWorkflow::TEMPLATES,
+            'workflows' => $policy['modes'], 'templates' => PptWorkflow::TEMPLATES,
             'themes' => PptDeck::THEMES,
             'max_pages' => $policy['max_pages'],
-            'smart_budget' => [
-                'default_calls'=>PptSmartBudget::DEFAULT_CALLS,
-                'max_calls'=>PptSmartBudget::MAX_CALLS,
-                'output_tokens_per_page'=>PptSmartBudget::OUTPUT_TOKENS_PER_PAGE,
-            ],
-            'image_models' => array_map(static fn(array $row): array => array_intersect_key($row, array_flip(['id', 'label','supports_reference','price_label'])), PptCover::models($tenant)),
-            'models' => array_map(static fn(array $option): array => [
-                'id' => (string)$option['id'],
-                'label' => (string)($option['label'] ?? $option['name'] ?? $option['model_code'] ?? $option['id']),
-                'rates' => PptSmartBudget::rates($option),
-            ], MarketTextModelRuntimeService::textOptions($tenant)),
+            'text_model_available' => $textModels !== [],
+            'image_generation_enabled' => $imageModels !== [],
         ];
     }
 
     public static function create(int $tenant, int $user, array $input): array
     {
-        $mode = (string)($input['mode'] ?? '');
+        // Match Presenton's single prompt composer with optional attachments.
+        // The presence of source files selects the internal document path.
+        $mode = !empty($input['files']) ? 'file' : 'prompt';
         $theme = (string)($input['theme'] ?? '');
         $count = (int)($input['page_count'] ?? 0);
         $key = (string)($input['request_key'] ?? '');
-        if (!in_array($mode, ['prompt', 'text', 'file'], true) || !isset(PptDeck::THEMES[$theme]) || $count < 2 || $count > PptDeck::MAX_PAGES || !preg_match('/^[a-zA-Z0-9_-]{16,88}$/D', $key)) {
-            throw new InvalidArgumentException('请选择有效的生成方式、主题和页数');
+        if (!isset(PptDeck::THEMES[$theme]) || $count < 2 || $count > PptDeck::MAX_PAGES || !preg_match('/^[a-zA-Z0-9_-]{16,88}$/D', $key)) {
+            throw new InvalidArgumentException('请选择有效的主题和页数');
         }
         $where = ['tenant_id' => $tenant, 'user_id' => $user, 'request_key' => $key];
         $existing = Db::name(self::TABLE)->where($where)->find();
         if ($existing) return self::view(self::owned($tenant, $user, (int)$existing['id']));
         $policy = PptPolicy::detail($tenant);
         $options = PptWorkflow::options($input, $policy['modes']);
-        $html = $options['workflow'] === 'smart' && ($input['page_format'] ?? '') === PptSmartHtml::FORMAT;
+        // Every newly-created Smart deck follows Presenton's direct HTML stream.
+        // The old native Smart path remains available only to already-saved projects.
+        $html = $options['workflow'] === 'smart';
         if ($html) {
             $options['page_format'] = PptSmartHtml::FORMAT;
-            $options['smart_budget'] = PptSmartBudget::options($input);
             if ($options['auto_pages']) $count = min($policy['max_pages'], PptSmartHtml::DEFAULT_PAGES);
-        }
-        if ($options['workflow'] === 'smart' && !empty($input['reference_id'])) {
-            $reference = self::owned($tenant,$user,(int)$input['reference_id']);
-            $styles = array_map(static fn(array $slide) => array_intersect_key($slide,array_flip(['layout','frame','heading_x','heading_y','font_size'])), self::decode($reference['slides']));
-            if ($reference['stage'] !== 'render' || !$styles) throw new InvalidArgumentException('请选择已生成的参考作品');
-            $referenceOptions = PptWorkflow::get((int)$reference['id']);
-            $options['design_reference'] = ['pages'=>$styles,'direction'=>$referenceOptions['design'] ?? ($referenceOptions['template']['palette'] ?? [])];
-            $theme = isset(PptDeck::THEMES[$reference['theme']]) ? $reference['theme'] : $theme;
         }
         if ($count > $policy['max_pages']) throw new InvalidArgumentException('超过当前允许的最大页数');
         $originalPrompt = $input['source'] ?? '';
@@ -93,33 +81,32 @@ final class PptStudio
             $input['file_id'] = '';
         }
         $file = $mode === 'file' ? PptDeck::text($input['file_id'] ?? '', 100) : '';
-        $source = PptDeck::text($input['source'] ?? '', $mode === 'prompt' && empty($input['files']) ? 2000 : PptDeck::MAX_SOURCE, $file === '' && empty($options['pdfs']));
-        if ($html && $mode === 'prompt') $options['original_prompt'] = PptDeck::text($originalPrompt, 2000);
+        $source = PptDeck::text($input['source'] ?? '', PptDeck::MAX_SOURCE, $file === '' && empty($options['pdfs']));
+        if ($html) $options['original_prompt'] = PptDeck::text($originalPrompt, PptDeck::MAX_SOURCE);
         $name = $mode === 'file' ? PptDeck::text($input['file_name'] ?? '', 180, true) : '';
         if ($file !== '') self::pdf($tenant, $user, $file);
-        $selection = PptDeck::text($input['model'] ?? '', 100);
-        $model = self::precheck($tenant, $user, $selection);
-        $chooseTemplate = $options['workflow'] === 'standard' && isset($input['workflow']);
-        $designFirst = !$html && $options['workflow'] === 'smart' && !empty($input['design_options']);
-        if (!$html && !$designFirst && $options['workflow'] === 'smart' && !empty($input['auto_design'])) $options['auto_design'] = true;
-        $imageModel = PptDeck::text($input['image_model'] ?? '', 100);
-        $imageProduct = $imageModel !== '' ? PptCover::selection($tenant, $imageModel) : [];
-        if (isset($input['auto_image_limit']) || ($html && $imageModel !== '')) {
-            $limit = filter_var($input['auto_image_limit'] ?? 1, FILTER_VALIDATE_INT);
-            if ($limit === false || $limit < 1 || $limit > PptDeck::MAX_PAGES || $imageModel === '') {
-                throw new InvalidArgumentException('请选择配图模型和有效的配图张数');
-            }
-            $options['auto_images'] = ['model'=>$imageModel, 'limit'=>$limit, 'reference'=>$imageProduct['supports_reference']];
-            $imageModel = ''; // The automatic plan includes the cover in its budget.
+        // Presenton selects its model from system configuration. In this app the
+        // equivalent is the first callable text product in the tenant's market.
+        $model = self::precheck($tenant, $user, '');
+        // Choose callable market products from tenant defaults; Presenton's
+        // upload page does not expose per-presentation provider or image limits.
+        $imageModel = '';
+        $chooseTemplate = $options['workflow'] === 'standard';
+        if (!$html && ($imageProduct = PptCover::models($tenant)[0] ?? null)) {
+            $options['auto_images'] = [
+                'model'=>(string)$imageProduct['id'],
+                'limit'=>$count,
+                'reference'=>!empty($imageProduct['supports_reference']),
+            ];
         }
-        return Db::transaction(function () use ($where, $name, $source, $count, $mode, $theme, $file, $model, $imageModel, $options, $chooseTemplate, $designFirst) {
+        return Db::transaction(function () use ($where, $name, $source, $originalPrompt, $count, $mode, $theme, $file, $model, $imageModel, $options, $chooseTemplate) {
             $now = time();
             $created = Db::name(self::TABLE)->extra('IGNORE')->insert($where + [
-                'title' => PptDeck::text($name ?: $source, 92),
+                'title' => PptDeck::text($originalPrompt ?: $source, 92),
                 'mode' => $mode, 'theme' => $theme, 'page_count' => $count,
                 'model' => (string)$model['id'], 'file_id' => $file, 'file_name' => $name,
                 'source' => $source, 'image_model' => $imageModel, 'cover' => '{}', 'outline' => '[]', 'slides' => '[]', 'result' => '{}',
-                'status' => $chooseTemplate ? 'success' : 'pending', 'stage' => $chooseTemplate ? 'template' : ($designFirst ? 'design' : ($options['workflow'] === 'smart' ? 'render' : 'outline')), 'attempt' => 1,
+                'status' => $chooseTemplate ? 'success' : 'pending', 'stage' => $chooseTemplate ? 'template' : 'render', 'attempt' => 1,
                 'create_time' => $now, 'update_time' => $now,
             ]);
             $project = Db::name(self::TABLE)->where($where)->lock(true)->find();
@@ -132,26 +119,6 @@ final class PptStudio
         });
     }
 
-    public static function chooseDesign(int $tenant, int $user, int $id, int $revision, int $choice): array
-    {
-        return Db::transaction(function () use ($tenant,$user,$id,$revision,$choice) {
-            $project = self::owned($tenant,$user,$id,true);
-            if ($project['stage'] !== 'design' || (int)$project['attempt'] !== $revision || in_array($project['status'],self::ACTIVE,true)) return self::view($project);
-            $options = PptWorkflow::get($id);
-            if ($choice !== -1) {
-                if (!isset($options['directions'][$choice])) throw new InvalidArgumentException('请选择有效的设计方向');
-                $options['design'] = $options['directions'][$choice];
-            }
-            unset($options['directions']);
-            self::precheck($tenant,$user,$project['model']);
-            PptWorkflow::put($id,$options);
-            $values = ['stage'=>'render','phase'=>'','status'=>'pending','attempt'=>$revision+1,'error'=>''];
-            self::update($id,$revision,$values);
-            self::enqueue($id,$revision+1);
-            return self::view(array_replace($project,$values));
-        });
-    }
-
     public static function startOutline(int $tenant, int $user, array $input): array
     {
         $id = (int)($input['id'] ?? 0);
@@ -159,8 +126,14 @@ final class PptStudio
         return Db::transaction(function () use ($tenant,$user,$input,$id,$revision) {
             $project = self::owned($tenant,$user,$id,true);
             if ((int)$project['attempt'] !== $revision || in_array($project['status'],self::ACTIVE,true)) return self::view($project);
-            if (!in_array($project['stage'],['template','outline'],true)) throw new InvalidArgumentException('请在大纲阶段修改模板');
+            if (!in_array($project['stage'],['template','outline','design'],true)) throw new InvalidArgumentException('请在大纲阶段修改模板');
             $options = PptWorkflow::get($id);
+            if ($project['stage'] === 'design') {
+                // Recover old Smart drafts through Presenton's Standard template
+                // and outline flow instead of restoring the removed direction picker.
+                $options['workflow'] = 'standard';
+                unset($options['directions'], $options['design'], $options['design_reference'], $options['auto_design']);
+            }
             $options['template'] = PptWorkflow::template($input['template'] ?? $options['template'] ?? 'report');
             $change = PptDeck::text($input['instruction'] ?? '',800);
             if ($change !== '') $options['outline_requests'] = array_slice([...($options['outline_requests'] ?? []),$change],-8);
@@ -199,12 +172,12 @@ final class PptStudio
             self::precheck($tenant,$user,$project['model']);
             $options = PptWorkflow::get($id);
             $options['agent_request'] = ['page'=>$page,'target'=>$target,'message'=>PptDeck::text($input['instruction'] ?? '',800,true),'previous_phase'=>$project['phase']];
-            $model = PptDeck::text($input['image_model'] ?? '',100);
-            if ($model !== '') {
-                if (!in_array($target,['','page'],true) && !str_starts_with($target,'figure:')) throw new InvalidArgumentException('配图超出授权范围');
-                $product = PptCover::selection($tenant,$model);
-                $options['agent_request']['image_model'] = $model;
-                $options['agent_request']['reference'] = !empty($product['supports_reference']);
+            if ($html) {
+                $imageProduct = PptCover::models($tenant)[0] ?? null;
+                if ($imageProduct) {
+                    $options['agent_request']['image_model'] = (string)$imageProduct['id'];
+                    $options['agent_request']['reference'] = !empty($imageProduct['supports_reference']);
+                }
             }
             PptWorkflow::put($id,$options);
             $values = ['phase'=>'agent','attempt'=>$attempt+1,'status'=>'pending','error'=>''];
@@ -271,7 +244,7 @@ final class PptStudio
             if (in_array($project['status'], self::ACTIVE, true)) return self::view($project);
             if ($revision !== (int)$project['attempt']) return self::view($project);
             if ($project['stage'] === 'outline' && $project['status'] !== 'success') throw new InvalidArgumentException('请先生成大纲');
-            if (in_array($project['stage'],['template','design'],true)) throw new InvalidArgumentException('请先完成设计或模板选择');
+            if (in_array($project['stage'],['template','design'],true)) throw new InvalidArgumentException('请先完成模板选择');
             $slides = self::decode($project['slides']);
             if ($page >= 0 && (!isset($slides[$page]) || !isset($outline[$page]) || count($slides) !== count($outline) || $outline !== self::decode($project['outline']))) {
                 throw new InvalidArgumentException('大纲已修改，请先生成整份 PPT');
@@ -308,7 +281,7 @@ final class PptStudio
             $project = self::owned($tenant,$user,$id,true);
             if ($revision !== (int)$project['attempt']) throw new InvalidArgumentException('项目已更新，请重新打开后编辑');
             if ($project['status'] !== 'success') throw new InvalidArgumentException('请等待当前任务完成');
-            if (in_array($project['stage'],['template','design'],true)) throw new InvalidArgumentException('请先完成设计或模板选择');
+            if (in_array($project['stage'],['template','design'],true)) throw new InvalidArgumentException('请先完成模板选择');
             $previous = self::decode($project['slides']);
             if (isset($previous[0]['html'])) return self::saveSmartHtml($project, $rows, $previous);
             $outline = PptDeck::outline($rows);
@@ -361,49 +334,6 @@ final class PptStudio
             'outline'=>self::json(PptDeck::outline($slides)),'result'=>'{}','phase'=>'edited'];
         self::update($id, $attempt, $values);
         return self::view(array_replace($project,$values));
-    }
-
-    public static function illustrate(int $tenant, int $user, array $input): array
-    {
-        $id = (int)($input['id'] ?? 0);
-        return Db::transaction(function () use ($tenant,$user,$id,$input) {
-            $project = self::owned($tenant,$user,$id,true);
-            $revision = (int)($input['revision'] ?? 0);
-            if ((int)$project['attempt'] !== $revision || in_array($project['status'],self::ACTIVE,true)) return self::view($project);
-            $slides = self::decode($project['slides']);
-            $page = (int)($input['page'] ?? -1);
-            if (!empty($input['dismiss']) && $project['phase'] === 'slide_image' && $project['status'] === 'failed') {
-                $options = PptWorkflow::get($id);
-                if (!empty($options['illustration']['from_agent'])) {
-                    $options['agent_turns'][array_key_last($options['agent_turns'])]['assistant'] = '已结束配图，页面修改已保留';
-                }
-                unset($options['illustration']);
-                PptWorkflow::put($id, $options);
-                $values = ['status'=>'success','phase'=>'edited','attempt'=>$revision+1,'error'=>''];
-                self::update($id, $revision, $values);
-                return self::view(array_replace($project,$values));
-            }
-            if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset($slides[$page])) throw new InvalidArgumentException('请选择已生成的页面');
-            $model = PptDeck::text($input['model'] ?? '',100,true);
-            $product = PptCover::selection($tenant, $model);
-            $options = PptWorkflow::get($id);
-            $figureId = PptDeck::text($input['figure'] ?? '',32);
-            if (!empty($input['plan'])) {
-                $jobs = PptFigures::plan($slides, !empty(self::decode($project['cover'])['uri']));
-                if (!$jobs || count($jobs) !== (int)($input['quantity'] ?? 0)) throw new InvalidArgumentException('配图计划已变化，请重新查看');
-            } else {
-                if (!empty($slides[$page]['html']) && $figureId === '') throw new InvalidArgumentException('请选择配图位置');
-                if ($figureId !== '' && !in_array($figureId, array_column($slides[$page]['figures'] ?? [],'id'),true)) throw new InvalidArgumentException('图文区块标识无效');
-                $jobs = [['page'=>$page,'figure'=>$figureId,'prompt'=>PptDeck::text($input['prompt'] ?? '',800)]];
-            }
-            $options['illustration'] = ['jobs'=>$jobs,'cursor'=>0,'model'=>$model,'image_id'=>0,
-                'reference'=>!empty($input['use_reference']) && $product['supports_reference'], 'attempt'=>$revision+1];
-            PptWorkflow::put($id,$options);
-            $values = ['phase'=>'slide_image','attempt'=>$revision+1,'status'=>'pending','error'=>''];
-            self::update($id,$revision,$values);
-            self::enqueue($id,$revision+1);
-            return self::view(array_replace($project,$values));
-        });
     }
 
     private static function illustratePage(array $project, array $options, array $slides): bool
@@ -508,10 +438,6 @@ final class PptStudio
                 throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
             }
             if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image'], true)) self::precheck($tenant, $user, $project['model']);
-            if (($options['page_format'] ?? '') === PptSmartHtml::FORMAT && $project['phase'] === 'working') {
-                $options['smart_budget'] = PptSmartBudget::options($input, $options['smart_budget'] ?? []);
-                Db::name(PptWorkflow::TABLE)->where('project_id', $id)->update(['options'=>self::json($options)]);
-            }
             $values = ['status' => 'pending', 'attempt' => $revision + 1, 'error' => ''];
             if ($project['phase'] === 'working') $values['phase'] = '';
             if ($project['phase'] === 'slide_image') {
@@ -536,6 +462,8 @@ final class PptStudio
         $count = Db::name(self::TABLE)->where($where)->count();
         if (!$recent) {
             $rows = $query->field(self::SUMMARY_FIELDS)->page(max(1, min($page, 1000)), 20)->select()->toArray();
+            foreach ($rows as &$row) if (($row['stage'] ?? '') === 'design') $row['stage'] = 'template';
+            unset($row);
             return ['lists' => $rows, 'count' => $count];
         }
 
@@ -546,16 +474,17 @@ final class PptStudio
         foreach ($rows as $row) {
             $settings = self::decode($options[$row['id']] ?? '{}');
             $card = self::view($row, false);
-            $card['workflow'] = $settings['workflow'] ?? 'standard';
+            $card['workflow'] = ($row['stage'] ?? '') === 'design' ? 'standard' : ($settings['workflow'] ?? 'standard');
             $slide = self::decode($row['slides'])[0] ?? null;
             if ($slide && $row['stage'] === 'render') {
                 $slide = self::slideForDisplay($slide, $tenant);
                 unset($slide['notes'], $slide['image_brief'], $slide['asset_key']);
                 foreach ($slide['figures'] ?? [] as $i => $_) unset($slide['figures'][$i]['brief'], $slide['figures'][$i]['asset_key']);
-                $palette = isset($settings['design']) ? PptDesign::palette($settings['design'])
+                $palette = isset($settings['design']) ? self::legacyDesignPalette($settings['design'])
                     : ($settings['template']['palette'] ?? PptDeck::theme($row['theme']));
                 $card['preview'] = ['slide' => $slide, 'theme' => $palette, 'cover_url' => PptExport::url(self::decode($row['cover']), $tenant)];
             }
+            if (($card['stage'] ?? '') === 'design') $card['stage'] = 'template';
             $cards[] = $card;
         }
         return ['lists' => $cards, 'count' => $count];
@@ -604,20 +533,20 @@ final class PptStudio
                 return self::editWithAgent($project,$options,$slides);
             }
             if ($project['phase'] === 'slide_image') return self::illustratePage($project,$options,$slides);
+            // Older local drafts could pause at a design-direction picker that
+            // Presenton does not have. Move them into the supported template step.
+            if ($project['stage'] === 'design') {
+                $options['workflow'] = 'standard';
+                unset($options['directions'], $options['design'], $options['design_reference'], $options['auto_design']);
+                PptWorkflow::put($id,$options);
+                self::update($id,$attempt,['stage'=>'template','status'=>'success','phase'=>'','error'=>'']);
+                return true;
+            }
             if (!in_array($project['phase'], ['export','cover_wait'],true)) {
                 $source = self::materials($project,$options);
                 if ($source === null) return false;
                 $project['source'] = $source;
                 self::update($id,$attempt,['source' => $source,'phase' => 'working']);
-                if ($project['stage'] === 'design') {
-                    $response = self::generate($project,'ppt_design',PptDesign::PROMPT."\n".PptWorkflow::brief($options)."\n材料：\n".$source,static function () {});
-                    $options['directions'] = PptDesign::choices($response['directions'] ?? null);
-                    Db::transaction(function () use ($id,$attempt,$options) {
-                        PptWorkflow::put($id,$options);
-                        self::update($id,$attempt,['status'=>'success','phase'=>'','error'=>'']);
-                    });
-                    return true;
-                }
                 if (($options['page_format'] ?? '') === PptSmartHtml::FORMAT) {
                     // The existing source field remains the input. Extracted text is passed as source context.
                     return self::generateSmartHtml($project, $options, $source);
@@ -626,16 +555,6 @@ final class PptStudio
                 $outline = self::decode($project['outline']);
                 $target = (int)$project['target_page'];
                 $smart = !$outlineOnly && !$outline && ($options['workflow'] ?? '') === 'smart';
-                if ($smart && !empty($options['auto_design'])) {
-                    $reference = $options['design_reference']['direction'] ?? [];
-                    if (!empty($reference['colors'])) $options['design'] = $reference;
-                    else {
-                        $response = self::generate($project,'ppt_design',PptDesign::PROMPT."\n".PptWorkflow::brief($options)."\n材料：\n".$source,static function () {});
-                        $options['design'] = PptDesign::choices($response['directions'] ?? null)[0];
-                    }
-                    unset($options['auto_design']);
-                    PptWorkflow::put($id,$options);
-                }
                 $requested = $outlineOnly ? [] : ($target >= 0 ? [$outline[$target]] : $outline);
                 $count = $requested ? count($requested) : (int)$project['page_count'];
                 $auto = !$requested && !empty($options['auto_pages']);
@@ -643,7 +562,6 @@ final class PptStudio
                 $prompt = $outlineOnly ? PptPrompts::OUTLINE : ($smart ? (PptSmartComposer::FORMAT."\n".PptPrompts::COMPOSITION) : '按给定的大纲和版式填充页面内容：'.self::json($requested));
                 if (!$outlineOnly && !$smart) $prompt .= "\n".PptPrompts::BODY;
                 if (!empty($options['design'])) $prompt .= "\n遵循用户选定的字体、布局、配色和视觉方向：".self::json($options['design']);
-                if (!empty($options['design_reference'])) $prompt .= "\n参考作品的设计（只复用视觉特征）：".self::json($options['design_reference']);
                 $prompt .= "\n输出严格 JSON 对象，slides 为数组。{$length}。".PptWorkflow::brief($options);
                 if ($outlineOnly && !empty($options['template'])) {
                     $prompt .= "\n模板约束：".self::json($options['template']);
@@ -776,7 +694,7 @@ final class PptStudio
             self::update($id, $attempt, ['cover' => self::json($cover), 'phase' => 'export']);
             $temporary = PptCover::temporary($cover, $tenant);
             try {
-                $result = PptExport::store($tenant, $user, $id, $slides, $project['theme'], $temporary, isset($options['design']) ? PptDesign::palette($options['design']) : ($options['template']['palette'] ?? null));
+                $result = PptExport::store($tenant, $user, $id, $slides, $project['theme'], $temporary, isset($options['design']) ? self::legacyDesignPalette($options['design']) : ($options['template']['palette'] ?? null));
             } finally {
                 if ($temporary !== null && is_file($temporary)) unlink($temporary);
             }
@@ -811,11 +729,15 @@ final class PptStudio
         $slides = ($checkpoint['format'] ?? '') === PptSmartHtml::FORMAT ? ($checkpoint['rows'] ?? []) : [];
         $title = (string)($checkpoint['title'] ?? '');
         $usage = $options['usage'] ?? [];
-        $content = $project['mode'] === 'prompt' ? ($options['original_prompt'] ?? $source) : '';
-        $sourceContext = $project['mode'] === 'prompt' && empty($project['file_name']) && $source === $content ? '' : $source;
+        $content = (string)($options['original_prompt'] ?? ($project['mode'] === 'prompt' ? $source : ''));
+        $sourceContext = $source;
+        if ($content !== '' && str_starts_with($sourceContext, $content)) {
+            $sourceContext = trim(substr($sourceContext, strlen($content)));
+        }
         $error = (string)($checkpoint['validation'] ?? '');
-        $budget = $options['smart_budget'] ?? PptSmartBudget::options([]);
-        $run = ['calls'=>0, 'limit'=>$budget['calls'], 'budget_points'=>$budget['points'], 'settled_points'=>0.0];
+        // Match Presenton's fixed internal retry count; no user-configurable
+        // call or point budget is part of the creation flow.
+        $run = ['calls'=>0];
         $publish = static function (?array $settings = null) use ($id, $attempt, &$title, &$slides, &$error, &$run): void {
             $record = ['progress'=>self::json([
                 'format'=>PptSmartHtml::FORMAT, 'attempt'=>$attempt, 'title'=>$title, 'rows'=>$slides,
@@ -828,7 +750,7 @@ final class PptStudio
         $stalled = 0;
         $deadline = microtime(true) + 510;
 
-        while (count($slides) < $count && $run['calls'] < $run['limit']) {
+        while (count($slides) < $count && $run['calls'] < PptSmartGeneration::MAX_ATTEMPTS) {
             $before = count($slides);
             $remainingTime = (int)($deadline - microtime(true));
             if ($remainingTime < 35) {
@@ -837,15 +759,7 @@ final class PptStudio
             }
             $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error);
             $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
-            $maxTokens = PptSmartBudget::outputLimit($model, $count - $before);
-            if ($budget['points'] !== null) {
-                $planned = PptSmartBudget::plannedPoints($model, $messages, $maxTokens);
-                if (round($run['settled_points'] + $planned, 2) > $budget['points']) {
-                    $run['stop'] = 'point_budget';
-                    $run['next_estimated_points'] = $planned;
-                    break;
-                }
-            }
+            $maxTokens = PptSmartGeneration::outputLimit($model, $count - $before);
             $response = new PptSmartResponse($before, $count, $options);
             $run['calls']++;
             $receiptId = 0;
@@ -899,9 +813,6 @@ final class PptStudio
                 $options['usage'] = $usage;
             }
             $billing = $result['billing'] ?? [];
-            if (($billing['billing_status'] ?? '') === 'settled') {
-                $run['settled_points'] = round($run['settled_points'] + (float)($billing['user_charge_points'] ?? 0), 2);
-            }
             $run['last_receipt_id'] = $receiptId;
             if (($result['content_source'] ?? '') !== 'reasoning') $append($response->finish((string)($result['content'] ?? '')));
             if (in_array($billing['billing_status'] ?? '', ['pending_usage', 'reserved', 'settlement_failed'], true)) {
@@ -925,13 +836,10 @@ final class PptStudio
             }
         }
         if (count($slides) !== $count) {
-            $run['stop'] ??= 'call_limit';
+            $run['stop'] ??= 'attempt_limit';
             $publish($options);
-            throw new InvalidArgumentException($run['stop'] === 'point_budget'
-                ? '下次文本调用的预估费用超过预算'
-                : '本轮创作已暂停，已完成页面可以继续使用');
+            throw new InvalidArgumentException('本轮创作已暂停，已完成页面可以继续使用');
         }
-        $options['smart_run'] = $run;
         $outline = PptDeck::outline($slides);
         $settings = $options['auto_images'] ?? null;
         $jobs = $settings ? PptFigures::automaticPlan($slides, $settings['limit']) : [];
@@ -1085,6 +993,7 @@ final class PptStudio
     private static function view(array $project, bool $detail = true): array
     {
         $response = array_intersect_key($project, array_flip(self::SUMMARY_FIELDS));
+        if (($response['stage'] ?? '') === 'design') $response['stage'] = 'template';
         if ($detail) {
             $response['outline'] = self::decode($project['outline']);
             $response['slides'] = self::decode($project['slides']);
@@ -1097,10 +1006,8 @@ final class PptStudio
                 $illustration = $options['illustration'];
                 $response['illustration'] = ['done'=>(int)($illustration['cursor'] ?? 0),'total'=>count($illustration['jobs'] ?? [$illustration])];
             }
-            $response['image_count'] = count(PptFigures::plan($response['slides'], !empty(self::decode($project['cover'])['uri'])));
-            $response['directions'] = $options['directions'] ?? [];
-            $response['design'] = isset($options['design']) ? PptDesign::palette($options['design']) : null;
-            $response['workflow'] = $options['workflow'] ?? 'standard';
+            $response['design'] = isset($options['design']) ? self::legacyDesignPalette($options['design']) : null;
+            $response['workflow'] = $project['stage'] === 'design' ? 'standard' : ($options['workflow'] ?? 'standard');
             if (!empty($options['page_format'])) $response['page_format'] = $options['page_format'];
             $response['template'] = $options['template'] ?? null;
             $response['outline_requests'] = $options['outline_requests'] ?? [];
@@ -1109,13 +1016,6 @@ final class PptStudio
             $isSmartHtml = ($options['page_format'] ?? '') === PptSmartHtml::FORMAT;
             $showPartialSmart = $project['status'] === 'failed' && $isSmartHtml && $project['phase'] === 'working';
             if ($isSmartHtml) {
-                $response['smart_budget'] = $options['smart_budget'] ?? PptSmartBudget::options([]);
-                $run = $progress['run'] ?? $options['smart_run'] ?? null;
-                if ($run) {
-                    unset($run['issue']['provider_request_id']);
-                    foreach ($run['issues'] ?? [] as $index=>$issue) unset($run['issues'][$index]['provider_request_id']);
-                    $response['smart_run'] = $run;
-                }
                 if ($project['status'] === 'pending' && ($progress['format'] ?? '') === PptSmartHtml::FORMAT) {
                     $response['slides'] = $progress['rows'] ?? $response['slides'];
                 }
@@ -1135,6 +1035,15 @@ final class PptStudio
                 ? PptExport::url(self::decode($project['result']), (int)$project['tenant_id']) : '';
         }
         return $response;
+    }
+
+    /** Retain the colors of old locally-generated decks without exposing their picker. */
+    private static function legacyDesignPalette(array $design): array
+    {
+        $colors = $design['colors'] ?? [];
+        if (!is_array($colors) || count($colors) !== 6) return PptDeck::theme('business');
+        return array_combine(['background','ink','accent','panel','secondary','muted'],$colors)
+            + array_intersect_key($design,array_flip(['heading_font','body_font','pattern']));
     }
 
     private static function enqueue(int $id, int $attempt): void

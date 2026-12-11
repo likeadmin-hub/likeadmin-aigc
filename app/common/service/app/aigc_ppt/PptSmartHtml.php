@@ -52,8 +52,6 @@ final class PptSmartHtml
         $continuation = self::continuation($accepted, $error);
         $content = trim($content) ?: 'Create a presentation from the supplied references.';
         $source = $source ?: 'No source documents supplied';
-        $reference = $options['design_reference'] ?? null;
-        $context = $reference ? "\n\n".json_encode($reference, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : '';
         $body = <<<PROMPT
 
 {$lead}
@@ -75,7 +73,7 @@ Include a visible table-of-contents slide: {$toc}
 PROMPT;
         return [
             'system_prompt' => self::readPrompt('smart-system'),
-            'content' => trim($body.self::readPrompt('smart-html')."\n\nSource context:\n{$source}\n{$context}\n"),
+            'content' => trim($body.self::readPrompt('smart-html')."\n\nSource context:\n{$source}\n"),
         ];
     }
 

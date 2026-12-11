@@ -154,14 +154,6 @@
       "need_role_permission": 0
     },
     {
-      "api_path": "app.aigc_ppt.task/illustrate",
-      "api_method": "POST",
-      "permission_key": "aigc_ppt:task:illustrate",
-      "scene": "user",
-      "need_login": 1,
-      "need_role_permission": 0
-    },
-    {
       "api_path": "app.aigc_ppt.task/templates",
       "api_method": "GET",
       "permission_key": "aigc_ppt:task:templates",
@@ -173,14 +165,6 @@
       "api_path": "app.aigc_ppt.task/removeTemplate",
       "api_method": "POST",
       "permission_key": "aigc_ppt:task:removeTemplate",
-      "scene": "user",
-      "need_login": 1,
-      "need_role_permission": 0
-    },
-    {
-      "api_path": "app.aigc_ppt.task/design",
-      "api_method": "POST",
-      "permission_key": "aigc_ppt:task:design",
       "scene": "user",
       "need_login": 1,
       "need_role_permission": 0
