@@ -609,6 +609,14 @@ final class PptStudio
                 $data = self::generate($project,$outlineOnly ? 'ppt_outline' : 'ppt_content',
                     $outlinePrompt['content'] ?? $prompt,$onEvent,$usage,$outlinePrompt['system'] ?? null);
                 $raw = $data['slides'] ?? null;
+                if ($outlineOnly && !$auto && is_array($raw) && array_is_list($raw) && $raw && count($raw) < $count) {
+                    $prefix = array_map($projector, $raw, array_keys($raw));
+                    $repair = PptStandardPrompts::outline($options, $count, false, $source, $outline, $prefix);
+                    $repairUsage = [];
+                    $extra = self::generate($project, 'ppt_outline', $repair['content'], static function () {}, $repairUsage, $repair['system']);
+                    if (is_array($extra['slides'] ?? null) && array_is_list($extra['slides'])) $raw = [...$raw, ...$extra['slides']];
+                    foreach ($repairUsage as $side => $tokens) $usage[$side] = ($usage[$side] ?? 0) + $tokens;
+                }
                 if ($smart && !$auto && is_array($raw) && array_is_list($raw) && $raw) {
                     $raw = array_slice($raw, 0, $count);
                     if (count($raw) < $count) {
