@@ -12,13 +12,11 @@ final class BuiltinReferenceImage
 {
     public static function providerUrl(int $tenant, string $uri, string $directory, string $cachePrefix, string $failure): string
     {
+        if ($stock = BuiltinMediaCatalog::identify($uri)) {
+            return BuiltinMediaSource::url($stock) ?? throw new RuntimeException('站点尚未安装该内置素材');
+        }
         $storage = StorageConfigService::tenantBucket($tenant);
         if (!$storage) throw new RuntimeException('请先配置租户对象存储');
-        if ($stock = BuiltinMediaCatalog::identify($uri)) {
-            $copy = TenantBuiltinMedia::receipt($tenant, $stock);
-            if (!$copy) throw new RuntimeException('内置素材尚未同步到租户对象存储');
-            return TenantBuiltinMedia::url($copy, $tenant);
-        }
         $engine = $storage['default'];
 
         $path = public_path().$uri;

@@ -12,7 +12,7 @@ foreach ($keys as $name => $key) {
     $asset = Catalog::identify(Catalog::ORIGIN.'/'.$key);
     check($asset !== null, 'missing poster '.$name);
     [$file, $sha] = Source::file($asset);
-    check($sha === hash_file('sha256', $file) && str_contains($file, 'resource/distribution-posters/'), 'shipped source');
+    check($sha === hash_file('sha256', $file) && (str_contains($file, 'resource/distribution-posters/') || str_contains($file, 'uploads/aigc-builtin/')), 'shipped source');
     check(Catalog::identify('resource/distribution-posters/'.$name.'.png') === $asset, 'legacy local identity');
 }
 check(!empty(\app\common\service\storage\BuiltinMediaDefinitions::discover()), 'discover new assets in published definitions');
@@ -53,10 +53,11 @@ check(Catalog::restoreSettings($legacyShow, 22) === $legacy, 'legacy JSON failed
 check(Catalog::restoreSettings($legacyShow, 23) === $legacyShow, 'another tenant restored these links');
 $legacyShow['encoded'] = json_encode(['image'=>$custom]);
 check(Catalog::restoreSettings($legacyShow, 22)['encoded'] === $legacyShow['encoded'], 'replaced tenant image overwritten');
-$config = ['default'=>'qcloud','engine'=>['qcloud'=>['bucket'=>'one','region'=>'one','domain'=>'https://example.invalid']]];
-$destination = Copies::destination($config);
-$config['engine']['qcloud']['secret_key'] = 'rotated';
-check($destination === Copies::destination($config), 'credential rotation');
-$config['engine']['qcloud']['bucket'] = 'two';
-check($destination !== Copies::destination($config), 'bucket change');
-echo "PASS factory catalogue, shipped media, tenant routing, form round trip, private assets and bucket identity\n";
+$asset = Catalog::identify($original);
+check(Source::read($asset, 8 * 1024 * 1024) !== '', 'local built-in poster can be read without storage configuration');
+check(str_contains((string)Source::url($asset), '/uploads/aigc-builtin/') || str_contains((string)Source::url($asset), '/resource/distribution-posters/'), 'poster served by site');
+$alternate = 'https://aigclikeadmin.oss-cn-shenzhen.aliyuncs.com/uploads/video/20260702/20260702030949da9924540.mp4';
+check(Catalog::identify($alternate) !== null, 'legacy short-drama source listed');
+check(Catalog::identify('https://aigclikeadmin.oss-cn-shenzhen.aliyuncs.com/uploads/tenant/custom.png') === null, 'arbitrary upload is outside catalogue');
+check(Copies::tick() === 0, 'retired task performs no work');
+echo "PASS local factory catalogue, editable legacy URLs, and unchanged tenant asset isolation\n";
