@@ -1136,8 +1136,11 @@ final class PptStudio
             $sourceContext = trim(substr($sourceContext, strlen($content)));
         }
         $error = (string)($checkpoint['validation'] ?? '');
-        $run = (int)($checkpoint['attempt'] ?? 0) === $attempt ? ($checkpoint['run'] ?? []) : [];
+        $previousRun = $checkpoint['run'] ?? [];
+        $singlePage = !empty($previousRun['single_page']) || ($previousRun['issue']['code'] ?? '') === 'output_limit';
+        $run = (int)($checkpoint['attempt'] ?? 0) === $attempt ? $previousRun : [];
         $run += ['calls'=>0, 'stalled'=>0];
+        if ($singlePage) $run['single_page'] = true;
         $publish = static function (?array $settings = null) use ($id, $attempt, &$title, &$slides, &$error, &$run): void {
             $record = ['progress'=>self::json([
                 'format'=>PptSmartHtml::FORMAT, 'attempt'=>$attempt, 'title'=>$title, 'rows'=>$slides,
@@ -1155,7 +1158,8 @@ final class PptStudio
         if (count($slides) < $count) {
             $before = count($slides);
             $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
-            $end = PptSmartGeneration::batchEnd($model, $before, $count, $error === '' ? 2 : 1);
+            $end = PptSmartGeneration::batchEnd($model, $before, $count,
+                $singlePage || $error !== '' ? 1 : PptSmartGeneration::MAX_BATCH_PAGES);
             $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error, $end);
             $maxTokens = PptSmartGeneration::outputLimit($model, $end - $before);
             $response = new PptSmartResponse($before, $end, $options);
@@ -1224,6 +1228,7 @@ final class PptStudio
             } else {
                 $issue = $response->issue((string)($result['finish_reason'] ?? ''));
                 $error = $issue->getMessage();
+                if ($issue->reason === 'output_limit') $run['single_page'] = true;
                 self::recordSmartIssue($run, $issue->reason, count($slides)+1, $receiptId, $providerRequestId);
             }
             $run['stalled'] = count($slides) === $before ? $run['stalled'] + 1 : 0;

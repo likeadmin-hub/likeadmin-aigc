@@ -10,7 +10,8 @@ final class PptSmartGeneration
 {
     public const MAX_BATCH_PAGES = 2;
     private const TOKENS_PER_PAGE = 2048;
-    private const OUTPUT_TOKENS_PER_PAGE = 2200;
+    private const SINGLE_PAGE_OUTPUT_TOKENS = 3600;
+    private const TWO_PAGE_OUTPUT_TOKENS = 4400;
 
     public static function batchEnd(array $model, int $start, int $count, int $preferredPages = self::MAX_BATCH_PAGES): int
     {
@@ -20,6 +21,7 @@ final class PptSmartGeneration
 
     public static function outputLimit(array $model, int $batchPages): int
     {
-        return TextModelCapacity::output($model, self::OUTPUT_TOKENS_PER_PAGE * max(1, min(self::MAX_BATCH_PAGES, $batchPages)));
+        $budget = $batchPages > 1 ? self::TWO_PAGE_OUTPUT_TOKENS : self::SINGLE_PAGE_OUTPUT_TOKENS;
+        return TextModelCapacity::output($model, $budget);
     }
 }

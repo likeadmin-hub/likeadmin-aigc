@@ -74,7 +74,12 @@ Include a visible table-of-contents slide: {$toc}
 PROMPT;
         $system = self::readPrompt('smart-system');
         if ($end !== null) {
-            $system .= "\nThe requested deck may be streamed in page batches. In each response, output only the page range specified by the user message; all batches together form the complete deck. Stop after the last requested slide delimiter.";
+            $system .= <<<'RULES'
+
+The requested deck may be streamed in page batches. In each response, output only the page range specified by the user message; all batches together form the complete deck. Stop after the last requested slide delimiter.
+Keep all meaningful elements in normal flex or grid flow. Only the outer section may use overflow-hidden. Avoid fixed/absolute positioning, negative margins or translations on meaningful elements. Use concise, complete HTML and simple decorative elements.
+Use source material and the user's original brief as the evidence for claims. If they supply only a topic, use qualitative concepts and examples without invented product names, availability, dates, prices, measurements, specs, test results, chart values, or sources. Prior slide samples are layout references and do not establish product facts.
+RULES;
         }
         return [
             'system_prompt' => $system,
@@ -106,8 +111,9 @@ Use the whole-deck page numbers when numbering slides. Omit cover and TOC blocks
 they are listed for this response. The delimiter examples below illustrate syntax only.
 Keep the remaining deck in mind so these pages do not restart the story or conclude it early.
 Compose each page with its final copy, layout, and visual elements together. Use concise HTML,
-avoiding repeated markup, ornamental layers, and duplicated styles. Use flex/grid in normal flow
-for all meaningful cover and body content, including hero artwork, labels, and footers. Follow
+aiming for at most 1,500 tokens per slide including design and copy. Prefer a strong heading and
+a few clearly distinct content or visual blocks. Avoid repeated markup, ornamental layers, and
+duplicated styles. Use flex/grid in normal flow for all meaningful content. Follow
 the visual system without repeating the preceding page's composition or text.
 PROMPT;
     }

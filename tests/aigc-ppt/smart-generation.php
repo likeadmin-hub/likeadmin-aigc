@@ -16,6 +16,7 @@ expectSmartGeneration(PptSmartGeneration::batchEnd([], 0, 8) === 2
     && PptSmartGeneration::batchEnd([], 7, 8) === 8
     && PptSmartGeneration::batchEnd(['max_output_tokens'=>2500], 2, 8) === 3
     && PptSmartGeneration::outputLimit(['max_output_tokens'=>4096], 2) === 4096
+    && PptSmartGeneration::outputLimit([], 1) === 3600
     && PptSmartGeneration::outputLimit([], 8) === 4400, 'Smart batch exceeds the route capacity or deck limit');
 
 $options = ['include_title'=>true, 'include_toc'=>true, 'language'=>'Chinese (Simplified)'];
