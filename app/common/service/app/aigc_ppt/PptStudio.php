@@ -83,6 +83,7 @@ final class PptStudio
         $file = $mode === 'file' ? PptDeck::text($input['file_id'] ?? '', 100) : '';
         $source = PptDeck::text($input['source'] ?? '', PptDeck::MAX_SOURCE, $file === '' && empty($options['pdfs']));
         $options['original_prompt'] = PptDeck::text($originalPrompt, PptDeck::MAX_SOURCE);
+        $options['creation_intent'] = PptCreationIntent::resolve($options);
         $name = $mode === 'file' ? PptDeck::text($input['file_name'] ?? '', 180, true) : '';
         if ($file !== '') self::pdf($tenant, $user, $file);
         // Presenton selects its model from system configuration. In this app the
@@ -127,6 +128,7 @@ final class PptStudio
             $options['template'] = PptWorkflow::template($input['template'] ?? $options['template'] ?? 'report');
             $change = PptDeck::text($input['instruction'] ?? '',800);
             if ($change !== '') $options['outline_requests'] = array_slice([...($options['outline_requests'] ?? []),$change],-8);
+            $options['creation_intent'] = PptCreationIntent::fromInstruction($change) ?? PptCreationIntent::resolve($options);
             $options['outline_request'] = $change;
             if (isset($input['page_count']) && (int)$input['page_count'] !== (int)$project['page_count']) $options['auto_pages'] = false;
             $count = (int)($input['page_count'] ?? $project['page_count']);
@@ -196,9 +198,10 @@ final class PptStudio
             foreach ($slides as $index => &$slide) $slide['summary'] = $outline[$index]['summary'] ?? ($slide['subtitle'] ?? '');
             unset($slide);
             $html = isset($slides[0]['html']);
+            $standard = !$html && !empty($options['standard_schema']);
             if ($html) {
                 $reply = PptSmartHtmlAgent::run($project, $options, $slides, $limit);
-            } elseif (!empty($options['standard_schema'])) {
+            } elseif ($standard) {
                 $reply = PptStandardEditAgent::run($project, $options, $slides, $limit);
             } else {
                 $reply = PptEditAgent::run($slides,(string)$project['source'],$request['page'],$request['message'],$turns,$limit,
@@ -216,6 +219,11 @@ final class PptStudio
                 if ($reply['image_job']) {
                     $options['illustration'] = ['jobs'=>[$reply['image_job']],'cursor'=>0,'model'=>$request['image_model'],
                         'image_id'=>0,'attempt'=>$attempt,'reference'=>$request['reference'],'from_agent'=>true];
+                    if ($standard) {
+                        // Publish a combined edit only after the replacement image is ready.
+                        $options['illustration']['draft'] = ['slides'=>$slides, 'outline'=>$outline, 'title'=>$slides[0]['title']];
+                        $values = [];
+                    }
                     $values['phase'] = 'slide_image';
                     $values['status'] = 'running';
                     $message = '配图任务已提交';
@@ -347,6 +355,7 @@ final class PptStudio
     private static function illustratePage(array $project, array $options, array $slides): bool
     {
         $job = $options['illustration'];
+        $slides = $job['draft']['slides'] ?? $slides;
         $cursor = (int)($job['cursor'] ?? 0);
         $jobs = $job['jobs'] ?? [$job]; // Previously queued single-page requests.
         $item = $jobs[$cursor];
@@ -358,7 +367,13 @@ final class PptStudio
             'image_brief'=>PptPrompts::image($project['title'], $slides[$page], $options['design'] ?? [], $item['prompt']),
             'attempt'=>$job['attempt'], 'image_slot'=>isset($job['jobs']) ? (string)$cursor : '']);
         if (!empty($job['reference'])) {
-            $reference = $slides[0]['asset'] ?? $slides[0]['figures'][0]['asset'] ?? self::decode($project['cover']);
+            $reference = [];
+            if (isset($job['draft'])) {
+                $oldSlide = $slides[$page] ?? [];
+                $oldFigures = array_column($oldSlide['figures'] ?? [], null, 'id');
+                $reference = $figureId === '' ? ($oldSlide['asset'] ?? []) : ($oldFigures[$figureId]['asset'] ?? []);
+            }
+            $reference = $reference ?: ($slides[0]['asset'] ?? $slides[0]['figures'][0]['asset'] ?? self::decode($project['cover']));
             if ($reference) $image['reference_images'] = [PptExport::url($reference,(int)$project['tenant_id'])];
         }
         $checkpoint = static function (array $values) use ($id,$attempt,$cursor) {
@@ -384,7 +399,8 @@ final class PptStudio
             if (!$current) return true;
             $options = PptWorkflow::get($id);
             if ((int)($options['illustration']['cursor'] ?? 0) !== $cursor) return false;
-            $slides = self::decode($current['slides']);
+            $draft = $options['illustration']['draft'] ?? null;
+            $slides = $draft['slides'] ?? self::decode($current['slides']);
             $target = &$slides[$page];
             if ($figureId !== '') {
                 $index = array_search($figureId,array_column($target['figures'],'id'),true);
@@ -407,7 +423,11 @@ final class PptStudio
             }
             PptWorkflow::put($id,$options);
             $phase = $finished ? ($export ? 'export' : 'edited') : 'slide_image';
-            self::update($id,$attempt,['slides'=>self::json($slides),'result'=>'{}','phase'=>$phase,'status'=>$phase === 'edited' ? 'success' : 'running']);
+            $values = ['slides'=>self::json($slides),'result'=>'{}','phase'=>$phase,'status'=>$phase === 'edited' ? 'success' : 'running'];
+            if ($finished && $draft !== null) {
+                $values += ['title'=>$draft['title'], 'outline'=>self::json($draft['outline']), 'page_count'=>count($slides)];
+            }
+            self::update($id,$attempt,$values);
             return $phase === 'edited';
         });
     }
@@ -580,13 +600,15 @@ final class PptStudio
                 if (!empty($options['design'])) $prompt .= "\n遵循用户选定的字体、布局、配色和视觉方向：".self::json($options['design']);
                 $prompt .= "\n输出严格 JSON 对象，slides 为数组。{$length}。".PptWorkflow::brief($options);
                 $outlinePrompt = $outlineOnly ? PptStandardPrompts::outline($options, $count, $auto, $source, $outline) : null;
+                $coverTitle = $outlineOnly && $project['mode'] === 'prompt' ? PptCreationIntent::coverTitle($options, $outline) : '';
                 if ($target >= 0) $prompt .= "\n当前页面：".self::json($slides[$target])."\n修改要求：".($options['edit_instruction'] ?? '');
                 $prompt .= "\n材料：\n".$source;
                 $evidence = $source."\n".($options['instructions'] ?? '');
                 if ($requested) $evidence .= "\n".self::json($requested);
                 if ($target >= 0) $evidence .= "\n".self::json($slides[$target])."\n".($options['edit_instruction'] ?? '');
-                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence,$outline): array {
+                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence,$coverTitle): array {
                     if ($outlineOnly) {
+                        if ($i === 0 && $coverTitle !== '') $raw['title'] = $coverTitle;
                         return PptStandardCopy::outline($raw, $evidence);
                     }
                     if ($smart) return PptSmartComposer::page($raw,$i === 0 && !empty($options['include_title']),$evidence);
@@ -670,7 +692,8 @@ final class PptStudio
                 if ($outlineOnly) {
                     $options['generated_outline'] = array_column($generated, 'summary');
                     PptWorkflow::put($id, $options);
-                    $title = PptStandardCopy::line($data['title'] ?? '', $evidence, 92) ?: $generated[0]['title'];
+                    $title = ($options['include_title'] ?? true) ? $generated[0]['title']
+                        : (PptStandardCopy::line($data['title'] ?? '', $evidence, 92) ?: $generated[0]['title']);
                     self::update($id,$attempt,['title' => $title,'outline' => self::json($generated),'page_count' => count($generated),'status' => 'success','phase' => '','error' => '']);
                     return true;
                 }
@@ -738,11 +761,13 @@ final class PptStudio
         $usage = [];
         $onEvent = static function () {};
         if (!isset($run['layouts'])) {
-            $profiles = self::planStandard($project, $options, $outline, $source, $evidence, $usage);
+            $visualDirection = [];
+            $profiles = self::planStandard($project, $options, $outline, $source, $evidence, $usage, $visualDirection);
             foreach ($outline as $index => &$row) $row['layout'] = $profiles[$index]['layout'];
             unset($row);
             $options['standard_run']['layouts'] = array_column($profiles, 'layout');
             $options['standard_run']['layout_ids'] = array_column($profiles, 'id');
+            $options['standard_run']['visual_direction'] = $visualDirection;
             self::addUsage($options, $usage);
             return !Db::transaction(static function () use ($id, $attempt, $outline, $options): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;
@@ -773,10 +798,11 @@ final class PptStudio
         $hasImage = !empty($profile['assets']) && !empty($options['auto_images']);
         if (!$hasImage) {
             unset($content['image_brief']);
-        } elseif (empty($content['image_brief'])) {
+        } else {
             $asset = $profile['assets'][0];
-            $content['image_brief'] = PptDeck::text(($asset['role'] ?? 'Editorial illustration').'. '.$plan['title']
-                .'. Illustrate the idea without implying unconfirmed details or using text.', 400);
+            $content['image_brief'] = PptStandardVisuals::brief($content['visual_scene'] ?? null, $content['image_brief'] ?? null)
+                ?: PptDeck::text(($asset['role'] ?? 'Editorial illustration').'. '.$plan['title']
+                    .'. Illustrate the idea without implying unconfirmed details or using text.', 400);
         }
         $content = array_replace($content, ['frame'=>$template['frame']], $template['headings'][$page] ?? []);
         if (!empty($run['concept_only'])) {
@@ -802,9 +828,6 @@ final class PptStudio
             $settings = PptWorkflow::get($id);
             self::addUsage($settings, $usage);
             $slides[] = $slide;
-            if (!empty($slide['image_brief']) && empty($settings['standard_run']['visual_brief'])) {
-                $settings['standard_run']['visual_brief'] = $slide['image_brief'];
-            }
             PptStandardAssets::queue($project, $settings, $page, $slide);
             PptWorkflow::put($id, $settings);
             $outline[$page]['layout'] = $slide['layout'];
@@ -816,7 +839,7 @@ final class PptStudio
         });
     }
 
-    private static function planStandard(array $project, array $options, array $outline, string $source, string $evidence, array &$usage): array
+    private static function planStandard(array $project, array $options, array $outline, string $source, string $evidence, array &$usage, array &$visualDirection): array
     {
         $layoutEvidence = $evidence."\n".implode("\n", $options['standard_run']['reviewed_edits'] ?? []);
         $allowed = $options['template']['layouts'];
@@ -846,6 +869,7 @@ final class PptStudio
         if (!$sequence) {
             $prompt = PptStandardPrompts::structure($options, $outline, $body, $source, $remaining);
             $data = self::generate($project, 'ppt_content', $prompt['content'], static function () {}, $usage, $prompt['system']);
+            $visualDirection = PptStandardVisuals::direction($data['visual_direction'] ?? null);
             $indices = $data['slides'] ?? [];
             if (!is_array($indices) || !array_is_list($indices)) $indices = [];
         }

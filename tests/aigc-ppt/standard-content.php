@@ -4,7 +4,42 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
-use app\common\service\app\aigc_ppt\{PptDeck, PptFigures, PptStandardCopy, PptStandardLayouts, PptStandardPrompts, PptWorkflow};
+use app\common\service\app\aigc_ppt\{PptCreationIntent, PptDeck, PptFigures, PptSmartHtml, PptStandardCopy, PptStandardLayouts, PptStandardPrompts, PptStandardVisuals, PptWorkflow};
+
+$audience = ['original_prompt'=>'社区文化节开幕式', 'language'=>'Chinese (Simplified)'];
+$planning = ['original_prompt'=>'社区文化节活动策划方案', 'language'=>'Chinese (Simplified)'];
+if (PptCreationIntent::resolve($audience) !== PptCreationIntent::AUDIENCE
+    || PptCreationIntent::resolve($planning) !== PptCreationIntent::PLANNING
+    || PptCreationIntent::resolve(['original_prompt'=>'Opening keynote for the science fair']) !== PptCreationIntent::AUDIENCE
+    || PptCreationIntent::resolve(['original_prompt'=>'Event logistics for the science fair']) !== PptCreationIntent::PLANNING
+    || PptCreationIntent::resolve(['original_prompt'=>'读书会介绍《活动策划方案》']) !== PptCreationIntent::AUDIENCE
+    || PptCreationIntent::fromInstruction('给现场观众播放，不要活动策划方案') !== PptCreationIntent::AUDIENCE
+    || PptCreationIntent::fromInstruction('把画面风格改为简约') !== null
+    || PptCreationIntent::coverTitle($audience, []) !== $audience['original_prompt']
+    || PptCreationIntent::coverTitle(array_replace($audience, ['language'=>'English']), []) !== ''
+    || PptCreationIntent::coverTitle($audience, [['title'=>'修改后的封面']]) !== '') {
+    throw new RuntimeException('Presentation purpose or user-provided cover was inferred incorrectly');
+}
+$outlinePrompt = PptStandardPrompts::outline($audience, 4, false, $audience['original_prompt']."\n会务方案与人员分工", []);
+$smartPrompt = PptSmartHtml::messages($audience['original_prompt'], 4, $audience + ['include_title'=>true, 'include_toc'=>false], '会务方案与人员分工', []);
+if (!str_contains($outlinePrompt['system'], 'the talk or deck to present at that event')
+    || !str_contains($smartPrompt['content'], 'the talk or deck to present at that event')
+    || !str_contains(PptStandardPrompts::outline($planning, 4, false, $planning['original_prompt'], [])['system'], 'planning deliverable')) {
+    throw new RuntimeException('Authored purpose was not propagated into both creation flows');
+}
+
+$direction = PptStandardVisuals::direction(['subject'=>'A community reading room', 'identity'=>'Oak shelves', 'style'=>'Warm editorial photography']);
+$conceptScene = ['subject'=>'A visitor', 'scene'=>'A visitor browsing oak shelves', 'focus'=>'Open access to local stories', 'framing'=>'Wide eye-level composition'];
+$brief = PptStandardVisuals::brief($conceptScene);
+$coverVisual = PptStandardVisuals::marketPrompt(['title'=>'Community opening'], ['standard_run'=>['visual_direction'=>$direction]],
+    ['title'=>'Doors open', 'subtitle'=>'Local stories, one shared space', 'layout_id'=>'cover-image'], 'A wide view of the reading room');
+$insideVisual = PptStandardVisuals::marketPrompt(['title'=>'Community opening'], ['standard_run'=>['visual_direction'=>$direction]],
+    ['title'=>'Open shelves', 'subtitle'=>'Visitors choose their own path', 'layout_id'=>'image-left'], $brief);
+if (!str_contains($coverVisual, 'Oak shelves') || !str_contains($insideVisual, 'Oak shelves')
+    || str_contains($coverVisual, 'A visitor browsing') || !str_contains($insideVisual, 'A visitor browsing')
+    || PptStandardVisuals::brief(null, 'Existing image description') !== 'Existing image description') {
+    throw new RuntimeException('Page-specific illustration lost its scene or shared identity');
+}
 
 $evidence = '新门店试点。首批门店支持到店自提。已验证核销耗时 30 秒。';
 $copy = PptStandardCopy::page([

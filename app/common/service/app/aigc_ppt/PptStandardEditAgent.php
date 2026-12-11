@@ -19,6 +19,8 @@ final class PptStandardEditAgent
     private bool $readLayouts = false;
     private ?array $asset = null;
     private ?array $imageJob = null;
+    private array $originalIndices;
+    private readonly array $editableIndices;
 
     private function __construct(
         private readonly array $project,
@@ -26,7 +28,10 @@ final class PptStandardEditAgent
         private array $slides,
         private readonly int $limit,
         private readonly array $request,
-    ) {}
+    ) {
+        $this->originalIndices = array_keys($slides);
+        $this->editableIndices = $this->request['target'] === '' ? $this->requestedIndices() : [$this->request['page']];
+    }
 
     public static function target(array $slide, string $target): void
     {
@@ -56,7 +61,7 @@ final class PptStandardEditAgent
         $assetAllowed = $this->allowsImage();
         $system .= "\nSelected slide index: ".$this->request['page'].". Deck page limit: ".$this->limit.". ";
         $system .= match ($this->request['target']) {
-            '' => 'Use the latest request to determine which slides may change. The selected slide is the default for an unqualified request.',
+            '' => 'Editable original slide indices: '.json_encode($this->editableIndices).'. Use the latest request to choose the relevant slides within that scope.',
             'page' => 'Only the selected slide may change.',
             default => 'Only the element in this selected scope may change: '.$this->request['target'].'.',
         };
@@ -73,7 +78,7 @@ final class PptStandardEditAgent
         $messages[] = ['role'=>'user', 'content'=>$userText];
         $executed = [];
         $reply = '';
-        $mutations = ['updateElement', 'addNewSlideLayout', 'updateSlide', 'deleteSlide'];
+        $mutations = ['updateElement', 'addNewSlideLayout', 'updateSlide', 'deleteSlide', 'generateAssets'];
         $failedMutations = [];
         $callCount = 0;
         for ($round = 0; $round < self::MAX_ROUNDS && $callCount < self::MAX_TOOL_CALLS; $round++) {
@@ -116,12 +121,14 @@ final class PptStandardEditAgent
                 ];
             }
         }
-        if ($failedMutations) {
+        if ($failedMutations || ($this->asset !== null && $this->imageJob === null)) {
             return ['changed'=>false, 'slides'=>$original, 'tools'=>$executed, 'message'=>'未能完成本轮修改，原稿已保留。', 'image_job'=>null];
         }
         $changed = $original !== $this->slides || $this->imageJob !== null;
         if ($this->imageJob !== null) $reply = '配图任务已提交';
-        elseif (!$changed && ($this->asset || array_intersect($executed, $mutations))) $reply = '本轮未修改演示文稿。';
+        elseif (!$changed && (array_intersect($executed, $mutations) || preg_match('/^(?:已|完成|done\b|updated\b)/iu', $reply))) {
+            $reply = '本轮未修改演示文稿。';
+        }
         return [
             'changed'=>$changed, 'slides'=>$this->slides, 'tools'=>$executed,
             'message'=>$reply ?: ($changed ? '修改已应用' : '本轮未修改演示文稿。'), 'image_job'=>$this->imageJob,
@@ -313,10 +320,70 @@ final class PptStandardEditAgent
         return $index;
     }
 
+    private function requestedIndices(): array
+    {
+        $instruction = $this->request['message'];
+        $wholeDeck = preg_match('/整[份个](?:演示文稿|幻灯片|简报|PPT)|整稿|全稿|所有页(?:面)?|每[一]?页|\b(?:all|every)\s+slides?\b|\b(?:whole|entire)\s+(?:deck|presentation)\b/iu', $instruction)
+            && !preg_match('/(?:不要|别|不必|无需).{0,12}(?:整份|整稿|全稿|所有页|每[一]?页)|\b(?:don.t|do not|without)\b.{0,24}\b(?:all|every|whole|entire)\b/iu', $instruction);
+        $pattern = '/第\s*([\d一二三四五六七八九十两]+(?:\s*(?:到|至|[-–—、,，]|和|及|与)\s*第?\s*[\d一二三四五六七八九十两]+)*)\s*[页頁]|\bslides?\s+(\d+(?:\s*(?:to|and|[-–—,])\s*\d+)*)/iu';
+        preg_match_all($pattern, $instruction, $references, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL | PREG_OFFSET_CAPTURE);
+        $pages = [];
+        $excluded = [];
+        foreach ($references as [[$reference, $offset], [$chinese], [$english]]) {
+            $parts = preg_split('/\s*(到|至|[-–—]|to|[、,，]|和|及|与|and)\s*第?\s*/iu', $chinese ?? $english, -1, PREG_SPLIT_DELIM_CAPTURE);
+            $start = self::pageNumber(array_shift($parts)) - 1;
+            $group = [$start];
+            foreach (array_chunk($parts, 2) as [$separator, $value]) {
+                $end = self::pageNumber($value) - 1;
+                $group[] = $end;
+                if (in_array(mb_strtolower($separator), ['到','至','-','–','—','to'], true)) {
+                    foreach ($this->originalIndices as $index) {
+                        if ($index > min($start, $end) && $index < max($start, $end)) $group[] = $index;
+                    }
+                }
+                $start = $end;
+            }
+            $prefix = mb_substr(substr($instruction, 0, $offset), -24);
+            $suffix = substr($instruction, $offset + strlen($reference));
+            if (preg_match('/(?:除了?|除去|保留|(?:别|不要|不得)(?:修改|改|动)?|\bexcept(?:\s+for)?|\bexcluding)\s*$/iu', $prefix)
+                || preg_match('/^\s*(?:以外|(?:保持|维持)不变|不用改|别动|保持原样)/u', $suffix)) {
+                $excluded = [...$excluded, ...$group];
+            } else {
+                $pages = [...$pages, ...$group];
+            }
+        }
+        if ($wholeDeck) $pages = $this->originalIndices;
+        elseif ($references && !$pages && $excluded) $pages = [$this->request['page']];
+        if ($wholeDeck || $references) return array_values(array_diff(array_intersect($this->originalIndices, $pages), $excluded));
+
+        $titles = array_column($this->slides, 'title');
+        $uniqueTitles = array_count_values($titles);
+        foreach ($titles as $index=>$title) {
+            if ($uniqueTitles[$title] === 1 && mb_strlen($title) >= 2 && mb_stripos($instruction, $title) !== false) $pages[] = $index;
+        }
+        return $pages ?: [$this->request['page']];
+    }
+
+    private static function pageNumber(string $value): int
+    {
+        if (ctype_digit($value)) return (int)$value;
+        $digits = [''=>0,'一'=>1,'二'=>2,'两'=>2,'三'=>3,'四'=>4,'五'=>5,'六'=>6,'七'=>7,'八'=>8,'九'=>9];
+        if (!str_contains($value, '十')) return $digits[$value] ?? 0;
+        [$tens, $ones] = explode('十', $value, 2);
+        return ($tens === '' ? 1 : ($digits[$tens] ?? 0)) * 10 + ($digits[$ones] ?? 0);
+    }
+
+    private function inScope(int $index, ?string $scope): bool
+    {
+        $original = $this->originalIndices[$index];
+        $target = $this->request['target'];
+        if ($target === '') return $original === null || in_array($original, $this->editableIndices, true);
+        return $original === $this->request['page'] && ($target === 'page' || $scope === $target);
+    }
+
     private function assertScope(int $index, ?string $scope = null): void
     {
-        $target = $this->request['target'];
-        if ($target !== '' && ($index !== $this->request['page'] || ($target !== 'page' && $scope !== $target))) {
+        if (!$this->inScope($index, $scope)) {
             throw new InvalidArgumentException('修改超出所选范围');
         }
     }
@@ -483,19 +550,45 @@ final class PptStandardEditAgent
                 ];
             }
         }
-        $content['frame'] = $this->options['template']['frame'] ?? 'classic';
+        if ($replace) {
+            $content += array_intersect_key($previous, array_flip([
+                'subtitle', 'chart_type', 'unit', 'source_label', 'eyebrow', 'image_brief', 'metrics', 'frame',
+            ]));
+            foreach ($previous['scene']['visuals'] ?? [] as $visual) {
+                if ($visual['type'] === 'image' && isset($visual['caption'])) {
+                    $content['image_caption'] ??= $visual['caption'];
+                    break;
+                }
+            }
+        }
+        $content['frame'] ??= $this->options['template']['frame'] ?? 'classic';
         $outline = PptDeck::outlinePage(['layout'=>$layout] + $content);
         $content = PptStandardLayouts::compose($outline, $content, $id, (bool)$profile['assets']);
         $slide = PptDeck::slide($outline, $content);
         if ($slide['layout'] !== $layout) throw new InvalidArgumentException('版式缺少符合要求的实际数据');
+        if (isset($content['blocks']) && $content['blocks'] !== array_map(
+            static fn(array $block): array => ['heading'=>$block['heading'], 'text'=>$block['text']],
+            $slide['scene']['blocks'] ?? []
+        )) {
+            throw new InvalidArgumentException('当前版式无法容纳完整区块内容，请选择另一版式或调整文案长度');
+        }
+        if (!empty($previous['series'])) {
+            if ($slide['chart'] !== $previous['chart']) {
+                throw new InvalidArgumentException('请先用 updateElement 修改多系列图表的数据，再重排页面');
+            }
+            $slide['series'] = $previous['series'];
+        }
         PptDeck::checkChartEvidence($slide, $this->evidence()."\n".json_encode(
             [$previous['chart'] ?? [], $previous['series'] ?? []], JSON_THROW_ON_ERROR
         ));
         if ($replace) {
-            $slide = array_replace($slide, array_intersect_key($previous, array_flip(['asset','asset_key','notes'])));
+            $this->slides[$index] = array_replace($slide, array_intersect_key($previous, array_flip(['asset','asset_key','notes','summary'])));
+            unset($this->read[$index]);
+        } else {
+            array_splice($this->slides, $index, 0, [$slide]);
+            array_splice($this->originalIndices, $index, 0, [null]);
+            $this->read = [];
         }
-        array_splice($this->slides, $index, (int)$replace, [$slide]);
-        $this->read = [];
         return [($replace ? 'updated' : 'added')=>true, 'index'=>$index, 'layoutId'=>$id];
     }
 
@@ -506,12 +599,14 @@ final class PptStandardEditAgent
             throw new InvalidArgumentException('删除前请读取页面，并取消选区或完成当前配图');
         }
         $instruction = $this->request['message'];
-        $whole = '(?:这|這|该|該|当|當|整|当前|目前|第\s*[一二三四五六七八九十百零兩两\d]+\s*)?页';
-        if (!preg_match('/(?:删除|刪除|移除|去掉|拿掉|删掉|刪掉)\s*(?:整张?|整張?)?'.$whole.'(?!的|上|里|裡|中)|\b(?:delete|remove|drop)\s+(?:the\s+|this\s+|current\s+)?(?:entire\s+)?slide\b(?!\s+(?:title|image|text|content))/iu', $instruction)) {
+        $whole = '(?:这|這|该|該|当|當|整|当前|目前|第\s*[一二三四五六七八九十百零兩两\d\s、,，和及与到至第-]+)?[页頁]';
+        if (!preg_match('/(?:删除|刪除|移除|去掉|拿掉|删掉|刪掉)\s*(?:整张?|整張?)?'.$whole.'(?!的|上|里|裡|中)|\b(?:delete|remove|drop)\s+(?:the\s+|this\s+|current\s+)?(?:entire\s+)?slides?\b(?!\s+(?:title|image|text|content))/iu', $instruction)) {
             throw new InvalidArgumentException('只有明确要求删除页面时才可删除');
         }
+        $this->assertScope($index);
         if (count($this->slides) <= 2) throw new InvalidArgumentException('演示文稿至少保留两页');
         array_splice($this->slides, $index, 1);
+        array_splice($this->originalIndices, $index, 1);
         $this->read = [];
         return ['deleted'=>true, 'index'=>$index];
     }
@@ -527,13 +622,24 @@ final class PptStandardEditAgent
     private function generateAsset(array $args): array
     {
         $items = $args['assets'] ?? null;
-        if (!$this->read || $this->asset || !is_array($items) || !array_is_list($items) || count($items) !== 1
+        if ($this->asset || !is_array($items) || !array_is_list($items) || count($items) !== 1
             || ($items[0]['kind'] ?? null) !== 'image') {
             throw new InvalidArgumentException('请先读取目标页面；本轮可准备一张图片');
         }
+        $this->assertInspectedImage();
         $prompt = self::text($items[0]['prompt'] ?? null, 400, true);
         $this->asset = ['url'=>'ppt-asset://'.bin2hex(random_bytes(12)), 'prompt'=>$prompt];
         return ['assets'=>[['kind'=>'image', 'url'=>$this->asset['url'], 'status'=>'pending']]];
+    }
+
+    private function assertInspectedImage(): void
+    {
+        foreach ($this->read as $index=>$paths) {
+            foreach (array_intersect_key(self::elements($this->slides[$index]), $paths) as $element) {
+                if ($element['type'] === 'image' && $this->inScope($index, $element['scope'])) return;
+            }
+        }
+        throw new InvalidArgumentException('请先读取所选范围内的图片位置');
     }
 
     private function assignImage(int $index, string $path, mixed $value): array

@@ -35,6 +35,8 @@ final class PptSmartHtml
             : "Generate exactly {$count} total slides.";
         $instructions = array_filter([
             trim($options['instructions'] ?? ''),
+            PptCreationIntent::guidance($options + ['original_prompt' => $content]),
+            PptStandardCopy::RULES,
             !empty($options['tone']) ? 'Tone: '.trim($options['tone']) : '',
             !empty($options['verbosity']) ? 'Verbosity: '.trim($options['verbosity']) : '',
         ], static fn(string $text): bool => $text !== '');

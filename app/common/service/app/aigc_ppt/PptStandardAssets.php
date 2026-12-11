@@ -31,7 +31,7 @@ final class PptStandardAssets
         $options['standard_run']['assets'][$key] = [
             'page' => $page,
             'figure' => $job['figure'],
-            'prompt' => PptPrompts::image((string)$project['title'], $slide, [], $job['prompt']),
+            'prompt' => PptStandardVisuals::marketPrompt($project, $options, $slide, $job['prompt']),
             'model' => $model,
             'status' => 'pending',
             'image_id' => 0,

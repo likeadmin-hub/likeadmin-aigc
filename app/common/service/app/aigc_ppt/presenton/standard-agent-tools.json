@@ -29,7 +29,7 @@
     "type": "function",
     "function": {
       "name": "getContentSchemaFromLayoutId",
-      "description": "Read the exact content fields for a layout before adding a slide.",
+      "description": "Read the exact content fields for a layout before adding or rearranging a slide.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -324,7 +324,7 @@
     "type": "function",
     "function": {
       "name": "updateSlide",
-      "description": "Replace the layout and content of a fully inspected slide by zero-based index. Read the layout schema first. Preserve facts and assets; use updateElement for a smaller edit.",
+      "description": "Replace the layout and content of a fully inspected slide by zero-based index. Read the layout schema first. Select a layout that can hold the existing content and assets. Use updateElement for a smaller edit or to change a chart with multiple series.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -377,7 +377,7 @@
     "type": "function",
     "function": {
       "name": "generateAssets",
-      "description": "Prepare one requested image through the compute marketplace; it is queued only when assigned to an inspected image element.",
+      "description": "Prepare one requested image after inspecting its image element in the authorized scope. Assign the exact pending URL to that element with updateElement in the same turn to queue the marketplace job.",
       "parameters": {
         "type": "object",
         "properties": {
