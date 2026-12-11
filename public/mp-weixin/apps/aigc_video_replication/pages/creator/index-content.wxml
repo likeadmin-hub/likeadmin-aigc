@@ -1,1 +1,1 @@
-<decoration-tab-page u-s="{{['d']}}" u-i="42fb60f6-0" bind:__l="__l"><video-project-creator wx:if="{{a}}" u-i="42fb60f6-1,42fb60f6-0" bind:__l="__l" u-p="{{a}}"/></decoration-tab-page>
+<decoration-tab-page u-s="{{['d']}}" u-i="02897d07-0" bind:__l="__l"><video-project-creator wx:if="{{a}}" u-i="02897d07-1,02897d07-0" bind:__l="__l" u-p="{{a}}"/></decoration-tab-page>

@@ -1,1 +1,1 @@
-<decoration-tab-page u-s="{{['d']}}" u-i="52636803-0" bind:__l="__l"><image-human-detail wx:if="{{a}}" u-i="52636803-1,52636803-0" bind:__l="__l" u-p="{{a}}"/></decoration-tab-page>
+<decoration-tab-page u-s="{{['d']}}" u-i="5e5cd07e-0" bind:__l="__l"><image-human-detail wx:if="{{a}}" u-i="5e5cd07e-1,5e5cd07e-0" bind:__l="__l" u-p="{{a}}"/></decoration-tab-page>
