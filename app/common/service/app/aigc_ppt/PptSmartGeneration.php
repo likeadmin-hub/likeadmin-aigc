@@ -8,12 +8,18 @@ use app\common\service\power\TextModelCapacity;
 
 final class PptSmartGeneration
 {
-    /** Presenton's Smart generation retry limit. */
-    public const MAX_ATTEMPTS = 8;
-    private const OUTPUT_TOKENS_PER_PAGE = 2048;
+    public const MAX_BATCH_PAGES = 2;
+    private const TOKENS_PER_PAGE = 2048;
+    private const OUTPUT_TOKENS_PER_PAGE = 2200;
 
-    public static function outputLimit(array $model, int $remainingPages): int
+    public static function batchEnd(array $model, int $start, int $count, int $preferredPages = self::MAX_BATCH_PAGES): int
     {
-        return TextModelCapacity::output($model, self::OUTPUT_TOKENS_PER_PAGE * max(1, $remainingPages));
+        $capacity = max(1, intdiv(self::outputLimit($model, self::MAX_BATCH_PAGES), self::TOKENS_PER_PAGE));
+        return min($count, $start + min(self::MAX_BATCH_PAGES, max(1, $preferredPages), $capacity));
+    }
+
+    public static function outputLimit(array $model, int $batchPages): int
+    {
+        return TextModelCapacity::output($model, self::OUTPUT_TOKENS_PER_PAGE * max(1, min(self::MAX_BATCH_PAGES, $batchPages)));
     }
 }

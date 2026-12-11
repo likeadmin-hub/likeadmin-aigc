@@ -1136,9 +1136,8 @@ final class PptStudio
             $sourceContext = trim(substr($sourceContext, strlen($content)));
         }
         $error = (string)($checkpoint['validation'] ?? '');
-        // Match Presenton's fixed internal retry count; no user-configurable
-        // call or point budget is part of the creation flow.
-        $run = ['calls'=>0];
+        $run = (int)($checkpoint['attempt'] ?? 0) === $attempt ? ($checkpoint['run'] ?? []) : [];
+        $run += ['calls'=>0, 'stalled'=>0];
         $publish = static function (?array $settings = null) use ($id, $attempt, &$title, &$slides, &$error, &$run): void {
             $record = ['progress'=>self::json([
                 'format'=>PptSmartHtml::FORMAT, 'attempt'=>$attempt, 'title'=>$title, 'rows'=>$slides,
@@ -1147,21 +1146,19 @@ final class PptStudio
             if ($settings !== null) $record['options'] = self::json($settings);
             Db::name(PptWorkflow::TABLE)->where('project_id', $id)->update($record);
         };
-        $publish();
-        $stalled = 0;
-        $deadline = microtime(true) + 510;
-
-        while (count($slides) < $count && $run['calls'] < PptSmartGeneration::MAX_ATTEMPTS) {
+        // Only a settled batch can hand off to the next queue invocation.
+        // Also check saved receipts when resuming a checkpoint from an older worker.
+        if (self::textSettlementPending($project)) {
+            $publish();
+            throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
+        }
+        if (count($slides) < $count) {
             $before = count($slides);
-            $remainingTime = (int)($deadline - microtime(true));
-            if ($remainingTime < 35) {
-                $run['stop'] = 'time_limit';
-                break;
-            }
-            $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error);
             $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
-            $maxTokens = PptSmartGeneration::outputLimit($model, $count - $before);
-            $response = new PptSmartResponse($before, $count, $options);
+            $end = PptSmartGeneration::batchEnd($model, $before, $count, $error === '' ? 2 : 1);
+            $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error, $end);
+            $maxTokens = PptSmartGeneration::outputLimit($model, $end - $before);
+            $response = new PptSmartResponse($before, $end, $options);
             $run['calls']++;
             $receiptId = 0;
             $providerRequestId = '';
@@ -1178,7 +1175,7 @@ final class PptStudio
                     'business_table'=>self::TABLE, 'business_id'=>$id, 'action_code'=>'ppt_content',
                     'max_tokens'=>$maxTokens, '_strict_output_budget'=>true, '_disable_model_fallback'=>true,
                     '_disable_transient_retry'=>true, '_disable_compatibility_retry'=>true,
-                    'request_timeout_seconds'=>min(180,$remainingTime),
+                    'request_timeout_seconds'=>180,
                 ], static function ($type, $event) use ($response, $append, &$receiptId, &$providerRequestId, &$run, $publish): void {
                     if ($type === 'delta') $append($response->feed((string)($event['delta'] ?? '')));
                     if ($type === 'app_task') {
@@ -1216,30 +1213,32 @@ final class PptStudio
             $billing = $result['billing'] ?? [];
             $run['last_receipt_id'] = $receiptId;
             if (($result['content_source'] ?? '') !== 'reasoning') $append($response->finish((string)($result['content'] ?? '')));
-            if (in_array($billing['billing_status'] ?? '', ['pending_usage', 'reserved', 'settlement_failed'], true)) {
+            if (($billing['billing_status'] ?? '') !== 'settled') {
                 self::recordSmartIssue($run, 'settlement_pending', min($count,count($slides)+1), $receiptId, $providerRequestId);
                 $publish($options);
                 throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
             }
-            if (count($slides) === $count) {
+            if (count($slides) === $end) {
                 unset($run['issue']);
                 $error = '';
-                break;
+            } else {
+                $issue = $response->issue((string)($result['finish_reason'] ?? ''));
+                $error = $issue->getMessage();
+                self::recordSmartIssue($run, $issue->reason, count($slides)+1, $receiptId, $providerRequestId);
             }
-            $issue = $response->issue((string)($result['finish_reason'] ?? ''));
-            $error = $issue->getMessage();
-            self::recordSmartIssue($run, $issue->reason, count($slides)+1, $receiptId, $providerRequestId);
-            $publish($options);
-            $stalled = count($slides) === $before ? $stalled + 1 : 0;
-            if ($stalled >= 2) {
-                $run['stop'] = 'no_progress';
-                break;
+            $run['stalled'] = count($slides) === $before ? $run['stalled'] + 1 : 0;
+            if (count($slides) < $count) {
+                if ($run['stalled'] >= 2 || $run['calls'] >= $count + 2) {
+                    $run['stop'] = $run['stalled'] >= 2 ? 'no_progress' : 'attempt_limit';
+                    $publish($options);
+                    throw new InvalidArgumentException('本轮创作已暂停，已完成页面可以继续使用');
+                }
+                return !Db::transaction(static function () use ($id, $attempt, $publish, $options): bool {
+                    if (!self::update($id, $attempt, ['phase'=>'smart_next'])) return false;
+                    $publish($options);
+                    return true;
+                });
             }
-        }
-        if (count($slides) !== $count) {
-            $run['stop'] ??= 'attempt_limit';
-            $publish($options);
-            throw new InvalidArgumentException('本轮创作已暂停，已完成页面可以继续使用');
         }
         $outline = PptDeck::outline($slides);
         unset($options['auto_images']);
@@ -1421,7 +1420,7 @@ final class PptStudio
                     $response['slides'] = $progress['rows'] ?? $response['slides'];
                 }
             }
-            if ((in_array($project['status'],self::ACTIVE,true) || $showPartialSmart) && $project['phase'] === 'working'
+            if ((in_array($project['status'],self::ACTIVE,true) || $showPartialSmart) && in_array($project['phase'], ['working', 'smart_next'], true)
                 && (int)($progress['attempt'] ?? 0) === (int)$project['attempt']) {
                 $response[$project['stage'] === 'outline' ? 'outline' : 'slides'] = $progress['rows'];
             }
