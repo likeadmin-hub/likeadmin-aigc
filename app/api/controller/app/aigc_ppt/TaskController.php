@@ -32,6 +32,12 @@ final class TaskController extends BaseApiController
     {
         $input = $this->request->post('', [], null);
         if (($input['action'] ?? '') === 'assist') return $this->call(fn($tenant,$user) => PptStudio::assist($tenant,$user,$input));
+        if (($input['action'] ?? '') === 'retry_asset') {
+            return $this->call(fn($tenant, $user) => PptStudio::retryAsset(
+                $tenant, $user, (int)($input['id'] ?? 0), (int)($input['revision'] ?? 0), (int)($input['page'] ?? -1),
+                is_string($input['slot'] ?? null) ? $input['slot'] : '',
+            ));
+        }
         return $this->call(fn($tenant, $user) => PptStudio::render($tenant, $user, (int)($input['id'] ?? 0), (int)($input['revision'] ?? 0), (array)($input['outline'] ?? []), (int)($input['page'] ?? -1), $input['template'] ?? null, (string)($input['instruction'] ?? '')));
     }
 

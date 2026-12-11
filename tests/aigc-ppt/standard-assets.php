@@ -19,13 +19,20 @@ namespace app\common\service\ai {
 namespace app\common\model\ai {
     final class AiConsumptionLog
     {
+        public static array $receipt = [];
+
         public static function where(array $scope): self
         {
-            if ($scope !== ['id'=>55, 'tenant_id'=>2, 'user_id'=>8]) throw new \RuntimeException('Image receipt must be tenant and user scoped');
+            $basic = ['id'=>55, 'tenant_id'=>2, 'user_id'=>8];
+            if ($scope !== $basic && $scope !== $basic + ['app_code'=>'aigc_ppt', 'action_code'=>'ppt_slide_image']) {
+                throw new \RuntimeException('Image receipt must be scoped to its tenant, owner and PPT action');
+            }
             return new self();
         }
 
         public function value(string $field): string { return 'reserved'; }
+        public function field(string $fields): self { return $this; }
+        public function find(): array { return self::$receipt; }
     }
 }
 
@@ -59,6 +66,7 @@ namespace app\common\service\power {
 namespace {
     require dirname(__DIR__, 2).'/vendor/autoload.php';
 
+    use app\common\model\ai\AiConsumptionLog;
     use app\common\service\ai\AiTaskJobService;
     use app\common\service\app\aigc_ppt\{PptCover, PptStandardAssets, PptStandardLayouts};
     use app\common\service\power\MarketImageModelRuntimeService as MarketImage;
@@ -115,6 +123,73 @@ namespace {
         throw new RuntimeException('A market result without an image must not be accepted');
     } catch (InvalidArgumentException $error) {
         if (end($checkpoint) !== ['image_id'=>0]) throw new RuntimeException('Terminal unusable image was not checkpointed', 0, $error);
+    }
+
+    $project += ['tenant_id'=>2, 'user_id'=>8, 'phase'=>'', 'status'=>'success'];
+    $slides = [$cover, $paired];
+    $slides[1]['figures'][0]['asset'] = ['uri'=>'fixtures/first-image.png'];
+    $options['standard_run']['assets']['p0']['status'] = 'success';
+    $options['standard_run']['assets']['p1-visual-1']['status'] = 'success';
+    $options['standard_run']['assets']['p1-visual-2']['status'] = 'failed';
+    $options['standard_run']['assets']['p1-visual-2']['image_id'] = 55;
+    PptStandardAssets::finish($options, $slides);
+    unset($options['standard_run']);
+
+    $expectBlocked = static function (array $fixture, string $slot) use ($project, $options): void {
+        $settings = $options;
+        $queued = AiTaskJobService::$queued;
+        try {
+            PptStandardAssets::retrySlot($project, $settings, $fixture, 1, $slot);
+            throw new RuntimeException('An ineligible slot was allowed to enqueue a retry');
+        } catch (InvalidArgumentException) {
+            if ($settings !== $options || $queued !== AiTaskJobService::$queued) {
+                throw new RuntimeException('An ineligible retry modified workflow or queue state');
+            }
+        }
+    };
+    AiConsumptionLog::$receipt = ['run_status'=>'pending_confirmation', 'billing_status'=>'reserved'];
+    $held = $slides;
+    PptStandardAssets::markRetryable($project, $options, $held);
+    if (isset($held[1]['asset_slots'][1]['retryable'])) throw new RuntimeException('Pending billing was advertised as retryable');
+    $expectBlocked($slides, 'visual-2');
+    AiConsumptionLog::$receipt = [
+        'run_status'=>'failed', 'billing_status'=>'refunded', 'error_code'=>'submit_failed', 'upstream_task_id'=>'potentially-accepted',
+    ];
+    $expectBlocked($slides, 'visual-2');
+    AiConsumptionLog::$receipt['error_code'] = 'upstream_failed';
+    $expectBlocked($slides, 'visual-1');
+    $changed = $slides;
+    $changed[1]['figures'][1]['brief'] = 'The figure no longer uses the original prompt';
+    $expectBlocked($changed, 'visual-2');
+    $eligible = $slides;
+    PptStandardAssets::markRetryable($project, $options, $eligible);
+    $visible = ['id'=>'visual-2', 'status'=>'failed', 'retryable'=>true];
+    if ($eligible[1]['asset_slots'][1] !== $visible) throw new RuntimeException('Terminal failure eligibility exposed invalid metadata');
+
+    $newRequest = $options;
+    $key = 'p1-visual-2';
+    PptStandardAssets::retrySlot($project, $newRequest, $slides, 1, 'visual-2');
+    $next = $newRequest['standard_run']['assets'][$key];
+    if (count($newRequest['standard_run']['assets']) !== 1 || $next['attempt'] !== 8
+        || $next['image_id'] !== 0 || $next['retry_of'] !== 55
+        || $next['prompt'] !== $assets[$key]['prompt'] || $next['ratio'] !== ''
+        || AiTaskJobService::$queued['native_ppt_studio:asset:42:8:'.$key]['slot'] !== $key) {
+        throw new RuntimeException('Retry did not retain exactly one slot with a new idempotent attempt');
+    }
+    AiConsumptionLog::$receipt = [
+        'run_status'=>'success', 'billing_status'=>'settled', 'response_summary'=>['images'=>[['image_uri'=>'fixtures/late.png']]],
+    ];
+    $recovered = $options;
+    PptStandardAssets::retrySlot($project, $recovered, $slides, 1, 'visual-2');
+    if ($recovered['standard_run']['assets'][$key]['image_id'] !== 55) {
+        throw new RuntimeException('A settled late result was not recovered with its original receipt');
+    }
+    $recovered['standard_run']['assets'][$key]['status'] = 'success';
+    PptStandardAssets::finish($recovered, $slides);
+    if (isset($recovered['standard_failed_assets'][1]['visual-2']) || $slides[1]['asset_slots'] !== [
+        ['id'=>'visual-1', 'status'=>'success'], ['id'=>'visual-2', 'status'=>'success'],
+    ] || $slides[1]['figures'][0]['asset']['uri'] !== 'fixtures/first-image.png') {
+        throw new RuntimeException('Retry changed an already successful sibling slot');
     }
     echo "Standard PPT asset slot checks passed\n";
 }

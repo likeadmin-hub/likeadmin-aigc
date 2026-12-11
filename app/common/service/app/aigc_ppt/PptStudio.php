@@ -287,7 +287,7 @@ final class PptStudio
                     ];
                     $imageLimit = count($profile['assets']);
                 } else {
-                    unset($options['usage'], $options['image_warning_count'], $options['standard_visual_direction']);
+                    unset($options['usage'], $options['image_warning_count'], $options['standard_visual_direction'], $options['standard_failed_assets']);
                 }
                 $product = $imageLimit ? (PptCover::models($tenant)[0] ?? null) : null;
                 if ($product && !PptStandardPrompts::noImages((string)$project['source'], $options['instructions'] ?? '')) {
@@ -308,6 +308,29 @@ final class PptStudio
             if ($standard) $values += ['slides'=>'[]', 'result'=>'{}', 'cover'=>'{}', 'image_model'=>'', 'image_id'=>0];
             self::update($id, $revision, $values);
             self::enqueue($id, $revision + 1);
+            return self::view(array_replace($project, $values));
+        });
+    }
+
+    public static function retryAsset(int $tenant, int $user, int $id, int $revision, int $page, string $slot): array
+    {
+        return Db::transaction(static function () use ($tenant, $user, $id, $revision, $page, $slot): array {
+            $project = self::owned($tenant, $user, $id, true);
+            if ($revision !== (int)$project['attempt']) throw new InvalidArgumentException('项目已更新，请重新打开后编辑');
+            if ($project['status'] !== 'success' || $project['stage'] !== 'render') throw new InvalidArgumentException('请等待当前任务完成');
+            if (AppAccessService::assertTenantCanUse($tenant, self::CODE, $user)) {
+                throw new InvalidArgumentException('当前应用不可用');
+            }
+            $options = PptWorkflow::get($id);
+            if (($options['workflow'] ?? '') !== 'standard' || empty($options['standard_schema'])) {
+                throw new InvalidArgumentException('当前配图槽位无法重试');
+            }
+            $slides = self::decode($project['slides']);
+            PptStandardAssets::retrySlot($project, $options, $slides, $page, $slot);
+            $values = ['attempt'=>$revision+1, 'status'=>'pending', 'phase'=>'std_assets', 'error'=>''];
+            self::update($id, $revision, $values);
+            PptWorkflow::put($id, $options);
+            self::enqueue($id, $revision+1);
             return self::view(array_replace($project, $values));
         });
     }
@@ -533,7 +556,7 @@ final class PptStudio
             if (self::textSettlementPending($project)) {
                 throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
             }
-            if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image'], true)) self::precheck($tenant, $user, $project['model']);
+            if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image', 'std_assets'], true)) self::precheck($tenant, $user, $project['model']);
             $values = ['status' => 'pending', 'attempt' => $revision + 1, 'error' => ''];
             if ($project['phase'] === 'working') $values['phase'] = '';
             if ($project['phase'] === 'slide_image') {
@@ -623,6 +646,9 @@ final class PptStudio
         });
         if (!$project) return true;
         try {
+            // Image slot workers enforce access before reserving or submitting. Let
+            // finalization keep the existing deck even if a requested image fails.
+            if ($project['phase'] === 'std_assets') return self::finishStandard($project);
             $tenant = (int)$project['tenant_id'];
             $user = (int)$project['user_id'];
             if (($project['status'] === 'pending' || $project['phase'] === 'slide_image') && $project['phase'] !== 'export' && AppAccessService::assertTenantCanUse($tenant, self::CODE, $user)) {
@@ -634,7 +660,6 @@ final class PptStudio
                 return self::editWithAgent($project,$options,$slides);
             }
             if ($project['phase'] === 'slide_image') return self::illustratePage($project,$options,$slides);
-            if ($project['phase'] === 'std_assets') return self::finishStandard($project);
             // Older local drafts could pause at a design-direction picker that
             // Presenton does not have. Move them into the supported template step.
             if ($project['stage'] === 'design') {
@@ -1053,9 +1078,7 @@ final class PptStudio
             $options = PptWorkflow::get($id);
             if (PptStandardAssets::pending($options)) return false;
             $slides = self::decode($current['slides']);
-            foreach (PptStandardAssets::pageStatuses($options) as $page => $statuses) {
-                if (isset($slides[$page])) $slides[$page]['asset_slots'] = $statuses;
-            }
+            PptStandardAssets::finish($options, $slides);
             $failed = 0;
             foreach ($slides as $slide) {
                 foreach ($slide['asset_slots'] ?? [] as $slot) {
@@ -1066,9 +1089,18 @@ final class PptStudio
             if (isset($options['standard_run']['visual_direction'])) {
                 $options['standard_visual_direction'] = $options['standard_run']['visual_direction'];
             }
+            $retry = $options['standard_run']['retry_asset'] ?? false;
+            $asset = $retry ? reset($options['standard_run']['assets']) : [];
+            $previousPhase = $options['standard_run']['previous_phase'] ?? '';
             unset($options['standard_run'], $options['auto_images']);
             PptWorkflow::put($id, $options);
-            self::update($id, $attempt, ['phase'=>'export', 'slides'=>self::json($slides)]);
+            $values = ['phase'=>'export', 'slides'=>self::json($slides)];
+            if ($retry && ($asset['status'] ?? '') !== 'success') {
+                $values['phase'] = $previousPhase;
+                $values['status'] = 'success';
+            }
+            self::update($id, $attempt, $values);
+            if (isset($values['status'])) return true;
             return false;
         });
     }
@@ -1398,8 +1430,11 @@ final class PptStudio
                 $response['error'] = '算力账单正在核对，请稍后继续';
             }
             foreach (PptStandardAssets::pageStatuses($options) as $page => $slots) {
-                if (isset($response['slides'][$page])) $response['slides'][$page]['asset_slots'] = $slots;
+                if (!isset($response['slides'][$page])) continue;
+                $previous = array_column($response['slides'][$page]['asset_slots'] ?? [], null, 'id');
+                $response['slides'][$page]['asset_slots'] = array_values(array_replace($previous, array_column($slots, null, 'id')));
             }
+            if ($project['status'] === 'success') PptStandardAssets::markRetryable($project, $options, $response['slides']);
             $response['slides'] = array_map(static fn(array $slide): array =>
                 self::slideForDisplay($slide, (int)$project['tenant_id']), $response['slides']);
             $response['cover_url'] = PptExport::url(self::decode($project['cover']), (int)$project['tenant_id']);

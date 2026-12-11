@@ -8,6 +8,7 @@ use app\common\model\ai\AiConsumptionLog;
 use app\common\service\ai\AiTaskJobService;
 use app\common\service\app\AppAccessService;
 use app\common\service\power\MarketImageModelRuntimeService;
+use InvalidArgumentException;
 use think\facade\Db;
 use think\facade\Log;
 
@@ -99,6 +100,121 @@ final class PptStandardAssets
         return $pages;
     }
 
+    /** Save completed slot state, retaining the original market request only for failed slots. */
+    public static function finish(array &$options, array &$slides): void
+    {
+        foreach ($options['standard_run']['assets'] ?? [] as $asset) {
+            $page = (int)$asset['page'];
+            if (!isset($slides[$page])) continue;
+            $slot = $asset['slot'] ?? ($asset['figure'] ?: 'main-image');
+            $slide = &$slides[$page];
+            $statuses = array_column($slide['asset_slots'] ?? [], null, 'id');
+            $statuses[$slot] = ['id'=>$slot, 'status'=>$asset['status']];
+            $slide['asset_slots'] = array_values($statuses);
+            $fingerprint = $asset['status'] === 'failed' ? self::slotFingerprint($slide, $slot) : '';
+            if ($fingerprint !== '') {
+                $options['standard_failed_assets'][$page][$slot] = [
+                    'fingerprint'=>$fingerprint,
+                    'prompt'=>$asset['prompt'],
+                    'model'=>$asset['model'],
+                    'ratio'=>$asset['ratio'] ?? '',
+                    // Never lose the original receipt if a billing hold prevented a new reservation.
+                    'image_id'=>(int)($asset['image_id'] ?: ($asset['retry_of'] ?? 0)),
+                ];
+            } else {
+                unset($options['standard_failed_assets'][$page][$slot]);
+            }
+            unset($slide);
+        }
+    }
+
+    /** Display eligibility without exposing receipt identifiers or request metadata. */
+    public static function markRetryable(array $project, array $options, array &$slides): void
+    {
+        foreach ($options['standard_failed_assets'] ?? [] as $page => $failures) {
+            if (!isset($slides[$page]['asset_slots'])) continue;
+            foreach ($slides[$page]['asset_slots'] as &$slot) {
+                $failure = $failures[$slot['id']] ?? [];
+                if ($slot['status'] === 'failed' && self::matchesFailure($slides[$page], $slot['id'], $failure)
+                    && self::retryMode($project, (int)$failure['image_id']) !== '') {
+                    $slot['retryable'] = true;
+                }
+            }
+            unset($slot);
+        }
+    }
+
+    /** Queue one user-requested retry under the same project lock as all other slot writes. */
+    public static function retrySlot(array $project, array &$options, array $slides, int $page, string $slot): void
+    {
+        $slide = $slides[$page] ?? [];
+        $status = array_column($slide['asset_slots'] ?? [], 'status', 'id');
+        $failure = $options['standard_failed_assets'][$page][$slot] ?? [];
+        if (($status[$slot] ?? '') !== 'failed' || !self::matchesFailure($slide, $slot, $failure)) {
+            throw new InvalidArgumentException('当前配图槽位无法重试');
+        }
+        $prior = (int)$failure['image_id'];
+        $mode = self::retryMode($project, $prior);
+        if ($mode === '') throw new InvalidArgumentException('原配图账单尚未确认，暂不能重试');
+        $ratio = $failure['ratio'];
+        if ($mode === 'submit') {
+            $models = array_column(PptCover::models((int)$project['tenant_id']), null, 'id');
+            $model = $models[$failure['model']] ?? [];
+            if (!$model) throw new InvalidArgumentException('原配图商品当前不可用');
+            if (!in_array($ratio, $model['ratio_options'] ?? [], true)) $ratio = '';
+        }
+        $attempt = (int)$project['attempt'] + 1;
+        $figure = $slot === 'main-image' ? '' : $slot;
+        $key = 'p'.$page.($figure === '' ? '' : '-'.$figure);
+        $options['standard_run'] = [
+            'retry_asset'=>true,
+            'previous_phase'=>$project['phase'],
+            'assets'=>[$key=>[
+                'page'=>$page, 'slot'=>$slot, 'figure'=>$figure, 'model'=>$failure['model'], 'ratio'=>$ratio,
+                'prompt'=>$failure['prompt'], 'attempt'=>$attempt, 'status'=>'pending',
+                'image_id'=>$mode === 'recover' ? $prior : 0, 'reserved_at'=>time(), 'retry_of'=>$prior,
+            ]],
+        ];
+        self::enqueue((int)$project['id'], $attempt, $key);
+    }
+
+    private static function matchesFailure(array $slide, string $slot, array $failure): bool
+    {
+        return !empty($failure['fingerprint']) && isset($failure['image_id'], $failure['model'], $failure['ratio'], $failure['prompt'])
+            && self::slotFingerprint($slide, $slot) === $failure['fingerprint'];
+    }
+
+    private static function slotFingerprint(array $slide, string $slot): string
+    {
+        foreach (PptFigures::plan([$slide], false) as $job) {
+            if (($job['figure'] ?: 'main-image') !== $slot) continue;
+            $figure = array_column($slide['figures'] ?? [], null, 'id')[$slot] ?? [];
+            return hash('sha256', json_encode([
+                $slide['layout_id'] ?? '', $slide['title'] ?? '', $slide['subtitle'] ?? '', $job['prompt'],
+                $figure['heading'] ?? '', $figure['text'] ?? '',
+            ], JSON_THROW_ON_ERROR));
+        }
+        return '';
+    }
+
+    private static function retryMode(array $project, int $consumption, bool $lock = false): string
+    {
+        // A slot never submits until its reservation has been stored under the project lock.
+        if (!$consumption) return 'submit';
+        $query = self::receiptQuery($consumption, (int)$project['tenant_id'], (int)$project['user_id']);
+        if ($lock) $query->lock(true);
+        $receipt = $query->field('run_status,billing_status,error_code,upstream_task_id,upstream_request_id,response_summary')->find();
+        if (!$receipt) return '';
+        if ($receipt['run_status'] === 'success' && $receipt['billing_status'] === 'settled') {
+            return !empty($receipt['response_summary']['images'][0]['image_uri']) ? 'recover' : '';
+        }
+        if ($receipt['billing_status'] !== 'refunded' || !in_array($receipt['run_status'], ['failed', 'canceled', 'cancelled'], true)) return '';
+        // The market can reopen these apparent failures if the provider accepted the request.
+        if ((!empty($receipt['upstream_task_id']) || !empty($receipt['upstream_request_id']))
+            && in_array($receipt['error_code'], ['submit_failed', 'short_drama_image_failed'], true)) return '';
+        return 'submit';
+    }
+
     public static function run(array $payload): bool
     {
         $id = (int)($payload['id'] ?? 0);
@@ -146,7 +262,12 @@ final class PptStandardAssets
                     return Db::transaction(static function () use ($id, $attempt, $key, $reserve): int {
                         $state = self::state($id, $attempt, $key, true);
                         if ($state === null || $state[0]['status'] === 'failed') return 0;
-                        return (int)$state[2]['image_id'] ?: $reserve();
+                        [$project, , $asset] = $state;
+                        if ($asset['image_id']) return (int)$asset['image_id'];
+                        if (isset($asset['retry_of']) && self::retryMode($project, $asset['retry_of'], true) !== 'submit') {
+                            throw new InvalidArgumentException('原配图账单状态已变化');
+                        }
+                        return $reserve();
                     });
                 }
             );
@@ -205,13 +326,18 @@ final class PptStandardAssets
 
     private static function receiptStatus(int $consumption, int $tenant, int $user): string
     {
-        return (string)AiConsumptionLog::where([
+        return (string)self::receiptQuery($consumption, $tenant, $user)->value('run_status');
+    }
+
+    private static function receiptQuery(int $consumption, int $tenant, int $user)
+    {
+        return AiConsumptionLog::where([
             'id' => $consumption,
             'tenant_id' => $tenant,
             'user_id' => $user,
             'app_code' => PptStudio::CODE,
             'action_code' => self::ACTION,
-        ])->value('run_status');
+        ]);
     }
 
     private static function reconcileAccepted(
