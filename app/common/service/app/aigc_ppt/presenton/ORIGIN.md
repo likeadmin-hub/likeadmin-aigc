@@ -10,3 +10,9 @@ PptPrompts::COMPOSITION incorporates four original bullets from SMART_VISUAL_EVI
 - [Smart assistant instructions](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/services/chat/prompts.py#L169)
 - [Smart tool definitions](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/services/chat/tools.py#L386)
 - [Upstream input models](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/services/chat/schemas.py)
+
+`PptStandardPrompts.php` adapts Presenton's Standard outline, presentation structure, and slide content prompts at the same Apache-2.0 revision. It preserves audience-facing outlines, template layout selection by zero-based index, and per-layout content generation. It adapts the response fields to LikeAdmin's native outline and slide format and requires supplied evidence for charts and tables.
+
+- [Standard outline prompt](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/utils/llm_calls/generate_presentation_outlines.py)
+- [Standard structure prompt](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/utils/llm_calls/generate_presentation_structure.py)
+- [Standard slide content prompt](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/utils/llm_calls/generate_slide_content.py)

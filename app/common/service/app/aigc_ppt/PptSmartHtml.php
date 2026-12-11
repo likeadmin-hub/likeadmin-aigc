@@ -38,12 +38,6 @@ final class PptSmartHtml
             !empty($options['tone']) ? 'Tone: '.trim($options['tone']) : '',
             !empty($options['verbosity']) ? 'Verbosity: '.trim($options['verbosity']) : '',
         ], static fn(string $text): bool => $text !== '');
-        if (isset($options['auto_images'])) {
-            $limit = (int)$options['auto_images']['limit'];
-            $instructions[] = "For optional supplied image assets, plan at most {$limit} images across the whole deck. "
-                .'Use an img element with a descriptive alt and data-ppt-image="unique-slot" and data-ppt-prompt="photographic art direction". '
-                .'Do not supply an image URL. Keep the slide readable while images are pending. Do not use photo slots for charts or diagrams.';
-        }
         $extra = implode("\n", $instructions) ?: 'None';
         $language = $options['language'] ?: 'auto-detect';
         $fonts = json_encode(self::FONTS, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
