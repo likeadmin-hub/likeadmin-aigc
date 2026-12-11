@@ -79,7 +79,10 @@ final class PptDeck
         if (!empty($content['figures']) && in_array($layout, ['list','compare','timeline'], true)) {
             $scene = ['figures' => PptFigures::normalize($content['figures'])];
         }
-        return $scene + [
+        $layoutId = is_string($content['layout_id'] ?? null) ? $content['layout_id'] : '';
+        $profile = $layoutId !== '' ? PptStandardLayouts::find($layoutId) : null;
+        $profileMeta = ($profile['layout'] ?? null) === $layout ? ['layout_id'=>$layoutId] : [];
+        return $scene + $profileMeta + [
             'title' => $outline['title'], 'layout' => $layout,
             'media_side' => ($content['media_side'] ?? '') === 'left' ? 'left' : 'right',
             'subtitle' => self::text($content['subtitle'] ?? '', 84),

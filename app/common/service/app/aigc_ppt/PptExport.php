@@ -10,7 +10,7 @@ use PhpOffice\PhpPresentation\{DocumentLayout, IOFactory, PhpPresentation};
 use PhpOffice\PhpPresentation\Shape\Chart\Series;
 use PhpOffice\PhpPresentation\Shape\Chart\Type\{Bar, Line};
 use PhpOffice\PhpPresentation\Slide\Background\Color as SlideBackground;
-use PhpOffice\PhpPresentation\Style\{Color, Fill, Outline};
+use PhpOffice\PhpPresentation\Style\{Alignment, Color, Fill, Outline};
 use RuntimeException;
 
 final class PptExport
@@ -45,6 +45,7 @@ final class PptExport
             $size = mb_strwidth($page['title']) > 72 ? 25 : ($isCover ? 44 : 32);
             $image = empty($page['figures']) ? ($images[$index]['hero'] ?? (is_string($images[$index] ?? null) ? $images[$index] : null)
                 ?? ($isCover && $index === 0 ? $cover : null)) : null;
+            $centered = !$image && in_array($page['layout_id'] ?? '', ['cover-text', 'closing-focus'], true);
             if ($image && !empty($page['scene'])) $page['scene'] = PptScene::placeImage($page);
             $imageFree = $image ? [] : PptScene::imageFreeBlocks($page['scene'] ?? []);
             $slots = array_column($page['scene']['visuals'] ?? [],null,'type');
@@ -64,12 +65,16 @@ final class PptExport
                 $width = ($mediaLeft ? 902 : 482) - $headingX;
             }
             if ($composed) $width = max(200,900-$headingX);
+            if ($centered) {
+                $headingX = 58;
+                $width = 844;
+            }
             $headingSize = min($page['font_size'] ?? $size, max(16, (int)floor($width*2 / max(1,min(58,mb_strwidth($page['title']))))));
             $headingHeight = $isCover ? 112 : (!empty($page['figures']) ? 66 : 100);
-            if (!empty($page['eyebrow'])) self::text($slide,$page['eyebrow'],$headingX,max(0,$headingY-23),$width,21,12,$palette['accent'],true,$bodyFont);
+            if (!empty($page['eyebrow'])) self::text($slide,$page['eyebrow'],$headingX,max(0,$headingY-23),$width,21,12,$palette['accent'],true,$bodyFont,$centered);
             if (!empty($page['source_label'])) self::text($slide,$page['source_label'],60,490,710,34,11,$palette['ink'],false,$bodyFont);
-            self::text($slide, $page['title'], $headingX, $headingY, $width, $headingHeight, $headingSize, $palette['ink'], true, $headingFont);
-            if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+$headingHeight, $width, $isCover ? 68 : 48, 17, $palette['accent'], false, $bodyFont);
+            self::text($slide, $page['title'], $headingX, $headingY, $width, $headingHeight, $headingSize, $palette['ink'], true, $headingFont, $centered);
+            if ($page['subtitle'] !== '') self::text($slide, $page['subtitle'], $headingX, $headingY+$headingHeight, $width, $isCover ? 68 : 48, 17, $palette['accent'], false, $bodyFont, $centered);
             if ($composed) {
                 $blocks = $page['scene']['blocks'];
                 foreach ($blocks as $i=>$block) $blocks[$i] = array_replace($block,$imageFree[$block['id']] ?? []);
@@ -109,7 +114,7 @@ final class PptExport
                     self::text($slide,$metric['detail'],638,$y+55,250,34,11,$palette['ink'],false,$bodyFont);
                 }
             } elseif (!empty($page['scene']['blocks'])) {
-                self::blocks($slide,$page['scene']['blocks'],$palette,(bool)$image,$mediaLeft ? 430 : 58);
+                self::blocks($slide,$page['scene']['blocks'],$palette,(bool)$image,$mediaLeft ? 430 : 58,$centered);
             } elseif (!$isCover) {
                 $columns = $page['layout'] === 'compare' ? 2 : 1;
                 foreach ($page['points'] as $i => $point) {
@@ -163,7 +168,7 @@ final class PptExport
         }
     }
 
-    private static function blocks($slide, array $blocks, array $palette, bool $withImage, int $left): void
+    private static function blocks($slide, array $blocks, array $palette, bool $withImage, int $left, bool $centered = false): void
     {
         $areaWidth = $withImage ? 470 : 845;
         foreach ($blocks as $block) {
@@ -180,16 +185,22 @@ final class PptExport
                 $shape->getFill()->setFillType(Fill::FILL_SOLID)->setStartColor(new Color('FF'.$fill));
             }
             $ink = new Color('FF'.($tone === 'accent' ? $palette['background'] : $palette['ink']));
+            if ($centered) $shape->getActiveParagraph()->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             $shape->createTextRun($block['heading'])->getFont()->setName($palette['heading_font'] ?? 'Microsoft YaHei')->setSize($withImage ? 14 : 18)->setBold(true)->setColor($ink);
-            if ($block['text'] !== '') $shape->createParagraph()->createTextRun($block['text'])->getFont()->setName($palette['body_font'] ?? 'Microsoft YaHei')->setSize($withImage ? 11 : 14)->setColor($ink);
+            if ($block['text'] !== '') {
+                $paragraph = $shape->createParagraph();
+                if ($centered) $paragraph->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $paragraph->createTextRun($block['text'])->getFont()->setName($palette['body_font'] ?? 'Microsoft YaHei')->setSize($withImage ? 11 : 14)->setColor($ink);
+            }
         }
     }
 
-    private static function text($slide, string $text, int $x, int $y, int $width, int $height, int $size, string $ink, bool $bold = false, string $font = 'Microsoft YaHei'): void
+    private static function text($slide, string $text, int $x, int $y, int $width, int $height, int $size, string $ink, bool $bold = false, string $font = 'Microsoft YaHei', bool $centered = false): void
     {
         $shape = $slide->createRichTextShape()->setOffsetX($x)->setOffsetY($y)->setWidth($width)->setHeight($height);
         $shape->setInsetLeft(0)->setInsetRight(0)->setInsetTop(0)->setInsetBottom(0);
         $shape->setAutoFit(\PhpOffice\PhpPresentation\Shape\RichText::AUTOFIT_NORMAL);
+        if ($centered) $shape->getActiveParagraph()->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         $shape->createTextRun($text)->getFont()->setName($font)->setSize($size)->setColor(new Color('FF' . $ink))->setBold($bold);
     }
 

@@ -1,0 +1,98 @@
+{
+  "visual-left": {
+    "layout": "list",
+    "description": "A large visual on the left with a vertical stack of two or three concise explanations on the right.",
+    "source": {"template": "standard", "layout": "left_image_right_details_2189", "components": ["left_image_panel", "right_text_column"]},
+    "composition": "split-image-left",
+    "slots": [{"role": "detail", "min": 1, "max": 3, "heading_chars": 22, "body_chars": 42}],
+    "assets": [{"id": "main-image", "type": "image", "role": "Illustrate the main subject, a real use context, or a concept discussed by the adjacent details.", "aspect_ratio": "3:2", "required": true}]
+  },
+  "visual-right": {
+    "layout": "list",
+    "description": "An asymmetric feature page with a visual anchor on the right and a stack of short benefits or observations on the left.",
+    "source": {"template": "general", "layout": "title_image_bullet_points_1", "components": ["feature_grid_area", "right_image_panel"]},
+    "composition": "split-image-right",
+    "slots": [{"role": "feature", "min": 1, "max": 3, "heading_chars": 20, "body_chars": 38}],
+    "assets": [{"id": "main-image", "type": "image", "role": "Show a relevant use moment or detail that makes the adjacent points easier to understand.", "aspect_ratio": "16:9", "required": true}]
+  },
+  "feature-cards": {
+    "layout": "list",
+    "description": "A horizontal row or compact matrix of equally weighted cards, each with one short label and an explanation.",
+    "source": {"template": "executive", "layout": "title_with_card_grid_footer_1945", "components": ["header_area", "card_grid_area"]},
+    "composition": "cards",
+    "slots": [{"role": "feature", "min": 1, "max": 4, "heading_chars": 22, "body_chars": 56}],
+    "assets": []
+  },
+  "comparison-cards": {
+    "layout": "compare",
+    "description": "Side by side columns for two viewpoints, choices, or contrasting observations. Give each side a distinct label.",
+    "source": {"template": "executive", "layout": "title_comparison_cards_footer_2257", "components": ["component_group_2", "component_group_7", "fx_itm", "fx_itm_copy"]},
+    "composition": "comparison",
+    "slots": [{"role": "comparison_side", "min": 2, "max": 4, "heading_chars": 22, "body_chars": 56}],
+    "assets": []
+  },
+  "step-cards": {
+    "layout": "timeline",
+    "description": "Horizontal sequence of short milestone cards, suited to a real order of events, stages, actions, or a journey.",
+    "source": {"template": "swift", "layout": "center_title_timeline_cards_9667", "components": ["center_header_block", "four_card_timeline"]},
+    "composition": "steps",
+    "slots": [{"role": "milestone", "min": 2, "max": 4, "heading_chars": 16, "body_chars": 40}],
+    "assets": []
+  },
+  "summary-split": {
+    "layout": "list",
+    "description": "An asymmetric feature statement with a large takeaway card and a vertical stack of supporting details.",
+    "source": {"template": "executive", "layout": "title_summary_with_cards_4840", "components": ["left_intro_block", "right_card_stack"]},
+    "composition": "summary",
+    "slots": [{"role": "primary_takeaway", "min": 1, "max": 1, "heading_chars": 24, "body_chars": 62}, {"role": "supporting_detail", "min": 0, "max": 3, "heading_chars": 20, "body_chars": 38}],
+    "assets": []
+  },
+  "evidence-chart": {
+    "layout": "chart",
+    "description": "A large editable chart on the left and concise interpretation cards on the right. Use only when chart source data exists.",
+    "source": {"template": "general", "layout": "title_description_chart_cards", "components": ["large_chart_card", "right_info_cards"]},
+    "composition": "chart",
+    "slots": [{"role": "analysis", "min": 1, "max": 3, "heading_chars": 16, "body_chars": 26}],
+    "assets": []
+  },
+  "evidence-table": {
+    "layout": "table",
+    "description": "A wide editable table followed by a concise takeaway. Use only for supplied structured data.",
+    "source": {"template": "general", "layout": "title_table_description", "components": ["comparison_table_card", "bottom_note"]},
+    "composition": "table",
+    "slots": [{"role": "takeaway", "min": 1, "max": 1, "heading_chars": 24, "body_chars": 54}],
+    "assets": []
+  },
+  "closing-focus": {
+    "layout": "list",
+    "description": "One prominent closing takeaway or next action supported by a short line of audience copy.",
+    "source": {"template": "dynamic", "layout": "closing_title_description_1992", "components": ["centered_text_stack"]},
+    "composition": "focus",
+    "slots": [{"role": "closing_takeaway", "min": 1, "max": 1, "heading_chars": 28, "body_chars": 78}],
+    "assets": []
+  },
+  "cover-visual-left": {
+    "layout": "cover",
+    "description": "A cover with a hero visual on the left, facing a title and subtitle stack.",
+    "source": {"template": "standard", "layout": "left_image_right_cover_text_7212", "components": ["left_visual_panel", "right_text_stack"]},
+    "composition": "cover-left",
+    "slots": [],
+    "assets": [{"id": "main-image", "type": "image", "role": "Set the subject and mood with a single clear hero concept.", "aspect_ratio": "1:1", "required": true}]
+  },
+  "cover-visual-right": {
+    "layout": "cover",
+    "description": "A cover with the title and subtitle on the left facing a hero visual on the right.",
+    "source": {"template": "swift", "layout": "left_cover_text_right_image_2459", "components": ["headline_text_block", "side_image_area"]},
+    "composition": "cover-right",
+    "slots": [],
+    "assets": [{"id": "main-image", "type": "image", "role": "Set the subject and mood with a single clear hero concept.", "aspect_ratio": "1:1", "required": true}]
+  },
+  "cover-text": {
+    "layout": "cover",
+    "description": "A typographic cover with a clear title and short subtitle.",
+    "source": {"template": "executive", "layout": "centered_title_metadata_6418", "components": ["center_title_block"]},
+    "composition": "cover-text",
+    "slots": [],
+    "assets": []
+  }
+}

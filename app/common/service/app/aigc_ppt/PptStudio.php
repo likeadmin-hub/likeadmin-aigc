@@ -153,16 +153,21 @@ final class PptStudio
             if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset($slides[$page])) throw new InvalidArgumentException('请选择已生成的页面');
             $target = $input['target'] ?? '';
             if (!is_string($target)) throw new InvalidArgumentException('所选元素已变化，请重新选择');
+            $options = PptWorkflow::get($id);
             $html = isset($slides[$page]['html']);
+            $standardEditor = !$html && !empty($options['standard_schema']);
             if ($html) {
                 if (str_starts_with($target, 'html:')) PptSmartHtmlAgent::selection($slides[$page]['html'], substr($target, 5));
                 elseif (!in_array($target, ['', 'page'], true)) throw new InvalidArgumentException('所选元素已变化，请重新选择');
-                MarketTextModelRuntimeService::resolveAgentModel($tenant, $project['model']);
-            } else PptEditAgent::target($slides[$page], $target);
+            } elseif ($standardEditor) {
+                PptStandardEditAgent::target($slides[$page], $target);
+            } else {
+                PptEditAgent::target($slides[$page], $target);
+            }
+            if ($html || $standardEditor) MarketTextModelRuntimeService::resolveAgentModel($tenant, $project['model']);
             self::precheck($tenant,$user,$project['model']);
-            $options = PptWorkflow::get($id);
             $options['agent_request'] = ['page'=>$page,'target'=>$target,'message'=>PptDeck::text($input['instruction'] ?? '',800,true),'previous_phase'=>$project['phase']];
-            if ($html) {
+            if ($html || $standardEditor) {
                 $imageProduct = PptCover::models($tenant)[0] ?? null;
                 if ($imageProduct) {
                     $options['agent_request']['image_model'] = (string)$imageProduct['id'];
@@ -191,9 +196,14 @@ final class PptStudio
             foreach ($slides as $index => &$slide) $slide['summary'] = $outline[$index]['summary'] ?? ($slide['subtitle'] ?? '');
             unset($slide);
             $html = isset($slides[0]['html']);
-            $reply = $html ? PptSmartHtmlAgent::run($project,$options,$slides,$limit)
-                : PptEditAgent::run($slides,(string)$project['source'],$request['page'],$request['message'],$turns,$limit,
+            if ($html) {
+                $reply = PptSmartHtmlAgent::run($project, $options, $slides, $limit);
+            } elseif (!empty($options['standard_schema'])) {
+                $reply = PptStandardEditAgent::run($project, $options, $slides, $limit);
+            } else {
+                $reply = PptEditAgent::run($slides,(string)$project['source'],$request['page'],$request['message'],$turns,$limit,
                     static fn(string $prompt): array => self::generate($project,'ppt_edit_agent',$prompt,static function () {}), $request['target'] ?? '', !empty($request['image_model']));
+            }
             $message = $reply['message'];
             $tools = $reply['tools'];
             if ($reply['changed']) {
@@ -245,13 +255,16 @@ final class PptStudio
             $standard = $page < 0 && $options['workflow'] === 'standard';
             if ($standard) {
                 $options['template'] = PptWorkflow::template($template ?? $options['template'] ?? 'report');
+                $options['standard_schema'] = 1;
                 $previous = self::decode($project['outline']);
-                $drafts = array_column($previous, 'summary');
+                $drafts = $options['generated_outline'] ?? array_column($previous, 'summary');
                 $edits = array_diff(array_column($outline, 'summary'), $drafts);
                 $options['standard_run'] = ['assets' => [], 'reviewed_edits' => $edits];
                 unset($options['auto_images'], $options['usage'], $options['image_warning_count']);
                 $product = PptCover::models($tenant)[0] ?? null;
-                if ($product) $options['auto_images'] = ['model' => (string)$product['id']];
+                if ($product && !PptStandardPrompts::noImages((string)$project['source'], $options['instructions'] ?? '')) {
+                    $options['auto_images'] = ['model'=>(string)$product['id'], 'limit'=>min(4, (int)ceil(count($outline) / 3))];
+                }
             }
             $options['edit_instruction'] = PptDeck::text($instruction,800);
             PptWorkflow::put($id,$options);
@@ -573,8 +586,7 @@ final class PptStudio
                 if ($target >= 0) $evidence .= "\n".self::json($slides[$target])."\n".($options['edit_instruction'] ?? '');
                 $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence,$outline): array {
                     if ($outlineOnly) {
-                        $raw['summary'] = self::omitUnsupportedNumbers((string)($raw['summary'] ?? ''), $evidence."\n".self::json($outline));
-                        return PptDeck::outlinePage(array_replace($raw, ['layout'=>'list']));
+                        return PptStandardCopy::outline($raw, $evidence);
                     }
                     if ($smart) return PptSmartComposer::page($raw,$i === 0 && !empty($options['include_title']),$evidence);
                     $plan = $requested[$i] ?? null;
@@ -655,7 +667,9 @@ final class PptStudio
                     PptWorkflow::put($id,$options);
                 }
                 if ($outlineOnly) {
-                    $title = PptDeck::text($data['title'] ?? '', 92) ?: $generated[0]['title'];
+                    $options['generated_outline'] = array_column($generated, 'summary');
+                    PptWorkflow::put($id, $options);
+                    $title = PptStandardCopy::line($data['title'] ?? '', $evidence, 92) ?: $generated[0]['title'];
                     self::update($id,$attempt,['title' => $title,'outline' => self::json($generated),'page_count' => count($generated),'status' => 'success','phase' => '','error' => '']);
                     return true;
                 }
@@ -723,35 +737,11 @@ final class PptStudio
         $usage = [];
         $onEvent = static function () {};
         if (!isset($run['layouts'])) {
-            $layouts = $template['layouts'];
-            $layoutEvidence = $evidence."\n".implode("\n", $run['reviewed_edits'] ?? []);
-            if (count(self::numbers($layoutEvidence)) < 2) $layouts = array_values(array_diff($layouts, ['chart']));
-            if (!preg_match('/[^\s|]\s*[|\t]\s*[^\s|]/u', $layoutEvidence)) {
-                $layouts = array_values(array_diff($layouts, ['table']));
-            }
-            if (!$layouts) $layouts = ['list'];
-            $sequence = $template['sequence'] ?? [];
-            if ($sequence) {
-                $plan = array_map(static function (int $index) use ($sequence, $layouts): string {
-                    $layout = $sequence[$index] ?? '';
-                    return in_array($layout, $layouts, true) ? $layout : $layouts[0];
-                }, array_keys($outline));
-            } else {
-                $prompt = PptStandardPrompts::structure($options, $outline, $layouts, $source);
-                $data = self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $usage, $prompt['system']);
-                $indices = $data['slides'] ?? null;
-                if (!is_array($indices) || !array_is_list($indices) || count($indices) !== count($outline)) {
-                    throw new RuntimeException('PPT 页数与大纲不一致，请重试');
-                }
-                $plan = array_map(static function (mixed $index) use ($layouts): string {
-                    if (!is_int($index) || !isset($layouts[$index])) throw new InvalidArgumentException('模板版式无效');
-                    return $layouts[$index];
-                }, $indices);
-            }
-            if ($options['include_title'] ?? true) $plan[0] = 'cover';
-            foreach ($outline as $index => &$row) $row['layout'] = $plan[$index];
+            $profiles = self::planStandard($project, $options, $outline, $source, $evidence, $usage);
+            foreach ($outline as $index => &$row) $row['layout'] = $profiles[$index]['layout'];
             unset($row);
-            $options['standard_run']['layouts'] = $plan;
+            $options['standard_run']['layouts'] = array_column($profiles, 'layout');
+            $options['standard_run']['layout_ids'] = array_column($profiles, 'id');
             self::addUsage($options, $usage);
             return !Db::transaction(static function () use ($id, $attempt, $outline, $options): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;
@@ -762,29 +752,39 @@ final class PptStudio
 
         $page = count(self::decode($project['slides']));
         if (!isset($outline[$page])) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
-        $prompt = PptStandardPrompts::slide($options, $outline[$page], $page);
-        $content = self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $usage, $prompt['system']);
-        if (!array_intersect(['subtitle', 'points', 'rows', 'chart', 'figures', 'image_brief', 'notes'], array_keys($content))) {
-            throw new RuntimeException('模型返回的演示稿格式有误，请重试');
+        $plan = $outline[$page];
+        $profileId = $run['layout_ids'][$page] ?? '';
+        $profile = PptStandardLayouts::find($profileId) ?? [];
+        $evidence .= "\n".($run['reviewed_edits'][$page] ?? '');
+        $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence);
+        $content = PptStandardCopy::page(self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $usage, $prompt['system']), $evidence);
+        if (!PptStandardCopy::ready($content, $plan['layout'], $profile)) {
+            $repairUsage = [];
+            $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence, true);
+            $repair = PptStandardCopy::page(self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $repairUsage, $prompt['system']), $evidence);
+            if (PptStandardCopy::ready($repair, $plan['layout'], $profile)
+                || count($repair['blocks']) + count($repair['points']) > count($content['blocks']) + count($content['points'])) {
+                $content = $repair;
+            }
+            foreach ($repairUsage as $side=>$tokens) $usage[$side] = ($usage[$side] ?? 0) + $tokens;
+        }
+        $plan['summary'] = PptStandardCopy::line($plan['summary'], $evidence);
+        $hasImage = !empty($profile['assets']) && !empty($options['auto_images']);
+        if (!$hasImage) {
+            unset($content['image_brief']);
+        } elseif (empty($content['image_brief'])) {
+            $asset = $profile['assets'][0];
+            $content['image_brief'] = PptDeck::text(($asset['role'] ?? 'Editorial illustration').'. '.$plan['title']
+                .'. Illustrate the idea without implying unconfirmed details or using text.', 400);
         }
         $content = array_replace($content, ['frame'=>$template['frame']], $template['headings'][$page] ?? []);
-        $evidence .= "\n".($run['reviewed_edits'][$page] ?? '');
-        foreach (['subtitle', 'notes'] as $field) {
-            if (is_string($content[$field] ?? null)) $content[$field] = self::omitUnsupportedNumbers($content[$field], $evidence);
-        }
-        if (is_array($content['points'] ?? null)) {
-            $content['points'] = array_map(static fn(mixed $point): string =>
-                is_string($point) ? self::omitUnsupportedNumbers($point, $evidence) : '', $content['points']);
-        }
-        if ($outline[$page]['layout'] === 'cover' && isset($options['auto_images']) && empty($content['image_brief'])) {
-            $content['image_brief'] = 'Create a clean editorial hero image for this topic with a single clear focal point. '
-                .'Use an illustrative concept when no actual reference appearance is supplied. Leave clear space for a separate title.';
-        }
-        $slide = PptDeck::slide($outline[$page], $content);
+        $composed = $profile ? PptStandardLayouts::compose($plan, $content, $profileId, $hasImage) : $content;
+        $slide = PptDeck::slide($plan, $composed);
         try {
             PptDeck::checkChartEvidence($slide, $evidence);
         } catch (InvalidArgumentException) {
-            $slide = PptDeck::slide(array_replace($outline[$page], ['layout'=>'list']), $content);
+            unset($content['scene'], $content['chart'], $content['series'], $content['metrics']);
+            $slide = PptDeck::slide(array_replace($plan, ['layout'=>'list']), $content);
         }
 
         return !Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage): bool {
@@ -798,6 +798,9 @@ final class PptStudio
             $settings = PptWorkflow::get($id);
             self::addUsage($settings, $usage);
             $slides[] = $slide;
+            if (!empty($slide['image_brief']) && empty($settings['standard_run']['visual_brief'])) {
+                $settings['standard_run']['visual_brief'] = $slide['image_brief'];
+            }
             PptStandardAssets::queue($project, $settings, $page, $slide);
             PptWorkflow::put($id, $settings);
             $outline[$page]['layout'] = $slide['layout'];
@@ -807,6 +810,67 @@ final class PptStudio
             ]);
             return true;
         });
+    }
+
+    private static function planStandard(array $project, array $options, array $outline, string $source, string $evidence, array &$usage): array
+    {
+        $layoutEvidence = $evidence."\n".implode("\n", $options['standard_run']['reviewed_edits'] ?? []);
+        $allowed = $options['template']['layouts'];
+        if (count(PptStandardCopy::numbers($layoutEvidence)) < 2) $allowed = array_diff($allowed, ['chart']);
+        if (!preg_match('/[^\s|]\s*[|\t]\s*[^\s|]/u', $layoutEvidence)) $allowed = array_diff($allowed, ['table']);
+        $allowed = array_values(array_unique(['list', 'cover', ...$allowed]));
+        $remaining = $options['auto_images']['limit'] ?? 0;
+        $catalog = PptStandardLayouts::catalog($options['template'], $allowed, $remaining > 0);
+        $body = array_values(array_filter($catalog, static fn(array $layout): bool => $layout['layout'] !== 'cover'));
+        $fallback = array_values(array_filter($body, static fn(array $layout): bool =>
+            empty($layout['assets']) && !in_array($layout['layout'], ['table', 'chart'], true)
+        ));
+        if (!$fallback) $fallback = [['id'=>'list', 'layout'=>'list']];
+        $cover = PptStandardLayouts::find('cover-text') ?? ['id'=>'cover', 'layout'=>'cover'];
+        if ($remaining > 0 && ($options['include_title'] ?? true)) {
+            foreach ($catalog as $profile) {
+                if ($profile['layout'] === 'cover' && !empty($profile['assets'])) {
+                    $cover = $profile;
+                    --$remaining;
+                    break;
+                }
+            }
+        }
+
+        $indices = [];
+        $sequence = $options['template']['sequence'] ?? [];
+        if (!$sequence) {
+            $prompt = PptStandardPrompts::structure($options, $outline, $body, $source, $remaining);
+            $data = self::generate($project, 'ppt_content', $prompt['content'], static function () {}, $usage, $prompt['system']);
+            $indices = $data['slides'] ?? [];
+            if (!is_array($indices) || !array_is_list($indices)) $indices = [];
+        }
+        $plan = [];
+        foreach ($outline as $index=>$row) {
+            if ($index === 0 && ($options['include_title'] ?? true)) {
+                $plan[] = $cover;
+                continue;
+            }
+            $default = $fallback[$index % count($fallback)];
+            $profile = null;
+            if ($sequence) {
+                foreach ($body as $candidate) {
+                    if (($sequence[$index] ?? '') === $candidate['layout'] && empty($candidate['assets'])) {
+                        $profile = $candidate;
+                        break;
+                    }
+                }
+            } elseif (is_int($indices[$index] ?? null)) {
+                $profile = $body[$indices[$index]] ?? null;
+            }
+            $profile ??= $default;
+            if (!empty($profile['assets'])) {
+                if ($remaining > 0) --$remaining;
+                else $profile = $default;
+            }
+            $plan[] = $profile;
+        }
+        return $plan;
     }
 
     private static function finishStandard(array $project): bool
@@ -831,21 +895,6 @@ final class PptStudio
     private static function addUsage(array &$options, array $usage): void
     {
         foreach ($usage as $key => $value) $options['usage'][$key] = ($options['usage'][$key] ?? 0) + $value;
-    }
-
-    private static function omitUnsupportedNumbers(string $text, string $evidence): string
-    {
-        $allowed = self::numbers($evidence);
-        $sentences = preg_split('/(?<=[。！？；!?;])|\R/u', $text) ?: [];
-        return trim(implode("\n", array_filter($sentences, static fn(string $sentence): bool =>
-            array_diff(self::numbers($sentence), $allowed) === [])));
-    }
-
-    private static function numbers(string $text): array
-    {
-        preg_match_all('/[+-]?\d+(?:[.,]\d+)*/u', mb_convert_kana($text, 'n', 'UTF-8'), $matches);
-        return array_values(array_unique(array_map(static fn(string $number): string =>
-            (string)(float)str_replace(',', '', $number), $matches[0])));
     }
 
     private static function textSettlementPending(array $project): bool
@@ -1132,6 +1181,7 @@ final class PptStudio
             $workflow = Db::name(PptWorkflow::TABLE)->where('project_id',(int)$project['id'])->find();
             $options = json_decode((string)($workflow['options'] ?? ''),true) ?: [];
             $response['editing_with_agent'] = in_array($project['phase'],['agent','agent_run'],true) && in_array($project['status'],self::ACTIVE,true);
+            if (!empty($options['standard_schema'])) $response['standard_editor'] = true;
             $response['agent_turns'] = $options['agent_turns'] ?? [];
             $response['usage'] = $options['usage'] ?? null;
             if ($project['phase'] === 'slide_image' && !empty($options['illustration'])) {

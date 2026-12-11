@@ -16,3 +16,8 @@ PptPrompts::COMPOSITION incorporates four original bullets from SMART_VISUAL_EVI
 - [Standard outline prompt](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/utils/llm_calls/generate_presentation_outlines.py)
 - [Standard structure prompt](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/utils/llm_calls/generate_presentation_structure.py)
 - [Standard slide content prompt](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/utils/llm_calls/generate_slide_content.py)
+
+`standard-layout-profiles.json` records twelve adaptations of Presenton Template V2 layouts from this revision. Every profile identifies the original template, layout, and components. Slot roles and compositions are mapped to LikeAdmin's editable slide grid and export rather than bundling the complete Template V2 renderer or the source artwork. The structure call selects these profiles before page content is produced. An image slot schedules an owned marketplace asset with the existing queue and billing.
+
+- [Template sources](https://github.com/presenton/presenton/tree/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/templates)
+- [Standard page and asset scheduling](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/api/v1/ppt/endpoints/presentation.py#L2364)
