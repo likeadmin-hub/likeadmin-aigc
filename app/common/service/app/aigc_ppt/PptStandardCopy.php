@@ -17,6 +17,13 @@ TEXT;
     private const ASSERTION = '~(?:采用|配[备有]|搭载|内置|装配|集成(?:了|有)|支持(?:了|的)?|新增|首创|领先于|已(?:实现|验证|上线|发布|推出|完成|达成)|具备|隐藏[于在]|由[^，。；]{1,24}(?:制成|打造)|为[^，。；]{1,24}材质|售价|起售价|定价[为是]|正式开售|(?:已|正在)(?:升级|打磨)|(?:新一代|全新|升级后(?:的)?)[^，。；]{0,16}(?:技术|算法|模组|引擎|协议)|(?:技术|算法|模组|引擎|协议)[^，。；]{0,22}(?:优化|提升|实现|带来)|自动(?:同步|切换|接续|控制|识别|分配)|即时同步|确保[^，。；]{0,32}(?:完成|清晰|稳定|顺滑|流畅|无故障)|(?:^|\b)(?:features?|fitted\s+with|equipped\s+with|is\s+(?:made|built|available)|comes\s+with|ships\s+with|powered\s+by|supports?|delivers?|has\s+achieved|we\s+achieved|launches?\s+on|costs?)\b)~iu';
     private const PROPOSAL = '~(?:拟议|建议|可考虑|值得探索|假设|可选|可探索|可评估|可采用|可通过|待(?:核实|确认|验证)|目标是|预期|概念方案|潜在|\b(?:proposed|proposal|possible|could|might|consider|option|hypothetical|concept|aims?\s+to|to\s+be\s+(?:validated|confirmed))\b)~iu';
     private const PROOF_REQUIRED = '~(?:[A-Z]{2,}\s*认证|(?:获(?:得|颁)|通过|取得)[^，。；]{0,15}(?:认证|批准)|官方认证|(?:现已|现可|即可|现在(?:就)?可以|现正|正式|开放|开启)[^，。；]{0,10}(?:预约|预订|预定|订购|开售|发售)|(?:首批|首发)[^，。；]{0,16}(?:专属权益|专属服务|优惠|赠品)|零(?:学习成本|废弃|排放|故障率|风险|等待)|\b(?:certified\s+by|certified\s+to|[A-Z]{2,}[- ]certified|zero[- ](?:waste|emissions|risk|learning curve)|guaranteed(?:\s+to)?|available\s+(?:now|to\s+(?:pre[- ]?order|book|buy))|(?:pre[- ]?order|book|buy)\s+(?:now|today)|early[- ]buyer\s+(?:bonus|offer))\b)~iu';
+    private const CAPABILITY_OUTCOME = '~
+        (?:仅|只)在(?:本地|设备端|端侧)(?:完成|处理|保存|存储)|不(?:会)?上传(?:至|到)?云端
+        |(?:全天|全场景)[^，。；]{0,16}(?:保障|无忧|在线|续航|电量|稳定|可用)
+        |(?:短暂|间隙|片刻)[^，。；]{0,14}(?:即可|即能)[^，。；]{0,18}(?:恢复|延长|补足|充满)
+        |自动(?:调整|调节|预载|加载|屏蔽|滤除)|预先(?:加载|下载)
+        |\b(?:never\s+(?:uploads?|leaves?\s+the\s+device)|processed\s+(?:only|entirely)\s+on[- ]device|all[- ]day\s+(?:battery|runtime|power))\b
+    ~iux';
 
     public static function conceptBrief(array $options, string $source): bool
     {
@@ -49,7 +56,8 @@ TEXT;
             if (array_diff(self::numbers($phrase), $allowed) || array_diff(self::writtenMeasures($phrase), $allowedMeasures)) continue;
             $exact = self::canonical($phrase);
             $sourceRequired = preg_match(self::PROOF_REQUIRED, $phrase)
-                || (preg_match(self::ASSERTION, $phrase) && !preg_match(self::PROPOSAL, $phrase));
+                || ((preg_match(self::ASSERTION, $phrase) || preg_match(self::CAPABILITY_OUTCOME, $phrase))
+                    && !preg_match(self::PROPOSAL, $phrase));
             if ($sourceRequired && ($exact === '' || !str_contains($source, $exact))) {
                 continue;
             }
@@ -64,7 +72,8 @@ TEXT;
         $summary = self::line($raw['summary'] ?? '', $evidence);
         $title = self::line($raw['title'] ?? '', $evidence, 100);
         if ($title === '' && $summary !== '') {
-            $title = (string)preg_replace('/[\s，。；,.]+$/u', '', mb_strimwidth($summary, 0, 76, '', 'UTF-8'));
+            $first = preg_split('/[。！？；\r\n]|[.!?]\s/u', $summary, 2)[0];
+            if (mb_strwidth($first) <= 76) $title = rtrim($first, ' .!?;,');
         }
         if ($title === '') {
             $original = self::line($evidence, $evidence, 100);
