@@ -346,7 +346,7 @@ final class PptStandardEditAgent
             $prefix = mb_substr(substr($instruction, 0, $offset), -24);
             $suffix = substr($instruction, $offset + strlen($reference));
             if (preg_match('/(?:除了?|除去|保留|(?:别|不要|不得)(?:修改|改|动)?|\bexcept(?:\s+for)?|\bexcluding)\s*$/iu', $prefix)
-                || preg_match('/^\s*(?:以外|(?:保持|维持)不变|不用改|别动|保持原样)/u', $suffix)) {
+                || preg_match('/^\s*(?:以外|(?:(?:保持|维持)?不变)|不用改|别动|(?:保持)?原样|\bunchanged\b)/iu', $suffix)) {
                 $excluded = [...$excluded, ...$group];
             } else {
                 $pages = [...$pages, ...$group];

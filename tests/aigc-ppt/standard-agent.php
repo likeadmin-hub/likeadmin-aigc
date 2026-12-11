@@ -114,7 +114,7 @@ foreach ([
 ] as [$instruction, $rounds, $request]) {
     $result = replayStandardAgent($slides, $instruction, $rounds, $request);
     expectStandardAgent(!$result['changed'] && $result['slides'] === $slides && $result['image_job'] === null,
-        'An incomplete or out-of-scope edit was applied');
+        'An incomplete or out-of-scope edit was applied: '.$instruction);
 }
 
 $result = replayStandardAgent($slides, '修改第2到第4页的标题。', [
