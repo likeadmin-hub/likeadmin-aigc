@@ -13,9 +13,25 @@ The brief names the topic. It does not establish that a proposed design, service
 TEXT;
 
     private const DIRECTIVE = '~^[“"「『\s#>*\-•]+~u';
-    private const META = '~(?:^(?:本页|本张幻灯片|此页|此幻灯片|这一页|本演示文稿|本簡報)|^(?:(?:详细|简要|重点|逐项|具体|首先|最后|进一步|接下来[，,]?|这里|将会?)[\s，,]*){0,3}(?:介绍|讲解|演示|展示|描述|列出|添加|插入|呈现|突出|强调|概述)(?:[\s：:]|.{2})|^(?:this|the|next|current)\s+(?:slide|page|deck)\b|^(?:on\s+this\s+(?:slide|page)|here\s+we|we\s+(?:will|are\s+going\s+to)\s+(?:show|discuss|introduce|present|explain))\b|^(?:briefly\s+|in\s+detail\s+)?(?:introduce|showcase|illustrate|describe|explain|highlight|list|include|insert|display|depict|use\s+(?:a|an)\s+(?:chart|image|table))\s|(?:图表应|页面应|使用.{0,12}(?:图表|版式|排版|标题)|speaker\s+should|slide\s+should|chart\s+should|placeholder\s+(?:text|image)))~iu';
+    private const META = '~(?:^(?:本页|本张幻灯片|此页|此幻灯片|这一页|本演示文稿|本簡報)|^(?:(?:详细|简要|重点|逐项|具体|首先|最后|进一步|接下来[，,]?|这里|将会?)[\s，,]*){0,3}(?:介绍|讲解|讲述|说明|分享|探讨|演示|展示|描述|列出|添加|插入|呈现|突出|强调|概述)(?:[\s：:]|.{2})|^(?:我们将(?:深入)?(?:探讨|介绍|讲解)|提供关于.{1,60}的信息)|^(?:this|the|next|current)\s+(?:slide|page|deck)\b|^(?:on\s+this\s+(?:slide|page)|here\s+we|we\s+(?:will|are\s+going\s+to)\s+(?:show|discuss|introduce|present|explain))\b|^(?:briefly\s+|in\s+detail\s+)?(?:introduce|showcase|illustrate|describe|explain|highlight|list|include|insert|display|depict|use\s+(?:a|an)\s+(?:chart|image|table))\s|(?:图表应|页面应|使用.{0,12}(?:图表|版式|排版|标题)|speaker\s+should|slide\s+should|chart\s+should|placeholder\s+(?:text|image)))~iu';
     private const ASSERTION = '~(?:采用|配[备有]|搭载|内置|装配|集成(?:了|有)|支持(?:了|的)?|新增|首创|领先于|已(?:实现|验证|上线|发布|推出|完成|达成)|具备|隐藏[于在]|由[^，。；]{1,24}(?:制成|打造)|为[^，。；]{1,24}材质|售价|起售价|定价[为是]|正式开售|(?:^|\b)(?:features?|fitted\s+with|equipped\s+with|is\s+(?:made|built|available)|comes\s+with|ships\s+with|powered\s+by|supports?|delivers?|has\s+achieved|we\s+achieved|launches?\s+on|costs?)\b)~iu';
     private const PROPOSAL = '~(?:拟议|建议|可考虑|值得探索|假设|可选|可探索|可评估|可采用|可通过|待(?:核实|确认|验证)|目标是|预期|概念方案|潜在|\b(?:proposed|proposal|possible|could|might|consider|option|hypothetical|concept|aims?\s+to|to\s+be\s+(?:validated|confirmed))\b)~iu';
+
+    public static function conceptBrief(array $options, string $source): bool
+    {
+        $brief = trim((string)($options['original_prompt'] ?? ''));
+        if ($brief === '' || trim($source) !== $brief) return false;
+        $instructions = (string)($options['instructions'] ?? '');
+        return mb_strlen($brief) <= 72 && !preg_match('/\R/u', $brief)
+            && !preg_match(self::ASSERTION, $brief."\n".$instructions);
+    }
+
+    public static function conceptLabel(string $language, string $title): string
+    {
+        if (stripos($language, 'Traditional') !== false) return '概念提案';
+        if (stripos($language, 'Chinese') !== false || preg_match('/\p{Han}/u', $title)) return '概念提案';
+        return 'Concept proposal';
+    }
 
     public static function line(mixed $value, string $evidence, int $max = 500): string
     {

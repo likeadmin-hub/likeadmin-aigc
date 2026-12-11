@@ -35,10 +35,12 @@ PROMPT;
             $start = count($accepted) + 1;
             $system .= "\nThe accepted prefix is immutable. Only write slides {$start} through {$count}. Continue the sequence and finish the story. Do not repeat the title page, contents page, or any accepted topic.";
         }
-        return self::messages($system."\n".PptStandardCopy::RULES, [
+        $concept = PptStandardCopy::conceptBrief($options, $source);
+        return self::messages($system."\n".PptStandardCopy::RULES.self::conceptRules($concept), [
             'number_of_slides' => $auto ? "Choose between 2 and {$count} slides" : $required,
             'language' => self::language($options),
             'tone' => $options['tone'] ?? '',
+            'draft_kind' => $concept ? 'concept proposal, no product facts supplied' : 'use supplied facts',
             'include_title_slide' => $options['include_title'] ?? true,
             'include_table_of_contents' => $options['include_toc'] ?? false,
             'user_instructions' => $options['instructions'] ?? '',
@@ -102,7 +104,8 @@ PROMPT;
             ? 'The selected template has an image slot. Supply an English image_brief up to 400 characters that gives this page a distinct, relevant subject, action, setting and framing. Use a clearly conceptual scene if the real appearance is unknown. Never invent labels, logos, benchmarks or screenshots. Do not supply a URL, text in the image, or a rasterized table, chart or diagram.'
             : 'This layout has no image slot. Omit image_brief, media_side, and figures.';
         $repairRules = $repair ? "\nThe previous response lacked enough usable audience copy. Fill the slots anew from the supplied topic and evidence. Use complete short takeaways. Separate any unconfirmed option from supplied facts." : '';
-        return self::messages($system."\n".$layoutRules."\n".$imageRules."\n".PptStandardCopy::RULES.$repairRules, [
+        $concept = !empty($options['standard_run']['concept_only']);
+        return self::messages($system."\n".$layoutRules."\n".$imageRules."\n".PptStandardCopy::RULES.self::conceptRules($concept).$repairRules, [
             'slide_number' => $index + 1,
             'slide_language' => self::language($options),
             'tone' => $options['tone'] ?? '',
@@ -112,11 +115,18 @@ PROMPT;
             'image_slots' => $profile['assets'] ?? [],
             'deck_visual_context' => $options['standard_run']['visual_brief'] ?? '',
             'reviewed_slide' => self::outlineText([$outline])[0],
+            'draft_kind' => $concept ? 'concept proposal with no confirmed product facts' : 'use supplied facts',
             'user_instructions' => $options['instructions'] ?? '',
             'original_user_request' => $options['original_prompt'] ?? '',
             'supplied_evidence' => mb_substr($evidence, 0, 8000),
             'copy_contract' => 'Audience-facing copy. No invented parameters, unsupported capabilities, or instructions about making a slide.',
         ]);
+    }
+
+    private static function conceptRules(bool $concept): string
+    {
+        if (!$concept) return '';
+        return "\nThis is a concept proposal based on a brief with no supporting facts. Anchor each slide in the audience, a concrete use situation, a choice, an evaluation question, or a suggested next step. Do not invent a named technology, a specific component, a material, a specification, a feature that has shipped, a precise visual appearance, a performance improvement, a price or a date. A short imperative aimed at the audience may be an action; instructions to explain, present, describe, or display something are never slide copy. Use conditional or goal-oriented wording in the slide's language, including headings.";
     }
 
     public static function noImages(string $brief, string $instructions): bool

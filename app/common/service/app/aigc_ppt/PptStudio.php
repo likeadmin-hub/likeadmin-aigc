@@ -260,6 +260,7 @@ final class PptStudio
                 $drafts = $options['generated_outline'] ?? array_column($previous, 'summary');
                 $edits = array_diff(array_column($outline, 'summary'), $drafts);
                 $options['standard_run'] = ['assets' => [], 'reviewed_edits' => $edits];
+                $options['standard_run']['concept_only'] = !$edits && PptStandardCopy::conceptBrief($options, (string)$project['source']);
                 unset($options['auto_images'], $options['usage'], $options['image_warning_count']);
                 $product = PptCover::models($tenant)[0] ?? null;
                 if ($product && !PptStandardPrompts::noImages((string)$project['source'], $options['instructions'] ?? '')) {
@@ -778,6 +779,9 @@ final class PptStudio
                 .'. Illustrate the idea without implying unconfirmed details or using text.', 400);
         }
         $content = array_replace($content, ['frame'=>$template['frame']], $template['headings'][$page] ?? []);
+        if (!empty($run['concept_only'])) {
+            $content['eyebrow'] = PptStandardCopy::conceptLabel($options['language'] ?? '', $plan['title']);
+        }
         $composed = $profile ? PptStandardLayouts::compose($plan, $content, $profileId, $hasImage) : $content;
         $slide = PptDeck::slide($plan, $composed);
         try {
@@ -869,6 +873,33 @@ final class PptStudio
                 else $profile = $default;
             }
             $plan[] = $profile;
+        }
+        if ($remaining > 0 && !$sequence) {
+            $plan = self::fillVisualProfiles($plan, $body, $outline, $remaining, !empty($options['include_toc']));
+        }
+        return $plan;
+    }
+
+    private static function fillVisualProfiles(array $plan, array $catalog, array $outline, int $remaining, bool $toc): array
+    {
+        $visuals = array_values(array_filter($catalog, static fn(array $profile): bool => !empty($profile['assets'])));
+        if (!$visuals) return $plan;
+        $candidates = [];
+        // Draw from the narrative's visual cues and keep quantitative layouts and the existing whole-deck order.
+        foreach ($plan as $index=>$profile) {
+            if ($index === 0 || $index === count($plan) - 1 || ($toc && $index === 1)
+                || !empty($profile['assets']) || !in_array($profile['layout'], ['list', 'compare'], true)) continue;
+            $cue = '~外观|造型|材质|空间|现场|场景|行程|体验|交互|摄影|操作|动线|环境|(?<![a-z])(?:appearance|material|in use|use case|interaction|setting|physical|journey|environment|workflow)(?![a-z])~iu';
+            $score = 2 * preg_match_all($cue, $outline[$index]['title']) + preg_match_all($cue, $outline[$index]['summary']);
+            if ($score > 0) $candidates[$index] = $score;
+        }
+        arsort($candidates);
+        $selected = [];
+        foreach (array_keys($candidates) as $index) {
+            if (in_array($index - 1, $selected, true) || in_array($index + 1, $selected, true)) continue;
+            $plan[$index] = $visuals[count($selected) % count($visuals)];
+            $selected[] = $index;
+            if (count($selected) >= $remaining) break;
         }
         return $plan;
     }
