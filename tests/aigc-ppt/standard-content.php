@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
-use app\common\service\app\aigc_ppt\{PptCreationIntent, PptDeck, PptFigures, PptSmartHtml, PptStandardCopy, PptStandardLayouts, PptStandardPrompts, PptStandardVisuals, PptWorkflow};
+use app\common\service\app\aigc_ppt\{PptCreationIntent, PptDeck, PptFigures, PptSmartHtml, PptStandardCopy, PptStandardLayouts, PptStandardPrompts, PptStandardSchema, PptStandardVisuals, PptWorkflow};
 
 $audience = ['original_prompt'=>'社区文化节开幕式', 'language'=>'Chinese (Simplified)'];
 $planning = ['original_prompt'=>'社区文化节活动策划方案', 'language'=>'Chinese (Simplified)'];
@@ -108,5 +108,56 @@ foreach ($profiles as $profile) {
     if (count(PptFigures::plan([$slide], false)) !== (empty($profile['assets']) ? 0 : 1)) {
         throw new RuntimeException('Image slots and billable jobs differ: '.$profile['id']);
     }
+}
+
+$check = static function (array $row, string $profile, string $source = ''): string {
+    return PptStandardSchema::issue($row, PptStandardCopy::page($row, $source), PptStandardLayouts::find($profile), $source);
+};
+$firstBlock = ['heading'=>'等候区', 'text'=>'保留靠窗的座位。引导顾客有序等候。'];
+$secondBlock = ['heading'=>'交付区', 'text'=>'专用窗口集中处理交付。'];
+$shortBlocks = ['blocks'=>[$firstBlock, $secondBlock]];
+if ($check($shortBlocks, 'comparison-cards') !== ''
+    || $check(['blocks'=>[$firstBlock]], 'comparison-cards') === ''
+    || $check(['blocks'=>[$firstBlock]], 'visual-left') === ''
+    || $check(['blocks'=>[$firstBlock], 'visual_scene'=>$conceptScene], 'visual-left') !== ''
+    || $check(['blocks'=>[$firstBlock, ['heading'=>'交付区','text'=>str_repeat('宽', 39)]]], 'summary-split') === ''
+    || $check(['blocks'=>array_fill(0, 4, ['heading'=>str_repeat('宽', 16),'text'=>'保留座位。'])], 'step-cards') === ''
+    || $check(['subtitle'=>'在开放中相遇', 'chart'=>[]], 'cover-text') === '') {
+    throw new RuntimeException('Per-layout required fields, capacity or wide-glyph geometry were not enforced');
+}
+
+$evidence = "|区域|现有|目标|\n|---|---:|---:|\n|甲区|28|34|\n|乙区|30|25|";
+$chart = [
+    'blocks'=>[['heading'=>'片区服务', 'text'=>'就近服务是布局目标。']],
+    'chart'=>[['label'=>'甲区', 'value'=>28], ['label'=>'乙区', 'value'=>30]],
+    'series'=>[['name'=>'现有','values'=>[28,30]], ['name'=>'目标','values'=>[34,25]]],
+];
+$table = ['blocks'=>$chart['blocks'], 'rows'=>[['区域', '目标'], ['甲区', '34'], ['乙区', '25']]];
+$wrongSeries = $chart;
+$wrongSeries['series'][1]['values'] = [25,34];
+$wrongTable = $table;
+$wrongTable['rows'][1][1] = '25';
+$single = $chart;
+unset($single['series']);
+if ($check($chart, 'evidence-chart', $evidence) !== ''
+    || $check($wrongSeries, 'evidence-chart', $evidence) === ''
+    || $check($table, 'evidence-table', $evidence) !== ''
+    || $check($wrongTable, 'evidence-table', $evidence) === ''
+    || $check($single, 'evidence-chart', '甲区：28，乙区：30。') !== ''
+    || $check($single, 'evidence-chart', '甲区：30，乙区：28。') === '') {
+    throw new RuntimeException('Source categories and values must stay paired for charts and tables');
+}
+
+$selected = PptStandardLayouts::find('evidence-chart');
+$pagePrompt = PptStandardPrompts::slide($audience, ['title'=>'片区服务', 'summary'=>'就近服务是布局目标。', 'layout'=>'chart'], 1, $selected, $evidence, 'Keep category values paired.');
+$pageSettings = json_decode($pagePrompt['content'], true, flags: JSON_THROW_ON_ERROR);
+$wrongSeries['subtitle'] = '甲区目标为25。';
+$fallback = PptStandardCopy::fallback(PptStandardCopy::page($wrongSeries, $evidence), PptStandardCopy::page([], $evidence), ['layout'=>'chart'], $evidence);
+if (($fallback['points'][0] ?? '') !== '就近服务是布局目标。' || isset($fallback['chart']) || isset($fallback['rows'])
+    || $fallback['subtitle'] !== ''
+    || $pageSettings['response_schema'] !== $pagePrompt['schema'] || $pageSettings['prior_validation_issue'] !== 'Keep category values paired.'
+    || PptStandardSchema::responseFormat($pagePrompt['schema'], ['capabilities'=>['supports_structured_output'=>true]])['type'] !== 'json_object'
+    || PptStandardSchema::responseFormat($pagePrompt['schema'], ['params_schema'=>['response_format'=>['enum'=>['json_schema']]]])['json_schema']['schema'] !== $pagePrompt['schema']) {
+    throw new RuntimeException('Standard repair, fallback or market compatibility contract was lost');
 }
 echo "Standard audience copy, source claims, template geometry and asset slots passed\n";

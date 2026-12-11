@@ -84,7 +84,7 @@ TEXT;
 
     public static function page(array $row, string $evidence): array
     {
-        foreach (['subtitle'=>84, 'eyebrow'=>45, 'notes'=>1500] as $key=>$max) {
+        foreach (['subtitle'=>84, 'eyebrow'=>45, 'notes'=>1500, 'image_caption'=>42] as $key=>$max) {
             $row[$key] = self::line($row[$key] ?? '', $evidence, $max);
         }
         $points = is_array($row['points'] ?? null) ? $row['points'] : [];
@@ -118,16 +118,34 @@ TEXT;
         return $row;
     }
 
-    public static function ready(array $copy, string $layout, array $profile): bool
+    public static function fallback(array $first, array $repair, array $outline, string $evidence): array
     {
-        $minimum = max(1, min(2, array_sum(array_column($profile['slots'] ?? [['max'=>2]], 'max'))));
-        $written = count(array_filter($copy['blocks'], static fn(array $block): bool => $block['text'] !== ''));
-        return match ($layout) {
-            'cover' => $copy['subtitle'] !== '',
-            'chart' => count($copy['chart'] ?? []) >= 2,
-            'table' => count($copy['rows'] ?? []) >= 2,
-            default => max($written, count($copy['points'])) >= $minimum,
+        $dataPage = in_array($outline['layout'], ['chart', 'table'], true);
+        $matches = static fn(string $line): bool => !$dataPage || self::fallbackEvidence($line, $evidence);
+        $subtitle = $repair['subtitle'] ?: $first['subtitle'];
+        $notes = $repair['notes'] ?: $first['notes'];
+        if ($outline['layout'] === 'cover') return ['subtitle'=>$subtitle, 'notes'=>$notes];
+
+        $points = static function (array $copy) use ($matches): array {
+            return array_values(array_unique(array_filter([
+                ...array_column($copy['blocks'], 'text'), ...$copy['points'],
+            ], static fn(string $point): bool => mb_strlen($point) <= 100 && $matches($point))));
         };
+        $initial = $points($first);
+        $repaired = $points($repair);
+        // Keep a single coherent draft rather than combining competing corrections.
+        $chosen = count($initial) > count($repaired) ? $initial : $repaired;
+        return [
+            'subtitle'=>$matches($subtitle) ? $subtitle : '',
+            'notes'=>$matches($notes) ? $notes : '',
+            'points'=>array_slice($chosen, 0, 4),
+        ];
+    }
+
+    public static function fallbackEvidence(string $line, string $evidence): bool
+    {
+        return (!self::numbers($line) && !self::writtenMeasures($line))
+            || str_contains(self::canonical($evidence), self::canonical($line));
     }
 
     public static function numbers(string $text): array

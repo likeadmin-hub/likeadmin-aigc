@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+namespace app\common\service\app\aigc_ppt;
+
+/** Checks that Standard data layouts preserve the source's associations. */
+final class PptStandardEvidence
+{
+    public static function issue(array $page, string $layout, string $evidence): string
+    {
+        if (!in_array($layout, ['chart', 'table'], true)) return '';
+
+        $tables = self::tables($evidence);
+        if ($layout === 'table') {
+            foreach ($tables as $table) {
+                if (self::tableMatches($page['rows'], $table)) return '';
+            }
+            return 'Copy the original table header and rows from the same source table. Preserve the order, column widths, labels, values and units.';
+        }
+
+        foreach (['unit', 'source_label'] as $field) {
+            if (!empty($page[$field]) && !str_contains(self::cell($evidence), self::cell($page[$field]))) {
+                return "Use only a {$field} that appears in the supplied source.";
+            }
+        }
+        $labels = array_map(self::cell(...), array_column($page['chart'], 'label'));
+        $series = $page['series'] ?? [];
+        if (count(array_unique($labels)) !== count($labels) || count(array_unique(array_map(self::cell(...), array_column($series, 'name')))) !== count($series)) {
+            return 'Each chart category and series name must be distinct.';
+        }
+        $mainValues = array_column($page['chart'], 'value');
+        if ($series && array_map('floatval', $series[0]['values']) !== array_map('floatval', $mainValues)) {
+            return 'The chart values must match the first comparison series, with one value for each category.';
+        }
+        $datasets = $series ?: [['name'=>'', 'values'=>$mainValues]];
+        foreach ($datasets as $dataset) {
+            if (count($labels) !== count($dataset['values'])) return 'Use exactly one value per category in every series.';
+        }
+        foreach ($tables as $table) {
+            if (self::chartMatches($labels, $datasets, $table) || self::chartMatches($labels, $datasets, self::transpose($table))) return '';
+        }
+        if (!$series && self::matchesWrittenPairs($labels, $mainValues, $evidence)) return '';
+
+        return 'Each chart value must match its exact category and series in the source. Copy all series from the same source table or use clearly paired category and value statements.';
+    }
+
+    private static function tableMatches(array $rows, array $table): bool
+    {
+        $rows = array_map(static fn(array $row): array => array_map(self::cell(...), $row), $rows);
+        $columns = [];
+        $nextColumn = 0;
+        foreach ($rows[0] as $heading) {
+            $offset = array_search($heading, array_slice($table[0], $nextColumn, null, true), true);
+            if ($offset === false) return false;
+            $columns[] = $offset;
+            $nextColumn = $offset + 1;
+        }
+        $nextRow = 1;
+        foreach (array_slice($rows, 1) as $row) {
+            $found = false;
+            for (; $nextRow < count($table); ++$nextRow) {
+                $cells = array_map(static fn(int $column): string => $table[$nextRow][$column], $columns);
+                if ($cells === $row) {
+                    ++$nextRow;
+                    $found = true;
+                    break;
+                }
+            }
+            if (!$found) return false;
+        }
+        return true;
+    }
+
+    private static function chartMatches(array $labels, array $datasets, array $table): bool
+    {
+        $rows = array_slice($table, 1);
+        $keys = array_column($rows, 0);
+        $positions = array_map(static fn(string $label) => array_search($label, $keys, true), $labels);
+        if (in_array(false, $positions, true)) return false;
+
+        foreach ($datasets as $dataset) {
+            $columns = $dataset['name'] === ''
+                ? range(1, count($table[0]) - 1)
+                : array_keys($table[0], self::cell($dataset['name']), true);
+            $matched = false;
+            foreach ($columns as $column) {
+                if ($column === 0) continue;
+                $values = array_map(static fn(int $position): ?float => self::number($rows[$position][$column]), $positions);
+                if ($values !== array_map('floatval', $dataset['values'])) continue;
+                $matched = true;
+                break;
+            }
+            if (!$matched) return false;
+        }
+        return true;
+    }
+
+    private static function matchesWrittenPairs(array $labels, array $values, string $evidence): bool
+    {
+        $parts = preg_split('/[。；;]|\R|，(?=\D)|,(?=\s*[^\d\s])|、/u', $evidence) ?: [];
+        foreach ($labels as $index=>$label) {
+            $prefix = '~^'.preg_quote($label, '~').'(?:\s*[:：=为是]\s*|\s+)~u';
+            $present = false;
+            foreach ($parts as $part) {
+                $part = ltrim(self::cell($part), "-* ");
+                $tail = preg_replace($prefix, '', $part, 1, $matches);
+                if ($matches && self::number($tail ?? '') === (float)$values[$index]) {
+                    $present = true;
+                    break;
+                }
+            }
+            if (!$present) return false;
+        }
+        return true;
+    }
+
+    private static function tables(string $evidence): array
+    {
+        $tables = [];
+        $rows = [];
+        foreach ([...(preg_split('/\R/u', $evidence) ?: []), ''] as $line) {
+            $parts = str_contains($line, "\t") ? explode("\t", trim($line)) : explode('|', trim($line, " |\t"));
+            $cells = array_map(self::cell(...), $parts);
+            if (count($cells) > 1 && !in_array('', $cells, true)) {
+                if (count(array_filter($cells, static fn(string $cell): bool => preg_match('/^:?-{3,}:?$/D', $cell) === 1)) === count($cells)) continue;
+                if ($rows && count($rows[0]) !== count($cells)) {
+                    if (count($rows) > 1) $tables[] = $rows;
+                    $rows = [];
+                }
+                $rows[] = $cells;
+            } else {
+                if (count($rows) > 1) $tables[] = $rows;
+                $rows = [];
+            }
+        }
+        return $tables;
+    }
+
+    private static function transpose(array $table): array
+    {
+        return array_map(null, ...$table);
+    }
+
+    private static function cell(string $value): string
+    {
+        return trim(preg_replace('/\s+/u', ' ', trim($value, " \t\n\r*`")) ?? '');
+    }
+
+    private static function number(string $value): ?float
+    {
+        $value = str_replace(['−', '，'], ['-', ','], mb_convert_kana($value, 'n', 'UTF-8'));
+        if (!preg_match('/^\s*[¥￥$€]?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)[^\d.,+−-]*$/u', $value, $match)) return null;
+        return (float)str_replace(',', '', $match[1]);
+    }
+}

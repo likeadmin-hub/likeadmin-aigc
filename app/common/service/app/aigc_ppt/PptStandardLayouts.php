@@ -34,6 +34,23 @@ final class PptStandardLayouts
         return isset($profiles[$id]) ? ['id'=>$id] + $profiles[$id] : null;
     }
 
+    public static function blockCapacity(array $profile, int $count): array
+    {
+        if ($count === 0) return [];
+        $positions = self::positions($profile['composition'], $count);
+        $limits = [];
+        foreach ($profile['slots'] as $group) {
+            for ($i = 0; $i < $group['max'] && count($limits) < $count; ++$i) {
+                [, , $width, $height] = $positions[count($limits)];
+                $limits[] = [
+                    'heading_chars'=>$group['heading_chars'], 'body_chars'=>$group['body_chars'],
+                    'heading_width'=>min(50, $width * 8), 'body_width'=>min(150, $width * $height * 6),
+                ];
+            }
+        }
+        return $limits;
+    }
+
     public static function compose(array $outline, array $content, string $id, bool $images): array
     {
         $profile = self::find($id);

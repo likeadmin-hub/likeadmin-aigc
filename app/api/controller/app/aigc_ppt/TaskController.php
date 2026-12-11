@@ -51,6 +51,19 @@ final class TaskController extends BaseApiController
         return $this->call(fn($tenant,$user) => PptStudio::export($tenant,$user,(int)$this->request->post('id'),(int)$this->request->post('revision')));
     }
 
+    public function exportImage()
+    {
+        try {
+            $image = PptStudio::exportImage(
+                (int)$this->request->tenantId, $this->userId, (int)$this->request->get('id'),
+                (int)$this->request->get('revision'), (int)$this->request->get('page', -1), (string)$this->request->get('figure', '')
+            );
+            return response($image, 200, ['Content-Type'=>'image/png', 'Cache-Control'=>'private, no-store', 'X-Content-Type-Options'=>'nosniff']);
+        } catch (\Throwable $error) {
+            return $this->fail(PptStudio::publicError($error));
+        }
+    }
+
     public function image()
     {
         return $this->call(fn($tenant,$user) => PptInput::uploadImage($tenant,$user,$this->request->file('file')));
