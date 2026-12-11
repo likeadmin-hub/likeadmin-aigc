@@ -41,9 +41,10 @@ final class PptStandardVisuals
     public static function deckDirection(mixed $value, string $theme, bool $concept): array
     {
         $colors = PptDeck::THEMES[$theme] ?? PptDeck::THEMES['business'];
-        return self::direction($value) + [
-            'identity' => $concept ? 'Use the same generic conceptual silhouette and colors whenever the subject recurs.'
-                : 'Keep a repeated subject consistent with the source and its description across slides.',
+        $direction = self::direction($value);
+        if ($concept) $direction['identity'] = 'Use the same generic conceptual silhouette and colors whenever the subject recurs.';
+        return $direction + [
+            'identity' => 'Keep a repeated subject consistent with the source and its description across slides.',
             'style' => 'Consistent editorial lighting and restrained accents in #'.$colors['accent'].'.',
         ];
     }

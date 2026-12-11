@@ -43,7 +43,8 @@ if (!str_contains($coverVisual, 'Oak shelves') || !str_contains($insideVisual, '
 $fallbackDirection = PptStandardVisuals::deckDirection(null, 'business', true);
 if (!str_contains($fallbackDirection['identity'], 'generic conceptual silhouette')
     || !str_contains($fallbackDirection['style'], PptDeck::THEMES['business']['accent'])
-    || PptStandardVisuals::deckDirection($direction, 'business', true) !== $direction) {
+    || PptStandardVisuals::deckDirection($direction, 'business', false) !== $direction
+    || PptStandardVisuals::deckDirection($direction, 'business', true)['identity'] !== $fallbackDirection['identity']) {
     throw new RuntimeException('Missing model direction did not receive stable visual defaults');
 }
 
@@ -68,6 +69,7 @@ if ($copy['blocks'] !== [['heading'=>'取货路径','text'=>'建议把等候区�
 $claimCopy = PptStandardCopy::page(['blocks'=>[
     ['heading'=>'品牌认证','text'=>'采用 ABC 认证材料，实现零废弃。'],
     ['heading'=>'跨端体验','text'=>'在所有设备间自动同步任务状态。'],
+    ['heading'=>'活动参与','text'=>'现在即可预订，首批用户享专属服务。'],
     ['heading'=>'参考来源','text'=>'获得本地无障碍认证。'],
     ['heading'=>'无障碍愿景','text'=>'目标是让视障来访者也能沿触感指引找到服务台。'],
 ]], '获得本地无障碍认证。');

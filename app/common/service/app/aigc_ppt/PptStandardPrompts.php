@@ -40,7 +40,7 @@ PROMPT;
             'number_of_slides' => $auto ? "Choose between 2 and {$count} slides" : $required,
             'language' => self::language($options),
             'tone' => $options['tone'] ?? '',
-            'draft_kind' => $concept ? 'concept proposal, no product facts supplied' : 'use supplied facts',
+            'draft_kind' => $concept ? 'hypothetical concept with no supplied facts, features or release terms' : 'use supplied facts',
             'include_title_slide' => $options['include_title'] ?? true,
             'cover_title' => PptCreationIntent::coverTitle($options, $previous),
             'include_table_of_contents' => $options['include_toc'] ?? false,
@@ -50,6 +50,7 @@ PROMPT;
             'accepted_prefix' => self::outlineText($accepted),
             'original_user_request' => $options['original_prompt'] ?? '',
             'source_material' => self::referenceMaterial($options, $source),
+            'concept_copy_requirements' => $concept ? self::CONCEPT_COPY : '',
         ]);
     }
 
@@ -122,15 +123,20 @@ PROMPT;
             'user_instructions' => $options['instructions'] ?? '',
             'original_user_request' => $options['original_prompt'] ?? '',
             'supplied_evidence' => mb_substr($evidence, 0, 8000),
-            'copy_contract' => 'Audience-facing copy. No invented parameters, unsupported capabilities, or instructions about making a slide.',
+            'copy_contract' => $concept ? self::CONCEPT_COPY
+                : 'Audience-facing copy. No invented parameters, unsupported capabilities, or instructions about making a slide.',
         ]);
     }
 
     private static function conceptRules(bool $concept): string
     {
         if (!$concept) return '';
-        return "\nThe brief contains no supporting facts. Use concrete situations, needs, trade-offs or goals consistent with the requested deliverable. Do not invent a named technology, a specific component, a material, a specification, a feature that has shipped, a precise visual appearance, a performance improvement, a price or a date. A short imperative aimed at the audience may be an action; instructions to explain, present, describe, or display something are never slide copy. Use conditional or goal-oriented wording in the slide's language, including headings.";
+        return "\n".self::CONCEPT_COPY;
     }
+
+    private const CONCEPT_COPY = <<<'TEXT'
+The brief contains no supporting facts. Treat the subject as a concept, even when it is named as a launch. Use concrete audience situations, trade-offs and goals. Phrase desired experiences as goals and concrete approaches as possibilities, including in slide titles. Avoid asserting specific mechanisms, components, materials, performance improvements, current availability, preorders or sales incentives. Close with an audience takeaway appropriate to the concept. Use complete sentences the audience could read or hear. Do not put speaker instructions into the presentation.
+TEXT;
 
     public static function noImages(string $brief, string $instructions): bool
     {
