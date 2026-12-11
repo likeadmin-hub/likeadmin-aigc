@@ -98,7 +98,7 @@ PROMPT;
         $layoutRules = match ($layout) {
             'cover' => 'Provide a short subtitle or overview. Omit lists, charts, and tables.',
             'table' => 'Provide rows: two to five arrays of two to four text cells, first row is headers, equal column count, up to 30 characters per cell. Use only real structured data from the supplied content.',
-            'chart' => 'Keep exact source category/value pairs. For multiple series, use the original column names and copy chart values from the first series, maintaining one value per category in every series. Use chart_type line for time series or bar for comparisons. Supply units and source only when they appear in the material.',
+            'chart' => 'If there are N categories, chart must have exactly N entries with distinct labels and every series.values array must have exactly N values in the same category order. In a multi-series chart, chart[i].value is series[0].values[i]. Put the remaining values only in series; never repeat a category in chart for another series. Use exact source category labels and original column names for series, with units in the separate unit field. Use chart_type line for time series or bar for comparisons. Supply units and source only when they appear in the material.',
             'compare' => 'Use comparable blocks to show the tradeoff or contrasting evidence in the two columns.',
             'timeline' => 'Use blocks in chronological or process order, preserving supplied dates and phases.',
             default => 'Use the blocks to explain the idea or state the actions in a logical order.',

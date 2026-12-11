@@ -814,12 +814,14 @@ final class PptStudio
         $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
         $format = PptStandardSchema::responseFormat($prompt['schema'], $model);
         $raw = self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $usage, $prompt['system'], $format);
+        $raw = PptStandardSchema::normalize($raw, $profile, $evidence);
         $content = PptStandardCopy::page($raw, $evidence);
         $issue = PptStandardSchema::issue($raw, $content, $profile, $evidence);
         if ($issue !== '') {
             $repairUsage = [];
             $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence, $issue);
             $raw = self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $repairUsage, $prompt['system'], $format);
+            $raw = PptStandardSchema::normalize($raw, $profile, $evidence);
             $repair = PptStandardCopy::page($raw, $evidence);
             if (PptStandardSchema::issue($raw, $repair, $profile, $evidence) === '') {
                 $content = $repair;

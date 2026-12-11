@@ -111,7 +111,9 @@ foreach ($profiles as $profile) {
 }
 
 $check = static function (array $row, string $profile, string $source = ''): string {
-    return PptStandardSchema::issue($row, PptStandardCopy::page($row, $source), PptStandardLayouts::find($profile), $source);
+    $profile = PptStandardLayouts::find($profile);
+    $row = PptStandardSchema::normalize($row, $profile, $source);
+    return PptStandardSchema::issue($row, PptStandardCopy::page($row, $source), $profile, $source);
 };
 $firstBlock = ['heading'=>'等候区', 'text'=>'保留靠窗的座位。引导顾客有序等候。'];
 $secondBlock = ['heading'=>'交付区', 'text'=>'专用窗口集中处理交付。'];
@@ -122,7 +124,8 @@ if ($check($shortBlocks, 'comparison-cards') !== ''
     || $check(['blocks'=>[$firstBlock], 'visual_scene'=>$conceptScene], 'visual-left') !== ''
     || $check(['blocks'=>[$firstBlock, ['heading'=>'交付区','text'=>str_repeat('宽', 39)]]], 'summary-split') === ''
     || $check(['blocks'=>array_fill(0, 4, ['heading'=>str_repeat('宽', 16),'text'=>'保留座位。'])], 'step-cards') === ''
-    || $check(['subtitle'=>'在开放中相遇', 'chart'=>[]], 'cover-text') === '') {
+    || $check(['subtitle'=>'在开放中相遇', 'chart'=>[]], 'cover-text') !== ''
+    || $check(['subtitle'=>'在开放中相遇', 'unrecognized'=>[]], 'cover-text') === '') {
     throw new RuntimeException('Per-layout required fields, capacity or wide-glyph geometry were not enforced');
 }
 
@@ -149,6 +152,35 @@ if ($check($chart, 'evidence-chart', $evidence) !== ''
 }
 
 $selected = PptStandardLayouts::find('evidence-chart');
+$unitEvidence = $evidence."\n单位：人次。";
+$providerChart = array_replace($chart, [
+    'chart'=>[['label'=>'甲区','value'=>28], ['label'=>'甲区','value'=>34], ['label'=>'乙区','value'=>30], ['label'=>'乙区','value'=>25]],
+    'series'=>[['name'=>'现有（人次）','values'=>[28,30]], ['name'=>'目标（人次）','values'=>[34,25]]],
+    'unit'=>'人次', 'notes'=>'本页展示两组数据。关心服务需求的变化。',
+]);
+$normalized = PptStandardSchema::normalize($providerChart, $selected, $unitEvidence);
+$normalizedCopy = PptStandardCopy::page($normalized, $unitEvidence);
+$redundantValuesDisagree = $providerChart;
+$redundantValuesDisagree['chart'][1]['value'] = 25;
+$agreesWithWrongSeries = $providerChart;
+$agreesWithWrongSeries['chart'][1]['value'] = 25;
+$agreesWithWrongSeries['chart'][3]['value'] = 34;
+$agreesWithWrongSeries['series'][1]['values'] = [25,34];
+$wrongUnit = $providerChart;
+$wrongUnit['series'][1]['name'] = '目标（件）';
+if ($check($providerChart, 'evidence-chart', $unitEvidence) !== ''
+    || $normalized['chart'] !== $chart['chart'] || $normalized['series'] !== $chart['series']
+    || $normalizedCopy['notes'] !== '关心服务需求的变化。'
+    || $check($redundantValuesDisagree, 'evidence-chart', $unitEvidence) === ''
+    || $check($agreesWithWrongSeries, 'evidence-chart', $unitEvidence) === ''
+    || $check($wrongUnit, 'evidence-chart', $unitEvidence) === ''
+    || $check($providerChart, 'evidence-chart', $evidence."\n报告提到了人次。") === ''
+    || $check($table + ['notes'=>'本页介绍核对结果。'], 'evidence-table', $evidence) !== ''
+    || $check($shortBlocks + ['notes'=>'本页展示两种动线。'], 'comparison-cards') !== ''
+    || $check(['blocks'=>[['heading'=>'等候区','text'=>'本页展示动线。'.$firstBlock['text']],$secondBlock]], 'comparison-cards') !== ''
+    || $check(['blocks'=>[['heading'=>'等候区','text'=>'本页展示动线。'],$secondBlock]], 'comparison-cards') === '') {
+    throw new RuntimeException('Optional notes, safe legacy fields, or redundant multi-series rows were not handled without losing data validation');
+}
 $pagePrompt = PptStandardPrompts::slide($audience, ['title'=>'片区服务', 'summary'=>'就近服务是布局目标。', 'layout'=>'chart'], 1, $selected, $evidence, 'Keep category values paired.');
 $pageSettings = json_decode($pagePrompt['content'], true, flags: JSON_THROW_ON_ERROR);
 $wrongSeries['subtitle'] = '甲区目标为25。';

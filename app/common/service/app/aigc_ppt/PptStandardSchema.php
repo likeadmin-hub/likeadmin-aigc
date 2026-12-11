@@ -7,6 +7,12 @@ namespace app\common\service\app\aigc_ppt;
 /** Editable content contract derived from the selected Standard layout. */
 final class PptStandardSchema
 {
+    private const LEGACY_FIELDS = [
+        'title', 'layout', 'layout_id', 'style', 'frame', 'eyebrow', 'points', 'blocks', 'rows', 'chart', 'series',
+        'chart_type', 'unit', 'source_label', 'metrics', 'scene', 'figures', 'media_side', 'image_brief', 'visual_scene',
+        'image_caption', 'heading_x', 'heading_y', 'font_size',
+    ];
+
     public static function schema(array $profile): array
     {
         $layout = $profile['layout'];
@@ -57,14 +63,43 @@ final class PptStandardSchema
         return ['type'=>'json_object'];
     }
 
+    public static function normalize(array $row, array $profile, string $evidence): array
+    {
+        $properties = self::schema($profile)['properties'];
+        $stale = array_diff_key(array_fill_keys(self::LEGACY_FIELDS, true), $properties);
+        $row = array_diff_key($row, $stale);
+        if ($profile['layout'] !== 'chart') return $row;
+
+        $row = self::compactChart($row);
+        return PptStandardEvidence::normalizeSeriesNames($row, $evidence);
+    }
+
     public static function issue(array $row, array $copy, array $profile, string $evidence): string
     {
-        $shape = self::violation($row, self::schema($profile), 'slide');
+        // Notes are optional. Clean or discard them without rejecting a valid visible page.
+        $validated = array_replace($row, ['notes'=>$copy['notes']]);
+        foreach (['subtitle'=>84, 'image_caption'=>42] as $field=>$limit) {
+            if (is_string($row[$field] ?? null) && mb_strlen($row[$field]) <= $limit) {
+                $validated[$field] = $copy[$field];
+            }
+        }
+        $blocks = $row['blocks'] ?? [];
+        if (is_array($blocks) && array_is_list($blocks)) {
+            if (count($copy['blocks']) !== count($blocks)) {
+                return 'Every editable block needs a supported, audience-facing heading and complete body copy.';
+            }
+            foreach ($blocks as $index=>$block) {
+                if (is_array($block) && is_string($block['heading'] ?? null) && is_string($block['text'] ?? null)) {
+                    $validated['blocks'][$index] = array_replace($block, $copy['blocks'][$index]);
+                }
+            }
+        }
+        $shape = self::violation($validated, self::schema($profile), 'slide');
         if ($shape !== '') return $shape;
 
-        foreach (['subtitle', 'notes', 'image_caption', 'blocks', 'rows', 'chart'] as $key) {
+        foreach (['rows', 'chart'] as $key) {
             if (isset($row[$key]) && self::withoutWhitespace($row[$key]) !== self::withoutWhitespace($copy[$key])) {
-                return "{$key} contains unsupported claims or instructions for the author. Use only complete audience copy grounded in the source.";
+                return "{$key} contains a label or value that was changed by source validation. Copy the original labels and values.";
             }
         }
         $capacity = PptStandardLayouts::blockCapacity($profile, count($copy['blocks']));
@@ -79,6 +114,41 @@ final class PptStandardSchema
         return PptStandardEvidence::issue($row, $profile['layout'], $evidence);
     }
 
+    private static function compactChart(array $row): array
+    {
+        $chart = $row['chart'] ?? null;
+        $series = $row['series'] ?? null;
+        if (!is_array($chart) || !array_is_list($chart) || !is_array($series) || !array_is_list($series)
+            || count($series) < 2 || count($series) > 3 || count($chart) > 8 * count($series)) {
+            return $row;
+        }
+
+        $byCategory = [];
+        foreach ($chart as $point) {
+            if (!is_array($point) || count($point) !== 2 || !is_string($point['label'] ?? null) || !self::isNumber($point['value'] ?? null)) {
+                return $row;
+            }
+            $byCategory[$point['label']][] = $point;
+        }
+        if (count($byCategory) === count($chart) || count($byCategory) < 2 || count($byCategory) > 8) return $row;
+
+        foreach ($series as $dataset) {
+            $values = is_array($dataset) ? ($dataset['values'] ?? null) : null;
+            if (!is_array($values) || !array_is_list($values) || count($values) !== count($byCategory)
+                || count(array_filter($values, self::isNumber(...))) !== count($values)) return $row;
+        }
+        $compact = [];
+        foreach (array_values($byCategory) as $index=>$points) {
+            $actual = array_map('floatval', array_column($points, 'value'));
+            $expected = array_map(static fn(array $dataset): float => (float)$dataset['values'][$index], $series);
+            if ($actual !== $expected) return $row;
+            $compact[] = $points[0];
+        }
+        // This removes a redundant representation only. Evidence still checks all series.
+        $row['chart'] = $compact;
+        return $row;
+    }
+
     private static function violation(mixed $value, array $shape, string $path): string
     {
         switch ($shape['type']) {
@@ -88,7 +158,7 @@ final class PptStandardSchema
                     || (isset($shape['enum']) && !in_array($value, $shape['enum'], true))) break;
                 return '';
             case 'number':
-                if (is_int($value) || (is_float($value) && is_finite($value))) return '';
+                if (self::isNumber($value)) return '';
                 break;
             case 'object':
                 if (!is_array($value)) break;
@@ -110,6 +180,11 @@ final class PptStandardSchema
                 return '';
         }
         return "{$path} does not satisfy the selected layout's type, count or length constraints.";
+    }
+
+    private static function isNumber(mixed $value): bool
+    {
+        return is_int($value) || (is_float($value) && is_finite($value));
     }
 
     private static function object(array $properties, array $required): array

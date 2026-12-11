@@ -7,6 +7,30 @@ namespace app\common\service\app\aigc_ppt;
 /** Checks that Standard data layouts preserve the source's associations. */
 final class PptStandardEvidence
 {
+    public static function normalizeSeriesNames(array $page, string $evidence): array
+    {
+        $unit = is_string($page['unit'] ?? null) ? self::cell($page['unit']) : '';
+        if ($unit === '' || !is_array($page['series'] ?? null)) return $page;
+        $literalUnit = preg_quote($unit, '~');
+        if (!preg_match('~(?:单位|\bunits?)\s*[:：=]\s*'.$literalUnit.'(?=$|[\s,，。;；、|）)])~iu', $evidence)) return $page;
+
+        $headers = [];
+        foreach (self::tables($evidence) as $table) {
+            // Chart data may take categories from either table orientation.
+            $headers = [...$headers, ...$table[0], ...array_column($table, 0)];
+        }
+        foreach ($page['series'] as &$dataset) {
+            if (!is_array($dataset) || !is_string($dataset['name'] ?? null)) continue;
+            $name = self::cell($dataset['name']);
+            if (!in_array($name, $headers, true) && preg_match('/^(.+?)[(（]([^()（）]+)[)）]$/u', $name, $parts)
+                && self::cell($parts[2]) === $unit && in_array(self::cell($parts[1]), $headers, true)) {
+                $dataset['name'] = self::cell($parts[1]);
+            }
+        }
+        unset($dataset);
+        return $page;
+    }
+
     public static function issue(array $page, string $layout, string $evidence): string
     {
         if (!in_array($layout, ['chart', 'table'], true)) return '';
