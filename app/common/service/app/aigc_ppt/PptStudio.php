@@ -827,12 +827,19 @@ final class PptStudio
                 $content = $repair;
             } else {
                 $content = PptStandardCopy::fallback($content, $repair, $plan, $evidence);
-                if (in_array($plan['layout'], ['chart', 'table'], true) && !PptStandardCopy::fallbackEvidence($plan['summary'], $evidence)) {
+                $sourceTable = $plan['layout'] === 'table' ? PptStandardEvidence::singleTable($evidence) : [];
+                if ($sourceTable) {
+                    $content['rows'] = $sourceTable;
+                    // The original table provides the evidence even if generated interpretation did not pass.
                     $plan['summary'] = '';
+                } else {
+                    if (in_array($plan['layout'], ['chart', 'table'], true) && !PptStandardCopy::fallbackEvidence($plan['summary'], $evidence)) {
+                        $plan['summary'] = '';
+                    }
+                    if ($plan['layout'] !== 'cover') $plan['layout'] = 'list';
+                    $profile = $plan['layout'] === 'cover' ? PptStandardLayouts::find('cover-text') : [];
+                    $profileId = $profile['id'] ?? '';
                 }
-                if ($plan['layout'] !== 'cover') $plan['layout'] = 'list';
-                $profile = $plan['layout'] === 'cover' ? PptStandardLayouts::find('cover-text') : [];
-                $profileId = $profile['id'] ?? '';
             }
             foreach ($repairUsage as $side=>$tokens) $usage[$side] = ($usage[$side] ?? 0) + $tokens;
         }

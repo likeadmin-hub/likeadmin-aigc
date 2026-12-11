@@ -7,6 +7,19 @@ namespace app\common\service\app\aigc_ppt;
 /** Checks that Standard data layouts preserve the source's associations. */
 final class PptStandardEvidence
 {
+    public static function singleTable(string $evidence): array
+    {
+        $tables = self::tables($evidence);
+        if (count($tables) !== 1 || count($tables[0]) > 5 || count($tables[0][0]) > 4) return [];
+        $table = $tables[0];
+        foreach ($table as $row) {
+            foreach ($row as $cell) {
+                if (PptDeck::text($cell, 30) !== $cell) return [];
+            }
+        }
+        return $table;
+    }
+
     public static function normalizeSeriesNames(array $page, string $evidence): array
     {
         $unit = is_string($page['unit'] ?? null) ? self::cell($page['unit']) : '';

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
-use app\common\service\app\aigc_ppt\{PptCreationIntent, PptDeck, PptFigures, PptSmartHtml, PptStandardCopy, PptStandardLayouts, PptStandardPrompts, PptStandardSchema, PptStandardVisuals, PptWorkflow};
+use app\common\service\app\aigc_ppt\{PptCreationIntent, PptDeck, PptFigures, PptSmartHtml, PptStandardCopy, PptStandardEvidence, PptStandardLayouts, PptStandardPrompts, PptStandardSchema, PptStandardVisuals, PptWorkflow};
 
 $audience = ['original_prompt'=>'社区文化节开幕式', 'language'=>'Chinese (Simplified)'];
 $planning = ['original_prompt'=>'社区文化节活动策划方案', 'language'=>'Chinese (Simplified)'];
@@ -152,6 +152,15 @@ if ($check($chart, 'evidence-chart', $evidence) !== ''
 }
 
 $selected = PptStandardLayouts::find('evidence-chart');
+$original = [['区域', '现有', '目标'], ['甲区', '28', '34'], ['乙区', '30', '25']];
+$tablePrompt = PptStandardPrompts::slide($audience, ['title'=>'片区数据', 'summary'=>'现有与目标数据', 'layout'=>'table'], 1,
+    PptStandardLayouts::find('evidence-table'), $evidence);
+if (PptStandardEvidence::singleTable($evidence) !== $original
+    || PptStandardEvidence::singleTable($evidence."\n\n".$evidence) !== []
+    || PptStandardEvidence::singleTable($evidence."\n|丙区|31|24|\n|丁区|33|25|\n|戊区|35|27|") !== []
+    || json_decode($tablePrompt['content'], true, flags: JSON_THROW_ON_ERROR)['source_table'] !== $original) {
+    throw new RuntimeException('Source table must be exact, unambiguous and within the native layout capacity');
+}
 $unitEvidence = $evidence."\n单位：人次。";
 $providerChart = array_replace($chart, [
     'chart'=>[['label'=>'甲区','value'=>28], ['label'=>'甲区','value'=>34], ['label'=>'乙区','value'=>30], ['label'=>'乙区','value'=>25]],
