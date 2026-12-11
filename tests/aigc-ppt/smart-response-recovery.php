@@ -37,6 +37,28 @@ expectRecovery(!rejectsLayout($section($ornament), true), 'Purely decorative sub
 expectRecovery(rejectsLayout($section(str_replace(' aria-hidden="true"', '', $ornament)), true), 'Unmarked visual geometry must remain validated');
 expectRecovery(rejectsLayout($section('<div class="h-[60px] overflow-hidden"><p>仍需完整显示的正文</p></div>'), true), 'Visible clipped text was admitted');
 
+$needsReflow = $section('<div class="grid gap-8"><article class="absolute inset-0 -mt-4 bg-[#123456]">'
+    .'<svg aria-hidden="true" viewBox="0 0 100 100"><path d="M10 10 L90 90" fill="#abcdef"></path></svg>'
+    .'<div class="h-[18px] overflow-hidden" style="color:#cafe42;height:18px"><h2>保留原文</h2><p>正文段落</p></div>'
+    .'</article><article><h2>后续内容</h2></article></div>');
+$reflowed = PptSmartHtmlLayout::reflowGenerated($needsReflow);
+expectRecovery(rejectsLayout($needsReflow, true) && !rejectsLayout($reflowed, true), 'Recoverable HTML geometry was not repaired');
+expectRecovery(!str_contains($reflowed, 'absolute') && !str_contains($reflowed, 'inset-0') && !str_contains($reflowed, '-mt-4')
+    && substr_count($reflowed, 'overflow-hidden') === 1 && !str_contains($reflowed, 'height:18px'), 'Local reflow left the original layout cause in place');
+expectRecovery(str_contains($reflowed, 'bg-[#123456]') && str_contains($reflowed, '#cafe42') && str_contains($reflowed, 'M10 10 L90 90')
+    && strpos($reflowed, '正文段落') < strpos($reflowed, '后续内容'), 'Local reflow changed meaningful copy, ordering or appearance');
+$svg = PptSmartHtmlLayout::reflowGenerated($section('<svg class="absolute left-0" viewBox="0 0 60 60">'
+    .'<path transform="translate(-2 0)" d="M10 10 L40 40"></path></svg><p>主体示意</p>'));
+expectRecovery(!str_contains($svg, 'absolute') && str_contains($svg, 'transform="translate(-2 0)"'),
+    'SVG layout was not recovered or drawing transforms changed');
+
+try {
+    PptSmartHtmlLayout::reflowGenerated($section($safeBox.$overlap));
+    throw new RuntimeException('Local reflow admitted a complete, known overlapping box');
+} catch (PptSmartValidation $error) {
+    expectRecovery(str_contains($error->getMessage(), 'overlap'), 'Failed geometry lost its retry explanation');
+}
+
 $options = ['include_title'=>false, 'include_toc'=>false];
 $evidence = '技术介绍';
 $first = '<!-- SLIDE_START -->'.$section('<h2>技术概览</h2>').'<!-- SLIDE_END -->';

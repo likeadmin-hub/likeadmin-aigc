@@ -86,7 +86,7 @@ Across the interior, vary arrangement, scale, and grouping while keeping color a
 
 Keep a 48–64 px safe area within the 1280×720 section. Compose with flex/grid in normal flow, explicit gaps, min-w-0 on columns, and content-driven heights. Fit heading, body, visuals, and any footer together. Only the slide root may use overflow-hidden. On descendants, do not write the classes absolute, fixed, overflow-hidden, or any negative margins or translation. Avoid clipping, scroll, clamp, and fixed-height text containers. Keep text legible and editable. Style with Tailwind and inline CSS. Keep artwork concise and use native HTML or a small static SVG rather than path-heavy illustrations. Do not use remote assets, external scripts, or interactive elements.
 RULES;
-        if ($simplifyLayout) $system .= "\nOn a layout repair, simplify the affected page's spacing and structure while preserving its intended visual relationship. Use at most one dominant visual block, concise supporting copy, and fit-check the complete page.";
+        if ($simplifyLayout) $system .= "\nOn a layout repair, build the page directly from padded in-flow containers. Put simple SVG artwork in its own grid cell. Omit positioned badges, floating labels, overlays and clipping boxes. Use at most one dominant visual block, concise supporting copy, and fit-check the complete page.";
         $format = <<<'HTML'
 Return this delimiter format exactly, repeating only the requested slide blocks:
 <!-- PRESENTATION_TITLE: concise deck title -->
@@ -213,7 +213,15 @@ PROMPT;
             $html = PptSmartHtmlGrounding::apply($html, $evidence, $index);
             $title = PptSmartHtmlGrounding::deckTitle($title, $evidence);
         }
-        self::validateLayout($html, $type, $evidence !== null);
+        try {
+            self::validateLayout($html, $type, $evidence !== null);
+        } catch (PptSmartValidation $failure) {
+            if ($evidence === null || $failure->reason !== 'slide_overflow') throw $failure;
+            $reflowed = PptSmartHtmlLayout::reflowGenerated($html);
+            if ($reflowed === $html) throw $failure;
+            self::validateLayout($reflowed, $type, true);
+            $html = $reflowed;
+        }
         if (!$title && preg_match('~<h[1-3]\b[^>]*>(.*?)</h[1-3]\s*>~is', $html, $heading)) $title = strip_tags($heading[1]);
         $slide = [
             'title' => PptDeck::text($title ?: 'Slide '.($index + 1), 92),
