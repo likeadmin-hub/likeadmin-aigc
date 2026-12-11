@@ -20,7 +20,20 @@ final class PptSmartHtmlGrounding
         |(?:全球|行业|同类|同级)[^，。；]{0,12}(?:第一|领先|最[高强快])
         |航空级|军规级|量产在即|已向门店发货|旗舰[^，。；]{0,12}正式发布
         |(?:预约|预售|预订|订购)(?:通道|渠道|入口)?(?:现已|已经|已|现正)?(?:开放|启动|开通)
+        |(?:立即|马上|现在|即刻|点击|扫码)[^。！？；]{0,10}(?:预约|预订|预购|购买|下单|申领)
+        |(?:点击|轻触|滑动|扫码)[^。！？；]{0,12}(?:查看|了解|继续|下一步|详情)
+        |(?:发售|发行|开售|上市|价格)[^。！？；]{0,12}(?:将于|随后|会后)[^。！？；]{0,12}(?:公布|发布|确定)
+        |(?:每秒|每分钟)?(?:数|约)?[零〇一二两三四五六七八九十百千万亿兆点]+\s*次(?:运算|计算|推理|读写|访问)
+        |(?:毫秒|微秒|纳秒|微米|纳米)级
+        |\b(?:book|reserve|order|buy|register|shop)\ now\b
         |\b(?:certified|lab\ test(?:ing)?|available\ now|launch\ (?:date|venue)|in\ stores\ now)\b
+    ~iux';
+    private const UNSOURCED_IMPLEMENTATION = '~
+        (?:我们将展示|今天发布了?|已实现|经过精密计算|深度优化)
+        |(?:边框|机身|屏幕|镜头|功耗|延迟|重量|体积)[^。！？；]{0,10}(?:压缩至|收窄至|降低至|提高至|控制在|压缩到|降低到)
+        |(?:精确匹配|动态调节|动态调整帧率|延长(?:续航|寿命)|高频采样|同时处理|实时处理|预加载)
+        |(?:压缩|零延迟|一键流转|即刻传输|运动补偿算法|加密同步机制|不被第三方截获)
+        |(?:先进的封装工艺|全新[^，。；]{0,16}(?:工艺|模组|引擎|架构|均热板))
     ~iux';
 
     public static function deckTitle(string $title, string $evidence): string
@@ -117,7 +130,9 @@ final class PptSmartHtmlGrounding
         foreach ($sentences as $sentence) {
             $line = PptStandardCopy::line($sentence, $evidence, $max);
             if ($line === '') continue;
-            if ((!PptStandardCopy::fallbackEvidence($line, $evidence) || preg_match(self::UNSOURCED_DETAILS, $line))
+            $proposal = preg_match('~^(?:概念|设想|拟(?:议|采用)?|建议|可考虑|目标是|有待验证|希望|探索|we propose\b|the concept aims\b)~iu', $line);
+            if ((!PptStandardCopy::fallbackEvidence($line, $evidence) || preg_match(self::UNSOURCED_DETAILS, $line)
+                || (!$proposal && preg_match(self::UNSOURCED_IMPLEMENTATION, $line)))
                 && !str_contains($source, self::canonical($line))) continue;
             $safe[] = $line;
         }
