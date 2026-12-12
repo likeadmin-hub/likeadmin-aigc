@@ -63,4 +63,19 @@ $unverified = ['values'=>['slot-2'=>['categories'=>['A','B'],'series'=>[['name'=
 $filled = PptCatalogSlide::fill($fixed, $profile, $row, $unverified, 'Only original values.', 0);
 requireCatalog($filled['presenton_layout']['components'][0]['elements'][1]['series'] === [], 'Unexpected chart samples were published as facts');
 requireCatalog($filled['presenton_layout']['components'][0]['elements'][0]['runs'][0]['text'] === 'Real inputs', 'Real title did not replace the sample');
+$cover = ['id'=>'cover_fixture','components'=>[['elements'=>[
+    ['type'=>'text','name'=>'title','runs'=>[['text'=>'Cover']]],
+    ['type'=>'image','name'=>'artwork','size'=>['width'=>480,'height'=>320],'position'=>['x'=>60,'y'=>80]],
+    ['type'=>'image','name'=>'secondary','size'=>['width'=>240,'height'=>240]],
+]]]];
+$profile = PptCatalogSlide::profile($cover);
+$outline = ['title'=>'Workshop results','summary'=>'Review the outcomes','layout'=>'cover'];
+$illustrated = PptCatalogSlide::fill($cover, $profile, $outline, [], 'Workshop results', 2);
+requireCatalog(array_column($illustrated['figures'], 'id') === ['slot-2'], 'A missing cover prompt must queue only the first suitable original image slot');
+requireCatalog($illustrated['figures'][0]['ratio'] === '3:2', 'The image ratio must match the selected template slot');
+requireCatalog($illustrated['presenton_layout']['components'][0]['elements'][1]['position'] === ['x'=>60,'y'=>80], 'Filling the cover image changed the original layout');
+$disabled = PptCatalogSlide::fill($cover, $profile, $outline, [], 'Workshop results', 0);
+requireCatalog($disabled['figures'] === [], 'Cover fallback bypassed disabled automatic images');
+$direct = PptCatalogSlide::fill($cover, $profile, $outline, ['slot-3'=>'Photo of the workshop space'], 'Workshop results', 2);
+requireCatalog(array_column($direct['figures'], 'id') === ['slot-3'], 'A valid market image brief should override the missing cover fallback');
 echo "383 pinned Presenton layouts load, preserve source geometry and fill editable slots without carrying chart samples into the deck.\n";

@@ -34,6 +34,95 @@ final class PptStandardEvidence
         return $table;
     }
 
+    public static function hasSourceTable(string $evidence): bool
+    {
+        return self::tables($evidence) !== [];
+    }
+
+    /** Recover a chart only when the page names one exact source column with comparable numeric cells. */
+    public static function catalogChart(string $title, string $evidence): array
+    {
+        $matches = [];
+        foreach (self::tables($evidence) as $table) {
+            foreach (array_slice($table[0], 1, null, true) as $column=>$heading) {
+                if (self::matchesCatalogHeading($title, $heading)) $matches[] = [$table, $column];
+            }
+        }
+        if (count($matches) !== 1) return [];
+        [[$table, $column]] = $matches;
+        $rows = array_slice($table, 1);
+        $categories = array_column($rows, 0);
+        if (count($categories) < 2 || count($categories) > 14 || count($categories) !== count(array_unique($categories))) return [];
+        $values = [];
+        $unit = null;
+        foreach ($rows as $row) {
+            $measure = self::catalogMeasure($row[$column]);
+            if ($measure === null || ($unit !== null && $measure['unit'] !== $unit)) return [];
+            $unit = $measure['unit'];
+            $values[] = $measure['value'];
+        }
+        $heading = $table[0][$column];
+        $headerUnit = self::headingUnit($heading);
+        if ($headerUnit !== '' && $unit !== '' && $unit !== $headerUnit) return [];
+        $label = $unit !== '' && $headerUnit === '' ? "$heading ($unit)" : $heading;
+        return ['categories'=>$categories, 'series'=>[['name'=>$heading, 'values'=>$values]], 'label'=>$label];
+    }
+
+    /** Use source order and cells. Never choose arbitrarily between different matching tables. */
+    public static function catalogTable(string $title, string $evidence, int $rowLimit = 13, int $columnLimit = 9): array
+    {
+        $tables = self::tables($evidence);
+        $matches = array_values(array_filter($tables, static function (array $table) use ($title): bool {
+            foreach ($table[0] as $heading) {
+                if (self::matchesCatalogHeading($title, $heading)) return true;
+            }
+            return false;
+        }));
+        if (!$matches) $matches = $tables;
+        if (count($matches) !== 1) return [];
+        [$table] = $matches;
+        if (count($table) > $rowLimit || count($table[0]) > $columnLimit) return [];
+        foreach ($table as $row) {
+            foreach ($row as $cell) {
+                if (PptDeck::text($cell, 55) !== $cell) return [];
+            }
+        }
+        return $table;
+    }
+
+    private static function matchesCatalogHeading(string $title, string $heading): bool
+    {
+        $normalize = static function (string $text): string {
+            $text = mb_convert_kana(trim($text), 'as', 'UTF-8');
+            $text = preg_replace('~\([^()]+\)$~u', '', $text) ?? $text;
+            return mb_strtolower((string)preg_replace('/[\p{Z}\p{P}\s]+/u', '', $text));
+        };
+        $header = $normalize($heading);
+        if (mb_strlen($header) < 2) return false;
+        $normalizedTitle = $normalize($title);
+        if ($normalizedTitle === $header
+            || (preg_match('/^\p{Han}{3,}$/uD', $header) === 1 && str_contains($normalizedTitle, $header))) return true;
+        $parts = preg_split('~[:：，、,；;|｜/—–]|(?:与|和|及|的)|\b(?:and|versus|vs\.?|of|by)\b~iu', $title) ?: [];
+        return in_array($header, array_map($normalize, $parts), true);
+    }
+
+    private static function headingUnit(string $heading): string
+    {
+        return preg_match('~[\(（]([^()（）]+)[\)）]$~u', $heading, $parts) ? trim($parts[1]) : '';
+    }
+
+    private static function catalogMeasure(string $cell): ?array
+    {
+        $number = self::number($cell);
+        if ($number === null || !is_finite($number)) return null;
+        $syntax = '~^([¥￥$€]?)\s*[+\-−]?(?:\p{Nd}{1,3}(?:[,，]\p{Nd}{3})+|\p{Nd}+)(?:\.\p{Nd}+)?\s*'
+            .'([a-zA-Zµμ°²³/%‰℃℉·]+|[％元斤只件台人次岁枚部]|(?:万|亿)?元|公里|英里|米|厘米|毫米|英寸|克|千克|吨|毫安时?|瓦时?|千瓦时?|赫兹|小时|分钟|毫秒|秒钟?|天|年|个月|倍)?$~uD';
+        if (!preg_match($syntax, $cell, $parts)) return null;
+        $suffix = $parts[2] ?? '';
+        if ($parts[1] !== '' && $suffix !== '') return null;
+        return ['value'=>$number, 'unit'=>$parts[1] ?: $suffix];
+    }
+
     public static function normalizeSeriesNames(array $page, string $evidence): array
     {
         $unit = is_string($page['unit'] ?? null) ? self::cell($page['unit']) : '';

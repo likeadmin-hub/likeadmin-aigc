@@ -86,7 +86,7 @@ final class PptCatalogSlide
         }
         return [
             'system'=> <<<'PROMPT'
-Fill the editable content slots of one already selected presentation layout. Return a JSON object with values keyed by the supplied slot ids and optional plain speaker notes. The slide title is already assigned. Write actual audience-facing copy, not instructions to the slide maker. Follow the selected language. Use only supported claims and do not invent figures, benchmarks, quotations or sources. Enforce each field's maximum character length. For text return a string; for text-list return a string array. For image return a short English visual brief that depicts the subject, avoids rendered text and distinguishes speculative appearance from a fact. For a native chart return an object with categories (strings) and series (objects with name and values arrays). Copy original labels and pair values with their real categories. For a table return an array of original source rows including headings. Omit a chart or table when the materials lack the necessary facts. For an infographic return either a sourced numeric value or an array of items with heading, description and optional short focus or sourced numeric value. Values are plain data and must never include markup, code or URLs.
+Fill the editable content slots of one already selected presentation layout. Return exactly one JSON object with this shape: {"values":{"slot-id":"content"},"notes":"optional speaker notes"}. Replace slot-id with each literal id from slots, such as slot-5. The slide title is already assigned. Write actual audience-facing copy, not instructions to the slide maker. Follow the selected language. Use only supported claims and do not invent figures, benchmarks, quotations or sources. Enforce each field's maximum character length. For text return a string; for text-list return a string array. If an image slot is supplied, return a short English visual brief that depicts the subject, avoids rendered text and distinguishes speculative appearance from a fact. For a native chart return an object with categories (strings) and series (objects with name and numeric values arrays). Copy the exact source headers and categories. For a table return an array of original source rows including headings. Omit a chart or table when the materials lack the necessary facts. For an infographic return either a sourced numeric value or an array of items with heading, description and optional short focus or sourced numeric value. Values are plain data and must never include markup, code or URLs.
 PROMPT,
             'content'=>json_encode([
                 'page'=>$page+1, 'layout'=>$profile['description'], 'outline'=>$outline,
@@ -98,12 +98,15 @@ PROMPT,
 
     public static function fill(array $layout, array $profile, array $outline, array $response, string $evidence, int $images): array
     {
-        $values = is_array($response['values'] ?? null) ? $response['values'] : [];
+        $values = is_array($response['values'] ?? null) ? $response['values'] : array_intersect_key($response, $profile['fields']);
         $subtitle = PptStandardCopy::line($outline['summary'] ?? '', $evidence, 200);
         $title = PptStandardCopy::line($outline['title'] ?? '', $evidence, 92) ?: $outline['title'];
         $bodyUsed = false;
         $figures = [];
-        $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $evidence, $title, $subtitle, &$bodyUsed, &$figures, &$images): array {
+        $cover = ($outline['layout'] ?? $profile['layout']) === 'cover';
+        $hasPlannedCoverImage = $cover && array_filter($profile['fields'], static fn(array $field): bool =>
+            $field['type'] === 'image' && self::imageBrief($values[$field['id']] ?? null) !== '');
+        $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $evidence, $title, $subtitle, $cover, $hasPlannedCoverImage, &$bodyUsed, &$figures, &$images): array {
             $field = $profile['fields'][$slot] ?? null;
             $type = $element['type'] ?? '';
             if (!$field) {
@@ -129,18 +132,28 @@ PROMPT,
                 }
                 $element['items'] = $items;
             } elseif ($type === 'image') {
-                $brief = is_string($value) ? PptDeck::text($value, 400) : '';
-                if ($images > 0 && $brief !== '' && !preg_match('~https?://|^<~i', $brief)) {
+                $brief = self::imageBrief($value);
+                if ($brief === '' && $cover && !$hasPlannedCoverImage && !$figures) {
+                    $brief = 'Create a concept illustration for the subject of this opening slide: '.$title.'. Keep unspecified details generic.';
+                }
+                if ($images > 0 && $brief !== '') {
                     $images--;
                     $element['asset_slot'] = $slot;
-                    $figures[] = ['id'=>$slot, 'heading'=>$field['name'], 'text'=>'', 'brief'=>$brief];
+                    $figures[] = ['id'=>$slot, 'heading'=>$field['name'], 'text'=>$subtitle, 'brief'=>$brief, 'ratio'=>$field['ratio']];
                 }
             } elseif ($type === 'chart') {
                 $data = self::chart($value, $evidence);
+                if (!$data['series']) {
+                    $original = PptStandardEvidence::catalogChart($title, $evidence);
+                    if ($original && (($element['chart_type'] ?? '') !== 'scatter' || !array_filter($original['categories'], static fn(string $value): bool => !is_numeric($value)))) {
+                        $data = $original;
+                        $element['title'] = $original['label'];
+                    }
+                }
                 $element['categories'] = $data['categories'];
                 $element['series'] = $data['series'];
             } elseif ($type === 'table') {
-                $rows = self::table($value, $evidence);
+                $rows = self::table($value, $evidence) ?: PptStandardEvidence::catalogTable($title, $evidence);
                 $element['columns'] = self::cells($element['columns'] ?? [], $rows[0] ?? []);
                 $sourceStyle = $element['rows'][0] ?? [];
                 $rowStyles = is_array($sourceStyle['cells'] ?? null) ? $sourceStyle['cells'] : $sourceStyle;
@@ -191,6 +204,12 @@ PROMPT,
         return [array_replace($sample[0] ?? [], ['text'=>$copy])];
     }
 
+    private static function imageBrief(mixed $value): string
+    {
+        $brief = is_string($value) ? PptDeck::text($value, 400) : '';
+        return preg_match('~https?://|<[^>]+>~i', $brief) ? '' : $brief;
+    }
+
     private static function ratio(float $aspect): string
     {
         return match (true) {
@@ -235,7 +254,7 @@ PROMPT,
             }
             if ($valid && PptStandardEvidence::issue(['rows'=>$value], 'table', $evidence) === '') return $value;
         }
-        return PptStandardEvidence::singleTable($evidence);
+        return [];
     }
 
     private static function cells(array $sample, array $row): array

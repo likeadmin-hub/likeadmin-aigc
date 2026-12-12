@@ -112,7 +112,8 @@ final class PptSlideAssets
             // Older projects may already have reserved their first named figure under the primary key.
             if (isset($assets[$key]) || ($assets[$primary]['figure'] ?? null) === $figure) continue;
             $slot = $figure === '' ? ($slots[0] ?? []) : ($named[$figure] ?? []);
-            $target = (string)($slot['aspect_ratio'] ?? '');
+            $target = (string)($slot['aspect_ratio'] ?? $figures[$figure]['ratio'] ?? '');
+            if ($target !== '') $slot['aspect_ratio'] = $target;
             $ratio = in_array($target, $settings['ratios'] ?? [], true) ? $target : '';
             $assets[$key] = [
                 'page' => $page,

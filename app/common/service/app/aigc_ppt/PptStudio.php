@@ -1038,7 +1038,7 @@ final class PptStudio
             }
             $profiles = [];
             $planningEvidence = $evidence."\n".implode("\n", $run['reviewed_edits'] ?? []);
-            $hasTable = (bool)PptStandardEvidence::singleTable($planningEvidence);
+            $hasTable = PptStandardEvidence::hasSourceTable($planningEvidence);
             $hasChart = count(PptStandardCopy::numbers($planningEvidence)) >= 2;
             foreach ($library['layouts'] as $item) {
                 $profile = PptCatalogSlide::profile(PptTemplateCatalog::layout($key, $item['id'], true));
