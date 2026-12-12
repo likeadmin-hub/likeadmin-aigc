@@ -35,6 +35,22 @@ $check(str_contains($sourced['html'], '<canvas') && str_contains($sourced['html'
 $legacy = PptSmartHtml::slide($sample, 1, $options);
 $check(str_contains($legacy['html'], '120%'), 'The publication check must not rewrite existing or edited pages');
 
+$flow = $section('<header><h2>协作体验</h2><p>在多台设备之间自然切换。</p></header>'
+    .'<main class="grid grid-cols-1 md:grid-cols-3 items-stretch flex-1 gap-8" id="flow">'
+    .'<article class="flex flex-col rounded-xl border bg-slate-900 p-6"><h3>感知输入</h3><p>已经实现 200% 提速。</p></article>'
+    .'<article class="flex flex-col rounded-xl border bg-slate-900 p-6"><h3>任务接续</h3></article>'
+    .'<article class="flex flex-col rounded-xl border bg-slate-900 p-6"><h3>延续思路</h3><p>把目光留在正在做的事情上，减少来回寻找上一段工作的时间。</p></article>'
+    .'</main><footer>让切换跟随人的节奏。</footer>');
+$compacted = PptSmartHtml::slide($flow, 2, $options, '协作体验概念提案')['html'];
+$check(!str_contains($compacted, '200%') && str_contains($compacted, 'grid-template-columns')
+    && str_contains($compacted, 'align-items:'), 'Sparse peers did not reflow after a removed claim');
+$check(strpos($compacted, '感知输入') < strpos($compacted, '任务接续') && strpos($compacted, '任务接续') < strpos($compacted, '延续思路')
+    && str_contains($compacted, '把目光留在正在做的事情上') && str_contains($compacted, '让切换跟随人的节奏。'),
+    'Reflow changed surviving ideas, their order or the footer');
+$check(PptSmartHtml::slide($compacted, 2, $options, '协作体验概念提案')['html'] === $compacted, 'Reapplying publication must be stable');
+$uncut = str_replace('已经实现 200% 提速。', '让动作更自然地衔接。', $flow);
+$check(PptSmartHtml::slide($uncut, 2, $options, '协作体验概念提案')['html'] === $uncut, 'An untouched layout must stay untouched');
+
 try {
     PptSmartHtml::slide($section('<h2>IP68 防护</h2><p>发布地点：杭州</p>'), 1, $options, '设备体验概念提案');
     throw new RuntimeException('Smart published an empty slide');

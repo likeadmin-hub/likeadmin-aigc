@@ -49,6 +49,7 @@ final class PptSmartHtmlGrounding
         if (!$root instanceof DOMElement) return $html;
 
         $changed = false;
+        $affectedParents = [];
         $title = $root->getAttribute('data-slide-title');
         if ($title !== '' && ($safeTitle = self::deckTitle($title, $evidence)) !== $title) {
             $changed = true;
@@ -60,12 +61,16 @@ final class PptSmartHtmlGrounding
             if (self::chartIsSourced($script->textContent, $evidence)) continue;
             foreach (iterator_to_array($xpath->query('.//canvas', $root)) as $canvas) {
                 $id = $canvas->getAttribute('id');
-                if ($id !== '' && str_contains($script->textContent, $id)) $canvas->parentNode->removeChild($canvas);
+                if ($id !== '' && str_contains($script->textContent, $id) && $canvas->parentNode instanceof DOMElement) {
+                    $affectedParents[] = $canvas->parentNode;
+                    $canvas->parentNode->removeChild($canvas);
+                }
             }
             $script->parentNode->removeChild($script);
             $changed = true;
         }
-        self::clean($root, $evidence, $index, $changed);
+        self::clean($root, $evidence, $index, $changed, $affectedParents);
+        if ($affectedParents && PptSmartGroundedLayout::compact($root, $affectedParents)) $changed = true;
         $visible = '';
         foreach ($xpath->query('.//text()[not(ancestor::script or ancestor::style)]', $root) as $text) {
             $visible .= trim($text->textContent);
@@ -74,7 +79,7 @@ final class PptSmartHtmlGrounding
         return $changed ? $document->saveHTML($root) : $html;
     }
 
-    private static function clean(DOMElement $node, string $evidence, int $index, bool &$changed): void
+    private static function clean(DOMElement $node, string $evidence, int $index, bool &$changed, array &$affectedParents): void
     {
         if (in_array($node->tagName, ['script', 'style'], true)) return;
         foreach (['alt', 'aria-label', 'title'] as $attribute) {
@@ -99,6 +104,7 @@ final class PptSmartHtmlGrounding
             $safe = self::text($value, $evidence, 2000, $index, !in_array($node->tagName, ['h1','h2','h3','h4','h5','h6','svg'], true));
             if ($safe === $value) return;
             $changed = true;
+            if ($node->parentNode instanceof DOMElement && preg_match('~\p{L}~u', $value)) $affectedParents[] = $node->parentNode;
             if ($safe === '' && $node->tagName !== 'section') {
                 $node->parentNode->removeChild($node);
                 return;
@@ -109,11 +115,12 @@ final class PptSmartHtmlGrounding
         }
         foreach (iterator_to_array($node->childNodes) as $child) {
             if ($child instanceof DOMElement) {
-                self::clean($child, $evidence, $index, $changed);
+                self::clean($child, $evidence, $index, $changed, $affectedParents);
             } elseif ($child instanceof DOMText && ($value = trim($child->textContent)) !== '') {
                 $safe = self::text($value, $evidence, 2000, $index, false);
                 if ($safe === $value) continue;
                 $changed = true;
+                if (preg_match('~\p{L}~u', $value)) $affectedParents[] = $node;
                 $child->textContent = $safe;
             }
         }
