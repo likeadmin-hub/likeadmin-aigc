@@ -126,3 +126,12 @@ $recovered = \app\common\service\app\aigc_ppt\PptSourcePassages::completeOutline
     [[],['title'=>'区域介绍'],['title'=>'展柜数量对比']], $passages, $materials, true);
 expectCatalogEvidence(array_column($recovered, 'title') === ['展厅开放','区域','展柜数量']
     && str_contains($recovered[2]['summary'], '西厅 · 展柜数量 0'), 'Unsupported outline prose must not collapse every page to the cover title.');
+
+$points = ['chart'=>[['label'=>'A','value'=>1],['label'=>'B','value'=>2]]];
+expectCatalogEvidence(Evidence::issue($points, 'chart', "A: 1 kg\nB: 2 g") !== ''
+    && Evidence::issue($points, 'chart', "Site\tMass\nA\t1 kg\nB\t2 g") !== '',
+    'Written pairs and legacy Standard charts must also enforce common units.');
+$rootLayout = ['id'=>'root-copy', 'components'=>[], 'elements'=>[['type'=>'text','name'=>'title','runs'=>[['text'=>'Sample']],]]];
+$rootSlide = PptCatalogSlide::fill($rootLayout, PptCatalogSlide::profile($rootLayout), ['title'=>'馆藏查询'], [], '馆藏查询', 0);
+expectCatalogEvidence($rootSlide['presenton_layout']['elements'][0]['runs'][0]['text'] === '馆藏查询',
+    'Top-level template elements receive the same source projection as components.');

@@ -281,8 +281,11 @@ final class PptStandardEvidence
         $rows = array_slice($table, 1);
         $keys = array_column($rows, 0);
         $positions = array_map(static fn(string $label) => array_search($label, $keys, true), $labels);
-        if (in_array(false, $positions, true)) return false;
-
+        if (in_array(false, $positions, true) || count(array_unique($keys)) !== count($keys)) return false;
+        $ordered = $positions;
+        sort($ordered);
+        if ($positions !== $ordered) return false;
+        $axisUnit = null;
         foreach ($datasets as $dataset) {
             $columns = $dataset['name'] === ''
                 ? range(1, count($table[0]) - 1)
@@ -290,8 +293,14 @@ final class PptStandardEvidence
             $matched = false;
             foreach ($columns as $column) {
                 if ($column === 0) continue;
-                $values = array_map(static fn(int $position): ?float => self::number($rows[$position][$column]), $positions);
-                if ($values !== array_map('floatval', $dataset['values'])) continue;
+                $cells = array_map(static fn(int $position): ?array => self::catalogMeasure($rows[$position][$column]), $positions);
+                if (in_array(null, $cells, true) || array_column($cells, 'value') !== array_map('floatval', $dataset['values'])) continue;
+                $units = array_unique(array_column($cells, 'unit'));
+                $headerUnit = self::headingUnit($table[0][$column]);
+                if (count($units) !== 1 || ($headerUnit !== '' && $units[0] !== '' && $units[0] !== $headerUnit)) continue;
+                $unit = $headerUnit !== '' ? $headerUnit : $units[0];
+                if ($axisUnit !== null && $unit !== $axisUnit) continue;
+                $axisUnit = $unit;
                 $matched = true;
                 break;
             }
@@ -303,16 +312,18 @@ final class PptStandardEvidence
     private static function matchesWrittenPairs(array $labels, array $values, string $evidence): bool
     {
         $parts = preg_split('/[。；;]|\R|，(?=\D)|,(?=\s*[^\d\s])|、/u', $evidence) ?: [];
+        $axisUnit = null;
         foreach ($labels as $index=>$label) {
             $prefix = '~^'.preg_quote($label, '~').'(?:\s*[:：=为是]\s*|\s+)~u';
             $present = false;
             foreach ($parts as $part) {
                 $part = ltrim(self::cell($part), "-* ");
                 $tail = preg_replace($prefix, '', $part, 1, $matches);
-                if ($matches && self::number($tail ?? '') === (float)$values[$index]) {
-                    $present = true;
-                    break;
-                }
+                if (!$matches) continue;
+                $cell = self::catalogMeasure(trim($tail ?? ''));
+                if (!$cell || $cell['value'] !== (float)$values[$index] || ($axisUnit !== null && $axisUnit !== $cell['unit'])) return false;
+                $axisUnit = $cell['unit'];
+                $present = true;
             }
             if (!$present) return false;
         }

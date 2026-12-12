@@ -197,6 +197,9 @@ PROMPT,
         foreach ($layout['components'] ?? [] as $index=>$component) {
             $layout['components'][$index] = $visit($component, 'components.'.$index);
         }
+        foreach ($layout['elements'] ?? [] as $index=>$element) {
+            $layout['elements'][$index] = $visit($element, 'elements.'.$index);
+        }
         return $layout;
     }
 
