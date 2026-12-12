@@ -26,8 +26,9 @@ final class PptImportedTemplate
 
     private static function store(int $tenant, int $user, string $bytes, string $ext): array
     {
-        $tmp = tempnam(sys_get_temp_dir(),'ppt-template-');
-        if ($tmp === false) throw new RuntimeException('模板暂存失败');
+        $directory = sys_get_temp_dir().'/ppt-template-'.bin2hex(random_bytes(12));
+        if (!mkdir($directory, 0700)) throw new RuntimeException('模板暂存失败');
+        $tmp = $directory.'/content.'.$ext;
         try {
             if (file_put_contents($tmp,$bytes) !== strlen($bytes)) throw new RuntimeException('模板暂存失败');
             $sha = hash('sha256',$bytes);
@@ -39,7 +40,7 @@ final class PptImportedTemplate
             if (!$driver->uploadManaged($dir,$sha,strlen($bytes))) throw new RuntimeException('模板素材保存失败');
             return ['uri'=>$dir.'/'.$driver->getFileName(),'storage_scope'=>$config['scope'] ?? 'tenant','storage_engine'=>$config['default'] ?? 'local',
                 'storage_domain'=>StorageConfigService::getEffectiveDomain($tenant),'checksum'=>$sha];
-        } finally { if (is_file($tmp)) unlink($tmp); }
+        } finally { if (is_file($tmp)) unlink($tmp); rmdir($directory); }
     }
 
     public static function summary(array $template): array
