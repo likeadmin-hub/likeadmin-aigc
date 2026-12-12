@@ -11,6 +11,19 @@ final class PptCatalogNarrative
     {
         $layout = self::orderSurfaces($layout);
         if (!$passages) return $layout;
+        // Markdown belongs in the outline. Native text boxes need plain labels.
+        $tableRows = [];
+        foreach (PptStandardEvidence::tables($source) as $table) {
+            foreach ($table as $row) $tableRows[implode("\t", $row)] = implode(' · ', $row);
+        }
+        if ($tableRows) self::walk($layout, static function (array &$node) use ($tableRows): void {
+            if (($node['type'] ?? '') !== 'text' || !empty($node['decorative'])) return;
+            $text = trim(implode('', array_column($node['runs'] ?? [], 'text')));
+            if (!preg_match('/^\|(.+)\|$/uD', $text, $match)) return;
+            $cells = array_map('trim', explode('|', $match[1]));
+            $plain = $tableRows[implode("\t", $cells)] ?? '';
+            if ($plain !== '') self::write($node, $plain);
+        });
         self::restoreBoundMeasures($layout, $outline, $source);
         $steps = PptCatalogFit::steps($outline, $passages);
         $charts = [];

@@ -189,7 +189,7 @@ PROMPT,
                     // text box should contain only a complete statement that fits its geometry.
                     $lines = explode("\n", $subtitle);
                     foreach ($lines as $line) {
-                        if (count($lines) > 1 && mb_strlen($line) < 6) continue;
+                        if ((count($lines) > 1 && mb_strlen($line) < 6) || preg_match('/^\s*\|.*\|\s*$/u', $line)) continue;
                         $copy = self::line($line, $evidence, $field['max']);
                         if ($copy !== '') break;
                     }

@@ -163,6 +163,16 @@ $completed = \app\common\service\app\aigc_ppt\PptCatalogDataCards::complete(
 $cards = $completed['components'][0]['elements'];
 expectCatalogEvidence($cards[0]['children'][0]['runs'][0]['text'] === 'Visitors'
     && $cards[1]['children'][1]['runs'][0]['text'] === 'Jan 5 · Feb 7', 'Editable metric cards must retain the original source row and periods.');
+$occupied = $card;
+$occupied['children'][0]['runs'] = [['text'=>'Orders']];
+$grid = ['elements'=>[['type'=>'grid','children'=>[$occupied,$card,$card]]]];
+$completed = \app\common\service\app\aigc_ppt\PptCatalogDataCards::complete($grid, ['title'=>'Overview'], $matrix);
+$cards = $completed['elements'][0]['children'];
+expectCatalogEvidence(count($cards) === 2 && $cards[1]['children'][0]['runs'][0]['text'] === 'Visitors',
+    'An occupied card reserves its own source row and surplus decorative cards are removed.');
+$literal = ['type'=>'text','name'=>'subtitle','runs'=>[['text'=>'| Measure | Jan | Feb |']]];
+$formatted = \app\common\service\app\aigc_ppt\PptCatalogNarrative::finish(['elements'=>[$literal]], ['title'=>'Overview'], $matrix, ['@1'=>'Visitors']);
+expectCatalogEvidence($formatted['elements'][0]['runs'][0]['text'] === 'Measure · Jan · Feb', 'Source table headers must render as plain native text.');
 
 $source = "区域|入馆人数|开放天数\n北馆|24|4\n南馆|18|3\n部分阅览室可以查阅纸质地图。";
 $refs = \app\common\service\app\aigc_ppt\PptCatalogCopyReview::passages(

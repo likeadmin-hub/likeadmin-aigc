@@ -60,22 +60,52 @@ final class PptCatalogDataCards
         $visit = static function (array &$node) use (&$visit, $fill, $text, $facts, $topic): void {
             foreach (['elements','children'] as $key) {
                 if (!isset($node[$key])) continue;
-                $card = 0;
-                foreach ($node[$key] as &$child) {
-                    if (preg_match('/^(?:metric|summary)_(?:item|card)_\d+$/i', $child['name'] ?? '') && isset($facts[$card])) {
-                        $fact = $facts[$card++];
-                        // Other valid data or editorial copy in this card belongs to the model.
-                        $current = $text($child);
+                $unassigned = $facts;
+                $empty = [];
+                foreach ($node[$key] as $index=>&$child) {
+                    if (!preg_match('/^(?:metric|summary)_(?:item|card)_\d+$/i', $child['name'] ?? '')) {
+                        $visit($child);
+                        continue;
+                    }
+                    $current = $text($child);
+                    if (!$current && !self::containsExhibit($child)) {
+                        $empty[] = $index;
+                        continue;
+                    }
+                    // The source row belongs to its existing label even if the model reorders cards.
+                    foreach ($unassigned as $i=>$fact) {
+                        if (!in_array($fact['label'], $current, true)) continue;
                         $compatible = !array_filter($current, static fn(string $v): bool =>
                             !str_contains($fact['label'].' '.$fact['text'], $v) && $v !== trim($topic));
                         if ($compatible) $fill($child, $fact);
-                    } else $visit($child);
+                        unset($unassigned[$i]);
+                        break;
+                    }
                 }
+                unset($child);
+                foreach ($empty as $index) {
+                    $fact = array_shift($unassigned);
+                    if ($fact) $fill($node[$key][$index], $fact);
+                    elseif (($node['type'] ?? '') === 'grid') unset($node[$key][$index]);
+                }
+                $node[$key] = array_values($node[$key]);
             }
             if (isset($node['child'])) $visit($node['child']);
         };
         if (isset($layout['components'])) foreach ($layout['components'] as &$component) $visit($component);
         if (isset($layout['elements'])) $visit($layout);
         return $layout;
+    }
+
+    private static function containsExhibit(array $node): bool
+    {
+        $type = $node['type'] ?? '';
+        if (($type === 'chart' && !empty($node['series'])) || ($type === 'table' && !empty($node['rows']))
+            || ($type === 'image' && empty($node['decorative']) && empty($node['is_icon']))
+            || in_array($type, ['text-list','infographic'], true)) return true;
+        foreach (['elements','children'] as $key) {
+            foreach ($node[$key] ?? [] as $child) if (self::containsExhibit($child)) return true;
+        }
+        return isset($node['child']) && self::containsExhibit($node['child']);
     }
 }
