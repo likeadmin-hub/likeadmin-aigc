@@ -15,6 +15,7 @@ final class PptSmartGroundedLayout
     {
         if ($affectedParents === []) return false;
         $xpath = new DOMXPath($root->ownerDocument);
+        $pruned = self::pruneOrphans($root, $affectedParents);
         $plans = [];
         foreach ($affectedParents as $parent) {
             for ($row = $parent; $row instanceof DOMElement && $row !== $root; $row = $row->parentNode) {
@@ -29,7 +30,75 @@ final class PptSmartGroundedLayout
             }
         }
         foreach ($plans as [$row, $layout, $items]) self::apply($row, $layout, $items);
-        return $plans !== [];
+        return $pruned || $plans !== [];
+    }
+
+    private static function pruneOrphans(DOMElement $root, array $affectedParents): bool
+    {
+        $grids = [];
+        foreach ($affectedParents as $parent) {
+            for ($card = $parent; $card instanceof DOMElement && $card !== $root; $card = $row) {
+                $row = $card->parentNode;
+                if (!$row instanceof DOMElement || $row === $root) break;
+                if (self::horizontalLayout($row) !== 'grid') continue;
+                $columns = self::gridColumns($row);
+                if ($columns !== null && $columns > 1 && self::gridRole($card, $columns) === 'ordinary'
+                    && self::orphan($card)) {
+                    $id = spl_object_id($row);
+                    $grids[$id] ??= [$row, $columns, []];
+                    $grids[$id][2][spl_object_id($card)] = $card;
+                }
+                break;
+            }
+        }
+        $changed = false;
+        foreach ($grids as [$row, $columns, $orphans]) {
+            $ordinary = [];
+            $hasCopy = false;
+            foreach ($row->childNodes as $peer) {
+                if ($peer instanceof DOMText && trim($peer->textContent) !== '') continue 2;
+                if (!$peer instanceof DOMElement || isset($orphans[spl_object_id($peer)])) continue;
+                $role = self::gridRole($peer, $columns);
+                if ($role === null) continue 2;
+                if ($role === 'ordinary') $ordinary[] = $peer;
+                $hasCopy = $hasCopy || trim($peer->textContent) !== '';
+            }
+            if (!$hasCopy) continue;
+            foreach ($orphans as $orphan) $row->removeChild($orphan);
+            if (count($ordinary) === 1 && trim($ordinary[0]->textContent) !== '') {
+                self::style($ordinary[0], 'grid-column:1 / -1');
+            }
+            $changed = true;
+        }
+        return $changed;
+    }
+
+    private static function gridRole(DOMElement $element, int $columns): ?string
+    {
+        if (!in_array($element->tagName, ['article', 'div', 'figure', 'li', 'section'], true)
+            || preg_match('~(?:^|;)\s*(?:grid-(?:area|row|column)[\w-]*|order|position)\s*:~i', $element->getAttribute('style'))) return null;
+        $role = 'ordinary';
+        foreach (preg_split('/\s+/', trim($element->getAttribute('class'))) as $token) {
+            if (!preg_match('~(?:^|:)!?(?:(?:col|row)-(?:span|start|end)-.*|order-.*|absolute|fixed|contents|hidden)$~D', $token)) continue;
+            if ($token !== 'col-span-full' && $token !== 'col-span-'.$columns) return null;
+            $role = 'full';
+        }
+        return $role;
+    }
+
+    private static function orphan(DOMElement $card): bool
+    {
+        if (trim($card->textContent) !== '' || $card->getElementsByTagName('svg')->length > 1) return false;
+        $safeTags = ['article', 'div', 'li', 'section', 'span', 'p', 'br', 'svg', 'g', 'path', 'circle', 'rect', 'ellipse', 'line', 'polyline', 'polygon'];
+        foreach ([$card, ...iterator_to_array($card->getElementsByTagName('*'))] as $element) {
+            if (!in_array($element->tagName, $safeTags, true)
+                || preg_match('~url\s*\(~i', $element->getAttribute('style').' '.$element->getAttribute('class'))) return false;
+            foreach (['id', 'role', 'title', 'aria-label', 'aria-labelledby', 'aria-describedby', 'href', 'src'] as $attribute) {
+                if (trim($element->getAttribute($attribute)) !== '') return false;
+            }
+            if ($element->tagName === 'svg' && !self::smallIcon($element)) return false;
+        }
+        return true;
     }
 
     private static function horizontalLayout(DOMElement $element): ?string
@@ -103,11 +172,29 @@ final class PptSmartGroundedLayout
 
     private static function smallIcon(DOMElement $svg): bool
     {
-        foreach (['width', 'height'] as $name) {
+        if (preg_match('~(?:^|;)\s*(?:(?:min-|max-)?(?:width|height)|transform|scale)\s*:~i', $svg->getAttribute('style'))) return false;
+        $known = ['w' => false, 'h' => false];
+        foreach (['w' => 'width', 'h' => 'height'] as $axis => $name) {
+            if (!$svg->hasAttribute($name)) continue;
             $value = $svg->getAttribute($name);
-            if (!preg_match('~^([\d.]+)(?:px)?$~', $value, $size) || (float)$size[1] > 64) return false;
+            if (!preg_match('~^([0-9]+(?:\.[0-9]+)?)(?:px)?$~D', $value, $size) || (float)$size[1] > 64) return false;
+            $known[$axis] = true;
         }
-        return true;
+        foreach (preg_split('/\s+/', trim($svg->getAttribute('class'))) as $token) {
+            if (preg_match('~(?:^|:)!?(?:scale-|min-[wh]-|max-[wh]-)~', $token)) return false;
+            if (!preg_match('~(?:^|:)!?(w|h|size)-(.+)$~D', $token, $match)) continue;
+            if (preg_match('~^\[([0-9]+(?:\.[0-9]+)?)px\]$~D', $match[2], $pixels)) {
+                $size = (float)$pixels[1];
+            } elseif (preg_match('~^[0-9]+(?:\.[0-9]+)?$~D', $match[2])) {
+                $size = 4 * (float)$match[2];
+            } else {
+                return false;
+            }
+            if ($size > 64) return false;
+            if ($match[1] !== 'h') $known['w'] = true;
+            if ($match[1] !== 'w') $known['h'] = true;
+        }
+        return $known['w'] && $known['h'];
     }
 
     private static function decorativeConnector(DOMElement $svg): bool
