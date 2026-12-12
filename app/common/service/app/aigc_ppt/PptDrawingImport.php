@@ -241,7 +241,7 @@ final class PptDrawingImport
             $stack = in_array($x->evaluate('string(c:grouping/@val)',$plot),['stacked','percentStacked'],true);
             $kind = $horizontal ? ($stack ? 'horizontal_stacked_bar' : 'horizontal_bar') : ($stack ? 'stacked_bar' : 'bar');
         }
-        $series = $labels = [];
+        $series = $labels = $colors = [];
         foreach ($x->query('c:ser',$plot) as $s) {
             $read = static function ($query) use ($x,$s): array {
                 $v = [];
@@ -253,9 +253,11 @@ final class PptDrawingImport
             };
             if (!$labels) $labels = $read('c:cat//c:pt|c:xVal//c:pt');
             $vals = $read('c:val//c:pt|c:yVal//c:pt');
+            $accent = $this->colors['accent'.(count($series)%6+1)] ?? '4F81BD';
+            $colors[] = $this->color($x,$s,'c:spPr/a:solidFill',$this->color($x,$s,'c:spPr/a:ln/a:solidFill','#'.$accent));
             $series[] = ['name'=>$x->evaluate('string(c:tx//c:v)',$s),'values'=>array_map(static fn($v)=>is_numeric($v) ? (float)$v : null,$vals)];
         }
-        return ['type'=>'chart','name'=>'chart_'.$index,'chart_type'=>$kind,'categories'=>$labels,'series'=>$series,
+        return ['type'=>'chart','name'=>'chart_'.$index,'chart_type'=>$kind,'categories'=>$labels,'series'=>$series,'colors'=>$colors,
             'legend'=>(bool)$x->query('//c:legend')->length,'title'=>$x->evaluate('string(//c:chart/c:title//a:t)')];
     }
 
