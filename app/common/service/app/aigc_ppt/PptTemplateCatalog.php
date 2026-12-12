@@ -107,10 +107,13 @@ final class PptTemplateCatalog
     private static function template(string $key): array
     {
         if (!isset(self::CATEGORIES[$key])) throw new InvalidArgumentException('未找到内置模板');
-        static $templates = [];
-        return $templates[$key] ??= json_decode(
-            (string)file_get_contents(self::root().'/'.$key.'/template.json'), true, 512, JSON_THROW_ON_ERROR
-        );
+        static $lastKey = null;
+        static $template = [];
+        if ($lastKey !== $key) {
+            $template = json_decode((string)file_get_contents(self::root().'/'.$key.'/template.json'), true, 512, JSON_THROW_ON_ERROR);
+            $lastKey = $key;
+        }
+        return $template;
     }
 
     private static function layouts(array $template): array

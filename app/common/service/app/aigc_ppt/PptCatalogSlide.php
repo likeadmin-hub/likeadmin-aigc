@@ -75,7 +75,11 @@ final class PptCatalogSlide
     {
         $slots = [];
         foreach ($profile['fields'] as $field) {
-            if ($field['id'] === $profile['title_slot'] || ($field['type'] === 'image' && $images-- <= 0)) continue;
+            if ($field['id'] === $profile['title_slot']) continue;
+            if ($field['type'] === 'image') {
+                if ($images <= 0) continue;
+                $images--;
+            }
             $slots[] = $field;
         }
         return [
@@ -207,17 +211,20 @@ PROMPT,
         if (!$series) return $empty;
         $points = array_map(static fn(string $label, float $n): array => ['label'=>$label, 'value'=>$n], $categories, $series[0]['values']);
         $data = ['chart'=>$points, 'series'=>$series];
-        if (PptStandardEvidence::issue($data, 'chart', $evidence) !== ''
-            && (count($series) > 1 || PptStandardEvidence::issue(['chart'=>$points], 'chart', $evidence) !== '')) return $empty;
+        if (PptStandardEvidence::issue($data, 'chart', $evidence) !== '') {
+            if (count($series) > 1 || PptStandardEvidence::issue(['chart'=>$points], 'chart', $evidence) !== '') return $empty;
+            if (!str_contains($evidence, $series[0]['name'])) $series[0]['name'] = '';
+        }
         return ['categories'=>$categories, 'series'=>$series];
     }
 
     private static function table(mixed $value, string $evidence): array
     {
-        if (is_array($value) && count($value) >= 2 && count($value) <= 13) {
+        if (is_array($value) && array_is_list($value) && count($value) >= 2 && count($value) <= 13) {
             $valid = true;
             foreach ($value as $row) {
-                if (!is_array($row) || count($row) < 2 || count($row) > 9 || array_filter($row, static fn(mixed $cell): bool => !is_string($cell))) $valid = false;
+                if (!is_array($row) || !array_is_list($row) || count($row) < 2 || count($row) > 9
+                    || array_filter($row, static fn(mixed $cell): bool => !is_string($cell))) $valid = false;
             }
             if ($valid && PptStandardEvidence::issue(['rows'=>$value], 'table', $evidence) === '') return $value;
         }
@@ -253,6 +260,7 @@ PROMPT,
 
     private static function sourcedNumber(mixed $value, string $evidence): ?float
     {
-        return is_numeric($value) && in_array((string)$value, PptStandardCopy::numbers($evidence), true) ? (float)$value : null;
+        return is_numeric($value) && is_finite((float)$value) && in_array((string)(float)$value, PptStandardCopy::numbers($evidence), true)
+            ? (float)$value : null;
     }
 }
