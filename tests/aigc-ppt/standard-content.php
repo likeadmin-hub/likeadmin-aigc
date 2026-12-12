@@ -239,3 +239,12 @@ if (($fallback['points'][0] ?? '') !== '就近服务是布局目标。' || isset
     throw new RuntimeException('Standard repair, fallback or market compatibility contract was lost');
 }
 echo "Standard audience copy, source claims, template geometry and asset slots passed\n";
+
+$pages = [['title'=>'交付','summary'=>'北区交付 12 件'],['title'=>'交付','summary'=>'南区交付 9 件'],['title'=>'验收','summary'=>'']];
+$issues = \app\common\service\app\aigc_ppt\PptOutlineReview::incomplete($pages, false);
+$project = static fn(array $row,int $i):array => PptStandardCopy::reviewedOutline($row,'现场签收。',['@1'=>'现场签收。']);
+$fixed = \app\common\service\app\aigc_ppt\PptOutlineReview::reviewable($pages,[['content'=>"## 验收\n已验收",'source_refs'=>[1]]],$issues,$project,'Chinese (Simplified)');
+if ($issues !== [2] || $fixed[0] !== $pages[0] || $fixed[1] !== $pages[1] || $fixed[2]['summary'] !== '现场签收。') throw new RuntimeException('Partial repair changed a valid page or lost a source reference');
+$blank = \app\common\service\app\aigc_ppt\PptOutlineReview::reviewable($pages,[],$issues,$project,'English');
+if ($blank !== $pages) throw new RuntimeException('Unverified repair filled an empty body');
+echo "Reviewable partial outlines and repeated section headings passed\n";

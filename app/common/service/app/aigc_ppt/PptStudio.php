@@ -942,28 +942,15 @@ final class PptStudio
                     PptWorkflow::put($id,$options);
                 }
                 if ($outlineOnly) {
-                    $missing = static function (array $pages) use ($options): array {
-                        $issues = [];
-                        $seen = [];
-                        foreach ($pages as $index=>$row) {
-                            if ($row['title'] === '' || isset($seen[$row['title']]) || ($row['summary'] === '' && ($index || empty($options['include_title'])))) {
-                                $issues[] = $index + 1;
-                            }
-                            $seen[$row['title']] = true;
-                        }
-                        return $issues;
-                    };
-                    if ($issues = $missing($generated)) {
+                    $issues = PptOutlineReview::incomplete($generated, !empty($options['include_title']));
+                    if ($issues) {
                         $repairUsage = [];
                         $messages = PptStandardPrompts::outline($outlineOptions, count($generated), false, $source, $generated, [], $passages);
                         $response = self::generate($project, 'ppt_outline', $messages['content'], static function () {}, $repairUsage,
-                            $messages['system']."\nReturn the complete outline in its requested order. Fix missing headings or evidence on pages ".implode(', ', $issues).'. Fill each source_refs array with IDs from the supplied material.', $outlineFormat);
+                            $messages['system']."\nReturn the complete outline in its requested order. Fix missing headings or evidence on pages ".implode(', ', array_map(static fn(int $i): int => $i+1, $issues)).'. Fill each source_refs array with IDs from the supplied material.', $outlineFormat);
                         $repaired = $response['slides'] ?? [];
-                        if (!is_array($repaired) || !array_is_list($repaired) || count($repaired) !== count($generated)) {
-                            throw new RuntimeException('模型未返回完整的逐页大纲，请重试');
-                        }
-                        foreach ($issues as $number) $generated[$number - 1] = $projector($repaired[$number - 1], $number - 1);
-                        if ($missing($generated)) throw new RuntimeException('部分页面缺少可核对的内容，请补充材料或重试');
+                        $generated = PptOutlineReview::reviewable($generated, is_array($repaired) && array_is_list($repaired) ? $repaired : [],
+                            $issues, $projector, $outlineOptions['language'] ?? '');
                         self::addUsage($options, $repairUsage);
                     }
                     $generated = PptDeck::outline($generated);

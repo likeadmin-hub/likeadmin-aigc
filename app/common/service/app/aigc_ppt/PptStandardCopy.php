@@ -97,10 +97,26 @@ TEXT;
         $heading = PptSourcePassages::resolve($heading, $passages, 100) ?: $heading;
         $heading = self::line($coverTitle ?: $heading, $evidence, 100);
         $body = is_string($body) ? preg_replace('/^\s*[-*•]\s+/mu', '', $body) : '';
-        $refs = is_array($raw['source_refs'] ?? null) ? array_filter($raw['source_refs'], static fn($v): bool => is_string($v) && isset($passages[$v])) : [];
+        $refs = [];
+        foreach ((array)($raw['source_refs'] ?? []) as $ref) {
+            if (!is_string($ref) && !is_int($ref)) continue;
+            $id = '@'.ltrim(trim((string)$ref), '@');
+            if (isset($passages[$id])) $refs[$id] = $passages[$id];
+        }
         $summary = $refs
-            ? PptCatalogCopyReview::summary(array_intersect_key($passages, array_flip($refs)), PptCatalogCopyReview::readings($evidence), 500)
+            ? PptCatalogCopyReview::summary($refs, PptCatalogCopyReview::readings($evidence), 500)
             : PptSourcePassages::resolve($body, $passages, 500);
+        if ($summary === '' && $passages) {
+            // Providers which only support JSON objects sometimes omit the citation array.
+            // Recover original statements from individual bullets; never publish the proposed paraphrase.
+            $matches = [];
+            foreach (preg_split('/\R/u', $body) ?: [] as $line) {
+                if (trim($line) === '' || str_contains($line, '|')) continue;
+                $literal = PptSourcePassages::slot($line, $passages, 500, 'description');
+                if ($literal !== '' && in_array($literal, $passages, true)) $matches[$literal] = $literal;
+            }
+            $summary = PptCatalogCopyReview::summary($matches, PptCatalogCopyReview::readings($evidence), 500);
+        }
         $summary = self::line($summary, $evidence);
         // Keep original Markdown tables visible to the structure model and to the outline editor.
         // Never promote a provider-created table or a swapped source cell into reviewed evidence.
