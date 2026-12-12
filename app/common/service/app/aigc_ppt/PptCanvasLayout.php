@@ -27,11 +27,11 @@ final class PptCanvasLayout
         $base = $slide['presenton_layout'] ?? [];
         self::require(!empty($base) && empty($slide['object_edits']) && max(strlen($previous),strlen($text)) <= 800000);
         $before = json_decode($previous,true,48);
-        self::require(is_array($before) && json_encode($before) === json_encode($base));
+        if (!is_array($before) || json_encode($before) !== json_encode($base)) throw new InvalidArgumentException('模板版式已变化，请重新打开后编辑');
         $next = json_decode($text,true,48);
         self::require(is_array($next) && !array_is_list($next));
         $frozen = array_flip(['components','elements','background']);
-        self::require(array_diff_key($next,$frozen) === array_diff_key($before,$frozen));
+        if (array_diff_key($next,$frozen) !== array_diff_key($before,$frozen)) throw new InvalidArgumentException('画布不能修改模板资源清单');
         $known = [];
         PptCatalogSlide::mapLayout($base,static function (array $node) use (&$known): array {
             if (($node['type'] ?? '') === 'image' && is_string($node['data'] ?? null)) $known[$node['data']] = true;
@@ -63,6 +63,16 @@ final class PptCanvasLayout
     }
 
     private static function field(string $key, mixed $value, mixed $old, array $known, int &$remaining, bool $item = false): void
+    {
+        try {
+            self::validateField($key,$value,$old,$known,$remaining,$item);
+        } catch (InvalidArgumentException $error) {
+            if ($error->getPrevious()) throw $error;
+            throw new InvalidArgumentException($error->getMessage().'（'.$key.'）',0,$error);
+        }
+    }
+
+    private static function validateField(string $key, mixed $value, mixed $old, array $known, int &$remaining, bool $item): void
     {
         self::require(--$remaining >= 0);
         if ($value === $old) return;
