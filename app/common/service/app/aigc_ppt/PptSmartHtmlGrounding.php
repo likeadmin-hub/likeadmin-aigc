@@ -28,6 +28,15 @@ final class PptSmartHtmlGrounding
         |(?:发售|发行|开售|上市|价格)[^。！？；]{0,12}(?:将于|随后|会后)[^。！？；]{0,12}(?:公布|发布|确定)
         |(?:每秒|每分钟)?(?:数|约)?[零〇一二两三四五六七八九十百千万亿兆点]+\s*次(?:运算|计算|推理|读写|访问)
         |(?:用|续航|运行)\s*[一二两三四五六七八九十]+(?:整)?天\s*[，,、／/]\s*充(?:电)?\s*[一二两三四五六七八九十]+次
+        |(?:全局|系统级|全场景)(?:生效|覆盖|控制)|零(?:认知负荷|操作负担)
+        |(?:内部研讨|内部讨论)(?:专用|资料)|\binternal\s+use\s+only\b
+        |(?:基于|根据|源自)[^，。！？；]{0,10}(?:用户体验研究|用户调研|用户访谈)
+        |(?:实验室|受控环境)[^，。！？；]{0,16}(?:测定|测试|实测|试验|数据|电池规格)
+        |(?:涵盖|覆盖|统一控制)[^。！？；]{0,20}(?:通知|媒体)[^。！？；]{0,16}(?:通话|铃声)
+        |(?:所有|全部|全量)[^。！？；]{0,28}(?:识别|聚类|算法|数据)[^。！？；]{0,16}(?:设备端|本地|端侧)
+        |(?:生物特征|人脸|面部|指纹|个人数据|敏感信息)[^。！？；]{0,20}(?:永不|不会|从不|不)[^。！？；]{0,12}(?:离开|上传|同步)
+        |(?:断网|飞行模式)[^。！？；]{0,14}(?:仍可|依然可以)[^。！？；]{0,24}(?:自动归档|自动同步)
+        |\b(?:network\s+upload|data\s+scope|local\s+ai\s+engine)\s*[:：]|\bdevice\s+storage\s+only\b
         |(?:毫秒|微秒|纳秒|微米|纳米)级
         |\b(?:book|reserve|order|buy|register|shop)\ now\b|\bready\ in\ (?:minutes|mins)\b
         |\b(?:certified|lab\ test(?:ing)?|available\ now|launch\ (?:date|venue)|in\ stores\ now)\b
@@ -40,6 +49,10 @@ final class PptSmartHtmlGrounding
         |(?:先进的封装工艺|全新[^，。；]{0,16}(?:工艺|模组|引擎|架构|均热板))
         |(?:通过|基于|依赖|借助)[^，。！？；]{0,16}(?:算法|技术|协议|引擎|架构|材料)[^。！？；]{0,12}(?:实现|提供|获得|保障|完成)
         |(?:实时|自动)(?:上传|冻结|报警|告警|补偿|跟踪|保存|对焦|隔离|收集|切断|恢复)|异常(?:即刻|实时|自动)提醒
+        |(?:隐私保护|安全验证|身份验证)[^。！？；]{0,14}(?:后台|静默|自动)[^。！？；]{0,12}(?:完成|执行|处理)
+        |(?:处理位置|数据存储)\s*[:：]\s*(?:本地|端侧|设备端)|(?:光学变焦|无需解锁屏幕)
+        |(?:针对|专为)[^。！？；]{0,25}(?:优化|调校)[^。！？；]{0,20}(?:待机|续航|性能)
+        |(?:侧边|侧面)(?:实体开关|物理按键|实体按钮)|(?:后续章节详解|在后续章节详细展开)|\binteractive\s+elements\s+disabled\b
         |(?:需|须|需要|必须)(?:搭配|配合|连接|安装|使用)[^，。；]{0,18}(?:固件|版本|设备|配件|客户端|订阅)
         |(?:提供|承诺|保障|保证|享有|持续)[^，。！？；]{0,22}(?:更新|保修|维保|服务年限|技术支持|终身服务)
         |(?:终身|持续多年|长达多年)[^，。！？；]{0,12}(?:更新|保修|保障|维护|服务)
@@ -54,6 +67,7 @@ final class PptSmartHtmlGrounding
     private const JS_STRING = <<<'REGEX'
 (?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')
 REGEX;
+    private const MEASURE = '~^(?<label>[\p{L}][^\d:：·]{0,25}?)\s*[:：]?\s*(?<value>[+-]?\d[\d.,]*\s*[\p{L}%‰°µ/]{1,12})$~uD';
 
     public static function deckTitle(string $title, string $evidence): string
     {
@@ -95,8 +109,9 @@ REGEX;
             $table->parentNode->removeChild($table);
             $changed = true;
         }
+        if (self::labelSiblingMeasures($root, $xpath, $evidence)) $changed = true;
         self::clean($root, $evidence, $index, $changed, $affectedParents);
-        if ($affectedParents && PptSmartGroundedLayout::compact($root, $affectedParents)) $changed = true;
+        if (PptSmartGroundedLayout::compact($root, $affectedParents)) $changed = true;
         $visible = '';
         foreach ($xpath->query('.//text()[not(ancestor::script or ancestor::style)]', $root) as $text) {
             $visible .= trim($text->textContent);
@@ -120,7 +135,9 @@ REGEX;
         // Treat inline-formatted sentences as a unit, so splitting a claim across
         // spans cannot evade the same source check applied to an unstyled sentence.
         $elements = $node->getElementsByTagName('*');
-        $plain = true;
+        // A diagram's SVG text is content, but paths and other drawing
+        // elements must survive when an unrelated label is removed.
+        $plain = !in_array($node->tagName, ['svg', 'g', 'defs', 'symbol', 'a'], true);
         foreach ($elements as $child) {
             if (!preg_match(self::BLOCKS, $child->tagName) && !in_array($child->tagName, ['script', 'style'], true)) continue;
             $plain = false;
@@ -161,17 +178,24 @@ REGEX;
         $sentences = preg_split($sentenceBoundary, $value) ?: [];
         $safe = [];
         foreach ($sentences as $sentence) {
-            $line = PptStandardCopy::line($sentence, $evidence, $max);
+            $line = PptStandardCopy::line(self::removeUnverifiedParenthetical($sentence, $evidence, $sentenceBoundary), $evidence, $max);
             if ($line === '') continue;
             $proposal = preg_match(self::PROPOSAL, (string)preg_replace('/^[“"「\s]+/u', '', $line));
             $hardFact = preg_match(self::UNSOURCED_DETAILS, $line);
             $implementation = !$proposal && preg_match(self::UNSOURCED_IMPLEMENTATION, $line);
             if (($hardFact || $implementation || !PptStandardCopy::fallbackEvidence($line, $evidence))
-                && !self::hasClaim($line, $evidence, $sentenceBoundary)) continue;
+                && !self::hasClaim($line, $evidence, $sentenceBoundary) && !self::matchesLabeledMeasure($line, $evidence)) continue;
             $safe[] = $line;
         }
         if (count($safe) === count($sentences) && self::canonical(implode('', $safe)) === self::canonical($value)) return $value;
         return implode(' ', $safe);
+    }
+
+    private static function removeUnverifiedParenthetical(string $sentence, string $evidence, string $boundary): string
+    {
+        if (!preg_match('~^(.+?)[（(]([^（）()]+)[）)]([。.!！?？]?)$~uD', trim($sentence), $parts)) return $sentence;
+        if (!preg_match(self::UNSOURCED_DETAILS, $parts[2]) || self::hasClaim($parts[2], $evidence, $boundary)) return $sentence;
+        return self::hasClaim($parts[1], $evidence, $boundary) ? trim($parts[1]).$parts[3] : $sentence;
     }
 
     private static function hasClaim(string $claim, string $evidence, string $sentenceBoundary): bool
@@ -184,6 +208,39 @@ REGEX;
                 && !preg_match(self::QUALIFIER, implode(' ', $parts))) return true;
         }
         return false;
+    }
+
+    private static function matchesLabeledMeasure(string $text, string $evidence): bool
+    {
+        [$category, $measure] = array_pad(explode(' · ', $text, 2), 2, '');
+        return $measure !== '' && preg_match(self::MEASURE, $measure, $parts)
+            && PptStandardEvidence::measureCategory($parts['label'], $parts['value'], $evidence) === $category;
+    }
+
+    private static function labelSiblingMeasures(DOMElement $root, DOMXPath $xpath, string $evidence): bool
+    {
+        if (!str_contains($evidence, '|') && !str_contains($evidence, "\t")) return false;
+        $groups = [];
+        foreach ($xpath->query('.//*[not(*) and (self::span or self::p or self::div or self::dd) and not(ancestor::table or ancestor::svg)]', $root) as $node) {
+            $text = trim($node->textContent);
+            $parent = $node->parentNode;
+            if (!preg_match(self::MEASURE, $text, $parts) || !$parent instanceof DOMElement) continue;
+            $key = spl_object_id($parent).':'.$parts['label'];
+            $groups[$key] ??= [$parent, []];
+            $groups[$key][1][] = [$node, $parts['label'], $parts['value']];
+        }
+        $changed = false;
+        foreach ($groups as [$parent, $group]) {
+            if (count($group) < 2 || count($group) !== $parent->childElementCount) continue;
+            $categories = array_map(static fn(array $item): ?string
+                => PptStandardEvidence::measureCategory($item[1], $item[2], $evidence), $group);
+            if (in_array(null, $categories, true) || count(array_unique($categories)) !== count($group)) continue;
+            foreach ($group as $i => [$node, $label, $value]) {
+                $node->textContent = $categories[$i].' · '.$label.' '.$value;
+            }
+            $changed = true;
+        }
+        return $changed;
     }
 
     private static function chartIsSourced(string $script, string $evidence): bool

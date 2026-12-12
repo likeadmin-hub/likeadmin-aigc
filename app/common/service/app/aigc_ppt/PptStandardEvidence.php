@@ -7,6 +7,20 @@ namespace app\common\service\app\aigc_ppt;
 /** Checks that Standard data layouts preserve the source's associations. */
 final class PptStandardEvidence
 {
+    public static function measureCategory(string $label, string $value, string $evidence): ?string
+    {
+        $categories = [];
+        $value = (string)preg_replace('/\s+/u', '', self::cell($value));
+        foreach (self::tables($evidence) as $table) {
+            $column = array_search(self::cell($label), $table[0], true);
+            if ($column === false || $column === 0) continue;
+            foreach (array_slice($table, 1) as $row) {
+                if ($value === preg_replace('/\s+/u', '', $row[$column])) $categories[$row[0]] = $row[0];
+            }
+        }
+        return count($categories) === 1 ? reset($categories) : null;
+    }
+
     public static function singleTable(string $evidence): array
     {
         $tables = self::tables($evidence);

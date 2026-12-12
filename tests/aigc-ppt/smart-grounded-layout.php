@@ -103,4 +103,25 @@ if (!PptSmartGroundedLayout::compact($root, [$process->getElementsByTagName('art
     throw new RuntimeException('Only decorative separators causing affected cards to wrap should release their grid cells.');
 }
 
+$document = new DOMDocument();
+@$document->loadHTML('<section><main>'
+    .'<div class="min-h-[320px]"><svg viewBox="0 0 400 200">Orphan label</svg><div><span>North range 83 km</span></div></div>'
+    .'<div class="min-h-[320px]"><svg>Another orphan</svg><svg><rect width="10" height="10"></rect></svg><p>Range 27 km</p></div>'
+    .'<div><svg aria-label="Retained accessibility text">Legacy shape</svg><span>North range 83 km</span></div>'
+    .'<div><div><h3>Why is this useful?</h3><ul><!-- grounded copy removed --></ul></div>'
+    .'<p>Use the available measurements.</p><div><h3>Reference material</h3><ol></ol></div>'
+    .'<div><h3>What is your plan?</h3><ul aria-label="User plan notes"></ul></div></div>'
+    .'</main></section>');
+$root = $document->getElementsByTagName('section')->item(0);
+$grid = $root->getElementsByTagName('main')->item(0);
+if (!PptSmartGroundedLayout::compact($root, [])
+    || $root->getElementsByTagName('svg')->length !== 2
+    || $root->getElementsByTagName('rect')->length !== 1
+    || !str_contains($grid->firstElementChild->getAttribute('style'), 'min-height:0')
+    || $grid->firstElementChild->nextElementSibling->hasAttribute('style')
+    || $root->getElementsByTagName('ul')->length !== 1 || $root->getElementsByTagName('ol')->length !== 0
+    || $root->getElementsByTagName('h3')->length !== 2 || !str_contains($root->textContent, 'Reference material')) {
+    throw new RuntimeException('Legacy blank sections and diagrams should compact without losing surviving copy or graphics.');
+}
+
 echo "Grounded reflow preserves authored copy and meaningful graphics.\n";

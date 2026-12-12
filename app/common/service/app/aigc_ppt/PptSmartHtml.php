@@ -106,7 +106,7 @@ After all slide content and all inner tags, output the literal {$complete} marke
 HTML;
         $evidenceGuidance = $conceptOnly
             ? 'This is a concept brief. Give the audience concrete situations, trade-offs and design goals. Speak about what the experience is meant to make easier. Do not imply shipped features or confirmed outcomes.'
-            : 'Carry the material facts through the deck. Keep each value paired with its original category, unit, period, baseline and qualification. Give a supported takeaway, not a new forecast. Distribute distinct facts across the deck before decorating any page. Keep supplied wording for data labels and source references.';
+            : 'Carry the material facts through the deck. Keep each value paired with its original category, unit, period, baseline and qualification. Keep the original category next to each callout value in visible HTML as well as any diagram. Discuss the use case without widening a limited capability into a compatibility, privacy, or availability guarantee. Distribute distinct facts across the deck. Keep supplied wording for data labels and source references.';
         $hasNumericEvidence = !$conceptOnly
             && preg_match_all('~\d+(?:[.,]\d+)?~u', $content."\n".($options['instructions'] ?? '')."\n".$source) >= 2;
         $visualEvidence = $hasNumericEvidence

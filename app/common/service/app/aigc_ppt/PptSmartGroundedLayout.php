@@ -13,9 +13,11 @@ final class PptSmartGroundedLayout
 {
     public static function compact(DOMElement $root, array $affectedParents): bool
     {
-        if ($affectedParents === []) return false;
         $xpath = new DOMXPath($root->ownerDocument);
         $pruned = self::pruneEmptyListRows($root, $affectedParents);
+        $pruned = self::pruneEmptyLists($xpath, $root) || $pruned;
+        $pruned = self::pruneTextOnlySvg($xpath, $root) || $pruned;
+        if ($affectedParents === []) return $pruned;
         $pruned = self::pruneOverflowingSeparators($root, $affectedParents) || $pruned;
         $pruned = self::pruneOrphans($root, $affectedParents) || $pruned;
         $plans = [];
@@ -48,6 +50,53 @@ final class PptSmartGroundedLayout
                     $changed = true;
                 }
                 break;
+            }
+        }
+        return $changed;
+    }
+
+    private static function pruneEmptyLists(DOMXPath $xpath, DOMElement $root): bool
+    {
+        $changed = false;
+        foreach (iterator_to_array($xpath->query('.//*[self::ul or self::ol][not(*) and not(normalize-space(.))]', $root)) as $list) {
+            if (self::hasReference($list)) continue;
+            $section = $list->parentNode;
+            if (!$section instanceof DOMElement) continue;
+            $heading = $section->firstElementChild;
+            $column = $section->parentNode;
+            // Drop a question without an answer when it is its own subsection and surrounding copy remains.
+            if ($section->tagName === 'div' && $section->childElementCount === 2 && !self::hasReference($section)
+                && $heading !== $list && preg_match('~^h[3-6]$~', $heading->tagName)
+                && !self::hasReference($heading) && preg_match('~[?？]$~u', trim($heading->textContent))
+                && trim($section->textContent) === trim($heading->textContent)
+                && $column instanceof DOMElement && $column !== $root
+                && trim($column->textContent) !== trim($section->textContent)) {
+                $column->removeChild($section);
+            } else {
+                $section->removeChild($list);
+            }
+            $changed = true;
+        }
+        return $changed;
+    }
+
+    private static function pruneTextOnlySvg(DOMXPath $xpath, DOMElement $root): bool
+    {
+        $changed = false;
+        foreach (iterator_to_array($xpath->query('.//svg[not(*) and normalize-space(.)]', $root)) as $svg) {
+            $container = $svg->parentNode;
+            if (!$container instanceof DOMElement || $container === $root || self::hasReference($svg)) continue;
+            $copy = '';
+            foreach ($xpath->query('.//text()[normalize-space(.) and not(ancestor::svg or ancestor::script or ancestor::style or ancestor::*[@aria-hidden="true" or @data-decorative="true"])]', $container) as $text) {
+                $copy .= ' '.$text->textContent;
+            }
+            if ($copy === '') continue;
+            $container->removeChild($svg);
+            $changed = true;
+            if (PptStandardCopy::numbers($copy) && $xpath->query('.//*[self::svg or self::img or self::canvas or self::video or self::table]', $container)->length === 0
+                && (preg_match('~(?:^|[\s:])!?min-h-~', $container->getAttribute('class'))
+                    || preg_match('~(?:^|;)\s*min-height\s*:~i', $container->getAttribute('style')))) {
+                self::style($container, 'min-height:0');
             }
         }
         return $changed;
@@ -176,12 +225,19 @@ final class PptSmartGroundedLayout
         foreach ([$card, ...iterator_to_array($card->getElementsByTagName('*'))] as $element) {
             if (!in_array($element->tagName, $safeTags, true)
                 || preg_match('~url\s*\(~i', $element->getAttribute('style').' '.$element->getAttribute('class'))) return false;
-            foreach (['id', 'role', 'title', 'aria-label', 'aria-labelledby', 'aria-describedby', 'href', 'src'] as $attribute) {
-                if (trim($element->getAttribute($attribute)) !== '') return false;
-            }
+            if (self::hasReference($element)) return false;
             if ($element->tagName === 'svg' && !self::smallIcon($element)) return false;
         }
         return true;
+    }
+
+    private static function hasReference(DOMElement $element): bool
+    {
+        foreach ($element->attributes as $attribute) {
+            if (trim($attribute->value) !== ''
+                && preg_match('~^(?:id$|role$|title$|src$|href$|aria-(?!hidden$)|data-(?!decorative$))~i', $attribute->name)) return true;
+        }
+        return false;
     }
 
     private static function horizontalLayout(DOMElement $element): ?string
