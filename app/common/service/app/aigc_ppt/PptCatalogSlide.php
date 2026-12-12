@@ -235,10 +235,11 @@ PROMPT,
             } elseif ($type === 'table') {
                 $rows = $exhibits['table'] ?: self::table($value, $evidence);
                 $element['columns'] = self::cells($element['columns'] ?? [], $rows[0] ?? []);
-                $sourceStyle = $element['rows'][0] ?? [];
-                $rowStyles = is_array($sourceStyle['cells'] ?? null) ? $sourceStyle['cells'] : $sourceStyle;
+                $styles = $element['rows'] ?? [];
                 $element['rows'] = [];
-                foreach (array_slice($rows, 1) as $row) {
+                foreach (array_slice($rows, 1) as $i=>$row) {
+                    $sourceStyle = $styles[$i] ?? end($styles) ?: [];
+                    $rowStyles = $sourceStyle['cells'] ?? $sourceStyle;
                     $cells = self::cells($rowStyles, $row);
                     $element['rows'][] = isset($sourceStyle['cells']) ? array_replace($sourceStyle, ['cells'=>$cells]) : $cells;
                 }

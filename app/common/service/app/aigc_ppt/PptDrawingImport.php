@@ -140,6 +140,9 @@ final class PptDrawingImport
             if (!$base['rotation']) {
                 foreach ($children as $child) {
                     $child['position']['x'] += $px; $child['position']['y'] += $py;
+                    foreach ($child['points'] ?? [] as $i=>$point) {
+                        $child['points'][$i] = ['x'=>$point['x']+$px,'y'=>$point['y']+$py];
+                    }
                     $out[] = $child;
                 }
             } else $out[] = $base + ['type'=>'group','children'=>$children,'name'=>'object_group'];
@@ -166,7 +169,11 @@ final class PptDrawingImport
                         'color'=>['color'=>$this->color($x,$cell,'a:tcPr/a:solidFill','transparent')]];
                     $rows[] = $cells;
                 }
-                if ($rows) $out[] = $base + ['type'=>'table','name'=>'table_'.count($out),'columns'=>array_shift($rows),'rows'=>$rows];
+                $widths = $heights = [];
+                foreach ($x->query('a:tblGrid/a:gridCol',$table) as $col) $widths[] = round((float)$col->getAttribute('w')*$sx,3);
+                foreach ($x->query('a:tr',$table) as $row) $heights[] = round((float)$row->getAttribute('h')*$sy,3);
+                if ($rows) $out[] = $base + ['type'=>'table','name'=>'table_'.count($out),'columns'=>array_shift($rows),
+                    'rows'=>$rows,'column_widths'=>$widths,'row_heights'=>$heights];
             } else {
                 $chart = $x->query('.//c:chart',$s)->item(0);
                 $link = $links[$chart?->getAttributeNS(self::NS['r'],'id') ?? ''] ?? [];

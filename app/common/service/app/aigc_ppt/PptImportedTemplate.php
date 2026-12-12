@@ -13,7 +13,9 @@ final class PptImportedTemplate
     public static function upload(int $tenant, int $user, $file): array
     {
         $template = PptInput::template($file, static fn($bytes,$ext)=>self::store($tenant,$user,$bytes,$ext));
-        $pages = $template['native_pages'];
+        $pages = array_values(array_filter($template['native_pages'], static fn($page)=>PptCatalogSlide::profile($page)['fields'] !== []));
+        if (!$pages) throw new InvalidArgumentException('此模板没有可替换的文字、图表或表格');
+        if (count($pages) < count($template['native_pages'])) $template['import_warnings'][] = '已略过没有可替换内容的页面';
         unset($template['native_pages']);
         if ($pages) {
             $json = json_encode($pages,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
