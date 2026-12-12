@@ -1294,16 +1294,8 @@ final class PptStudio
                 if ($copy !== '') $reviewedText[$idSlot] = $copy;
             }
         }
-        if ($steps) {
-            $fields = array_values(array_filter($profile['fields'], static fn(array $f): bool =>
-                $f['type'] === 'text' && preg_match('/^(?:step|stage)_heading$/i', $f['name'])));
-            if (count($fields) === count($steps)) {
-                foreach ($fields as $i=>$field) {
-                    if (mb_strlen($steps[$i]) <= $field['max']) $reviewedText[$field['id']] = $steps[$i];
-                }
-            }
-        }
         $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages, $reviewedText);
+        $slide['presenton_layout'] = PptCatalogNarrative::finish($slide['presenton_layout'], $outline[$page], $evidence, $sourcePassages);
         $slide['layout'] = $outline[$page]['layout'];
 
         return Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage): bool {

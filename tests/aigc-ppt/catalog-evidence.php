@@ -208,3 +208,21 @@ $result = PptCatalogSlide::fill($stepLayout,PptCatalogSlide::profile($stepLayout
 $rendered = json_encode($result);
 expectCatalogEvidence(substr_count($rendered, '"name":"step_heading"') === 2 && str_contains($rendered, '"text":"01"')
     && str_contains($rendered, '"text":"02"'), 'Recover exactly the original number of step groups even from an empty response.');
+
+$matrix = "区域|入馆人数|开放天数\n北馆|24|4\n南馆|18|3";
+$chart = ['type'=>'chart','categories'=>['北馆','南馆'],'series'=>[['name'=>'入馆人数','values'=>[24,18]]]];
+$node = static fn(string $name, string $text):array => ['type'=>'text','name'=>$name,'max_length'=>100,'runs'=>[['text'=>$text]]];
+$pair = ['type'=>'group','children'=>[$node('panel_heading','质量显著提高'),$node('summary_description','')]];
+$testLayout = ['elements'=>[$chart,['type'=>'flex','children'=>[$pair,$pair]]]];
+$finish = static fn(array $l,array $o,string $s):array => \app\common\service\app\aigc_ppt\PptCatalogNarrative::finish($l,$o,$s,
+    \app\common\service\app\aigc_ppt\PptSourcePassages::collect([], $s));
+$done = $finish($testLayout, ['title'=>'场馆'], $matrix);
+$cards = $done['elements'][1]['children'];
+expectCatalogEvidence(count($cards) === 1 && $cards[0]['children'][1]['runs'][0]['text'] === '入馆人数：北馆为24，南馆为18。'
+    && $done === $finish($done,['title'=>'场馆'],$matrix), 'Chart captions must bind to the actual native series and omit unbacked repeat cards.');
+$source = "前期团队已更新索引。\n下季重点工作：更新索引，核查目录。";
+$outline = ['title'=>'下季工作','summary'=>$source];
+$done = $finish($result['presenton_layout'],$outline,$source);
+$text = json_encode($done,JSON_UNESCAPED_UNICODE);
+expectCatalogEvidence(str_contains($text,'前期团队已更新索引。') && str_contains($text,'下季重点工作：核查目录。'),
+    'A step must use its own supporting background or its scoped source action, even with an empty model description.');

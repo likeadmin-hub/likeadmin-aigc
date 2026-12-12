@@ -103,6 +103,20 @@ TEXT,
                 if (mb_stripos($source, $qualifier) !== false && mb_stripos($text, $qualifier) === false) return '';
             }
         }
+        // A valid reference ID is not sufficient to establish a new actor, mechanism or outcome.
+        // Keep grammatical glue and reordering, but require substantive phrases in the cited text.
+        $plain = preg_replace('/(?:备有|设有|其中|分别|包括|列入|将会|可以|则为|的是|的一项|的|了|将|是|为|与|在)/u', ' ', $text);
+        preg_match_all('/\p{Han}{2,}|[a-zA-Z]{3,}/u', $plain, $terms);
+        foreach ($terms[0] as $term) {
+            if (mb_stripos($source, $term) !== false) continue;
+            if (preg_match('/^[a-z]/i', $term)) {
+                if (!in_array(strtolower($term), ['the','and','with','that','are','was','were','for','will','this','also','from','next'], true)) return '';
+                continue;
+            }
+            for ($i = 0; $i < mb_strlen($term)-1; ++$i) {
+                if (mb_strpos($source, mb_substr($term, $i, 2)) === false) return '';
+            }
+        }
         return PptStandardCopy::line($text, $source, $max);
     }
 }
