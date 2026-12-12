@@ -77,25 +77,25 @@ final class PptCanvasLayout
         self::require(--$remaining >= 0);
         if ($value === $old) return;
         if (in_array($key,self::SEQUENCES,true) && !$item) {
-            self::require(is_array($value) && array_is_list($value) && count($value)<=512);
+            if (!is_array($value) || !array_is_list($value) || count($value)>512) throw new InvalidArgumentException('Invalid scene sequence');
             foreach ($value as $i=>$child) self::field($key,$child,is_array($old) ? ($old[$i] ?? null) : null,$known,$remaining,true);
             return;
         }
         if ($item && in_array($key,['components','elements','children','runs','points','series'],true)) {
-            self::require(is_array($value) && !array_is_list($value));
+            if (!is_array($value) || array_is_list($value)) throw new InvalidArgumentException('Expected an editor object');
             if ($key==='components') self::require(isset($value['elements']) && is_array($value['elements']));
-            if ($key==='elements' || $key==='children') self::require(in_array($value['type'] ?? '',self::NODES,true));
+            if (($key==='elements' || $key==='children') && !in_array($value['type'] ?? '',self::NODES,true)) throw new InvalidArgumentException('Unsupported scene node type');
             if ($key==='runs') self::require(is_string($value['text'] ?? null));
         }
         if (is_array($value)) {
             $compound = in_array($key,self::RECORDS,true) || $item || in_array($key,['data','background'],true) || is_array($old);
-            self::require($compound && count($value)<=512);
+            if (!$compound || count($value)>512) throw new InvalidArgumentException('Unexpected scene record');
             foreach ($value as $prop=>$entry) {
                 if (is_int($prop)) {
                     self::require($item && in_array($key,['cells','rows','items','columns'],true));
                     self::field($key,$entry,is_array($old) ? ($old[$prop] ?? null) : null,$known,$remaining,true);
                 } else {
-                    self::require((bool)preg_match('/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/D',$prop));
+                    if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/D',$prop)) throw new InvalidArgumentException('Invalid scene property name');
                     self::field($prop,$entry,is_array($old) ? ($old[$prop] ?? null) : null,$known,$remaining);
                 }
             }
