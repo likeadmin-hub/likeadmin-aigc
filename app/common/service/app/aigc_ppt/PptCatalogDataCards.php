@@ -20,7 +20,11 @@ final class PptCatalogDataCards
             if (!$chart) continue;
             $details = [];
             foreach ($categories as $i=>$category) $details[] = $category.' '.$row[$i+1];
-            $facts[] = ['label'=>$row[0], 'text'=>implode(' · ', $details), 'chart'=>$chart];
+            $units = array_map(static function (string $heading): string {
+                return preg_match('/[(（]([^()（）]+)[)）]$/u', $heading, $m) ? $m[1] : '';
+            }, $categories);
+            $facts[] = ['label'=>$row[0], 'text'=>implode(' · ', $details),
+                'chart'=>count(array_unique($units)) === 1 ? $chart : []];
         }
         if (!$facts) return $layout;
         $fill = static function (array &$node, array $fact) use (&$fill): void {
@@ -34,7 +38,7 @@ final class PptCatalogDataCards
                     $node['runs'] = [array_replace($node['runs'][0] ?? [], ['text'=>$value])];
                 }
             } elseif (($node['type'] ?? '') === 'chart' && empty($node['series'])
-                && in_array($node['chart_type'] ?? '', ['line','bar','horizontal_bar','area'], true)) {
+                && $fact['chart'] && in_array($node['chart_type'] ?? '', ['line','bar','horizontal_bar','area'], true)) {
                 $node['categories'] = $fact['chart']['categories'];
                 $node['series'] = $fact['chart']['series'];
             }
@@ -43,19 +47,35 @@ final class PptCatalogDataCards
             }
             if (isset($node['child'])) $fill($node['child'], $fact);
         };
-        $visit = static function (array &$node) use (&$visit, $fill, $facts): void {
+        $text = static function (array $node) use (&$text): array {
+            $lines = [];
+            if (($node['type'] ?? '') === 'text') {
+                $copy = trim(implode('', array_column($node['runs'] ?? [], 'text')));
+                if ($copy !== '') $lines[] = $copy;
+            }
+            foreach (['children','elements'] as $key) foreach ($node[$key] ?? [] as $child) array_push($lines, ...$text($child));
+            if (isset($node['child'])) array_push($lines, ...$text($node['child']));
+            return $lines;
+        };
+        $visit = static function (array &$node) use (&$visit, $fill, $text, $facts, $topic): void {
             foreach (['elements','children'] as $key) {
                 if (!isset($node[$key])) continue;
                 $card = 0;
                 foreach ($node[$key] as &$child) {
                     if (preg_match('/^(?:metric|summary)_(?:item|card)_\d+$/i', $child['name'] ?? '') && isset($facts[$card])) {
-                        $fill($child, $facts[$card++]);
+                        $fact = $facts[$card++];
+                        // Other valid data or editorial copy in this card belongs to the model.
+                        $current = $text($child);
+                        $compatible = !array_filter($current, static fn(string $v): bool =>
+                            !str_contains($fact['label'].' '.$fact['text'], $v) && $v !== trim($topic));
+                        if ($compatible) $fill($child, $fact);
                     } else $visit($child);
                 }
             }
             if (isset($node['child'])) $visit($node['child']);
         };
-        foreach ($layout['components'] as &$component) $visit($component);
+        if (isset($layout['components'])) foreach ($layout['components'] as &$component) $visit($component);
+        if (isset($layout['elements'])) $visit($layout);
         return $layout;
     }
 }

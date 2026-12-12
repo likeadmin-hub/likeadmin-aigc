@@ -153,3 +153,13 @@ expectCatalogEvidence(\app\common\service\app\aigc_ppt\PptSourcePassages::slot('
 expectCatalogEvidence(\app\common\service\app\aigc_ppt\PptSourcePassages::slot('本期到访录得16人', $slots, 80, 'item_description') === $slots['@3']
     && \app\common\service\app\aigc_ppt\PptSourcePassages::slot('增长到99人', $slots, 80, 'item_description') === '',
     'Retain the exact category when putting a supported numeric fact back into a native card.');
+
+$card = ['name'=>'metric_item_1', 'children'=>[
+    ['type'=>'text','name'=>'card_heading','runs'=>[]], ['type'=>'text','name'=>'card_description','runs'=>[]],
+]];
+$matrix = "Measure|Jan|Feb\nVisitors|12|18\nOrders|5|7";
+$completed = \app\common\service\app\aigc_ppt\PptCatalogDataCards::complete(
+    ['components'=>[['elements'=>[$card, array_replace($card,['name'=>'metric_item_2'])]]]], ['title'=>'Overview'], $matrix);
+$cards = $completed['components'][0]['elements'];
+expectCatalogEvidence($cards[0]['children'][0]['runs'][0]['text'] === 'Visitors'
+    && $cards[1]['children'][1]['runs'][0]['text'] === 'Jan 5 · Feb 7', 'Editable metric cards must retain the original source row and periods.');
