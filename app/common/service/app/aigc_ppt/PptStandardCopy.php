@@ -89,7 +89,7 @@ TEXT;
         $heading = $raw['title'] ?? '';
         $body = $raw['summary'] ?? '';
         if (is_string($raw['content'] ?? null)) {
-            $lines = preg_split('/\R/u', trim($raw['content']), 2);
+            $lines = preg_split('/\R/u', trim(str_replace('\n', "\n", $raw['content'])), 2);
             $heading = preg_replace('/^#{1,6}\s*/u', '', $lines[0]);
             $body = $lines[1] ?? '';
         }
@@ -97,7 +97,8 @@ TEXT;
         $heading = PptSourcePassages::resolve($heading, $passages, 100) ?: $heading;
         $heading = self::line($coverTitle ?: $heading, $evidence, 100);
         $body = is_string($body) ? preg_replace('/^\s*[-*•]\s+/mu', '', $body) : '';
-        $summary = self::line(PptSourcePassages::resolve($body, $passages, 500), $evidence);
+        $refs = is_array($raw['source_refs'] ?? null) ? array_filter($raw['source_refs'], static fn($v): bool => is_string($v) && isset($passages[$v])) : [];
+        $summary = self::line(PptSourcePassages::resolve($refs ? implode("\n", $refs) : $body, $passages, 500), $evidence);
         return ['title'=>$heading, 'summary'=>$summary, 'layout'=>'list'];
     }
 

@@ -895,14 +895,16 @@ final class PptStudio
                     if ($completed) Db::name(PptWorkflow::TABLE)->where('project_id',$id)->update(['progress' => self::json(['attempt' => $attempt,'rows' => $preview])]);
                 };
                 $usage = [];
+                $outlineFormat = $outlineOnly ? PptStandardSchema::responseFormat($outlinePrompt['schema'],
+                    MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model'])) : [];
                 $data = self::generate($project,$outlineOnly ? 'ppt_outline' : 'ppt_content',
-                    $outlinePrompt['content'] ?? $prompt,$onEvent,$usage,$outlinePrompt['system'] ?? null);
+                    $outlinePrompt['content'] ?? $prompt,$onEvent,$usage,$outlinePrompt['system'] ?? null,$outlineFormat);
                 $raw = $data['slides'] ?? null;
                 if ($outlineOnly && !$auto && is_array($raw) && array_is_list($raw) && $raw && count($raw) < $count) {
                     $prefix = array_map($projector, $raw, array_keys($raw));
                     $repair = PptStandardPrompts::outline($outlineOptions, $count, false, $source, $outline, $prefix, $passages);
                     $repairUsage = [];
-                    $extra = self::generate($project, 'ppt_outline', $repair['content'], static function () {}, $repairUsage, $repair['system']);
+                    $extra = self::generate($project, 'ppt_outline', $repair['content'], static function () {}, $repairUsage, $repair['system'], $outlineFormat['type'] === 'json_schema' ? array_replace($outlineFormat, ['json_schema'=>array_replace($outlineFormat['json_schema'], ['schema'=>$repair['schema']])]) : $outlineFormat);
                     if (is_array($extra['slides'] ?? null) && array_is_list($extra['slides'])) $raw = [...$raw, ...$extra['slides']];
                     foreach ($repairUsage as $side => $tokens) $usage[$side] = ($usage[$side] ?? 0) + $tokens;
                 }
@@ -955,7 +957,7 @@ final class PptStudio
                         $repairUsage = [];
                         $messages = PptStandardPrompts::outline($outlineOptions, count($generated), false, $source, $generated, [], $passages);
                         $response = self::generate($project, 'ppt_outline', $messages['content'], static function () {}, $repairUsage,
-                            $messages['system']."\nReturn the complete outline in its requested order. Fix missing headings or evidence on pages ".implode(', ', $issues).'. Use source reference IDs for their body when supplied.');
+                            $messages['system']."\nReturn the complete outline in its requested order. Fix missing headings or evidence on pages ".implode(', ', $issues).'. Fill each source_refs array with IDs from the supplied material.', $outlineFormat);
                         $repaired = $response['slides'] ?? [];
                         if (!is_array($repaired) || !array_is_list($repaired) || count($repaired) !== count($generated)) {
                             throw new RuntimeException('模型未返回完整的逐页大纲，请重试');

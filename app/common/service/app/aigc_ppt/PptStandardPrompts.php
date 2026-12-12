@@ -33,9 +33,16 @@ final class PptStandardPrompts
             $system .= "\nThe accepted prefix is immutable. Only write slides {$start} through {$count}. Continue the sequence and finish the story. Do not repeat the title page, contents page, or any accepted topic.";
         }
         $concept = PptStandardCopy::conceptBrief($options, $source);
+        $rowSchema = ['type'=>'object', 'additionalProperties'=>false, 'properties'=>['content'=>['type'=>'string']], 'required'=>['content']];
+        if ($passages) {
+            $rowSchema['properties']['source_refs'] = ['type'=>'array', 'items'=>['type'=>'string', 'enum'=>array_keys($passages)], 'minItems'=>1];
+            $rowSchema['required'][] = 'source_refs';
+        }
+        $schema = ['type'=>'object', 'properties'=>['title'=>['type'=>'string'], 'slides'=>['type'=>'array', 'items'=>$rowSchema,
+            'minItems'=>$auto ? $minimum : $required, 'maxItems'=>$required]], 'required'=>['title', 'slides'], 'additionalProperties'=>false];
         return self::messages($system."\n".PptCreationIntent::guidance($options)."\n".PptStandardCopy::RULES.self::conceptRules($concept)
-            .($passages ? "\nWrite a concise topical heading for each page in your own words. For the body only, cite the relevant source_passages using their @ references on separate lines. Keep the original associations between measures, categories and units. Do not use creation instructions as evidence." : ''), [
-            'source_passages'=>$passages,
+            .($passages ? "\nWrite a concise topical heading for each page in your own words. Write the Markdown body naturally. Separately populate the required source_refs array for each slide with the IDs of the complete source statements and labeled values supporting its body. Use these private IDs only in source_refs. Keep the original associations between measures, categories and units. Do not use creation instructions as evidence." : ''), [
+            'response_schema'=>$schema, 'source_passages'=>$passages,
             'number_of_slides' => $auto ? "Choose between {$minimum} and {$count} slides" : $required,
             'language' => self::language($options),
             'tone' => $options['tone'] ?? '',
@@ -50,7 +57,7 @@ final class PptStandardPrompts
             'original_user_request' => $options['original_prompt'] ?? '',
             'source_material' => self::referenceMaterial($options, $source),
             'concept_copy_requirements' => $concept ? self::CONCEPT_COPY : '',
-        ]);
+        ]) + ['schema'=>$schema];
     }
 
     public static function structure(array $options, array $outline, array $layouts, string $source, int $imageSlots): array
