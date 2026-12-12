@@ -163,13 +163,15 @@ final class PptStudio
             $page = (int)($input['page'] ?? -1);
             $slides = self::decode($project['slides']);
             if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset($slides[$page])) throw new InvalidArgumentException('请选择已生成的页面');
-            if (isset($slides[$page]['presenton_layout'])) throw new InvalidArgumentException('请导出可编辑 PPTX 后修改该模板稿');
             $target = $input['target'] ?? '';
             if (!is_string($target)) throw new InvalidArgumentException('所选元素已变化，请重新选择');
             $options = PptWorkflow::get($id);
             $html = isset($slides[$page]['html']);
-            $standardEditor = !$html && !empty($options['standard_schema']);
-            if ($html) {
+            $catalog = isset($slides[$page]['presenton_layout']);
+            $standardEditor = !$html && !$catalog && !empty($options['standard_schema']);
+            if ($catalog) {
+                PptCatalogEditAgent::target($slides[$page], $target);
+            } elseif ($html) {
                 if (str_starts_with($target, 'html:')) PptSmartHtmlAgent::selection($slides[$page]['html'], substr($target, 5));
                 elseif (!in_array($target, ['', 'page'], true)) throw new InvalidArgumentException('所选元素已变化，请重新选择');
             } elseif ($standardEditor) {
@@ -177,7 +179,7 @@ final class PptStudio
             } else {
                 PptEditAgent::target($slides[$page], $target);
             }
-            if ($html || $standardEditor) MarketTextModelRuntimeService::resolveAgentModel($tenant, $project['model']);
+            if ($html || $standardEditor || $catalog) MarketTextModelRuntimeService::resolveAgentModel($tenant, $project['model']);
             self::precheck($tenant,$user,$project['model']);
             $options['agent_request'] = ['page'=>$page,'target'=>$target,'message'=>PptDeck::text($input['instruction'] ?? '',800,true),'previous_phase'=>$project['phase']];
             if ($html || $standardEditor) {
@@ -204,13 +206,18 @@ final class PptStudio
         $values = ['phase'=>$request['previous_phase'],'status'=>'success'];
         $tools = [];
         try {
-            $limit = max((int)$project['page_count'],PptPolicy::detail((int)$project['tenant_id'])['max_pages']);
-            $outline = self::decode($project['outline']);
-            foreach ($slides as $index => &$slide) $slide['summary'] = $outline[$index]['summary'] ?? ($slide['subtitle'] ?? '');
-            unset($slide);
+            $catalog = isset($slides[$request['page']]['presenton_layout']);
+            if (!$catalog) {
+                $limit = max((int)$project['page_count'],PptPolicy::detail((int)$project['tenant_id'])['max_pages']);
+                $outline = self::decode($project['outline']);
+                foreach ($slides as $index => &$slide) $slide['summary'] = $outline[$index]['summary'] ?? ($slide['subtitle'] ?? '');
+                unset($slide);
+            }
             $html = isset($slides[0]['html']);
             $standard = !$html && !empty($options['standard_schema']);
-            if ($html) {
+            if ($catalog) {
+                $reply = PptCatalogEditAgent::run($project, $options, $slides);
+            } elseif ($html) {
                 $reply = PptSmartHtmlAgent::run($project, $options, $slides, $limit);
             } elseif ($standard) {
                 $reply = PptStandardEditAgent::run($project, $options, $slides, $limit);
@@ -220,7 +227,9 @@ final class PptStudio
             }
             $message = $reply['message'];
             $tools = $reply['tools'];
-            if ($reply['changed']) {
+            if ($reply['changed'] && $catalog) {
+                $values = self::catalogEditValues($project, $slides, $reply['slides']);
+            } elseif ($reply['changed']) {
                 $slides = $reply['slides'];
                 $outline = PptDeck::outline($slides);
                 foreach ($slides as &$slide) unset($slide['summary']);
@@ -360,7 +369,13 @@ final class PptStudio
             if (in_array($project['stage'],['template','design'],true)) throw new InvalidArgumentException('请先完成模板选择');
             $previous = self::decode($project['slides']);
             if (isset($previous[0]['html'])) return self::saveSmartHtml($project, $rows, $previous);
-            if (isset($previous[0]['presenton_layout'])) throw new InvalidArgumentException('请导出可编辑 PPTX 后修改该模板稿');
+            if (isset($previous[0]['presenton_layout'])) {
+                $slides = PptCatalogEdit::applyRows($previous, $rows);
+                if ($slides === $previous) return self::view($project);
+                $values = self::catalogEditValues($project, $previous, $slides) + ['attempt'=>$revision+1];
+                self::update($id, $revision, $values);
+                return self::view(array_replace($project, $values));
+            }
             $outline = PptDeck::outline($rows);
             if (count($outline) > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
             $values = ['attempt' => $revision+1, 'title' => $outline[0]['title'], 'outline' => self::json($outline), 'page_count' => count($outline)];
@@ -380,6 +395,19 @@ final class PptStudio
             self::update($id,$revision,$values);
             return self::view(array_replace($project,$values));
         });
+    }
+
+    private static function catalogEditValues(array $project, array $previous, array $slides): array
+    {
+        $originalOutline = $outline = self::decode($project['outline']);
+        $values = ['status'=>'success','phase'=>'edited','result'=>'{}','slides'=>self::json($slides)];
+        foreach ($slides as $index=>$slide) {
+            if ($slide['title'] === $previous[$index]['title']) continue;
+            if (isset($outline[$index])) $outline[$index]['title'] = $slide['title'];
+            if ($index === 0) $values['title'] = $slide['title'];
+        }
+        if ($outline !== $originalOutline) $values['outline'] = self::json($outline);
+        return $values;
     }
 
     private static function saveSmartHtml(array $project, array $rows, array $previous): array

@@ -12,7 +12,8 @@ final class PptCatalogSlide
     public static function profile(array $layout): array
     {
         $fields = [];
-        self::mapLayout($layout, static function (array $element, string $slot) use (&$fields): array {
+        $textPaths = [];
+        self::mapLayout($layout, static function (array $element, string $slot, string $path) use (&$fields, &$textPaths): array {
             $type = $element['type'] ?? '';
             if (!empty($element['decorative'])) return $element;
             $name = (string)($element['name'] ?? '');
@@ -20,6 +21,7 @@ final class PptCatalogSlide
             $data = $element['data'] ?? [];
             if ($type === 'text') {
                 $field['max'] = max(1, min(450, (int)($element['max_length'] ?? 120)));
+                $textPaths[$slot] = $path.'.runs.0.text';
             } elseif ($type === 'text-list') {
                 $field['max'] = max(1, min(220, (int)($element['max_item_length'] ?? 110)));
                 $field['count'] = max(1, min(10, (int)($element['max_items'] ?? count($element['items'] ?? []) ?: 3)));
@@ -66,7 +68,7 @@ final class PptCatalogSlide
         }
         return [
             'id'=>$name, 'description'=>mb_substr($description, 0, 200), 'role'=>$role, 'layout'=>$kind,
-            'fields'=>$fields, 'title_slot'=>$title,
+            'fields'=>$fields, 'title_slot'=>$title, 'title_path'=>$textPaths[$title] ?? '',
             'images'=>count(array_filter($fields, static fn(array $field): bool => $field['type'] === 'image')),
         ];
     }
@@ -162,15 +164,20 @@ PROMPT,
     private static function mapLayout(array $layout, callable $map): array
     {
         $next = 0;
-        $visit = static function (array $element) use (&$visit, &$next, $map): array {
-            if (isset($element['type'])) $element = $map($element, 'slot-'.(++$next));
+        $visit = static function (array $element, string $path) use (&$visit, &$next, $map): array {
+            if (isset($element['type'])) $element = $map($element, 'slot-'.(++$next), $path);
             foreach (['elements', 'children'] as $children) {
-                if (is_array($element[$children] ?? null)) $element[$children] = array_map($visit, $element[$children]);
+                if (!is_array($element[$children] ?? null)) continue;
+                foreach ($element[$children] as $index=>$child) {
+                    $element[$children][$index] = $visit($child, "$path.$children.$index");
+                }
             }
-            if (is_array($element['child'] ?? null)) $element['child'] = $visit($element['child']);
+            if (is_array($element['child'] ?? null)) $element['child'] = $visit($element['child'], $path.'.child');
             return $element;
         };
-        $layout['components'] = array_map($visit, $layout['components'] ?? []);
+        foreach ($layout['components'] ?? [] as $index=>$component) {
+            $layout['components'][$index] = $visit($component, 'components.'.$index);
+        }
         return $layout;
     }
 

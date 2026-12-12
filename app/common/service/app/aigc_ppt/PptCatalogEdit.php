@@ -1,0 +1,151 @@
+<?php
+
+declare(strict_types=1);
+
+namespace app\common\service\app\aigc_ppt;
+
+use InvalidArgumentException;
+
+/** Maps a selected Template V2 text or label to an existing field in the saved slide. */
+final class PptCatalogEdit
+{
+    private const PREFIX = 'catalog:';
+    private const SELECTION_ERROR = '所选元素已变化，请重新选择';
+
+    public static function target(string $target): string
+    {
+        if (!str_starts_with($target, self::PREFIX) || strlen($target) > 600) {
+            throw new InvalidArgumentException(self::SELECTION_ERROR);
+        }
+        return substr($target, strlen(self::PREFIX));
+    }
+
+    public static function fields(array $slide): array
+    {
+        return array_column(self::editable($slide['presenton_layout'] ?? []), 'text', 'path');
+    }
+
+    /** A copy is validated before the caller commits the revision. No client geometry or asset data is accepted. */
+    public static function applyRows(array $slides, array $patches): array
+    {
+        if (!array_is_list($patches) || $patches === [] || count($patches) > 96) {
+            throw new InvalidArgumentException('请选择要保存的模板文字');
+        }
+        $visited = [];
+        foreach ($patches as $patch) {
+            if (!is_array($patch) || count($patch) !== 4 || !is_int($patch['index'] ?? null)
+                || !is_string($patch['target'] ?? null) || !is_string($patch['text'] ?? null)
+                || !is_string($patch['previous'] ?? null) || !isset($slides[$patch['index']])) {
+                throw new InvalidArgumentException(self::SELECTION_ERROR);
+            }
+            $index = $patch['index'];
+            $path = self::target($patch['target']);
+            if (isset($visited[$index][$path])) throw new InvalidArgumentException(self::SELECTION_ERROR);
+            $visited[$index][$path] = true;
+            $slides[$index] = self::apply($slides[$index], $path, $patch['text'], $patch['previous']);
+        }
+        return $slides;
+    }
+
+    public static function apply(array $slide, string $path, string $text, ?string $previous = null, ?string $evidence = null): array
+    {
+        $layout = $slide['presenton_layout'] ?? [];
+        $field = self::editable($layout)[$path] ?? null;
+        if ($field === null || ($previous !== null && $previous !== $field['text'])) {
+            throw new InvalidArgumentException(self::SELECTION_ERROR);
+        }
+        if ($text === $field['text']) return $slide;
+        if (!mb_check_encoding($text, 'UTF-8') || strlen($text) > 4800
+            || preg_match('~[\x00-\x08\x0B\x0C\x0E-\x1F]|</?[a-z][^>]*>|(?:https?|data|javascript):\S+~iu', $text)) {
+            throw new InvalidArgumentException('请填写不含代码或链接的纯文本');
+        }
+        if (mb_strlen($text) > max($field['max'], mb_strlen($field['text']))) {
+            throw new InvalidArgumentException('文字超出当前元素的长度，请缩短后重试');
+        }
+        if (self::measurements($field['text']) !== self::measurements($text)) {
+            throw new InvalidArgumentException('请保留原有数字和单位');
+        }
+        if ($evidence !== null && $text !== ''
+            && PptStandardCopy::line($text, $evidence."\n".$field['text'], 1200) !== $text) {
+            throw new InvalidArgumentException('编辑内容需要保留资料中的事实并使用面向观众的文案');
+        }
+        $isTitle = PptCatalogSlide::profile($layout)['title_path'] === $path;
+        if ($isTitle && trim($text) === '') throw new InvalidArgumentException('幻灯片标题不能为空');
+        $value = &$slide['presenton_layout'];
+        foreach (explode('.', $path) as $part) $value = &$value[$part];
+        $value = $text;
+        if ($isTitle) $slide['title'] = $text;
+        return $slide;
+    }
+
+    private static function measurements(string $text): array
+    {
+        preg_match_all('~[+-]?\d+(?:[.,]\d+)*(?:[ \t]*(?:%|％|°[CF]?|英寸|毫米|厘米|\s?毫安时?|毫秒|分钟|小时|公里|亿元?|万元?|元|倍|赫兹|mAh|GHz|MHz|Hz|GB|TB|MP|mm|cm|ms|W\b))?|百分之[零一二三四五六七八九十百千两点]+|[零一二三四五六七八九十百千两点]+\s*(?:倍|毫米|厘米|公里|英寸|瓦|毫安|赫兹|分钟|小时|万元|亿元)~iu',
+            mb_convert_kana($text, 'n', 'UTF-8'), $matches);
+        return $matches[0];
+    }
+
+    private static function editable(array $layout): array
+    {
+        $fields = [];
+        $record = static function (string $path, mixed $value, int $max) use (&$fields): void {
+            if (is_string($value)) $fields[$path] = ['path'=>$path, 'text'=>$value, 'max'=>max(1, min(450, $max))];
+        };
+        $runs = static function (array $values, string $path, int $max) use ($record): void {
+            foreach ($values as $index=>$run) $record("$path.$index.text", $run['text'] ?? null, $max);
+        };
+        $children = static function (array $items, string $path, callable $visit): void {
+            foreach ($items as $index=>$child) {
+                if (is_int($index) && is_array($child)) $visit($child, "$path.$index");
+            }
+        };
+        $visit = static function (array $item, string $path) use (&$visit, $children, $record, $runs): void {
+            if (!empty($item['decorative'])) return;
+            switch ($item['type'] ?? '') {
+                case 'text':
+                    $runs($item['runs'] ?? [], $path.'.runs', (int)($item['max_length'] ?? 120));
+                    break;
+                case 'text-list':
+                    $children($item['items'] ?? [], $path.'.items', static fn(array $value, string $key) =>
+                        $runs($value, $key, (int)($item['max_item_length'] ?? 110)));
+                    break;
+                case 'table':
+                    $children($item['columns'] ?? [], $path.'.columns', static fn(array $value, string $key) =>
+                        $runs($value['runs'] ?? [], $key.'.runs', 55));
+                    break;
+                case 'chart':
+                    if (empty($item['series']) || empty($item['categories'])) break;
+                    $record($path.'.title', $item['title'] ?? null, 96);
+                    if (!in_array($item['chart_type'] ?? '', ['pie', 'donut'], true)) {
+                        foreach (['x_axis', 'y_axis'] as $axis) {
+                            if (($item[$axis] ?? true) !== false) $record("$path.{$axis}_title", $item[$axis.'_title'] ?? null, 60);
+                        }
+                    }
+                    break;
+                case 'infographic':
+                    $data = $item['data'] ?? $item;
+                    $children($data['items'] ?? [], $path.(isset($item['data']) ? '.data.items' : '.items'),
+                        static function (array $value, string $key) use ($record): void {
+                            if (!empty($value['decorative'])) return;
+                            foreach (['heading', 'title', 'label', 'description', 'focus'] as $field) {
+                                $record("$key.$field", $value[$field] ?? null, 110);
+                            }
+                        });
+                    break;
+                case 'group':
+                case 'flex':
+                case 'grid':
+                    $children($item['children'] ?? [], $path.'.children', $visit);
+                    break;
+                case 'container':
+                    if (is_array($item['child'] ?? null)) $visit($item['child'], $path.'.child');
+                    break;
+            }
+        };
+        $children($layout['components'] ?? [], 'components', static function (array $component, string $path) use ($children, $visit): void {
+            if (empty($component['decorative'])) $children($component['elements'] ?? [], $path.'.elements', $visit);
+        });
+        $children($layout['elements'] ?? [], 'elements', $visit);
+        return $fields;
+    }
+}
