@@ -17,7 +17,7 @@ expectSmartGeneration(PptSmartGeneration::batchEnd([], 0, 8) === 2
     && PptSmartGeneration::batchEnd(['max_output_tokens'=>2500], 2, 8) === 3
     && PptSmartGeneration::outputLimit(['max_output_tokens'=>4096], 2) === 4096
     && PptSmartGeneration::outputLimit([], 1) === 3600
-    && PptSmartGeneration::outputLimit([], 8) === 4400, 'Smart batch exceeds the route capacity or deck limit');
+    && PptSmartGeneration::outputLimit([], 8) === 5200, 'Smart batch exceeds the route capacity or deck limit');
 
 $options = ['include_title'=>true, 'include_toc'=>true, 'language'=>'Chinese (Simplified)'];
 $topic = '社区活动开幕式';
@@ -28,6 +28,7 @@ expectSmartGeneration(str_contains($initial['system_prompt'], 'output only the p
     && str_contains($initial['content'], 'Total presentation: 8 slides')
     && str_contains($initial['content'], 'covering only deck pages 1–2')
     && str_contains($initial['content'], 'page 1: title; page 2: toc')
+    && str_contains($initial['content'], PptSmartResponse::CONTENT_COMPLETE)
     && !str_contains($initial['content'], 'new Chart')
     && str_contains($initial['content'], 'Do not output charts or canvas'), 'Topic-only Smart prompt lost global positions, visual guidance, or chart restriction');
 

@@ -70,6 +70,41 @@ $recovered = $response->finish($data);
 expectRecovery(count($recovered) === 1 && $recovered[0]['title'] === '使用场景', 'Complete HTML was discarded because its trailing marker was truncated');
 expectRecovery($response->finish($data) === [], 'Recovered page was published twice');
 
+$markerTail = new PptSmartResponse(0, 2, $options, $evidence);
+expectRecovery(count($markerTail->finish($first.'<!-- SLIDE_START -->'.$section('<h2>使用场景</h2>').'<!-- SLIDE_END -')) === 2,
+    'Recovery lost an already closed root with a partially written end marker');
+
+$start = '<!-- SLIDE_START --><section class="relative w-[1280px] h-[720px] overflow-hidden" data-slide-type="content">';
+$proof = PptSmartResponse::CONTENT_COMPLETE;
+$authored = $start.'<h2>应用方向</h2><div><p title="光照 > 明暗">先介绍形态<br>再展示场景。</p>'
+    .'<svg viewBox="0 0 10 10"><path d="M0 0 L10 10"/></svg></div>';
+$declaredCut = $first.$authored.$proof.'</sect';
+$settledLimit = new PptSmartResponse(0, 2, $options, $evidence);
+$accepted = $settledLimit->feed($declaredCut);
+expectRecovery(count($accepted) === 1, 'A page with missing closing tags was published during streaming');
+$recovered = $settledLimit->finish($declaredCut, 'length');
+expectRecovery(count($recovered) === 1 && $recovered[0]['title'] === '应用方向'
+    && str_contains($recovered[0]['html'], '再展示场景。') && $settledLimit->finish($declaredCut, 'length') === [],
+    'The length-terminal marker did not preserve and publish exactly one finished page');
+
+$declaredWithoutClose = new PptSmartResponse(0, 2, $options, $evidence);
+expectRecovery(count($declaredWithoutClose->finish($first.$authored.$proof, 'max_tokens')) === 2,
+    'The declaration at the section root did not allow recovery before its first closing token');
+
+foreach ([
+    [$declaredCut, ''],
+    [$declaredCut, 'stop'],
+    [$first.$authored.'</sect', 'length'],
+    [$first.$start.'<div><h2>仍在内部</h2>'.$proof.'</sect', 'length'],
+    [$first.$start.'<p><span>仍有未闭合的行内元素</p>'.$proof.'</sect', 'length'],
+    [$first.$start.'<div title="'.$proof.'</sect', 'length'],
+    [$first.$start.'<script>/* '.$proof.'</sect', 'length'],
+    [$first.$authored.$proof.'<p>标记后还有内容', 'length'],
+] as [$cut, $reason]) {
+    $unproven = new PptSmartResponse(0, 2, $options, $evidence);
+    expectRecovery(count($unproven->finish($cut, $reason)) === 1, 'Recovery accepted incomplete or unproven content');
+}
+
 $legacy = new PptSmartResponse(0, 2, $options);
 expectRecovery(count($legacy->finish($data)) === 1, 'Delimiter recovery unexpectedly altered the legacy parser');
 

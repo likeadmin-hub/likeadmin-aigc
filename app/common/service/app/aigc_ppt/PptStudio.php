@@ -1163,9 +1163,10 @@ final class PptStudio
             $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
             $end = PptSmartGeneration::batchEnd($model, $before, $count,
                 $singlePage || $error !== '' ? 1 : PptSmartGeneration::MAX_BATCH_PAGES);
+            $compact = $error !== '';
             $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error, $end,
-                $singlePage || $error !== '');
-            $maxTokens = PptSmartGeneration::outputLimit($model, $end - $before);
+                $compact, $compact && !empty($previousRun['single_output_limit']));
+            $maxTokens = PptSmartGeneration::outputLimit($model, $end - $before, $compact);
             $response = new PptSmartResponse($before, $end, $options, $evidence);
             $run['calls']++;
             $receiptId = 0;
@@ -1177,6 +1178,7 @@ final class PptStudio
                 $publish();
             };
             $publish();
+            $started = microtime(true);
             try {
                 $result = MarketTextModelRuntimeService::generate((int)$project['tenant_id'], (int)$project['user_id'], $messages + [
                     'model_selection'=>$project['model'], 'source_app_code'=>self::CODE, 'app_code'=>self::CODE,
@@ -1219,24 +1221,33 @@ final class PptStudio
                 $options['usage'] = $usage;
             }
             $billing = $result['billing'] ?? [];
+            $settled = ($billing['billing_status'] ?? '') === 'settled';
+            $finishReason = $settled ? (string)($result['finish_reason'] ?? '') : '';
             $run['last_receipt_id'] = $receiptId;
-            if (($result['content_source'] ?? '') !== 'reasoning') $append($response->finish((string)($result['content'] ?? '')));
-            if (($billing['billing_status'] ?? '') !== 'settled') {
+            if (($result['content_source'] ?? '') !== 'reasoning') {
+                $append($response->finish((string)($result['content'] ?? ''), $finishReason));
+            }
+            if (!$settled) {
                 self::recordSmartIssue($run, 'settlement_pending', min($count,count($slides)+1), $receiptId, $providerRequestId);
                 $publish($options);
                 throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
             }
             if (count($slides) === $end) {
-                unset($run['issue']);
+                unset($run['issue'], $run['single_output_limit']);
                 $error = '';
-                // A small, fully settled page gives the continuation headroom to
-                // use the ordinary paired output, even after a previous repair.
-                $output = (int)($receipt['completion_tokens'] ?? 0);
-                if ($end - $before === 1 && $output > 0 && $output <= 1500) unset($run['single_page']);
+                if (!empty($receipt['provider_reported']) && !empty($receipt['token_fields']['valid']) && !empty($receipt['token_fields']['output'])) {
+                    $pages = $end - $before;
+                    $tokensPerPage = (int)ceil((int)$receipt['completion_tokens'] / $pages);
+                    $secondsPerPage = (microtime(true) - $started) / $pages;
+                    if (PptSmartGeneration::canPair($model, $tokensPerPage, $secondsPerPage)) unset($run['single_page']);
+                    else $run['single_page'] = true;
+                }
             } else {
-                $issue = $response->issue((string)($result['finish_reason'] ?? ''));
+                $issue = $response->issue($finishReason);
                 $error = $issue->getMessage();
                 if (in_array($issue->reason, ['output_limit', 'slide_overflow'], true)) $run['single_page'] = true;
+                if ($issue->reason === 'output_limit' && $end - $before === 1) $run['single_output_limit'] = true;
+                else unset($run['single_output_limit']);
                 self::recordSmartIssue($run, $issue->reason, count($slides)+1, $receiptId, $providerRequestId);
             }
             $run['stalled'] = count($slides) === $before ? $run['stalled'] + 1 : 0;

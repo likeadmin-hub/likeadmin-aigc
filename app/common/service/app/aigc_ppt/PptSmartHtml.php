@@ -27,7 +27,8 @@ final class PptSmartHtml
         array $accepted,
         string $error = '',
         ?int $end = null,
-        bool $simplifyLayout = false
+        bool $simplifyLayout = false,
+        bool $tightOutput = false
     ): array {
         $hasPrefix = count($accepted);
         $lead = $hasPrefix ? 'Continue the presentation in one response.' : 'Generate the complete presentation in one response.';
@@ -84,18 +85,22 @@ Write concise, audience-ready copy. Ground every concrete claim in the original 
 Choose a composition for the information on each page. Give a topic-relevant title slide one unmistakable main subject. For a tangible object or product, reserve a substantial share of the canvas (roughly one third to one half) for a clean concept silhouette, simple inline SVG, or source-supplied visual. Build it in normal flow as part of the composition. A thin icon, gradient, or empty box is not a main subject. Keep a conceptual motif generic when no design was supplied. For abstract topics, give the main idea strong typography or one relevant diagram.
 Across the interior, vary arrangement, scale, and grouping while keeping color and typography related. Use a sequence for steps, a visual relationship for dependencies, split comparisons for contrasts, and an editorial arrangement for a central takeaway. Use repeated cards only when items genuinely deserve equal weight. Give label-only items compact space and give supporting copy or substantive visuals more room. Omit unsupported details and unfilled slots. Change the dominant arrangement from the previous interior slide and vary the two current slides. Choose the arrangement from the information on the page.
 
-Keep a 48–64 px safe area within the 1280×720 section. Compose with flex/grid in normal flow, explicit gaps, min-w-0 on columns, and content-driven heights. Fit heading, body, visuals, and any footer together. Only the slide root may use overflow-hidden. On descendants, do not write the classes absolute, fixed, overflow-hidden, or any negative margins or translation. Avoid clipping, scroll, clamp, and fixed-height text containers. Keep text legible and editable. Style with Tailwind and inline CSS. Keep artwork concise and use native HTML or a small static SVG rather than path-heavy illustrations. Do not use remote assets, external scripts, or interactive elements.
+Keep a 48–64 px safe area within the 1280×720 section. Compose with flex/grid in normal flow, explicit gaps, min-w-0 on columns, and content-driven heights. Fit heading, body, visuals, and any footer together. Only the slide root may use overflow-hidden. On descendants, do not write the classes absolute, fixed, overflow-hidden, or any negative margins or translation. Avoid clipping, scroll, clamp, and fixed-height text containers. Keep text legible and editable. Style with Tailwind and inline CSS. Use inherited color/type and concise utility classes. Prefer HTML/CSS visual elements or a small SVG as the main illustration. Skip animated effects, decorative backgrounds built from SVG, repeated icons, unexplained badges, and HTML comments other than protocol markers. Do not use remote assets, external scripts, or interactive elements.
 RULES;
-        if ($simplifyLayout) $system .= "\nOn a layout repair, build the page directly from padded in-flow containers. Put simple SVG artwork in its own grid cell. Omit positioned badges, floating labels, overlays and clipping boxes. Use at most one dominant visual block, concise supporting copy, and fit-check the complete page.";
-        $format = <<<'HTML'
+        if ($simplifyLayout) $system .= "\nOn a layout repair, return only the assigned page with short editable text and simple in-flow containers. Choose one visual relationship and express it with text and CSS, or a single small SVG when it conveys the main subject. Omit overlays, badges, icon sets and clipping boxes. Preserve relevant supplied facts. Target a finished fragment under 1,200 tokens, including closing tags and markers.";
+        if ($tightOutput) $system .= "\nThe last single page exceeded the output budget. Redesign just that page using text and simple CSS, with no SVG or optional media unless required by the supplied facts. Keep one major takeaway and concise support. Close the complete slide within 900 tokens.";
+        $complete = PptSmartResponse::CONTENT_COMPLETE;
+        $format = <<<HTML
 Return this delimiter format exactly, repeating only the requested slide blocks:
 <!-- PRESENTATION_TITLE: concise deck title -->
 <!-- SLIDE_START -->
 <section data-slide-type="TYPE" data-slide-title="TITLE" data-slide-composition="COMPOSITION" class="relative h-[720px] w-[1280px] overflow-hidden ...">
   ...complete slide HTML...
+  {$complete}
 </section>
 <!-- SLIDE_END -->
 Replace TYPE with the assigned title, toc, content, or closing. Set COMPOSITION to one short label that describes the actual dominant arrangement, such as hero, sequence, comparison, diagram, editorial, grouped, evidence, or conclusion. Use a standalone section per page without html, head, body, form, iframe, or style tags. Do not repeat the syntax examples as content.
+After all slide content and all inner tags, output the literal {$complete} marker directly inside the section, immediately followed by the section closing tag and SLIDE_END. Leave output room for those closing markers on every page. Spend tokens on the presentation message and its layout before any ornament.
 HTML;
         $hasNumericEvidence = preg_match_all('~\d+(?:[.,]\d+)?~u', $content."\n".($options['instructions'] ?? '')."\n".$source) >= 2;
         $visualEvidence = $hasNumericEvidence
@@ -130,8 +135,10 @@ covering only deck pages {$firstPage}–{$end} in order. Required slide types: {
 Use the whole-deck page numbers when numbering slides. Omit cover and TOC blocks unless
 they are listed for this response. The delimiter examples below illustrate syntax only.
 Keep the remaining deck in mind so these pages do not restart the story or conclude it early.
-Compose the final copy, layout, and visual elements together. Aim for at most 1,400 tokens per
-slide. Reuse the deck's visual identity and keep each page's message and dominant structure distinct.
+Compose the final copy, layout, and visual elements together. Keep each slide's HTML around 1,400
+tokens, including the complete protocol and closing tags. Favor fewer, well-chosen elements and short
+legible copy. In multi-page batches keep the same allowance for each requested slide, so none are
+left unfinished. Reuse the deck's visual identity and vary page structure with the content.
 PROMPT;
     }
 
