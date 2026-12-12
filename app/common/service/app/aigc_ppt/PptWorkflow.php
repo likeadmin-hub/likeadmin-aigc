@@ -51,6 +51,14 @@ final class PptWorkflow
     {
         if (is_string($value) && isset(self::TEMPLATES[$value])) return self::TEMPLATES[$value];
         if (!is_array($value)) throw new InvalidArgumentException('请选择有效的演示模板');
+        if (array_key_exists('catalog_key', $value)) {
+            if (!is_string($value['catalog_key'])) throw new InvalidArgumentException('请选择有效的演示模板');
+            $item = PptTemplateCatalog::detail($value['catalog_key']);
+            return [
+                'catalog_key'=>$item['key'], 'catalog_version'=>$item['version'], 'name'=>$item['name'],
+                'theme'=>'business', 'frame'=>'classic', 'layouts'=>PptDeck::LAYOUTS,
+            ];
+        }
         $layouts = array_values(array_intersect(PptDeck::LAYOUTS, (array)($value['layouts'] ?? [])));
         if (!$layouts || !in_array($value['frame'] ?? '', self::FRAMES,true) || !isset(PptDeck::THEMES[$value['theme'] ?? ''])) throw new InvalidArgumentException('模板版式无效');
         $template = ['name' => PptDeck::text($value['name'] ?? '',80,true), 'theme' => $value['theme'], 'frame' => $value['frame'], 'layouts' => $layouts];

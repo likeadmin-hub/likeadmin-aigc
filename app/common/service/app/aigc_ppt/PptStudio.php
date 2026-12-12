@@ -163,6 +163,7 @@ final class PptStudio
             $page = (int)($input['page'] ?? -1);
             $slides = self::decode($project['slides']);
             if ($project['stage'] !== 'render' || $project['status'] !== 'success' || !isset($slides[$page])) throw new InvalidArgumentException('请选择已生成的页面');
+            if (isset($slides[$page]['presenton_layout'])) throw new InvalidArgumentException('请导出可编辑 PPTX 后修改该模板稿');
             $target = $input['target'] ?? '';
             if (!is_string($target)) throw new InvalidArgumentException('所选元素已变化，请重新选择');
             $options = PptWorkflow::get($id);
@@ -273,6 +274,12 @@ final class PptStudio
             if ($standard || $repairStandard) {
                 $options['template'] = PptWorkflow::template(($standard ? $template : null) ?? $options['template'] ?? 'report');
                 $options['standard_schema'] = 1;
+                if ($standard) {
+                    unset($options['page_format']);
+                    if (isset($options['template']['catalog_key'])) $options['page_format'] = PptCatalogSlide::FORMAT;
+                } elseif (isset($options['template']['catalog_key'])) {
+                    throw new InvalidArgumentException('请按当前模板重新生成演示稿');
+                }
                 $previous = self::decode($project['outline']);
                 $drafts = $options['generated_outline'] ?? array_column($previous, 'summary');
                 $edits = array_diff(array_column($outline, 'summary'), $drafts);
@@ -353,6 +360,7 @@ final class PptStudio
             if (in_array($project['stage'],['template','design'],true)) throw new InvalidArgumentException('请先完成模板选择');
             $previous = self::decode($project['slides']);
             if (isset($previous[0]['html'])) return self::saveSmartHtml($project, $rows, $previous);
+            if (isset($previous[0]['presenton_layout'])) throw new InvalidArgumentException('请导出可编辑 PPTX 后修改该模板稿');
             $outline = PptDeck::outline($rows);
             if (count($outline) > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
             $values = ['attempt' => $revision+1, 'title' => $outline[0]['title'], 'outline' => self::json($outline), 'page_count' => count($outline)];
@@ -527,6 +535,7 @@ final class PptStudio
         return Db::transaction(function () use ($tenant,$user,$id,$revision) {
             $project = self::owned($tenant,$user,$id,true);
             if ($revision !== (int)$project['attempt'] || $project['stage'] !== 'render' || $project['status'] !== 'success' || $project['phase'] !== 'edited') return self::view($project);
+            if ((PptWorkflow::get($id)['page_format'] ?? '') === PptCatalogSlide::FORMAT) return self::view($project);
             self::assertNativePages(self::decode($project['slides']));
             $values = ['attempt' => $revision+1,'status' => 'pending','phase' => 'export'];
             self::update($id,$revision,$values);
@@ -854,6 +863,7 @@ final class PptStudio
 
     private static function generateStandardPage(array $project, array $options, string $source): bool
     {
+        if (($options['page_format'] ?? '') === PptCatalogSlide::FORMAT) return self::generateCatalogPage($project, $options, $source);
         $id = (int)$project['id'];
         $attempt = (int)$project['attempt'];
         $outline = self::decode($project['outline']);
@@ -982,6 +992,96 @@ final class PptStudio
         });
     }
 
+    private static function generateCatalogPage(array $project, array $options, string $source): bool
+    {
+        $id = (int)$project['id'];
+        $attempt = (int)$project['attempt'];
+        $outline = self::decode($project['outline']);
+        $run = $options['standard_run'];
+        $key = $options['template']['catalog_key'];
+        $evidence = trim($source."\n".($options['instructions'] ?? ''));
+        $usage = [];
+        $onEvent = static function () {};
+        if (!isset($run['catalog_layouts'])) {
+            // The project already selected this version before the worker started. Unlisting only affects new choices.
+            $library = PptTemplateCatalog::detail($key, true);
+            if ($library['version'] !== $options['template']['catalog_version']) {
+                throw new InvalidArgumentException('该模板版本已更新，请返回大纲重新选择模板');
+            }
+            $profiles = [];
+            $planningEvidence = $evidence."\n".implode("\n", $run['reviewed_edits'] ?? []);
+            $hasTable = (bool)PptStandardEvidence::singleTable($planningEvidence);
+            $hasChart = count(PptStandardCopy::numbers($planningEvidence)) >= 2;
+            foreach ($library['layouts'] as $item) {
+                $profile = PptCatalogSlide::profile(PptTemplateCatalog::layout($key, $item['id'], true));
+                if (($profile['layout'] === 'chart' && !$hasChart) || ($profile['layout'] === 'table' && !$hasTable)) continue;
+                $profiles[] = $profile;
+            }
+            if (!$profiles) throw new InvalidArgumentException('当前模板没有适合此资料的版式');
+            $choices = array_map(static function (array $profile): array {
+                $profile['description'] = $profile['role'].' · '.$profile['description'];
+                $profile['assets'] = array_values(array_filter($profile['fields'], static fn(array $f): bool => $f['type'] === 'image'));
+                return $profile;
+            }, $profiles);
+            $messages = PptStandardPrompts::structure($options, $outline, $choices, $source, (int)($options['auto_images']['limit'] ?? 0));
+            $plan = self::generate($project, 'ppt_content', $messages['content'], $onEvent, $usage, $messages['system']);
+            $fallbacks = array_values(array_filter($profiles, static fn(array $profile): bool => $profile['role'] === 'content'
+                && !in_array($profile['layout'], ['chart', 'table'], true))) ?: $profiles;
+            $roles = [];
+            foreach ($profiles as $profile) $roles[$profile['role']] ??= $profile;
+            $last = count($outline) - 1;
+            $layoutIds = [];
+            foreach ($outline as $index => &$row) {
+                $choice = $plan['slides'][$index] ?? null;
+                $profile = (is_int($choice) ? ($profiles[$choice] ?? null) : null) ?? $fallbacks[$index % count($fallbacks)];
+                if ($index === 0 && !empty($options['include_title'])) $profile = $roles['cover'] ?? $profile;
+                elseif ($index === (int)!empty($options['include_title']) && !empty($options['include_toc'])) $profile = $roles['toc'] ?? $profile;
+                elseif ($index === $last && isset($roles['closing'])) $profile = $roles['closing'];
+                elseif ($profile['role'] !== 'content') $profile = $fallbacks[$index % count($fallbacks)];
+                $layoutIds[] = $profile['id'];
+                $row['layout'] = $index === 0 && !empty($options['include_title']) ? 'cover' : $profile['layout'];
+            }
+            unset($row);
+            return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage): bool {
+                if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;
+                $settings = PptWorkflow::get($id);
+                $settings['standard_run']['catalog_layouts'] = $layoutIds;
+                self::addUsage($settings, $usage);
+                PptWorkflow::put($id, $settings);
+                return true;
+            });
+        }
+
+        $page = count(self::decode($project['slides']));
+        if (!isset($outline[$page], $run['catalog_layouts'][$page])) throw new InvalidArgumentException('模板版式与大纲页数不一致');
+        $layout = PptTemplateCatalog::layout($key, $run['catalog_layouts'][$page], true);
+        $profile = PptCatalogSlide::profile($layout);
+        $evidence .= "\n".($run['reviewed_edits'][$page] ?? '');
+        $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
+        $messages = PptCatalogSlide::prompt($options, $outline[$page], $page, $profile, $evidence, $remaining);
+        $raw = self::generate($project, 'ppt_content', $messages['content'], $onEvent, $usage, $messages['system'], ['type'=>'json_object']);
+        $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining);
+        $slide['layout'] = $outline[$page]['layout'];
+
+        return Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage): bool {
+            $current = Db::name(self::TABLE)->where([
+                'id'=>$id, 'attempt'=>$attempt, 'status'=>'running', 'phase'=>'working', 'delete_time'=>0,
+            ])->lock(true)->find();
+            if (!$current) return true;
+            $slides = self::decode($current['slides']);
+            if (count($slides) !== $page) return true;
+            $settings = PptWorkflow::get($id);
+            self::addUsage($settings, $usage);
+            PptSlideAssets::queue($project, $settings, $page, $slide);
+            $slides[] = $slide;
+            PptWorkflow::put($id, $settings);
+            self::update($id, $attempt, [
+                'slides'=>self::json($slides), 'phase'=>count($slides) === count($outline) ? 'std_assets' : 'std_next',
+            ]);
+            return false;
+        });
+    }
+
     private static function planStandard(array $project, array $options, array $outline, string $source, string $evidence, array &$usage, array &$visualDirection): array
     {
         $layoutEvidence = $evidence."\n".implode("\n", $options['standard_run']['reviewed_edits'] ?? []);
@@ -1102,6 +1202,12 @@ final class PptStudio
                 unset($options['smart_run'], $options['auto_images']);
                 PptWorkflow::updateOptions($id, $options);
                 self::update($id, $attempt, ['phase'=>$previousPhase, 'status'=>'success', 'slides'=>self::json($slides)]);
+                return true;
+            }
+            if (($options['page_format'] ?? '') === PptCatalogSlide::FORMAT) {
+                unset($options['standard_run'], $options['auto_images']);
+                PptWorkflow::put($id, $options);
+                self::update($id, $attempt, ['phase'=>'', 'status'=>'success', 'slides'=>self::json($slides)]);
                 return true;
             }
             if (isset($options['standard_run']['visual_direction'])) {

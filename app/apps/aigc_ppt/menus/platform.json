@@ -32,6 +32,28 @@
         ]
       },
       {
+        "source_menu_key": "aigc_ppt_platform_templates",
+        "app_code": "aigc_ppt",
+        "type": "C",
+        "name": "模板管理",
+        "sort": 15,
+        "perms": "app.aigc_ppt.template_catalog/lists",
+        "paths": "templates",
+        "component": "apps/aigc_ppt/templates",
+        "children": [
+          {
+            "source_menu_key": "aigc_ppt_platform_template_setup",
+            "app_code": "aigc_ppt",
+            "type": "A",
+            "name": "保存模板设置",
+            "sort": 10,
+            "perms": "app.aigc_ppt.template_catalog/setup",
+            "paths": "",
+            "component": ""
+          }
+        ]
+      },
+      {
         "source_menu_key": "aigc_ppt_platform_lists",
         "type": "C",
         "name": "创作记录",

@@ -1,0 +1,258 @@
+<?php
+
+declare(strict_types=1);
+
+namespace app\common\service\app\aigc_ppt;
+
+/** Fill the content of a versioned Template V2 layout without changing its geometry. */
+final class PptCatalogSlide
+{
+    public const FORMAT = 'presenton-v2';
+
+    public static function profile(array $layout): array
+    {
+        $fields = [];
+        self::mapLayout($layout, static function (array $element, string $slot) use (&$fields): array {
+            $type = $element['type'] ?? '';
+            if (!empty($element['decorative'])) return $element;
+            $name = (string)($element['name'] ?? '');
+            $field = ['id'=>$slot, 'type'=>$type, 'name'=>$name];
+            $data = $element['data'] ?? [];
+            if ($type === 'text') {
+                $field['max'] = max(1, min(450, (int)($element['max_length'] ?? 120)));
+            } elseif ($type === 'text-list') {
+                $field['max'] = max(1, min(220, (int)($element['max_item_length'] ?? 110)));
+                $field['count'] = max(1, min(10, (int)($element['max_items'] ?? count($element['items'] ?? []) ?: 3)));
+            } elseif ($type === 'image' && empty($element['is_icon'])) {
+                $width = (float)($element['size']['width'] ?? 1);
+                $height = max(1.0, (float)($element['size']['height'] ?? 1));
+                $field['ratio'] = self::ratio($width / $height);
+            } elseif ($type === 'chart') {
+                $field['chart_type'] = (string)($element['chart_type'] ?? 'bar');
+            } elseif ($type === 'infographic' && is_array($data)) {
+                $field['kind'] = (string)($data['type'] ?? '');
+                $field['count'] = count($data['items'] ?? []);
+            } elseif ($type !== 'table') {
+                return $element;
+            }
+            $fields[$slot] = $field;
+            return $element;
+        });
+        $types = array_column($fields, 'type');
+        $name = (string)$layout['id'];
+        $description = (string)($layout['description'] ?? '');
+        $role = match (true) {
+            preg_match('/(?:^|[_-])(?:closing|thanks|thank_you|q_and_a|qa|end)(?:[_-]|$)/i', $name) === 1 => 'closing',
+            preg_match('/(?:^|[_-])(?:agenda|toc|table_of_contents)(?:[_-]|$)/i', $name) === 1 => 'toc',
+            preg_match('/(?:^|[_-])(?:intro|cover|title_slide|opening)(?:[_-]|$)/i', $name) === 1 => 'cover',
+            default => 'content',
+        };
+        $kind = match (true) {
+            in_array('chart', $types, true) => 'chart',
+            in_array('table', $types, true) => 'table',
+            $role === 'cover' => 'cover',
+            preg_match('/comparison|compare|versus/i', $name) === 1 => 'compare',
+            preg_match('/timeline|process|roadmap/i', $name) === 1 => 'timeline',
+            default => 'list',
+        };
+        $title = '';
+        foreach ($fields as $field) {
+            if ($field['type'] !== 'text') continue;
+            $title = $title ?: $field['id'];
+            if (preg_match('/^(?:slide_|main_|section_|cover_)?(?:title|headline)(?:$|[_ -])/i', $field['name'])) {
+                $title = $field['id'];
+                break;
+            }
+        }
+        return [
+            'id'=>$name, 'description'=>mb_substr($description, 0, 200), 'role'=>$role, 'layout'=>$kind,
+            'fields'=>$fields, 'title_slot'=>$title,
+            'images'=>count(array_filter($fields, static fn(array $field): bool => $field['type'] === 'image')),
+        ];
+    }
+
+    public static function prompt(array $options, array $outline, int $page, array $profile, string $evidence, int $images): array
+    {
+        $slots = [];
+        foreach ($profile['fields'] as $field) {
+            if ($field['id'] === $profile['title_slot'] || ($field['type'] === 'image' && $images-- <= 0)) continue;
+            $slots[] = $field;
+        }
+        return [
+            'system'=> <<<'PROMPT'
+Fill the editable content slots of one already selected presentation layout. Return a JSON object with values keyed by the supplied slot ids and optional plain speaker notes. The slide title is already assigned. Write actual audience-facing copy, not instructions to the slide maker. Follow the selected language. Use only supported claims and do not invent figures, benchmarks, quotations or sources. Enforce each field's maximum character length. For text return a string; for text-list return a string array. For image return a short English visual brief that depicts the subject, avoids rendered text and distinguishes speculative appearance from a fact. For a native chart return an object with categories (strings) and series (objects with name and values arrays). Copy original labels and pair values with their real categories. For a table return an array of original source rows including headings. Omit a chart or table when the materials lack the necessary facts. For an infographic return either a sourced numeric value or an array of items with heading, description and optional short focus or sourced numeric value. Values are plain data and must never include markup, code or URLs.
+PROMPT,
+            'content'=>json_encode([
+                'page'=>$page+1, 'layout'=>$profile['description'], 'outline'=>$outline,
+                'language'=>$options['language'] ?? '', 'tone'=>$options['tone'] ?? '',
+                'instructions'=>$options['instructions'] ?? '', 'slots'=>$slots, 'source'=>$evidence,
+            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+        ];
+    }
+
+    public static function fill(array $layout, array $profile, array $outline, array $response, string $evidence, int $images): array
+    {
+        $values = is_array($response['values'] ?? null) ? $response['values'] : [];
+        $subtitle = PptStandardCopy::line($outline['summary'] ?? '', $evidence, 200);
+        $title = PptStandardCopy::line($outline['title'] ?? '', $evidence, 92) ?: $outline['title'];
+        $bodyUsed = false;
+        $figures = [];
+        $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $evidence, $title, $subtitle, &$bodyUsed, &$figures, &$images): array {
+            $field = $profile['fields'][$slot] ?? null;
+            $type = $element['type'] ?? '';
+            if (!$field) {
+                // Retain authored shapes and image assets while removing example text from the generated presentation.
+                if ($type === 'text') $element['runs'] = self::runs($element['runs'] ?? [], '');
+                if ($type === 'text-list') $element['items'] = [];
+                return $element;
+            }
+            $value = $values[$slot] ?? null;
+            if ($type === 'text') {
+                $copy = $slot === $profile['title_slot'] ? $title : self::line($value, $evidence, $field['max']);
+                if ($slot !== $profile['title_slot'] && $copy === '' && !$bodyUsed && $subtitle !== ''
+                    && $field['max'] >= 36 && !preg_match('/(?:date|page|index|number)/i', $field['name'])) {
+                    $copy = self::line($subtitle, $evidence, $field['max']);
+                }
+                if ($slot !== $profile['title_slot'] && $copy !== '') $bodyUsed = true;
+                $element['runs'] = self::runs($element['runs'] ?? [], $copy);
+            } elseif ($type === 'text-list') {
+                $items = [];
+                foreach (array_slice(is_array($value) ? $value : [], 0, $field['count']) as $item) {
+                    $copy = self::line($item, $evidence, $field['max']);
+                    if ($copy !== '') $items[] = self::runs($element['items'][0] ?? [], $copy);
+                }
+                $element['items'] = $items;
+            } elseif ($type === 'image') {
+                $brief = is_string($value) ? PptDeck::text($value, 400) : '';
+                if ($images > 0 && $brief !== '' && !preg_match('~https?://|^<~i', $brief)) {
+                    $images--;
+                    $element['asset_slot'] = $slot;
+                    $figures[] = ['id'=>$slot, 'heading'=>$field['name'], 'text'=>'', 'brief'=>$brief];
+                }
+            } elseif ($type === 'chart') {
+                $data = self::chart($value, $evidence);
+                $element['categories'] = $data['categories'];
+                $element['series'] = $data['series'];
+            } elseif ($type === 'table') {
+                $rows = self::table($value, $evidence);
+                $element['columns'] = self::cells($element['columns'] ?? [], $rows[0] ?? []);
+                $sourceStyle = $element['rows'][0] ?? [];
+                $rowStyles = is_array($sourceStyle['cells'] ?? null) ? $sourceStyle['cells'] : $sourceStyle;
+                $element['rows'] = [];
+                foreach (array_slice($rows, 1) as $row) {
+                    $cells = self::cells($rowStyles, $row);
+                    $element['rows'][] = isset($sourceStyle['cells']) ? array_replace($sourceStyle, ['cells'=>$cells]) : $cells;
+                }
+            } elseif ($type === 'infographic') {
+                $element['data'] = self::infographic($element['data'], $value, $evidence);
+            }
+            return $element;
+        });
+        return [
+            'title'=>$title, 'subtitle'=>'', 'layout'=>$profile['layout'], 'points'=>[], 'rows'=>[], 'chart'=>[],
+            'notes'=>self::line($response['notes'] ?? null, $evidence, 960),
+            'presenton_layout'=>$layout, 'figures'=>$figures,
+        ];
+    }
+
+    private static function mapLayout(array $layout, callable $map): array
+    {
+        $next = 0;
+        $visit = static function (array $element) use (&$visit, &$next, $map): array {
+            if (isset($element['type'])) $element = $map($element, 'slot-'.(++$next));
+            foreach (['elements', 'children'] as $children) {
+                if (is_array($element[$children] ?? null)) $element[$children] = array_map($visit, $element[$children]);
+            }
+            if (is_array($element['child'] ?? null)) $element['child'] = $visit($element['child']);
+            return $element;
+        };
+        $layout['components'] = array_map($visit, $layout['components'] ?? []);
+        return $layout;
+    }
+
+    private static function line(mixed $value, string $evidence, int $max): string
+    {
+        return is_string($value) ? PptStandardCopy::line($value, $evidence, $max) : '';
+    }
+
+    private static function runs(array $sample, string $copy): array
+    {
+        return [array_replace($sample[0] ?? [], ['text'=>$copy])];
+    }
+
+    private static function ratio(float $aspect): string
+    {
+        return match (true) {
+            $aspect >= 1.53 => '16:9',
+            $aspect >= 1.13 => '4:3',
+            $aspect >= 0.88 => '1:1',
+            $aspect >= 0.67 => '3:4',
+            default => '9:16',
+        };
+    }
+
+    private static function chart(mixed $value, string $evidence): array
+    {
+        $empty = ['categories'=>[], 'series'=>[]];
+        if (!is_array($value) || !is_array($value['categories'] ?? null) || !is_array($value['series'] ?? null)) return $empty;
+        $categories = array_values(array_slice($value['categories'], 0, 14));
+        if (count($categories) < 2 || array_filter($categories, static fn(mixed $v): bool => !is_string($v) || trim($v) === '')) return $empty;
+        $series = [];
+        foreach (array_slice($value['series'], 0, 6) as $row) {
+            if (!is_array($row) || !is_string($row['name'] ?? null) || !is_array($row['values'] ?? null)
+                || count($row['values']) !== count($categories)
+                || array_filter($row['values'], static fn(mixed $v): bool => !is_numeric($v) || !is_finite((float)$v))) return $empty;
+            $series[] = ['name'=>PptDeck::text($row['name'], 65), 'values'=>array_map('floatval', array_values($row['values']))];
+        }
+        if (!$series) return $empty;
+        $points = array_map(static fn(string $label, float $n): array => ['label'=>$label, 'value'=>$n], $categories, $series[0]['values']);
+        $data = ['chart'=>$points, 'series'=>$series];
+        if (PptStandardEvidence::issue($data, 'chart', $evidence) !== ''
+            && (count($series) > 1 || PptStandardEvidence::issue(['chart'=>$points], 'chart', $evidence) !== '')) return $empty;
+        return ['categories'=>$categories, 'series'=>$series];
+    }
+
+    private static function table(mixed $value, string $evidence): array
+    {
+        if (is_array($value) && count($value) >= 2 && count($value) <= 13) {
+            $valid = true;
+            foreach ($value as $row) {
+                if (!is_array($row) || count($row) < 2 || count($row) > 9 || array_filter($row, static fn(mixed $cell): bool => !is_string($cell))) $valid = false;
+            }
+            if ($valid && PptStandardEvidence::issue(['rows'=>$value], 'table', $evidence) === '') return $value;
+        }
+        return PptStandardEvidence::singleTable($evidence);
+    }
+
+    private static function cells(array $sample, array $row): array
+    {
+        return array_map(static function (string $value, int $index) use ($sample): array {
+            $style = $sample[$index] ?? $sample[0] ?? [];
+            return array_replace($style, ['runs'=>self::runs($style['runs'] ?? [], $value)]);
+        }, $row, array_keys($row));
+    }
+
+    private static function infographic(array $sample, mixed $value, string $evidence): array
+    {
+        if (isset($sample['items'])) {
+            $items = [];
+            foreach (array_slice(is_array($value) ? $value : [], 0, count($sample['items'])) as $index => $row) {
+                if (!is_array($row)) continue;
+                $item = $sample['items'][$index] ?? [];
+                foreach (['heading', 'description', 'focus'] as $field) {
+                    if (isset($item[$field])) $item[$field] = self::line($row[$field] ?? null, $evidence, 110);
+                }
+                if (isset($item['value'])) $item['value'] = self::sourcedNumber($row['value'] ?? null, $evidence);
+                if (!empty($item['heading']) || !empty($item['description'])) $items[] = $item;
+            }
+            $sample['items'] = $items;
+        }
+        if (isset($sample['value'])) $sample['value'] = self::sourcedNumber($value, $evidence);
+        return $sample;
+    }
+
+    private static function sourcedNumber(mixed $value, string $evidence): ?float
+    {
+        return is_numeric($value) && in_array((string)$value, PptStandardCopy::numbers($evidence), true) ? (float)$value : null;
+    }
+}
