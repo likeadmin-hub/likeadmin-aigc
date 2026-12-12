@@ -581,7 +581,7 @@ final class PptStudio
         $slide = self::decode($project['slides'])[$page] ?? [];
         $figures = array_column($slide['figures'] ?? [], null, 'id');
         $receipt = $figures[$figureId]['asset'] ?? [];
-        if (!isset($slide['html']) || !$receipt) throw new InvalidArgumentException('图片素材无效');
+        if ((!isset($slide['html']) && !isset($slide['presenton_layout'])) || !$receipt) throw new InvalidArgumentException('图片素材无效');
 
         $path = PptCover::temporary($receipt, $tenant);
         try {
