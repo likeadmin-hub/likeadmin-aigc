@@ -4,11 +4,21 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
-use app\common\service\app\aigc_ppt\{PptCatalogSlide, PptDeck, PptInput, PptSmartGeneration, PptSmartHtml, PptTemplateCatalog, PptTemplateContent, PptWorkflow};
+use app\common\service\app\aigc_ppt\{PptCatalogSlide, PptDeck, PptInput, PptOutlineReview, PptSmartGeneration, PptSmartHtml, PptTemplateCatalog, PptTemplateContent, PptWorkflow};
 
 function verifyCreation(bool $valid, string $message): void
 {
     if (!$valid) throw new RuntimeException($message);
+}
+
+$beforeEdit = ['title'=>'Evidence', 'summary'=>'Group A recorded 32 entries.', 'layout'=>'compare'];
+$afterEdit = PptOutlineReview::replacement($beforeEdit, ['title'=>'Observation', 'summary'=>'Group A recorded 32 entries.'], '');
+verifyCreation($afterEdit['layout'] === 'compare' && $afterEdit['title'] === 'Observation' && $afterEdit['summary'] === $beforeEdit['summary'], 'Outline edit lost structured fields');
+foreach ([['title'=>'Unsourced 77', 'summary'=>''], ['title'=>'Oops', 'summary'=>['invalid']], ['title'=>'Oops', 'summary'=>'Collected 77 entries.']] as $invalid) {
+    try {
+        PptOutlineReview::replacement($beforeEdit, $invalid, '');
+        throw new RuntimeException('Invalid outline edit was accepted');
+    } catch (InvalidArgumentException) {}
 }
 
 foreach ([1, 50] as $count) {

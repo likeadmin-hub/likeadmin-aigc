@@ -44,8 +44,11 @@ final class TaskController extends BaseApiController
     public function outline()
     {
         $input = $this->request->post('', [], null);
-        return $this->call(fn($tenant,$user) => ($input['action'] ?? '') === 'regenerate'
-            ? PptStudio::regenerateOutline($tenant, $user, $input) : PptStudio::startOutline($tenant, $user, $input));
+        return $this->call(fn($tenant,$user) => match ($input['action'] ?? '') {
+            'regenerate' => PptStudio::regenerateOutline($tenant, $user, $input),
+            'assist_outline' => PptStudio::assist($tenant, $user, $input, true),
+            default => PptStudio::startOutline($tenant, $user, $input),
+        });
     }
 
     public function save()
