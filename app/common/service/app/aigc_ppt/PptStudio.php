@@ -89,6 +89,14 @@ final class PptStudio
         // Presenton selects its model from system configuration. In this app the
         // equivalent is the first callable text product in the tenant's market.
         $model = self::precheck($tenant, $user, '');
+        if ($html && !PptStandardPrompts::noImages($options['original_prompt'], $options['instructions'])) {
+            $product = PptCover::models($tenant)[0] ?? null;
+            if ($product) {
+                $options['auto_images'] = [
+                    'model'=>(string)$product['id'], 'limit'=>min(4, (int)ceil($count / 3)), 'ratios'=>$product['ratio_options'] ?? [],
+                ];
+            }
+        }
         $chooseTemplate = $options['workflow'] === 'standard';
         return Db::transaction(function () use ($where, $name, $source, $originalPrompt, $count, $mode, $theme, $file, $model, $options, $chooseTemplate) {
             $now = time();
@@ -322,12 +330,13 @@ final class PptStudio
                 throw new InvalidArgumentException('当前应用不可用');
             }
             $options = PptWorkflow::get($id);
-            if (($options['workflow'] ?? '') !== 'standard' || empty($options['standard_schema'])) {
+            $smart = ($options['page_format'] ?? '') === PptSmartHtml::FORMAT;
+            if (!$smart && (($options['workflow'] ?? '') !== 'standard' || empty($options['standard_schema']))) {
                 throw new InvalidArgumentException('当前配图槽位无法重试');
             }
             $slides = self::decode($project['slides']);
-            PptStandardAssets::retrySlot($project, $options, $slides, $page, $slot);
-            $values = ['attempt'=>$revision+1, 'status'=>'pending', 'phase'=>'std_assets', 'error'=>''];
+            PptSlideAssets::retrySlot($project, $options, $slides, $page, $slot);
+            $values = ['attempt'=>$revision+1, 'status'=>'pending', 'phase'=>$smart ? 'smart_assets' : 'std_assets', 'error'=>''];
             self::update($id, $revision, $values);
             PptWorkflow::put($id, $options);
             self::enqueue($id, $revision+1);
@@ -556,7 +565,7 @@ final class PptStudio
             if (self::textSettlementPending($project)) {
                 throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
             }
-            if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image', 'std_assets'], true)) self::precheck($tenant, $user, $project['model']);
+            if (!in_array($project['phase'], ['export', 'cover_wait', 'slide_image', 'std_assets', 'smart_assets'], true)) self::precheck($tenant, $user, $project['model']);
             $values = ['status' => 'pending', 'attempt' => $revision + 1, 'error' => ''];
             if ($project['phase'] === 'working') $values['phase'] = '';
             if ($project['phase'] === 'slide_image') {
@@ -569,9 +578,8 @@ final class PptStudio
             }
             if ($project['phase'] === 'agent_run') $values['phase'] = 'agent';
             self::update($id, $revision, $values);
-            if (isset($options['standard_run'])) {
-                PptStandardAssets::resume($project, $options, $revision + 1);
-                PptWorkflow::put($id, $options);
+            if (isset($options['standard_run']) || isset($options['smart_run'])) {
+                PptSlideAssets::resume($project, $options, $revision + 1);
             }
             self::enqueue($id, $revision + 1);
             return self::view(array_replace($project, $values));
@@ -631,7 +639,7 @@ final class PptStudio
     /** A leased job does not resubmit a possibly charged model call after interruption. */
     public static function runQueue(array $payload): bool
     {
-        if (($payload['kind'] ?? '') === PptStandardAssets::JOB_KIND) return PptStandardAssets::run($payload);
+        if (($payload['kind'] ?? '') === PptSlideAssets::JOB_KIND) return PptSlideAssets::run($payload);
         $id = (int)($payload['id'] ?? 0);
         $attempt = (int)($payload['attempt'] ?? 0);
         $project = Db::transaction(function () use ($id, $attempt) {
@@ -648,7 +656,7 @@ final class PptStudio
         try {
             // Image slot workers enforce access before reserving or submitting. Let
             // finalization keep the existing deck even if a requested image fails.
-            if ($project['phase'] === 'std_assets') return self::finishStandard($project);
+            if (in_array($project['phase'], ['std_assets', 'smart_assets'], true)) return self::finishSlideAssets($project);
             $tenant = (int)$project['tenant_id'];
             $user = (int)$project['user_id'];
             if (($project['status'] === 'pending' || $project['phase'] === 'slide_image') && $project['phase'] !== 'export' && AppAccessService::assertTenantCanUse($tenant, self::CODE, $user)) {
@@ -869,7 +877,7 @@ final class PptStudio
             self::addUsage($options, $usage);
             return !Db::transaction(static function () use ($project, $id, $attempt, $outline, $profiles, $options): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;
-                PptStandardAssets::queuePlanned($project, $options, $outline, $profiles);
+                PptSlideAssets::queuePlanned($project, $options, $outline, $profiles);
                 PptWorkflow::put($id, $options);
                 return true;
             });
@@ -961,9 +969,9 @@ final class PptStudio
                 self::update($id, $attempt, ['phase'=>$previousPhase, 'status'=>'success']);
                 return true;
             }
-            PptStandardAssets::bindPage($settings, $page, $slide);
+            PptSlideAssets::bindPage($settings, $page, $slide);
             $slides[$page] = $slide;
-            PptStandardAssets::queue($project, $settings, $page, $slide);
+            PptSlideAssets::queue($project, $settings, $page, $slide);
             PptWorkflow::put($id, $settings);
             $outline[$page]['layout'] = $slide['layout'];
             self::update($id, $attempt, [
@@ -1068,19 +1076,20 @@ final class PptStudio
         return $plan;
     }
 
-    private static function finishStandard(array $project): bool
+    private static function finishSlideAssets(array $project): bool
     {
         $id = (int)$project['id'];
         $attempt = (int)$project['attempt'];
-        return Db::transaction(static function () use ($id, $attempt): bool {
+        $phase = $project['phase'];
+        return Db::transaction(static function () use ($id, $attempt, $phase): bool {
             $current = Db::name(self::TABLE)->where([
-                'id'=>$id, 'attempt'=>$attempt, 'status'=>'running', 'phase'=>'std_assets', 'delete_time'=>0,
+                'id'=>$id, 'attempt'=>$attempt, 'status'=>'running', 'phase'=>$phase, 'delete_time'=>0,
             ])->lock(true)->find();
             if (!$current) return true;
             $options = PptWorkflow::get($id);
-            if (PptStandardAssets::pending($options)) return false;
+            if (PptSlideAssets::pending($options)) return false;
             $slides = self::decode($current['slides']);
-            PptStandardAssets::finish($options, $slides);
+            PptSlideAssets::finish($options, $slides);
             $failed = 0;
             foreach ($slides as $slide) {
                 foreach ($slide['asset_slots'] ?? [] as $slot) {
@@ -1088,6 +1097,13 @@ final class PptStudio
                 }
             }
             $options['image_warning_count'] = $failed;
+            if ($phase === 'smart_assets') {
+                $previousPhase = $options['smart_run']['previous_phase'] ?? '';
+                unset($options['smart_run'], $options['auto_images']);
+                PptWorkflow::updateOptions($id, $options);
+                self::update($id, $attempt, ['phase'=>$previousPhase, 'status'=>'success', 'slides'=>self::json($slides)]);
+                return true;
+            }
             if (isset($options['standard_run']['visual_direction'])) {
                 $options['standard_visual_direction'] = $options['standard_run']['visual_direction'];
             }
@@ -1146,13 +1162,20 @@ final class PptStudio
         $run = (int)($checkpoint['attempt'] ?? 0) === $attempt ? $previousRun : [];
         $run += ['calls'=>0, 'stalled'=>0];
         if ($singlePage) $run['single_page'] = true;
-        $publish = static function (?array $settings = null) use ($id, $attempt, &$title, &$slides, &$error, &$run): void {
+        $publish = static function (bool $saveUsage = false) use ($id, $attempt, &$title, &$slides, &$error, &$run, &$usage): void {
             $record = ['progress'=>self::json([
                 'format'=>PptSmartHtml::FORMAT, 'attempt'=>$attempt, 'title'=>$title, 'rows'=>$slides,
                 'validation'=>$error, 'run'=>$run,
             ])];
-            if ($settings !== null) $record['options'] = self::json($settings);
             Db::name(PptWorkflow::TABLE)->where('project_id', $id)->update($record);
+            if ($saveUsage) {
+                Db::transaction(static function () use ($id, $attempt, $usage): void {
+                    if (!self::lockSmartGeneration($id, $attempt)) return;
+                    $settings = PptWorkflow::get($id);
+                    $settings['usage'] = $usage;
+                    PptWorkflow::updateOptions($id, $settings);
+                });
+            }
         };
         // Only a settled batch can hand off to the next queue invocation.
         // Also check saved receipts when resuming a checkpoint from an older worker.
@@ -1210,7 +1233,7 @@ final class PptStudio
                     default => 'generation_failed',
                 };
                 self::recordSmartIssue($run, $kind, min($count,count($slides)+1), $receiptId, $providerRequestId);
-                $publish($options);
+                $publish(true);
                 throw $failure;
             }
             $receiptId = (int)($result['consumption_id'] ?? $receiptId);
@@ -1220,7 +1243,6 @@ final class PptStudio
                 foreach (['input'=>'prompt_tokens','output'=>'completion_tokens'] as $side=>$key) {
                     if (!empty($receipt['token_fields'][$side])) $usage[$side] = ($usage[$side] ?? 0) + (int)$receipt[$key];
                 }
-                $options['usage'] = $usage;
             }
             $billing = $result['billing'] ?? [];
             $settled = ($billing['billing_status'] ?? '') === 'settled';
@@ -1231,7 +1253,7 @@ final class PptStudio
             }
             if (!$settled) {
                 self::recordSmartIssue($run, 'settlement_pending', min($count,count($slides)+1), $receiptId, $providerRequestId);
-                $publish($options);
+                $publish(true);
                 throw new InvalidArgumentException('算力账单正在核对，请稍后继续');
             }
             if (count($slides) === $end) {
@@ -1256,26 +1278,48 @@ final class PptStudio
             if (count($slides) < $count) {
                 if ($run['stalled'] >= 2 || $run['calls'] >= $count + 2) {
                     $run['stop'] = $run['stalled'] >= 2 ? 'no_progress' : 'attempt_limit';
-                    $publish($options);
+                    $publish(true);
                     throw new InvalidArgumentException('本轮创作已暂停，已完成页面可以继续使用');
                 }
-                return !Db::transaction(static function () use ($id, $attempt, $publish, $options): bool {
-                    if (!self::update($id, $attempt, ['phase'=>'smart_next'])) return false;
-                    $publish($options);
-                    return true;
-                });
+                $publish();
+                return self::commitSmartPages($id, $attempt, $slides, $usage);
             }
         }
-        $outline = PptDeck::outline($slides);
-        unset($options['auto_images']);
-        Db::transaction(static function () use ($id, $attempt, $title, $slides, $outline, $options): void {
-            if (!self::update($id, $attempt, [
-                'title'=>$title ?: $slides[0]['title'], 'slides'=>self::json($slides), 'outline'=>self::json($outline),
-                'phase'=>'', 'status'=>'success', 'error'=>'',
-            ])) return;
-            PptWorkflow::put($id, $options);
+        return self::commitSmartPages($id, $attempt, $slides, $usage, $title ?: $slides[0]['title']);
+    }
+
+    private static function lockSmartGeneration(int $id, int $attempt): ?array
+    {
+        return Db::name(self::TABLE)->where([
+            'id'=>$id, 'attempt'=>$attempt, 'status'=>'running', 'phase'=>'working', 'delete_time'=>0,
+        ])->lock(true)->find();
+    }
+
+    /** Commit only the new layouts, preserving any pictures attached by earlier batch jobs. */
+    private static function commitSmartPages(int $id, int $attempt, array $slides, array $usage, ?string $title = null): bool
+    {
+        return Db::transaction(static function () use ($id, $attempt, $slides, $usage, $title): bool {
+            $project = self::lockSmartGeneration($id, $attempt);
+            if (!$project) return true;
+            $options = PptWorkflow::get($id);
+            $published = self::decode($project['slides']);
+            $start = count($published);
+            array_push($published, ...array_slice($slides, $start));
+            PptSlideAssets::queueSmart($project, $options, $published, $start);
+            $options['usage'] = $usage;
+            $values = ['slides'=>self::json($published), 'phase'=>'smart_next'];
+            if ($title !== null) {
+                $assets = !empty($options['smart_run']['assets']);
+                $values = [
+                    'title'=>$title, 'slides'=>$values['slides'], 'outline'=>self::json(PptDeck::outline($published)),
+                    'phase'=>$assets ? 'smart_assets' : '', 'status'=>$assets ? 'running' : 'success', 'error'=>'',
+                ];
+                if (!$assets) unset($options['auto_images']);
+            }
+            self::update($id, $attempt, $values);
+            PptWorkflow::updateOptions($id, $options);
+            return ($values['status'] ?? '') === 'success';
         });
-        return true;
     }
 
     private static function recordSmartIssue(array &$run, string $reason, int $page, int $receiptId, string $providerRequestId): void
@@ -1422,6 +1466,7 @@ final class PptStudio
             $response['slides'] = self::decode($project['slides']);
             $workflow = Db::name(PptWorkflow::TABLE)->where('project_id',(int)$project['id'])->find();
             $options = json_decode((string)($workflow['options'] ?? ''),true) ?: [];
+            $isSmartHtml = ($options['page_format'] ?? '') === PptSmartHtml::FORMAT;
             $response['editing_with_agent'] = in_array($project['phase'],['agent','agent_run'],true) && in_array($project['status'],self::ACTIVE,true);
             if (!empty($options['standard_schema'])) $response['standard_editor'] = true;
             $response['agent_turns'] = $options['agent_turns'] ?? [];
@@ -1430,7 +1475,9 @@ final class PptStudio
                 $illustration = $options['illustration'];
                 $response['illustration'] = ['done'=>(int)($illustration['cursor'] ?? 0),'total'=>count($illustration['jobs'] ?? [$illustration])];
             }
-            if ($project['phase'] === 'std_assets') $response['illustration'] = PptStandardAssets::progress($options);
+            if ($project['phase'] === 'std_assets' || ($isSmartHtml && isset($options['smart_run']) && in_array($project['status'], self::ACTIVE, true))) {
+                $response['illustration'] = PptSlideAssets::progress($options);
+            }
             if (!empty($options['image_warning_count'])) $response['image_warning_count'] = (int)$options['image_warning_count'];
             $response['design'] = isset($options['design']) ? self::legacyDesignPalette($options['design']) : null;
             $response['workflow'] = $project['stage'] === 'design' ? 'standard' : ($options['workflow'] ?? 'standard');
@@ -1439,27 +1486,35 @@ final class PptStudio
             $response['outline_requests'] = $options['outline_requests'] ?? [];
             $response['language'] = $options['language'] ?? '';
             $progress = json_decode((string)($workflow['progress'] ?? ''),true) ?: [];
-            $isSmartHtml = ($options['page_format'] ?? '') === PptSmartHtml::FORMAT;
             $showPartialSmart = $project['status'] === 'failed' && $isSmartHtml && $project['phase'] === 'working';
-            if ($isSmartHtml) {
-                if ($project['status'] === 'pending' && ($progress['format'] ?? '') === PptSmartHtml::FORMAT) {
-                    $response['slides'] = $progress['rows'] ?? $response['slides'];
-                }
+            if ($isSmartHtml && $project['status'] === 'pending' && $project['phase'] !== 'smart_assets'
+                && ($progress['format'] ?? '') === PptSmartHtml::FORMAT) {
+                $response['slides'] = array_replace($progress['rows'] ?? [], $response['slides']);
             }
             if ((in_array($project['status'],self::ACTIVE,true) || $showPartialSmart) && in_array($project['phase'], ['working', 'smart_next'], true)
                 && (int)($progress['attempt'] ?? 0) === (int)$project['attempt']) {
-                $response[$project['stage'] === 'outline' ? 'outline' : 'slides'] = $progress['rows'];
+                $field = $project['stage'] === 'outline' ? 'outline' : 'slides';
+                $response[$field] = $isSmartHtml ? array_replace($progress['rows'], $response[$field]) : $progress['rows'];
             }
             if ($project['status'] === 'failed' && self::textSettlementPending($project)) {
                 $response['billing_pending'] = true;
                 $response['error'] = '算力账单正在核对，请稍后继续';
             }
-            foreach (PptStandardAssets::pageStatuses($options) as $page => $slots) {
+            foreach (PptSlideAssets::pageStatuses($options) as $page => $slots) {
                 if (!isset($response['slides'][$page])) continue;
                 $previous = array_column($response['slides'][$page]['asset_slots'] ?? [], null, 'id');
                 $response['slides'][$page]['asset_slots'] = array_values(array_replace($previous, array_column($slots, null, 'id')));
             }
-            if ($project['status'] === 'success') PptStandardAssets::markRetryable($project, $options, $response['slides']);
+            if ($project['status'] === 'success') {
+                PptSlideAssets::markRetryable($project, $options, $response['slides']);
+                if ($isSmartHtml && isset($options['smart_failed_assets'])) {
+                    $response['image_warning_count'] = 0;
+                    foreach ($response['slides'] as $slide) {
+                        $response['image_warning_count'] += count(array_filter($slide['asset_slots'] ?? [],
+                            static fn(array $slot): bool => $slot['status'] === 'failed'));
+                    }
+                }
+            }
             $response['slides'] = array_map(static fn(array $slide): array =>
                 self::slideForDisplay($slide, (int)$project['tenant_id']), $response['slides']);
             $response['cover_url'] = PptExport::url(self::decode($project['cover']), (int)$project['tenant_id']);

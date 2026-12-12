@@ -12,11 +12,62 @@ use InvalidArgumentException;
 use think\facade\Db;
 use think\facade\Log;
 
-final class PptStandardAssets
+final class PptSlideAssets
 {
     public const JOB_KIND = 'slide_asset';
     private const ACTION = 'ppt_slide_image';
     private const WAIT_SECONDS = 900;
+
+    private static function smart(array $options): bool
+    {
+        return ($options['page_format'] ?? '') === PptSmartHtml::FORMAT;
+    }
+
+    private static function runKey(array $options): string
+    {
+        return self::smart($options) ? 'smart_run' : 'standard_run';
+    }
+
+    private static function failureKey(array $options): string
+    {
+        return self::smart($options) ? 'smart_failed_assets' : 'standard_failed_assets';
+    }
+
+    /** Submit the first actual image slot per accepted Smart page, in page order. */
+    public static function queueSmart(array $project, array &$options, array $slides, int $start): void
+    {
+        $settings = $options['auto_images'] ?? [];
+        $model = (string)($settings['model'] ?? '');
+        $assets = $options['smart_run']['assets'] ?? [];
+        $remaining = (int)($settings['limit'] ?? 0) - count($assets);
+        if ($model === '' || $remaining < 1) return;
+
+        $pages = array_flip(array_column($assets, 'page'));
+        $counts = self::smartFigureCounts($slides);
+        $attempt = (int)$project['attempt'];
+        foreach (array_slice($slides, $start, null, true) as $page => $slide) {
+            if ($remaining < 1) break;
+            if (isset($pages[$page]) || !isset($slide['html'])) continue;
+            foreach ($slide['figures'] ?? [] as $figure) {
+                $slot = $figure['id'];
+                if (($counts[$slot] ?? 0) !== 1 || !empty($figure['asset']) || empty($figure['brief'])) continue;
+                $key = 'p'.$page.'-'.$slot;
+                $target = (string)($figure['ratio'] ?? '');
+                $ratio = in_array($target, $settings['ratios'] ?? [], true) ? $target : '';
+                $assets[$key] = [
+                    'page' => $page, 'slot' => $slot, 'figure' => $slot, 'model' => $model, 'ratio' => $ratio,
+                    'prompt' => PptStandardVisuals::marketPrompt($project, $options, $slide, $figure['brief'],
+                        ['aspect_ratio'=>$target, 'role'=>($slide['slide_type'] ?? '') === 'title' ? 'cover' : 'illustration'], $figure),
+                    'fingerprint' => self::smartSlotFingerprint($slide, $slot),
+                    'status' => 'pending', 'image_id' => 0, 'reserved_at' => 0, 'attempt' => $attempt,
+                ];
+                self::enqueue((int)$project['id'], $attempt, $key, true);
+                $remaining--;
+                break;
+            }
+        }
+        if ($assets) $options['smart_run']['assets'] = $assets;
+    }
 
     /** Schedule only reviewed, usable visual briefs while committing the layout plan. */
     public static function queuePlanned(array $project, array &$options, array $outline, array $profiles): void
@@ -107,14 +158,14 @@ final class PptStandardAssets
     /** Resume the same asset requests and billing receipts after an explicit retry. */
     public static function resume(array $project, array &$options, int $newAttempt): void
     {
-        foreach ($options['standard_run']['assets'] ?? [] as $key => $asset) {
-            if ($asset['status'] === 'pending') self::enqueue((int)$project['id'], $newAttempt, $key);
+        foreach ($options[self::runKey($options)]['assets'] ?? [] as $key => $asset) {
+            if ($asset['status'] === 'pending') self::enqueue((int)$project['id'], $newAttempt, $key, self::smart($options));
         }
     }
 
     public static function pending(array $options): bool
     {
-        foreach ($options['standard_run']['assets'] ?? [] as $asset) {
+        foreach ($options[self::runKey($options)]['assets'] ?? [] as $asset) {
             if (in_array($asset['status'], ['pending', 'ready'], true)) return true;
         }
         return false;
@@ -122,7 +173,7 @@ final class PptStandardAssets
 
     public static function progress(array $options): ?array
     {
-        $assets = array_filter($options['standard_run']['assets'] ?? [], self::visibleAsset(...));
+        $assets = array_filter($options[self::runKey($options)]['assets'] ?? [], self::visibleAsset(...));
         if (!$assets) return null;
         return [
             'done' => count(array_filter($assets, static fn(array $asset): bool => in_array($asset['status'], ['success', 'failed'], true))),
@@ -135,7 +186,7 @@ final class PptStandardAssets
     public static function pageStatuses(array $options): array
     {
         $pages = [];
-        foreach ($options['standard_run']['assets'] ?? [] as $asset) {
+        foreach ($options[self::runKey($options)]['assets'] ?? [] as $asset) {
             if (!self::visibleAsset($asset)) continue;
             $pages[(int)$asset['page']][] = [
                 'id' => $asset['slot'] ?? (($asset['figure'] ?? '') ?: 'main-image'),
@@ -148,17 +199,24 @@ final class PptStandardAssets
     /** Save completed slot state, retaining the original market request only for failed slots. */
     public static function finish(array &$options, array &$slides): void
     {
-        foreach ($options['standard_run']['assets'] ?? [] as $asset) {
+        $smart = self::smart($options);
+        $failureKey = self::failureKey($options);
+        foreach ($options[self::runKey($options)]['assets'] ?? [] as $asset) {
             $page = (int)$asset['page'];
             if (!isset($slides[$page]) || !self::visibleAsset($asset)) continue;
             $slot = $asset['slot'] ?? ($asset['figure'] ?: 'main-image');
             $slide = &$slides[$page];
+            if ($smart && !self::matchesPage($slide, $asset)) {
+                unset($options[$failureKey][$page][$slot], $slide);
+                continue;
+            }
             $statuses = array_column($slide['asset_slots'] ?? [], null, 'id');
             $statuses[$slot] = ['id'=>$slot, 'status'=>$asset['status']];
             $slide['asset_slots'] = array_values($statuses);
-            $fingerprint = $asset['status'] === 'failed' ? self::slotFingerprint($slide, $slot) : '';
+            $fingerprint = $asset['status'] !== 'failed' ? '' : ($smart
+                ? self::smartSlotFingerprint($slide, $slot) : self::slotFingerprint($slide, $slot));
             if ($fingerprint !== '') {
-                $options['standard_failed_assets'][$page][$slot] = [
+                $options[$failureKey][$page][$slot] = [
                     'fingerprint'=>$fingerprint,
                     'prompt'=>$asset['prompt'],
                     'model'=>$asset['model'],
@@ -167,7 +225,7 @@ final class PptStandardAssets
                     'image_id'=>(int)($asset['image_id'] ?: ($asset['retry_of'] ?? 0)),
                 ];
             } else {
-                unset($options['standard_failed_assets'][$page][$slot]);
+                unset($options[$failureKey][$page][$slot]);
             }
             unset($slide);
         }
@@ -181,28 +239,39 @@ final class PptStandardAssets
     /** Display eligibility without exposing receipt identifiers or request metadata. */
     public static function markRetryable(array $project, array $options, array &$slides): void
     {
-        foreach ($options['standard_failed_assets'] ?? [] as $page => $failures) {
-            if (!isset($slides[$page]['asset_slots'])) continue;
-            foreach ($slides[$page]['asset_slots'] as &$slot) {
-                $failure = $failures[$slot['id']] ?? [];
-                if ($slot['status'] === 'failed' && self::matchesFailure($slides[$page], $slot['id'], $failure)
-                    && self::retryMode($project, (int)$failure['image_id']) !== '') {
-                    $slot['retryable'] = true;
+        $smart = self::smart($options);
+        $counts = $smart ? self::smartFigureCounts($slides) : [];
+        foreach ($options[self::failureKey($options)] ?? [] as $page => $failures) {
+            if (!isset($slides[$page])) continue;
+            $slide = &$slides[$page];
+            $slots = array_column($slide['asset_slots'] ?? [], null, 'id');
+            foreach ($failures as $id => $failure) {
+                if ($smart) {
+                    if (!self::matchesSmartFailure($slide, $id, $failure, $counts)) {
+                        if (($slots[$id]['status'] ?? '') === 'failed') unset($slots[$id]);
+                        continue;
+                    }
+                    $slots[$id] = ['id'=>$id, 'status'=>'failed'];
                 }
+                if (($slots[$id]['status'] ?? '') !== 'failed' || (!$smart && !self::matchesFailure($slide, $id, $failure))) continue;
+                if (self::retryMode($project, (int)$failure['image_id']) !== '') $slots[$id]['retryable'] = true;
             }
-            unset($slot);
+            if ($slots) $slide['asset_slots'] = array_values($slots);
+            elseif ($smart) unset($slide['asset_slots']);
+            unset($slide);
         }
     }
 
     /** Queue one user-requested retry under the same project lock as all other slot writes. */
     public static function retrySlot(array $project, array &$options, array $slides, int $page, string $slot): void
     {
+        $smart = self::smart($options);
         $slide = $slides[$page] ?? [];
         $status = array_column($slide['asset_slots'] ?? [], 'status', 'id');
-        $failure = $options['standard_failed_assets'][$page][$slot] ?? [];
-        if (($status[$slot] ?? '') !== 'failed' || !self::matchesFailure($slide, $slot, $failure)) {
-            throw new InvalidArgumentException('当前配图槽位无法重试');
-        }
+        $failure = $options[self::failureKey($options)][$page][$slot] ?? [];
+        $eligible = $smart ? self::matchesSmartFailure($slide, $slot, $failure, self::smartFigureCounts($slides))
+            : (($status[$slot] ?? '') === 'failed' && self::matchesFailure($slide, $slot, $failure));
+        if (!$eligible) throw new InvalidArgumentException('当前配图槽位无法重试');
         $prior = (int)$failure['image_id'];
         $mode = self::retryMode($project, $prior);
         if ($mode === '') throw new InvalidArgumentException('原配图账单尚未确认，暂不能重试');
@@ -214,24 +283,55 @@ final class PptStandardAssets
             if (!in_array($ratio, $model['ratio_options'] ?? [], true)) $ratio = '';
         }
         $attempt = (int)$project['attempt'] + 1;
-        $figure = $slot === 'main-image' ? '' : $slot;
+        $figure = !$smart && $slot === 'main-image' ? '' : $slot;
         $key = 'p'.$page.($figure === '' ? '' : '-'.$figure);
-        $options['standard_run'] = [
+        $request = [
+            'page'=>$page, 'slot'=>$slot, 'figure'=>$figure, 'model'=>$failure['model'], 'ratio'=>$ratio,
+            'prompt'=>$failure['prompt'], 'attempt'=>$attempt, 'status'=>'pending',
+            'image_id'=>$mode === 'recover' ? $prior : 0, 'reserved_at'=>time(), 'retry_of'=>$prior,
+        ];
+        if ($smart) $request['fingerprint'] = $failure['fingerprint'];
+        $options[self::runKey($options)] = [
             'retry_asset'=>true,
             'previous_phase'=>$project['phase'],
-            'assets'=>[$key=>[
-                'page'=>$page, 'slot'=>$slot, 'figure'=>$figure, 'model'=>$failure['model'], 'ratio'=>$ratio,
-                'prompt'=>$failure['prompt'], 'attempt'=>$attempt, 'status'=>'pending',
-                'image_id'=>$mode === 'recover' ? $prior : 0, 'reserved_at'=>time(), 'retry_of'=>$prior,
-            ]],
+            'assets'=>[$key=>$request],
         ];
-        self::enqueue((int)$project['id'], $attempt, $key);
+        self::enqueue((int)$project['id'], $attempt, $key, $smart);
     }
 
     private static function matchesFailure(array $slide, string $slot, array $failure): bool
     {
         return !empty($failure['fingerprint']) && isset($failure['image_id'], $failure['model'], $failure['ratio'], $failure['prompt'])
             && self::slotFingerprint($slide, $slot) === $failure['fingerprint'];
+    }
+
+    private static function smartFigureCounts(array $slides): array
+    {
+        $counts = [];
+        foreach ($slides as $slide) {
+            foreach ($slide['figures'] ?? [] as $figure) {
+                $id = $figure['id'];
+                $counts[$id] = ($counts[$id] ?? 0) + 1;
+            }
+        }
+        return $counts;
+    }
+
+    private static function matchesSmartFailure(array $slide, string $slot, array $failure, array $counts): bool
+    {
+        $fingerprint = self::smartSlotFingerprint($slide, $slot);
+        if (($counts[$slot] ?? 0) !== 1 || !isset($failure['image_id'], $failure['model'], $failure['ratio'], $failure['prompt'])
+            || $fingerprint === '' || $fingerprint !== ($failure['fingerprint'] ?? '')) return false;
+        return empty($slide['figures'][self::figureIndex($slide, $slot)]['asset']);
+    }
+
+    private static function smartSlotFingerprint(array $slide, string $slot): string
+    {
+        $index = self::figureIndex($slide, $slot);
+        if ($index === false || !isset($slide['html'])) return '';
+        $figure = $slide['figures'][$index];
+        if (empty($figure['brief'])) return '';
+        return hash('sha256', json_encode([$slot, $figure['brief'], $figure['ratio'] ?? ''], JSON_THROW_ON_ERROR));
     }
 
     private static function slotFingerprint(array $slide, string $slot): string
@@ -272,13 +372,15 @@ final class PptStandardAssets
         $key = (string)($payload['slot'] ?? '');
         $state = self::state($id, $attempt, $key);
         if ($state === null) return true;
-        [$project, , $asset] = $state;
+        [$project, $options, $asset] = $state;
+        $smart = self::smart($options);
 
         $tenant = (int)$project['tenant_id'];
         $user = (int)$project['user_id'];
         $consumption = (int)$asset['image_id'];
         $runStatus = $consumption ? self::receiptStatus($consumption, $tenant, $user) : '';
         $maySubmit = $project['status'] !== 'failed' && empty($asset['skip_on_completion']);
+        if ($smart && !self::hasSmartTarget($project, $asset)) $maySubmit = false;
         if ($maySubmit && (!$consumption || $runStatus === 'reserved')) {
             $maySubmit = !AppAccessService::assertTenantCanUse($tenant, PptStudio::CODE, $user);
         }
@@ -297,7 +399,7 @@ final class PptStandardAssets
             'image_brief' => $asset['prompt'],
             'image_ratio' => $asset['ratio'] ?? '',
             'attempt' => $asset['attempt'],
-            'image_slot' => 'standard-'.$key,
+            'image_slot' => ($smart ? 'smart-' : 'standard-').$key,
         ]);
         try {
             // Use the original market receipt on every poll. The callback
@@ -312,9 +414,10 @@ final class PptStandardAssets
                     return Db::transaction(static function () use ($id, $attempt, $key, $reserve): int {
                         $state = self::state($id, $attempt, $key, true);
                         if ($state === null || $state[0]['status'] === 'failed') return 0;
-                        [$project, , $asset] = $state;
+                        [$project, $options, $asset] = $state;
                         if ($asset['image_id']) return (int)$asset['image_id'];
                         if (!empty($asset['skip_on_completion'])) return 0;
+                        if (self::smart($options) && !self::hasSmartTarget($project, $asset)) return 0;
                         if (isset($asset['retry_of']) && self::retryMode($project, $asset['retry_of'], true) !== 'submit') {
                             throw new InvalidArgumentException('原配图账单状态已变化');
                         }
@@ -323,7 +426,7 @@ final class PptStandardAssets
                 }
             );
         } catch (\Exception $error) {
-            Log::warning('PPT Standard image slot '.$id.':'.$key.' failed: '.$error::class);
+            Log::warning('PPT image slot '.$id.':'.$key.' failed: '.$error::class);
             $current = self::state($id, $attempt, $key);
             $receiptId = (int)($current[2]['image_id'] ?? 0);
             if ($receiptId && !self::expired($current[2]) && in_array(self::receiptStatus($receiptId, $tenant, $user), [
@@ -338,14 +441,14 @@ final class PptStandardAssets
         return self::expired($current[2]) ? self::complete($id, $attempt, $key, []) : false;
     }
 
-    private static function enqueue(int $id, int $attempt, string $slot): void
+    private static function enqueue(int $id, int $attempt, string $slot, bool $smart = false): void
     {
         AiTaskJobService::enqueue(PptStudio::JOB, 0, 0, [
             'kind' => self::JOB_KIND,
             'id' => $id,
             'attempt' => $attempt,
             'slot' => $slot,
-        ], 1, false, PptStudio::JOB.":asset:$id:$attempt:$slot");
+        ], 1, false, PptStudio::JOB.":asset:$id:$attempt:".($smart ? 'smart-' : '').$slot);
     }
 
     /** All slot writes use the same project row lock as page completion. */
@@ -361,7 +464,7 @@ final class PptStandardAssets
         $project = $query->find();
         if (!$project) return null;
         $options = PptWorkflow::get($id);
-        $asset = $options['standard_run']['assets'][$key] ?? null;
+        $asset = $options[self::runKey($options)]['assets'][$key] ?? null;
         return ($asset['status'] ?? '') === 'pending' ? [$project, $options, $asset] : null;
     }
 
@@ -370,9 +473,10 @@ final class PptStandardAssets
         $state = self::state($id, $attempt, $key, true);
         if ($state === null) throw new \RuntimeException('PPT image slot changed before reservation could be saved');
         $options = $state[1];
-        $options['standard_run']['assets'][$key]['image_id'] = $consumption;
-        $options['standard_run']['assets'][$key]['reserved_at'] = time();
-        PptWorkflow::put($id, $options);
+        $runKey = self::runKey($options);
+        $options[$runKey]['assets'][$key]['image_id'] = $consumption;
+        $options[$runKey]['assets'][$key]['reserved_at'] = time();
+        self::storeOptions($id, $options);
     }
 
     private static function receiptStatus(int $consumption, int $tenant, int $user): string
@@ -432,8 +536,8 @@ final class PptStandardAssets
             if ($state === null) return true;
             [$project, $options] = $state;
             $slides = json_decode((string)$project['slides'], true) ?: [];
-            $updated = self::receive($options['standard_run']['assets'][$key], $slides, $receipt);
-            PptWorkflow::put($id, $options);
+            $updated = self::receive($options[self::runKey($options)]['assets'][$key], $slides, $receipt);
+            self::storeOptions($id, $options);
             if ($updated) {
                 Db::name(PptStudio::TABLE)->where(['id' => $id, 'attempt' => $attempt])->update([
                     'slides' => json_encode($slides, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
@@ -448,7 +552,9 @@ final class PptStandardAssets
     {
         $page = (int)$asset['page'];
         $planned = isset($asset['layout_id']);
-        if (!empty($asset['skip_on_completion']) || ($planned && isset($slides[$page]) && !self::matchesPage($slides[$page], $asset))) {
+        $invalidSmartTarget = isset($asset['fingerprint']) && !self::matchesPage($slides[$page] ?? [], $asset);
+        if (!empty($asset['skip_on_completion']) || $invalidSmartTarget
+            || ($planned && isset($slides[$page]) && !self::matchesPage($slides[$page], $asset))) {
             self::skip($asset);
             return false;
         }
@@ -473,11 +579,26 @@ final class PptStandardAssets
 
     private static function matchesPage(array $slide, array $asset): bool
     {
+        if (isset($asset['fingerprint'])) {
+            return $asset['fingerprint'] !== '' && self::smartSlotFingerprint($slide, $asset['figure']) === $asset['fingerprint'];
+        }
         if (isset($asset['layout_id']) && ($slide['layout_id'] ?? '') !== $asset['layout_id']) return false;
         if ($asset['figure'] !== '') return self::figureIndex($slide, $asset['figure']) !== false;
         if (!isset($asset['layout_id'])) return true;
         return ($slide['layout'] ?? '') === 'cover'
             || in_array('image', array_column($slide['scene']['visuals'] ?? [], 'type'), true);
+    }
+
+    private static function hasSmartTarget(array $project, array $asset): bool
+    {
+        $slides = json_decode((string)$project['slides'], true) ?: [];
+        return self::matchesPage($slides[(int)$asset['page']] ?? [], $asset);
+    }
+
+    private static function storeOptions(int $id, array $options): void
+    {
+        if (self::smart($options)) PptWorkflow::updateOptions($id, $options);
+        else PptWorkflow::put($id, $options);
     }
 
     private static function figureIndex(array $slide, string $figure): int|false

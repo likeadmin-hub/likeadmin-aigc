@@ -57,6 +57,7 @@ final class PptSmartHtml
             && PptStandardCopy::conceptBrief($options + ['original_prompt' => $content], $content);
         $content = trim($content) ?: 'Create a presentation from the supplied references.';
         $source = $source ?: 'No source documents supplied';
+        $images = self::imageInstructions($options, $accepted);
         $body = <<<PROMPT
 
 {$lead}
@@ -78,7 +79,7 @@ Include a visible table-of-contents slide: {$toc}
 PROMPT;
         if ($end === null) return [
             'system_prompt' => self::readPrompt('smart-system'),
-            'content' => trim($body.self::readPrompt('smart-html')."\n\nSource context:\n{$source}\n"),
+            'content' => trim($body.self::readPrompt('smart-html')."\n\n{$images}\n\nSource context:\n{$source}\n"),
         ];
         $system = <<<'RULES'
 You design polished and editable presentations. For a streamed deck, output only the page range specified by the user message. Stop after the last requested slide delimiter.
@@ -90,7 +91,7 @@ Across the interior, vary arrangement, scale, and grouping while keeping color a
 Keep a 48–64 px safe area within the 1280×720 section. Compose with flex/grid in normal flow, explicit gaps, min-w-0 on columns, and content-driven heights. Fit heading, body, visuals, and any footer together. Only the slide root may use overflow-hidden. On descendants, do not write the classes absolute, fixed, overflow-hidden, or any negative margins or translation. Avoid clipping, scroll, clamp, and fixed-height text containers. Keep text legible and editable. Style with Tailwind and inline CSS. Use inherited color/type and concise utility classes. Prefer HTML/CSS visual elements or a small SVG as the main illustration. Skip animated effects, decorative backgrounds built from SVG, repeated icons, unexplained badges, and HTML comments other than protocol markers. Do not use remote assets, external scripts, or interactive elements.
 RULES;
         if ($simplifyLayout) $system .= "\nOn a layout repair, return only the assigned page with short editable text and simple in-flow containers. Choose one visual relationship and express it with text and CSS, or a single small SVG when it conveys the main subject. Omit overlays, badges, icon sets and clipping boxes. Preserve relevant supplied facts. Target a finished fragment under 1,200 tokens, including closing tags and markers.";
-        if ($tightOutput) $system .= "\nThe last single page exceeded the output budget. Redesign just that page using text and simple CSS, with no SVG or optional media unless required by the supplied facts. Keep one major takeaway and concise support. Close the complete slide within 900 tokens.";
+        if ($tightOutput) $system .= "\nThe last single page exceeded the output budget. Redesign just that page using text and simple CSS. Omit optional SVG. A single short image slot is enough if the image guidance calls for one. Keep one major takeaway and concise support. Close the complete slide within 900 tokens.";
         $complete = PptSmartResponse::CONTENT_COMPLETE;
         $format = <<<HTML
 Return this delimiter format exactly, repeating only the requested slide blocks:
@@ -114,8 +115,21 @@ HTML;
             : 'The supplied material has no quantitative series. Use qualitative comparisons, sequences, or conceptual visuals. Do not output charts or canvas. State any individual supplied facts directly in copy.';
         return [
             'system_prompt' => $system,
-            'content' => trim($body.$format."\n\n{$evidenceGuidance}\n{$visualEvidence}\n\nSource context:\n{$source}\n"),
+            'content' => trim($body.$format."\n\n{$evidenceGuidance}\n{$visualEvidence}\n{$images}\n\nSource context:\n{$source}\n"),
         ];
+    }
+
+    private static function imageInstructions(array $options, array $accepted): string
+    {
+        $used = count(array_filter($accepted, static fn(array $slide): bool => !empty($slide['figures'])));
+        $remaining = (int)($options['auto_images']['limit'] ?? 0) - $used;
+        if (empty($options['auto_images']['model']) || $remaining < 1) {
+            return 'Image generation is unavailable for these pages. Do not emit image placeholders. Use editable typography, CSS, or diagrams.';
+        }
+        return <<<PROMPT
+The application can fill up to {$remaining} more photo slots across the remaining deck, at most one on any page. Choose images while composing each layout. Give the cover of a physical product, place, or other naturally visual subject a prominent real photo or illustration slot. On other pages use a slot only where it clarifies a distinct subject. Use real editable charts, tables and diagrams for data or relationships. Omit slots on pages that work better without imagery.
+Reserve the slot in normal flow with a background and explicit fitting dimensions, for example for a square slot: <img data-ppt-image="p01-hero" data-ppt-prompt="A specific subject and composition" data-ppt-ratio="1:1" alt="Short image description" style="width:400px;height:400px;object-fit:cover">. Give it a unique lowercase id starting with the deck page number prefixed by p. Pick 1:1, 4:3, 3:4, 16:9 or 9:16 to match the actual slot. Use no src or srcset. The prompt describes only the image, with a specific subject and its framing. Avoid embedded words, charts, and logos. Represent unconfirmed appearance as concept artwork. Let the rest of the page be usable if the image is unavailable. Use actual content and dimensions in the slot, never the example values verbatim.
+PROMPT;
     }
 
     private static function batchInstructions(int $start, int $end, int $count, array $options): string
@@ -303,13 +317,21 @@ PROMPT;
         $document = new DOMDocument();
         @$document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
         $figures = [];
+        $seen = [];
         foreach ($document->getElementsByTagName('img') as $image) {
             $id = $image->getAttribute('data-ppt-image');
+            if (!preg_match('/^[a-z][a-z0-9_-]{0,31}$/D', $id)) continue;
+            if (isset($seen[$id])) {
+                unset($figures[$id]);
+                continue;
+            }
+            $seen[$id] = true;
             $brief = PptDeck::text($image->getAttribute('data-ppt-prompt'), 400);
-            if (!preg_match('/^[a-z][a-z0-9_-]{0,31}$/D', $id) || !$brief || isset($figures[$id])) continue;
+            if (!$brief) continue;
             $figures[$id] = ['id'=>$id, 'brief'=>$brief, 'heading'=>PptDeck::text($image->getAttribute('alt'), 40), 'text'=>''];
-            if (count($figures) === 3) break;
+            $ratio = $image->getAttribute('data-ppt-ratio');
+            if (in_array($ratio, ['1:1', '4:3', '3:4', '16:9', '9:16'], true)) $figures[$id]['ratio'] = $ratio;
         }
-        return array_values($figures);
+        return array_slice(array_values($figures), 0, 3);
     }
 }

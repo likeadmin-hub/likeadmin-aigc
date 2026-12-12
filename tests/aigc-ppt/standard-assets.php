@@ -68,7 +68,7 @@ namespace {
 
     use app\common\model\ai\AiConsumptionLog;
     use app\common\service\ai\AiTaskJobService;
-    use app\common\service\app\aigc_ppt\{PptCover, PptStandardAssets, PptStandardLayouts};
+    use app\common\service\app\aigc_ppt\{PptCover, PptSlideAssets, PptStandardLayouts};
     use app\common\service\power\MarketImageModelRuntimeService as MarketImage;
 
     $project = ['id'=>42, 'attempt'=>7, 'title'=>'Reading room'];
@@ -81,10 +81,10 @@ namespace {
     ]];
     $cover = ['layout_id'=>'cover-visual-left', 'layout'=>'cover', 'title'=>'Reading room', 'image_brief'=>'Reading room exterior'];
     $options = ['auto_images'=>['model'=>'power-market-image', 'limit'=>3, 'ratios'=>[$ratio]]];
-    PptStandardAssets::queue($project, $options, 0, $cover);
-    PptStandardAssets::queue($project, $options, 1, $paired);
-    PptStandardAssets::queue($project, $options, 1, $paired);
-    PptStandardAssets::queue($project, $options, 2, $paired);
+    PptSlideAssets::queue($project, $options, 0, $cover);
+    PptSlideAssets::queue($project, $options, 1, $paired);
+    PptSlideAssets::queue($project, $options, 1, $paired);
+    PptSlideAssets::queue($project, $options, 2, $paired);
 
     $assets = $options['standard_run']['assets'];
     if (array_keys($assets) !== ['p0', 'p1-visual-1', 'p1-visual-2'] || count(AiTaskJobService::$queued) !== 3
@@ -98,10 +98,10 @@ namespace {
     $legacy['image_id'] = 55;
     $legacyOptions = ['auto_images'=>['model'=>'power-market-image', 'limit'=>3, 'ratios'=>[]],
         'standard_run'=>['assets'=>['p1'=>$legacy]]];
-    PptStandardAssets::queue($project, $legacyOptions, 1, $paired);
+    PptSlideAssets::queue($project, $legacyOptions, 1, $paired);
     $resumed = $legacyOptions['standard_run']['assets'];
     if (array_keys($resumed) !== ['p1', 'p1-visual-2'] || $resumed['p1']['image_id'] !== 55
-        || $resumed['p1-visual-2']['ratio'] !== '' || PptStandardAssets::pageStatuses($legacyOptions) !== [1=>[
+        || $resumed['p1-visual-2']['ratio'] !== '' || PptSlideAssets::pageStatuses($legacyOptions) !== [1=>[
             ['id'=>'visual-1', 'status'=>'pending'], ['id'=>'visual-2', 'status'=>'pending'],
         ]]) {
         throw new RuntimeException('Legacy reservation or market-default crop was not preserved');
@@ -132,14 +132,14 @@ namespace {
     $options['standard_run']['assets']['p1-visual-1']['status'] = 'success';
     $options['standard_run']['assets']['p1-visual-2']['status'] = 'failed';
     $options['standard_run']['assets']['p1-visual-2']['image_id'] = 55;
-    PptStandardAssets::finish($options, $slides);
+    PptSlideAssets::finish($options, $slides);
     unset($options['standard_run']);
 
     $expectBlocked = static function (array $fixture, string $slot) use ($project, $options): void {
         $settings = $options;
         $queued = AiTaskJobService::$queued;
         try {
-            PptStandardAssets::retrySlot($project, $settings, $fixture, 1, $slot);
+            PptSlideAssets::retrySlot($project, $settings, $fixture, 1, $slot);
             throw new RuntimeException('An ineligible slot was allowed to enqueue a retry');
         } catch (InvalidArgumentException) {
             if ($settings !== $options || $queued !== AiTaskJobService::$queued) {
@@ -149,7 +149,7 @@ namespace {
     };
     AiConsumptionLog::$receipt = ['run_status'=>'pending_confirmation', 'billing_status'=>'reserved'];
     $held = $slides;
-    PptStandardAssets::markRetryable($project, $options, $held);
+    PptSlideAssets::markRetryable($project, $options, $held);
     if (isset($held[1]['asset_slots'][1]['retryable'])) throw new RuntimeException('Pending billing was advertised as retryable');
     $expectBlocked($slides, 'visual-2');
     AiConsumptionLog::$receipt = [
@@ -162,13 +162,13 @@ namespace {
     $changed[1]['figures'][1]['brief'] = 'The figure no longer uses the original prompt';
     $expectBlocked($changed, 'visual-2');
     $eligible = $slides;
-    PptStandardAssets::markRetryable($project, $options, $eligible);
+    PptSlideAssets::markRetryable($project, $options, $eligible);
     $visible = ['id'=>'visual-2', 'status'=>'failed', 'retryable'=>true];
     if ($eligible[1]['asset_slots'][1] !== $visible) throw new RuntimeException('Terminal failure eligibility exposed invalid metadata');
 
     $newRequest = $options;
     $key = 'p1-visual-2';
-    PptStandardAssets::retrySlot($project, $newRequest, $slides, 1, 'visual-2');
+    PptSlideAssets::retrySlot($project, $newRequest, $slides, 1, 'visual-2');
     $next = $newRequest['standard_run']['assets'][$key];
     if (count($newRequest['standard_run']['assets']) !== 1 || $next['attempt'] !== 8
         || $next['image_id'] !== 0 || $next['retry_of'] !== 55
@@ -180,12 +180,12 @@ namespace {
         'run_status'=>'success', 'billing_status'=>'settled', 'response_summary'=>['images'=>[['image_uri'=>'fixtures/late.png']]],
     ];
     $recovered = $options;
-    PptStandardAssets::retrySlot($project, $recovered, $slides, 1, 'visual-2');
+    PptSlideAssets::retrySlot($project, $recovered, $slides, 1, 'visual-2');
     if ($recovered['standard_run']['assets'][$key]['image_id'] !== 55) {
         throw new RuntimeException('A settled late result was not recovered with its original receipt');
     }
     $recovered['standard_run']['assets'][$key]['status'] = 'success';
-    PptStandardAssets::finish($recovered, $slides);
+    PptSlideAssets::finish($recovered, $slides);
     if (isset($recovered['standard_failed_assets'][1]['visual-2']) || $slides[1]['asset_slots'] !== [
         ['id'=>'visual-1', 'status'=>'success'], ['id'=>'visual-2', 'status'=>'success'],
     ] || $slides[1]['figures'][0]['asset']['uri'] !== 'fixtures/first-image.png') {
@@ -197,8 +197,8 @@ namespace {
     $profiles = [PptStandardLayouts::find($cover['layout_id']), $profile];
     $planned = ['auto_images'=>['model'=>'power-market-image', 'limit'=>4, 'ratios'=>[$ratio]]];
     $initialQueue = count(AiTaskJobService::$queued);
-    PptStandardAssets::queuePlanned($plannedProject, $planned, $outline, $profiles);
-    PptStandardAssets::queuePlanned($plannedProject, $planned, $outline, $profiles);
+    PptSlideAssets::queuePlanned($plannedProject, $planned, $outline, $profiles);
+    PptSlideAssets::queuePlanned($plannedProject, $planned, $outline, $profiles);
     $plannedAssets = &$planned['standard_run']['assets'];
     if (array_keys($plannedAssets) !== ['p0', 'p1-visual-1', 'p1-visual-2']
         || count(AiTaskJobService::$queued) !== $initialQueue + 3
@@ -207,18 +207,18 @@ namespace {
         throw new RuntimeException('Layout publication did not reserve each reviewed visual exactly once');
     }
 
-    $receive = new ReflectionMethod(PptStandardAssets::class, 'receive');
+    $receive = new ReflectionMethod(PptSlideAssets::class, 'receive');
     $published = [$cover];
     $early = ['uri'=>'fixtures/nook.png'];
     if ($receive->invokeArgs(null, [&$plannedAssets[$key], &$published, $early])
-        || $plannedAssets[$key]['status'] !== 'ready' || !PptStandardAssets::pending($planned)
+        || $plannedAssets[$key]['status'] !== 'ready' || !PptSlideAssets::pending($planned)
         || count($published) !== 1
-        || PptStandardAssets::pageStatuses($planned)[1][1] !== ['id'=>'visual-2', 'status'=>'pending']) {
+        || PptSlideAssets::pageStatuses($planned)[1][1] !== ['id'=>'visual-2', 'status'=>'pending']) {
         throw new RuntimeException('A ready image must be kept privately until the matching page exists');
     }
     $published[1] = $paired;
-    PptStandardAssets::bindPage($planned, 1, $published[1]);
-    PptStandardAssets::queue($plannedProject, $planned, 1, $published[1]);
+    PptSlideAssets::bindPage($planned, 1, $published[1]);
+    PptSlideAssets::queue($plannedProject, $planned, 1, $published[1]);
     if (($published[1]['figures'][1]['asset'] ?? []) !== $early || isset($published[1]['figures'][0]['asset'])
         || $plannedAssets[$key]['status'] !== 'success' || isset($plannedAssets[$key]['receipt'])
         || count(AiTaskJobService::$queued) !== $initialQueue + 3) {
@@ -231,15 +231,15 @@ namespace {
     }
 
     $fallback = ['auto_images'=>$planned['auto_images']];
-    PptStandardAssets::queuePlanned($plannedProject, $fallback, $outline, $profiles);
+    PptSlideAssets::queuePlanned($plannedProject, $fallback, $outline, $profiles);
     $fallbackAssets = &$fallback['standard_run']['assets'];
     $fallbackAssets['p1-visual-1']['image_id'] = 55;
     $otherLayout = ['layout_id'=>'visual-left', 'layout'=>'list', 'title'=>'Open spaces', 'image_brief'=>'Different target',
         'scene'=>['visuals'=>[['type'=>'image']]]];
-    PptStandardAssets::bindPage($fallback, 1, $otherLayout);
-    PptStandardAssets::queue($plannedProject, $fallback, 1, $otherLayout);
+    PptSlideAssets::bindPage($fallback, 1, $otherLayout);
+    PptSlideAssets::queue($plannedProject, $fallback, 1, $otherLayout);
     if (empty($fallbackAssets['p1-visual-1']['skip_on_completion']) || $fallbackAssets[$key]['status'] !== 'skipped'
-        || isset(PptStandardAssets::pageStatuses($fallback)[1])
+        || isset(PptSlideAssets::pageStatuses($fallback)[1])
         || count(AiTaskJobService::$queued) !== $initialQueue + 3) {
         throw new RuntimeException('A fallback must hide only its own slots without abandoning or replacing a reserved request');
     }

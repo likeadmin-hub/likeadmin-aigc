@@ -39,6 +39,14 @@ final class PptWorkflow
         Db::name(self::TABLE)->replace()->insert(['project_id' => $id, 'options' => json_encode($options, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]);
     }
 
+    /** Smart image callbacks share the workflow row with the text stream checkpoint. */
+    public static function updateOptions(int $id, array $options): void
+    {
+        Db::name(self::TABLE)->where('project_id', $id)->update([
+            'options' => json_encode($options, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+        ]);
+    }
+
     public static function template(mixed $value): array
     {
         if (is_string($value) && isset(self::TEMPLATES[$value])) return self::TEMPLATES[$value];
