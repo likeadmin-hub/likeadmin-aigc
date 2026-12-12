@@ -213,10 +213,12 @@ PROMPT,
     private static function ratio(float $aspect): string
     {
         return match (true) {
-            $aspect >= 1.53 => '16:9',
-            $aspect >= 1.13 => '4:3',
-            $aspect >= 0.88 => '1:1',
-            $aspect >= 0.67 => '3:4',
+            $aspect >= 1.633 => '16:9',
+            $aspect >= 1.414 => '3:2',
+            $aspect >= 1.155 => '4:3',
+            $aspect >= 0.866 => '1:1',
+            $aspect >= 0.707 => '3:4',
+            $aspect >= 0.612 => '2:3',
             default => '9:16',
         };
     }
