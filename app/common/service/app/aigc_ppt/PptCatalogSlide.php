@@ -73,6 +73,30 @@ final class PptCatalogSlide
         ];
     }
 
+    /** Slot-based contract used by workers that already loaded the previous generation pipeline. */
+    public static function prompt(array $options, array $outline, int $page, array $profile, string $evidence, int $images, array $passages = []): array
+    {
+        $slots = [];
+        foreach ($profile['fields'] as $field) {
+            if ($field['id'] === $profile['title_slot']) continue;
+            if ($field['type'] === 'image') {
+                if ($images <= 0) continue;
+                $images--;
+            }
+            $slots[] = $field;
+        }
+        return [
+            'system'=> PptStandardCopy::RULES."\n".($passages ? PptSourcePassages::RULES."\n" : '').<<<'PROMPT'
+Fill the editable content slots of one already selected presentation layout. Return exactly one JSON object with this shape: {"values":{"slot-id":"content"},"notes":"optional speaker notes"}. Replace slot-id with each literal id from slots, such as slot-5. The slide title is already assigned. Write actual audience-facing copy, not instructions to the slide maker. Follow the selected language. Use only supported claims and do not invent figures, benchmarks, quotations or sources. Enforce each field's maximum character length. For text return a string; for text-list return a string array. If an image slot is supplied, return a short English visual brief that depicts the subject, avoids rendered text and distinguishes speculative appearance from a fact. For a native chart return an object with categories (strings) and series (objects with name and numeric values arrays). Copy the exact source headers and categories. For a table return an array of original source rows including headings. Omit a chart or table when the materials lack the necessary facts. For an infographic return either a sourced numeric value or an array of items with heading, description and optional short focus or sourced numeric value. Values are plain data and must never include markup, code or URLs.
+PROMPT,
+            'content'=>json_encode([
+                'page'=>$page+1, 'layout'=>$profile['description'], 'outline'=>$outline,
+                'language'=>$options['language'] ?? '', 'tone'=>$options['tone'] ?? '',
+                'instructions'=>$options['instructions'] ?? '', 'slots'=>$slots, 'source'=>$evidence, 'source_passages'=>$passages,
+            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+        ];
+    }
+
     public static function contentPrompt(array $schema, array $options, array $outline, int $page, string $evidence, int $images, array $passages): array
     {
         $schema['properties']['__speaker_note__'] = ['type'=>'string'];

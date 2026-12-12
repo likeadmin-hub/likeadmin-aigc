@@ -996,7 +996,8 @@ final class PptStudio
             }
             self::update($id, $attempt, ['result' => self::json($result), 'status' => 'success', 'phase' => '', 'error' => '']);
         } catch (\Throwable $error) {
-            Log::warning('AI PPT project ' . $id . ' stage ' . $project['stage'] . ' failed: ' . $error::class);
+            Log::warning('AI PPT project ' . $id . ' stage ' . $project['stage'] . ' failed: ' . $error::class
+                . ' at ' . basename($error->getFile()) . ':' . $error->getLine());
             if ($project['phase'] === 'slide_image' && self::discardFailedAgentImage($id, $attempt)) return true;
             self::update($id, $attempt, ['status' => 'failed', 'error' => self::publicError($error)]);
         }
