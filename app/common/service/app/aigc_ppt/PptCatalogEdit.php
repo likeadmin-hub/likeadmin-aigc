@@ -25,7 +25,7 @@ final class PptCatalogEdit
         return array_column(self::editable($slide['presenton_layout'] ?? []), 'text', 'path');
     }
 
-    /** A copy is validated before the caller commits the revision. No client geometry or asset data is accepted. */
+    /** A copy is validated before the caller commits the revision. Client object edits use a bounded geometry and plain-text contract. */
     public static function applyRows(array $slides, array $patches): array
     {
         if (!array_is_list($patches) || $patches === [] || count($patches) > 96) {
@@ -39,6 +39,12 @@ final class PptCatalogEdit
                 throw new InvalidArgumentException(self::SELECTION_ERROR);
             }
             $index = $patch['index'];
+            if ($patch['target'] === 'catalog-objects') {
+                if (isset($visited[$index]['objects'])) throw new InvalidArgumentException(self::SELECTION_ERROR);
+                $visited[$index]['objects'] = true;
+                self::editObjects($slides[$index], $patch['previous'], $patch['text']);
+                continue;
+            }
             $data = str_starts_with($patch['target'], 'catalog-data:');
             $path = $data ? substr($patch['target'], strlen('catalog-data:')) : self::target($patch['target']);
             if (isset($visited[$index][$path])) throw new InvalidArgumentException(self::SELECTION_ERROR);
@@ -47,6 +53,57 @@ final class PptCatalogEdit
             else $slides[$index] = self::apply($slides[$index], $path, $patch['text'], $patch['previous']);
         }
         return $slides;
+    }
+
+    /** Geometry addresses original siblings. Insertions carry plain data only, never HTML or URLs. */
+    private static function editObjects(array &$slide, string $previous, string $text): void
+    {
+        if (max(strlen($text), strlen($previous)) > 120000 || empty($slide['presenton_layout'])) {
+            throw new InvalidArgumentException(self::SELECTION_ERROR);
+        }
+        $old = json_decode($previous, true);
+        $edits = json_decode($text, true);
+        if (!is_array($old) || $old != ($slide['object_edits'] ?? []) || !is_array($edits)
+            || !array_is_list($edits) || count($edits) > 100) throw new InvalidArgumentException(self::SELECTION_ERROR);
+        $layout = $slide['presenton_layout'];
+        $seen = [];
+        foreach ($edits as $edit) {
+            if (!is_array($edit) || !is_string($edit['key'] ?? null) || isset($seen[$edit['key']])) throw new InvalidArgumentException(self::SELECTION_ERROR);
+            $key = $edit['key'];
+            $seen[$key] = true;
+            $fields = ['key','x','y','w','h','z'];
+            if (preg_match('/^new-[a-f0-9-]{8,40}$/D', $key)) {
+                $fields = array_merge($fields, ['kind','content','color']);
+                if (!in_array($edit['kind'] ?? '', ['text','rect','ellipse','chart','table'], true)
+                    || !is_string($edit['color'] ?? null) || !preg_match('/^#[a-f0-9]{6}$/iD', $edit['color'])
+                    || !is_string($edit['content'] ?? null) || mb_strlen($edit['content']) > 4000
+                    || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u',$edit['content'])) throw new InvalidArgumentException(self::SELECTION_ERROR);
+                if (in_array($edit['kind'], ['chart','table'], true)) {
+                    $rows = explode("\n",$edit['content']);
+                    $columns = count(explode("\t",$rows[0]));
+                    if (count($rows) > 40 || $columns > 16) throw new InvalidArgumentException('表格数据超出范围');
+                    foreach ($rows as $i=>$row) {
+                        $cells = explode("\t",$row);
+                        if (count($cells) !== $columns) throw new InvalidArgumentException('每行的列数需要一致');
+                        if ($edit['kind'] === 'chart' && $i) foreach (array_slice($cells,1) as $value) {
+                            if ($value !== '' && (!is_numeric($value) || !is_finite((float)$value))) throw new InvalidArgumentException('请填写有效数值');
+                        }
+                    }
+                }
+            } else {
+                if (!preg_match('/^(?:components\.(0|[1-9]\d{0,3})\.)?elements\.(0|[1-9]\d{0,3})$/D',$key,$m)) throw new InvalidArgumentException(self::SELECTION_ERROR);
+                $nodes = $m[1] === '' ? ($layout['elements'] ?? []) : ($layout['components'][(int)$m[1]]['elements'] ?? []);
+                if (!isset($nodes[(int)$m[2]])) throw new InvalidArgumentException(self::SELECTION_ERROR);
+            }
+            if (array_diff(array_keys($edit), $fields) || array_diff($fields, array_keys($edit))) throw new InvalidArgumentException(self::SELECTION_ERROR);
+            foreach (['x','y','w','h','z'] as $field) {
+                $v = $edit[$field];
+                if ((!is_int($v) && !is_float($v)) || !is_finite((float)$v) || abs($v)>32768
+                    || (in_array($field,['w','h'],true) && $v<=0) || ($field==='z' && !is_int($v))) throw new InvalidArgumentException(self::SELECTION_ERROR);
+            }
+        }
+        if ($edits) $slide['object_edits'] = $edits;
+        else unset($slide['object_edits']);
     }
 
     /** Manual changes address existing source-data cells. The copy-editing agent has a separate text contract. */
