@@ -212,7 +212,7 @@ final class PptStandardEvidence
         $number = self::number($cell);
         if ($number === null || !is_finite($number)) return null;
         $syntax = '~^([¥￥$€]?)\s*[+\-−]?(?:\p{Nd}{1,3}(?:[,，]\p{Nd}{3})+|\p{Nd}+)(?:\.\p{Nd}+)?\s*'
-            .'([a-zA-Zµμ°²³/%‰℃℉·]+|[％元斤只件台人次岁枚部]|(?:万|亿)?元|公里|英里|米|厘米|毫米|英寸|克|千克|吨|毫安时?|瓦时?|千瓦时?|赫兹|小时|分钟|毫秒|秒钟?|天|年|个月|倍)?$~uD';
+            .'([a-zA-Zµμ°²³/%‰℃℉·]+|[％元斤只件台人次岁枚部套张辆箱本组户份批瓶包]|(?:万|亿)?元|公里|英里|米|厘米|毫米|英寸|克|千克|吨|毫安时?|瓦时?|千瓦时?|赫兹|小时|分钟|毫秒|秒钟?|天|年|个月|倍)?$~uD';
         if (!preg_match($syntax, $cell, $parts)) return null;
         $suffix = $parts[2] ?? '';
         if ($parts[1] !== '' && $suffix !== '') return null;
