@@ -13,12 +13,12 @@ final class PptSourcePassages
     {
         $brief = trim((string)($options['original_prompt'] ?? ''));
         $reference = $brief !== '' && str_starts_with($source, $brief) ? trim(substr($source, strlen($brief))) : $source;
-        if ($reference === '' && str_contains($brief, "\n")) $reference = $brief;
+        if ($reference === '' && (str_contains($brief, "\n") || mb_strlen($brief) > 100)) $reference = $brief;
         if (trim($reference) === '') return [];
         $language = strtolower($options['language'] ?? '');
         $auto = in_array($language, ['', 'auto', 'auto-detect', 'auto (english)'], true);
         if (!$auto) {
-            $han = preg_match('/\p{Han}/u', $reference) && !preg_match('/[\p{Hiragana}\p{Katakana}]/u', $reference);
+            $han = preg_match('/\p{Han}/u', $reference) && !preg_match('/[ぁ-ゖァ-ヺ]/u', $reference);
             $chinese = str_starts_with($language, 'chinese') && $han;
             $english = $language === 'english' && !$han && preg_match('/\b(?:the|and|with|are|was|is|for)\b/i', $reference);
             if (!$chinese && !$english) return []; // Preserve the requested translation path.
