@@ -67,7 +67,7 @@ final class PptAgentContext
             array_splice($messages, $start, $length, [[
                 'role'=>'assistant',
                 'content'=>'Earlier tool results (already executed; re-read current targets if details are needed): '
-                    .json_encode($receipts, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                    .json_encode($receipts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
             ]]);
         }
         return $messages;
