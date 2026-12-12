@@ -161,7 +161,14 @@ PROMPT,
                 $copy = $slot === $profile['title_slot'] ? $title : self::line($value, $evidence, $field['max'], $passages, $field['name']);
                 if ($slot !== $profile['title_slot'] && $copy === '' && !$bodyUsed && $subtitle !== ''
                     && $field['max'] >= 36 && !preg_match('/(?:date|page|index|number)/i', $field['name'])) {
-                    $copy = self::line($subtitle, $evidence, $field['max']);
+                    // A summary can contain Markdown rows or one cited fact per line. A single
+                    // text box should contain only a complete statement that fits its geometry.
+                    $lines = explode("\n", $subtitle);
+                    foreach ($lines as $line) {
+                        if (count($lines) > 1 && mb_strlen($line) < 6) continue;
+                        $copy = self::line($line, $evidence, $field['max']);
+                        if ($copy !== '') break;
+                    }
                 }
                 if ($slot !== $profile['title_slot'] && $copy !== '') $bodyUsed = true;
                 $element['runs'] = self::runs($element['runs'] ?? [], $copy);
@@ -215,7 +222,7 @@ PROMPT,
         return [
             'title'=>$title, 'subtitle'=>'', 'layout'=>$profile['layout'], 'points'=>[], 'rows'=>[], 'chart'=>[],
             'notes'=>self::line($response['__speaker_note__'] ?? $response['notes'] ?? null, $evidence, 960, $passages),
-            'presenton_layout'=>$layout, 'figures'=>$figures,
+            'presenton_layout'=>PptCatalogDataCards::complete($layout, $outline, $evidence), 'figures'=>$figures,
         ];
     }
 
