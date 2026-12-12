@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_ppt;
 
-use app\common\service\ConfigService;
 use InvalidArgumentException;
 use think\facade\Db;
 
@@ -80,7 +79,17 @@ final class PptTemplateCatalog
             if (!Db::name('app')->where('code', 'aigc_ppt')->lock(true)->find()) {
                 throw new InvalidArgumentException('请先安装 AI PPT 工作室');
             }
-            ConfigService::set(self::CONFIG_TYPE, $key, $settings);
+            $identity = ['type'=>self::CONFIG_TYPE, 'name'=>$key];
+            $existing = Db::name('config')->where($identity)->value('id');
+            $values = [
+                'value'=>json_encode($settings, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                'update_time'=>time(),
+            ];
+            if ($existing === null) {
+                Db::name('config')->insert($identity + $values + ['create_time'=>$values['update_time']]);
+            } else {
+                Db::name('config')->where('id', $existing)->update($values);
+            }
         });
         return self::summary($key, $settings);
     }
