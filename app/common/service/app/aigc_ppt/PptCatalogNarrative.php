@@ -9,7 +9,9 @@ final class PptCatalogNarrative
 {
     public static function finish(array $layout, array $outline, string $source, array $passages): array
     {
+        $layout = self::orderSurfaces($layout);
         if (!$passages) return $layout;
+        self::restoreBoundMeasures($layout, $outline, $source);
         $steps = PptCatalogFit::steps($outline, $passages);
         $charts = [];
         $roles = ['heading'=>0,'description'=>0];
@@ -61,6 +63,78 @@ final class PptCatalogNarrative
             if (count($facts) === 1) self::writePair($node, $facts[0]);
         });
         return $layout;
+    }
+
+    /** Full-width opaque background bands must paint below the editable components they span. */
+    private static function orderSurfaces(array $layout): array
+    {
+        $components = $layout['components'] ?? [];
+        $firstContent = null;
+        foreach ($components as $index=>$component) {
+            $editable = false;
+            self::walk($component, static function (array &$node) use (&$editable): void {
+                if (empty($node['decorative']) && in_array($node['type'] ?? '', ['text','text-list','chart','table','infographic'], true)) $editable = true;
+            });
+            if ($editable) { $firstContent ??= $index; continue; }
+            if ($firstContent === null || count($component['elements'] ?? []) !== 1) continue;
+            $layer = $component['elements'][0];
+            if (empty($layer['decorative']) || !preg_match('/(?:band|background|backdrop)(?:_|$)/i', $component['id'] ?? '')
+                || abs(($component['position']['x'] ?? 0) + ($layer['position']['x'] ?? 0)) > 1
+                || ($layer['size']['width'] ?? 0) < 1279 || ($layer['size']['height'] ?? 0) < 1) continue;
+            array_splice($components, $index, 1);
+            array_splice($components, $firstContent++, 0, [$component]);
+        }
+        if (isset($layout['components'])) $layout['components'] = $components;
+        return $layout;
+    }
+
+    /** Recover a panel only when its heading identifies one complete row or column in the source. */
+    private static function restoreBoundMeasures(array &$layout, array $outline, string $source): void
+    {
+        $table = PptStandardEvidence::catalogTable(($outline['title'] ?? '')."\n".($outline['summary'] ?? ''), $source);
+        if (!$table) return;
+        $key = static fn(string $v): string => mb_strtolower((string)preg_replace('/[（(][^()（）]+[）)]$|[\s\p{Z}]+/u', '', trim($v)));
+        $facts = [];
+        foreach ([$table, array_map(null, ...$table)] as $matrix) {
+            $categories = array_slice($matrix[0], 1);
+            foreach (array_slice($matrix, 1) as $row) {
+                $chart = PptStandardEvidence::sourceSeries([$row[0]], $categories, $source);
+                if (!$chart) continue;
+                $facts[$key($row[0])][] = $chart;
+            }
+        }
+        self::walk($layout, static function (array &$node) use ($facts, $key): void {
+            $indices = [];
+            foreach ($node['children'] ?? [] as $i=>$child) {
+                if (($child['type'] ?? '') === 'chart') $indices['chart'] = $i;
+                if (($child['type'] ?? '') !== 'text' || !empty($child['decorative'])) continue;
+                $name = $child['name'] ?? '';
+                if (preg_match('/(?:^|_)(?:metric|value)$/i', $name)) $indices['metric'] = $i;
+                elseif ($role = self::role($child)) $indices[$role] = $i;
+            }
+            if (!isset($indices['heading']) || (!isset($indices['metric']) && !isset($indices['chart']))) return;
+            $nodes = &$node['children'];
+            $heading = implode('', array_column($nodes[$indices['heading']]['runs'] ?? [], 'text'));
+            $match = $facts[$key($heading)] ?? [];
+            if (count($match) !== 1) return;
+            $chart = $match[0];
+            if (isset($indices['chart'])) {
+                $target = &$nodes[$indices['chart']];
+                if (!empty($target['series']) || !in_array($target['chart_type'] ?? '', ['bar','horizontal_bar','line','area','stacked_bar'], true)) return;
+                $target['categories'] = $chart['categories'];
+                $target['series'] = $chart['series'];
+                $target['title'] = $chart['label'];
+            }
+            if (isset($indices['metric'], $indices['description'])) {
+                $series = $chart['series'][0];
+                $han = preg_match('/\p{Han}/u', $series['name'].implode('', $chart['categories']));
+                $details = [];
+                foreach ($chart['categories'] as $i=>$category) $details[] = $category.($han ? '为' : ' ').$series['values'][$i];
+                self::write($nodes[$indices['heading']], $series['name']);
+                self::write($nodes[$indices['metric']], implode(' / ', $series['values']));
+                self::write($nodes[$indices['description']], implode($han ? '，' : ', ', $details).($han ? '。' : '.'));
+            }
+        });
     }
 
     private static function captions(array $chart, string $source): array

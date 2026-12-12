@@ -226,3 +226,14 @@ $done = $finish($result['presenton_layout'],$outline,$source);
 $text = json_encode($done,JSON_UNESCAPED_UNICODE);
 expectCatalogEvidence(str_contains($text,'前期团队已更新索引。') && str_contains($text,'下季重点工作：核查目录。'),
     'A step must use its own supporting background or its scoped source action, even with an empty model description.');
+
+$panel = ['type'=>'group','children'=>[$node('panel_heading','入馆人数'),['type'=>'chart','chart_type'=>'line','series'=>[]],$node('summary_description','')]];
+$blank = ['id'=>'comparison','components'=>[
+    ['id'=>'panels','elements'=>[$panel]],
+    ['id'=>'footer_band','position'=>['x'=>0,'y'=>500],'elements'=>[['type'=>'image','decorative'=>true,'size'=>['width'=>1280,'height'=>220]]]],
+]];
+$done = $finish($blank,['title'=>'区域'],$matrix);
+expectCatalogEvidence(array_column($done['components'],'id') === ['footer_band','panels']
+    && $done['components'][1]['elements'][0]['children'][1]['series'][0]['values'] === [24.0,18.0]
+    && $done['components'][1]['elements'][0]['children'][2]['runs'][0]['text'] === '入馆人数：北馆为24，南馆为18。',
+    'A backdrop must not cover recovered editable series and their caption.');
