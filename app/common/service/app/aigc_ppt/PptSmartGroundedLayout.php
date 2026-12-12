@@ -33,7 +33,7 @@ final class PptSmartGroundedLayout
         return $pruned || $plans !== [];
     }
 
-    private static function pruneOrphans(DOMElement $root, array $affectedParents): bool
+    private static function pruneOrphans(DOMElement $root, array &$affectedParents): bool
     {
         $grids = [];
         foreach ($affectedParents as $parent) {
@@ -64,6 +64,14 @@ final class PptSmartGroundedLayout
                 $hasCopy = $hasCopy || trim($peer->textContent) !== '';
             }
             if (!$hasCopy) continue;
+            foreach ($affectedParents as $key => $parent) {
+                for ($node = $parent; $node instanceof DOMElement && $node !== $row; $node = $node->parentNode) {
+                    if (!isset($orphans[spl_object_id($node)])) continue;
+                    unset($affectedParents[$key]);
+                    break;
+                }
+            }
+            $affectedParents[] = $row;
             foreach ($orphans as $orphan) $row->removeChild($orphan);
             if (count($ordinary) === 1 && trim($ordinary[0]->textContent) !== '') {
                 self::style($ordinary[0], 'grid-column:1 / -1');
