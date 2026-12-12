@@ -1780,6 +1780,7 @@ final class PptStudio
 
     private static function slideForDisplay(array $slide, int $tenant): array
     {
+        unset($slide['_exhibit_styles']);
         if (!empty($slide['scene'])) {
             if (!empty($slide['asset'])) $slide['scene'] = PptScene::placeImage($slide);
             else {

@@ -45,6 +45,13 @@ final class PptCatalogEdit
                 self::editObjects($slides[$index], $patch['previous'], $patch['text']);
                 continue;
             }
+            if (str_starts_with($patch['target'], 'catalog-exhibit:')) {
+                $path = substr($patch['target'], strlen('catalog-exhibit:'));
+                if (isset($visited[$index][$path])) throw new InvalidArgumentException(self::SELECTION_ERROR);
+                $visited[$index][$path] = true;
+                PptExhibitEdit::apply($slides[$index], $path, $patch['previous'], $patch['text']);
+                continue;
+            }
             $data = str_starts_with($patch['target'], 'catalog-data:');
             $path = $data ? substr($patch['target'], strlen('catalog-data:')) : self::target($patch['target']);
             if (isset($visited[$index][$path])) throw new InvalidArgumentException(self::SELECTION_ERROR);
@@ -79,6 +86,11 @@ final class PptCatalogEdit
                     || !is_string($edit['content'] ?? null) || mb_strlen($edit['content']) > 4000
                     || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u',$edit['content'])) throw new InvalidArgumentException(self::SELECTION_ERROR);
                 if (in_array($edit['kind'], ['chart','table'], true)) {
+                    if (array_key_exists('sheet', $edit)) {
+                        if (!is_array($edit['sheet'])) throw new InvalidArgumentException(self::SELECTION_ERROR);
+                        PptExhibitEdit::validate($edit['kind'], $edit['sheet']);
+                        $fields[] = 'sheet';
+                    }
                     $rows = explode("\n",$edit['content']);
                     $columns = count(explode("\t",$rows[0]));
                     if (count($rows) > 40 || $columns > 16) throw new InvalidArgumentException('表格数据超出范围');
