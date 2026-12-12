@@ -187,3 +187,24 @@ $page = PptCatalogSlide::fill($layout, $profile, ['title'=>'场馆对比'], [], 
 expectCatalogEvidence($profile['title_slot'] === 'slot-3' && $page['presenton_layout']['components'][0]['elements'][0]['runs'][0]['text'] === '北馆'
     && $page['presenton_layout']['components'][0]['elements'][1]['runs'][0]['text'] === $reading,
     'Keep the two panel titles and reviewed descriptions distinct from a later page title.');
+
+$pages = [];
+foreach (['title_summary_with_metric_cards_and_chart_6720','title_with_comparison_chart_panels_9843',
+    'title_intro_with_alternating_vertical_process_2095','intro_copy_with_vertical_step_sequence_2747'] as $layoutId) {
+    $pages[] = PptCatalogSlide::profile(\app\common\service\app\aigc_ppt\PptTemplateCatalog::layout('verdant', $layoutId, true));
+}
+$source = '下季重点工作：更新索引，核查目录。';
+$outline = ['title'=>'下季工作','summary'=>$source];
+$choice = \app\common\service\app\aigc_ppt\PptCatalogFit::choose($pages[2], $pages, $outline, [$source], 'verdant');
+expectCatalogEvidence($choice['id'] === $pages[3]['id'], 'Two source actions cannot populate a fixed six-step illustration.');
+$choice = \app\common\service\app\aigc_ppt\PptCatalogFit::choose($pages[0], $pages, ['title'=>'馆藏对比'], [], 'verdant');
+expectCatalogEvidence($choice['id'] === $pages[1]['id'], 'Do not choose an unbound gauge to summarize source counts.');
+$contract = \app\common\service\app\aigc_ppt\PptTemplateCatalog::contentContract('verdant',$pages[3]['id']);
+$steps = \app\common\service\app\aigc_ppt\PptCatalogFit::steps($outline, [$source]);
+$content = \app\common\service\app\aigc_ppt\PptCatalogFit::stepItems([], $contract['schema'], $steps);
+$stepLayout = \app\common\service\app\aigc_ppt\PptTemplateContent::hydrate(
+    \app\common\service\app\aigc_ppt\PptTemplateCatalog::layout('verdant',$pages[3]['id'],true), $content, $contract);
+$result = PptCatalogSlide::fill($stepLayout,PptCatalogSlide::profile($stepLayout),$outline,[], $source,0);
+$rendered = json_encode($result);
+expectCatalogEvidence(substr_count($rendered, '"name":"step_heading"') === 2 && str_contains($rendered, '"text":"01"')
+    && str_contains($rendered, '"text":"02"'), 'Recover exactly the original number of step groups even from an empty response.');

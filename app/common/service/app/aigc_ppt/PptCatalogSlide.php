@@ -99,7 +99,11 @@ PROMPT,
 
     public static function contentPrompt(array $schema, array $options, array $outline, int $page, string $evidence, int $images, array $passages): array
     {
-        if ($passages) $schema = self::evidenceCapacity($schema);
+        if ($passages) {
+            $schema = self::evidenceCapacity($schema);
+            $steps = PptCatalogFit::steps($outline, $passages);
+            $schema = PptCatalogFit::fitStepCount($schema, count($steps));
+        }
         $schema['properties']['__speaker_note__'] = ['type'=>'string'];
         $system = PptStandardPrompts::upstream('slide', [
             '{markdown_emphasis_rules}'=>'Use plain text for editable PowerPoint text fields.',

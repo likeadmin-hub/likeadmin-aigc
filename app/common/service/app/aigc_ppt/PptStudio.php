@@ -1247,7 +1247,7 @@ final class PptStudio
                 if ($index === 0 && !empty($options['include_title'])) $profile = $roles['cover'] ?? $profile;
                 elseif (!empty($options['include_toc']) && $index < (int)!empty($options['include_title']) + ($options['toc_count'] ?? 1)) $profile = $roles['toc'] ?? $profile;
                 elseif ($profile['role'] === 'toc') $profile = $fallbacks[$index % count($fallbacks)];
-                $selected[] = $profile;
+                $selected[] = PptCatalogFit::choose($profile, $profiles, $row, PptSourcePassages::collect($options, $source, $run['reviewed_edits'][$index] ?? ''), $key);
             }
             $layoutIds = array_column($selected, 'id');
             foreach ($selected as $index => $profile) {
@@ -1268,17 +1268,20 @@ final class PptStudio
         $layout = PptTemplateCatalog::layout($key, $run['catalog_layouts'][$page], true);
         $review = $run['reviewed_edits'][$page] ?? '';
         $sourcePassages = PptSourcePassages::collect($options, $source, $review);
-        $passages = PptSourcePassages::forPage($sourcePassages, $outline[$page]);
+        $references = PptCatalogCopyReview::passages($sourcePassages, trim($source."\n".$review));
+        $passages = PptSourcePassages::forPage($references, $outline[$page]);
         $evidence .= "\n".$review;
         $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
         $contract = PptTemplateCatalog::contentContract($key, $layout['id']);
         $messages = PptCatalogSlide::contentPrompt($contract['schema'], $options, $outline[$page], $page, $evidence, $remaining, $passages);
         $raw = self::catalogResponse($project, $messages, $onEvent, $usage);
+        $steps = PptCatalogFit::steps($outline[$page], $passages);
+        if ($steps) $raw = PptCatalogFit::stepItems($raw, $contract['schema'], $steps);
         $layout = PptTemplateContent::hydrate($layout, $raw, $contract);
         $profile = PptCatalogSlide::profile($layout);
         $reviewedText = [];
         if ($sourcePassages) {
-            $references = PptCatalogCopyReview::passages($sourcePassages, trim($source."\n".$review));
+            $readings = PptCatalogCopyReview::readings(trim($source."\n".$review));
             $fields = PptCatalogSlide::reviewFields($layout, $profile);
             $fields['notes'] = ['type'=>'text','name'=>'speaker_notes','max'=>960,'draft'=>$raw['__speaker_note__'] ?? ''];
             $check = PptCatalogCopyReview::prompt($fields, $outline[$page], $references, $options['language'] ?? 'auto');
@@ -1287,8 +1290,17 @@ final class PptStudio
             foreach ($checkUsage as $key=>$amount) $usage[$key] = ($usage[$key] ?? 0) + $amount;
             foreach ($fields as $idSlot=>$field) {
                 if ($field['type'] !== 'text') continue;
-                $copy = PptCatalogCopyReview::checked($result['fields'][$idSlot] ?? null, $field, $references);
+                $copy = PptCatalogCopyReview::checked($result['fields'][$idSlot] ?? null, $field, $references, $readings);
                 if ($copy !== '') $reviewedText[$idSlot] = $copy;
+            }
+        }
+        if ($steps) {
+            $fields = array_values(array_filter($profile['fields'], static fn(array $f): bool =>
+                $f['type'] === 'text' && preg_match('/^(?:step|stage)_heading$/i', $f['name'])));
+            if (count($fields) === count($steps)) {
+                foreach ($fields as $i=>$field) {
+                    if (mb_strlen($steps[$i]) <= $field['max']) $reviewedText[$field['id']] = $steps[$i];
+                }
             }
         }
         $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages, $reviewedText);

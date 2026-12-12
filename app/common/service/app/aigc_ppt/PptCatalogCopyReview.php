@@ -10,6 +10,30 @@ final class PptCatalogCopyReview
     public static function passages(array $passages, string $source): array
     {
         if (!$passages) return [];
+        foreach (self::readings($source) as $reading=>$cells) {
+            if (count($passages) >= 420) break;
+            if (!in_array($reading, $passages, true)) $passages['@'.(count($passages)+1)] = $reading;
+        }
+        return $passages;
+    }
+
+    /** Group only cited cells and retain non-tabular source statements. */
+    public static function summary(array $refs, array $readings, int $max): string
+    {
+        $keep = array_fill_keys(array_values($refs), true);
+        $grouped = [];
+        foreach ($readings as $reading=>[$cells,$labels]) {
+            if (array_diff_key(array_flip($cells), $keep)) continue;
+            $grouped[] = $reading;
+            foreach ([...$cells, ...$labels] as $used) unset($keep[$used]);
+        }
+        return PptSourcePassages::resolve(implode("\n", [...$grouped,...array_keys($keep)]),
+            array_values([...$grouped,...array_keys($keep)]), $max);
+    }
+
+    public static function readings(string $source): array
+    {
+        $output = [];
         // Add a complete reading of each row and column. This preserves both axes when the
         // model describes a comparison, including when the source matrix is transposed.
         foreach (PptStandardEvidence::tables($source) as $table) {
@@ -21,23 +45,22 @@ final class PptCatalogCopyReview
             foreach ($rows as $row) {
                 foreach (array_slice($row, 1, null, true) as $column=>$value) {
                     if ($value === '' || $head[$column] === '' || $row[0] === '') continue;
-                    $readings['r:'.$row[0]][] = [$head[$column], $value];
-                    $readings['c:'.$head[$column]][] = [$row[0], $value];
+                    $cell = $row[0].' · '.$head[$column].' '.$value;
+                    $readings['r:'.$row[0]][] = [$head[$column], $value, $cell];
+                    $readings['c:'.$head[$column]][] = [$row[0], $value, $cell];
                 }
             }
             foreach ($readings as $key=>$pairs) {
                 if (count($pairs) < 2) continue;
                 $label = substr($key, 2);
                 $han = preg_match('/\p{Han}/u', $label.$pairs[0][0]);
-                $pieces = array_map(static fn(array $pair): string => implode($han ? '为' : ' ', $pair), $pairs);
+                $pieces = array_map(static fn(array $pair): string => $pair[0].($han ? '为' : ' ').$pair[1], $pairs);
                 $reading = $label.($han ? '：' : ': ').implode($han ? '，' : ', ', $pieces).($han ? '。' : '.');
-                if (count($passages) >= 420) return $passages;
-                if (mb_strlen($reading) <= 250 && !in_array($reading, $passages, true)) {
-                    $passages['@'.(count($passages)+1)] = $reading;
-                }
+                if (mb_strlen($reading) <= 250) $output[$reading] = [array_column($pairs, 2), [$label,$head[0],...array_column($pairs, 0)]];
+                if (count($output) >= 400) return $output;
             }
         }
-        return $passages;
+        return $output;
     }
 
     public static function prompt(array $fields, array $outline, array $passages, string $language): array
@@ -49,7 +72,7 @@ TEXT,
                 JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)];
     }
 
-    public static function checked(mixed $entry, array $field, array $passages): string
+    public static function checked(mixed $entry, array $field, array $passages, array $readings = []): string
     {
         if (!is_array($entry) || !is_string($entry['text'] ?? null) || !is_array($entry['refs'] ?? null)) return '';
         $text = trim(str_replace(['**','__'], '', $entry['text']));
@@ -71,7 +94,7 @@ TEXT,
             if (count($refs) === 1 && preg_match('/(?:value|amount|figure|count)$/i', $field['name'])
                 && preg_match('/ · .+\s(\S+(?:\s[^\d\s]+)?)$/u', $source, $cell)
                 && $text === $cell[1] && mb_strlen($text) <= $max) return $text;
-            return PptSourcePassages::resolve(implode("\n", array_keys($refs)), $refs, $max);
+            return self::summary($refs, $readings, $max);
         }
         // A qualitative causal assertion requires a literal source statement, even after review.
         if (preg_match('/得益于|归功于|归因于|显著|從而|从而|使得|导致|導致|因而|带来|帶來|(?:提高|提升|改善|降低|减少)了|resulted in|led to|thanks to|as a result|significantly/iu', $text)) return '';

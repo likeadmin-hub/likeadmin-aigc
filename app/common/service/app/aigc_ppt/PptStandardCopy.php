@@ -98,7 +98,10 @@ TEXT;
         $heading = self::line($coverTitle ?: $heading, $evidence, 100);
         $body = is_string($body) ? preg_replace('/^\s*[-*•]\s+/mu', '', $body) : '';
         $refs = is_array($raw['source_refs'] ?? null) ? array_filter($raw['source_refs'], static fn($v): bool => is_string($v) && isset($passages[$v])) : [];
-        $summary = self::line(PptSourcePassages::resolve($refs ? implode("\n", $refs) : $body, $passages, 500), $evidence);
+        $summary = $refs
+            ? PptCatalogCopyReview::summary(array_intersect_key($passages, array_flip($refs)), PptCatalogCopyReview::readings($evidence), 500)
+            : PptSourcePassages::resolve($body, $passages, 500);
+        $summary = self::line($summary, $evidence);
         return ['title'=>$heading, 'summary'=>$summary, 'layout'=>'list'];
     }
 
