@@ -45,6 +45,7 @@ $slide = [
 $native = $slide['presenton_layout'];
 $native['components'][0]['elements'][0]['position']['x'] = 85;
 $native['components'][0]['elements'][0]['child']['runs'][0]['text'] = 'Product facts';
+$native['components'][0]['elements'][0]['child']['__presenton_manual_position'] = true;
 $canvasPatch = static fn(array $scene): array => [['index'=>0,'target'=>'catalog-layout','previous'=>json_encode($slide['presenton_layout']),'text'=>json_encode($scene)]];
 $persisted = PptCatalogEdit::applyRows([$slide],$canvasPatch($native))[0];
 checkCatalogEdit($persisted['presenton_layout'] === $native && $persisted['figures'] === $slide['figures'], 'Canonical scene and project receipts must round trip');

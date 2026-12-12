@@ -9,11 +9,12 @@ use InvalidArgumentException;
 /** Accept the editor's JSON scene, retaining trusted template metadata and user-owned image receipts. */
 final class PptCanvasLayout
 {
+    private const EDITOR_FLAGS = ['__presenton_manual_position','__presenton_items_ungrouped','__presenton_ungrouped'];
     private const NODES = ['text','text-list','vector','image','chart','table','infographic','container','group','flex','grid','shape','line','math'];
     private const SEQUENCES = ['components','elements','children','points','runs','items','values','columns','rows','cells','categories','series','colors','stops','segments','column_widths','row_heights','dashes'];
     private const RECORDS = ['child','position','size','font','fill','stroke','alignment','padding','border','shadow','margin','inset'];
-    private const COPY = ['text','name','id','description','label','heading','title','caption','detail','categories','unit','formula','value','family'];
-    private const FLAGS = ['bold','italic','underline','strikethrough','closed','flip_h','flip_v','decorative','is_icon','legend','data_labels','wrap','hidden','locked','bullet'];
+    private const COPY = ['text','name','id','description','label','heading','title','caption','detail','categories','unit','formula','latex','value','family'];
+    private const FLAGS = ['bold','italic','underline','strikethrough','closed','flip_h','flip_v','decorative','is_icon','legend','data_labels','wrap','hidden','locked','bullet','display_mode'];
     private const NUMBERS = ['x','y','width','height','rotation','opacity','focus_x','focus_y','crop_scale','gap','letter_spacing','line_height','radius','corner_radius','top','bottom','left','right','offset','blur','row_gap','column_gap','max_length','max_items','max_item_length','weight','values','column_widths','row_heights'];
     private const TOKENS = ['type','shape','chart_type','direction','align_items','justify_content','horizontal','vertical','fit','icon_type','style','align','data_label_position','legend_position','dash','variant','orientation','list_type','transform','weight','decoration','asset_slot'];
 
@@ -85,7 +86,7 @@ final class PptCanvasLayout
             if (!is_array($value) || array_is_list($value)) throw new InvalidArgumentException('Expected an editor object');
             if ($key==='components') self::require(isset($value['elements']) && is_array($value['elements']));
             if (($key==='elements' || $key==='children') && !in_array($value['type'] ?? '',self::NODES,true)) throw new InvalidArgumentException('Unsupported scene node type');
-            if ($key==='runs') self::require(is_string($value['text'] ?? null));
+            if ($key==='runs') self::require(is_string($value['text'] ?? null) || (($value['type'] ?? '')==='latex' && is_string($value['latex'] ?? null)));
         }
         if (is_array($value)) {
             $compound = in_array($key,self::RECORDS,true) || $item || in_array($key,['data','background'],true) || is_array($old);
@@ -95,6 +96,10 @@ final class PptCanvasLayout
                     self::require($item && in_array($key,['cells','rows','items','columns'],true));
                     self::field($key,$entry,is_array($old) ? ($old[$prop] ?? null) : null,$known,$remaining,true);
                 } else {
+                    if (in_array($prop,self::EDITOR_FLAGS,true)) {
+                        self::require(is_bool($entry));
+                        continue;
+                    }
                     if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/D',$prop)) throw new InvalidArgumentException('Invalid scene property name');
                     self::field($prop,$entry,is_array($old) ? ($old[$prop] ?? null) : null,$known,$remaining);
                 }
