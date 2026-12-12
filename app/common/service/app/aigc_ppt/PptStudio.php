@@ -118,6 +118,37 @@ final class PptStudio
         });
     }
 
+    public static function regenerateOutline(int $tenant, int $user, array $input): array
+    {
+        $id = (int)($input['id'] ?? 0);
+        $key = (string)($input['request_key'] ?? '');
+        if (!preg_match('/^[a-zA-Z0-9_-]{16,88}$/D', $key)) throw new InvalidArgumentException('请刷新后重试');
+        return Db::transaction(static function () use ($tenant, $user, $input, $id, $key): array {
+            $previous = self::owned($tenant, $user, $id, true);
+            $requestKey = 'outline-'.hash('sha256', $id.':'.$key);
+            $existing = Db::name(self::TABLE)->where(['tenant_id'=>$tenant, 'user_id'=>$user, 'request_key'=>$requestKey])->value('id');
+            if ($existing) return self::view(self::owned($tenant, $user, (int)$existing));
+            if ($previous['stage'] !== 'outline' || $previous['status'] !== 'success'
+                || (int)$previous['attempt'] !== (int)($input['revision'] ?? 0)) throw new InvalidArgumentException('请先生成大纲');
+            $options = PptWorkflow::get($id);
+            $settings = array_intersect_key($input, array_flip(['language','tone','verbosity','instructions','include_title','include_toc','auto_pages']))
+                + $options;
+            $original = (string)($options['original_prompt'] ?? ($previous['mode'] === 'prompt' ? $previous['source'] : ''));
+            $files = [];
+            if ($previous['mode'] === 'file') {
+                $source = (string)$previous['source'];
+                if ($original !== '' && ($source === $original || str_starts_with($source, $original."\n\n"))) $source = trim(substr($source, strlen($original)));
+                if ($source !== '') $files[] = ['name'=>$previous['file_name'], 'text'=>$source];
+            }
+            $draft = self::create($tenant, $user, [
+                'request_key'=>$requestKey, 'workflow'=>'standard', 'theme'=>$previous['theme'], 'files'=>$files,
+                'page_count'=>(int)($input['page_count'] ?? $previous['page_count']), 'source'=>$input['source'] ?? $original,
+            ] + $settings);
+            return self::startOutline($tenant, $user, ['id'=>$draft['id'], 'revision'=>$draft['attempt'],
+                'template'=>$input['template'] ?? $options['template'] ?? 'report', 'instruction'=>$input['instruction'] ?? '']);
+        });
+    }
+
     public static function startOutline(int $tenant, int $user, array $input): array
     {
         $id = (int)($input['id'] ?? 0);
@@ -1670,6 +1701,11 @@ final class PptStudio
             $response['workflow'] = $project['stage'] === 'design' ? 'standard' : ($options['workflow'] ?? 'standard');
             if (!empty($options['page_format'])) $response['page_format'] = $options['page_format'];
             $response['template'] = $options['template'] ?? null;
+            if ($project['stage'] === 'outline') {
+                $response['creation_settings'] = array_intersect_key($options, array_flip([
+                    'original_prompt','language','tone','verbosity','instructions','include_title','include_toc','auto_pages',
+                ]));
+            }
             $response['outline_requests'] = $options['outline_requests'] ?? [];
             $response['language'] = $options['language'] ?? '';
             $progress = json_decode((string)($workflow['progress'] ?? ''),true) ?: [];

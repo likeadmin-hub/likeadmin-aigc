@@ -40,7 +40,7 @@ final class AgentMediaReader
 
     public static function canReadImageText(): bool
     {
-        return function_exists('proc_open') && is_executable('/usr/bin/tesseract');
+        return function_exists('proc_open') && @is_executable('/usr/bin/tesseract');
     }
 
     public static function imageText(string $path, string $language): string
