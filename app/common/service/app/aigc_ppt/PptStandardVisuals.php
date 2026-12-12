@@ -49,6 +49,36 @@ final class PptStandardVisuals
         ];
     }
 
+    /** Use the approved outline only when it can distinguish the planned image slots. */
+    public static function plannedSlide(array $row, array $profile): array
+    {
+        $slots = $profile['assets'] ?? [];
+        $title = self::line($row['title'] ?? '', 90);
+        $summary = self::line($row['summary'] ?? '', 280);
+        if (!$slots || $title === '' || ($summary === '' && $profile['layout'] !== 'cover')) return [];
+        $slide = ['layout_id'=>$profile['id'], 'layout'=>$profile['layout'], 'title'=>$title, 'subtitle'=>$summary];
+        if (count($slots) === 1) {
+            return $slide + ['image_brief'=>self::brief([
+                'subject'=>$title,
+                'focus'=>$summary ?: $title,
+                'framing'=>'A single clear visual subject with space around it',
+            ])];
+        }
+
+        $scenes = preg_split('/[。！？；;\n]+|(?<=[.!?])\s+/u', $summary) ?: [];
+        $scenes = array_values(array_unique(array_filter(array_map('trim', $scenes),
+            static fn(string $scene): bool => mb_strlen($scene) >= 8)));
+        if (count($scenes) !== count($slots)) return [];
+        foreach ($slots as $index => $slot) {
+            $slide['figures'][] = [
+                'id'=>$slot['id'],
+                'heading'=>self::line($scenes[$index], 40),
+                'brief'=>self::brief(['subject'=>$title, 'focus'=>$scenes[$index]]),
+            ];
+        }
+        return $slide;
+    }
+
     public static function marketPrompt(array $project, array $options, array $slide, string $brief, ?array $slot = null, array $figure = []): string
     {
         if ($slot === null) {

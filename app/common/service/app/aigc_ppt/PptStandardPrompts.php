@@ -112,6 +112,16 @@ PROMPT;
         if (!empty($profile['assets'])) {
             $imageRules .= ' Each scene has subject, scene, focus, and framing fields, and depicts an action, object or environment from this page. A cover illustration shows the presentation subject or a relevant metaphor. Carry the deck visual direction forward when a subject returns, with a different shot. When the real appearance is unknown, choose a clearly conceptual scene, free of invented product details. Omit URLs, logos, text, unsupported benchmarks, screenshots, and rasterized charts or diagrams.';
         }
+        $plannedFigures = [];
+        foreach ($options['standard_run']['assets'] ?? [] as $asset) {
+            if ((int)$asset['page'] === $index && ($asset['layout_id'] ?? '') === ($profile['id'] ?? '')) {
+                $plannedFigures = PptStandardVisuals::plannedSlide($outline, $profile)['figures'] ?? [];
+                break;
+            }
+        }
+        if ($plannedFigures) {
+            $imageRules .= ' Keep the subjects and order of planned_image_card_topics when writing the corresponding text blocks. Use only supported facts.';
+        }
         $concept = !empty($options['standard_run']['concept_only']);
         $schema = PptStandardSchema::schema($profile);
         $capacity = [];
@@ -134,6 +144,7 @@ PROMPT;
             'block_capacity' => $capacity,
             'prior_validation_issue' => $repairIssue,
             'image_slots' => $profile['assets'] ?? [],
+            'planned_image_card_topics' => array_column($plannedFigures, 'heading', 'id'),
             'deck_visual_direction' => $options['standard_run']['visual_direction'] ?? [],
             'reviewed_slide' => self::outlineText([$outline])[0],
             'draft_kind' => $concept ? 'concept proposal with no confirmed product facts' : 'use supplied facts',

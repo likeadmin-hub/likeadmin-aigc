@@ -191,5 +191,64 @@ namespace {
     ] || $slides[1]['figures'][0]['asset']['uri'] !== 'fixtures/first-image.png') {
         throw new RuntimeException('Retry changed an already successful sibling slot');
     }
+
+    $plannedProject = array_replace($project, ['id'=>43, 'status'=>'running']);
+    $outline = [['title'=>'Reading room'], ['title'=>'Open spaces', 'summary'=>'A sunlit entrance welcomes visitors. A reading nook offers quiet.']];
+    $profiles = [PptStandardLayouts::find($cover['layout_id']), $profile];
+    $planned = ['auto_images'=>['model'=>'power-market-image', 'limit'=>4, 'ratios'=>[$ratio]]];
+    $initialQueue = count(AiTaskJobService::$queued);
+    PptStandardAssets::queuePlanned($plannedProject, $planned, $outline, $profiles);
+    PptStandardAssets::queuePlanned($plannedProject, $planned, $outline, $profiles);
+    $plannedAssets = &$planned['standard_run']['assets'];
+    if (array_keys($plannedAssets) !== ['p0', 'p1-visual-1', 'p1-visual-2']
+        || count(AiTaskJobService::$queued) !== $initialQueue + 3
+        || $plannedAssets[$key]['layout_id'] !== 'paired-image-cards'
+        || !str_contains($plannedAssets[$key]['prompt'], 'A reading nook offers quiet')) {
+        throw new RuntimeException('Layout publication did not reserve each reviewed visual exactly once');
+    }
+
+    $receive = new ReflectionMethod(PptStandardAssets::class, 'receive');
+    $published = [$cover];
+    $early = ['uri'=>'fixtures/nook.png'];
+    if ($receive->invokeArgs(null, [&$plannedAssets[$key], &$published, $early])
+        || $plannedAssets[$key]['status'] !== 'ready' || !PptStandardAssets::pending($planned)
+        || count($published) !== 1
+        || PptStandardAssets::pageStatuses($planned)[1][1] !== ['id'=>'visual-2', 'status'=>'pending']) {
+        throw new RuntimeException('A ready image must be kept privately until the matching page exists');
+    }
+    $published[1] = $paired;
+    PptStandardAssets::bindPage($planned, 1, $published[1]);
+    PptStandardAssets::queue($plannedProject, $planned, 1, $published[1]);
+    if (($published[1]['figures'][1]['asset'] ?? []) !== $early || isset($published[1]['figures'][0]['asset'])
+        || $plannedAssets[$key]['status'] !== 'success' || isset($plannedAssets[$key]['receipt'])
+        || count(AiTaskJobService::$queued) !== $initialQueue + 3) {
+        throw new RuntimeException('Page binding must attach the original image without scheduling a replacement');
+    }
+    $late = ['uri'=>'fixtures/entrance.png'];
+    if (!$receive->invokeArgs(null, [&$plannedAssets['p1-visual-1'], &$published, $late])
+        || ($published[1]['figures'][0]['asset'] ?? []) !== $late || ($published[1]['figures'][1]['asset'] ?? []) !== $early) {
+        throw new RuntimeException('An image arriving after page publication must still fill only its own slot');
+    }
+
+    $fallback = ['auto_images'=>$planned['auto_images']];
+    PptStandardAssets::queuePlanned($plannedProject, $fallback, $outline, $profiles);
+    $fallbackAssets = &$fallback['standard_run']['assets'];
+    $fallbackAssets['p1-visual-1']['image_id'] = 55;
+    $otherLayout = ['layout_id'=>'visual-left', 'layout'=>'list', 'title'=>'Open spaces', 'image_brief'=>'Different target',
+        'scene'=>['visuals'=>[['type'=>'image']]]];
+    PptStandardAssets::bindPage($fallback, 1, $otherLayout);
+    PptStandardAssets::queue($plannedProject, $fallback, 1, $otherLayout);
+    if (empty($fallbackAssets['p1-visual-1']['skip_on_completion']) || $fallbackAssets[$key]['status'] !== 'skipped'
+        || isset(PptStandardAssets::pageStatuses($fallback)[1])
+        || count(AiTaskJobService::$queued) !== $initialQueue + 3) {
+        throw new RuntimeException('A fallback must hide only its own slots without abandoning or replacing a reserved request');
+    }
+    $fallbackSlides = [$cover, $otherLayout];
+    if ($receive->invokeArgs(null, [&$fallbackAssets['p1-visual-1'], &$fallbackSlides, $late])
+        || $fallbackAssets['p1-visual-1']['status'] !== 'skipped' || $fallbackAssets['p1-visual-1']['image_id'] !== 55
+        || isset($fallbackSlides[1]['asset'])) {
+        throw new RuntimeException('Reconcile a late receipt for the superseded layout without attaching it to the fallback');
+    }
+
     echo "Standard PPT asset slot checks passed\n";
 }

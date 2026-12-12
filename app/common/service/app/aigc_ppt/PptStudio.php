@@ -867,8 +867,9 @@ final class PptStudio
                 );
             }
             self::addUsage($options, $usage);
-            return !Db::transaction(static function () use ($id, $attempt, $outline, $options): bool {
+            return !Db::transaction(static function () use ($project, $id, $attempt, $outline, $profiles, $options): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;
+                PptStandardAssets::queuePlanned($project, $options, $outline, $profiles);
                 PptWorkflow::put($id, $options);
                 return true;
             });
@@ -960,6 +961,7 @@ final class PptStudio
                 self::update($id, $attempt, ['phase'=>$previousPhase, 'status'=>'success']);
                 return true;
             }
+            PptStandardAssets::bindPage($settings, $page, $slide);
             $slides[$page] = $slide;
             PptStandardAssets::queue($project, $settings, $page, $slide);
             PptWorkflow::put($id, $settings);

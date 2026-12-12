@@ -18,8 +18,29 @@ final class PptStandardAssets
     private const ACTION = 'ppt_slide_image';
     private const WAIT_SECONDS = 900;
 
+    /** Schedule only reviewed, usable visual briefs while committing the layout plan. */
+    public static function queuePlanned(array $project, array &$options, array $outline, array $profiles): void
+    {
+        if (empty($options['auto_images']['model'])) return;
+        foreach ($profiles as $page => $profile) {
+            if (empty($profile['assets']) || !isset($outline[$page])) continue;
+            $slide = PptStandardVisuals::plannedSlide($outline[$page], $profile);
+            if ($slide) self::queueSlide($project, $options, $page, $slide, $profile['id']);
+        }
+    }
+
     /** Called while saving a finished page under its project row lock. */
     public static function queue(array $project, array &$options, int $page, array $slide): void
+    {
+        // A page already planned for images only uses its original slots, even
+        // if its validated content falls back to a different layout.
+        foreach ($options['standard_run']['assets'] ?? [] as $asset) {
+            if ((int)$asset['page'] === $page && isset($asset['layout_id'])) return;
+        }
+        self::queueSlide($project, $options, $page, $slide);
+    }
+
+    private static function queueSlide(array $project, array &$options, int $page, array $slide, string $plannedLayout = ''): void
     {
         $settings = $options['auto_images'] ?? [];
         $model = (string)($settings['model'] ?? '');
@@ -54,10 +75,33 @@ final class PptStandardAssets
                 'reserved_at' => 0,
                 'attempt' => $attempt,
             ];
+            if ($plannedLayout !== '') $assets[$key]['layout_id'] = $plannedLayout;
             self::enqueue((int)$project['id'], $attempt, $key);
             $remaining--;
         }
         $options['standard_run']['assets'] = $assets;
+    }
+
+    /** Join a validated page with any earlier image results under the project lock. */
+    public static function bindPage(array &$options, int $page, array &$slide): void
+    {
+        if (empty($options['standard_run']['assets'])) return;
+        foreach ($options['standard_run']['assets'] as &$asset) {
+            if ((int)$asset['page'] !== $page || !isset($asset['layout_id']) || $asset['status'] === 'skipped') continue;
+            if (!self::matchesPage($slide, $asset)) {
+                if ($asset['status'] === 'pending' && !empty($asset['image_id'])) {
+                    $asset['skip_on_completion'] = true;
+                } else {
+                    self::skip($asset);
+                }
+                continue;
+            }
+            if ($asset['status'] !== 'ready') continue;
+            self::attach($slide, $asset, $asset['receipt']);
+            $asset['status'] = 'success';
+            unset($asset['receipt']);
+        }
+        unset($asset);
     }
 
     /** Resume the same asset requests and billing receipts after an explicit retry. */
@@ -71,17 +115,17 @@ final class PptStandardAssets
     public static function pending(array $options): bool
     {
         foreach ($options['standard_run']['assets'] ?? [] as $asset) {
-            if ($asset['status'] === 'pending') return true;
+            if (in_array($asset['status'], ['pending', 'ready'], true)) return true;
         }
         return false;
     }
 
     public static function progress(array $options): ?array
     {
-        $assets = $options['standard_run']['assets'] ?? [];
+        $assets = array_filter($options['standard_run']['assets'] ?? [], self::visibleAsset(...));
         if (!$assets) return null;
         return [
-            'done' => count(array_filter($assets, static fn(array $asset): bool => $asset['status'] !== 'pending')),
+            'done' => count(array_filter($assets, static fn(array $asset): bool => in_array($asset['status'], ['success', 'failed'], true))),
             'total' => count($assets),
             'failed' => count(array_filter($assets, static fn(array $asset): bool => $asset['status'] === 'failed')),
         ];
@@ -92,9 +136,10 @@ final class PptStandardAssets
     {
         $pages = [];
         foreach ($options['standard_run']['assets'] ?? [] as $asset) {
+            if (!self::visibleAsset($asset)) continue;
             $pages[(int)$asset['page']][] = [
                 'id' => $asset['slot'] ?? (($asset['figure'] ?? '') ?: 'main-image'),
-                'status' => $asset['status'],
+                'status' => $asset['status'] === 'ready' ? 'pending' : $asset['status'],
             ];
         }
         return $pages;
@@ -105,7 +150,7 @@ final class PptStandardAssets
     {
         foreach ($options['standard_run']['assets'] ?? [] as $asset) {
             $page = (int)$asset['page'];
-            if (!isset($slides[$page])) continue;
+            if (!isset($slides[$page]) || !self::visibleAsset($asset)) continue;
             $slot = $asset['slot'] ?? ($asset['figure'] ?: 'main-image');
             $slide = &$slides[$page];
             $statuses = array_column($slide['asset_slots'] ?? [], null, 'id');
@@ -126,6 +171,11 @@ final class PptStandardAssets
             }
             unset($slide);
         }
+    }
+
+    private static function visibleAsset(array $asset): bool
+    {
+        return $asset['status'] !== 'skipped' && empty($asset['skip_on_completion']);
     }
 
     /** Display eligibility without exposing receipt identifiers or request metadata. */
@@ -228,7 +278,7 @@ final class PptStandardAssets
         $user = (int)$project['user_id'];
         $consumption = (int)$asset['image_id'];
         $runStatus = $consumption ? self::receiptStatus($consumption, $tenant, $user) : '';
-        $maySubmit = $project['status'] !== 'failed';
+        $maySubmit = $project['status'] !== 'failed' && empty($asset['skip_on_completion']);
         if ($maySubmit && (!$consumption || $runStatus === 'reserved')) {
             $maySubmit = !AppAccessService::assertTenantCanUse($tenant, PptStudio::CODE, $user);
         }
@@ -264,6 +314,7 @@ final class PptStandardAssets
                         if ($state === null || $state[0]['status'] === 'failed') return 0;
                         [$project, , $asset] = $state;
                         if ($asset['image_id']) return (int)$asset['image_id'];
+                        if (!empty($asset['skip_on_completion'])) return 0;
                         if (isset($asset['retry_of']) && self::retryMode($project, $asset['retry_of'], true) !== 'submit') {
                             throw new InvalidArgumentException('原配图账单状态已变化');
                         }
@@ -379,32 +430,9 @@ final class PptStandardAssets
         return Db::transaction(static function () use ($id, $attempt, $key, $receipt): bool {
             $state = self::state($id, $attempt, $key, true);
             if ($state === null) return true;
-            [$project, $options, $asset] = $state;
+            [$project, $options] = $state;
             $slides = json_decode((string)$project['slides'], true) ?: [];
-            $page = (int)$asset['page'];
-            $attached = false;
-            $updated = false;
-            if ($receipt && isset($slides[$page])) {
-                $target = &$slides[$page];
-                if ($asset['figure'] !== '') {
-                    $index = array_search($asset['figure'], array_column($target['figures'] ?? [], 'id'), true);
-                    if ($index === false) {
-                        unset($target);
-                    } else {
-                        $target = &$slides[$page]['figures'][$index];
-                    }
-                }
-                if (isset($target)) {
-                    if (empty($target['asset'])) {
-                        $target['asset'] = $receipt;
-                        $target['asset_key'] = bin2hex(random_bytes(12));
-                        $updated = true;
-                    }
-                    $attached = true;
-                }
-                unset($target);
-            }
-            $options['standard_run']['assets'][$key]['status'] = $attached ? 'success' : 'failed';
+            $updated = self::receive($options['standard_run']['assets'][$key], $slides, $receipt);
             PptWorkflow::put($id, $options);
             if ($updated) {
                 Db::name(PptStudio::TABLE)->where(['id' => $id, 'attempt' => $attempt])->update([
@@ -414,5 +442,57 @@ final class PptStandardAssets
             }
             return true;
         });
+    }
+
+    private static function receive(array &$asset, array &$slides, array $receipt): bool
+    {
+        $page = (int)$asset['page'];
+        $planned = isset($asset['layout_id']);
+        if (!empty($asset['skip_on_completion']) || ($planned && isset($slides[$page]) && !self::matchesPage($slides[$page], $asset))) {
+            self::skip($asset);
+            return false;
+        }
+        if ($receipt && $planned && !isset($slides[$page])) {
+            $asset['status'] = 'ready';
+            $asset['receipt'] = $receipt;
+            return false;
+        }
+        if (!$receipt || !isset($slides[$page]) || !self::matchesPage($slides[$page], $asset)) {
+            $asset['status'] = 'failed';
+            return false;
+        }
+        $asset['status'] = 'success';
+        return self::attach($slides[$page], $asset, $receipt);
+    }
+
+    private static function skip(array &$asset): void
+    {
+        $asset['status'] = 'skipped';
+        unset($asset['receipt'], $asset['skip_on_completion']);
+    }
+
+    private static function matchesPage(array $slide, array $asset): bool
+    {
+        if (isset($asset['layout_id']) && ($slide['layout_id'] ?? '') !== $asset['layout_id']) return false;
+        if ($asset['figure'] !== '') return self::figureIndex($slide, $asset['figure']) !== false;
+        if (!isset($asset['layout_id'])) return true;
+        return ($slide['layout'] ?? '') === 'cover'
+            || in_array('image', array_column($slide['scene']['visuals'] ?? [], 'type'), true);
+    }
+
+    private static function figureIndex(array $slide, string $figure): int|false
+    {
+        return array_search($figure, array_column($slide['figures'] ?? [], 'id'), true);
+    }
+
+    /** The project lock and matchesPage guard the target before either path calls this. */
+    private static function attach(array &$slide, array $asset, array $receipt): bool
+    {
+        $target = &$slide;
+        if ($asset['figure'] !== '') $target = &$slide['figures'][self::figureIndex($slide, $asset['figure'])];
+        if (!empty($target['asset'])) return false;
+        $target['asset'] = $receipt;
+        $target['asset_key'] = bin2hex(random_bytes(12));
+        return true;
     }
 }
