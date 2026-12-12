@@ -9,7 +9,7 @@ final class PptStandardCopy
 {
     public const RULES = <<<'TEXT'
 Every displayed sentence must be ready for the audience to read. Write the actual takeaway, comparison, decision, or next step. Do not write instructions to a slide author, speaker, or designer (for example, “introduce the features”, “explain the benefits”, “a chart should show”, “本页介绍”, “详细讲解”, “展示以下内容”).
-The brief names the topic. It does not establish that a proposed design, service, event, material, capability, component, test result, price, release date, certification, or claim already exists. State concrete details as facts only where they appear in the supplied source or user-authored text. Preserve their wording, values, units, and qualifications. For a brief with no facts, use recognizable audience situations, concrete needs, and design goals. Describe what the concept is meant to make easier in each situation. Do not assert an implementation, existing feature, corporate commitment, certification, or a guaranteed outcome on a concept slide. Use substantive takeaways and complete sentences in each card.
+The brief names the topic. It does not establish that a proposed design, service, event, material, capability, component, test result, price, release date, certification, or claim already exists. State concrete details as facts only where they appear in the supplied source or user-authored text. Preserve their wording, values, units, and qualifications. For a brief with no facts, use recognizable audience situations, concrete needs, and design goals. Describe what the concept is meant to make easier in each situation. Do not assert an implementation, existing feature, corporate commitment, certification, or a guaranteed outcome on a concept slide. Use substantive takeaways and complete sentences in each card. A supported option does not establish a requirement, exclusive mechanism, guarantee, measured outcome or causal benefit. Use the actual source sentence when discussing capabilities or outcomes. Keep its subject, conditions and limits. When a field lacks evidence, leave it empty.
 TEXT;
 
     private const DIRECTIVE = '~^[“"「『\s#>*\-•]+~u';
@@ -23,6 +23,16 @@ TEXT;
         |(?:短暂|间隙|片刻)[^，。；]{0,14}(?:即可|即能)[^，。；]{0,18}(?:恢复|延长|补足|充满)
         |自动(?:调整|调节|预载|加载|屏蔽|滤除)|预先(?:加载|下载)
         |\b(?:never\s+(?:uploads?|leaves?\s+the\s+device)|processed\s+(?:only|entirely)\s+on[- ]device|all[- ]day\s+(?:battery|runtime|power))\b
+    ~iux';
+
+    // Changes of scope, mechanism and certainty need evidence in any subject area.
+    private const STRONGER_CLAIM = '~
+        无需|無需|不必|无须|毋须|毋須|从不|從不|绝不|絕不|永不|一律|必然|均可确保
+        |(?:完全|全部|全程|始终|始終|仅|僅|只)(?:都)?(?:由|在|于|於|依靠|依赖|依賴|使用|通过|透過|依托)
+        |(?:数据|資料|资料|數據|信息|记录|紀錄)[^。！？；]{0,12}(?:不出|不离开|不離開|不外传|不外傳)
+        |(?:确保|確保|保障|保证|保證|杜绝|杜絕|直接决定|直接決定|经实测|經實測|实测|實測)
+        |(?:因此|从而|從而|进而|進而)[^。！？；]{0,24}(?:提升|减少|減少|降低|提高|延长|延長|实现|實現)
+        |\b(?:always|never|entirely|exclusively|automatically|only\s+(?:on|in|by)|without\s+(?:any\s+)?(?:need|requiring|using|sending|sharing|uploading)|no\s+.{0,32}\s+required|does\s+not\s+require|eliminates?|ensures?|guarantees?|proven|verified)\b
     ~iux';
 
     public static function conceptBrief(array $options, string $source): bool
@@ -43,9 +53,11 @@ TEXT;
 
     public static function line(mixed $value, string $evidence, int $max = 500): string
     {
-        $value = PptDeck::text($value, $max);
+        $value = is_string($value) ? trim($value) : '';
+        // A slot limit must not strip a trailing condition from a factual claim.
         if ($value === '') return '';
-        $source = self::canonical($evidence);
+        $statements = preg_split('/[。！？!?；;|\t]|(?<=\.)\s+|\R/u', $evidence) ?: [];
+        $statements = array_map(self::canonical(...), $statements);
         $allowed = self::numbers($evidence);
         $allowedMeasures = self::writtenMeasures($evidence);
         $items = preg_split('/(?<=[。！？!?])\s*|(?<=[.!?])[ \t]+|\R/u', $value) ?: [];
@@ -55,15 +67,19 @@ TEXT;
             if ($phrase === '' || preg_match(self::META, $phrase)) continue;
             if (array_diff(self::numbers($phrase), $allowed) || array_diff(self::writtenMeasures($phrase), $allowedMeasures)) continue;
             $exact = self::canonical($phrase);
-            $sourceRequired = preg_match(self::PROOF_REQUIRED, $phrase)
+            $sourceRequired = preg_match(self::STRONGER_CLAIM, $phrase) || preg_match(self::PROOF_REQUIRED, $phrase)
                 || ((preg_match(self::ASSERTION, $phrase) || preg_match(self::CAPABILITY_OUTCOME, $phrase))
                     && !preg_match(self::PROPOSAL, $phrase));
-            if ($sourceRequired && ($exact === '' || !str_contains($source, $exact))) {
+            if ($sourceRequired && (!in_array($exact, $statements, true) || mb_strlen($phrase) > $max)) {
                 continue;
             }
             $safe[] = trim($item);
         }
-        return implode("\n", $safe);
+        $copy = implode("\n", $safe);
+        if (mb_strlen($copy) <= $max) return $copy;
+        // Prefer complete sentences when several individually valid statements exceed a slot.
+        while (count($safe) > 1 && mb_strlen(implode("\n", $safe)) > $max) array_pop($safe);
+        return mb_strlen(implode("\n", $safe)) <= $max ? implode("\n", $safe) : '';
     }
 
     public static function outline(array $raw, string $evidence): array
@@ -76,8 +92,8 @@ TEXT;
             if (mb_strwidth($first) <= 76) $title = rtrim($first, ' .!?;,');
         }
         if ($title === '') {
-            $original = self::line($evidence, $evidence, 100);
-            $title = trim((string)strtok($original, "\n"));
+            $subject = trim((string)strtok($evidence, "\r\n"));
+            $title = PptDeck::text($subject, 92);
         }
         return PptDeck::outlinePage(['title'=>$title, 'summary'=>$summary, 'layout'=>'list']);
     }

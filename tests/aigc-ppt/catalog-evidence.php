@@ -5,6 +5,7 @@ declare(strict_types=1);
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
 use app\common\service\app\aigc_ppt\PptStandardEvidence as Evidence;
+use app\common\service\app\aigc_ppt\{PptCatalogSlide, PptStandardCopy};
 
 function expectCatalogEvidence(bool $condition, string $message): void
 {
@@ -57,3 +58,29 @@ expectCatalogEvidence(Evidence::catalogChart('Weight', "Model\tWeight (kg)\nA\t1
     'A unit already written in the source header should be retained exactly.');
 
 echo "Catalog source chart and table recovery preserved exact measures, units, labels, and source order.\n";
+
+$source = "馆藏查询\n部分阅览室支持离线查阅。";
+$invented = '索引完全在本地运行，无需传输数据。';
+$fixture = ['id'=>'fields', 'components'=>[['elements'=>[
+    ['type'=>'text','name'=>'title'], ['type'=>'text','name'=>'body'],
+    ['type'=>'text-list','name'=>'sections'],
+    ['type'=>'infographic','data'=>['type'=>'timeline','items'=>[['heading'=>'A','description'=>'B']]]],
+    ['type'=>'chart', 'title'=>'Unrelated example','x_axis_title'=>'Revenue','y_axis_title'=>'Year'],
+]]]];
+$filled = PptCatalogSlide::fill($fixture, PptCatalogSlide::profile($fixture),
+    ['title'=>$invented,'summary'=>'部分阅览室支持离线查阅。'], ['values'=>[
+        'slot-2'=>$invented, 'slot-3'=>[$invented, '所有阅览室支持离线查阅。','部分阅览室支持离线查阅。'],
+        'slot-4'=>[['heading'=>'馆藏查询','description'=>$invented]],
+    ],'notes'=>$invented], $source, 0);
+$fields = $filled['presenton_layout']['components'][0]['elements'];
+expectCatalogEvidence($filled['title'] !== $invented && $filled['notes'] === '' && $fields[1]['runs'][0]['text'] === '部分阅览室支持离线查阅。'
+    && count($fields[2]['items']) === 1 && $fields[3]['data']['items'][0]['description'] === ''
+    && $fields[4]['title'] === '' && !isset($fields[4]['x_axis_title'], $fields[4]['y_axis_title']),
+    'Titles, fallback text, lists, infographics, chart labels and speaker notes must not amplify source claims.');
+foreach (['无需上传云端。','生物特征数据不出本地。','确保隐私安全。','相册中的人物识别与分组算法完全在设备端运行。'] as $claim) {
+    expectCatalogEvidence(PptStandardCopy::line($claim, '相册中的人物分组可离线完成。') === '', 'Unsupported scope: '.$claim);
+}
+expectCatalogEvidence(PptStandardCopy::line('The system never transmits records.', 'Library project') === ''
+    && PptStandardCopy::line('无需预约。', '部分时段无需预约。') === ''
+    && PptStandardCopy::line('部分时段无需预约。', '部分时段无需预约。') === '部分时段无需预约。',
+    'Missing evidence, topic-only input and stripped qualifications must be distinguished from a sourced claim.');
