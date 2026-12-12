@@ -4,14 +4,24 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_ppt;
 
-use app\common\service\app\aigc_llm\agent\AgentDocumentReader;
+use app\common\service\app\aigc_llm\agent\{AgentDocumentReader, AgentMediaReader};
 use app\common\service\open_platform\{OpenAssets, OpenStore};
 use InvalidArgumentException;
+use PhpOffice\PhpSpreadsheet\Shared\Date;
+use PhpOffice\PhpSpreadsheet\Style\NumberFormat;
 use ZipArchive;
 
 final class PptInput
 {
-    public static function upload(int $tenant, int $user, $file): array
+    private const IMAGE_EXTENSIONS = ['jpg','jpeg','png','gif','bmp','tiff','webp'];
+
+    public static function referenceExtensions(): array
+    {
+        $documents = ['txt','pdf','docx','docm','odt','pptx','pptm','odp','xlsx','xlsm','ods','csv','tsv'];
+        return AgentMediaReader::canReadImageText() ? [...$documents, ...self::IMAGE_EXTENSIONS] : $documents;
+    }
+
+    public static function upload(int $tenant, int $user, $file, string $language = ''): array
     {
         if (!$file || (int)$file->getSize() < 1 || (int)$file->getSize() > AgentDocumentReader::MAX_BYTES) {
             throw new InvalidArgumentException('请选择非空且 10 MB 以内的文件');
@@ -30,9 +40,13 @@ final class PptInput
             'docm' => AgentDocumentReader::extract($path, 'source.docx'),
             'pptx','pptm' => self::readPowerPoint($path),
             'csv','tsv' => self::delimited($path, $ext),
-            'odt','odp' => self::openDocument($path),
+            'odt','odp','ods' => self::openDocument($path),
+            'xlsx','xlsm' => self::spreadsheet($path),
+            'jpg','jpeg','png','gif','bmp','tiff','webp' => AgentMediaReader::imageText($path, $language),
+            'doc','ppt','xls','rtf' => throw new InvalidArgumentException('请先另存为新版 Office 或 OpenDocument 格式'),
             default => throw new InvalidArgumentException('不支持此参考文档格式'),
         };
+        if (mb_strlen($text) > PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
         return ['name' => $name, 'text' => PptDeck::text($text, PptDeck::MAX_SOURCE, true), 'file_id' => ''];
     }
 
@@ -54,6 +68,84 @@ final class PptInput
         }
     }
 
+    private static function spreadsheet(string $path): string
+    {
+        $archive = new ZipArchive();
+        if ($archive->open($path, ZipArchive::RDONLY) !== true) throw new InvalidArgumentException('文档格式无效');
+        $calendar = Date::getExcelCalendar();
+        try {
+            $formats = [];
+            if ($archive->locateName('xl/workbook.xml') !== false) {
+                $workbook = self::xmlPart($archive, 'xl/workbook.xml');
+                $mac = in_array($workbook->evaluate('string(//*[local-name()="workbookPr"]/@date1904)'), ['1','true'], true);
+                Date::setExcelCalendar($mac ? Date::CALENDAR_MAC_1904 : Date::CALENDAR_WINDOWS_1900);
+            }
+            if ($archive->locateName('xl/styles.xml') !== false) {
+                $styles = self::xmlPart($archive, 'xl/styles.xml');
+                $custom = [];
+                foreach ($styles->query('//*[local-name()="numFmts"]/*[local-name()="numFmt"]') as $format) {
+                    $custom[(int)$format->getAttribute('numFmtId')] = $format->getAttribute('formatCode');
+                }
+                foreach ($styles->query('//*[local-name()="cellXfs"]/*[local-name()="xf"]') as $style) {
+                    $id = (int)$style->getAttribute('numFmtId');
+                    $formats[] = $custom[$id] ?? NumberFormat::builtInFormatCode($id);
+                }
+            }
+            if ($archive->numFiles > 4096) throw new InvalidArgumentException('模板部件过多');
+            $strings = [];
+            if ($archive->locateName('xl/sharedStrings.xml') !== false) {
+                $xml = self::xmlPart($archive, 'xl/sharedStrings.xml');
+                foreach ($xml->query('//*[local-name()="si"]') as $item) $strings[] = $item->textContent;
+            }
+            $sheets = [];
+            for ($i=0; $i<$archive->numFiles; ++$i) {
+                $name = $archive->getNameIndex($i);
+                if (preg_match('~^xl/worksheets/sheet[0-9]+\.xml$~D', $name)) $sheets[] = $name;
+            }
+            natsort($sheets);
+            $output = [];
+            $characters = 0;
+            foreach ($sheets as $name) {
+                $xml = self::xmlPart($archive, $name);
+                $rows = [];
+                $width = 0;
+                foreach ($xml->query('//*[local-name()="sheetData"]/*[local-name()="row"]') as $row) {
+                    $cells = [];
+                    foreach ($xml->query('./*[local-name()="c"]', $row) as $cell) {
+                        $address = $cell->getAttribute('r');
+                        $index = count($cells);
+                        if (preg_match('/^([A-Z]+)[0-9]+$/D', $address, $match)) {
+                            $index = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($match[1]) - 1;
+                        }
+                        if ($index > 255) throw new InvalidArgumentException('材料总字数超过上限');
+                        $value = $xml->evaluate('string(./*[local-name()="v"])', $cell);
+                        if ($cell->getAttribute('t') === 's') $value = $strings[(int)$value] ?? '';
+                        if ($cell->getAttribute('t') === 'inlineStr') $value = $xml->evaluate('string(./*[local-name()="is"])', $cell);
+                        $format = $formats[(int)$cell->getAttribute('s')] ?? '';
+                        if (in_array($cell->getAttribute('t'), ['', 'n'], true) && is_numeric($value) && $format && $format !== 'General') {
+                            $value = (string)NumberFormat::toFormattedString((float)$value, $format);
+                        }
+                        $cells[$index] = preg_replace('/[\t\r\n]+/u', ' ', $value);
+                        $width = max($width, $index + 1);
+                    }
+                    if ($cells) $rows[] = $cells;
+                }
+                if (count($rows)*$width > PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
+                foreach ($rows as $cells) {
+                    $line = implode("\t", array_replace(array_fill(0, $width, ''), $cells));
+                    $characters += mb_strlen($line) + 1;
+                    if ($characters > PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
+                    $output[] = $line;
+                }
+                $output[] = '';
+            }
+            return implode("\n", $output);
+        } finally {
+            Date::setExcelCalendar($calendar);
+            $archive->close();
+        }
+    }
+
     private static function openDocument(string $path): string
     {
         $archive = new ZipArchive();
@@ -61,8 +153,34 @@ final class PptInput
         try {
             $xml = self::xmlPart($archive, 'content.xml');
             $xml->registerNamespace('text', 'urn:oasis:names:tc:opendocument:xmlns:text:1.0');
+            $tableNs = 'urn:oasis:names:tc:opendocument:xmlns:table:1.0';
+            $xml->registerNamespace('table', $tableNs);
             $lines = [];
-            foreach ($xml->query('//text:h|//text:p') as $paragraph) $lines[] = $paragraph->textContent;
+            $length = 0;
+            foreach ($xml->query('//table:table-row|//text:h[not(ancestor::table:table-row)]|//text:p[not(ancestor::table:table-row)]') as $part) {
+                if ($part->localName !== 'table-row') {
+                    $lines[] = $part->textContent;
+                    continue;
+                }
+                $cells = [];
+                $position = 0;
+                foreach ($xml->query('./table:table-cell|./table:covered-table-cell', $part) as $cell) {
+                    $repeat = min(257, max(1, (int)$cell->getAttributeNS($tableNs, 'number-columns-repeated')));
+                    $value = trim(preg_replace('/[\r\n\t]+/u', ' ', $cell->textContent));
+                    if ($value !== '') {
+                        if ($position + $repeat > 256) throw new InvalidArgumentException('材料总字数超过上限');
+                        $cells = array_pad($cells, $position, '');
+                        array_push($cells, ...array_fill(0, $repeat, $value));
+                    }
+                    $position += $repeat;
+                }
+                if (!$cells) continue;
+                $line = implode("\t", $cells);
+                $repeat = max(1, (int)$part->getAttributeNS($tableNs, 'number-rows-repeated'));
+                $length += $repeat * (mb_strlen($line) + 1);
+                if ($length > PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
+                array_push($lines, ...array_fill(0, $repeat, $line));
+            }
             return implode("\n", $lines);
         } finally {
             $archive->close();

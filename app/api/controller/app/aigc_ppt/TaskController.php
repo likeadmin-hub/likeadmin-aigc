@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace app\api\controller\app\aigc_ppt;
 
 use app\api\controller\BaseApiController;
-use app\common\service\app\aigc_ppt\{PptInput, PptStudio, PptWorkflow};
+use app\common\service\app\aigc_ppt\{PptCommunity, PptInput, PptStudio, PptWorkflow};
 
 final class TaskController extends BaseApiController
 {
@@ -20,7 +20,7 @@ final class TaskController extends BaseApiController
 
     public function upload()
     {
-        return $this->call(fn($tenant, $user) => PptInput::upload($tenant, $user, $this->request->file('file')));
+        return $this->call(fn($tenant, $user) => PptInput::upload($tenant, $user, $this->request->file('file'), (string)$this->request->post('language', '')));
     }
 
     public function create()
@@ -77,11 +77,17 @@ final class TaskController extends BaseApiController
 
     public function template()
     {
+        if ($this->request->post('source') === 'community') {
+            return $this->call(fn($tenant,$user) => PptCommunity::select($tenant, $user, (int)$this->request->post('id')));
+        }
         return $this->call(fn($tenant,$user) => PptWorkflow::remember($tenant,$user,PptInput::template($this->request->file('file'))));
     }
 
     public function templates()
     {
+        if ($this->request->get('source') === 'community') {
+            return $this->call(fn($tenant,$user) => PptCommunity::gallery($tenant, $user, (int)$this->request->get('page', 1), (string)$this->request->get('sort', 'priority')));
+        }
         return $this->call(fn($tenant,$user) => PptWorkflow::library($tenant,$user));
     }
 

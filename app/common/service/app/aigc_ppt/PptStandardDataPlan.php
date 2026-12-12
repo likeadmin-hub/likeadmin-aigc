@@ -26,7 +26,7 @@ final class PptStandardDataPlan
         }
         $seen = [];
         $tableCandidates = [];
-        $skip = (int)!empty($options['include_title']) + (int)!empty($options['include_toc']);
+        $skip = (int)!empty($options['include_title']) + ($options['toc_count'] ?? (int)!empty($options['include_toc']));
         foreach ($outline as $page=>$row) {
             if ($page < $skip) continue;
             $evidence = $source."\n".($options['standard_run']['reviewed_edits'][$page] ?? '');

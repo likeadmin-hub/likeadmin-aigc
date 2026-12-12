@@ -35,6 +35,26 @@ final class AgentMediaReader
         if(!function_exists('proc_open'))throw new \InvalidArgumentException('当前 Worker 未启用素材解析，请使用 scripts/home-agent-php.sh 启动');
         $allowed=['/usr/bin/pdfinfo','/usr/bin/pdftotext','/usr/bin/pdftoppm','/usr/bin/ffprobe','/usr/bin/ffmpeg'];
         if(!in_array($args[0],$allowed,true)||!is_executable($args[0]))throw new \InvalidArgumentException('素材解析组件未安装，请联系管理员安装 Poppler 和 FFmpeg');
+        return self::execute($args,$timeout,$max);
+    }
+
+    public static function canReadImageText(): bool
+    {
+        return function_exists('proc_open') && is_executable('/usr/bin/tesseract');
+    }
+
+    public static function imageText(string $path, string $language): string
+    {
+        if (!self::canReadImageText()) throw new \InvalidArgumentException('当前环境未开放图片文字识别');
+        $size = @getimagesize($path);
+        if (!$size || !in_array($size[2], [IMAGETYPE_PNG,IMAGETYPE_JPEG,IMAGETYPE_WEBP,IMAGETYPE_GIF,IMAGETYPE_BMP,IMAGETYPE_TIFF_II,IMAGETYPE_TIFF_MM], true)
+            || $size[0] * $size[1] > 20000000) throw new \InvalidArgumentException('图片无效或像素过大');
+        $languages = str_starts_with(strtolower($language), 'chinese') ? 'chi_sim+eng' : 'eng+chi_sim';
+        return self::execute(['/usr/bin/tesseract',$path,'stdout','-l',$languages], 30, 120000);
+    }
+
+    private static function execute(array $args, int $timeout, int $max): string
+    {
         $proc=proc_open($args,[0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes,null,['PATH'=>'/usr/bin:/bin','LANG'=>'C.UTF-8']);
         if(!is_resource($proc))throw new \RuntimeException('素材解析启动失败');
         fclose($pipes[0]);stream_set_blocking($pipes[1],false);stream_set_blocking($pipes[2],false);

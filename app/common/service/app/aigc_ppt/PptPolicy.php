@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_ppt;
 
+use app\common\model\Config;
+use app\common\service\ConfigService;
 use InvalidArgumentException;
 use think\facade\Db;
 
@@ -17,6 +19,11 @@ final class PptPolicy
     ];
     private const ACTIVE_OR_FAILED = ['pending', 'running', 'failed'];
 
+    public static function communityEnabled(): bool
+    {
+        return (int)Config::where(['type'=>'aigc_ppt', 'name'=>'community_enabled'])->value('value') === 1;
+    }
+
     public static function detail(int $tenant): array
     {
         $rows = Db::name('aigc_ppt_config')->whereIn('tenant_id', [0, $tenant])->column('*', 'tenant_id');
@@ -24,7 +31,7 @@ final class PptPolicy
         $local = $rows[$tenant] ?? self::DEFAULTS;
         $modes = static fn(string $mode): array => $mode === 'both' ? ['standard', 'smart'] : [$mode];
         return [
-            'settings' => array_intersect_key($local, self::DEFAULTS),
+            'settings' => array_intersect_key($local, self::DEFAULTS) + ($tenant === 0 ? ['community_enabled'=>(int)self::communityEnabled()] : []),
             'modes' => array_values(array_intersect($modes($platform['workflow']), $modes($local['workflow']))),
             'max_pages' => min((int)$platform['max_pages'], (int)$local['max_pages']),
             'platform_workflow' => $platform['workflow'],
@@ -40,7 +47,13 @@ final class PptPolicy
             throw new InvalidArgumentException('请选择有效的创作模式、服务状态和页数');
         }
         $row = ['tenant_id' => $tenant, 'workflow' => $mode, 'max_pages' => $count, 'status' => (int)$input['status']];
-        Db::name('aigc_ppt_config')->replace()->insert($row);
+        Db::transaction(static function () use ($row, $tenant, $input): void {
+            if ($tenant === 0 && array_key_exists('community_enabled', $input)) {
+                if (!in_array($input['community_enabled'], [0, 1, '0', '1'], true)) throw new InvalidArgumentException('无效的社区设计设置');
+                ConfigService::set('aigc_ppt', 'community_enabled', (int)$input['community_enabled']);
+            }
+            Db::name('aigc_ppt_config')->replace()->insert($row);
+        });
     }
 
     public static function records(int $tenant, array $input): array

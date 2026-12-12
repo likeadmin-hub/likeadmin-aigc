@@ -31,6 +31,8 @@ final class PptStudio
             'workflows' => $policy['modes'], 'templates' => PptWorkflow::TEMPLATES,
             'themes' => PptDeck::THEMES,
             'max_pages' => $policy['max_pages'],
+            'reference_extensions' => PptInput::referenceExtensions(),
+            'community_enabled' => in_array('smart', $policy['modes'], true) && PptPolicy::communityEnabled(),
             'text_model_available' => $textModels !== [],
             'image_generation_enabled' => $imageModels !== [],
         ];
@@ -58,8 +60,12 @@ final class PptStudio
         if ($html) {
             $options['page_format'] = PptSmartHtml::FORMAT;
             $options['smart_generation'] = 'whole-deck';
+            if (!empty($input['community_token'])) {
+                $options['community_reference'] = PptCommunity::selected($tenant, $user, $input['community_token']);
+            }
             if ($options['auto_pages']) $count = min($policy['max_pages'], PptSmartHtml::DEFAULT_PAGES);
         }
+        if (!$html && $options['include_toc']) $options['requested_toc_total'] = $count;
         if ($count > $policy['max_pages']) throw new InvalidArgumentException('超过当前允许的最大页数');
         PptWorkflow::validateSubmission($options, $count, $mode === 'file');
         $originalPrompt = $input['source'] ?? '';
@@ -83,7 +89,7 @@ final class PptStudio
             $input['file_id'] = '';
         }
         $file = $mode === 'file' ? PptDeck::text($input['file_id'] ?? '', 100) : '';
-        $source = PptDeck::text($input['source'] ?? '', PptDeck::MAX_SOURCE, $file === '' && empty($options['pdfs']));
+        $source = PptDeck::text($input['source'] ?? '', PptDeck::MAX_SOURCE, $file === '' && empty($options['pdfs']) && empty($options['community_reference']));
         $options['original_prompt'] = PptDeck::text($originalPrompt, PptDeck::MAX_SOURCE);
         $options['creation_intent'] = PptCreationIntent::resolve($options);
         $name = $mode === 'file' ? PptDeck::text($input['file_name'] ?? '', 180, true) : '';
@@ -132,11 +138,14 @@ final class PptStudio
             if ($change !== '') $options['outline_requests'] = array_slice([...($options['outline_requests'] ?? []),$change],-8);
             $options['creation_intent'] = PptCreationIntent::fromInstruction($change) ?? PptCreationIntent::resolve($options);
             $options['outline_request'] = $change;
-            if (isset($input['page_count']) && (int)$input['page_count'] !== (int)$project['page_count']) $options['auto_pages'] = false;
-            $count = (int)($input['page_count'] ?? $project['page_count']);
+            $requested = (int)($options['requested_toc_total'] ?? $project['page_count']);
+            $count = (int)($input['page_count'] ?? $requested);
+            if ($count !== $requested) $options['auto_pages'] = false;
+            if (isset($options['requested_toc_total'])) $options['requested_toc_total'] = $count;
             if ($count < 1 || $count > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
+            $oldLanguage = $options['language'] ?? '';
             if (!empty($input['language'])) $options['language'] = PptDeck::text($input['language'],40);
-            PptWorkflow::validateSubmission($options, $count, $project['mode'] === 'file' && isset($input['language']));
+            PptWorkflow::validateSubmission($options, $count, $project['mode'] === 'file' && $oldLanguage !== $options['language']);
             self::precheck($tenant,$user,$project['model']);
             PptWorkflow::put($id,$options);
             $values = ['stage'=>'outline','status'=>'pending','attempt'=>$revision+1,'theme'=>$options['template']['theme'],'phase'=>'','page_count'=>$count,'error'=>''];
@@ -288,6 +297,21 @@ final class PptStudio
                 $drafts = $options['generated_outline'] ?? array_column($previous, 'summary');
                 $edits = array_diff(array_column($outline, 'summary'), $drafts);
                 $concept = !$edits && PptStandardCopy::conceptBrief($options, (string)$project['source']);
+                if ($standard && $project['stage'] === 'outline' && isset($options['requested_toc_total'])) {
+                    $cover = !empty($options['include_title']);
+                    $toc = PptContents::prepare($outline, $cover, $options['auto_pages'] ? null : $options['requested_toc_total'], $options['language']);
+                    if (count($outline) + count($toc) > max((int)$project['page_count'], PptPolicy::detail($tenant)['max_pages'])) {
+                        throw new InvalidArgumentException('超过当前允许的最大页数');
+                    }
+                    if (count($outline) + count($toc) < 3) throw new InvalidArgumentException('包含目录时至少需要三页');
+                    $options['toc_count'] = count($toc);
+                    $offset = (int)$cover;
+                    $shifted = [];
+                    foreach ($edits as $index=>$summary) $shifted[$index < $offset ? $index : $index + count($toc)] = $summary;
+                    foreach ($toc as $index=>$item) $shifted[$index + $offset] = $item['summary'];
+                    $edits = $shifted;
+                    array_splice($outline, $offset, 0, $toc);
+                }
                 $options['standard_run'] = ['assets'=>[], 'reviewed_edits'=>$edits, 'concept_only'=>$concept];
                 $imageLimit = min(4, (int)ceil(count($outline) / 3));
                 unset($options['auto_images']);
@@ -319,7 +343,7 @@ final class PptStudio
             PptWorkflow::put($id,$options);
             self::precheck($tenant, $user, $project['model']);
             $values = [
-                'title' => $outline[0]['title'], 'outline' => self::json($outline), 'page_count' => count($outline),
+                'title' => !empty($options['toc_count']) && empty($options['include_title']) ? $project['title'] : $outline[0]['title'], 'outline' => self::json($outline), 'page_count' => count($outline),
                 'theme' => $options['template']['theme'] ?? $project['theme'],
                 'target_page' => $page, 'stage' => 'render', 'phase' => '', 'status' => 'pending',
                 'attempt' => $revision + 1, 'error' => '',
@@ -725,6 +749,12 @@ final class PptStudio
                 $smart = !$outlineOnly && !$outline && ($options['workflow'] ?? '') === 'smart';
                 $requested = $outlineOnly ? [] : ($target >= 0 ? [$outline[$target]] : $outline);
                 $count = $requested ? count($requested) : (int)$project['page_count'];
+                $outlineOptions = $options;
+                if ($outlineOnly && isset($options['requested_toc_total'])) {
+                    $count -= PptContents::reserved($count, !empty($options['include_title']));
+                    $outlineOptions['include_toc'] = false;
+                    $outlineOptions['minimum_body_pages'] = 2;
+                }
                 $auto = !$requested && !empty($options['auto_pages']);
                 $length = $auto ? "2 到 {$count} 页，由内容决定" : "严格 {$count} 页";
                 $prompt = $smart ? PptSmartComposer::FORMAT."\n".PptPrompts::COMPOSITION
@@ -733,7 +763,7 @@ final class PptStudio
                 if (!empty($options['design'])) $prompt .= "\n遵循用户选定的字体、布局、配色和视觉方向：".self::json($options['design']);
                 $prompt .= "\n输出严格 JSON 对象，slides 为数组。{$length}。".PptWorkflow::brief($options);
                 $passages = $outlineOnly ? PptSourcePassages::collect($options, $source) : [];
-                $outlinePrompt = $outlineOnly ? PptStandardPrompts::outline($options, $count, $auto, $source, $outline, [], $passages) : null;
+                $outlinePrompt = $outlineOnly ? PptStandardPrompts::outline($outlineOptions, $count, $auto, $source, $outline, [], $passages) : null;
                 $coverTitle = $outlineOnly && $project['mode'] === 'prompt' ? PptCreationIntent::coverTitle($options, $outline) : '';
                 if ($target >= 0) $prompt .= "\n当前页面：".self::json($slides[$target])."\n修改要求：".($options['edit_instruction'] ?? '');
                 $prompt .= "\n材料：\n".$source;
@@ -784,7 +814,7 @@ final class PptStudio
                 $raw = $data['slides'] ?? null;
                 if ($outlineOnly && !$auto && is_array($raw) && array_is_list($raw) && $raw && count($raw) < $count) {
                     $prefix = array_map($projector, $raw, array_keys($raw));
-                    $repair = PptStandardPrompts::outline($options, $count, false, $source, $outline, $prefix, $passages);
+                    $repair = PptStandardPrompts::outline($outlineOptions, $count, false, $source, $outline, $prefix, $passages);
                     $repairUsage = [];
                     $extra = self::generate($project, 'ppt_outline', $repair['content'], static function () {}, $repairUsage, $repair['system']);
                     if (is_array($extra['slides'] ?? null) && array_is_list($extra['slides'])) $raw = [...$raw, ...$extra['slides']];
@@ -808,7 +838,7 @@ final class PptStudio
                         foreach ($extensionUsage as $key => $value) $usage[$key] = ($usage[$key] ?? 0) + $value;
                     }
                 }
-                if (!is_array($raw) || !array_is_list($raw) || ($auto ? count($raw)<(!empty($options['include_toc']) ? 3 : 1) || count($raw)>$count : count($raw)!==$count)) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
+                if (!is_array($raw) || !array_is_list($raw) || ($auto ? count($raw)<($outlineOptions['minimum_body_pages'] ?? (!empty($options['include_toc']) ? 3 : 1)) || count($raw)>$count : count($raw)!==$count)) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
                 if ($smart) {
                     $generated = PptSmartComposer::compose($raw,$projector,$evidence,static function(array $issues) use ($project,$options,$source,&$usage) {
                         $repairUsage = [];
@@ -1068,7 +1098,7 @@ final class PptStudio
                 $choice = $plan['slides'][$index] ?? null;
                 $profile = (is_int($choice) ? ($profiles[$choice] ?? null) : null) ?? $fallbacks[$index % count($fallbacks)];
                 if ($index === 0 && !empty($options['include_title'])) $profile = $roles['cover'] ?? $profile;
-                elseif ($index === (int)!empty($options['include_title']) && !empty($options['include_toc'])) $profile = $roles['toc'] ?? $profile;
+                elseif (!empty($options['include_toc']) && $index < (int)!empty($options['include_title']) + ($options['toc_count'] ?? 1)) $profile = $roles['toc'] ?? $profile;
                 elseif ($profile['role'] === 'toc') $profile = $fallbacks[$index % count($fallbacks)];
                 $selected[] = $profile;
             }
@@ -1525,6 +1555,7 @@ final class PptStudio
 
     private static function materials(array $project, array &$options): ?string
     {
+        if (empty($options['pdfs']) && !empty($options['community_reference']) && $project['source'] === '' && $project['file_id'] === '') return '';
         if (empty($options['pdfs'])) return self::source($project);
         $pdf = $options['pdfs'][0];
         $text = self::source(array_replace($project,['source' => '', 'file_id' => $pdf]));
@@ -1624,6 +1655,7 @@ final class PptStudio
             $isSmartHtml = ($options['page_format'] ?? '') === PptSmartHtml::FORMAT;
             $response['editing_with_agent'] = in_array($project['phase'],['agent','agent_run'],true) && in_array($project['status'],self::ACTIVE,true);
             if (!empty($options['standard_schema'])) $response['standard_editor'] = true;
+            if ($project['stage'] === 'outline' && isset($options['requested_toc_total'])) $response['requested_page_count'] = $options['requested_toc_total'];
             $response['agent_turns'] = $options['agent_turns'] ?? [];
             $response['usage'] = $options['usage'] ?? null;
             if ($project['phase'] === 'slide_image' && !empty($options['illustration'])) {

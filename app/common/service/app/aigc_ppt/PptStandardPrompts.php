@@ -15,7 +15,7 @@ final class PptStandardPrompts
             default => 40,
         };
         $required = $count - count($accepted);
-        $minimum = !empty($options['include_toc']) ? 3 : 1;
+        $minimum = $options['minimum_body_pages'] ?? (!empty($options['include_toc']) ? 3 : 1);
         $length = $auto ? "Choose between {$minimum} and {$count} slides." : "Return exactly {$required} objects in slides. Count them before responding.";
         $system = <<<PROMPT
 Generate presentation title and content for slides.
