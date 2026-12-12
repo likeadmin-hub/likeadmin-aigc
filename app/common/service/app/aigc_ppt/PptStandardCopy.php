@@ -83,11 +83,11 @@ TEXT;
         return mb_strlen(implode("\n", $safe)) <= $max ? implode("\n", $safe) : '';
     }
 
-    public static function outline(array $raw, string $evidence): array
+    public static function outline(array $raw, string $evidence, array $passages = []): array
     {
         // The title must remain usable even if a model-proposed claim or directive is removed.
-        $summary = self::line($raw['summary'] ?? '', $evidence);
-        $title = self::line($raw['title'] ?? '', $evidence, 100);
+        $summary = self::line(PptSourcePassages::resolve($raw['summary'] ?? '', $passages, 500), $evidence);
+        $title = self::line(PptSourcePassages::resolve($raw['title'] ?? '', $passages, 100), $evidence, 100);
         if ($title === '' && $summary !== '') {
             $first = preg_split('/[。！？；\r\n]|[.!?]\s/u', $summary, 2)[0];
             if (mb_strwidth($first) <= 76) $title = rtrim($first, ' .!?;,');
@@ -99,22 +99,23 @@ TEXT;
         return PptDeck::outlinePage(['title'=>$title, 'summary'=>$summary, 'layout'=>'list']);
     }
 
-    public static function page(array $row, string $evidence): array
+    public static function page(array $row, string $evidence, array $passages = []): array
     {
+        $copy = static fn(mixed $v, int $max): string => self::line(PptSourcePassages::resolve($v, $passages, $max), $evidence, $max);
         foreach (['subtitle'=>84, 'eyebrow'=>45, 'notes'=>1500, 'image_caption'=>42] as $key=>$max) {
-            $row[$key] = self::line($row[$key] ?? '', $evidence, $max);
+            $row[$key] = $copy($row[$key] ?? '', $max);
         }
         $points = is_array($row['points'] ?? null) ? $row['points'] : [];
         $row['points'] = array_values(array_filter(array_map(
-            static fn(mixed $value): string => self::line($value, $evidence, 100), array_slice($points, 0, 4)
+            static fn(mixed $value): string => $copy($value, 100), array_slice($points, 0, 4)
         )));
         $blocks = is_array($row['blocks'] ?? null) ? $row['blocks'] : [];
         $row['blocks'] = [];
         foreach (array_slice($blocks, 0, 6) as $block) {
             if (!is_array($block)) continue;
-            $heading = self::line($block['heading'] ?? '', $evidence, 48);
+            $heading = $copy($block['heading'] ?? '', 48);
             // Normalize compatible provider aliases before checking or composing the text slot.
-            $text = self::line($block['text'] ?? $block['body'] ?? $block['description'] ?? '', $evidence, 240);
+            $text = $copy($block['text'] ?? $block['body'] ?? $block['description'] ?? '', 240);
             if ($heading !== '' && $text !== '') $row['blocks'][] = ['heading'=>$heading, 'text'=>$text];
             elseif ($text !== '') $row['points'][] = $text;
         }

@@ -107,3 +107,16 @@ expectCatalogEvidence(Evidence::sourceSeries(['Hours'], ['North','South'], "Dist
 expectCatalogEvidence(Evidence::catalogTable('District', "District\tHours\tOpen\nNorth\t\tYes\nSouth\t0\tNo") === [
     ['District','Hours','Open'], ['North','','Yes'], ['South','0','No'],
 ], 'Keep blank table cells distinct from measured zero.');
+
+$materials = "展厅开放\n\n访客可在周末领取纸质地图。\n区域\t展柜数量\n东厅\t3\n西厅\t0";
+$options = ['original_prompt'=>'展厅开放','language'=>'Chinese (Simplified)'];
+$passages = \app\common\service\app\aigc_ppt\PptSourcePassages::collect($options, $materials);
+$reference = array_search('访客可在周末领取纸质地图。', $passages, true);
+expectCatalogEvidence(is_string($reference) && in_array('西厅 · 展柜数量 0', $passages, true), 'Create references from source sentences and labeled cells.');
+$outline = PptStandardCopy::outline(['title'=>'展厅开放','summary'=>$reference], $materials, $passages);
+$copy = PptStandardCopy::page(['points'=>[$reference,'访客凭地图享受优先入场。','访客可领取纸质地图。','@999']], $materials, $passages);
+expectCatalogEvidence($outline['summary'] === '访客可在周末领取纸质地图。' && $copy['points'] === [$outline['summary']],
+    'A plausible inference or a deleted qualifier must not become a sourced fact.');
+expectCatalogEvidence(\app\common\service\app\aigc_ppt\PptSourcePassages::collect($options, '展厅开放') === []
+    && \app\common\service\app\aigc_ppt\PptSourcePassages::collect(['language'=>'English'] + $options, $materials) === [],
+    'Topic-only creation and explicit translation must retain their own language and generation path.');

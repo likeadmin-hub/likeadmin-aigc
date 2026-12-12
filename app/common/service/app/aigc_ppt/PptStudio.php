@@ -737,17 +737,18 @@ final class PptStudio
                 if (!$outlineOnly && !$smart) $prompt .= "\n".PptPrompts::BODY;
                 if (!empty($options['design'])) $prompt .= "\n遵循用户选定的字体、布局、配色和视觉方向：".self::json($options['design']);
                 $prompt .= "\n输出严格 JSON 对象，slides 为数组。{$length}。".PptWorkflow::brief($options);
-                $outlinePrompt = $outlineOnly ? PptStandardPrompts::outline($options, $count, $auto, $source, $outline) : null;
+                $passages = $outlineOnly ? PptSourcePassages::collect($options, $source) : [];
+                $outlinePrompt = $outlineOnly ? PptStandardPrompts::outline($options, $count, $auto, $source, $outline, [], $passages) : null;
                 $coverTitle = $outlineOnly && $project['mode'] === 'prompt' ? PptCreationIntent::coverTitle($options, $outline) : '';
                 if ($target >= 0) $prompt .= "\n当前页面：".self::json($slides[$target])."\n修改要求：".($options['edit_instruction'] ?? '');
                 $prompt .= "\n材料：\n".$source;
                 $evidence = $source."\n".($options['instructions'] ?? '');
                 if ($requested) $evidence .= "\n".self::json($requested);
                 if ($target >= 0) $evidence .= "\n".self::json($slides[$target])."\n".($options['edit_instruction'] ?? '');
-                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence,$coverTitle): array {
+                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence,$coverTitle,$passages): array {
                     if ($outlineOnly) {
                         if ($i === 0 && $coverTitle !== '') $raw['title'] = $coverTitle;
-                        return PptStandardCopy::outline($raw, $evidence);
+                        return PptStandardCopy::outline($raw, $evidence, $passages);
                     }
                     if ($smart) return PptSmartComposer::page($raw,$i === 0 && !empty($options['include_title']),$evidence);
                     $plan = $requested[$i] ?? null;
@@ -788,7 +789,7 @@ final class PptStudio
                 $raw = $data['slides'] ?? null;
                 if ($outlineOnly && !$auto && is_array($raw) && array_is_list($raw) && $raw && count($raw) < $count) {
                     $prefix = array_map($projector, $raw, array_keys($raw));
-                    $repair = PptStandardPrompts::outline($options, $count, false, $source, $outline, $prefix);
+                    $repair = PptStandardPrompts::outline($options, $count, false, $source, $outline, $prefix, $passages);
                     $repairUsage = [];
                     $extra = self::generate($project, 'ppt_outline', $repair['content'], static function () {}, $repairUsage, $repair['system']);
                     if (is_array($extra['slides'] ?? null) && array_is_list($extra['slides'])) $raw = [...$raw, ...$extra['slides']];
@@ -831,7 +832,7 @@ final class PptStudio
                     $options['generated_outline'] = array_column($generated, 'summary');
                     PptWorkflow::put($id, $options);
                     $title = ($options['include_title'] ?? true) ? $generated[0]['title']
-                        : (PptStandardCopy::line($data['title'] ?? '', $evidence, 92) ?: $generated[0]['title']);
+                        : (PptStandardCopy::line(PptSourcePassages::resolve($data['title'] ?? '', $passages, 92), $evidence, 92) ?: $generated[0]['title']);
                     self::update($id,$attempt,['title' => $title,'outline' => self::json($generated),'page_count' => count($generated),'status' => 'success','phase' => '','error' => '']);
                     return true;
                 }
@@ -932,24 +933,26 @@ final class PptStudio
         $plannedProfile = $profileId;
         $warning = '';
         $plan['layout'] = $profile['layout'];
-        $evidence .= "\n".($run['reviewed_edits'][$page] ?? '');
+        $review = $run['reviewed_edits'][$page] ?? '';
+        $passages = PptSourcePassages::collect($options, $source, $review);
+        $evidence .= "\n".$review;
         $sourceData = in_array($plan['layout'], ['chart', 'table'], true)
             ? PptStandardEvidence::nativeExhibit(PptStandardEvidence::exhibits($plan, $evidence), $plan['layout']) : [];
-        $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence);
+        $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence, '', $passages);
         $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
         $format = PptStandardSchema::responseFormat($prompt['schema'], $model);
         $raw = self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $usage, $prompt['system'], $format);
         $raw = PptStandardSchema::normalize($raw, $profile, $evidence);
         if ($sourceData && count((array)($raw['series'] ?? [])) <= 1) $raw = array_replace($raw, $sourceData);
-        $content = PptStandardCopy::page($raw, $evidence);
+        $content = PptStandardCopy::page($raw, $evidence, $passages);
         $issue = PptStandardSchema::issue($raw, $content, $profile, $evidence);
         if ($issue !== '') {
             $repairUsage = [];
-            $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence, $issue);
+            $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence, $issue, $passages);
             $raw = self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $repairUsage, $prompt['system'], $format);
             $raw = PptStandardSchema::normalize($raw, $profile, $evidence);
             if ($sourceData && count((array)($raw['series'] ?? [])) <= 1) $raw = array_replace($raw, $sourceData);
-            $repair = PptStandardCopy::page($raw, $evidence);
+            $repair = PptStandardCopy::page($raw, $evidence, $passages);
             if (PptStandardSchema::issue($raw, $repair, $profile, $evidence) === '') {
                 $content = $repair;
             } else {
@@ -1094,11 +1097,13 @@ final class PptStudio
         if (!isset($outline[$page], $run['catalog_layouts'][$page])) throw new InvalidArgumentException('模板版式与大纲页数不一致');
         $layout = PptTemplateCatalog::layout($key, $run['catalog_layouts'][$page], true);
         $profile = PptCatalogSlide::profile($layout);
-        $evidence .= "\n".($run['reviewed_edits'][$page] ?? '');
+        $review = $run['reviewed_edits'][$page] ?? '';
+        $passages = PptSourcePassages::collect($options, $source, $review);
+        $evidence .= "\n".$review;
         $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
-        $messages = PptCatalogSlide::prompt($options, $outline[$page], $page, $profile, $evidence, $remaining);
+        $messages = PptCatalogSlide::prompt($options, $outline[$page], $page, $profile, $evidence, $remaining, $passages);
         $raw = self::generate($project, 'ppt_content', $messages['content'], $onEvent, $usage, $messages['system'], ['type'=>'json_object']);
-        $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining);
+        $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages);
         $slide['layout'] = $outline[$page]['layout'];
 
         return Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage): bool {

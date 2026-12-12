@@ -7,7 +7,7 @@ namespace app\common\service\app\aigc_ppt;
 /** Presenton's Standard generation stages adapted to the native slide format. */
 final class PptStandardPrompts
 {
-    public static function outline(array $options, int $count, bool $auto, string $source, array $previous, array $accepted = []): array
+    public static function outline(array $options, int $count, bool $auto, string $source, array $previous, array $accepted = [], array $passages = []): array
     {
         $words = match ($options['verbosity'] ?? '') {
             'concise' => 20,
@@ -36,7 +36,9 @@ PROMPT;
             $system .= "\nThe accepted prefix is immutable. Only write slides {$start} through {$count}. Continue the sequence and finish the story. Do not repeat the title page, contents page, or any accepted topic.";
         }
         $concept = PptStandardCopy::conceptBrief($options, $source);
-        return self::messages($system."\n".PptCreationIntent::guidance($options)."\n".PptStandardCopy::RULES.self::conceptRules($concept), [
+        return self::messages($system."\n".PptCreationIntent::guidance($options)."\n".PptStandardCopy::RULES.self::conceptRules($concept)
+            .($passages ? "\n".PptSourcePassages::RULES : ''), [
+            'source_passages'=>$passages,
             'number_of_slides' => $auto ? "Choose between 2 and {$count} slides" : $required,
             'language' => self::language($options),
             'tone' => $options['tone'] ?? '',
@@ -85,7 +87,7 @@ PROMPT;
         ]);
     }
 
-    public static function slide(array $options, array $outline, int $index, array $profile, string $evidence, string $repairIssue = ''): array
+    public static function slide(array $options, array $outline, int $index, array $profile, string $evidence, string $repairIssue = '', array $passages = []): array
     {
         $layout = $outline['layout'];
         $system = <<<'PROMPT'
@@ -133,7 +135,8 @@ PROMPT;
         }
         $validationRules = $repairIssue === '' ? '' : "\nRegenerate this page as a complete object, correcting prior_validation_issue while preserving supported facts and audience-facing copy.";
         if ($capacity) $validationRules .= "\nUse block_capacity for the total number of blocks you choose. Wide characters such as CJK count as two display units. Use shorter complete lines for narrow slots.";
-        return self::messages($system."\n".$layoutRules."\n".$imageRules."\n".PptCreationIntent::guidance($options)."\n".PptStandardCopy::RULES.self::conceptRules($concept).$validationRules, [
+        return self::messages($system."\n".$layoutRules."\n".$imageRules."\n".PptCreationIntent::guidance($options)."\n".PptStandardCopy::RULES.self::conceptRules($concept).$validationRules.($passages ? "\n".PptSourcePassages::RULES : ''), [
+            'source_passages'=>$passages,
             'slide_number' => $index + 1,
             'slide_language' => self::language($options),
             'tone' => $options['tone'] ?? '',

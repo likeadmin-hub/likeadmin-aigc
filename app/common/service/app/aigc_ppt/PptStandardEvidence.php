@@ -319,7 +319,7 @@ final class PptStandardEvidence
         return true;
     }
 
-    private static function tables(string $evidence): array
+    public static function tables(string $evidence): array
     {
         $tables = [];
         $rows = [];
