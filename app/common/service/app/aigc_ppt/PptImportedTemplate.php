@@ -1,0 +1,106 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_ppt;
+
+use app\common\service\storage\{Driver, ManagedStorageReader, StorageConfigService};
+use InvalidArgumentException;
+use RuntimeException;
+use think\facade\Db;
+
+/** Only server-created template packs can reach the generator. Projects retain the selected version. */
+final class PptImportedTemplate
+{
+    public static function upload(int $tenant, int $user, $file): array
+    {
+        $template = PptInput::template($file, static fn($bytes,$ext)=>self::store($tenant,$user,$bytes,$ext));
+        $pages = $template['native_pages'];
+        unset($template['native_pages']);
+        if ($pages) {
+            $json = json_encode($pages,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+            if (strlen($json) > 12*1024*1024) throw new InvalidArgumentException('模板对象过多，请拆分后上传');
+            $template['native_pack'] = self::store($tenant,$user,$json,'json');
+            $template['native_count'] = count($pages);
+        }
+        return self::summary(PptWorkflow::remember($tenant,$user,$template));
+    }
+
+    private static function store(int $tenant, int $user, string $bytes, string $ext): array
+    {
+        $tmp = tempnam(sys_get_temp_dir(),'ppt-template-');
+        if ($tmp === false) throw new RuntimeException('模板暂存失败');
+        try {
+            if (file_put_contents($tmp,$bytes) !== strlen($bytes)) throw new RuntimeException('模板暂存失败');
+            $sha = hash('sha256',$bytes);
+            $config = StorageConfigService::getEffectiveConfig($tenant);
+            $driver = new Driver($config);
+            $name = "$sha.$ext";
+            $dir = "uploads/aigc_ppt/templates/$tenant/$user";
+            $driver->setUploadFileByReal($tmp,$name);
+            if (!$driver->uploadManaged($dir,$sha,strlen($bytes))) throw new RuntimeException('模板素材保存失败');
+            return ['uri'=>$dir.'/'.$driver->getFileName(),'storage_scope'=>$config['scope'] ?? 'tenant','storage_engine'=>$config['default'] ?? 'local',
+                'storage_domain'=>StorageConfigService::getEffectiveDomain($tenant),'checksum'=>$sha];
+        } finally { if (is_file($tmp)) unlink($tmp); }
+    }
+
+    public static function summary(array $template): array
+    {
+        unset($template['native_pack']);
+        return $template;
+    }
+
+    public static function selection(int $tenant, int $user, mixed $input, array $current = []): array
+    {
+        if (!is_array($input) || empty($input['id'])) return PptWorkflow::template($input);
+        $id = (int)$input['id'];
+        if ($id === ($current['id'] ?? 0)) return $current;
+        $json = Db::name('aigc_ppt_template')->where(['id'=>$id,'tenant_id'=>$tenant,'user_id'=>$user])->value('definition');
+        if (!$json) throw new InvalidArgumentException('未找到自定义模板');
+        return json_decode($json,true,512,JSON_THROW_ON_ERROR)+['id'=>$id];
+    }
+
+    public static function pages(array $template, int $tenant): array
+    {
+        $receipt = $template['native_pack'];
+        $limit = 12*1024*1024;
+        if ($receipt['storage_engine'] === 'local') {
+            $root = realpath(public_path().'uploads/aigc_ppt/templates/'.$tenant);
+            $file = realpath(public_path().$receipt['uri']);
+            if (!$root || !$file || !str_starts_with($file,$root.DIRECTORY_SEPARATOR) || filesize($file)>$limit) throw new RuntimeException('模板文件不可读取');
+            $json = file_get_contents($file);
+        } else $json = ManagedStorageReader::readCloud($receipt,$tenant,$limit,20);
+        if (!is_string($json) || !hash_equals($receipt['checksum'],hash('sha256',$json))) throw new RuntimeException('模板内容校验失败');
+        return array_column(json_decode($json,true,512,JSON_THROW_ON_ERROR),null,'id');
+    }
+
+    public static function preview(int $tenant, int $user, int $id): array
+    {
+        $template = self::selection($tenant,$user,['id'=>$id]);
+        if (empty($template['native_pack'])) return [];
+        $pages = self::pages($template,$tenant);
+        $page = reset($pages);
+        $figures = $page['figures'];
+        unset($page['figures']);
+        foreach ($figures as &$figure) {
+            $figure['asset_url'] = PptExport::url($figure['asset'],$tenant);
+            unset($figure['asset']);
+        }
+        return ['presenton_layout'=>$page,'figures'=>$figures,'title'=>$template['name']];
+    }
+
+    public static function contract(array $layout): array
+    {
+        $str = ['type'=>'string'];
+        $list = static fn(array $items)=>['type'=>'array','items'=>$items];
+        $obj = static fn(array $properties)=>['type'=>'object','additionalProperties'=>false,'properties'=>$properties,'required'=>array_keys($properties)];
+        $fields = [];
+        foreach (PptCatalogSlide::profile($layout)['fields'] as $id=>$field) {
+            $fields[$id] = match ($field['type']) {
+                'table'=>$obj(['columns'=>$list($str),'rows'=>$list($list($str))]),
+                'chart'=>$obj(['categories'=>$list($str),'series'=>$list($obj(['name'=>$str,'values'=>$list(['type'=>'number'])]))]),
+                default=>$str,
+            };
+            $fields[$id]['description'] = $field['name'].' ('.$field['type'].')';
+        }
+        return ['schema'=>$obj($fields)];
+    }
+}

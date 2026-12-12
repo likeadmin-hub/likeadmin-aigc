@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace app\api\controller\app\aigc_ppt;
 
+use app\common\service\app\aigc_ppt\PptImportedTemplate;
 use app\api\controller\BaseApiController;
 use app\common\service\app\aigc_ppt\{PptCommunity, PptInput, PptStudio, PptWorkflow};
 
@@ -85,7 +86,7 @@ final class TaskController extends BaseApiController
         if ($this->request->post('source') === 'community') {
             return $this->call(fn($tenant,$user) => PptCommunity::select($tenant, $user, (int)$this->request->post('id'), (bool)$this->request->post('preview')));
         }
-        return $this->call(fn($tenant,$user) => PptWorkflow::remember($tenant,$user,PptInput::template($this->request->file('file'))));
+        return $this->call(fn($tenant,$user) => PptImportedTemplate::upload($tenant,$user,$this->request->file('file')));
     }
 
     public function templates()
@@ -93,6 +94,8 @@ final class TaskController extends BaseApiController
         if ($this->request->get('source') === 'community') {
             return $this->call(fn($tenant,$user) => PptCommunity::gallery($tenant, $user, (int)$this->request->get('page', 1), (string)$this->request->get('sort', 'priority'), $this->request->get()));
         }
+        if ($this->request->get('preview_id')) return $this->call(fn($tenant,$user) =>
+            PptImportedTemplate::preview($tenant,$user,(int)$this->request->get('preview_id')));
         return $this->call(fn($tenant,$user) => PptWorkflow::library($tenant,$user));
     }
 

@@ -203,7 +203,7 @@ final class PptInput
         return array_intersect_key($row,array_flip(['uri','storage_scope','storage_engine','storage_domain']));
     }
 
-    public static function template($file): array
+    public static function template($file, ?callable $storeImage = null): array
     {
         if (!$file || strtolower(pathinfo($file->getOriginalName(),PATHINFO_EXTENSION)) !== 'pptx' || $file->getSize() > AgentDocumentReader::MAX_BYTES) throw new InvalidArgumentException('请选择 10 MB 以内的 PPTX 模板');
         $archive = new ZipArchive();
@@ -223,7 +223,14 @@ final class PptInput
             $canvas = self::xmlPart($archive,'ppt/presentation.xml')->query('//*[local-name()="sldSz"]')->item(0);
             $width = $canvas ? max(1,(int)$canvas->getAttribute('cx')) : 9144000;
             $height = $canvas ? max(1,(int)$canvas->getAttribute('cy')) : 5143500;
-            $layouts = []; $headings = [];
+            $colors = [];
+            if (isset($theme)) foreach ($theme->query('//*[local-name()="clrScheme"]/*') as $entry) {
+                $value = $entry->firstElementChild;
+                if ($value) $colors[$entry->localName] = $value->getAttribute('lastClr') ?: $value->getAttribute('val');
+            }
+            $colors += ['tx1'=>$colors['dk1'] ?? '111827','bg1'=>$colors['lt1'] ?? 'FFFFFF'];
+            $drawing = new PptDrawingImport($archive,$width,$height,$colors,$storeImage);
+            $layouts = []; $headings = []; $pages = [];
             foreach ($slides as $i=>$name) {
                 $slide = self::xmlPart($archive,$name);
                 $heading = [];
@@ -244,8 +251,10 @@ final class PptInput
                 elseif ($slide->evaluate('count(//*[local-name()="chart"])')) $layouts[] = 'chart';
                 elseif ($i === 0) $layouts[] = 'cover';
                 else $layouts[] = $slide->evaluate('count(//*[local-name()="sp"]/*[local-name()="txBody"])') > 2 ? 'compare' : 'list';
+                if ($storeImage) $pages[] = $drawing->page($name,$i,$layouts[$i]);
             }
-            return PptWorkflow::template(['name' => pathinfo($file->getOriginalName(),PATHINFO_FILENAME),'theme'=>'business','frame'=>'classic','palette'=>$palette,'layouts'=>array_values(array_unique([...$layouts,'list'])),'sequence'=>$layouts,'headings'=>$headings]);
+            $template = PptWorkflow::template(['name' => pathinfo($file->getOriginalName(),PATHINFO_FILENAME),'theme'=>'business','frame'=>'classic','palette'=>$palette,'layouts'=>array_values(array_unique([...$layouts,'list'])),'sequence'=>$layouts,'headings'=>$headings]);
+            return $storeImage ? $template + ['native_pages'=>$pages,'import_warnings'=>$drawing->warnings()] : $template;
         } finally { $archive->close(); }
     }
 
@@ -303,7 +312,7 @@ final class PptInput
         return $names;
     }
 
-    private static function xmlPart(ZipArchive $archive, string $name): \DOMXPath
+    public static function xmlPart(ZipArchive $archive, string $name): \DOMXPath
     {
         $limit = 524288;
         $size = (int)($archive->statName($name)['size'] ?? 0);

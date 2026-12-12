@@ -104,7 +104,7 @@ final class PptWorkflow
     public static function library(int $tenant, int $user): array
     {
         $rows = Db::name('aigc_ppt_template')->where(['tenant_id'=>$tenant,'user_id'=>$user])->order('id','desc')->field('id,definition')->select()->toArray();
-        return array_map(static fn($row) => json_decode($row['definition'],true) + ['id'=>(int)$row['id']],$rows);
+        return array_map(static fn($row) => PptImportedTemplate::summary(json_decode($row['definition'],true)) + ['id'=>(int)$row['id']],$rows);
     }
 
     public static function forget(int $tenant, int $user, int $id): array

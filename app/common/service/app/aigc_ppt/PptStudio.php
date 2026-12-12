@@ -166,7 +166,7 @@ final class PptStudio
                 if ($project['stage'] !== 'outline' || $project['status'] !== 'success' || ($options['workflow'] ?? '') !== 'standard') {
                     throw new InvalidArgumentException('请在大纲阶段修改模板');
                 }
-                $options['template'] = PptWorkflow::template($input['template'] ?? null);
+                $options['template'] = PptImportedTemplate::selection($tenant,$user,$input['template'] ?? null,$options['template'] ?? []);
                 PptWorkflow::put($id, $options);
                 $values = ['theme'=>$options['template']['theme'], 'attempt'=>$revision + 1];
                 self::update($id, $revision, $values);
@@ -178,7 +178,7 @@ final class PptStudio
                 $options['workflow'] = 'standard';
                 unset($options['directions'], $options['design'], $options['design_reference'], $options['auto_design']);
             }
-            $options['template'] = PptWorkflow::template($input['template'] ?? $options['template'] ?? 'report');
+            $options['template'] = PptImportedTemplate::selection($tenant,$user,$input['template'] ?? $options['template'] ?? 'report',$options['template'] ?? []);
             $change = PptDeck::text($input['instruction'] ?? '',800);
             if ($change !== '') $options['outline_requests'] = array_slice([...($options['outline_requests'] ?? []),$change],-8);
             $options['creation_intent'] = PptCreationIntent::fromInstruction($change) ?? PptCreationIntent::resolve($options);
@@ -371,12 +371,12 @@ final class PptStudio
             $standard = $page < 0 && $options['workflow'] === 'standard';
             $repairStandard = $page >= 0 && !empty($options['standard_schema']);
             if ($standard || $repairStandard) {
-                $options['template'] = PptWorkflow::template(($standard ? $template : null) ?? $options['template'] ?? 'report');
+                $options['template'] = PptImportedTemplate::selection($tenant,$user,($standard ? $template : null) ?? $options['template'] ?? 'report',$options['template'] ?? []);
                 $options['standard_schema'] = 1;
                 if ($standard) {
                     unset($options['page_format']);
-                    if (isset($options['template']['catalog_key'])) $options['page_format'] = PptCatalogSlide::FORMAT;
-                } elseif (isset($options['template']['catalog_key'])) {
+                    if ((isset($options['template']['catalog_key']) || isset($options['template']['native_pack']))) $options['page_format'] = PptCatalogSlide::FORMAT;
+                } elseif ((isset($options['template']['catalog_key']) || isset($options['template']['native_pack']))) {
                     throw new InvalidArgumentException('请按当前模板重新生成演示稿');
                 }
                 $previous = self::decode($project['outline']);
@@ -1207,17 +1207,20 @@ final class PptStudio
         $attempt = (int)$project['attempt'];
         $outline = self::decode($project['outline']);
         $run = $options['standard_run'];
-        $key = $options['template']['catalog_key'];
+        $key = $options['template']['catalog_key'] ?? '';
+        $imported = isset($options['template']['native_pack']) ? PptImportedTemplate::pages($options['template'],(int)$project['tenant_id']) : [];
+        $getLayout = static fn(string $layoutId): array => $imported[$layoutId] ?? PptTemplateCatalog::layout($key,$layoutId,true);
         $evidence = trim($source."\n".($options['instructions'] ?? ''));
         $usage = [];
         $onEvent = static function () {};
         if (!isset($run['catalog_layouts'])) {
             // The project already selected this version before the worker started. Unlisting only affects new choices.
-            $library = PptTemplateCatalog::detail($key, true);
-            if ($library['version'] !== $options['template']['catalog_version']) {
-                throw new InvalidArgumentException('该模板版本已更新，请返回大纲重新选择模板');
+            if ($imported) $layouts = array_values($imported);
+            else {
+                $library = PptTemplateCatalog::detail($key,true);
+                if ($library['version'] !== $options['template']['catalog_version']) throw new InvalidArgumentException('该模板版本已更新，请返回大纲重新选择模板');
+                $layouts = $library['layouts'];
             }
-            $layouts = $library['layouts'];
             if (!$layouts) throw new InvalidArgumentException('当前模板没有可用的版式');
             $tocCount = (int)($options['toc_count'] ?? 0);
             $offset = (int)!empty($options['include_title']);
@@ -1234,7 +1237,7 @@ final class PptStudio
             foreach ($indices as $page=>$index) {
                 $layoutId = $layouts[$index]['id'];
                 $layoutIds[] = $layoutId;
-                $profile = PptCatalogSlide::profile(PptTemplateCatalog::layout($key, $layoutId, true));
+                $profile = PptCatalogSlide::profile($getLayout($layoutId));
                 $outline[$page]['layout'] = $profile['layout'];
             }
             return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage): bool {
@@ -1249,19 +1252,24 @@ final class PptStudio
 
         $page = count(self::decode($project['slides']));
         if (!isset($outline[$page], $run['catalog_layouts'][$page])) throw new InvalidArgumentException('模板版式与大纲页数不一致');
-        $layout = PptTemplateCatalog::layout($key, $run['catalog_layouts'][$page], true);
+        $layout = $getLayout($run['catalog_layouts'][$page]);
         $review = $run['reviewed_edits'][$page] ?? '';
         $sourcePassages = PptSourcePassages::collect($options, $source, $review);
         $references = PptCatalogCopyReview::passages($sourcePassages, trim($source."\n".$review));
         $passages = PptSourcePassages::forPage($references, $outline[$page]);
         $evidence .= "\n".$review;
         $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
-        $contract = PptTemplateCatalog::contentContract($key, $layout['id']);
+        $figures = $layout['figures'] ?? [];
+        unset($layout['figures']);
+        $contract = $imported ? PptImportedTemplate::contract($layout) : PptTemplateCatalog::contentContract($key, $layout['id']);
         $messages = PptCatalogSlide::contentPrompt($contract['schema'], $options, $outline[$page], $page, $pageEvidence, $remaining, $passages);
         $raw = self::catalogResponse($project, $messages, $onEvent, $usage);
         $steps = PptCatalogFit::steps($outline[$page], $passages);
         if ($steps) $raw = PptCatalogFit::stepItems($raw, $contract['schema'], $steps);
-        $layout = PptTemplateContent::hydrate($layout, $raw, $contract);
+        $layout = $imported ? PptCatalogSlide::mapLayout($layout,static function(array $node,string $slot) use ($raw): array {
+            if (array_key_exists($slot,$raw)) $node['_generated_value'] = $raw[$slot];
+            return $node;
+        }) : PptTemplateContent::hydrate($layout, $raw, $contract);
         $profile = PptCatalogSlide::profile($layout);
         $reviewedText = [];
         if ($sourcePassages) {
@@ -1279,6 +1287,7 @@ final class PptStudio
             }
         }
         $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages, $reviewedText);
+        if ($figures) array_push($slide['figures'], ...$figures);
         $slide['presenton_layout'] = PptCatalogNarrative::finish($slide['presenton_layout'], $outline[$page], $evidence, $sourcePassages);
         $slide['layout'] = $outline[$page]['layout'];
 
@@ -1817,7 +1826,7 @@ final class PptStudio
             $response['design'] = isset($options['design']) ? self::legacyDesignPalette($options['design']) : null;
             $response['workflow'] = $project['stage'] === 'design' ? 'standard' : ($options['workflow'] ?? 'standard');
             if (!empty($options['page_format'])) $response['page_format'] = $options['page_format'];
-            $response['template'] = $options['template'] ?? null;
+            $response['template'] = isset($options['template']) ? PptImportedTemplate::summary($options['template']) : null;
             if ($project['stage'] === 'outline') {
                 $response['outline_turns'] = $options['outline_turns'] ?? [];
                 $response['creation_settings'] = array_intersect_key($options, array_flip([
