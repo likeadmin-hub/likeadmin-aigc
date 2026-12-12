@@ -70,7 +70,7 @@ final class PptSmartHtmlAgent
                 'model_selection'=>$project['model'], 'source_app_code'=>PptStudio::CODE, 'app_code'=>PptStudio::CODE,
                 'business_table'=>PptStudio::TABLE, 'business_id'=>(int)$project['id'], 'action_code'=>'ppt_edit_agent',
             ]);
-            $batch = PptAgentContext::calls($result, $tools, $remaining, $prepared['max_tokens']);
+            $batch = PptAgentContext::calls($result, $tools, $remaining, $prepared['max_tokens'], smart:true);
             if ($batch === null) break;
             if (!$batch) {
                 $finished = true;
@@ -79,7 +79,16 @@ final class PptSmartHtmlAgent
             }
             $callCount += count($batch);
             $assistant = ['role'=>'assistant','content'=>(string)($result['content'] ?? ''),'tool_calls'=>array_column($batch, 0)];
-            if (!empty($result['_responses_output'])) $assistant['_responses_output'] = $result['_responses_output'];
+            if (!empty($result['_responses_output'])) {
+                $assistant['_responses_output'] = $result['_responses_output'];
+                $functions = array_column($assistant['tool_calls'], 'function', 'id');
+                foreach ($assistant['_responses_output'] as &$item) {
+                    if (($item['type'] ?? '') !== 'function_call') continue;
+                    $arguments = $functions[$item['call_id'] ?? '']['arguments'] ?? null;
+                    if (is_string($arguments)) $item['arguments'] = $arguments;
+                }
+                unset($item);
+            }
             $messages[] = $assistant;
             foreach ($batch as [$call, $args]) {
                 $name = $call['function']['name'];

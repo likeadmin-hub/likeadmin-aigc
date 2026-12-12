@@ -98,7 +98,7 @@ final class PptAgentContext
     }
 
     /** Validate the entire provider batch before dispatching its first tool. */
-    public static function calls(array $result, array $tools, int $remaining, int $maxTokens): ?array
+    public static function calls(array $result, array $tools, int $remaining, int $maxTokens, bool $smart = false): ?array
     {
         $finish = strtolower((string)($result['finish_reason'] ?? ''));
         $protocol = $result['protocol_evidence'] ?? [];
@@ -133,6 +133,14 @@ final class PptAgentContext
                     : json_encode($arguments, JSON_THROW_ON_ERROR);
                 $object = json_decode($encoded, false, 32, JSON_THROW_ON_ERROR);
                 if (!$object instanceof stdClass) return null;
+                if ($smart && $name === 'getSlideAtIndex'
+                    && (($object->elementPath ?? null) === '' || ($object->componentId ?? null) === '')) {
+                    // A blank Smart discovery hint means no hint. The selected edit scope is independent.
+                    foreach (['elementPath', 'componentId'] as $hint) {
+                        if (($object->$hint ?? null) === '') $object->$hint = null;
+                    }
+                    $call['function']['arguments'] = $encoded = json_encode($object, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+                }
                 $schema = $schemas[$name];
                 // Nullable discovery hints are optional in both existing editors.
                 foreach ($schema['required'] ?? [] as $key => $field) {

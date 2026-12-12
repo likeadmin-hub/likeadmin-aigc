@@ -73,6 +73,26 @@ expectSmartEdit($result['changed'] && $result['image_job']['reference_page'] ===
     && $result['slides'][0] === $slides[0], 'The pending replacement did not preserve the approved scope and asset reference');
 
 $editedHeading = str_replace('<h2>滨水设计</h2>', '<h2>滨水步道</h2>', $inner);
+$emptyHintRead = '{"index":0,"includeFullContent":true,"elementPath":"","componentId":"","elementOffset":0,"elementLimit":30}';
+$readCover = ['id'=>'read-cover','type'=>'function','function'=>['name'=>'getSlideAtIndex','arguments'=>$emptyHintRead]];
+$nativeRead = ['type'=>'function_call','call_id'=>'read-cover','name'=>'getSlideAtIndex','arguments'=>$emptyHintRead];
+$result = replaySmartEdit($slides, $settings, '只改选中的标题', 'html:0', false, [
+    ['raw'=>['tool_calls'=>[$readCover], '_responses_output'=>[$nativeRead]]],
+    static function (array $responses, array $params) use ($cover, $read, $save, $editedHeading): array {
+        $exchange = $params['messages'][1];
+        $raw = json_decode($responses[0]['content'], true, flags: JSON_THROW_ON_ERROR);
+        expectSmartEdit(($raw['result']['slide']['html'] ?? null) === $cover, 'Blank Smart hints prevented full slide discovery');
+        $arguments = $exchange['tool_calls'][0]['function']['arguments'];
+        expectSmartEdit(json_decode($arguments, true, flags: JSON_THROW_ON_ERROR) === [
+            'index'=>0, 'includeFullContent'=>true, 'elementPath'=>null, 'componentId'=>null, 'elementOffset'=>0, 'elementLimit'=>30,
+        ] && $exchange['_responses_output'][0]['arguments'] === $arguments, 'The tool history did not replay the canonical hints');
+        return [$read(1), $save(1, $editedHeading)];
+    },
+]);
+expectSmartEdit($result['changed'] && $result['slides'][0] === $slides[0]
+    && $result['slides'][1]['html'] === $editedHeading && $result['slides'][1]['figures'] === $slides[1]['figures'],
+    'Empty discovery hints prevented the scoped text edit or changed its existing image');
+
 $result = replaySmartEdit($slides, $settings, '只改选中的标题', 'html:0', false, [
     [['readSourceDocuments', ['query'=>null, 'maxChars'=>5000]]],
     [$read(1)],
@@ -103,6 +123,9 @@ foreach ([
     ]]]],
     ['tool_calls'=>[$validSave, ['id'=>'bad', 'function'=>[
         'name'=>'saveSlide', 'arguments'=>['index'=>1, 'replaceOldSlideAtIndex'=>true],
+    ]]]],
+    ['tool_calls'=>[$validSave, ['id'=>'bad', 'function'=>[
+        'name'=>'getSlideAtIndex', 'arguments'=>['index'=>1,'includeFullContent'=>true,'elementPath'=>'','componentId'=>'','elementLimit'=>0],
     ]]]],
     ['finish_reason'=>'max_output_tokens', 'tool_calls'=>[$validSave]],
 ] as $invalid) {
