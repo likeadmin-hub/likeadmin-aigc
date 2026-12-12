@@ -151,6 +151,49 @@ final class PptSourcePassages
         return implode("\n", $resolved);
     }
 
+    /** A column label by itself establishes no fact. Prefer a matching original table or source sentence. */
+    public static function outlineEvidence(string $summary, string $heading, string $body, array $passages, string $source): string
+    {
+        if (!$passages) return $summary;
+        $tables = PptStandardEvidence::tables($source);
+        $labels = [];
+        foreach ($tables as $table) $labels = [...$labels,...$table[0],...array_column(array_slice($table,1),0)];
+        $lines = array_filter(array_map('trim', explode("\n",$summary)), 'strlen');
+        if (array_diff($lines,$labels)) return $summary;
+
+        $matched = [];
+        foreach ($tables as $table) {
+            $axes = array_unique([...$table[0],...array_column(array_slice($table,1),0)]);
+            $tokens = self::tokens(implode(' ', $axes));
+            $headingHits = array_intersect(self::tokens($heading),$tokens);
+            $bodyLabels = array_filter($axes, static fn(string $v):bool => $v !== '' && mb_stripos($body, $v)!==false);
+            if ((count($headingHits)>=2 && preg_match('/比较|比較|对比|對比|对照|比較|compar|contrast|versus/iu',$heading))
+                || (count($bodyLabels)>=2 && $headingHits)) $matched[]=$table;
+        }
+        if (count($matched)===1) {
+            $rows=array_map(static fn(array $row):string=>'| '.implode(' | ', $row).' |',$matched[0]);
+            array_splice($rows,1,0,['| '.implode(' | ',array_fill(0,count($matched[0][0]),'---')).' |']);
+            $markdown=implode("\n",$rows);
+            if (mb_strlen($markdown)<=500) return $markdown;
+        }
+
+        $candidates = array_filter($passages,static fn(string $line):bool=>!in_array($line,$labels,true)
+            && !str_contains($line,' · ') && mb_strlen($line)<=500);
+        $headingWords=self::tokens($heading);
+        $bodyWords=self::tokens($body);
+        $ranks=[];
+        foreach ($candidates as $line) {
+            $words=self::tokens($line);
+            $titleHits=count(array_intersect($words,$headingWords));
+            $hits=count(array_intersect($words,$bodyWords));
+            if ($titleHits<2 && $hits<3) continue;
+            $ranks[$line]=($titleHits*2+$hits)/max(count($words),1);
+        }
+        arsort($ranks);
+        $scores=array_values($ranks);
+        return $scores && ($scores[0]>($scores[1]??0)) ? (string)array_key_first($ranks) : '';
+    }
+
     /** Recover dropped or duplicated outline topics from original headers and statements. */
     public static function completeOutline(array $outline, array $raw, array $passages, string $source, bool $cover): array
     {

@@ -248,3 +248,11 @@ if ($issues !== [2] || $fixed[0] !== $pages[0] || $fixed[1] !== $pages[1] || $fi
 $blank = \app\common\service\app\aigc_ppt\PptOutlineReview::reviewable($pages,[],$issues,$project,'English');
 if ($blank !== $pages) throw new RuntimeException('Unverified repair filled an empty body');
 echo "Reviewable partial outlines and repeated section headings passed\n";
+
+$material = "| 交付指标 | 一期 | 二期 |\n| --- | --- | --- |\n| 完成批次 | 9 | 12 |\n下一阶段完成场地复测。";
+$passages = \app\common\service\app\aigc_ppt\PptSourcePassages::collect([], $material);
+$label = array_search('二期',$passages,true);
+$work = PptStandardCopy::reviewedOutline(['content'=>"## 下一阶段工作\n完成场地复测。",'source_refs'=>[$label]], $material,$passages);
+$compare = PptStandardCopy::reviewedOutline(['content'=>"## 批次交付对比\n比较一期和二期",'source_refs'=>[$label]], $material,$passages);
+if ($work['summary'] !== '下一阶段完成场地复测。' || !str_contains($compare['summary'],'| 完成批次 | 9 | 12 |'))
+    throw new RuntimeException('A bare column label displaced the evidence for the requested topic');
