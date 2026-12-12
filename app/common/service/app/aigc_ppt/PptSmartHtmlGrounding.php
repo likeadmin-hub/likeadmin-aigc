@@ -38,7 +38,22 @@ final class PptSmartHtmlGrounding
         |(?:精确匹配|动态调节|动态调整帧率|延长(?:续航|寿命)|高频采样|同时处理|实时处理|预加载)
         |(?:压缩|零延迟|一键流转|即刻传输|运动补偿算法|加密同步机制|不被第三方截获)
         |(?:先进的封装工艺|全新[^，。；]{0,16}(?:工艺|模组|引擎|架构|均热板))
+        |(?:通过|基于|依赖|借助)[^，。！？；]{0,16}(?:算法|技术|协议|引擎|架构|材料)[^。！？；]{0,12}(?:实现|提供|获得|保障|完成)
+        |(?:实时|自动)(?:上传|冻结|报警|告警|补偿|跟踪|保存|对焦|隔离|收集|切断|恢复)|异常(?:即刻|实时|自动)提醒
+        |(?:需|须|需要|必须)(?:搭配|配合|连接|安装|使用)[^，。；]{0,18}(?:固件|版本|设备|配件|客户端|订阅)
+        |(?:提供|承诺|保障|保证|享有|持续)[^，。！？；]{0,22}(?:更新|保修|维保|服务年限|技术支持|终身服务)
+        |(?:终身|持续多年|长达多年)[^，。！？；]{0,12}(?:更新|保修|保障|维护|服务)
+        |(?:电影级|硬件级|军用级|医疗级|银行级)[^，。；]{0,8}(?:防抖|防护|加密|检测|精度|安全)
+        |(?:超感光融合|语义分割人像|语义分割|资源调度|自适应省电|低温快充)(?:算法|模式|引擎|保护|机制)?
+        |(?:超宽带(?:技术)?|\b(?:UWB|NFC|eSIM|Bluetooth|Wi[ -]?Fi|RAW(?:[ -]+(?:mode|processing|capture))?)\b)
+        |(?:采用|配备|搭载|内置|支持|具备|兼容)[^，。！？；]{0,16}(?:技术|材料|算法|设备|标准|协议|功能|模块|模式|组件)
+        |\b(?:requires?\s+(?:compatible|the\ latest)|comes\ with|ships\ with|powered\ by|guarantees?|warranty|security\ updates?|automatic(?:ally)?\s+(?:uploads?|encrypts?|blocks?|detects?))\b
     ~iux';
+    private const PROPOSAL = '~^(?:概念(?:示意|方案|演示)?|设想|拟(?:议|采用)?|建议|可(?:考虑|探索|评估|尝试)|设计目标|目标是|有待验证|待(?:确认|核实|验证)|希望|探索|we propose\b|the concept aims\b|(?:concept|proposed)\s+(?:demo|design|feature|use\ case)\b)~iu';
+    private const QUALIFIER = '~(?:暂不|不支持|尚未|未确认|待(?:确认|验证|核实)|计划|拟议|仅(?:限|适用|在|用于|针对|供)|前提是|部分(?:设备|版本|地区|情形)|basedon|pending|only|planned|proposed|undertest|notyet|doesnot|nolonger)~iu';
+    private const JS_STRING = <<<'REGEX'
+(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')
+REGEX;
 
     public static function deckTitle(string $title, string $evidence): string
     {
@@ -71,6 +86,13 @@ final class PptSmartHtmlGrounding
                 }
             }
             $script->parentNode->removeChild($script);
+            $changed = true;
+        }
+        foreach (iterator_to_array($xpath->query('.//table', $root)) as $table) {
+            if (!$table->parentNode instanceof DOMElement || !PptStandardCopy::numbers($table->textContent)
+                || self::tableIsSourced($table, $evidence)) continue;
+            $affectedParents[] = $table->parentNode;
+            $table->parentNode->removeChild($table);
             $changed = true;
         }
         self::clean($root, $evidence, $index, $changed, $affectedParents);
@@ -135,34 +157,88 @@ final class PptSmartHtmlGrounding
         $value = trim($value);
         if ($allowPageNumber && preg_match('~^(?:page\s+|第\s*)?0*(\d{1,2})(?:\s*页)?$~iu', $value, $match)
             && (int)$match[1] === $index + 1) return $value;
-        $source = self::canonical($evidence);
-        $sentences = preg_split('/(?<=[。！？!?；;])\s*|(?<=[.!?])[ \t]+|\R/u', $value) ?: [];
+        $sentenceBoundary = '/(?<=[。！？!?；;])\s*|(?<=[.!?])[ \t]+|\R/u';
+        $sentences = preg_split($sentenceBoundary, $value) ?: [];
         $safe = [];
         foreach ($sentences as $sentence) {
             $line = PptStandardCopy::line($sentence, $evidence, $max);
             if ($line === '') continue;
-            $proposal = preg_match('~^(?:概念|设想|拟(?:议|采用)?|建议|可考虑|目标是|有待验证|希望|探索|we propose\b|the concept aims\b)~iu', $line);
-            if ((!PptStandardCopy::fallbackEvidence($line, $evidence) || preg_match(self::UNSOURCED_DETAILS, $line)
-                || (!$proposal && preg_match(self::UNSOURCED_IMPLEMENTATION, $line)))
-                && !str_contains($source, self::canonical($line))) continue;
+            $proposal = preg_match(self::PROPOSAL, (string)preg_replace('/^[“"「\s]+/u', '', $line));
+            $hardFact = preg_match(self::UNSOURCED_DETAILS, $line);
+            $implementation = !$proposal && preg_match(self::UNSOURCED_IMPLEMENTATION, $line);
+            if (($hardFact || $implementation || !PptStandardCopy::fallbackEvidence($line, $evidence))
+                && !self::hasClaim($line, $evidence, $sentenceBoundary)) continue;
             $safe[] = $line;
         }
         if (count($safe) === count($sentences) && self::canonical(implode('', $safe)) === self::canonical($value)) return $value;
         return implode(' ', $safe);
     }
 
+    private static function hasClaim(string $claim, string $evidence, string $sentenceBoundary): bool
+    {
+        $needle = self::canonical($claim);
+        if ($needle === '') return false;
+        foreach (preg_split($sentenceBoundary, $evidence) ?: [] as $sentence) {
+            $parts = explode($needle, self::canonical($sentence), 2);
+            if (count($parts) === 2 && !preg_match('~[不未无]$~u', $parts[0])
+                && !preg_match(self::QUALIFIER, implode(' ', $parts))) return true;
+        }
+        return false;
+    }
+
     private static function chartIsSourced(string $script, string $evidence): bool
     {
-        $allowed = PptStandardCopy::numbers($evidence);
-        if ($allowed === []) return false;
-        // Only literal numeric series can be checked against the author-supplied values.
-        preg_match_all('~(?:\bdata|[\'"]data[\'"])\s*:\s*\[([^\[\]]+)]~i', $script, $series);
-        if ($series[1] === []) return false;
-        foreach ($series[1] as $data) {
-            $values = PptStandardCopy::numbers(str_replace(',', ' ', $data));
-            if (!preg_match('/^[\d+.,\s-]+$/D', $data) || $values === [] || array_diff($values, $allowed)) return false;
+        if (!PptStandardCopy::numbers($evidence)) return false;
+        $quoted = self::JS_STRING;
+        if (!preg_match('~(?:\blabels|[\'"]labels[\'"])\s*:\s*\[\s*((?:'.$quoted.'\s*,\s*)*'.$quoted.')\s*,?\s*]~u', $script, $labelList)) {
+            return false;
         }
-        return true;
+        preg_match_all('~'.$quoted.'~u', $labelList[1], $labels);
+        $labels = array_map(self::chartLabel(...), $labels[0]);
+        if (in_array('', $labels, true)) return false;
+
+        // Read literal series, never execute the model's chart script for grounding.
+        $data = '(?:\bdata|[\'"]data[\'"])\s*:\s*\[([^\[\]]+)]';
+        preg_match_all('~'.$data.'~i', $script, $arrays);
+        preg_match_all('~\{([^{}]*'.$data.'[^{}]*)\}~i', $script, $objects, PREG_SET_ORDER);
+        if (!$objects || count($objects) !== count($arrays[1])) return false;
+        $series = [];
+        foreach ($objects as [, $object, $values]) {
+            $values = array_map('trim', explode(',', rtrim(trim($values), ',')));
+            foreach ($values as $value) {
+                if (!preg_match('~^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$~D', $value)) return false;
+            }
+            if (count($values) !== count($labels)) return false;
+            $name = preg_match('~(?:\blabel|[\'"]label[\'"])\s*:\s*('.$quoted.')~u', $object, $match)
+                ? self::chartLabel($match[1]) : '';
+            if (count($objects) > 1 && $name === '') return false;
+            $series[] = ['name'=>$name, 'values'=>array_map('floatval', $values)];
+        }
+        $points = [];
+        foreach ($labels as $i => $label) $points[] = ['label'=>$label, 'value'=>$series[0]['values'][$i]];
+        $page = ['chart'=>$points, 'series'=>$series[0]['name'] === '' ? [] : $series];
+        return PptStandardEvidence::issue($page, 'chart', $evidence) === '';
+    }
+
+    private static function chartLabel(string $literal): string
+    {
+        return trim(stripcslashes(substr($literal, 1, -1)));
+    }
+
+    private static function tableIsSourced(DOMElement $table, string $evidence): bool
+    {
+        $rows = [];
+        foreach ($table->getElementsByTagName('tr') as $row) {
+            $cells = [];
+            foreach ($row->childNodes as $cell) {
+                if (!$cell instanceof DOMElement || !in_array($cell->tagName, ['th','td'], true)) continue;
+                if ((int)$cell->getAttribute('colspan') > 1 || (int)$cell->getAttribute('rowspan') > 1) return false;
+                $cells[] = trim($cell->textContent);
+            }
+            if (count($cells) < 2 || in_array('', $cells, true)) return false;
+            $rows[] = $cells;
+        }
+        return count($rows) > 1 && PptStandardEvidence::issue(['rows'=>$rows], 'table', $evidence) === '';
     }
 
     private static function canonical(string $text): string

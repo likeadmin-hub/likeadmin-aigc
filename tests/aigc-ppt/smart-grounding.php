@@ -18,6 +18,9 @@ $sample = $section('<h2>更从容的日常</h2><p>在通勤中少几次来回切
     .'<p>每秒万亿次运算实时处理数据。</p><p>体验计划：立即预约体验。</p><p>点击下一步查看性能突破。</p>'
     .'<p>预约早期体验计划</p><p>预期寿命基于当前原型测试数据。</p>'
     .'<p>实现真正的“用一天，充一次”。</p><p>现在加入等待名单，优先获得首发权益。</p>'
+    .'<h3>RAW 域处理</h3><p>连接采用 <strong>UWB</strong> 技术，并提供电影级防抖。</p>'
+    .'<p>提供长达多年的系统安全更新。</p><p>异常即刻提醒。</p><small>需搭配同品牌最新固件版本。</small>'
+    .'<p>设备实时处理信号。设计目标是让切换更自然。</p><p>建议探索 Bluetooth 作为可选方案。</p>'
     .'<p>我们将边框压缩至肉眼不可见的程度。</p><p>目标是探索自然的触控响应。</p>'
     .'<div><svg viewBox="0 0 48 96"><rect width="48" height="96"></rect></svg></div>'
     .$chart.'<span>02</span>', 'IP68 防护');
@@ -25,15 +28,36 @@ $slide = PptSmartHtml::slide($sample, 1, $options, '设备体验概念提案');
 $check($slide['title'] === '更从容的日常', 'Unverified title should fall back to the surviving heading');
 $check(str_contains($slide['html'], '少几次来回切换') && str_contains($slide['html'], '温和的曲面形态')
     && str_contains($slide['html'], '目标是探索自然的触控响应') && str_contains($slide['html'], '<svg')
+    && str_contains($slide['html'], '设计目标是让切换更自然') && str_contains($slide['html'], '建议探索 Bluetooth')
     && str_contains($slide['html'], '>02<'), 'Local grounding lost concept copy, artwork or page number');
-foreach (['120%', '杭州', '认证', 'IP68', '万亿', '预约体验', '预约早期', '原型测试数据', '用一天', '等待名单', '点击下一步', '压缩至', 'chart-a4b5c6', '<canvas', '<script'] as $unsupported) {
+foreach (['120%', '杭州', '认证', 'IP68', '万亿', '预约体验', '预约早期', '原型测试数据', '用一天', '等待名单', '点击下一步', '压缩至', 'RAW', 'UWB', '电影级防抖', '系统安全更新', '异常即刻提醒', '固件版本', '实时处理信号', 'chart-a4b5c6', '<canvas', '<script'] as $unsupported) {
     $check(!str_contains($slide['html'], $unsupported), 'Smart exported an unsupported fact or chart: '.$unsupported);
 }
-$source = '样品 A 为 36，B 为 68。发布时间：明年秋季。';
+$source = 'A 为 36，B 为 68。发布时间：明年秋季。';
 $sourced = PptSmartHtml::slide($section('<h2>样品对比</h2><p>发布时间：明年秋季。</p>'.$chart
     .'<p>续航提升 36%。</p>'), 1, $options, $source);
 $check(str_contains($sourced['html'], '<canvas') && str_contains($sourced['html'], '发布时间：明年秋季。')
     && !str_contains($sourced['html'], '续航提升'), 'Keep actual values attached to their supplied claims');
+$qualified = PptSmartHtml::slide($section('<h2>使用边界</h2><p>支持 UWB。</p><p>仅在受控实验条件下支持 UWB。</p>'
+    .'<p>提供系统安全更新。</p><p>计划提供系统安全更新，范围待确认。</p><p>支持 NFC。</p>'), 1, $options,
+    '仅在受控实验条件下支持 UWB。计划提供系统安全更新，范围待确认。暂不支持 NFC。')['html'];
+$check(!str_contains($qualified, '>支持 UWB。<') && str_contains($qualified, '仅在受控实验条件下支持 UWB。')
+    && !str_contains($qualified, '>提供系统安全更新。<') && str_contains($qualified, '范围待确认')
+    && !str_contains($qualified, '支持 NFC'), 'Grounding promoted a qualified source statement into a product claim');
+
+$sourceTable = "| 样品 | 亮度 | 重量 |\n| --- | --- | --- |\n| A | 36 | 3.2 kg |\n| B | 68 | 4.5 kg |";
+$nativeTable = '<table><thead><tr><th>样品</th><th>重量</th></tr></thead>'
+    .'<tbody><tr><td>A</td><td>3.2 kg</td></tr><tr><td>B</td><td>4.5 kg</td></tr></tbody></table>';
+$withTable = PptSmartHtml::slide($section('<h2>样品测量</h2>'.$nativeTable), 1, $options, $sourceTable)['html'];
+$check(str_contains($withTable, $nativeTable), 'A source table subset must keep cells and their units intact');
+$swappedTable = strtr($nativeTable, ['3.2 kg'=>'4.5 kg', '4.5 kg'=>'3.2 kg']);
+$swappedChart = str_replace('[36,68]', '[68,36]', $chart);
+$misquoted = PptSmartHtml::slide($section('<h2>样品测量</h2>'.$swappedTable.$swappedChart), 1, $options, $sourceTable)['html'];
+$check(!str_contains($misquoted, '<table>') && !str_contains($misquoted, '<canvas'),
+    'Known numbers are not evidence for swapped rows or series points');
+$namedChart = str_replace('data:[36,68]', 'label:"亮度",data:[36,68]', $chart);
+$check(str_contains(PptSmartHtml::slide($section('<h2>样品测量</h2>'.$namedChart), 1, $options, $sourceTable)['html'], '<canvas'),
+    'A chart must keep its named series when source categories and data match');
 $legacy = PptSmartHtml::slide($sample, 1, $options);
 $check(str_contains($legacy['html'], '120%'), 'The publication check must not rewrite existing or edited pages');
 

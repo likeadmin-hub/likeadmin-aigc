@@ -15,7 +15,9 @@ final class PptSmartGroundedLayout
     {
         if ($affectedParents === []) return false;
         $xpath = new DOMXPath($root->ownerDocument);
-        $pruned = self::pruneOrphans($root, $affectedParents);
+        $pruned = self::pruneEmptyListRows($root, $affectedParents);
+        $pruned = self::pruneOverflowingSeparators($root, $affectedParents) || $pruned;
+        $pruned = self::pruneOrphans($root, $affectedParents) || $pruned;
         $plans = [];
         foreach ($affectedParents as $parent) {
             for ($row = $parent; $row instanceof DOMElement && $row !== $root; $row = $row->parentNode) {
@@ -31,6 +33,79 @@ final class PptSmartGroundedLayout
         }
         foreach ($plans as [$row, $layout, $items]) self::apply($row, $layout, $items);
         return $pruned || $plans !== [];
+    }
+
+    private static function pruneEmptyListRows(DOMElement $root, array &$affectedParents): bool
+    {
+        $changed = false;
+        foreach ($affectedParents as $parent) {
+            for ($item = $parent; $item instanceof DOMElement && $item !== $root; $item = $item->parentNode) {
+                if ($item->tagName !== 'li') continue;
+                $list = $item->parentNode;
+                if ($list instanceof DOMElement && in_array($list->tagName, ['ol', 'ul'], true) && self::orphan($item)) {
+                    $list->removeChild($item);
+                    $affectedParents[] = $list;
+                    $changed = true;
+                }
+                break;
+            }
+        }
+        return $changed;
+    }
+
+    private static function pruneOverflowingSeparators(DOMElement $root, array $affectedParents): bool
+    {
+        $visited = [];
+        $changed = false;
+        foreach ($affectedParents as $parent) {
+            for ($row = $parent; $row instanceof DOMElement && $row !== $root; $row = $row->parentNode) {
+                if (self::horizontalLayout($row) !== 'grid') continue;
+                $id = spl_object_id($row);
+                if (isset($visited[$id])) continue;
+                $visited[$id] = $row;
+                $columns = self::gridColumns($row);
+                if ($columns === null || $columns < 2) continue;
+                foreach (self::overflowingSeparators($row, $columns) as $separator) {
+                    $row->removeChild($separator);
+                    $changed = true;
+                }
+            }
+        }
+        return $changed;
+    }
+
+    /**
+     * A thin line interleaved between cards takes a grid cell and wraps the later cards.
+     * Remove only the intervening lines when the authored columns fit the cards exactly.
+     */
+    private static function overflowingSeparators(DOMElement $row, int $columns): array
+    {
+        $cards = 0;
+        $afterCard = false;
+        $separators = [];
+        foreach ($row->childNodes as $child) {
+            if ($child instanceof DOMText && trim($child->textContent) !== '') return [];
+            if (!$child instanceof DOMElement) continue;
+            if (self::isThinSeparator($child)) {
+                if (!$afterCard) return [];
+                $separators[] = $child;
+                $afterCard = false;
+                continue;
+            }
+            if (self::gridRole($child, $columns) !== 'ordinary' || trim($child->textContent) === '') return [];
+            $cards++;
+            $afterCard = true;
+        }
+        return $afterCard && $cards === $columns ? $separators : [];
+    }
+
+    private static function isThinSeparator(DOMElement $element): bool
+    {
+        if (!in_array($element->tagName, ['div', 'span'], true) || $element->hasAttribute('style')) return false;
+        $line = $element->firstElementChild ?? $element;
+        if ($element->childElementCount > 1 || $line->childElementCount !== 0 || $line->hasAttribute('style')) return false;
+        $classes = preg_split('/\s+/', trim($line->getAttribute('class')));
+        return in_array('h-px', $classes, true) && in_array('w-full', $classes, true) && self::orphan($element);
     }
 
     private static function pruneOrphans(DOMElement $root, array &$affectedParents): bool

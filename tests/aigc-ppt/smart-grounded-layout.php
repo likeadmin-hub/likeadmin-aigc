@@ -66,4 +66,41 @@ foreach ([pruneFixture('w-40 h-40'), pruneFixture('w-6 h-6', '', 'col-start-2')]
     }
 }
 
-echo "Grounded card compaction preserves authored grid columns.\n";
+$document = new DOMDocument();
+@$document->loadHTML('<section><ul>'
+    .'<li class="flex"><svg width="16" height="16"><path d="M5 13l4 4L19 7"></path></svg></li>'
+    .'<li class="flex"><svg width="16" height="16"><path d="M5 13l4 4L19 7"></path></svg><span>Verified status</span></li>'
+    .'<li class="flex"><svg width="16" height="16" aria-label="Passed"><path d="M5 13l4 4L19 7"></path></svg></li>'
+    .'<li class="flex"><svg width="16" height="16"><path d="M5 13l4 4L19 7"></path></svg></li>'
+    .'</ul></section>');
+$root = $document->getElementsByTagName('section')->item(0);
+$items = $root->getElementsByTagName('li');
+$unaffected = $items->item(3);
+if (!PptSmartGroundedLayout::compact($root, [$items->item(0), $items->item(2)])
+    || $items->length !== 3 || trim($items->item(0)->textContent) !== 'Verified status'
+    || $items->item(1)->getElementsByTagName('svg')->item(0)->getAttribute('aria-label') !== 'Passed'
+    || $items->item(2) !== $unaffected) {
+    throw new RuntimeException('Only an affected, unlabelled icon row should be removed.');
+}
+
+$document = new DOMDocument();
+@$document->loadHTML('<section><main class="grid grid-cols-1 md:grid-cols-3">'
+    .'<article><h3>Read</h3><p>Use verified source material.</p></article>'
+    .'<div class="hidden items-center md:flex"><div class="h-px w-full"></div></div>'
+    .'<article><h3>Review</h3></article>'
+    .'<div class="hidden items-center md:flex"><div class="h-px w-full"></div></div>'
+    .'<article><h3>Export</h3><p>Keep the remaining content editable for the audience.</p></article>'
+    .'</main><div class="grid grid-cols-2">'
+    .'<article><h3>Input</h3></article><div class="h-px w-full" aria-label="Stages between input and output"></div>'
+    .'<article><h3>Output</h3></article></div></section>');
+$root = $document->getElementsByTagName('section')->item(0);
+$process = $root->getElementsByTagName('main')->item(0);
+$preserved = $root->lastElementChild;
+if (!PptSmartGroundedLayout::compact($root, [$process->getElementsByTagName('article')->item(1), $preserved->firstElementChild])
+    || $process->childElementCount !== 3 || $process->getElementsByTagName('h3')->length !== 3
+    || !str_contains($process->getAttribute('style'), 'grid-template-columns:')
+    || $preserved->childElementCount !== 3 || $preserved->getElementsByTagName('div')->item(0)->getAttribute('aria-label') === '') {
+    throw new RuntimeException('Only decorative separators causing affected cards to wrap should release their grid cells.');
+}
+
+echo "Grounded reflow preserves authored copy and meaningful graphics.\n";

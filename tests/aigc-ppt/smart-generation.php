@@ -29,11 +29,15 @@ expectSmartGeneration(str_contains($initial['system_prompt'], 'output only the p
     && str_contains($initial['content'], 'covering only deck pages 1–2')
     && str_contains($initial['content'], 'page 1: title; page 2: toc')
     && str_contains($initial['content'], PptSmartResponse::CONTENT_COMPLETE)
+    && str_contains($initial['content'], 'This is a concept brief')
+    && str_contains($initial['system_prompt'], 'A concept label on the cover does not make later claims factual')
     && !str_contains($initial['content'], 'new Chart')
     && str_contains($initial['content'], 'Do not output charts or canvas'), 'Topic-only Smart prompt lost global positions, visual guidance, or chart restriction');
 
 $evidence = PptSmartHtml::messages($topic, 8, $options, '2024 年有 120 人参加，2025 年有 160 人参加。', [], '', 2);
 expectSmartGeneration(str_contains($evidence['content'], 'Only chart quantitative values actually provided by the source')
+    && str_contains($evidence['content'], 'original category, unit, period, baseline and qualification')
+    && str_contains($evidence['content'], 'Copy category and series labels exactly')
     && str_contains($evidence['content'], 'new Chart') && str_contains($evidence['content'], '2025 年有 160 人参加'),
     'Source-backed chart instructions were lost');
 
