@@ -1267,7 +1267,8 @@ final class PptStudio
         if (!isset($outline[$page], $run['catalog_layouts'][$page])) throw new InvalidArgumentException('模板版式与大纲页数不一致');
         $layout = PptTemplateCatalog::layout($key, $run['catalog_layouts'][$page], true);
         $review = $run['reviewed_edits'][$page] ?? '';
-        $passages = PptSourcePassages::forPage(PptSourcePassages::collect($options, $source, $review), $outline[$page]);
+        $sourcePassages = PptSourcePassages::collect($options, $source, $review);
+        $passages = PptSourcePassages::forPage($sourcePassages, $outline[$page]);
         $evidence .= "\n".$review;
         $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
         $contract = PptTemplateCatalog::contentContract($key, $layout['id']);
@@ -1275,7 +1276,22 @@ final class PptStudio
         $raw = self::catalogResponse($project, $messages, $onEvent, $usage);
         $layout = PptTemplateContent::hydrate($layout, $raw, $contract);
         $profile = PptCatalogSlide::profile($layout);
-        $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages);
+        $reviewedText = [];
+        if ($sourcePassages) {
+            $references = PptCatalogCopyReview::passages($sourcePassages, trim($source."\n".$review));
+            $fields = PptCatalogSlide::reviewFields($layout, $profile);
+            $fields['notes'] = ['type'=>'text','name'=>'speaker_notes','max'=>960,'draft'=>$raw['__speaker_note__'] ?? ''];
+            $check = PptCatalogCopyReview::prompt($fields, $outline[$page], $references, $options['language'] ?? 'auto');
+            $checkUsage = [];
+            $result = self::generate($project, 'ppt_content', $check['content'], $onEvent, $checkUsage, $check['system'], ['type'=>'json_object']);
+            foreach ($checkUsage as $key=>$amount) $usage[$key] = ($usage[$key] ?? 0) + $amount;
+            foreach ($fields as $idSlot=>$field) {
+                if ($field['type'] !== 'text') continue;
+                $copy = PptCatalogCopyReview::checked($result['fields'][$idSlot] ?? null, $field, $references);
+                if ($copy !== '') $reviewedText[$idSlot] = $copy;
+            }
+        }
+        $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages, $reviewedText);
         $slide['layout'] = $outline[$page]['layout'];
 
         return Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage): bool {

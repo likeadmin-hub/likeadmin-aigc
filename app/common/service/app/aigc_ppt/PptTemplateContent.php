@@ -57,9 +57,29 @@ final class PptTemplateContent
             unset($child['__presenton_manual_position']);
             if ($index >= count($children)) $child = self::renameRepeat($child, $index + 1);
             $seen = [];
-            $result[] = self::element($child, $item, $schema['items'] ?? [], $seen, true);
+            $child = self::element($child, $item, $schema['items'] ?? [], $seen, true);
+            $result[] = self::numberStep($child, $index + 1);
         }
         return $result;
+    }
+
+    private static function numberStep(array $node, int $position): array
+    {
+        if (($node['type'] ?? '') === 'text' && preg_match('/^(?:step|stage|item)_(?:marker|index|number)$/i', $node['name'] ?? '')) {
+            $sample = implode('', array_column($node['runs'] ?? [], 'text'));
+            if (preg_match('/^\d{1,2}$/D', $sample)) {
+                $node['_step_ordinal'] = str_pad((string)$position, str_starts_with($sample, '0') ? strlen($sample) : 1, '0', STR_PAD_LEFT);
+            }
+        }
+        foreach (['children','elements'] as $key) {
+            if (isset($node[$key])) foreach ($node[$key] as &$child) {
+                // An inner repeat has already numbered its own items.
+                if (!isset($child['_step_ordinal'])) $child = self::numberStep($child, $position);
+            }
+            unset($child);
+        }
+        if (isset($node['child']) && !isset($node['child']['_step_ordinal'])) $node['child'] = self::numberStep($node['child'], $position);
+        return $node;
     }
 
     private static function renameRepeat(array $node, int $position): array

@@ -163,3 +163,27 @@ $completed = \app\common\service\app\aigc_ppt\PptCatalogDataCards::complete(
 $cards = $completed['components'][0]['elements'];
 expectCatalogEvidence($cards[0]['children'][0]['runs'][0]['text'] === 'Visitors'
     && $cards[1]['children'][1]['runs'][0]['text'] === 'Jan 5 · Feb 7', 'Editable metric cards must retain the original source row and periods.');
+
+$source = "区域|入馆人数|开放天数\n北馆|24|4\n南馆|18|3\n部分阅览室可以查阅纸质地图。";
+$refs = \app\common\service\app\aigc_ppt\PptCatalogCopyReview::passages(
+    \app\common\service\app\aigc_ppt\PptSourcePassages::collect([], $source), $source);
+$reading = '入馆人数：北馆为24，南馆为18。';
+$ref = array_search($reading, $refs, true);
+$quote = array_search('部分阅览室可以查阅纸质地图。', $refs, true);
+$check = static fn(string $text, array $ids): string => \app\common\service\app\aigc_ppt\PptCatalogCopyReview::checked(
+    ['text'=>$text,'refs'=>$ids], ['name'=>'panel_description','max'=>90], $refs);
+expectCatalogEvidence(is_string($ref) && $check('入馆人数：北馆为18，南馆为24。', [$ref]) === $reading
+    && $check('图书馆阅览室可以查地图。', [$quote]) === '' && $check('部分阅览室备有纸质地图。', [$quote]) !== ''
+    && $check('纸质地图显著改善了导览体验。', [$quote]) === '' && $check('南馆的占比为75%。', ['@999']) === '',
+    'Review must preserve cell associations and qualifications, reject invented results and permit supported editorial copy.');
+$layout = ['id'=>'panels','components'=>[['elements'=>[
+    ['type'=>'text','name'=>'panel_heading','_generated_value'=>'北馆'],
+    ['type'=>'text','name'=>'panel_description','_generated_value'=>'草稿'],
+    ['type'=>'text','name'=>'top_title'],
+]]]];
+$profile = PptCatalogSlide::profile($layout);
+$page = PptCatalogSlide::fill($layout, $profile, ['title'=>'场馆对比'], [], $source, 0, $refs,
+    ['slot-1'=>'北馆','slot-2'=>$reading]);
+expectCatalogEvidence($profile['title_slot'] === 'slot-3' && $page['presenton_layout']['components'][0]['elements'][0]['runs'][0]['text'] === '北馆'
+    && $page['presenton_layout']['components'][0]['elements'][1]['runs'][0]['text'] === $reading,
+    'Keep the two panel titles and reviewed descriptions distinct from a later page title.');

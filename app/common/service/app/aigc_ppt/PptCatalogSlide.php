@@ -61,8 +61,7 @@ final class PptCatalogSlide
         $title = '';
         foreach ($fields as $field) {
             if ($field['type'] !== 'text') continue;
-            $title = $title ?: $field['id'];
-            if (preg_match('/^(?:slide_|main_|section_|cover_)?(?:title|headline)(?:$|[_ -])/i', $field['name'])) {
+            if (preg_match('/^(?:(?:primary|top|intro|slide|main|section|cover|page)_)?(?:title|headline)(?:_text)?$/i', $field['name'])) {
                 $title = $field['id'];
                 break;
             }
@@ -110,7 +109,7 @@ PROMPT,
             '{output_fields_instructions}'=>'Return a JSON object following response_schema. Keep fields without evidence empty. Follow the image allowance.',
         ]);
         return [
-            'system'=>$system."\n".PptStandardCopy::RULES.($passages ? "\n".PptSourcePassages::RULES : ''),
+            'system'=>$system."\n".PptStandardCopy::RULES."\nAuthor the selected template's actual headings, explanatory copy and speaker notes in the slide language. Use natural prose. Populate repeated groups with as many distinct supported items as fit, keeping each heading and description together. Do not write passage IDs. For a comparison, describe the original categories, quantities and units. A sequence marker is the step's position.",
             'content'=>json_encode(['slide_number'=>$page + 1, 'reviewed_slide'=>$outline,
                 'slide_language'=>$options['language'] ?? 'auto', 'tone'=>$options['tone'] ?? '', 'verbosity'=>$options['verbosity'] ?? 'standard',
                 'instructions'=>$options['instructions'] ?? '', 'image_allowance'=>$images, 'source'=>$evidence,
@@ -128,7 +127,22 @@ PROMPT,
         return $schema;
     }
 
-    public static function fill(array $layout, array $profile, array $outline, array $response, string $evidence, int $images, array $passages = []): array
+    /** Keep the rendered slot IDs and group paths so the reviewer can distinguish repeated cards. */
+    public static function reviewFields(array $layout, array $profile): array
+    {
+        $fields = [];
+        self::mapLayout($layout, static function (array $node, string $id, string $path) use (&$fields, $profile): array {
+            $field = $profile['fields'][$id] ?? [];
+            if (!$field || $id === $profile['title_slot'] || isset($node['_step_ordinal'])) return $node;
+            if (in_array($field['type'], ['text','chart'], true)) {
+                $fields[$id] = $field + ['path'=>$path,'draft'=>$node['_generated_value'] ?? null];
+            }
+            return $node;
+        });
+        return $fields;
+    }
+
+    public static function fill(array $layout, array $profile, array $outline, array $response, string $evidence, int $images, array $passages = [], array $reviewed = []): array
     {
         $values = is_array($response['values'] ?? null) ? $response['values'] : array_intersect_key($response, $profile['fields']);
         $layout = self::mapLayout($layout, static function (array $element, string $slot) use (&$values): array {
@@ -147,7 +161,7 @@ PROMPT,
         $cover = ($outline['layout'] ?? $profile['layout']) === 'cover';
         $hasPlannedCoverImage = $cover && array_filter($profile['fields'], static fn(array $field): bool =>
             $field['type'] === 'image' && self::imageBrief($values[$field['id']] ?? null) !== '');
-        $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $evidence, $passages, $exhibits, $dataSlots, $title, $subtitle, $cover, $hasPlannedCoverImage, &$bodyUsed, &$figures, &$images): array {
+        $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $reviewed, $evidence, $passages, $exhibits, $dataSlots, $title, $subtitle, $cover, $hasPlannedCoverImage, &$bodyUsed, &$figures, &$images): array {
             $field = $profile['fields'][$slot] ?? null;
             $type = $element['type'] ?? '';
             $value = $values[$slot] ?? null;
@@ -158,7 +172,11 @@ PROMPT,
                 return $element;
             }
             if ($type === 'text') {
-                $copy = $slot === $profile['title_slot'] ? $title : self::line($value, $evidence, $field['max'], $passages, $field['name']);
+                $copy = $element['_step_ordinal'] ?? '';
+                unset($element['_step_ordinal']);
+                if ($copy === '') {
+                    $copy = $slot === $profile['title_slot'] ? $title : ($reviewed[$slot] ?? self::line($value, $evidence, $field['max'], $passages, $field['name']));
+                }
                 if ($slot !== $profile['title_slot'] && $copy === '' && !$bodyUsed && $subtitle !== ''
                     && $field['max'] >= 36 && !preg_match('/(?:date|page|index|number)/i', $field['name'])) {
                     // A summary can contain Markdown rows or one cited fact per line. A single
@@ -221,7 +239,7 @@ PROMPT,
         });
         return [
             'title'=>$title, 'subtitle'=>'', 'layout'=>$profile['layout'], 'points'=>[], 'rows'=>[], 'chart'=>[],
-            'notes'=>self::line($response['__speaker_note__'] ?? $response['notes'] ?? null, $evidence, 960, $passages),
+            'notes'=>$reviewed['notes'] ?? self::line($response['__speaker_note__'] ?? $response['notes'] ?? null, $evidence, 960, $passages),
             'presenton_layout'=>PptCatalogDataCards::complete($layout, $outline, $evidence), 'figures'=>$figures,
         ];
     }
