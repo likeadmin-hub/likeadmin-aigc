@@ -36,7 +36,7 @@ final class PptPolicy
     {
         $mode = $input['workflow'] ?? '';
         $count = (int)($input['max_pages'] ?? 0);
-        if (!in_array($mode, ['both','standard','smart'], true) || $count < 2 || $count > PptDeck::MAX_PAGES || !in_array($input['status'] ?? null, [0,1,'0','1'],true)) {
+        if (!in_array($mode, ['both','standard','smart'], true) || $count < 1 || $count > PptDeck::MAX_PAGES || !in_array($input['status'] ?? null, [0,1,'0','1'],true)) {
             throw new InvalidArgumentException('请选择有效的创作模式、服务状态和页数');
         }
         $row = ['tenant_id' => $tenant, 'workflow' => $mode, 'max_pages' => $count, 'status' => (int)$input['status']];

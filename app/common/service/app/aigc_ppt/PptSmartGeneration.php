@@ -9,6 +9,13 @@ use app\common\service\power\TextModelCapacity;
 final class PptSmartGeneration
 {
     public const MAX_BATCH_PAGES = 2;
+    public const MAX_DECK_ATTEMPTS = 8;
+
+    public static function deckOutputLimit(array $model, int $remainingPages): int
+    {
+        // A short deck need not reserve the entire channel output allowance.
+        return TextModelCapacity::output($model, self::SINGLE_PAGE_OUTPUT_TOKENS * max(1, $remainingPages));
+    }
     private const MIN_PAIR_OUTPUT_TOKENS = 4400;
     private const SINGLE_PAGE_OUTPUT_TOKENS = 3600;
     private const COMPACT_PAGE_OUTPUT_TOKENS = 3800;

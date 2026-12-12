@@ -44,7 +44,7 @@ final class PptStudio
         $theme = (string)($input['theme'] ?? '');
         $count = (int)($input['page_count'] ?? 0);
         $key = (string)($input['request_key'] ?? '');
-        if (!isset(PptDeck::THEMES[$theme]) || $count < 2 || $count > PptDeck::MAX_PAGES || !preg_match('/^[a-zA-Z0-9_-]{16,88}$/D', $key)) {
+        if (!isset(PptDeck::THEMES[$theme]) || $count < 1 || $count > PptDeck::MAX_PAGES || !preg_match('/^[a-zA-Z0-9_-]{16,88}$/D', $key)) {
             throw new InvalidArgumentException('请选择有效的主题和页数');
         }
         $where = ['tenant_id' => $tenant, 'user_id' => $user, 'request_key' => $key];
@@ -57,12 +57,14 @@ final class PptStudio
         $html = $options['workflow'] === 'smart';
         if ($html) {
             $options['page_format'] = PptSmartHtml::FORMAT;
+            $options['smart_generation'] = 'whole-deck';
             if ($options['auto_pages']) $count = min($policy['max_pages'], PptSmartHtml::DEFAULT_PAGES);
         }
         if ($count > $policy['max_pages']) throw new InvalidArgumentException('超过当前允许的最大页数');
+        PptWorkflow::validateSubmission($options, $count, $mode === 'file');
         $originalPrompt = $input['source'] ?? '';
         if (!empty($input['files'])) {
-            if (!is_array($input['files']) || count($input['files']) > 6) throw new InvalidArgumentException('一次最多使用 6 份文档');
+            if (!is_array($input['files']) || count($input['files']) > 8) throw new InvalidArgumentException('一次最多使用 8 份文档');
             $materials = [PptDeck::text($input['source'] ?? '', PptDeck::MAX_SOURCE)];
             $names = [];
             foreach ($input['files'] as $doc) {
@@ -89,14 +91,6 @@ final class PptStudio
         // Presenton selects its model from system configuration. In this app the
         // equivalent is the first callable text product in the tenant's market.
         $model = self::precheck($tenant, $user, '');
-        if ($html && !PptStandardPrompts::noImages($options['original_prompt'], $options['instructions'])) {
-            $product = PptCover::models($tenant)[0] ?? null;
-            if ($product) {
-                $options['auto_images'] = [
-                    'model'=>(string)$product['id'], 'limit'=>min(4, (int)ceil($count / 3)), 'ratios'=>$product['ratio_options'] ?? [],
-                ];
-            }
-        }
         $chooseTemplate = $options['workflow'] === 'standard';
         return Db::transaction(function () use ($where, $name, $source, $originalPrompt, $count, $mode, $theme, $file, $model, $options, $chooseTemplate) {
             $now = time();
@@ -140,8 +134,9 @@ final class PptStudio
             $options['outline_request'] = $change;
             if (isset($input['page_count']) && (int)$input['page_count'] !== (int)$project['page_count']) $options['auto_pages'] = false;
             $count = (int)($input['page_count'] ?? $project['page_count']);
-            if ($count < 2 || $count > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
+            if ($count < 1 || $count > max((int)$project['page_count'],PptPolicy::detail($tenant)['max_pages'])) throw new InvalidArgumentException('超过当前允许的最大页数');
             if (!empty($input['language'])) $options['language'] = PptDeck::text($input['language'],40);
+            PptWorkflow::validateSubmission($options, $count, $project['mode'] === 'file' && isset($input['language']));
             self::precheck($tenant,$user,$project['model']);
             PptWorkflow::put($id,$options);
             $values = ['stage'=>'outline','status'=>'pending','attempt'=>$revision+1,'theme'=>$options['template']['theme'],'phase'=>'','page_count'=>$count,'error'=>''];
@@ -813,7 +808,7 @@ final class PptStudio
                         foreach ($extensionUsage as $key => $value) $usage[$key] = ($usage[$key] ?? 0) + $value;
                     }
                 }
-                if (!is_array($raw) || !array_is_list($raw) || ($auto ? count($raw)<2 || count($raw)>$count : count($raw)!==$count)) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
+                if (!is_array($raw) || !array_is_list($raw) || ($auto ? count($raw)<(!empty($options['include_toc']) ? 3 : 1) || count($raw)>$count : count($raw)!==$count)) throw new RuntimeException('PPT 页数与大纲不一致，请重试');
                 if ($smart) {
                     $generated = PptSmartComposer::compose($raw,$projector,$evidence,static function(array $issues) use ($project,$options,$source,&$usage) {
                         $repairUsage = [];
@@ -1068,15 +1063,13 @@ final class PptStudio
                 && !in_array($profile['layout'], ['chart', 'table'], true))) ?: $profiles;
             $roles = [];
             foreach ($profiles as $profile) $roles[$profile['role']] ??= $profile;
-            $last = count($outline) - 1;
             $selected = [];
             foreach ($outline as $index => $row) {
                 $choice = $plan['slides'][$index] ?? null;
                 $profile = (is_int($choice) ? ($profiles[$choice] ?? null) : null) ?? $fallbacks[$index % count($fallbacks)];
                 if ($index === 0 && !empty($options['include_title'])) $profile = $roles['cover'] ?? $profile;
                 elseif ($index === (int)!empty($options['include_title']) && !empty($options['include_toc'])) $profile = $roles['toc'] ?? $profile;
-                elseif ($index === $last && isset($roles['closing'])) $profile = $roles['closing'];
-                elseif ($profile['role'] !== 'content') $profile = $fallbacks[$index % count($fallbacks)];
+                elseif ($profile['role'] === 'toc') $profile = $fallbacks[$index % count($fallbacks)];
                 $selected[] = $profile;
             }
             $selected = PptStandardDataPlan::apply($selected, $profiles, $outline, $evidence, $options);
@@ -1097,13 +1090,17 @@ final class PptStudio
         $page = count(self::decode($project['slides']));
         if (!isset($outline[$page], $run['catalog_layouts'][$page])) throw new InvalidArgumentException('模板版式与大纲页数不一致');
         $layout = PptTemplateCatalog::layout($key, $run['catalog_layouts'][$page], true);
-        $profile = PptCatalogSlide::profile($layout);
         $review = $run['reviewed_edits'][$page] ?? '';
         $passages = PptSourcePassages::collect($options, $source, $review);
         $evidence .= "\n".$review;
         $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
-        $messages = PptCatalogSlide::prompt($options, $outline[$page], $page, $profile, $evidence, $remaining, $passages);
-        $raw = self::generate($project, 'ppt_content', $messages['content'], $onEvent, $usage, $messages['system'], ['type'=>'json_object']);
+        $contract = PptTemplateCatalog::contentContract($key, $layout['id']);
+        $messages = PptCatalogSlide::contentPrompt($contract['schema'], $options, $outline[$page], $page, $evidence, $remaining, $passages);
+        $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
+        $format = PptStandardSchema::responseFormat($messages['schema'], $model);
+        $raw = self::generate($project, 'ppt_content', $messages['content'], $onEvent, $usage, $messages['system'], $format);
+        $layout = PptTemplateContent::hydrate($layout, $raw, $contract);
+        $profile = PptCatalogSlide::profile($layout);
         $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages);
         $slide['layout'] = $outline[$page]['layout'];
 
@@ -1336,12 +1333,19 @@ final class PptStudio
         if (count($slides) < $count) {
             $before = count($slides);
             $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
-            $end = PptSmartGeneration::batchEnd($model, $before, $count,
-                $singlePage || $error !== '' ? 1 : PptSmartGeneration::MAX_BATCH_PAGES);
-            $compact = $error !== '';
-            $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error, $end,
-                $compact, $compact && !empty($previousRun['single_output_limit']));
-            $maxTokens = PptSmartGeneration::outputLimit($model, $end - $before, $compact);
+            if (($options['smart_generation'] ?? '') === 'whole-deck') {
+                $end = $count;
+                $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error);
+                $maxTokens = PptSmartGeneration::deckOutputLimit($model, $count - $before);
+            } else {
+                // Resume older paid checkpoints using the generation strategy that created them.
+                $end = PptSmartGeneration::batchEnd($model, $before, $count,
+                    $singlePage || $error !== '' ? 1 : PptSmartGeneration::MAX_BATCH_PAGES);
+                $compact = $error !== '';
+                $messages = PptSmartHtml::messages($content, $count, $options, $sourceContext, $slides, $error, $end,
+                    $compact, $compact && !empty($previousRun['single_output_limit']));
+                $maxTokens = PptSmartGeneration::outputLimit($model, $end - $before, $compact);
+            }
             $response = new PptSmartResponse($before, $end, $options, $evidence);
             $run['calls']++;
             $receiptId = 0;
@@ -1426,7 +1430,8 @@ final class PptStudio
             }
             $run['stalled'] = count($slides) === $before ? $run['stalled'] + 1 : 0;
             if (count($slides) < $count) {
-                if ($run['stalled'] >= 2 || $run['calls'] >= $count + 2) {
+                $callLimit = ($options['smart_generation'] ?? '') === 'whole-deck' ? PptSmartGeneration::MAX_DECK_ATTEMPTS : $count + 2;
+                if ($run['stalled'] >= 2 || $run['calls'] >= $callLimit) {
                     $run['stop'] = $run['stalled'] >= 2 ? 'no_progress' : 'attempt_limit';
                     $publish(true);
                     throw new InvalidArgumentException('本轮创作已暂停，已完成页面可以继续使用');

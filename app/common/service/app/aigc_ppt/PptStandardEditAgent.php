@@ -672,7 +672,7 @@ final class PptStandardEditAgent
             throw new InvalidArgumentException('只有明确要求删除页面时才可删除');
         }
         $this->assertScope($index);
-        if (count($this->slides) <= 2) throw new InvalidArgumentException('演示文稿至少保留两页');
+        if (count($this->slides) <= 1) throw new InvalidArgumentException('演示文稿至少保留一页');
         array_splice($this->slides, $index, 1);
         array_splice($this->originalIndices, $index, 1);
         $this->read = [];

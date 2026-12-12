@@ -24,11 +24,49 @@ final class PptInput
             $asset = OpenAssets::upload($tenant, $user, 'file');
             return ['name' => $name, 'text' => '', 'file_id' => $asset['file_id']];
         }
-        if (!in_array($ext, ['txt', 'docx', 'pptx'], true)) {
-            throw new InvalidArgumentException('请上传 TXT、DOCX、PDF 或 PPTX 文件');
-        }
-        $text = $ext === 'pptx' ? self::readPowerPoint($file->getPathname()) : AgentDocumentReader::extract($file->getPathname(), $name);
+        $path = $file->getPathname();
+        $text = match ($ext) {
+            'txt','docx' => AgentDocumentReader::extract($path, $name),
+            'docm' => AgentDocumentReader::extract($path, 'source.docx'),
+            'pptx','pptm' => self::readPowerPoint($path),
+            'csv','tsv' => self::delimited($path, $ext),
+            'odt','odp' => self::openDocument($path),
+            default => throw new InvalidArgumentException('不支持此参考文档格式'),
+        };
         return ['name' => $name, 'text' => PptDeck::text($text, PptDeck::MAX_SOURCE, true), 'file_id' => ''];
+    }
+
+    private static function delimited(string $path, string $extension): string
+    {
+        $text = AgentDocumentReader::extract($path, 'source.csv');
+        $stream = fopen('php://temp', 'w+b');
+        try {
+            fwrite($stream, $text);
+            rewind($stream);
+            $rows = [];
+            while (($row = fgetcsv($stream, 0, $extension === 'tsv' ? "\t" : ',', '"', '')) !== false) {
+                $cells = array_map(static fn($value): string => preg_replace('/[\r\n\t]+/u', ' ', (string)$value), $row);
+                $rows[] = implode("\t", $cells);
+            }
+            return implode("\n", $rows);
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    private static function openDocument(string $path): string
+    {
+        $archive = new ZipArchive();
+        if ($archive->open($path, ZipArchive::RDONLY) !== true) throw new InvalidArgumentException('文档格式无效');
+        try {
+            $xml = self::xmlPart($archive, 'content.xml');
+            $xml->registerNamespace('text', 'urn:oasis:names:tc:opendocument:xmlns:text:1.0');
+            $lines = [];
+            foreach ($xml->query('//text:h|//text:p') as $paragraph) $lines[] = $paragraph->textContent;
+            return implode("\n", $lines);
+        } finally {
+            $archive->close();
+        }
     }
 
     public static function uploadImage(int $tenant, int $user, $file): array

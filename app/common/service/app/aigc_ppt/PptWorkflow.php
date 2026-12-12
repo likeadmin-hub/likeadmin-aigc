@@ -29,6 +29,16 @@ final class PptWorkflow
         ];
     }
 
+    public static function validateSubmission(array $options, int $pages, bool $hasDocuments): void
+    {
+        if ($hasDocuments && in_array(strtolower(trim($options['language'] ?? '')), ['', 'auto', 'auto (english)', 'auto-detect'], true)) {
+            throw new InvalidArgumentException('使用参考文档时请选择输出语言');
+        }
+        if (!empty($options['include_toc']) && $pages < 3) {
+            throw new InvalidArgumentException('包含目录时至少需要三页');
+        }
+    }
+
     public static function get(int $id): array
     {
         return json_decode((string)Db::name(self::TABLE)->where('project_id', $id)->value('options'), true) ?: ['workflow' => 'standard'];

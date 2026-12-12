@@ -231,7 +231,7 @@ TEXT;
                 throw new InvalidArgumentException('不支持的编辑动作');
             }
         }
-        if (count($slides)<2 || count($slides)>$limit) throw new InvalidArgumentException('页数超出项目限制');
+        if (count($slides)<1 || count($slides)>$limit) throw new InvalidArgumentException('页数超出项目限制');
         return $slides;
     }
 }

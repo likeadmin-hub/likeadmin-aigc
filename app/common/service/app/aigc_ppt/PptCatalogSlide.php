@@ -73,32 +73,30 @@ final class PptCatalogSlide
         ];
     }
 
-    public static function prompt(array $options, array $outline, int $page, array $profile, string $evidence, int $images, array $passages = []): array
+    public static function contentPrompt(array $schema, array $options, array $outline, int $page, string $evidence, int $images, array $passages): array
     {
-        $slots = [];
-        foreach ($profile['fields'] as $field) {
-            if ($field['id'] === $profile['title_slot']) continue;
-            if ($field['type'] === 'image') {
-                if ($images <= 0) continue;
-                $images--;
-            }
-            $slots[] = $field;
-        }
+        $schema['properties']['__speaker_note__'] = ['type'=>'string'];
+        $system = "Write the content of the reviewed slide in its own language. Return one JSON object following the component names, repeated groups and field types in response_schema. Apply the tone, verbosity and user instructions within each field's capacity. Use the requested visual form for this slide. Keep speaker notes plain text. Supply English image prompts for relevant photo slots within the image allowance. Keep unsupported attribution, dates, metrics and examples empty. Source fidelity takes precedence over minimum copy length.";
         return [
-            'system'=> PptStandardCopy::RULES."\n".($passages ? PptSourcePassages::RULES."\n" : '').<<<'PROMPT'
-Fill the editable content slots of one already selected presentation layout. Return exactly one JSON object with this shape: {"values":{"slot-id":"content"},"notes":"optional speaker notes"}. Replace slot-id with each literal id from slots, such as slot-5. The slide title is already assigned. Write actual audience-facing copy, not instructions to the slide maker. Follow the selected language. Use only supported claims and do not invent figures, benchmarks, quotations or sources. Enforce each field's maximum character length. For text return a string; for text-list return a string array. If an image slot is supplied, return a short English visual brief that depicts the subject, avoids rendered text and distinguishes speculative appearance from a fact. For a native chart return an object with categories (strings) and series (objects with name and numeric values arrays). Copy the exact source headers and categories. For a table return an array of original source rows including headings. Omit a chart or table when the materials lack the necessary facts. For an infographic return either a sourced numeric value or an array of items with heading, description and optional short focus or sourced numeric value. Values are plain data and must never include markup, code or URLs.
-PROMPT,
-            'content'=>json_encode([
-                'page'=>$page+1, 'layout'=>$profile['description'], 'outline'=>$outline,
-                'language'=>$options['language'] ?? '', 'tone'=>$options['tone'] ?? '',
-                'instructions'=>$options['instructions'] ?? '', 'slots'=>$slots, 'source'=>$evidence, 'source_passages'=>$passages,
-            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            'system'=>$system."\n".PptStandardCopy::RULES.($passages ? "\n".PptSourcePassages::RULES : ''),
+            'content'=>json_encode(['slide_number'=>$page + 1, 'reviewed_slide'=>$outline,
+                'tone'=>$options['tone'] ?? '', 'verbosity'=>$options['verbosity'] ?? 'standard',
+                'instructions'=>$options['instructions'] ?? '', 'image_allowance'=>$images, 'source'=>$evidence,
+                'source_passages'=>$passages, 'response_schema'=>$schema], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+            'schema'=>$schema,
         ];
     }
 
     public static function fill(array $layout, array $profile, array $outline, array $response, string $evidence, int $images, array $passages = []): array
     {
         $values = is_array($response['values'] ?? null) ? $response['values'] : array_intersect_key($response, $profile['fields']);
+        $layout = self::mapLayout($layout, static function (array $element, string $slot) use (&$values): array {
+            if (array_key_exists('_generated_value', $element)) {
+                $values[$slot] = PptTemplateContent::slotValue($element['type'], $element['_generated_value']);
+                unset($element['_generated_value']);
+            }
+            return $element;
+        });
         $subtitle = PptStandardCopy::line($outline['summary'] ?? '', $evidence, 200);
         $title = PptStandardCopy::outline($outline, $evidence)['title'];
         $dataSlots = array_count_values(array_column($profile['fields'], 'type'));
@@ -111,13 +109,13 @@ PROMPT,
         $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $evidence, $passages, $exhibits, $dataSlots, $title, $subtitle, $cover, $hasPlannedCoverImage, &$bodyUsed, &$figures, &$images): array {
             $field = $profile['fields'][$slot] ?? null;
             $type = $element['type'] ?? '';
+            $value = $values[$slot] ?? null;
             if (!$field) {
                 // Retain authored shapes and image assets while removing example text from the generated presentation.
                 if ($type === 'text') $element['runs'] = self::runs($element['runs'] ?? [], '');
                 if ($type === 'text-list') $element['items'] = [];
                 return $element;
             }
-            $value = $values[$slot] ?? null;
             if ($type === 'text') {
                 $copy = $slot === $profile['title_slot'] ? $title : self::line($value, $evidence, $field['max'], $passages);
                 if ($slot !== $profile['title_slot'] && $copy === '' && !$bodyUsed && $subtitle !== ''
@@ -175,7 +173,7 @@ PROMPT,
         });
         return [
             'title'=>$title, 'subtitle'=>'', 'layout'=>$profile['layout'], 'points'=>[], 'rows'=>[], 'chart'=>[],
-            'notes'=>self::line($response['notes'] ?? null, $evidence, 960, $passages),
+            'notes'=>self::line($response['__speaker_note__'] ?? $response['notes'] ?? null, $evidence, 960, $passages),
             'presenton_layout'=>$layout, 'figures'=>$figures,
         ];
     }

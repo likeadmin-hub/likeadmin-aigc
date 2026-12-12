@@ -279,7 +279,7 @@ final class PptSmartHtmlAgent
 
     private static function delete(array &$slides, array &$read, int $index, bool $allowed, array &$originalIndices): array
     {
-        if (!$allowed || count($slides) <= 2 || !isset($slides[$index], $read[$index])) throw new InvalidArgumentException('Read the slide before applying an explicit deletion request.');
+        if (!$allowed || count($slides) <= 1 || !isset($slides[$index], $read[$index])) throw new InvalidArgumentException('Read the slide before applying an explicit deletion request.');
         if (in_array($slides[$index]['slide_type'],['title','toc','table_of_contents'],true)) throw new InvalidArgumentException('Keep the title and TOC selected for this deck.');
         array_splice($slides,$index,1);
         array_splice($originalIndices, $index, 1);

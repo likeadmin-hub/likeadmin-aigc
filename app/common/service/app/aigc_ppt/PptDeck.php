@@ -9,7 +9,7 @@ use InvalidArgumentException;
 /** Validated document shared by the workspace and the PowerPoint writer. */
 final class PptDeck
 {
-    public const MAX_PAGES = 16;
+    public const MAX_PAGES = 50;
     public const MAX_SOURCE = 30000;
     public const LAYOUTS = ['cover', 'list', 'compare', 'timeline', 'table', 'chart'];
     public const THEMES = [
@@ -20,7 +20,7 @@ final class PptDeck
 
     public static function outline(array $rows, ?int $expected = null): array
     {
-        if (!array_is_list($rows) || count($rows) < 2 || count($rows) > self::MAX_PAGES || ($expected !== null && count($rows) !== $expected)) {
+        if (!array_is_list($rows) || count($rows) < 1 || count($rows) > self::MAX_PAGES || ($expected !== null && count($rows) !== $expected)) {
             throw new InvalidArgumentException('大纲页数不符合要求');
         }
         return array_map([self::class, 'outlinePage'], $rows);

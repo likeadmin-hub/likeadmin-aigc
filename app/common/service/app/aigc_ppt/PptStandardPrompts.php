@@ -15,7 +15,8 @@ final class PptStandardPrompts
             default => 40,
         };
         $required = $count - count($accepted);
-        $length = $auto ? "Choose between 2 and {$count} slides." : "Return exactly {$required} objects in slides. Count them before responding.";
+        $minimum = !empty($options['include_toc']) ? 3 : 1;
+        $length = $auto ? "Choose between {$minimum} and {$count} slides." : "Return exactly {$required} objects in slides. Count them before responding.";
         $system = <<<PROMPT
 Generate presentation title and content for slides.
 {$length}
@@ -39,7 +40,7 @@ PROMPT;
         return self::messages($system."\n".PptCreationIntent::guidance($options)."\n".PptStandardCopy::RULES.self::conceptRules($concept)
             .($passages ? "\n".PptSourcePassages::RULES : ''), [
             'source_passages'=>$passages,
-            'number_of_slides' => $auto ? "Choose between 2 and {$count} slides" : $required,
+            'number_of_slides' => $auto ? "Choose between {$minimum} and {$count} slides" : $required,
             'language' => self::language($options),
             'tone' => $options['tone'] ?? '',
             'draft_kind' => $concept ? 'hypothetical concept with no supplied facts, features or release terms' : 'use supplied facts',

@@ -62,6 +62,18 @@ final class PptTemplateCatalog
         throw new InvalidArgumentException('未找到模板版式');
     }
 
+    public static function contentContract(string $key, string $layoutId): array
+    {
+        if (!isset(self::CATEGORIES[$key])) throw new InvalidArgumentException('未找到内置模板');
+        static $lastKey = null;
+        static $schemas = [];
+        if ($lastKey !== $key) {
+            $schemas = json_decode((string)file_get_contents(self::root().'/'.$key.'/content-schemas.json'), true, 512, JSON_THROW_ON_ERROR);
+            $lastKey = $key;
+        }
+        return $schemas[$layoutId] ?? throw new InvalidArgumentException('未找到模板版式');
+    }
+
     public static function setup(string $key, array $input): array
     {
         self::template($key);
