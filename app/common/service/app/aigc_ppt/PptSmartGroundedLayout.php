@@ -17,6 +17,18 @@ final class PptSmartGroundedLayout
         $pruned = self::pruneEmptyListRows($root, $affectedParents);
         $pruned = self::pruneEmptyLists($xpath, $root) || $pruned;
         $pruned = self::pruneTextOnlySvg($xpath, $root) || $pruned;
+        foreach ($xpath->query('.//div[not(normalize-space(.)) and not(*[not(self::br)])]', $root) as $panel) {
+            if ($panel->parentNode instanceof DOMElement && trim($panel->parentNode->textContent) !== ''
+                && preg_match('~(?:^|\s)font-mono(?:\s|$)~', $panel->getAttribute('class')) && !self::hasReference($panel)) {
+                $panel->parentNode->removeChild($panel);
+                $pruned = true;
+            }
+        }
+        foreach ($xpath->query('.//article[not(normalize-space(.)) and not(.//svg)]', $root) as $card) {
+            if ($card->parentNode instanceof DOMElement && str_contains($card->parentNode->getAttribute('style'), 'align-items:center;height:auto;min-height:0;flex:none')) {
+                $affectedParents[] = $card;
+            }
+        }
         if ($affectedParents === []) return $pruned;
         $pruned = self::pruneOverflowingSeparators($root, $affectedParents) || $pruned;
         $pruned = self::pruneOrphans($root, $affectedParents) || $pruned;
@@ -397,8 +409,16 @@ final class PptSmartGroundedLayout
     /** Read literal Tailwind columns active at the 1280px Smart canvas. */
     private static function gridColumns(DOMElement $row): ?int
     {
-        if (preg_match('~(?:^|;)\s*(?:grid-template-columns|grid-auto-flow|grid)\s*:~i', $row->getAttribute('style'))
+        $style = $row->getAttribute('style');
+        if (preg_match('~(?:^|;)\s*(?:grid-auto-flow|grid)\s*:~i', $style)
             || preg_match('~(?:^|[\s:])!?grid-flow-~', $row->getAttribute('class'))) return null;
+        if (preg_match_all('~(?:^|;)\s*grid-template-columns\s*:\s*([^;]+)~i', $style, $rules)) {
+            if (!str_contains($style, 'align-items:center;height:auto;min-height:0;flex:none')) return null;
+            $last = trim(end($rules[1]));
+            if (preg_match('~^repeat\(([1-9]\d*),minmax\(0,1fr\)\)$~D', $last, $repeat)) return (int)$repeat[1];
+            return preg_match('~^minmax\(0,\d+\.\d{2}fr\)(?: minmax\(0,\d+\.\d{2}fr\))*$~D', $last)
+                ? substr_count($last, 'minmax(') : null;
+        }
         $breakpoints = ['' => 0, 'sm' => 640, 'md' => 768, 'lg' => 1024, 'xl' => 1280, '2xl' => 1536];
         $active = [];
         foreach (preg_split('/\s+/', trim($row->getAttribute('class'))) as $token) {

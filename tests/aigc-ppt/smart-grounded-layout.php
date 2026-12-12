@@ -125,4 +125,19 @@ if (!PptSmartGroundedLayout::compact($root, [])
     throw new RuntimeException('Legacy blank sections and diagrams should compact without losing surviving copy or graphics.');
 }
 
+$document = new DOMDocument();
+@$document->loadHTML('<section><div class="grid grid-cols-3" style="align-items:center;height:auto;min-height:0;flex:none;'
+    .'grid-template-columns:minmax(0,1.05fr) minmax(0,0.70fr) minmax(0,1.70fr)">'
+    .'<article><h3>Opening</h3><p>Keep the first point.</p></article><article><div></div></article>'
+    .'<article><h3>Conclusion</h3><div class="font-mono"><br><br></div><p>Keep the final point rather than a status decoration.</p></article>'
+    .'</div></section>');
+$root = $document->getElementsByTagName('section')->item(0);
+$row = $root->firstElementChild;
+if (!PptSmartGroundedLayout::compact($root, []) || $row->childElementCount !== 2
+    || !str_ends_with($row->getAttribute('style'), 'grid-template-columns:repeat(2,minmax(0,1fr))')
+    || $root->getElementsByTagName('br')->length !== 0
+    || PptSmartGroundedLayout::compact($root, [])) {
+    throw new RuntimeException('Revisiting a grounded slide must release the empty track and empty status box exactly once.');
+}
+
 echo "Grounded reflow preserves authored copy and meaningful graphics.\n";
