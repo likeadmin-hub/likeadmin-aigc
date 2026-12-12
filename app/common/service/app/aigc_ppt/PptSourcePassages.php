@@ -75,6 +75,13 @@ final class PptSourcePassages
             foreach ($ids[0] as $id) if (isset($passages[$id])) $explicit[$id] = $passages[$id];
             if ($explicit) $passages = $explicit;
         }
+        // A numeric description identifies one labeled source cell only if its value is unique
+        // on this page. Return the entire original association, never a relabeled number.
+        if (!$label && count($numbers) === 1) {
+            $matches = array_filter($passages, static fn(string $line): bool => str_contains($line, ' · ')
+                && PptStandardCopy::numbers($line) === $numbers && mb_strlen($line) <= $max);
+            if (count($matches) === 1) return reset($matches);
+        }
         $ranked = [];
         foreach ($passages as $line) {
             $candidates = [$line];
@@ -121,7 +128,7 @@ final class PptSourcePassages
 
     public static function productionInstruction(string $line): bool
     {
-        return (bool)preg_match('~(?:^(?:请|請|帮我|幫我|please\s+)?(?:制作|製作|生成|撰写|撰寫|设计|設計|create|generate|make|prepare)\s*.{0,30}(?:演示稿|演示文稿|幻灯片|簡報|slides?\b|presentation\b|deck\b)|^(?:只|仅|僅)(?:使用|依据|根據|根据|引用).{0,18}(?:事实|事實|材料|资料|資料|数据|數據)|(?:不需要|不要|不使用|无需|無需).{0,6}(?:外部|额外|額外)?(?:配图|插图|圖片|图片)|^(?:use only|only use)\s+(?:the\s+)?(?:following|supplied|provided|source)\b|^(?:do not|don.t|no)\s+(?:use\s+)?(?:external\s+)?images?\b)~iu', trim($line));
+        return (bool)preg_match('~(?:^(?:本?材料|原始资料|原始材料|所给材料)(?:中)?(?:没有给出|未给出|未提供|没有提供)|^(?:请|請|帮我|幫我|please\s+)?(?:制作|製作|生成|撰写|撰寫|设计|設計|create|generate|make|prepare)\s*.{0,30}(?:演示稿|演示文稿|幻灯片|簡報|slides?\b|presentation\b|deck\b)|^(?:只|仅|僅)(?:使用|依据|根據|根据|引用).{0,18}(?:事实|事實|材料|资料|資料|数据|數據)|(?:不需要|不要|不使用|无需|無需).{0,6}(?:外部|额外|額外)?(?:配图|插图|圖片|图片)|^(?:use only|only use)\s+(?:the\s+)?(?:following|supplied|provided|source)\b|^(?:do not|don.t|no)\s+(?:use\s+)?(?:external\s+)?images?\b)~iu', trim($line));
     }
 
     public static function resolve(mixed $value, array $passages, int $max): string

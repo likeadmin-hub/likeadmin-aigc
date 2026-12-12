@@ -46,7 +46,8 @@ final class PptCatalogSlide
         $role = match (true) {
             preg_match('/(?:^|[_-])(?:closing|thanks|thank_you|q_and_a|qa|end)(?:[_-]|$)/i', $name) === 1 => 'closing',
             preg_match('/(?:^|[_-])(?:agenda|toc|table_of_contents)(?:[_-]|$)/i', $name) === 1 => 'toc',
-            preg_match('/(?:^|[_-])(?:intro|cover|title_slide|opening)(?:[_-]|$)/i', $name) === 1 => 'cover',
+            preg_match('/(?:^|[_-])(?:cover|title_slide|opening)(?:[_-]|$)/i', $name) === 1
+                || preg_match('/^(?:a |minimal |branded )?(?:cover|title slide)\b/i', $description) === 1 => 'cover',
             default => 'content',
         };
         $kind = match (true) {
@@ -54,7 +55,7 @@ final class PptCatalogSlide
             in_array('table', $types, true) => 'table',
             $role === 'cover' => 'cover',
             preg_match('/comparison|compare|versus/i', $name) === 1 => 'compare',
-            preg_match('/timeline|process|roadmap/i', $name) === 1 => 'timeline',
+            preg_match('/timeline|process|roadmap|step_sequence/i', $name) === 1 => 'timeline',
             default => 'list',
         };
         $title = '';

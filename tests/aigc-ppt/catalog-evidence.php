@@ -146,3 +146,10 @@ expectCatalogEvidence($page['title'] === '开放安排' && $page['summary'] === 
     'An authored section survives source checking and creation instructions are excluded from audience copy.');
 expectCatalogEvidence(\app\common\service\app\aigc_ppt\PptSourcePassages::forPage($passages, $page) === [$ref=>'馆周二开放。'],
     'A schedule page cannot reuse an unrelated attendance series.');
+
+$slots = ['@1'=>'下一季将安排两项工作：轮换展品，统一导览。', '@2'=>'到访人数 · 东厅 12', '@3'=>'到访人数 · 西厅 16'];
+expectCatalogEvidence(\app\common\service\app\aigc_ppt\PptSourcePassages::slot('导览服务统一规划', $slots, 12, 'step_heading') === ''
+    || str_contains($slots['@1'], \app\common\service\app\aigc_ppt\PptSourcePassages::slot('导览服务统一规划', $slots, 12, 'step_heading')), 'A short heading must come from the source.');
+expectCatalogEvidence(\app\common\service\app\aigc_ppt\PptSourcePassages::slot('本期到访录得16人', $slots, 80, 'item_description') === $slots['@3']
+    && \app\common\service\app\aigc_ppt\PptSourcePassages::slot('增长到99人', $slots, 80, 'item_description') === '',
+    'Retain the exact category when putting a supported numeric fact back into a native card.');

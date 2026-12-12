@@ -1234,7 +1234,7 @@ final class PptStudio
                 'type'=>'array', 'minItems'=>count($outline), 'maxItems'=>count($outline),
                 'items'=>['type'=>'integer', 'minimum'=>0, 'maximum'=>count($profiles)-1],
             ]]];
-            $messages['system'] .= "\nFor this template return exactly one JSON object with one field named slides, containing only integer indices.";
+            $messages['system'] .= "\nPrefer a direct editable chart or table when comparing actual data across periods or groups, and a sequence or actions layout for a reviewed plan. For this template return exactly one JSON object with one field named slides, containing only integer indices.";
             $plan = self::catalogResponse($project, $messages, $onEvent, $usage);
             $fallbacks = array_values(array_filter($profiles, static fn(array $profile): bool => $profile['role'] === 'content'
                 && !in_array($profile['layout'], ['chart', 'table'], true))) ?: $profiles;
