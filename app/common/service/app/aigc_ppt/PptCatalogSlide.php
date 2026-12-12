@@ -157,7 +157,7 @@ PROMPT,
                 return $element;
             }
             if ($type === 'text') {
-                $copy = $slot === $profile['title_slot'] ? $title : self::line($value, $evidence, $field['max'], $passages);
+                $copy = $slot === $profile['title_slot'] ? $title : self::line($value, $evidence, $field['max'], $passages, $field['name']);
                 if ($slot !== $profile['title_slot'] && $copy === '' && !$bodyUsed && $subtitle !== ''
                     && $field['max'] >= 36 && !preg_match('/(?:date|page|index|number)/i', $field['name'])) {
                     $copy = self::line($subtitle, $evidence, $field['max']);
@@ -167,7 +167,7 @@ PROMPT,
             } elseif ($type === 'text-list') {
                 $items = [];
                 foreach (array_slice(is_array($value) ? $value : [], 0, $field['count']) as $item) {
-                    $copy = self::line($item, $evidence, $field['max'], $passages);
+                    $copy = self::line($item, $evidence, $field['max'], $passages, $field['name']);
                     if ($copy !== '') $items[] = self::runs($element['items'][0] ?? [], $copy);
                 }
                 $element['items'] = $items;
@@ -241,9 +241,9 @@ PROMPT,
         return $layout;
     }
 
-    private static function line(mixed $value, string $evidence, int $max, array $passages = []): string
+    private static function line(mixed $value, string $evidence, int $max, array $passages = [], string $field = ''): string
     {
-        return PptStandardCopy::line(PptSourcePassages::resolve($value, $passages, $max), $evidence, $max);
+        return PptStandardCopy::line(PptSourcePassages::slot($value, $passages, $max, $field), $evidence, $max);
     }
 
     private static function runs(array $sample, string $copy): array

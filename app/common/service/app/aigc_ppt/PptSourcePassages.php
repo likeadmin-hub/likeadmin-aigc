@@ -62,6 +62,63 @@ final class PptSourcePassages
         return $relevant ?: $passages;
     }
 
+    /** Render a supported phrase into the selected field, keeping factual body copy verbatim. */
+    public static function slot(mixed $value, array $passages, int $max, string $name): string
+    {
+        $exact = self::resolve($value, $passages, $max);
+        if ($exact !== '' || !$passages || !is_string($value) || trim($value) === '' || self::productionInstruction($value)) return $exact;
+        $label = (bool)preg_match('/heading|title|label|eyebrow|caption/i', $name);
+        $value = trim(strip_tags(str_replace(['**', '__'], '', $value)));
+        $numbers = PptStandardCopy::numbers($value);
+        $explicit = [];
+        if (preg_match_all('/@\d+/u', $value, $ids)) {
+            foreach ($ids[0] as $id) if (isset($passages[$id])) $explicit[$id] = $passages[$id];
+            if ($explicit) $passages = $explicit;
+        }
+        $ranked = [];
+        foreach ($passages as $line) {
+            $candidates = [$line];
+            if ($label) {
+                // Source table labels, and items explicitly enumerated after a colon, fit a short heading.
+                $parts = explode(' · ', $line, 2);
+                if (count($parts) === 2) {
+                    $candidates = [$parts[0], preg_replace('/\s+[+-]?[\d.,]+.*$/u', '', $parts[1])];
+                } elseif (preg_match('/[:：]\s*([^。.!?！？]+)[。.!?！？]?$/u', $line, $items)) {
+                    $candidates = [...$candidates, ...preg_split('/[、，,；;]/u', $items[1])];
+                }
+            }
+            foreach ($candidates as $candidate) {
+                $candidate = trim($candidate);
+                if ($candidate === '' || mb_strlen($candidate) > $max) continue;
+                $sourceNumbers = PptStandardCopy::numbers($candidate);
+                if ($numbers && array_diff($numbers, $sourceNumbers)) continue;
+                // Compare words in spaced languages and adjacent characters in Chinese/Japanese.
+                $tokens = self::tokens($candidate);
+                if (!$tokens) continue;
+                $hits = 0;
+                foreach ($tokens as $token) if (mb_stripos($value, $token) !== false) ++$hits;
+                if (!$hits || ($hits < 2 && mb_stripos($value, rtrim($candidate, '。.!！')) === false)) continue;
+                $score = $hits / count($tokens);
+                if ($score >= 0.55) $ranked[$candidate] = $score;
+            }
+        }
+        if (!$ranked) return '';
+        arsort($ranked);
+        $scores = array_values($ranked);
+        return isset($scores[1]) && $scores[0] === $scores[1] ? '' : (string)array_key_first($ranked);
+    }
+
+    private static function tokens(string $text): array
+    {
+        preg_match_all('/[\p{Latin}\d]+|[\p{Han}\p{Hiragana}\p{Katakana}]+/u', $text, $matches);
+        $tokens = [];
+        foreach ($matches[0] as $part) {
+            if (preg_match('/^[\p{Latin}\d]/u', $part)) $tokens[] = mb_strtolower($part);
+            else for ($i = 0; $i < mb_strlen($part)-1; ++$i) $tokens[] = mb_substr($part, $i, 2);
+        }
+        return array_unique($tokens);
+    }
+
     public static function productionInstruction(string $line): bool
     {
         return (bool)preg_match('~(?:^(?:请|請|帮我|幫我|please\s+)?(?:制作|製作|生成|撰写|撰寫|设计|設計|create|generate|make|prepare)\s*.{0,30}(?:演示稿|演示文稿|幻灯片|簡報|slides?\b|presentation\b|deck\b)|^(?:只|仅|僅)(?:使用|依据|根據|根据|引用).{0,18}(?:事实|事實|材料|资料|資料|数据|數據)|(?:不需要|不要|不使用|无需|無需).{0,6}(?:外部|额外|額外)?(?:配图|插图|圖片|图片)|^(?:use only|only use)\s+(?:the\s+)?(?:following|supplied|provided|source)\b|^(?:do not|don.t|no)\s+(?:use\s+)?(?:external\s+)?images?\b)~iu', trim($line));
