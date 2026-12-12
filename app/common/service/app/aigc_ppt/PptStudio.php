@@ -1075,8 +1075,6 @@ final class PptStudio
         $review = $run['reviewed_edits'][$page] ?? '';
         $passages = PptSourcePassages::collect($options, $source, $review);
         $evidence .= "\n".$review;
-        // Only the approved page and its cited material belong in the page-writing and review calls.
-        $pageEvidence = $passages ? implode("\n", $passages)."\n".$outline[$page]['summary'] : $evidence;
         $sourceData = in_array($plan['layout'], ['chart', 'table'], true)
             ? PptStandardEvidence::nativeExhibit(PptStandardEvidence::exhibits($plan, $evidence), $plan['layout']) : [];
         $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence, '', $passages);
@@ -1258,6 +1256,8 @@ final class PptStudio
         $references = PptCatalogCopyReview::passages($sourcePassages, trim($source."\n".$review));
         $passages = PptSourcePassages::forPage($references, $outline[$page]);
         $evidence .= "\n".$review;
+        // Only the approved page and its cited material belong in the page-writing and review calls.
+        $pageEvidence = $passages ? implode("\n", $passages)."\n".$outline[$page]['summary'] : $evidence;
         $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
         $figures = $layout['figures'] ?? [];
         unset($layout['figures']);

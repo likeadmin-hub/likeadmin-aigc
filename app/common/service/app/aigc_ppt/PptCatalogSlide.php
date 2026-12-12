@@ -254,7 +254,7 @@ PROMPT,
         ];
     }
 
-    private static function mapLayout(array $layout, callable $map): array
+    public static function mapLayout(array $layout, callable $map): array
     {
         $next = 0;
         $visit = static function (array $element, string $path) use (&$visit, &$next, $map): array {
