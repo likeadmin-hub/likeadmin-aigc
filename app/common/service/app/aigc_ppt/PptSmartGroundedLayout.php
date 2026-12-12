@@ -124,11 +124,11 @@ final class PptSmartGroundedLayout
     private static function apply(DOMElement $row, string $layout, array $items): void
     {
         $largest = max(array_column($items, 1));
-        $tracks = [];
         foreach ($items as [$card, $body, $connectors]) {
-            $weight = $largest === 0 ? '1' : sprintf('%.2F', 0.7 + $body / $largest);
-            $tracks[] = "minmax(0,{$weight}fr)";
-            if ($layout === 'flex') self::style($card, "flex:{$weight} 1 0%;min-width:0");
+            if ($layout === 'flex') {
+                $weight = self::weight($body, $largest);
+                self::style($card, "flex:{$weight} 1 0%;min-width:0");
+            }
             if ($body === 0) self::style($card, 'height:auto;min-height:0');
             if ($connectors !== []) self::style($card, 'position:relative');
             foreach ($connectors as $connector) {
@@ -138,7 +138,50 @@ final class PptSmartGroundedLayout
             }
         }
         self::style($row, 'align-items:center;height:auto;min-height:0;flex:none');
-        if ($layout === 'grid' && $largest > 0) self::style($row, 'grid-template-columns:'.implode(' ', $tracks));
+        if ($layout === 'grid' && $largest > 0) self::rebalanceGrid($row, $items, $largest);
+    }
+
+    private static function rebalanceGrid(DOMElement $row, array $items, int $largest): void
+    {
+        $columns = self::gridColumns($row);
+        if ($columns === null || $columns < 2 || $columns > count($items)) return;
+
+        $lengths = array_fill(0, $columns, 0);
+        foreach ($items as $index => [$card, $body]) {
+            if (preg_match('~(?:^|[\s:])!?order-~', $card->getAttribute('class'))
+                || preg_match('~(?:^|;)\s*order\s*:~i', $card->getAttribute('style'))) return;
+            $column = $index % $columns;
+            $lengths[$column] = max($lengths[$column], $body);
+        }
+        $tracks = array_map(
+            static fn(int $body): string => 'minmax(0,'.self::weight($body, $largest).'fr)',
+            $lengths
+        );
+        self::style($row, 'grid-template-columns:'.implode(' ', $tracks));
+    }
+
+    /** Read literal Tailwind columns active at the 1280px Smart canvas. */
+    private static function gridColumns(DOMElement $row): ?int
+    {
+        if (preg_match('~(?:^|;)\s*(?:grid-template-columns|grid-auto-flow|grid)\s*:~i', $row->getAttribute('style'))
+            || preg_match('~(?:^|[\s:])!?grid-flow-~', $row->getAttribute('class'))) return null;
+        $breakpoints = ['' => 0, 'sm' => 640, 'md' => 768, 'lg' => 1024, 'xl' => 1280, '2xl' => 1536];
+        $active = [];
+        foreach (preg_split('/\s+/', trim($row->getAttribute('class'))) as $token) {
+            if (!preg_match('~^(?:(.*):)?(!?)grid-cols-(.+)$~D', $token, $match)) continue;
+            $width = $breakpoints[$match[1]] ?? null;
+            if ($width !== null && $width > 1280) continue;
+            if ($width === null || $match[2] !== '' || !preg_match('~^[1-9][0-9]*$~D', $match[3])) return null;
+            $count = (int)$match[3];
+            if (isset($active[$width]) && $active[$width] !== $count) return null;
+            $active[$width] = $count;
+        }
+        return $active === [] ? null : $active[max(array_keys($active))];
+    }
+
+    private static function weight(int $body, int $largest): string
+    {
+        return $largest === 0 ? '1' : sprintf('%.2F', 0.7 + $body / $largest);
     }
 
     private static function style(DOMElement $element, string $rules): void
