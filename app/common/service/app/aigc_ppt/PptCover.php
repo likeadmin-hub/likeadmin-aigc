@@ -103,6 +103,7 @@ final class PptCover
         $image = @imagecreatefromstring($data);
         if (!$image) throw new RuntimeException('封面素材无法读取');
         $path = tempnam(sys_get_temp_dir(), 'aigc-ppt-cover-');
+        imagesavealpha($image, true);
         if (!$path || !imagepng($image, $path) || !rename($path, $path . '.png')) {
             if ($path && is_file($path)) unlink($path);
             throw new RuntimeException('封面素材暂存失败');
