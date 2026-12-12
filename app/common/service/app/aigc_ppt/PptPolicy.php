@@ -6,6 +6,7 @@ namespace app\common\service\app\aigc_ppt;
 
 use app\common\model\Config;
 use app\common\service\ConfigService;
+use app\common\service\power\MarketTextModelRuntimeService;
 use InvalidArgumentException;
 use think\facade\Db;
 
@@ -36,6 +37,26 @@ final class PptPolicy
             'max_pages' => min((int)$platform['max_pages'], (int)$local['max_pages']),
             'platform_workflow' => $platform['workflow'],
             'platform_max_pages' => (int)$platform['max_pages'],
+        ];
+    }
+
+    /** Management reads the same ordered model catalogue as new PPT jobs. */
+    public static function management(int $tenant): array
+    {
+        $texts = [];
+        $rateFields = array_flip(['usage_unit','usage_unit_size','tenant_price','platform_price','cached_tenant_price','cached_platform_price']);
+        foreach (MarketTextModelRuntimeService::textOptions($tenant) as $model) {
+            $texts[] = [
+                'id'=>$model['id'], 'name'=>$model['name'], 'model_code'=>$model['model_code'],
+                'input'=>array_intersect_key($model['input'] ?? [],$rateFields),
+                'output'=>array_intersect_key($model['output'] ?? [],$rateFields),
+            ];
+        }
+        $images = array_map(static fn(array $model): array => array_intersect_key($model,array_flip(['id','label','price_label'])),PptCover::models($tenant));
+        return self::detail($tenant) + [
+            'text_models'=>$texts, 'image_models'=>$images,
+            'available_templates'=>array_map(static fn(array $template): array =>
+                array_intersect_key($template,array_flip(['key','name','category','layout_count'])),PptTemplateCatalog::lists()),
         ];
     }
 
@@ -72,7 +93,9 @@ final class PptPolicy
         $size = max(1,min(100,(int)($input['page_size'] ?? 20)));
         $count = (clone $query)->count();
         $rows = $query->field('id,tenant_id,user_id,title,page_count,stage,status,update_time')->order('id','desc')->page($page,$size)->select()->toArray();
+        $usage = self::settledUsage($rows);
         foreach ($rows as &$row) {
+            $row['usage'] = $usage[(int)$row['id']] ?? ['models'=>[], 'calls'=>0, 'settled'=>0, 'pending'=>0, 'user_points'=>0, 'tenant_points'=>0];
             $row['record_status'] = $row['status'];
             if ($row['status'] !== 'success') continue;
             foreach (self::SUCCESS_STAGES as $recordStatus => $stages) {
@@ -85,4 +108,36 @@ final class PptPolicy
         unset($row);
         return ['lists' => $rows, 'count' => $count];
     }
+    private static function settledUsage(array $projects): array
+    {
+        if ($projects === []) return [];
+        $receipts = Db::name('ai_app_task')->alias('t')
+            ->join('ai_consumption_log l','l.app_task_id=t.id AND l.tenant_id=t.tenant_id AND l.user_id=t.user_id AND l.app_code=t.app_code')
+            ->where(['t.business_table'=>PptStudio::TABLE,'t.app_code'=>PptStudio::CODE])
+            ->whereIn('t.business_id',array_column($projects,'id'))
+            ->field('t.business_id,t.tenant_id,t.user_id,l.model_code,l.billing_status,count(*) AS calls,sum(l.actual_user_price) AS user_points,sum(l.actual_tenant_cost) AS tenant_points')
+            ->group('t.business_id,t.tenant_id,t.user_id,l.model_code,l.billing_status')->select()->toArray();
+        $owners = array_column($projects,null,'id');
+        $out = [];
+        foreach ($receipts as $entry) {
+            $id = (int)$entry['business_id'];
+            if ((int)$owners[$id]['tenant_id'] !== (int)$entry['tenant_id'] || (int)$owners[$id]['user_id'] !== (int)$entry['user_id']) continue;
+            $out[$id] ??= ['models'=>[], 'calls'=>0, 'settled'=>0, 'pending'=>0, 'user_points'=>0, 'tenant_points'=>0];
+            $row = &$out[$id];
+            $calls = (int)$entry['calls'];
+            $row['calls'] += $calls;
+            $model = (string)$entry['model_code'];
+            if ($model !== '' && !in_array($model,$row['models'],true)) $row['models'][] = $model;
+            if ($entry['billing_status'] === 'settled') {
+                $row['settled'] += $calls;
+                $row['user_points'] = round($row['user_points'] + (float)$entry['user_points'],6);
+                $row['tenant_points'] = round($row['tenant_points'] + (float)$entry['tenant_points'],6);
+            } elseif (in_array($entry['billing_status'],['pending_usage','reserved','settlement_failed'],true)) {
+                $row['pending'] += $calls;
+            }
+            unset($row);
+        }
+        return $out;
+    }
+
 }

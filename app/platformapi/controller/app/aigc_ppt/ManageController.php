@@ -9,7 +9,7 @@ final class ManageController extends BaseAdminController
 {
     public function detail()
     {
-        return $this->success('获取成功', PptPolicy::detail(0));
+        return $this->success('获取成功', PptPolicy::management(0));
     }
 
     public function setup()
