@@ -141,7 +141,8 @@ final class PptSmartGroundedLayout
                 $afterCard = false;
                 continue;
             }
-            if (self::gridRole($child, $columns) !== 'ordinary' || trim($child->textContent) === '') return [];
+            if (self::gridRole($child, $columns) !== 'ordinary'
+                || (trim($child->textContent) === '' && !self::orphan($child))) return [];
             $cards++;
             $afterCard = true;
         }
@@ -204,6 +205,8 @@ final class PptSmartGroundedLayout
             foreach ($orphans as $orphan) $row->removeChild($orphan);
             if (count($ordinary) === 1 && trim($ordinary[0]->textContent) !== '') {
                 self::style($ordinary[0], 'grid-column:1 / -1');
+            } elseif (count($ordinary) > 1 && count($ordinary) < $columns && count($ordinary) === $row->childElementCount) {
+                self::style($row, 'grid-template-columns:repeat('.count($ordinary).',minmax(0,1fr))');
             }
             $changed = true;
         }

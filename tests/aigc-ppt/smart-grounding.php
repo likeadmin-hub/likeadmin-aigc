@@ -63,13 +63,13 @@ $measureSlide = $section('<h2>样品对照</h2><svg viewBox="0 0 180 80"><rect w
     .'<g><text x="10" y="30">重量对比</text><text x="10" y="65">全局生效</text></g></svg>'
     .'<div><span>重量 3.2 kg</span><span>重量 4.5 kg</span></div>'
     .'<p>重量（实验室测定值）</p><p>可以离线浏览目录。</p><p>所有识别算法均在设备端运行。</p>'
-    .'<p>确保敏感信息不离开本机。</p><p>Network Upload: DISABLED</p>');
+    .'<p>确保敏感信息不离开本机。</p><p>Network Upload: DISABLED</p><p>Status: Local AI Engine Active</p>');
 $revealed = PptSmartHtml::slide($measureSlide, 1, $options, $measureSource)['html'];
 $check(str_contains($revealed, 'A 型 · 重量 3.2 kg') && str_contains($revealed, 'B 型 · 重量 4.5 kg')
     && str_contains($revealed, '<rect') && str_contains($revealed, '>重量对比</text>')
     && str_contains($revealed, '>重量</p>') && str_contains($revealed, '可以离线浏览目录。'),
     'Keep sourced categories, measured values, independent SVG geometry and exact capability boundaries');
-foreach (['全局生效', '实验室测定值', '均在设备端运行', '不离开本机', 'Network Upload'] as $unsupported) {
+foreach (['全局生效', '实验室测定值', '均在设备端运行', '不离开本机', 'Network Upload', 'Local AI Engine'] as $unsupported) {
     $check(!str_contains($revealed, $unsupported), 'An inferred product capability survived: '.$unsupported);
 }
 $check(PptSmartHtml::slide($revealed, 1, $options, $measureSource)['html'] === $revealed,
