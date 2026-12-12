@@ -829,6 +829,7 @@ final class PptStudio
                     PptWorkflow::put($id,$options);
                 }
                 if ($outlineOnly) {
+                    $generated = PptSourcePassages::completeOutline($generated, $raw, $passages, $source, !empty($options['include_title']));
                     $options['generated_outline'] = array_column($generated, 'summary');
                     PptWorkflow::put($id, $options);
                     $title = ($options['include_title'] ?? true) ? $generated[0]['title']

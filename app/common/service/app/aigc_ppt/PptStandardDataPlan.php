@@ -10,9 +10,11 @@ final class PptStandardDataPlan
     public static function apply(array $plan, array $profiles, array $outline, string $source, array $options): array
     {
         $available = [];
+        $text = null;
         foreach ($profiles as $profile) {
             if (isset($profile['role']) && $profile['role'] !== 'content') continue;
             $kind = $profile['layout'];
+            if ($kind === 'list' && empty($profile['images']) && empty($profile['assets'])) $text ??= $profile;
             if ($kind === 'table') $available['table'] ??= $profile;
             if ($kind !== 'chart') continue;
             $charts = array_values(array_filter($profile['fields'] ?? [], static fn(array $f): bool => $f['type'] === 'chart'));
@@ -33,6 +35,11 @@ final class PptStandardDataPlan
                 foreach (['chart','table'] as $kind) {
                     if (!PptStandardEvidence::nativeExhibit($data, $kind)) $data[$kind] = [];
                 }
+            }
+            // An unrelated table elsewhere in the document cannot supply a data slot on this page.
+            $chosen = $plan[$page]['layout'];
+            if ($text && in_array($chosen, ['chart','table'], true) && !$data[$chosen] && PptStandardEvidence::hasSourceTable($evidence)) {
+                $plan[$page] = $text;
             }
             if (!$data['chart'] && !$data['table']) continue;
             $chartKey = serialize($data['chart']);

@@ -120,3 +120,9 @@ expectCatalogEvidence($outline['summary'] === '访客可在周末领取纸质地
 expectCatalogEvidence(\app\common\service\app\aigc_ppt\PptSourcePassages::collect($options, '展厅开放') === []
     && \app\common\service\app\aigc_ppt\PptSourcePassages::collect(['language'=>'English'] + $options, $materials) === [],
     'Topic-only creation and explicit translation must retain their own language and generation path.');
+
+$badOutline = array_fill(0, 3, ['title'=>'展厅开放','summary'=>'','layout'=>'list']);
+$recovered = \app\common\service\app\aigc_ppt\PptSourcePassages::completeOutline($badOutline,
+    [[],['title'=>'区域介绍'],['title'=>'展柜数量对比']], $passages, $materials, true);
+expectCatalogEvidence(array_column($recovered, 'title') === ['展厅开放','区域','展柜数量']
+    && str_contains($recovered[2]['summary'], '西厅 · 展柜数量 0'), 'Unsupported outline prose must not collapse every page to the cover title.');

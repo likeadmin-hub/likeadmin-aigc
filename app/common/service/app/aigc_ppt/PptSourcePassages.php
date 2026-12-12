@@ -61,8 +61,9 @@ final class PptSourcePassages
         $normalize = static fn(string $s): string => (string)preg_replace('/[。.!！?？]+$/u', '', trim($s));
         $lookup = array_map($normalize, $passages);
         foreach (self::sentences($value) as $sentence) {
-            $refs = preg_match('/^@\d+(?:[\s,，、]+@\d+)*$/uD', $sentence)
-                ? preg_split('/[\s,，、]+/u', $sentence) : [array_search($normalize($sentence), $lookup, true)];
+            // Providers may wrap a reference in brackets or append explanatory copy. Publish only its source.
+            preg_match_all('/(?<![\w@])@\d+(?![\w@])/u', $sentence, $matches);
+            $refs = $matches[0] ?: [array_search($normalize($sentence), $lookup, true)];
             foreach ($refs as $ref) {
                 if ($ref === false || !isset($passages[$ref])) continue;
                 $line = $passages[$ref];
@@ -70,6 +71,57 @@ final class PptSourcePassages
             }
         }
         return implode("\n", $resolved);
+    }
+
+    /** Recover dropped or duplicated outline topics from original headers and statements. */
+    public static function completeOutline(array $outline, array $raw, array $passages, string $source, bool $cover): array
+    {
+        if (!$passages) return $outline;
+        $topics = [];
+        foreach (PptStandardEvidence::tables($source) as $table) {
+            foreach ($table[0] as $column=>$heading) {
+                if ($heading === '' || mb_strlen($heading) > 90 || isset($topics[$heading])) continue;
+                $details = [];
+                foreach (array_slice($table, 1) as $row) {
+                    if ($column === 0) $details[] = implode(' · ', $row);
+                    elseif ($row[$column] !== '') $details[] = $row[0].' · '.$heading.' '.$row[$column];
+                }
+                $topics[$heading] = implode("\n", $details);
+            }
+        }
+        foreach ($passages as $line) {
+            if (mb_strlen($line) <= 90 && mb_strlen($line) > 3 && !str_contains($line, ' · ')) {
+                $topics[$line] ??= $line;
+            }
+        }
+        $used = [];
+        $missing = [];
+        foreach ($outline as $page=>$row) {
+            $title = $row['title'];
+            if (($page === 0 && $cover) || ($row['summary'] !== '' && !isset($used[$title]))) {
+                $used[$title] = true;
+            } else $missing[] = $page;
+        }
+        foreach ($missing as $page) {
+            $remaining = array_diff_key($topics, $used);
+            if (!$remaining) break;
+            $proposed = is_string($raw[$page]['title'] ?? null) ? $raw[$page]['title'] : '';
+            $resolved = self::resolve($proposed, $passages, 90);
+            $title = isset($remaining[$resolved]) ? $resolved : '';
+            // Match literal topic labels before using an uncovered source topic.
+            foreach ($remaining as $label=>$summary) {
+                if (str_contains($proposed, (string)$label) && mb_strlen((string)$label) > mb_strlen($title)) $title = (string)$label;
+            }
+            if ($title === '') $title = (string)array_key_first($remaining);
+            $used[$title] = true;
+            $summary = '';
+            foreach (explode("\n", $remaining[$title]) as $line) {
+                if (mb_strlen($summary."\n".$line) > 500) break;
+                $summary = trim($summary."\n".$line);
+            }
+            $outline[$page] = PptDeck::outlinePage(['title'=>$title, 'summary'=>$summary]);
+        }
+        return $outline;
     }
 
     private static function sentences(string $value): array
