@@ -1806,10 +1806,10 @@ class MarketTextModelRuntimeService
             return ['type' => 'delta', 'content' => $delta, 'usage' => $usage, 'provider_request_id' => $requestId, 'tool_calls' => $toolCalls, 'finish_reason' => $finishReason];
         }
         if ($reasoning !== '') {
-            return ['type' => 'delta', 'content' => $reasoning, 'reasoning' => true, 'usage' => $usage, 'provider_request_id' => $requestId, 'tool_calls' => $toolCalls];
+            return ['type' => 'delta', 'content' => $reasoning, 'reasoning' => true, 'usage' => $usage, 'provider_request_id' => $requestId, 'tool_calls' => $toolCalls, 'finish_reason' => $finishReason];
         }
         if (!empty($toolCalls)) {
-            return ['type' => 'tool_calls', 'tool_calls' => $toolCalls, 'usage' => $usage, 'provider_request_id' => $requestId];
+            return ['type' => 'tool_calls', 'tool_calls' => $toolCalls, 'usage' => $usage, 'provider_request_id' => $requestId, 'finish_reason' => $finishReason];
         }
         $terminal = $finishReason !== '' || in_array($eventType, [
             'done', 'finish', 'finished', 'complete', 'completed', 'message_stop', 'response.completed', 'response.failed',

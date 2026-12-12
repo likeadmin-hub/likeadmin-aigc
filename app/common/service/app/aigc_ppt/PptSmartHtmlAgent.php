@@ -37,7 +37,6 @@ final class PptSmartHtmlAgent
         $system = file_get_contents(__DIR__.'/presenton/smart-agent.txt');
         $tools = json_decode(file_get_contents(__DIR__.'/presenton/smart-agent-tools.json'), true, 40, JSON_THROW_ON_ERROR);
         if (!$assetAllowed) $tools = array_values(array_filter($tools, static fn(array $tool): bool => $tool['function']['name'] !== 'generateAssets'));
-        $toolNames = array_column(array_column($tools, 'function'), 'name');
         $system .= "The application's current page limit is {$limit}. Keep at least two slides. ";
         $system .= $assetAllowed
             ? 'This turn authorizes one marketplace image. Read the target first, then use generateAssets and use the pending URL as the img src in saveSlide. Report it as pending.'
@@ -56,33 +55,37 @@ final class PptSmartHtmlAgent
         $failedMutations = [];
         $mutations = ['saveSlide','deleteSlide','generateAssets'];
         $callCount = 0;
+        $finished = false;
+        $model = $generate === null
+            ? MarketTextModelRuntimeService::resolveAgentModel((int)$project['tenant_id'], $project['model']) : [];
         $generate ??= static fn(array $params): array => MarketTextModelRuntimeService::generate(
             (int)$project['tenant_id'], (int)$project['user_id'], $params
         );
-        for ($round = 0; $round < self::MAX_ROUNDS && $callCount < self::MAX_CALLS; $round++) {
-            $result = $generate([
-                'content'=>$userText, 'system_prompt'=>$system, 'messages'=>$messages, 'tools'=>$tools, 'tool_choice'=>'auto',
-                '_agent_tool_history'=>true, '_disable_model_fallback'=>true, '_disable_transient_retry'=>true, '_disable_compatibility_retry'=>true,
+        for ($round = 0; $round < self::MAX_ROUNDS; $round++) {
+            $prepared = PptAgentContext::prepare($messages, $system, $tools, $model, true);
+            $remaining = self::MAX_CALLS - $callCount;
+            $result = $generate($prepared + [
+                'content'=>$userText, 'system_prompt'=>$system, 'tools'=>$tools, 'tool_choice'=>$remaining ? 'auto' : 'none',
+                '_agent_tool_history'=>true, '_strict_output_budget'=>true, '_disable_model_fallback'=>true, '_disable_transient_retry'=>true, '_disable_compatibility_retry'=>true,
                 'model_selection'=>$project['model'], 'source_app_code'=>PptStudio::CODE, 'app_code'=>PptStudio::CODE,
                 'business_table'=>PptStudio::TABLE, 'business_id'=>(int)$project['id'], 'action_code'=>'ppt_edit_agent',
             ]);
-            $calls = $result['tool_calls'] ?? [];
-            if (!$calls) {
+            $batch = PptAgentContext::calls($result, $tools, $remaining, $prepared['max_tokens']);
+            if ($batch === null) break;
+            if (!$batch) {
+                $finished = true;
                 $reply = PptDeck::text($result['content'] ?? '', 800);
                 break;
             }
-            $assistant = ['role'=>'assistant','content'=>(string)($result['content'] ?? ''),'tool_calls'=>$calls];
+            $callCount += count($batch);
+            $assistant = ['role'=>'assistant','content'=>(string)($result['content'] ?? ''),'tool_calls'=>array_column($batch, 0)];
             if (!empty($result['_responses_output'])) $assistant['_responses_output'] = $result['_responses_output'];
             $messages[] = $assistant;
-            foreach ($calls as $call) {
-                $name = (string)($call['function']['name'] ?? '');
-                $arguments = $call['function']['arguments'] ?? '{}';
-                $args = is_string($arguments) ? json_decode($arguments, true, 40) : $arguments;
+            foreach ($batch as [$call, $args]) {
+                $name = $call['function']['name'];
                 $index = $args['index'] ?? -1;
                 $mutation = in_array($name, $mutations, true) ? json_encode([$name, $index, $args['replaceOldSlideAtIndex'] ?? null]) : '';
                 try {
-                    if (++$callCount > self::MAX_CALLS) throw new InvalidArgumentException('The edit reached its tool call limit.');
-                    if (!is_array($args) || !in_array($name, $toolNames, true)) throw new InvalidArgumentException('Choose an available Smart tool and valid arguments.');
                     if (!is_int($index)) throw new InvalidArgumentException('Use a zero-based integer slide index.');
                     $originalIndex = $originalIndices[$index] ?? null;
                     $inScope = $originalIndex === null ? array_key_exists($index, $originalIndices) : in_array($originalIndex, $editable, true);
@@ -125,7 +128,7 @@ final class PptSmartHtmlAgent
                 }
             }
         }
-        if ($failedMutations || ($asset !== null && $job === null)) {
+        if (!$finished || $failedMutations || ($asset !== null && $job === null)) {
             return ['changed'=>false, 'slides'=>$original, 'tools'=>$executed, 'message'=>'未能完成本轮修改，原稿已保留。', 'image_job'=>null];
         }
         if ($job !== null) $reply = '配图任务已提交';

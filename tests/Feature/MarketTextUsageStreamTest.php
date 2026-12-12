@@ -46,6 +46,13 @@ foreach([
 $usage=$normalize->invoke(null,$state['usage']);
 check($usage['prompt_tokens']===123&&$usage['completion_tokens']===17&&$usage['total_tokens']===140,'Partial usage replaced earlier token counters');
 check($normalize->invoke(null,[])['provider_reported']===false,'Missing usage was invented');
+$toolFrame = json_encode(['choices'=>[['delta'=>['tool_calls'=>[
+    ['id'=>'tool-truncated', 'function'=>['name'=>'updateElement', 'arguments'=>'{}']],
+]], 'finish_reason'=>'length']]], JSON_THROW_ON_ERROR);
+$toolEvent = $parse->invoke(null, 'data: '.$toolFrame);
+$bufferedTool = method('parseJsonResponse')->invoke(null, $toolFrame, false);
+check($toolEvent['finish_reason'] === 'length' && $bufferedTool['finish_reason'] === 'length'
+    && $toolEvent['tool_calls'][0]['id'] === 'tool-truncated', 'A tool-only reply lost its truncation status');
 echo "Market text usage stream passed: protocol-specific request, usage-only tail, incremental usage, compatibility and no guessed tokens\n";
 
 $settle=method('canSettleUsageFromSnapshot');$same=['input'=>['platform_price'=>1,'tenant_price'=>2],'output'=>['platform_price'=>1,'tenant_price'=>2]];

@@ -29,18 +29,22 @@ $read = static fn(int $page): array => ['getSlideAtIndex', ['index'=>$page,'incl
 $save = static fn(int $page, string $body): array => ['saveSlide', ['index'=>$page, 'replaceOldSlideAtIndex'=>true, 'html'=>$body]];
 $generate = ['generateAssets', ['assets'=>[['kind'=>'image','prompt'=>'开放的滨水公园']]]];
 
-function replaySmartEdit(array $slides, array $settings, string $message, string $target, bool $images, array $actions): array
+function replaySmartEdit(array $slides, array $settings, string $message, string $target, bool $images, array $actions,
+    string $source = '滨水公共空间'): array
 {
     $index = 0;
     return PptSmartHtmlAgent::run(
-        ['id'=>1, 'tenant_id'=>1, 'user_id'=>1, 'model'=>'fixture', 'title'=>'城市更新', 'source'=>'滨水公共空间'],
+        ['id'=>1, 'tenant_id'=>1, 'user_id'=>1, 'model'=>'fixture', 'title'=>'城市更新', 'source'=>$source, 'file_name'=>'原始资料.txt'],
         $settings + ['agent_request'=>['page'=>1,'target'=>$target,'message'=>$message,'image_model'=>'fixture-image']],
         $slides, 8, static function (array $params) use ($images, $actions, &$index): array {
             expectSmartEdit(in_array('generateAssets', array_column(array_column($params['tools'], 'function'), 'name'), true) === $images,
                 'Actual marketplace tool catalog does not match this turn’s image permission');
             $round = $index++;
             $calls = $actions[$round] ?? [];
-            if (is_callable($calls)) $calls = $calls(array_values(array_filter($params['messages'], static fn(array $message): bool => $message['role'] === 'tool')));
+            if (is_callable($calls)) {
+                $calls = $calls(array_values(array_filter($params['messages'], static fn(array $message): bool => $message['role'] === 'tool')), $params);
+            }
+            if (isset($calls['raw'])) return $calls['raw'];
             if (!$calls) return ['content'=>'已完成'];
             return ['tool_calls'=>array_map(static fn(array $call, int $i): array => [
                 'id'=>"$round-$i", 'function'=>['name'=>$call[0], 'arguments'=>$call[1]],
@@ -68,4 +72,46 @@ $result = replaySmartEdit($slides, $settings, '请更换图片', 'html:1', true,
 expectSmartEdit($result['changed'] && $result['image_job']['reference_page'] === 1 && $result['image_job']['reference_figure'] === 'old'
     && $result['slides'][0] === $slides[0], 'The pending replacement did not preserve the approved scope and asset reference');
 
-echo "Smart editor image intent, marketplace tools, edit scope and pending receipt passed\n";
+$editedHeading = str_replace('<h2>滨水设计</h2>', '<h2>滨水步道</h2>', $inner);
+$result = replaySmartEdit($slides, $settings, '只改选中的标题', 'html:0', false, [
+    [['readSourceDocuments', ['query'=>null, 'maxChars'=>5000]]],
+    [$read(1)],
+    static function (array $responses, array $params) use ($save, $inner, $editedHeading): array {
+        $history = json_encode($params['messages'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        expectSmartEdit(str_contains($history, 'Earlier tool results') && !str_contains($history, 'SMART_OLD_SOURCE_MARKER'),
+            'Old Smart source tool results were replayed in full');
+        $raw = json_decode($responses[0]['content'] ?? '{}', true, flags: JSON_THROW_ON_ERROR)['result']['slide'] ?? [];
+        expectSmartEdit(count($responses) === 1 && $raw['index'] === 1 && $raw['html'] === $inner,
+            'Compaction did not keep the current complete Smart HTML');
+        expectSmartEdit(str_contains($params['content'], 'Current slide index: 1.')
+            && str_contains($params['content'], '<h2>滨水设计</h2>'),
+            'Compaction lost the currently selected Smart element');
+        return [$save(1, $editedHeading)];
+    },
+], 'SMART_OLD_SOURCE_MARKER'.str_repeat('这是原始公共空间记录。', 150));
+expectSmartEdit($result['changed'] && $result['slides'][0] === $slides[0] && $result['image_job'] === null
+    && $result['slides'][1]['html'] === $editedHeading
+    && $result['slides'][1]['figures'] === $slides[1]['figures'],
+    'Compacted Smart history changed content outside the selected element or lost its existing image');
+
+$validSave = ['id'=>'valid-save', 'type'=>'function', 'function'=>[
+    'name'=>'saveSlide', 'arguments'=>['index'=>1, 'replaceOldSlideAtIndex'=>true, 'html'=>$editedHeading],
+]];
+foreach ([
+    ['tool_calls'=>[$validSave, ['id'=>'bad', 'function'=>[
+        'name'=>'saveSlide', 'arguments'=>'{"index":',
+    ]]]],
+    ['tool_calls'=>[$validSave, ['id'=>'bad', 'function'=>[
+        'name'=>'saveSlide', 'arguments'=>['index'=>1, 'replaceOldSlideAtIndex'=>true],
+    ]]]],
+    ['finish_reason'=>'max_output_tokens', 'tool_calls'=>[$validSave]],
+] as $invalid) {
+    $result = replaySmartEdit($slides, $settings, '只改选中的标题', 'html:0', false, [
+        [$read(1)], ['raw'=>$invalid],
+    ]);
+    expectSmartEdit(!$result['changed'] && $result['slides'] === $slides && $result['image_job'] === null
+        && $result['tools'] === ['getSlideAtIndex'],
+        'An incomplete Smart batch executed a tool before validation');
+}
+
+echo "Smart editor scoped changes, context compaction, atomic validation and image receipts passed\n";

@@ -48,13 +48,15 @@ final class PptStandardEditAgent
         $request = $options['agent_request'];
         self::target($slides[$request['page']], $request['target']);
         $agent = new self($project, $options, $slides, $limit, $request);
+        $model = $generate === null
+            ? MarketTextModelRuntimeService::resolveAgentModel((int)$project['tenant_id'], $project['model']) : [];
         $generate ??= static fn(array $params): array => MarketTextModelRuntimeService::generate(
             (int)$project['tenant_id'], (int)$project['user_id'], $params
         );
-        return $agent->execute($generate);
+        return $agent->execute($generate, $model);
     }
 
-    private function execute(callable $generate): array
+    private function execute(callable $generate, array $model): array
     {
         $original = $this->slides;
         $userText = $this->request['message'];
@@ -66,11 +68,16 @@ final class PptStandardEditAgent
             'page' => 'Only the selected slide may change.',
             default => 'Only the element in this selected scope may change: '.$this->request['target'].'.',
         };
+        if (!in_array($this->request['target'], ['', 'page'], true)) {
+            $selection = array_filter(self::elements($original[$this->request['page']]),
+                fn(array $element): bool => $element['scope'] === $this->request['target']);
+            $system .= "\nSelection at the start of this turn (reference data; inspect before writing): "
+                .json_encode(array_values($selection), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        }
         $system .= $assetAllowed
             ? "\nOne requested marketplace image may be queued. Inspect the target first. Generate an asset with generateAssets, then pass its returned pending URL unchanged as updateElement.text for that image element."
             : "\nImage generation is unavailable for this turn. Do not suggest it has occurred.";
         $tools = self::tools($assetAllowed);
-        $names = array_column(array_column($tools, 'function'), 'name');
         $messages = [];
         foreach (array_slice($this->options['agent_turns'] ?? [], -4) as $turn) {
             $messages[] = ['role'=>'user', 'content'=>$turn['user']];
@@ -82,32 +89,34 @@ final class PptStandardEditAgent
         $mutations = ['updateElement', 'addElement', 'deleteElement', 'addNewSlideLayout', 'updateSlide', 'deleteSlide', 'generateAssets'];
         $failedMutations = [];
         $callCount = 0;
-        for ($round = 0; $round < self::MAX_ROUNDS && $callCount < self::MAX_TOOL_CALLS; $round++) {
-            $result = $generate([
-                'content'=>$userText, 'system_prompt'=>$system, 'messages'=>$messages, 'tools'=>$tools, 'tool_choice'=>'auto',
-                '_agent_tool_history'=>true, '_disable_model_fallback'=>true, '_disable_transient_retry'=>true,
+        $finished = false;
+        for ($round = 0; $round < self::MAX_ROUNDS; $round++) {
+            $prepared = PptAgentContext::prepare($messages, $system, $tools, $model);
+            $remaining = self::MAX_TOOL_CALLS - $callCount;
+            $result = $generate($prepared + [
+                'content'=>$userText, 'system_prompt'=>$system, 'tools'=>$tools, 'tool_choice'=>$remaining ? 'auto' : 'none',
+                '_agent_tool_history'=>true, '_strict_output_budget'=>true, '_disable_model_fallback'=>true, '_disable_transient_retry'=>true,
                 '_disable_compatibility_retry'=>true, 'model_selection'=>$this->project['model'],
                 'source_app_code'=>PptStudio::CODE, 'app_code'=>PptStudio::CODE, 'business_table'=>PptStudio::TABLE,
                 'business_id'=>(int)$this->project['id'], 'action_code'=>'ppt_edit_agent',
             ]);
-            $calls = $result['tool_calls'] ?? [];
-            if (!$calls) {
+            $batch = PptAgentContext::calls($result, $tools, $remaining, $prepared['max_tokens']);
+            if ($batch === null) break;
+            if (!$batch) {
+                $finished = true;
                 $reply = PptDeck::text($result['content'] ?? '', 800);
                 break;
             }
-            $assistant = ['role'=>'assistant', 'content'=>(string)($result['content'] ?? ''), 'tool_calls'=>$calls];
+            $callCount += count($batch);
+            $assistant = ['role'=>'assistant', 'content'=>(string)($result['content'] ?? ''), 'tool_calls'=>array_column($batch, 0)];
             if (!empty($result['_responses_output'])) $assistant['_responses_output'] = $result['_responses_output'];
             $messages[] = $assistant;
-            foreach ($calls as $call) {
-                $name = (string)($call['function']['name'] ?? '');
-                $arguments = $call['function']['arguments'] ?? '{}';
-                $args = is_string($arguments) ? json_decode($arguments, true, 24) : $arguments;
+            foreach ($batch as [$call, $args]) {
+                $name = $call['function']['name'];
                 $mutation = in_array($name, $mutations, true) ? json_encode([
                     $name, $args['index'] ?? null, $args['elementPath'] ?? null,
                 ]) : '';
                 try {
-                    if (++$callCount > self::MAX_TOOL_CALLS) throw new InvalidArgumentException('本轮编辑工具调用已达上限');
-                    if (!in_array($name, $names, true) || !is_array($args)) throw new InvalidArgumentException('请选择可用的工具和参数');
                     $value = $this->dispatch($name, $args);
                     $answer = ['ok'=>true, 'tool'=>$name, 'result'=>$value];
                     $executed[] = $name;
@@ -122,7 +131,7 @@ final class PptStandardEditAgent
                 ];
             }
         }
-        if ($failedMutations || ($this->asset !== null && $this->imageJob === null)) {
+        if (!$finished || $failedMutations || ($this->asset !== null && $this->imageJob === null)) {
             return ['changed'=>false, 'slides'=>$original, 'tools'=>$executed, 'message'=>'未能完成本轮修改，原稿已保留。', 'image_job'=>null];
         }
         $changed = $original !== $this->slides || $this->imageJob !== null;
