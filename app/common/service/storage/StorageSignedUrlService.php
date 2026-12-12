@@ -28,13 +28,11 @@ final class StorageSignedUrlService
             return null;
         }
         if ($scope === 'platform') {
-            if ($tenantId > 0) {
-                $asset = BuiltinMediaCatalog::fromReceipt(['uri'=>$uri, 'storage_scope'=>$scope, 'storage_engine'=>$engine, 'storage_domain'=>$domain]);
-                if ($asset) {
-                    $receipt = TenantBuiltinMedia::receipt($tenantId, $asset);
-                    if (!$receipt) throw new RuntimeException('内置素材尚未同步到租户对象存储');
-                    return TenantBuiltinMedia::url($receipt, $tenantId);
-                }
+            $asset = BuiltinMediaCatalog::fromReceipt([
+                'uri' => $uri, 'storage_scope' => $scope, 'storage_engine' => $engine, 'storage_domain' => $domain,
+            ]);
+            if ($asset) {
+                return BuiltinMediaSource::url($asset) ?? throw new RuntimeException('站点尚未安装该内置素材');
             }
             $shared = \app\common\service\app\SharedInspirationMedia::url($uri, $engine, $domain);
             if ($shared !== null) return $shared;

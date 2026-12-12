@@ -10,6 +10,7 @@ final class BuiltinMediaCatalog
     private static ?array $entries = null;
     private static array $keys = [];
     private static array $aliases = [];
+    private static array $urls = [];
 
     private static bool $discovered = false;
 
@@ -42,9 +43,19 @@ final class BuiltinMediaCatalog
             $id = hash('sha256', $key . ($entry['revision'] ?? ''));
             $entries[$id] = ['id' => $id, 'key' => $key] + $entry;
             self::$keys[$key] = $id;
+            self::$urls[self::ORIGIN.'/'.$key] = $id;
             if (str_starts_with($entry['file'] ?? '', 'public/')) {
                 self::$aliases[substr($entry['file'], 7)] = $id;
             }
+        }
+        $sources = json_decode(file_get_contents(__DIR__.'/builtin-media-local-sources.json'), true, 512, JSON_THROW_ON_ERROR);
+        foreach (array_keys($sources) as $url) {
+            $key = ltrim((string)parse_url($url, PHP_URL_PATH), '/');
+            $origin = 'https://'.parse_url($url, PHP_URL_HOST);
+            $id = $origin === self::ORIGIN ? hash('sha256', $key) : hash('sha256', $url);
+            $entries[$id] = ['id' => $id, 'key' => $key, 'origin' => $origin, 'apps' => []];
+            self::$urls[$url] = $id;
+            if ($origin === self::ORIGIN) self::$keys[$key] = $id;
         }
         return self::$entries = $entries;
     }
@@ -52,6 +63,8 @@ final class BuiltinMediaCatalog
     public static function identify(string $value): ?array
     {
         if (strpbrk($value, '?#') !== false || str_starts_with($value, '//')) return null;
+        $base = self::base();
+        if (isset(self::$urls[$value])) return $base[self::$urls[$value]];
         if (str_starts_with($value, self::ORIGIN.'/')) {
             $key = substr($value, strlen(self::ORIGIN) + 1);
         } elseif (str_starts_with(ltrim($value, '/'), 'uploads/builtin/') || str_starts_with(ltrim($value, '/'), 'uploads/aigc_canvas/builtin/')) {
@@ -75,30 +88,22 @@ final class BuiltinMediaCatalog
         if (($receipt['storage_scope'] ?? '') !== 'platform') return null;
         $key = ltrim($receipt['uri'] ?? '', '/');
         $domain = rtrim($receipt['storage_domain'] ?? '', '/');
-        if ($domain === self::ORIGIN) return self::identify($domain.'/'.$key);
+        if ($domain !== '') return self::identify($domain.'/'.$key);
         if ($domain === '' && ($receipt['storage_engine'] ?? '') === 'local') return self::identify($key);
-        if ($domain === 'https://opcaigclikeadmin.oss-cn-shenzhen.aliyuncs.com') {
-            $url = \app\common\service\app\StudioBuiltinCatalog::mediaUrl($key, 'aliyun', $domain);
-            return $url ? self::identify($url) : null;
-        }
         return null;
     }
 
-    /** The platform login does not have a tenant bucket. Its built-in branding already ships with the site. */
     public static function platformBrand(string $uri): string
     {
         $asset = self::identify($uri);
-        if (!$asset) return \app\common\service\FileService::getFileUrl($uri);
-        $file = $asset['file'] ?? '';
-        return str_starts_with($file, 'public/') && is_file(root_path().$file)
-            ? \app\common\service\FileService::format(request()->domain(), substr($file, 7)) : '';
+        return $asset ? (BuiltinMediaSource::url($asset) ?? '') : \app\common\service\FileService::getFileUrl($uri);
     }
 
     /** An unchanged form must save the same path spelling that its configuration supplied. */
     private static function references(array $asset): array
     {
         $key = $asset['key'];
-        $refs = ['url' => self::ORIGIN.'/'.$key, 'key' => $key, 'path' => '/'.$key];
+        $refs = ['url' => ($asset['origin'] ?? self::ORIGIN).'/'.$key, 'key' => $key, 'path' => '/'.$key];
         if (str_starts_with($asset['file'] ?? '', 'public/')) {
             $refs['file'] = substr($asset['file'], 7);
             $refs['public'] = '/'.$refs['file'];
@@ -152,7 +157,7 @@ final class BuiltinMediaCatalog
             if (!is_string($value) || $value === '' || in_array($field, ['uri','video_uri','storage_domain'], true)) continue;
             $start = ltrim($value)[0] ?? '';
             if ($start === '{' || $start === '[') {
-                if ($restore ? str_contains($value, 'builtinMedia') : preg_match('~myqcloud|resource|uploads~', $value)) {
+                if ($restore ? str_contains($value, 'builtinMedia') : preg_match('~myqcloud|aliyuncs|resource|uploads~', $value)) {
                     $data[$field] = self::mapJson($value, $tenant, $restore);
                 }
             } elseif ($restore) {

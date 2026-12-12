@@ -521,9 +521,8 @@ class AigcProductImageService
                 }
                 $sceneImage = (string)($template['image'] ?? '');
                 if ($requireImages && ($asset = \app\common\service\storage\BuiltinMediaCatalog::identify($sceneImage))) {
-                    $copy = \app\common\service\storage\TenantBuiltinMedia::receipt($tenantId, $asset);
-                    if (!$copy) throw new Exception('场景素材尚未同步到租户对象存储');
-                    $sceneImage = \app\common\service\storage\TenantBuiltinMedia::url($copy, $tenantId);
+                    $sceneImage = \app\common\service\storage\BuiltinMediaSource::url($asset)
+                        ?? throw new Exception('站点尚未安装该场景素材');
                 }
                 $sceneLabel = (string)($template['name'] ?? '场景模板');
             }

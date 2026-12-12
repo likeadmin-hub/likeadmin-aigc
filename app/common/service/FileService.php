@@ -44,8 +44,11 @@ class FileService
     {
         $uri = LikeAdminBrandService::assetPath($uri);
         $tenant = StorageConfigService::currentTenantId();
-        if ($tenant && $type !== 'public_path' && ($stock = \app\common\service\storage\BuiltinMediaCatalog::identify($uri))) {
-            return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock, $uri);
+        if ($stock = \app\common\service\storage\BuiltinMediaCatalog::identify($uri)) {
+            if ($type === 'public_path') return \app\common\service\storage\BuiltinMediaSource::file($stock)[0];
+            return $tenant
+                ? \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock, $uri)
+                : (\app\common\service\storage\BuiltinMediaSource::url($stock) ?? '');
         }
         if (strstr($uri, 'http://'))  return $uri;
         if (strstr($uri, 'https://')) return $uri;
@@ -79,18 +82,17 @@ class FileService
         $uri = LikeAdminBrandService::assetPath($uri);
         $localUri = self::localUriFromUrl($uri);
         $tenant = $tenantId ?? StorageConfigService::currentTenantId();
-        if ($tenant > 0) {
-            $stock = \app\common\service\storage\BuiltinMediaCatalog::fromReceipt([
-                'uri' => $uri, 'storage_scope' => $storageScope, 'storage_domain' => $storageDomain, 'storage_engine' => $storageEngine,
-            ]);
-            if ($stock) {
-                if (PHP_SAPI === 'cli' && empty(request()->host())) {
-                    $copy = \app\common\service\storage\TenantBuiltinMedia::receipt($tenant, $stock);
-                    if (!$copy) throw new \RuntimeException('内置素材尚未同步到租户对象存储');
-                    return \app\common\service\storage\TenantBuiltinMedia::url($copy, $tenant);
-                }
-                return \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock, $uri);
+        $stock = \app\common\service\storage\BuiltinMediaCatalog::fromReceipt([
+            'uri' => $uri, 'storage_scope' => $storageScope, 'storage_domain' => $storageDomain, 'storage_engine' => $storageEngine,
+        ]);
+        if ($stock) {
+            if (PHP_SAPI === 'cli' && empty(request()->host())) {
+                return \app\common\service\storage\BuiltinMediaSource::url($stock)
+                    ?? throw new \RuntimeException('站点尚未安装该内置素材');
             }
+            return $tenant > 0
+                ? \app\common\service\storage\BuiltinMediaCatalog::link($tenant, $stock, $uri)
+                : (\app\common\service\storage\BuiltinMediaSource::url($stock) ?? '');
         }
         if ($storageEngine === 'local') {
             return self::format(request()->domain() ?: $storageDomain, $localUri ?: $uri);

@@ -28,9 +28,7 @@ final class PosterRasterService
         }
         $builtin = self::builtinAsset($receipt);
         if ($builtin !== null) {
-            $copy = \app\common\service\storage\TenantBuiltinMedia::receipt($tenantId, $builtin);
-            if (!$copy) throw new RuntimeException('分销海报背景尚未同步到租户对象存储');
-            $bytes = \app\common\service\storage\ManagedStorageReader::read($copy, $tenantId, self::MAX_BYTES, (int)ceil($remaining));
+            $bytes = \app\common\service\storage\BuiltinMediaSource::read($builtin, self::MAX_BYTES);
             return self::raster($bytes);
         }
         try {
