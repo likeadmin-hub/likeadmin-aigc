@@ -152,9 +152,14 @@ final class PptSmartGroundedLayout
     {
         if (!in_array($element->tagName, ['div', 'span'], true) || $element->hasAttribute('style')) return false;
         $line = $element->firstElementChild ?? $element;
-        if ($element->childElementCount > 1 || $line->childElementCount !== 0 || $line->hasAttribute('style')) return false;
+        if ($element->childElementCount > 1 || $line->hasAttribute('style') || !self::orphan($element)) return false;
+        if ($line->tagName === 'svg') {
+            $classes = preg_split('/\s+/', trim($element->getAttribute('class')));
+            return $line->getAttribute('aria-hidden') === 'true' && in_array('pointer-events-none', $classes, true);
+        }
+        if ($line->childElementCount !== 0) return false;
         $classes = preg_split('/\s+/', trim($line->getAttribute('class')));
-        return in_array('h-px', $classes, true) && in_array('w-full', $classes, true) && self::orphan($element);
+        return in_array('h-px', $classes, true) && in_array('w-full', $classes, true);
     }
 
     private static function pruneOrphans(DOMElement $root, array &$affectedParents): bool

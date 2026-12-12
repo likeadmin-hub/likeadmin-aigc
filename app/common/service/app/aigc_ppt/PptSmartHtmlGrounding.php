@@ -139,7 +139,8 @@ REGEX;
         // elements must survive when an unrelated label is removed.
         $plain = !in_array($node->tagName, ['svg', 'g', 'defs', 'symbol', 'a'], true);
         foreach ($elements as $child) {
-            if (!preg_match(self::BLOCKS, $child->tagName) && !in_array($child->tagName, ['script', 'style'], true)) continue;
+            if (!preg_match(self::BLOCKS, $child->tagName) && !in_array($child->tagName, ['script', 'style'], true)
+                && ($child->childElementCount !== 0 || !self::matchesLabeledMeasure(trim($child->textContent), $evidence))) continue;
             $plain = false;
             break;
         }
