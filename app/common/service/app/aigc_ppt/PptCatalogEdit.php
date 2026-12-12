@@ -39,12 +39,49 @@ final class PptCatalogEdit
                 throw new InvalidArgumentException(self::SELECTION_ERROR);
             }
             $index = $patch['index'];
-            $path = self::target($patch['target']);
+            $data = str_starts_with($patch['target'], 'catalog-data:');
+            $path = $data ? substr($patch['target'], strlen('catalog-data:')) : self::target($patch['target']);
             if (isset($visited[$index][$path])) throw new InvalidArgumentException(self::SELECTION_ERROR);
             $visited[$index][$path] = true;
-            $slides[$index] = self::apply($slides[$index], $path, $patch['text'], $patch['previous']);
+            if ($data) self::editData($slides[$index]['presenton_layout'], $path, $patch['previous'], $patch['text']);
+            else $slides[$index] = self::apply($slides[$index], $path, $patch['text'], $patch['previous']);
         }
         return $slides;
+    }
+
+    /** Manual changes address existing source-data cells. The copy-editing agent has a separate text contract. */
+    private static function editData(array &$layout, string $path, string $previous, string $text): void
+    {
+        $index = '(?:0|[1-9]\d{0,3})';
+        if (strlen($path) > 240 || !preg_match("~^((?:components\.$index\.)?elements\.$index(?:\.children\.$index|\.child)*)\.(.+)$~D", $path, $parts)) {
+            throw new InvalidArgumentException(self::SELECTION_ERROR);
+        }
+        $value = &$layout;
+        foreach (explode('.', $parts[1]) as $key) {
+            if (!is_array($value) || !empty($value['decorative']) || !array_key_exists($key, $value)) throw new InvalidArgumentException(self::SELECTION_ERROR);
+            $value = &$value[$key];
+        }
+        $numeric = false;
+        if (!empty($value['decorative'])) throw new InvalidArgumentException(self::SELECTION_ERROR);
+        if (($value['type'] ?? '') === 'chart') {
+            $numeric = (bool)preg_match("~^series\.$index\.values\.$index$~D", $parts[2]);
+            $allowed = $numeric || preg_match("~^(?:categories\.$index|series\.$index\.name)$~D", $parts[2]);
+        } else {
+            $allowed = ($value['type'] ?? '') === 'table' && preg_match("~^(?:columns\.$index|rows\.$index(?:\.cells)?\.$index)\.runs\.$index\.text$~D", $parts[2]);
+        }
+        if (!$allowed) throw new InvalidArgumentException(self::SELECTION_ERROR);
+        foreach (explode('.', $parts[2]) as $key) {
+            if (!is_array($value) || !array_key_exists($key, $value)) throw new InvalidArgumentException(self::SELECTION_ERROR);
+            $value = &$value[$key];
+        }
+        if ($numeric) {
+            if (!(($value === null && $previous === '') || ((is_int($value) || is_float($value)) && is_numeric($previous) && (float)$value === (float)$previous))) throw new InvalidArgumentException(self::SELECTION_ERROR);
+            if ($text !== '' && (!is_numeric($text) || !is_finite((float)$text))) throw new InvalidArgumentException('请填写有效数值');
+            $value = $text === '' ? null : (float)$text;
+        } else {
+            if ($previous !== $value || !mb_check_encoding($text,'UTF-8') || mb_strlen($text) > 1200 || preg_match('/[\x00-\x1f\x7f]/u',$text)) throw new InvalidArgumentException(self::SELECTION_ERROR);
+            $value = $text;
+        }
     }
 
     public static function apply(array $slide, string $path, string $text, ?string $previous = null, ?string $evidence = null): array
