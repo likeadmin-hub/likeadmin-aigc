@@ -26,7 +26,7 @@ final class PptCatalogEdit
     }
 
     /** A copy is validated before the caller commits the revision. Client object edits use a bounded geometry and plain-text contract. */
-    public static function applyRows(array $slides, array $patches): array
+    public static function applyRows(array $slides, array $patches, ?callable $receipt = null): array
     {
         if (!array_is_list($patches) || $patches === [] || count($patches) > 96) {
             throw new InvalidArgumentException('请选择要保存的模板文字');
@@ -39,6 +39,13 @@ final class PptCatalogEdit
                 throw new InvalidArgumentException(self::SELECTION_ERROR);
             }
             $index = $patch['index'];
+            if ($patch['target'] === 'catalog-layout') {
+                if (isset($visited[$index])) throw new InvalidArgumentException(self::SELECTION_ERROR);
+                PptCanvasLayout::apply($slides[$index], $patch['previous'], $patch['text'], $receipt);
+                $visited[$index]['layout'] = true;
+                continue;
+            }
+            if (isset($visited[$index]['layout'])) throw new InvalidArgumentException(self::SELECTION_ERROR);
             if ($patch['target'] === 'catalog-objects') {
                 if (isset($visited[$index]['objects'])) throw new InvalidArgumentException(self::SELECTION_ERROR);
                 $visited[$index]['objects'] = true;

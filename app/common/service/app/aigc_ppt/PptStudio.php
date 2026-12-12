@@ -475,7 +475,7 @@ final class PptStudio
             $previous = self::decode($project['slides']);
             if (isset($previous[0]['html'])) return self::saveSmartHtml($project, $rows, $previous);
             if (isset($previous[0]['presenton_layout'])) {
-                $slides = PptCatalogEdit::applyRows($previous, $rows);
+                $slides = PptCatalogEdit::applyRows($previous, $rows, static fn(string $key): array => PptInput::imageReceipt($tenant,$user,$key));
                 if ($slides === $previous) return self::view($project);
                 $values = self::catalogEditValues($project, $previous, $slides) + ['attempt'=>$revision+1];
                 self::update($id, $revision, $values);

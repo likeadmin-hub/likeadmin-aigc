@@ -42,6 +42,16 @@ $slide = [
         ['type'=>'group','decorative'=>true,'children'=>[['type'=>'text','runs'=>[['text'=>'Decorative label']]]]],
     ]]], 'elements'=>[['type'=>'infographic','data'=>['items'=>[['heading'=>'Fast display','focus'=>'Navigation','value'=>120]]]]]],
 ];
+$native = $slide['presenton_layout'];
+$native['components'][0]['elements'][0]['position']['x'] = 85;
+$native['components'][0]['elements'][0]['child']['runs'][0]['text'] = 'Product facts';
+$canvasPatch = static fn(array $scene): array => [['index'=>0,'target'=>'catalog-layout','previous'=>json_encode($slide['presenton_layout']),'text'=>json_encode($scene)]];
+$persisted = PptCatalogEdit::applyRows([$slide],$canvasPatch($native))[0];
+checkCatalogEdit($persisted['presenton_layout'] === $native && $persisted['figures'] === $slide['figures'], 'Canonical scene and project receipts must round trip');
+$outside = $native;
+$outside['fonts'] = ['Example'=>'https://example.invalid/font'];
+rejectsCatalogEdit(fn()=>PptCatalogEdit::applyRows([$slide],$canvasPatch($outside)));
+
 $fields = PptCatalogEdit::fields($slide);
 checkCatalogEdit($fields[$title] === 'Product overview' && $fields[$body] === 'Result 120 Hz', 'Nested text and list paths did not resolve');
 checkCatalogEdit($fields[$chart.'.x_axis_title'] === 'Profile' && $fields[$table.'.columns.0.runs.0.text'] === 'Screen', 'Chart and table labels unavailable');
