@@ -11,6 +11,8 @@ PptPrompts::COMPOSITION incorporates four original bullets from SMART_VISUAL_EVI
 - [Smart tool definitions](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/services/chat/tools.py#L386)
 - [Upstream input models](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/services/chat/schemas.py)
 
+`standard-outline.txt`, `standard-structure.txt` and `standard-slide.txt` are the upstream Standard system prompt texts, with runtime fields mapped to PHP and editable plain text. The outline uses the original Markdown content field, projected into the existing review editor. The catalog planner keeps the selected template index for each reviewed page.
+
 `PptStandardPrompts.php` adapts Presenton's Standard outline, presentation structure, and slide content prompts at the same Apache-2.0 revision. It preserves audience-facing outlines, template layout selection by zero-based index, and per-layout content generation. It adapts the response fields to LikeAdmin's native outline and slide format and requires supplied evidence for charts and tables.
 
 - [Standard outline prompt](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/utils/llm_calls/generate_presentation_outlines.py)

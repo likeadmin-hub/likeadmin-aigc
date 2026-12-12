@@ -99,16 +99,32 @@ PROMPT,
 
     public static function contentPrompt(array $schema, array $options, array $outline, int $page, string $evidence, int $images, array $passages): array
     {
+        if ($passages) $schema = self::evidenceCapacity($schema);
         $schema['properties']['__speaker_note__'] = ['type'=>'string'];
-        $system = "Write the content of the reviewed slide in its own language. Return one JSON object following the component names, repeated groups and field types in response_schema. Apply the tone, verbosity and user instructions within each field's capacity. Use the requested visual form for this slide. Keep speaker notes plain text. Supply English image prompts for relevant photo slots within the image allowance. Keep unsupported attribution, dates, metrics and examples empty. Source fidelity takes precedence over minimum copy length.";
+        $system = PptStandardPrompts::upstream('slide', [
+            '{markdown_emphasis_rules}'=>'Use plain text for editable PowerPoint text fields.',
+            '{user_instructions}'=>'Follow the supplied instructions within the reviewed slide.',
+            '{tone_instructions}'=>'Apply the selected tone.',
+            '{verbosity_instructions}'=>'Apply the selected verbosity within the available space.',
+            '{output_fields_instructions}'=>'Return a JSON object following response_schema. Keep fields without evidence empty. Follow the image allowance.',
+        ]);
         return [
             'system'=>$system."\n".PptStandardCopy::RULES.($passages ? "\n".PptSourcePassages::RULES : ''),
             'content'=>json_encode(['slide_number'=>$page + 1, 'reviewed_slide'=>$outline,
-                'tone'=>$options['tone'] ?? '', 'verbosity'=>$options['verbosity'] ?? 'standard',
+                'slide_language'=>$options['language'] ?? 'auto', 'tone'=>$options['tone'] ?? '', 'verbosity'=>$options['verbosity'] ?? 'standard',
                 'instructions'=>$options['instructions'] ?? '', 'image_allowance'=>$images, 'source'=>$evidence,
                 'source_passages'=>$passages, 'response_schema'=>$schema], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
             'schema'=>$schema,
         ];
+    }
+
+    /** Sparse source material may fill fewer cards or use shorter copy than a template sample. */
+    private static function evidenceCapacity(array $schema): array
+    {
+        unset($schema['minLength'], $schema['minItems']);
+        foreach ($schema['properties'] ?? [] as $key=>$field) $schema['properties'][$key] = self::evidenceCapacity($field);
+        if (isset($schema['items'])) $schema['items'] = self::evidenceCapacity($schema['items']);
+        return $schema;
     }
 
     public static function fill(array $layout, array $profile, array $outline, array $response, string $evidence, int $images, array $passages = []): array

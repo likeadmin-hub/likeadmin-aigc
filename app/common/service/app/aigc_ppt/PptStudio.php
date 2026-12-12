@@ -859,8 +859,7 @@ final class PptStudio
                 if ($target >= 0) $evidence .= "\n".self::json($slides[$target])."\n".($options['edit_instruction'] ?? '');
                 $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence,$coverTitle,$passages): array {
                     if ($outlineOnly) {
-                        if ($i === 0 && $coverTitle !== '') $raw['title'] = $coverTitle;
-                        return PptStandardCopy::outline($raw, $evidence, $passages);
+                        return PptStandardCopy::reviewedOutline($raw, $evidence, $passages, $i === 0 ? $coverTitle : '');
                     }
                     if ($smart) return PptSmartComposer::page($raw,$i === 0 && !empty($options['include_title']),$evidence);
                     $plan = $requested[$i] ?? null;
@@ -941,11 +940,35 @@ final class PptStudio
                     PptWorkflow::put($id,$options);
                 }
                 if ($outlineOnly) {
-                    $generated = PptSourcePassages::completeOutline($generated, $raw, $passages, $source, !empty($options['include_title']));
+                    $missing = static function (array $pages) use ($options): array {
+                        $issues = [];
+                        $seen = [];
+                        foreach ($pages as $index=>$row) {
+                            if ($row['title'] === '' || isset($seen[$row['title']]) || ($row['summary'] === '' && ($index || empty($options['include_title'])))) {
+                                $issues[] = $index + 1;
+                            }
+                            $seen[$row['title']] = true;
+                        }
+                        return $issues;
+                    };
+                    if ($issues = $missing($generated)) {
+                        $repairUsage = [];
+                        $messages = PptStandardPrompts::outline($outlineOptions, count($generated), false, $source, $generated, [], $passages);
+                        $response = self::generate($project, 'ppt_outline', $messages['content'], static function () {}, $repairUsage,
+                            $messages['system']."\nReturn the complete outline in its requested order. Fix missing headings or evidence on pages ".implode(', ', $issues).'. Use source reference IDs for their body when supplied.');
+                        $repaired = $response['slides'] ?? [];
+                        if (!is_array($repaired) || !array_is_list($repaired) || count($repaired) !== count($generated)) {
+                            throw new RuntimeException('模型未返回完整的逐页大纲，请重试');
+                        }
+                        foreach ($issues as $number) $generated[$number - 1] = $projector($repaired[$number - 1], $number - 1);
+                        if ($missing($generated)) throw new RuntimeException('部分页面缺少可核对的内容，请补充材料或重试');
+                        self::addUsage($options, $repairUsage);
+                    }
+                    $generated = PptDeck::outline($generated);
                     $options['generated_outline'] = array_column($generated, 'summary');
                     PptWorkflow::put($id, $options);
                     $title = ($options['include_title'] ?? true) ? $generated[0]['title']
-                        : (PptStandardCopy::line(PptSourcePassages::resolve($data['title'] ?? '', $passages, 92), $evidence, 92) ?: $generated[0]['title']);
+                        : (PptStandardCopy::line($data['title'] ?? '', $evidence, 92) ?: $generated[0]['title']);
                     self::update($id,$attempt,['title' => $title,'outline' => self::json($generated),'page_count' => count($generated),'status' => 'success','phase' => '','error' => '']);
                     return true;
                 }
@@ -1144,6 +1167,23 @@ final class PptStudio
         });
     }
 
+    private static function catalogResponse(array $project, array $messages, callable $onEvent, array &$usage): array
+    {
+        $schema = $messages['schema'];
+        $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
+        $format = PptStandardSchema::responseFormat($schema, $model);
+        $issue = '';
+        for ($attempt = 0; $attempt < 3; ++$attempt) {
+            $callUsage = [];
+            $system = $messages['system'].($issue === '' ? '' : "\nCorrect the previous response: ".$issue);
+            $row = self::generate($project, 'ppt_content', $messages['content'], $onEvent, $callUsage, $system, $format);
+            foreach ($callUsage as $key=>$value) $usage[$key] = ($usage[$key] ?? 0) + $value;
+            $issue = PptStandardSchema::violation($row, $schema, 'response');
+            if ($issue === '') return $row;
+        }
+        throw new RuntimeException('模型未能返回符合所选模板的数据，请重试。'.$issue);
+    }
+
     private static function generateCatalogPage(array $project, array $options, string $source): bool
     {
         $id = (int)$project['id'];
@@ -1176,21 +1216,25 @@ final class PptStudio
                 return $profile;
             }, $profiles);
             $messages = PptStandardPrompts::structure($options, $outline, $choices, $source, (int)($options['auto_images']['limit'] ?? 0));
-            $plan = self::generate($project, 'ppt_content', $messages['content'], $onEvent, $usage, $messages['system']);
+            $messages['schema'] = ['type'=>'object', 'required'=>['slides'], 'properties'=>['slides'=>[
+                'type'=>'array', 'minItems'=>count($outline), 'maxItems'=>count($outline),
+                'items'=>['type'=>'integer', 'minimum'=>0, 'maximum'=>count($profiles)-1],
+            ]]];
+            // This template path only consumes layout indices.
+            $messages['system'] .= "\nOnly return the slides array in the response object.";
+            $plan = self::catalogResponse($project, $messages, $onEvent, $usage);
             $fallbacks = array_values(array_filter($profiles, static fn(array $profile): bool => $profile['role'] === 'content'
                 && !in_array($profile['layout'], ['chart', 'table'], true))) ?: $profiles;
             $roles = [];
             foreach ($profiles as $profile) $roles[$profile['role']] ??= $profile;
             $selected = [];
             foreach ($outline as $index => $row) {
-                $choice = $plan['slides'][$index] ?? null;
-                $profile = (is_int($choice) ? ($profiles[$choice] ?? null) : null) ?? $fallbacks[$index % count($fallbacks)];
+                $profile = $profiles[$plan['slides'][$index]];
                 if ($index === 0 && !empty($options['include_title'])) $profile = $roles['cover'] ?? $profile;
                 elseif (!empty($options['include_toc']) && $index < (int)!empty($options['include_title']) + ($options['toc_count'] ?? 1)) $profile = $roles['toc'] ?? $profile;
                 elseif ($profile['role'] === 'toc') $profile = $fallbacks[$index % count($fallbacks)];
                 $selected[] = $profile;
             }
-            $selected = PptStandardDataPlan::apply($selected, $profiles, $outline, $evidence, $options);
             $layoutIds = array_column($selected, 'id');
             foreach ($selected as $index => $profile) {
                 $outline[$index]['layout'] = $index === 0 && !empty($options['include_title']) ? 'cover' : $profile['layout'];
@@ -1209,14 +1253,12 @@ final class PptStudio
         if (!isset($outline[$page], $run['catalog_layouts'][$page])) throw new InvalidArgumentException('模板版式与大纲页数不一致');
         $layout = PptTemplateCatalog::layout($key, $run['catalog_layouts'][$page], true);
         $review = $run['reviewed_edits'][$page] ?? '';
-        $passages = PptSourcePassages::collect($options, $source, $review);
+        $passages = PptSourcePassages::forPage(PptSourcePassages::collect($options, $source, $review), $outline[$page]);
         $evidence .= "\n".$review;
         $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
         $contract = PptTemplateCatalog::contentContract($key, $layout['id']);
         $messages = PptCatalogSlide::contentPrompt($contract['schema'], $options, $outline[$page], $page, $evidence, $remaining, $passages);
-        $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
-        $format = PptStandardSchema::responseFormat($messages['schema'], $model);
-        $raw = self::generate($project, 'ppt_content', $messages['content'], $onEvent, $usage, $messages['system'], $format);
+        $raw = self::catalogResponse($project, $messages, $onEvent, $usage);
         $layout = PptTemplateContent::hydrate($layout, $raw, $contract);
         $profile = PptCatalogSlide::profile($layout);
         $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages);

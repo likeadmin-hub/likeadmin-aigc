@@ -64,7 +64,7 @@ TEXT;
         $safe = [];
         foreach ($items as $item) {
             $phrase = trim((string)preg_replace(self::DIRECTIVE, '', trim($item)));
-            if ($phrase === '' || preg_match(self::META, $phrase)) continue;
+            if ($phrase === '' || preg_match(self::META, $phrase) || PptSourcePassages::productionInstruction($phrase)) continue;
             if (array_diff(self::numbers($phrase), $allowed) || array_diff(self::writtenMeasures($phrase), $allowedMeasures)) continue;
             $exact = self::canonical($phrase);
             $statedGoal = preg_match('/^(?:目标是|目標是|设计目标是|the goal is to|we aim to)[^，,；;。!?]+[。.!！]?$/iuD', $phrase);
@@ -81,6 +81,24 @@ TEXT;
         // Prefer complete sentences when several individually valid statements exceed a slot.
         while (count($safe) > 1 && mb_strlen(implode("\n", $safe)) > $max) array_pop($safe);
         return mb_strlen(implode("\n", $safe)) <= $max ? implode("\n", $safe) : '';
+    }
+
+    /** Convert the upstream Markdown outline into the editor's existing title and summary fields. */
+    public static function reviewedOutline(array $raw, string $evidence, array $passages, string $coverTitle = ''): array
+    {
+        $heading = $raw['title'] ?? '';
+        $body = $raw['summary'] ?? '';
+        if (is_string($raw['content'] ?? null)) {
+            $lines = preg_split('/\R/u', trim($raw['content']), 2);
+            $heading = preg_replace('/^#{1,6}\s*/u', '', $lines[0]);
+            $body = $lines[1] ?? '';
+        }
+        $heading = is_string($heading) ? trim($heading) : '';
+        $heading = PptSourcePassages::resolve($heading, $passages, 100) ?: $heading;
+        $heading = self::line($coverTitle ?: $heading, $evidence, 100);
+        $body = is_string($body) ? preg_replace('/^\s*[-*•]\s+/mu', '', $body) : '';
+        $summary = self::line(PptSourcePassages::resolve($body, $passages, 500), $evidence);
+        return ['title'=>$heading, 'summary'=>$summary, 'layout'=>'list'];
     }
 
     public static function outline(array $raw, string $evidence, array $passages = []): array

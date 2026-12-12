@@ -29,7 +29,7 @@ final class PptSourcePassages
         foreach (preg_split('/\R/u', $material) ?: [] as $line) {
             if (str_contains($line, '|') || str_contains($line, "\t")) continue;
             foreach (self::sentences($line) as $sentence) {
-                if ($sentence !== '' && mb_strlen($sentence) <= 1500) $entries[] = $sentence;
+                if ($sentence !== '' && mb_strlen($sentence) <= 1500 && !self::productionInstruction($sentence)) $entries[] = $sentence;
             }
         }
         foreach (PptStandardEvidence::tables($material) as $table) {
@@ -45,12 +45,26 @@ final class PptSourcePassages
         $passages = [];
         $length = 0;
         foreach (array_unique($entries) as $entry) {
-            if ($entry === '' || mb_strlen($entry) > 1500) continue;
+            if ($entry === '' || mb_strlen($entry) > 1500 || self::productionInstruction($entry)) continue;
             $length += mb_strlen($entry);
             if ($length > 16000 || count($passages) >= 400) break;
             $passages['@'.(count($passages) + 1)] = $entry;
         }
         return $passages;
+    }
+
+    public static function forPage(array $passages, array $outline): array
+    {
+        if (!$passages) return [];
+        $reviewed = trim($outline['title']."\n".($outline['summary'] ?? ''));
+        $relevant = array_filter($passages, static fn(string $line): bool => str_contains($reviewed, $line));
+        // Older drafts and user edits can contain a paraphrase rather than a source reference.
+        return $relevant ?: $passages;
+    }
+
+    public static function productionInstruction(string $line): bool
+    {
+        return (bool)preg_match('~(?:^(?:请|請|帮我|幫我|please\s+)?(?:制作|製作|生成|撰写|撰寫|设计|設計|create|generate|make|prepare)\s*.{0,30}(?:演示稿|演示文稿|幻灯片|簡報|slides?\b|presentation\b|deck\b)|^(?:只|仅|僅)(?:使用|依据|根據|根据|引用).{0,18}(?:事实|事實|材料|资料|資料|数据|數據)|(?:不需要|不要|不使用|无需|無需).{0,6}(?:外部|额外|額外)?(?:配图|插图|圖片|图片)|^(?:use only|only use)\s+(?:the\s+)?(?:following|supplied|provided|source)\b|^(?:do not|don.t|no)\s+(?:use\s+)?(?:external\s+)?images?\b)~iu', trim($line));
     }
 
     public static function resolve(mixed $value, array $passages, int $max): string

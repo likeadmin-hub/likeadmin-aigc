@@ -156,20 +156,24 @@ final class PptStandardSchema
         return $row;
     }
 
-    private static function violation(mixed $value, array $shape, string $path): string
+    public static function violation(mixed $value, array $shape, string $path): string
     {
-        switch ($shape['type']) {
+        if (array_key_exists('const', $shape) && $value !== $shape['const']) return "{$path} needs its declared constant value.";
+        switch ($shape['type'] ?? '') {
             case 'string':
                 if (!is_string($value) || mb_strlen(trim($value)) < ($shape['minLength'] ?? 0)
                     || mb_strlen($value) > ($shape['maxLength'] ?? PHP_INT_MAX)
                     || (isset($shape['enum']) && !in_array($value, $shape['enum'], true))) break;
                 return '';
+            case 'integer':
+                if (!is_int($value)) break;
+                // Both numeric types share their range constraints.
             case 'number':
-                if (self::isNumber($value)) return '';
+                if (self::isNumber($value) && $value >= ($shape['minimum'] ?? -INF) && $value <= ($shape['maximum'] ?? INF)) return '';
                 break;
             case 'object':
                 if (!is_array($value)) break;
-                foreach ($shape['required'] as $key) {
+                foreach ($shape['required'] ?? [] as $key) {
                     if (!array_key_exists($key, $value)) return "{$path}.{$key} is required by the selected layout.";
                 }
                 foreach ($value as $key=>$item) {
@@ -179,7 +183,7 @@ final class PptStandardSchema
                 }
                 return '';
             case 'array':
-                if (!is_array($value) || !array_is_list($value) || count($value) < $shape['minItems'] || count($value) > $shape['maxItems']) break;
+                if (!is_array($value) || !array_is_list($value) || count($value) < ($shape['minItems'] ?? 0) || count($value) > ($shape['maxItems'] ?? PHP_INT_MAX)) break;
                 foreach ($value as $index=>$item) {
                     $error = self::violation($item, $shape['items'], "{$path}[{$index}]");
                     if ($error !== '') return $error;

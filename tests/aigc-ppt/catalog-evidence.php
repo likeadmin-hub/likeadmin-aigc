@@ -135,3 +135,14 @@ $rootLayout = ['id'=>'root-copy', 'components'=>[], 'elements'=>[['type'=>'text'
 $rootSlide = PptCatalogSlide::fill($rootLayout, PptCatalogSlide::profile($rootLayout), ['title'=>'馆藏查询'], [], '馆藏查询', 0);
 expectCatalogEvidence($rootSlide['presenton_layout']['elements'][0]['runs'][0]['text'] === '馆藏查询',
     'Top-level template elements receive the same source projection as components.');
+
+
+$brief = "制作三页中文演示稿，依次说明场馆、到访人数和开放安排。只使用以下事实，保留单位，不需要外部图片。\n馆周二开放。\n区域|到访人数\n东区|12\n西区|16";
+$passages = \app\common\service\app\aigc_ppt\PptSourcePassages::collect(['original_prompt'=>$brief], $brief);
+$ref = array_search('馆周二开放。', $passages, true);
+$page = PptStandardCopy::reviewedOutline(['content'=>"## 开放安排\n- ".$ref], $brief, $passages);
+expectCatalogEvidence($page['title'] === '开放安排' && $page['summary'] === '馆周二开放。'
+    && !str_contains(implode("\n", $passages), '只使用以下') && !str_contains(implode("\n", $passages), '制作三页'),
+    'An authored section survives source checking and creation instructions are excluded from audience copy.');
+expectCatalogEvidence(\app\common\service\app\aigc_ppt\PptSourcePassages::forPage($passages, $page) === [$ref=>'馆周二开放。'],
+    'A schedule page cannot reuse an unrelated attendance series.');
