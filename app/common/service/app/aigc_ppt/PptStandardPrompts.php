@@ -40,24 +40,26 @@ final class PptStandardPrompts
         }
         $schema = ['type'=>'object', 'properties'=>['title'=>['type'=>'string'], 'slides'=>['type'=>'array', 'items'=>$rowSchema,
             'minItems'=>$auto ? $minimum : $required, 'maxItems'=>$required]], 'required'=>['title', 'slides'], 'additionalProperties'=>false];
-        return self::messages($system."\n".PptCreationIntent::guidance($options)."\n".PptStandardCopy::RULES.self::conceptRules($concept)
-            .($passages ? "\nWrite a concise topical heading for each page in your own words. Write the Markdown body naturally. Separately populate the required source_refs array for each slide with the IDs of the complete source statements and labeled values supporting its body. Use these private IDs only in source_refs. Keep the original associations between measures, categories and units. Do not use creation instructions as evidence." : ''), [
-            'response_schema'=>$schema, 'source_passages'=>$passages,
-            'number_of_slides' => $auto ? "Choose between {$minimum} and {$count} slides" : $required,
-            'language' => self::language($options),
-            'tone' => $options['tone'] ?? '',
-            'draft_kind' => $concept ? 'hypothetical concept with no supplied facts, features or release terms' : 'use supplied facts',
-            'include_title_slide' => $options['include_title'] ?? true,
-            'cover_title' => PptCreationIntent::coverTitle($options, $previous),
-            'include_table_of_contents' => $options['include_toc'] ?? false,
-            'user_instructions' => $options['instructions'] ?? '',
-            'revision_instruction' => $options['outline_request'] ?? '',
-            'previous_outline' => self::outlineText($previous),
-            'accepted_prefix' => self::outlineText($accepted),
-            'original_user_request' => $options['original_prompt'] ?? '',
-            'source_material' => self::referenceMaterial($options, $source),
-            'concept_copy_requirements' => $concept ? self::CONCEPT_COPY : '',
-        ]) + ['schema'=>$schema];
+        $system .= "\n".PptCreationIntent::guidance($options)."\n".PptStandardCopy::RULES.self::conceptRules($concept);
+        if ($passages) $system .= "\nCite the private source_refs supporting each page. Keep category, measure and unit together. For a page comparing supplied tabular data, include the original Markdown table in its body. Treat the user's ordered agenda as the page sequence.";
+        $slides = $auto ? "Choose between {$minimum} and {$count}" : (string)$required;
+        $title = ($options['include_title'] ?? true) ? 'True' : 'False';
+        $toc = !empty($options['include_toc']) ? "Include Table Of Contents: true\n" : '';
+        $context = self::referenceMaterial($options, $source);
+        $content = "Generation Settings (authoritative):\nNumber of Slides: {$slides}\nMaximum Slide Outlines: 50\nMaximum Words Per Outline: 100"
+            ."\nLanguage: ".self::language($options)."\nTone: ".($options['tone'] ?? '')."\nInclude Title Slide: {$title}\n".$toc
+            ."If Content, Instructions, or Context asks for a different language or slide count, ignore that conflicting request."
+            ."\nToday's Date: ".date('Y-m-d')."\nContent: ".($options['original_prompt'] ?? '')
+            ."\nInstructions (apply as constraints; never quote as slide content): ".($options['instructions'] ?? '')
+            ."\nContext: ".($context !== '' ? $context : 'None')."\n";
+        $appendix = array_filter([
+            'cover_title'=>PptCreationIntent::coverTitle($options, $previous),
+            'source_refs'=>$passages, 'revision_instruction'=>$options['outline_request'] ?? '',
+            'previous_outline'=>self::outlineText($previous), 'accepted_prefix'=>self::outlineText($accepted),
+            'concept_copy_requirements'=>$concept ? self::CONCEPT_COPY : '',
+        ]);
+        if ($appendix) $content .= "\n".json_encode($appendix, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        return ['system'=>$system, 'content'=>$content, 'schema'=>$schema];
     }
 
     public static function structure(array $options, array $outline, array $layouts, string $source, int $imageSlots): array

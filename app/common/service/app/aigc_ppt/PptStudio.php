@@ -1075,6 +1075,8 @@ final class PptStudio
         $review = $run['reviewed_edits'][$page] ?? '';
         $passages = PptSourcePassages::collect($options, $source, $review);
         $evidence .= "\n".$review;
+        // Only the approved page and its cited material belong in the page-writing and review calls.
+        $pageEvidence = $passages ? implode("\n", $passages)."\n".$outline[$page]['summary'] : $evidence;
         $sourceData = in_array($plan['layout'], ['chart', 'table'], true)
             ? PptStandardEvidence::nativeExhibit(PptStandardEvidence::exhibits($plan, $evidence), $plan['layout']) : [];
         $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence, '', $passages);
@@ -1255,7 +1257,7 @@ final class PptStudio
         $evidence .= "\n".$review;
         $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
         $contract = PptTemplateCatalog::contentContract($key, $layout['id']);
-        $messages = PptCatalogSlide::contentPrompt($contract['schema'], $options, $outline[$page], $page, $evidence, $remaining, $passages);
+        $messages = PptCatalogSlide::contentPrompt($contract['schema'], $options, $outline[$page], $page, $pageEvidence, $remaining, $passages);
         $raw = self::catalogResponse($project, $messages, $onEvent, $usage);
         $steps = PptCatalogFit::steps($outline[$page], $passages);
         if ($steps) $raw = PptCatalogFit::stepItems($raw, $contract['schema'], $steps);
@@ -1266,13 +1268,13 @@ final class PptStudio
             $readings = PptCatalogCopyReview::readings(trim($source."\n".$review));
             $fields = PptCatalogSlide::reviewFields($layout, $profile);
             $fields['notes'] = ['type'=>'text','name'=>'speaker_notes','max'=>960,'draft'=>$raw['__speaker_note__'] ?? ''];
-            $check = PptCatalogCopyReview::prompt($fields, $outline[$page], $references, $options['language'] ?? 'auto');
+            $check = PptCatalogCopyReview::prompt($fields, $outline[$page], $passages, $options['language'] ?? 'auto');
             $checkUsage = [];
             $result = self::generate($project, 'ppt_content', $check['content'], $onEvent, $checkUsage, $check['system'], ['type'=>'json_object']);
             foreach ($checkUsage as $key=>$amount) $usage[$key] = ($usage[$key] ?? 0) + $amount;
             foreach ($fields as $idSlot=>$field) {
                 if ($field['type'] !== 'text') continue;
-                $copy = PptCatalogCopyReview::checked($result['fields'][$idSlot] ?? null, $field, $references, $readings);
+                $copy = PptCatalogCopyReview::checked($result['fields'][$idSlot] ?? null, $field, $passages, $readings);
                 if ($copy !== '') $reviewedText[$idSlot] = $copy;
             }
         }
