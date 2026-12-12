@@ -101,12 +101,14 @@ PROMPT,
         $values = is_array($response['values'] ?? null) ? $response['values'] : array_intersect_key($response, $profile['fields']);
         $subtitle = PptStandardCopy::line($outline['summary'] ?? '', $evidence, 200);
         $title = PptStandardCopy::outline($outline, $evidence)['title'];
+        $dataSlots = array_count_values(array_column($profile['fields'], 'type'));
+        $exhibits = isset($dataSlots['chart']) || isset($dataSlots['table']) ? PptStandardEvidence::exhibits($outline, $evidence) : [];
         $bodyUsed = false;
         $figures = [];
         $cover = ($outline['layout'] ?? $profile['layout']) === 'cover';
         $hasPlannedCoverImage = $cover && array_filter($profile['fields'], static fn(array $field): bool =>
             $field['type'] === 'image' && self::imageBrief($values[$field['id']] ?? null) !== '');
-        $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $evidence, $title, $subtitle, $cover, $hasPlannedCoverImage, &$bodyUsed, &$figures, &$images): array {
+        $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $evidence, $exhibits, $dataSlots, $title, $subtitle, $cover, $hasPlannedCoverImage, &$bodyUsed, &$figures, &$images): array {
             $field = $profile['fields'][$slot] ?? null;
             $type = $element['type'] ?? '';
             if (!$field) {
@@ -143,19 +145,21 @@ PROMPT,
                 }
             } elseif ($type === 'chart') {
                 $data = self::chart($value, $evidence);
-                if (!$data['series']) {
-                    $original = PptStandardEvidence::catalogChart($title, $evidence);
-                    if ($original && (($element['chart_type'] ?? '') !== 'scatter' || !array_filter($original['categories'], static fn(string $value): bool => !is_numeric($value)))) {
-                        $data = $original;
-                        $element['title'] = $original['label'];
-                    }
+                $original = $exhibits['chart'];
+                if ($original && $dataSlots['chart'] === 1 && count($data['series']) <= 1) {
+                    $data = $original;
+                    // PowerPoint's embedded workbook also needs the unit when the source cells carry it.
+                    $data['series'][0]['name'] = $data['label'];
+                }
+                if (($element['chart_type'] ?? '') === 'scatter' && array_filter($data['categories'], static fn(string $v): bool => !is_numeric($v))) {
+                    $data = ['categories'=>[], 'series'=>[]];
                 }
                 unset($element['x_axis_title'], $element['y_axis_title']);
                 $element['title'] = $data['label'] ?? '';
                 $element['categories'] = $data['categories'];
                 $element['series'] = $data['series'];
             } elseif ($type === 'table') {
-                $rows = self::table($value, $evidence) ?: PptStandardEvidence::catalogTable($title, $evidence);
+                $rows = $exhibits['table'] ?: self::table($value, $evidence);
                 $element['columns'] = self::cells($element['columns'] ?? [], $rows[0] ?? []);
                 $sourceStyle = $element['rows'][0] ?? [];
                 $rowStyles = is_array($sourceStyle['cells'] ?? null) ? $sourceStyle['cells'] : $sourceStyle;
@@ -239,6 +243,9 @@ PROMPT,
             $series[] = ['name'=>PptDeck::text($row['name'], 65), 'values'=>array_map('floatval', array_values($row['values']))];
         }
         if (!$series) return $empty;
+        if (PptStandardEvidence::hasSourceTable($evidence)) {
+            return PptStandardEvidence::sourceSeries(array_column($series, 'name'), $categories, $evidence) ?: $empty;
+        }
         $points = array_map(static fn(string $label, float $n): array => ['label'=>$label, 'value'=>$n], $categories, $series[0]['values']);
         $data = ['chart'=>$points, 'series'=>$series];
         if (PptStandardEvidence::issue($data, 'chart', $evidence) !== '') {

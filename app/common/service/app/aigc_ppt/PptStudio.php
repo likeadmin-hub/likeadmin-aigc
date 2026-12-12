@@ -933,11 +933,14 @@ final class PptStudio
         $warning = '';
         $plan['layout'] = $profile['layout'];
         $evidence .= "\n".($run['reviewed_edits'][$page] ?? '');
+        $sourceData = in_array($plan['layout'], ['chart', 'table'], true)
+            ? PptStandardEvidence::nativeExhibit(PptStandardEvidence::exhibits($plan, $evidence), $plan['layout']) : [];
         $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence);
         $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
         $format = PptStandardSchema::responseFormat($prompt['schema'], $model);
         $raw = self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $usage, $prompt['system'], $format);
         $raw = PptStandardSchema::normalize($raw, $profile, $evidence);
+        if ($sourceData && count((array)($raw['series'] ?? [])) <= 1) $raw = array_replace($raw, $sourceData);
         $content = PptStandardCopy::page($raw, $evidence);
         $issue = PptStandardSchema::issue($raw, $content, $profile, $evidence);
         if ($issue !== '') {
@@ -945,17 +948,21 @@ final class PptStudio
             $prompt = PptStandardPrompts::slide($options, $plan, $page, $profile, $evidence, $issue);
             $raw = self::generate($project, 'ppt_content', $prompt['content'], $onEvent, $repairUsage, $prompt['system'], $format);
             $raw = PptStandardSchema::normalize($raw, $profile, $evidence);
+            if ($sourceData && count((array)($raw['series'] ?? [])) <= 1) $raw = array_replace($raw, $sourceData);
             $repair = PptStandardCopy::page($raw, $evidence);
             if (PptStandardSchema::issue($raw, $repair, $profile, $evidence) === '') {
                 $content = $repair;
             } else {
                 $content = PptStandardCopy::fallback($content, $repair, $plan, $evidence);
-                $sourceTable = $plan['layout'] === 'table' ? PptStandardEvidence::singleTable($evidence) : [];
-                if ($sourceTable) {
-                    $warning = 'source_table';
-                    $content['rows'] = $sourceTable;
-                    // The original table provides the evidence even if generated interpretation did not pass.
+                $original = $sourceData;
+                if (!$original && $plan['layout'] === 'table') {
+                    $table = PptStandardEvidence::singleTable($evidence);
+                    if ($table) $original = ['rows'=>$table];
+                }
+                if ($original) {
+                    $content = array_replace($content, $original);
                     $plan['summary'] = '';
+                    if ($plan['layout'] === 'table') $warning = 'source_table';
                 } else {
                     $warning = 'layout_fallback';
                     if (in_array($plan['layout'], ['chart', 'table'], true) && !PptStandardCopy::fallbackEvidence($plan['summary'], $evidence)) {
@@ -1058,18 +1065,21 @@ final class PptStudio
             $roles = [];
             foreach ($profiles as $profile) $roles[$profile['role']] ??= $profile;
             $last = count($outline) - 1;
-            $layoutIds = [];
-            foreach ($outline as $index => &$row) {
+            $selected = [];
+            foreach ($outline as $index => $row) {
                 $choice = $plan['slides'][$index] ?? null;
                 $profile = (is_int($choice) ? ($profiles[$choice] ?? null) : null) ?? $fallbacks[$index % count($fallbacks)];
                 if ($index === 0 && !empty($options['include_title'])) $profile = $roles['cover'] ?? $profile;
                 elseif ($index === (int)!empty($options['include_title']) && !empty($options['include_toc'])) $profile = $roles['toc'] ?? $profile;
                 elseif ($index === $last && isset($roles['closing'])) $profile = $roles['closing'];
                 elseif ($profile['role'] !== 'content') $profile = $fallbacks[$index % count($fallbacks)];
-                $layoutIds[] = $profile['id'];
-                $row['layout'] = $index === 0 && !empty($options['include_title']) ? 'cover' : $profile['layout'];
+                $selected[] = $profile;
             }
-            unset($row);
+            $selected = PptStandardDataPlan::apply($selected, $profiles, $outline, $evidence, $options);
+            $layoutIds = array_column($selected, 'id');
+            foreach ($selected as $index => $profile) {
+                $outline[$index]['layout'] = $index === 0 && !empty($options['include_title']) ? 'cover' : $profile['layout'];
+            }
             return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;
                 $settings = PptWorkflow::get($id);
@@ -1172,7 +1182,7 @@ final class PptStudio
         if ($remaining > 0 && !$sequence) {
             $plan = self::fillVisualProfiles($plan, $body, $outline, $remaining, !empty($options['include_toc']));
         }
-        return $plan;
+        return $sequence ? $plan : PptStandardDataPlan::apply($plan, $body, $outline, $evidence, $options);
     }
 
     private static function fillVisualProfiles(array $plan, array $catalog, array $outline, int $remaining, bool $toc): array

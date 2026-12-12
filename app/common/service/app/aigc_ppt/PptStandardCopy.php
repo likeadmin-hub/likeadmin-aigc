@@ -67,7 +67,8 @@ TEXT;
             if ($phrase === '' || preg_match(self::META, $phrase)) continue;
             if (array_diff(self::numbers($phrase), $allowed) || array_diff(self::writtenMeasures($phrase), $allowedMeasures)) continue;
             $exact = self::canonical($phrase);
-            $sourceRequired = preg_match(self::STRONGER_CLAIM, $phrase) || preg_match(self::PROOF_REQUIRED, $phrase)
+            $statedGoal = preg_match('/^(?:目标是|目標是|设计目标是|the goal is to|we aim to)[^，,；;。!?]+[。.!！]?$/iuD', $phrase);
+            $sourceRequired = (preg_match(self::STRONGER_CLAIM, $phrase) && !$statedGoal) || preg_match(self::PROOF_REQUIRED, $phrase)
                 || ((preg_match(self::ASSERTION, $phrase) || preg_match(self::CAPABILITY_OUTCOME, $phrase))
                     && !preg_match(self::PROPOSAL, $phrase));
             if ($sourceRequired && (!in_array($exact, $statements, true) || mb_strlen($phrase) > $max)) {

@@ -84,3 +84,26 @@ expectCatalogEvidence(PptStandardCopy::line('The system never transmits records.
     && PptStandardCopy::line('无需预约。', '部分时段无需预约。') === ''
     && PptStandardCopy::line('部分时段无需预约。', '部分时段无需预约。') === '部分时段无需预约。',
     'Missing evidence, topic-only input and stripped qualifications must be distinguished from a sourced claim.');
+
+$source = "District\tVisitors\tHours\nNorth\t0\t8 h\nSouth\t43\t9 h\n\nRoom\tCapacity\nA\t4\nB\t8";
+$outline = [
+    ['title'=>'District visitors'], ['title'=>'Opening', 'summary'=>'Visitors by district'],
+    ['title'=>'District hours and visitors'], ['title'=>'Room capacity'], ['title'=>'Acknowledgments'],
+];
+$list = ['id'=>'list','role'=>'content','layout'=>'list'];
+$chart = ['id'=>'comparison','role'=>'content','layout'=>'chart','fields'=>[['type'=>'chart','chart_type'=>'bar']]];
+$table = ['id'=>'original','role'=>'content','layout'=>'table'];
+$plan = \app\common\service\app\aigc_ppt\PptStandardDataPlan::apply(array_fill(0, 5, $list), [$list,$chart,$table], $outline, $source, ['include_title'=>true]);
+expectCatalogEvidence(array_column($plan, 'layout') === ['list','chart','table','chart','list'], 'Use named source exhibits even when the provider planned only text.');
+$chartNode = ['type'=>'chart', 'chart_type'=>'bar', 'title'=>'Old label'];
+$fixture = ['id'=>'data','components'=>[['elements'=>[$chartNode]]]];
+$filled = PptCatalogSlide::fill($fixture, PptCatalogSlide::profile($fixture), ['title'=>'Opening hours'],
+    ['values'=>['slot-1'=>['categories'=>['South','North'],'series'=>[['name'=>'Hours','values'=>[8,9]]]]]], $source, 0);
+$node = $filled['presenton_layout']['components'][0]['elements'][0];
+expectCatalogEvidence($node['categories'] === ['North','South'] && $node['series'] === [['name'=>'Hours (h)','values'=>[8.0,9.0]]],
+    'A valid source measure wins over model values and model ordering, including the unit in the workbook header.');
+expectCatalogEvidence(Evidence::sourceSeries(['Hours'], ['North','South'], "District\tHours\nNorth\t1 h\nSouth\t30 min") === []
+    && Evidence::sourceSeries(['Visitors','Hours'], ['North','South'], $source) === [], 'Do not plot mixed units on a shared axis.');
+expectCatalogEvidence(Evidence::catalogTable('District', "District\tHours\tOpen\nNorth\t\tYes\nSouth\t0\tNo") === [
+    ['District','Hours','Open'], ['North','','Yes'], ['South','0','No'],
+], 'Keep blank table cells distinct from measured zero.');

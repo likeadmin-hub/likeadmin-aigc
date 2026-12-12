@@ -49,10 +49,14 @@ final class PptStandardEvidence
             }
         }
         if (count($matches) !== 1) return [];
-        [[$table, $column]] = $matches;
+        return self::chartColumn(...$matches[0]);
+    }
+
+    private static function chartColumn(array $table, int $column): array
+    {
         $rows = array_slice($table, 1);
         $categories = array_column($rows, 0);
-        if (count($categories) < 2 || count($categories) > 14 || count($categories) !== count(array_unique($categories))) return [];
+        if (in_array('', $categories, true) || count($categories) < 2 || count($categories) > 14 || count($categories) !== count(array_unique($categories))) return [];
         $values = [];
         $unit = null;
         foreach ($rows as $row) {
@@ -68,8 +72,34 @@ final class PptStandardEvidence
         return ['categories'=>$categories, 'series'=>[['name'=>$heading, 'values'=>$values]], 'label'=>$label];
     }
 
+    /** Recover one or more model-selected series only when all point to the same source matrix and unit. */
+    public static function sourceSeries(array $names, array $categories, string $evidence): array
+    {
+        if (!$names || count(array_unique($names)) !== count($names)) return [];
+        $matches = [];
+        foreach (self::tables($evidence) as $original) {
+            foreach ([$original, self::transpose($original)] as $table) {
+                if ($categories !== array_column(array_slice($table, 1), 0)) continue;
+                $series = [];
+                $units = [];
+                foreach ($names as $name) {
+                    $indices = array_keys(array_slice($table[0], 1, null, true), $name, true);
+                    if (count($indices) !== 1) continue 2;
+                    $chart = self::chartColumn($table, $indices[0]);
+                    if (!$chart) continue 2;
+                    $units[] = self::headingUnit($chart['label']);
+                    $series[] = ['name'=>$chart['label'], 'values'=>$chart['series'][0]['values']];
+                }
+                if (count(array_unique($units)) === 1) $matches[] = [
+                    'categories'=>$categories, 'series'=>$series, 'label'=>count($series) === 1 ? $series[0]['name'] : '',
+                ];
+            }
+        }
+        return count($matches) === 1 ? $matches[0] : [];
+    }
+
     /** Use source order and cells. Never choose arbitrarily between different matching tables. */
-    public static function catalogTable(string $title, string $evidence, int $rowLimit = 13, int $columnLimit = 9): array
+    public static function catalogTable(string $title, string $evidence, int $rowLimit = 13, int $columnLimit = 9, bool $requireMatch = false): array
     {
         $tables = self::tables($evidence);
         $matches = array_values(array_filter($tables, static function (array $table) use ($title): bool {
@@ -78,7 +108,7 @@ final class PptStandardEvidence
             }
             return false;
         }));
-        if (!$matches) $matches = $tables;
+        if (!$matches && !$requireMatch) $matches = $tables;
         if (count($matches) !== 1) return [];
         [$table] = $matches;
         if (count($table) > $rowLimit || count($table[0]) > $columnLimit) return [];
@@ -88,6 +118,37 @@ final class PptStandardEvidence
             }
         }
         return $table;
+    }
+
+    /** A title can identify a measure even when the summary mentions other columns for context. */
+    public static function exhibits(array $outline, string $evidence): array
+    {
+        $title = (string)($outline['title'] ?? '');
+        $topic = $title."\n".($outline['summary'] ?? '');
+        return [
+            'chart'=>self::catalogChart($title, $evidence) ?: self::catalogChart($topic, $evidence),
+            'table'=>self::catalogTable($title, $evidence, 13, 9, true) ?: self::catalogTable($topic, $evidence, 13, 9, true),
+        ];
+    }
+
+    /** Convert source data only when it fits the historical native page contract without truncation. */
+    public static function nativeExhibit(array $data, string $layout): array
+    {
+        if ($layout === 'table') {
+            $rows = $data['table'];
+            if (!$rows || count($rows) > 5 || count($rows[0]) > 4
+                || array_filter(array_merge(...$rows), static fn(string $v): bool => $v === '' || mb_strlen($v) > 30)) return [];
+            return ['rows'=>$rows];
+        }
+        $chart = $data['chart'];
+        if ($layout !== 'chart' || !$chart || count($chart['categories']) > 8
+            || array_filter($chart['categories'], static fn(string $v): bool => mb_strlen($v) > 21)
+            || mb_strlen($chart['series'][0]['name']) > 40) return [];
+        return [
+            'chart'=>array_map(static fn(string $label, float $value): array => ['label'=>$label, 'value'=>$value],
+                $chart['categories'], $chart['series'][0]['values']),
+            'series'=>$chart['series'], 'unit'=>self::headingUnit($chart['label']), 'source_label'=>'',
+        ];
     }
 
     private static function matchesCatalogHeading(string $title, string $heading): bool
@@ -101,7 +162,10 @@ final class PptStandardEvidence
         if (mb_strlen($header) < 2) return false;
         $normalizedTitle = $normalize($title);
         if ($normalizedTitle === $header
-            || (preg_match('/^\p{Han}{3,}$/uD', $header) === 1 && str_contains($normalizedTitle, $header))) return true;
+            || (preg_match('/^\p{Han}{2,}$/uD', $header) === 1 && str_contains($normalizedTitle, $header))) return true;
+        $name = trim((string)preg_replace('~[（(][^()（）]+[）)]$~u', '', $heading));
+        if (preg_match('/^[a-z][a-z0-9 -]*$/iD', $name)
+            && preg_match('~(?<![\\p{L}\\d])'.preg_quote($name, '~').'(?![\\p{L}\\d])~iu', $title)) return true;
         $parts = preg_split('~[:：，、,；;|｜/—–]|(?:与|和|及|的)|\b(?:and|versus|vs\.?|of|by)\b~iu', $title) ?: [];
         return in_array($header, array_map($normalize, $parts), true);
     }
@@ -260,9 +324,11 @@ final class PptStandardEvidence
         $tables = [];
         $rows = [];
         foreach ([...(preg_split('/\R/u', $evidence) ?: []), ''] as $line) {
-            $parts = str_contains($line, "\t") ? explode("\t", trim($line)) : explode('|', trim($line, " |\t"));
+            $line = trim($line, ' ');
+            $parts = str_contains($line, "\t") ? explode("\t", $line)
+                : explode('|', preg_replace('/^\||\|$/u', '', $line) ?? '');
             $cells = array_map(self::cell(...), $parts);
-            if (count($cells) > 1 && !in_array('', $cells, true)) {
+            if (count($cells) > 1 && ($rows || !in_array('', $cells, true))) {
                 if (count(array_filter($cells, static fn(string $cell): bool => preg_match('/^:?-{3,}:?$/D', $cell) === 1)) === count($cells)) continue;
                 if ($rows && count($rows[0]) !== count($cells)) {
                     if (count($rows) > 1) $tables[] = $rows;
