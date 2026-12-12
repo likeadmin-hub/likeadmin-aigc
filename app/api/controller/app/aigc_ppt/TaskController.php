@@ -80,7 +80,7 @@ final class TaskController extends BaseApiController
     public function template()
     {
         if ($this->request->post('source') === 'community') {
-            return $this->call(fn($tenant,$user) => PptCommunity::select($tenant, $user, (int)$this->request->post('id')));
+            return $this->call(fn($tenant,$user) => PptCommunity::select($tenant, $user, (int)$this->request->post('id'), (bool)$this->request->post('preview')));
         }
         return $this->call(fn($tenant,$user) => PptWorkflow::remember($tenant,$user,PptInput::template($this->request->file('file'))));
     }
@@ -88,7 +88,7 @@ final class TaskController extends BaseApiController
     public function templates()
     {
         if ($this->request->get('source') === 'community') {
-            return $this->call(fn($tenant,$user) => PptCommunity::gallery($tenant, $user, (int)$this->request->get('page', 1), (string)$this->request->get('sort', 'priority')));
+            return $this->call(fn($tenant,$user) => PptCommunity::gallery($tenant, $user, (int)$this->request->get('page', 1), (string)$this->request->get('sort', 'priority'), $this->request->get()));
         }
         return $this->call(fn($tenant,$user) => PptWorkflow::library($tenant,$user));
     }

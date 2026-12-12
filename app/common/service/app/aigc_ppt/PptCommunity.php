@@ -52,30 +52,45 @@ final class PptCommunity
         return $data;
     }
 
-    public static function gallery(int $tenant, int $user, int $page, string $sort): array
+    public static function gallery(int $tenant, int $user, int $page, string $sort, array $filters = []): array
     {
         self::requireAccess($tenant, $user);
         if ($page < 1 || $page > 5000 || !in_array($sort, ['priority','created_at','views','likes'], true)) {
             throw new InvalidArgumentException('无效的社区设计筛选条件');
         }
-        $key = "ppt:community:list:v1:$sort:$page";
+        $query = ['page'=>$page, 'page_size'=>self::PAGE_SIZE, 'order_by'=>$sort, 'order'=>($filters['order'] ?? '') === 'asc' ? 'asc' : 'desc'];
+        foreach (['views','views_gt','views_lt','likes','likes_gt','likes_lt'] as $key) {
+            if (!isset($filters[$key]) || $filters[$key] === '') continue;
+            if (!is_scalar($filters[$key]) || !preg_match('/^[0-9]{1,9}$/D', (string)$filters[$key])) throw new InvalidArgumentException('无效的社区设计筛选条件');
+            $query[$key] = (int)$filters[$key];
+        }
+        foreach (['created_at_gt','created_at_lt'] as $key) {
+            if (empty($filters[$key])) continue;
+            $value = $filters[$key];
+            if (!is_string($value) || !preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $value, $m) || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+                throw new InvalidArgumentException('无效的社区设计筛选条件');
+            }
+            $query[$key] = $value;
+        }
+        $key = 'ppt:community:list:v2:'.hash('sha256', http_build_query($query));
         $cached = Cache::get($key);
         if (is_array($cached)) return $cached;
-        $data = self::get('?'.http_build_query(['page'=>$page, 'page_size'=>self::PAGE_SIZE, 'order_by'=>$sort, 'order'=>'desc']));
+        $data = self::get('?'.http_build_query($query));
         if (!is_array($data['results'] ?? null)) throw new InvalidArgumentException(self::UNAVAILABLE);
         $rows = [];
         foreach (array_slice($data['results'], 0, self::PAGE_SIZE) as $item) {
             if (!is_array($item) || (int)($item['id'] ?? 0) < 1) continue;
             $cover = self::design($item['slides'][0] ?? null, true);
             $rows[] = ['id'=>(int)$item['id'], 'title'=>mb_substr((string)($item['title'] ?? ''), 0, 160),
-                'author'=>mb_substr((string)($item['created_by'] ?? ''), 0, 100), 'cover'=>$cover];
+                'author'=>mb_substr((string)($item['created_by'] ?? ''), 0, 100), 'cover'=>$cover,
+                'prompt'=>mb_substr((string)($item['prompt'] ?? ''), 0, 30000)];
         }
         $result = ['items'=>$rows, 'pages'=>max(1, min(5000, (int)($data['total_pages'] ?? 1)))];
         Cache::set($key, $result, 300);
         return $result;
     }
 
-    public static function select(int $tenant, int $user, int $id): array
+    public static function select(int $tenant, int $user, int $id, bool $preview = false): array
     {
         self::requireAccess($tenant, $user);
         if ($id < 1) throw new InvalidArgumentException('无效的社区设计');
@@ -84,7 +99,20 @@ final class PptCommunity
         $snapshot = self::snapshot($data);
         $token = bin2hex(random_bytes(16));
         Cache::set("ppt:community:selection:$tenant:$user:$token", $snapshot, 86400);
-        return ['token'=>$token, 'title'=>$snapshot['title'], 'id'=>$id];
+        $selection = ['token'=>$token, 'title'=>$snapshot['title'], 'id'=>$id];
+        if ($preview) {
+            $pages = [];
+            $length = 0;
+            foreach (array_slice($data['slides'], 0, PptDeck::MAX_PAGES) as $raw) {
+                $page = self::design($raw, true);
+                if ($page === '') continue;
+                $length += strlen($page);
+                if ($length > 900000) break;
+                $pages[] = $page;
+            }
+            $selection['pages'] = $pages;
+        }
+        return $selection;
     }
 
     public static function selected(int $tenant, int $user, mixed $token): array
