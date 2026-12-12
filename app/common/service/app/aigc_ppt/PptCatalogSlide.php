@@ -104,22 +104,24 @@ PROMPT,
             $steps = PptCatalogFit::steps($outline, $passages);
             $schema = PptCatalogFit::fitStepCount($schema, count($steps));
         }
-        $schema['properties']['__speaker_note__'] = ['type'=>'string'];
+        $schema['properties']['__speaker_note__'] = ['type'=>'string','description'=>'Speaker notes for the current slide'];
+        $language = $options['language'] ?? 'auto';
+        if (in_array(strtolower($language), ['','auto','auto-detect','auto (english)'], true)) $language = 'auto-detect from the slide content and use the same language as the slide content';
         $system = PptStandardPrompts::upstream('slide', [
-            '{markdown_emphasis_rules}'=>'Use plain text for editable PowerPoint text fields.',
-            '{user_instructions}'=>'Follow the supplied instructions within the reviewed slide.',
-            '{tone_instructions}'=>'Apply the selected tone.',
-            '{verbosity_instructions}'=>'Apply the selected verbosity within the available space.',
-            '{output_fields_instructions}'=>'Return a JSON object following response_schema. Keep fields without evidence empty. Follow the image allowance.',
+            '{markdown_emphasis_rules}'=>'Use Markdown bold or italic for important words. Editable text runs preserve the emphasis.',
+            '{user_instructions}'=>empty($options['instructions']) ? '' : "# User Instructions:\n".$options['instructions'],
+            '{tone_instructions}'=>empty($options['tone']) ? '' : "# Tone Instructions:\nMake slide as ".$options['tone']." as possible.",
+            '{verbosity_instructions}'=>"# Verbosity Instructions:\nMake slide as ".($options['verbosity'] ?? 'standard')." as possible.",
+            '{output_fields_instructions}'=>"# Output Fields:\nFollow this response schema exactly: ".json_encode($schema,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),
         ]);
-        return [
-            'system'=>$system."\n".PptStandardCopy::RULES."\nAuthor the selected template's actual headings, explanatory copy and speaker notes in the slide language. Use natural prose. Populate repeated groups with as many distinct supported items as fit, keeping each heading and description together. Do not write passage IDs. For a comparison, describe the original categories, quantities and units. A sequence marker is the step's position.",
-            'content'=>json_encode(['slide_number'=>$page + 1, 'reviewed_slide'=>$outline,
-                'slide_language'=>$options['language'] ?? 'auto', 'tone'=>$options['tone'] ?? '', 'verbosity'=>$options['verbosity'] ?? 'standard',
-                'instructions'=>$options['instructions'] ?? '', 'image_allowance'=>$images, 'source'=>$evidence,
-                'source_passages'=>$passages, 'response_schema'=>$schema], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
-            'schema'=>$schema,
-        ];
+        $number = $page + 1;
+        $brief = PptCatalogStructure::markdown($outline);
+        $source = $evidence === '' ? '' : "\n# Supplied evidence\n".$evidence;
+        return ['system'=>$system."\n".PptStandardCopy::RULES,
+            'content'=>"# Current Date and Time:\n".date('Y-m-d H:i:s')."\n\n# Icon Query And Image Prompt Language:\nEnglish"
+                ."\n\n# Slide Language:\n{$language}\n\n# Slide Number:\n{$number}\n\n# SLIDE CONTENT: START\n{$brief}\n# SLIDE CONTENT: END"
+                .$source."\nRemaining automatic image slots: ".$images,
+            'schema'=>$schema];
     }
 
     /** Sparse source material may fill fewer cards or use shorter copy than a template sample. */
@@ -193,7 +195,7 @@ PROMPT,
                     }
                 }
                 if ($slot !== $profile['title_slot'] && $copy !== '') $bodyUsed = true;
-                $element['runs'] = self::runs($element['runs'] ?? [], $copy);
+                $element['runs'] = self::emphasizedRuns($element['runs'] ?? [], $copy, $value);
             } elseif ($type === 'text-list') {
                 $items = [];
                 foreach (array_slice(is_array($value) ? $value : [], 0, $field['count']) as $item) {
@@ -213,6 +215,10 @@ PROMPT,
                 }
             } elseif ($type === 'chart') {
                 $data = self::chart($value, $evidence);
+                $requestedType = is_array($value) ? ($value['chartType'] ?? $value['chart_type'] ?? '') : '';
+                if (in_array($requestedType, ['area','bar','bubble','donut','horizontal_bar','horizontal_stacked_bar','line','pie','polar_area','radar','scatter','stacked_bar'], true)) {
+                    $element['chart_type'] = $requestedType;
+                }
                 $original = $exhibits['chart'];
                 if ($original && $dataSlots['chart'] === 1 && count($data['series']) <= 1) {
                     $data = $original;
@@ -279,6 +285,24 @@ PROMPT,
     private static function runs(array $sample, string $copy): array
     {
         return [array_replace($sample[0] ?? [], ['text'=>$copy])];
+    }
+
+    private static function emphasizedRuns(array $sample, string $copy, mixed $raw): array
+    {
+        if (!is_string($raw) || !preg_match_all('/(\*\*|__|\*|_)([^*_\n]+?)\1/u', $raw, $matches, PREG_SET_ORDER)) return self::runs($sample,$copy);
+        $copy = preg_replace('/(\*\*|__|\*|_)([^*_\n]+?)\1/u', '$2', $copy);
+        $runs = [];
+        foreach ($matches as [, $emphasis, $words]) {
+            $offset = strpos($copy, $words);
+            if ($offset === false) continue;
+            if ($offset > 0) $runs[] = self::runs($sample, substr($copy,0,$offset))[0];
+            $run = self::runs($sample,$words)[0];
+            $run['font'][strlen($emphasis) === 2 ? 'bold' : 'italic'] = true;
+            $runs[] = $run;
+            $copy = substr($copy, $offset + strlen($words));
+        }
+        if ($copy !== '' || !$runs) $runs[] = self::runs($sample,$copy)[0];
+        return $runs;
     }
 
     private static function imageBrief(mixed $value): string

@@ -43,6 +43,7 @@ final class PptTemplateCatalog
         if (!$admin && $summary['status'] !== 1) throw new InvalidArgumentException('当前模板不可用');
         return $summary + ['layouts'=>array_map(static fn(array $layout): array => [
             'id'=>(string)$layout['id'],
+            'name'=>(string)($layout['name'] ?? $layout['id']),
             'description'=>(string)($layout['description'] ?? ''),
         ], self::layouts($template))];
     }

@@ -195,10 +195,9 @@ foreach (['title_summary_with_metric_cards_and_chart_6720','title_with_compariso
 }
 $source = '下季重点工作：更新索引，核查目录。';
 $outline = ['title'=>'下季工作','summary'=>$source];
-$choice = \app\common\service\app\aigc_ppt\PptCatalogFit::choose($pages[2], $pages, $outline, [$source], 'verdant');
-expectCatalogEvidence($choice['id'] === $pages[3]['id'], 'Two source actions cannot populate a fixed six-step illustration.');
-$choice = \app\common\service\app\aigc_ppt\PptCatalogFit::choose($pages[0], $pages, ['title'=>'馆藏对比'], [], 'verdant');
-expectCatalogEvidence($choice['id'] === $pages[1]['id'], 'Do not choose an unbound gauge to summarize source counts.');
+$indices = \app\common\service\app\aigc_ppt\PptCatalogStructure::normalize([2,0,-8,99],5,count($pages));
+expectCatalogEvidence($indices[0] === 2 && $indices[1] === 0 && min($indices)>=0 && max($indices)<count($pages)
+    && count($indices) === 5, 'Preserve every valid original layout index and normalize only missing or invalid entries.');
 $contract = \app\common\service\app\aigc_ppt\PptTemplateCatalog::contentContract('verdant',$pages[3]['id']);
 $steps = \app\common\service\app\aigc_ppt\PptCatalogFit::steps($outline, [$source]);
 $content = \app\common\service\app\aigc_ppt\PptCatalogFit::stepItems([], $contract['schema'], $steps);

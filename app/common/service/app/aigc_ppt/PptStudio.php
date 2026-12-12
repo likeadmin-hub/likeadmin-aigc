@@ -1176,7 +1176,9 @@ final class PptStudio
         $format = PptStandardSchema::responseFormat($schema, $model);
         $issue = '';
         $lastUsable = [];
-        $content = $messages['content']."\nResponse schema: ".self::json($schema);
+        $instruction = $messages['content'];
+        if ($format['type'] !== 'json_schema') $instruction .= "\nReturn JSON with this schema: ".self::json($schema);
+        $content = $instruction;
         for ($attempt = 0; $attempt < 4; ++$attempt) {
             $callUsage = [];
             $row = self::generate($project, 'ppt_content', $content, $onEvent, $callUsage, $messages['system'], $format);
@@ -1189,8 +1191,7 @@ final class PptStudio
             $issue = PptStandardSchema::violation($fields, $schema, 'response');
             if ($issue === '') return $fields;
             if (array_diff_key($fields, ['__speaker_note__'=>true])) $lastUsable = $fields;
-            $content = $messages['content']."\nResponse schema: ".self::json($schema)
-                ."\nPrevious response: ".self::json($row)."\nReturn the full corrected object. ".$issue;
+            $content = $instruction."\nPrevious response: ".self::json($row)."\nReturn the full corrected object. ".$issue;
         }
         // Upstream retains the last parsed candidate. The local renderer additionally source-checks
         // and bounds every slot, and never imports missing values from a template example.
@@ -1214,44 +1215,25 @@ final class PptStudio
             if ($library['version'] !== $options['template']['catalog_version']) {
                 throw new InvalidArgumentException('该模板版本已更新，请返回大纲重新选择模板');
             }
-            $profiles = [];
-            $planningEvidence = $evidence."\n".implode("\n", $run['reviewed_edits'] ?? []);
-            $hasTable = PptStandardEvidence::hasSourceTable($planningEvidence);
-            $hasChart = count(PptStandardCopy::numbers($planningEvidence)) >= 2;
-            foreach ($library['layouts'] as $item) {
-                $profile = PptCatalogSlide::profile(PptTemplateCatalog::layout($key, $item['id'], true));
-                if (($profile['layout'] === 'chart' && !$hasChart) || ($profile['layout'] === 'table' && !$hasTable)) continue;
-                $profiles[] = $profile;
-            }
-            if (!$profiles) throw new InvalidArgumentException('当前模板没有适合此资料的版式');
-            $choices = array_map(static function (array $profile): array {
-                $profile['description'] = $profile['role'].' · '.$profile['description'];
-                $profile['assets'] = array_values(array_filter($profile['fields'], static fn(array $f): bool => $f['type'] === 'image'));
-                return $profile;
-            }, $profiles);
-            $messages = PptStandardPrompts::structure($options, $outline, $choices, $source, (int)($options['auto_images']['limit'] ?? 0));
-            $messages['schema'] = ['type'=>'object', 'required'=>['slides'], 'properties'=>['slides'=>[
-                'type'=>'array', 'minItems'=>count($outline), 'maxItems'=>count($outline),
-                'items'=>['type'=>'integer', 'minimum'=>0, 'maximum'=>count($profiles)-1],
-            ]]];
-            $messages['system'] .= "\nPrefer a direct editable chart or table when comparing actual data across periods or groups, and a sequence or actions layout for a reviewed plan. For this template return exactly one JSON object with one field named slides, containing only integer indices.";
+            $layouts = $library['layouts'];
+            if (!$layouts) throw new InvalidArgumentException('当前模板没有可用的版式');
+            $tocCount = (int)($options['toc_count'] ?? 0);
+            $offset = (int)!empty($options['include_title']);
+            $body = $outline;
+            if ($tocCount) array_splice($body, $offset, $tocCount);
+            $messages = PptCatalogStructure::messages($layouts, $body, (string)($options['instructions'] ?? ''), $source);
             $plan = self::catalogResponse($project, $messages, $onEvent, $usage);
-            $fallbacks = array_values(array_filter($profiles, static fn(array $profile): bool => $profile['role'] === 'content'
-                && !in_array($profile['layout'], ['chart', 'table'], true))) ?: $profiles;
-            $roles = [];
-            foreach ($profiles as $profile) $roles[$profile['role']] ??= $profile;
-            $selected = [];
-            foreach ($outline as $index => $row) {
-                $choice = $plan['slides'][$index] ?? null;
-                $profile = (is_int($choice) ? ($profiles[$choice] ?? null) : null) ?? $fallbacks[$index % count($fallbacks)];
-                if ($index === 0 && !empty($options['include_title'])) $profile = $roles['cover'] ?? $profile;
-                elseif (!empty($options['include_toc']) && $index < (int)!empty($options['include_title']) + ($options['toc_count'] ?? 1)) $profile = $roles['toc'] ?? $profile;
-                elseif ($profile['role'] === 'toc') $profile = $fallbacks[$index % count($fallbacks)];
-                $selected[] = PptCatalogFit::choose($profile, $profiles, $row, PptSourcePassages::collect($options, $source, $run['reviewed_edits'][$index] ?? ''), $key);
+            $indices = PptCatalogStructure::normalize($plan['slides'] ?? [], count($body), count($layouts));
+            if ($tocCount) {
+                $toc = PptCatalogStructure::contentsLayout($layouts) ?? ($indices[$offset] ?? 0);
+                array_splice($indices, $offset, 0, array_fill(0,$tocCount,$toc));
             }
-            $layoutIds = array_column($selected, 'id');
-            foreach ($selected as $index => $profile) {
-                $outline[$index]['layout'] = $index === 0 && !empty($options['include_title']) ? 'cover' : $profile['layout'];
+            $layoutIds = [];
+            foreach ($indices as $page=>$index) {
+                $layoutId = $layouts[$index]['id'];
+                $layoutIds[] = $layoutId;
+                $profile = PptCatalogSlide::profile(PptTemplateCatalog::layout($key, $layoutId, true));
+                $outline[$page]['layout'] = $profile['layout'];
             }
             return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;

@@ -102,6 +102,18 @@ TEXT;
             ? PptCatalogCopyReview::summary(array_intersect_key($passages, array_flip($refs)), PptCatalogCopyReview::readings($evidence), 500)
             : PptSourcePassages::resolve($body, $passages, 500);
         $summary = self::line($summary, $evidence);
+        // Keep original Markdown tables visible to the structure model and to the outline editor.
+        // Never promote a provider-created table or a swapped source cell into reviewed evidence.
+        foreach (PptStandardEvidence::tables($body) as $table) {
+            if (!in_array($table, PptStandardEvidence::tables($evidence), true)) continue;
+            $lines = array_map(static fn(array $row): string => '| '.implode(' | ', $row).' |', $table);
+            array_splice($lines, 1, 0, ['| '.implode(' | ', array_fill(0,count($table[0]),'---')).' |']);
+            $markdown = implode("\n", $lines);
+            if (mb_strlen($markdown) <= 500) {
+                $summary = mb_strlen($markdown."\n".$summary) <= 500 ? trim($markdown."\n".$summary) : $markdown;
+            }
+            break;
+        }
         return ['title'=>$heading, 'summary'=>$summary, 'layout'=>'list'];
     }
 

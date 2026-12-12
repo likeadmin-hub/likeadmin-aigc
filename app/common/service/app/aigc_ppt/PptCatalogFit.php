@@ -53,38 +53,4 @@ final class PptCatalogFit
         }
         return $content;
     }
-
-    private static function flexible(array $schema, int $count): bool
-    {
-        if (self::stepArray($schema)) return $count <= ($schema['maxItems'] ?? 10);
-        foreach ($schema['properties'] ?? [] as $field) if (self::flexible($field, $count)) return true;
-        return false;
-    }
-
-    public static function choose(array $selected, array $profiles, array $outline, array $passages, string $key): array
-    {
-        $count = count(self::steps($outline, $passages));
-        $fits = static function (array $p) use ($count, $key): bool {
-            $markers = 0;
-            foreach ($p['fields'] as $field) {
-                // The scalar renderer cannot establish a gauge's scale from an unlabeled value.
-                if (in_array($field['kind'] ?? '', ['gauge','progress_bar'], true)) return false;
-                if ($field['type'] === 'text' && preg_match('/^(?:step|stage)_(?:marker|number|index)$/i', $field['name'])) ++$markers;
-            }
-            if (!$count || !$markers || $markers === $count) return true;
-            return self::flexible(PptTemplateCatalog::contentContract($key, $p['id'])['schema'], $count);
-        };
-        if ($fits($selected)) return $selected;
-        $candidates = array_filter($profiles, static fn(array $p): bool => $p['role'] === $selected['role']
-            && $p['layout'] === $selected['layout'] && $fits($p));
-        if (!$candidates) return $selected;
-        // Favor a single direct exhibit and descriptive fields when replacing an incompatible dashboard.
-        $cost = static function (array $p): int {
-            $types = array_count_values(array_column($p['fields'], 'type'));
-            return $p['images'] * 50 + max(0, ($types['chart'] ?? 0)-1) * 15 + ($types['table'] ?? 0) * 8
-                + abs(5 - ($types['text'] ?? 0));
-        };
-        usort($candidates, static fn(array $a,array $b): int => $cost($a) <=> $cost($b));
-        return $candidates[0];
-    }
 }
