@@ -70,3 +70,18 @@ rejectsCatalogEdit(fn()=>PptCatalogEdit::apply($slide, $title, 'Ships with a cha
 rejectsCatalogEdit(fn()=>PptCatalogEdit::applyRows([$slide], [$save[0], $save[0]]));
 rejectsCatalogEdit(fn()=>PptCatalogEdit::applyRows([$slide], [$save[0], array_replace($save[1], ['index'=>1])]));
 echo "Template V2 patches preserve other pages, layout geometry, chart/table data and image receipts.\n";
+
+$dataSlide = ['presenton_layout'=>['elements'=>[
+    ['type'=>'chart','categories'=>['A','B'],'series'=>[['name'=>'Count','values'=>[0,null]]]],
+    ['type'=>'table','columns'=>[['runs'=>[['text'=>'Label']]]],'rows'=>[['cells'=>[['runs'=>[['text'=>'200','font'=>['bold'=>true]]]]]]]],
+]]];
+$changes = [
+    ['index'=>0,'target'=>'catalog-data:elements.0.series.0.values.0','previous'=>'0','text'=>'-120000.5'],
+    ['index'=>0,'target'=>'catalog-data:elements.0.series.0.values.1','previous'=>'','text'=>'0'],
+    ['index'=>0,'target'=>'catalog-data:elements.1.rows.0.cells.0.runs.0.text','previous'=>'200','text'=>'201'],
+];
+$edited = PptCatalogEdit::applyRows([$dataSlide], $changes)[0]['presenton_layout']['elements'];
+checkCatalogEdit($edited[0]['series'][0]['values'] === [-120000.5,0.0] && $edited[1]['rows'][0]['cells'][0]['runs'][0] === ['text'=>'201','font'=>['bold'=>true]], 'Data edits lost units, signed values, zero or the cell style');
+rejectsCatalogEdit(fn()=>PptCatalogEdit::applyRows([$dataSlide],[array_replace($changes[0],['previous'=>'9'])]));
+rejectsCatalogEdit(fn()=>PptCatalogEdit::applyRows([$dataSlide],[array_replace($changes[0],['target'=>'catalog-data:elements.0.position.x'])]));
+rejectsCatalogEdit(fn()=>PptCatalogEdit::applyRows([$dataSlide],[array_replace($changes[0],['text'=>'1e999'])]));
