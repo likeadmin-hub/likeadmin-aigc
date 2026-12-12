@@ -1175,15 +1175,27 @@ final class PptStudio
         $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
         $format = PptStandardSchema::responseFormat($schema, $model);
         $issue = '';
-        for ($attempt = 0; $attempt < 3; ++$attempt) {
+        $lastUsable = [];
+        $content = $messages['content']."\nResponse schema: ".self::json($schema);
+        for ($attempt = 0; $attempt < 4; ++$attempt) {
             $callUsage = [];
-            $system = $messages['system'].($issue === '' ? '' : "\nCorrect the previous response: ".$issue);
-            $row = self::generate($project, 'ppt_content', $messages['content'], $onEvent, $callUsage, $system, $format);
+            $row = self::generate($project, 'ppt_content', $content, $onEvent, $callUsage, $messages['system'], $format);
             foreach ($callUsage as $key=>$value) $usage[$key] = ($usage[$key] ?? 0) + $value;
-            $issue = PptStandardSchema::violation($row, $schema, 'response');
-            if ($issue === '') return $row;
+            $fields = array_intersect_key($row, $schema['properties']);
+            if (isset($schema['properties']['slides']) && is_array($fields['slides'] ?? null)) {
+                // Preserve valid upstream choices. Prepare normalizes missing/out-of-range indices.
+                if (array_is_list($fields['slides']) && array_filter($fields['slides'], 'is_int') !== []) return $fields;
+            }
+            $issue = PptStandardSchema::violation($fields, $schema, 'response');
+            if ($issue === '') return $fields;
+            if (array_diff_key($fields, ['__speaker_note__'=>true])) $lastUsable = $fields;
+            $content = $messages['content']."\nResponse schema: ".self::json($schema)
+                ."\nPrevious response: ".self::json($row)."\nReturn the full corrected object. ".$issue;
         }
-        throw new RuntimeException('模型未能返回符合所选模板的数据，请重试。'.$issue);
+        // Upstream retains the last parsed candidate. The local renderer additionally source-checks
+        // and bounds every slot, and never imports missing values from a template example.
+        if ($lastUsable) return $lastUsable;
+        throw new RuntimeException('模型未能返回所选模板的字段，请重试');
     }
 
     private static function generateCatalogPage(array $project, array $options, string $source): bool
@@ -1222,8 +1234,7 @@ final class PptStudio
                 'type'=>'array', 'minItems'=>count($outline), 'maxItems'=>count($outline),
                 'items'=>['type'=>'integer', 'minimum'=>0, 'maximum'=>count($profiles)-1],
             ]]];
-            // This template path only consumes layout indices.
-            $messages['system'] .= "\nOnly return the slides array in the response object.";
+            $messages['system'] .= "\nFor this template return exactly one JSON object with one field named slides, containing only integer indices.";
             $plan = self::catalogResponse($project, $messages, $onEvent, $usage);
             $fallbacks = array_values(array_filter($profiles, static fn(array $profile): bool => $profile['role'] === 'content'
                 && !in_array($profile['layout'], ['chart', 'table'], true))) ?: $profiles;
@@ -1231,7 +1242,8 @@ final class PptStudio
             foreach ($profiles as $profile) $roles[$profile['role']] ??= $profile;
             $selected = [];
             foreach ($outline as $index => $row) {
-                $profile = $profiles[$plan['slides'][$index]];
+                $choice = $plan['slides'][$index] ?? null;
+                $profile = (is_int($choice) ? ($profiles[$choice] ?? null) : null) ?? $fallbacks[$index % count($fallbacks)];
                 if ($index === 0 && !empty($options['include_title'])) $profile = $roles['cover'] ?? $profile;
                 elseif (!empty($options['include_toc']) && $index < (int)!empty($options['include_title']) + ($options['toc_count'] ?? 1)) $profile = $roles['toc'] ?? $profile;
                 elseif ($profile['role'] === 'toc') $profile = $fallbacks[$index % count($fallbacks)];

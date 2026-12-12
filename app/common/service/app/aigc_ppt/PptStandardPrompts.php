@@ -167,7 +167,7 @@ TEXT;
 
     public static function noImages(string $brief, string $instructions): bool
     {
-        return (bool)preg_match('~(?:全稿|所有页面|整套|全篇)[^。；!?\n]{0,14}(?:不配图|不(?:要|用|加)(?:任何)?(?:图片|配图|插图|生图))|^(?:不配图|不使用图片)(?:[。！.!\s]|$)|\b(?:text-only(?:\s+(?:deck|presentation))?|no\s+images|without\s+any\s+images)\b~iu', trim($brief."\n".$instructions));
+        return (bool)preg_match('~(?:不需要|不要|无需|不使用)(?:任何)?外部(?:图片|配图|插图)|(?:全稿|所有页面|整套|全篇)[^。；!?\n]{0,14}(?:不配图|不(?:要|用|加)(?:任何)?(?:图片|配图|插图|生图))|^(?:不配图|不使用图片)(?:[。！.!\s]|$)|\b(?:text-only(?:\s+(?:deck|presentation))?|no\s+images|without\s+any\s+images)\b~iu', trim($brief."\n".$instructions));
     }
 
     private static function referenceMaterial(array $options, string $source): string
