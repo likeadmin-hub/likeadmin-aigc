@@ -125,10 +125,42 @@ final class PptStandardEvidence
     {
         $title = (string)($outline['title'] ?? '');
         $topic = $title."\n".($outline['summary'] ?? '');
-        return [
-            'chart'=>self::catalogChart($title, $evidence) ?: self::catalogChart($topic, $evidence),
-            'table'=>self::catalogTable($title, $evidence, 13, 9, true) ?: self::catalogTable($topic, $evidence, 13, 9, true),
-        ];
+        $chart = self::catalogChart($title, $evidence) ?: self::catalogChart($topic, $evidence);
+        $table = self::catalogTable($title, $evidence, 13, 9, true) ?: self::catalogTable($topic, $evidence, 13, 9, true);
+        if (!$table && !self::hasSourceTable($evidence)) {
+            $table = self::writtenTable((string)($outline['summary'] ?? ''), $evidence);
+            if ($table && count($table[0]) === 2) $chart = self::chartColumn($table, 1);
+        }
+        return ['chart'=>$chart, 'table'=>$table];
+    }
+
+    /** Accept a proposed table only when one literal source record confirms every group, label, amount and unit in order. */
+    private static function writtenTable(string $summary, string $evidence): array
+    {
+        $candidates = self::tables($summary);
+        if (count($candidates) !== 1) return [];
+        $table = $candidates[0];
+        $width = count($table[0]);
+        if ($width < 2 || $width > 4 || count($table) < 3 || count($table) > 13) return [];
+        $metric = $table[0][$width-1];
+        $group = array_slice($table[1],0,$width-2);
+        $prefix = preg_quote($metric,'~').'[\s,:，：]+';
+        $glue = '[\s,，、:：=]*';
+        if ($group) $prefix .= implode($glue,array_map(static fn($s)=>preg_quote($s,'~'),$group)).$glue;
+        $parts = []; $labels = [];
+        foreach (array_slice($table,1) as $n=>$row) {
+            $label = $row[$width-2];
+            if ($group !== array_slice($row,0,$width-2) || $label === '' || isset($labels[$label])
+                || !preg_match('~^[-+]?\d+(?:\.\d+)?$~D',$row[$width-1])) return [];
+            $labels[$label] = true;
+            $parts[] = preg_quote($label,'~').$glue.preg_quote($row[$width-1],'~')
+                .($n ? '\k<unit>' : '(?<unit>[%％\p{L}]{0,8})');
+        }
+        $pattern = '~(?:^|[。；;\n:：])\s*'.$prefix.implode('[\s,，、]+',$parts).'\s*(?=[。；;\n]|$)~u';
+        if (preg_match_all($pattern,$evidence,$matches) !== 1) return [];
+        $unit = $matches['unit'][0];
+        if ($unit !== '') foreach ($table as $i=>&$row) { if ($i) $row[$width-1] .= $unit; }
+        return $table;
     }
 
     /** Convert source data only when it fits the historical native page contract without truncation. */
