@@ -70,6 +70,7 @@ $removed='<section data-slide-type="content"><h2>数据比较</h2><div><canvas i
     .'<div><p>秋季</p><table><tr><th>不正确的项目</th><th>错误</th></tr><tr><td>假</td><td>4849</td></tr></table></div>'
     .'<script>new Chart(document.getElementById("bad"),{data:{labels:["x"],datasets:[{data:[9999]}]}});</script></section>';
 $resolved=PptSmartHtmlGrounding::apply($removed,$source,1,$instructions);
+$check(str_contains($resolved,'"datalabels":{"anchor":"end","align":"end"'));
 $check(!str_contains($resolved,'4849') && !str_contains($resolved,'9999'));
 $check(substr_count($resolved,'<canvas')===1 && substr_count($resolved,'<table')===1 && str_contains($resolved,'[58,94]'));
 $check(PptSmartHtmlGrounding::apply($resolved,$source,1,$instructions)===$resolved);

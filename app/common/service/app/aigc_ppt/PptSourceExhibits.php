@@ -405,7 +405,12 @@ final class PptSourceExhibits
         }
         $config=['type'=>'bar','data'=>['labels'=>$chart['categories'],'datasets'=>$datasets],
             'options'=>['responsive'=>true,'maintainAspectRatio'=>false,'animation'=>false,
-                'scales'=>['y'=>['beginAtZero'=>true]],'plugins'=>['legend'=>['position'=>'bottom']]]];
+                'layout'=>['padding'=>['top'=>20,'bottom'=>16]],
+                'scales'=>['y'=>['beginAtZero'=>true]],
+                'plugins'=>['legend'=>['position'=>'bottom'],
+                    // Keep values off the coloured bars and use the same outside position as PowerPoint.
+                    'datalabels'=>['anchor'=>'end','align'=>'end','offset'=>2,'display'=>'auto',
+                        'color'=>'#1e293b','backgroundColor'=>'#ffffff','borderRadius'=>2,'padding'=>1]]]];
         $json=json_encode($config,JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_THROW_ON_ERROR);
         $script=$doc->createElement('script');
         $script->appendChild($doc->createTextNode('new Chart(document.getElementById("'.$id.'"),'.$json.');'));
