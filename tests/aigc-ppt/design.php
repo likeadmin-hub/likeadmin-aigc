@@ -252,3 +252,12 @@ foreach ([180,90,180] as $i=>$height) $unlabelled['objects'][]=['kind'=>'shape',
 check(!\app\common\service\app\aigc_ppt\Composition::dataFits($unlabelled),'reject a second unlabeled bar graphic beside a native data table');
 foreach ([0,1,2] as $i) $unlabelled['objects'][]=['kind'=>'text','text'=>'分类','box'=>[846+114*$i,285,92,28]];
 check(\app\common\service\app\aigc_ppt\Composition::dataFits($unlabelled),'keep individually labelled diagrams alongside a table');
+
+$weak=['background'=>'#FFFFFF','objects'=>[
+    ['kind'=>'shape','box'=>[20,20,500,80],'fill'=>'#D48F00'],
+    ['object_id'=>'tag','kind'=>'text','box'=>[20,20,500,80],'fontSize'=>16,'color'=>'#F6F6F6','text'=>'成交率15%'],
+    ['object_id'=>'manual','kind'=>'text','box'=>[20,120,500,80],'fontSize'=>16,'color'=>'#F6F6F6','text'=>'不要改','manual_fields'=>['fontSize','color']]]];
+$repair=DesignReview::readability($weak,['fontSize','color']);
+check(count($repair)===1&&$repair[0]['object_id']==='tag'&&$repair[0]['set']['fontSize']===32&&
+    ArtDirection::contrast('#D48F00',$repair[0]['set']['color'])>=4.5&&$weak['objects'][1]['fontSize']===16&&
+    DesignReview::readability($weak,['fontSize'])[0]['set']===['fontSize'=>32],'offer only fitting readable text in the authorized fields without editing the draft');

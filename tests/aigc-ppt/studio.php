@@ -86,3 +86,10 @@ check(Collaboration::scope($slides,'先说哪些地方要改，别动原稿',1)=
 check(Collaboration::scope($slides,'你觉得应该重新设计第三页吗？',0)===[],'assessment is not a redesign request');
 check(Collaboration::scope($slides,'请改第三页，别动我的标题',2)===[2],'a protected title does not block the rest of the slide');
 check(Collaboration::scope($slides,'只检查第三页排版。',1)===[],'structural inspection alone is read-only');
+
+check(Collaboration::scope($slides,'检查整稿，自己决定先处理哪一页，只改字号和文字颜色，保持原文不变。',0)===range(0,5),
+    'field-only constraints do not restrict a whole-deck decision to the current slide');
+check(Collaboration::scope($slides,'第3页只改字号，标题不动',0)===[2]&&
+    Collaboration::scope($slides,'检查整稿，只改第二页的字号和颜色',0)===[1],'page restrictions survive field filters');
+check(Collaboration::scope($slides,'不用改稿。',2)===[]&&Collaboration::scope($slides,'改第三页，不用改数字',0)===[2],
+    'distinguish no editing from preserving figures');

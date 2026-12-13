@@ -364,6 +364,23 @@ $book=Projects::book($t,$u,$v['id']);
         &&$data['decisions']===$context['decisions']&&$data['selection']===$context['selected'],'trim old messages before active scope or accepted decisions');
     return ['tool'=>'answer','message'=>'建议保留标题'];
 });
+$context=['instruction'=>'核对上传的原始材料，不用改稿。','current'=>$first['slide_id'],'selected'=>[],'scope'=>[],'chat'=>[]];
+\app\common\service\app\aigc_ppt\Collaboration::step($book,$context,static function($prompt,$data){
+    expectTurn(($data['observations'][0]['text']??'')==='南店到店180人，成交27人'&&
+        !array_intersect(['read_source','propose','redesign'],$data['available_tools']),'read the single short original document before the answer without a paid search');
+    return ['tool'=>'answer','message'=>'成交27人。'];
+});
+$book['document']['slides'][1]['objects'][0]['fontSize']=16;
+$book['document']['slides'][1]['objects'][0]['color']=$book['document']['slides'][1]['background'];
+$context=['instruction'=>'请检查整稿，自己选一页给我预览，只改字号和文字颜色。','current'=>$first['slide_id'],'selected'=>[],
+    'scope'=>array_column($book['document']['slides'],'slide_id'),'chat'=>[]];
+$flow=\app\common\service\app\aigc_ppt\Collaboration::step($book,$context,static function($prompt,$data){
+    expectTurn(isset($data['readability_options'][2])&&in_array('preview_readability',$data['available_tools'],true)&&
+        !in_array('redesign',$data['available_tools'],true),'expose authorized preview from the actual scan');
+    return ['tool'=>'preview_readability','page'=>2,'message'=>'建议加强第二页标题。'];
+});
+expectTurn($flow==='proposal'&&!array_diff(array_column($context['proposal']['operations'],'field'),['fontSize','color']),
+    'produce a real preview for the chosen slide without changing content or layout');
 NoCharge::$denied=true;
 try{sendCommand($t,$u,$v,'collaborate',$payload,true);throw new Exception('missing balance check');}
 catch(InvalidArgumentException $e){expectTurn($e->getMessage()==='insufficient'&&!NoCharge::$jobs,'insufficient balance creates no run');}

@@ -120,6 +120,34 @@ final class DesignReview
         return $changed;
     }
 
+    /** Offer the model an editable preview confined to measured text on the existing canvas. */
+    public static function readability(array $slide,array $fields): array
+    {
+        $changes=[];
+        foreach ($slide['objects'] as $i=>$o) {
+            if ($o['kind']!=='text'||empty($o['text'])||!empty($o['locked'])||!empty($o['group'])||!empty($o['rotation'])) continue;
+            $set=[];
+            $heading=($o['name']??'')==='heading';
+            $allowed=array_diff($fields,$o['manual_fields']??[]);
+            if (in_array('color',$allowed,true)) {
+                $bg=ArtDirection::surfaceAt($slide,$i);
+                if (ArtDirection::contrast($bg,$o['color']??'#172021')<4.5) {
+                    foreach (['#12355B','#FFFFFF','#000000'] as $ink) {
+                        if (ArtDirection::contrast($bg,$ink)>=4.5) { $set['color']=$ink;break; }
+                    }
+                }
+            }
+            if (in_array('fontSize',$allowed,true)) {
+                $candidate=$o;
+                $candidate['fontSize']=$heading?48:32;
+                ArtDirection::fitText($candidate);
+                if ($candidate['fontSize']>($o['fontSize']??28)) $set['fontSize']=$candidate['fontSize'];
+            }
+            if ($set) $changes[]=['object_id'=>$o['object_id'],'set'=>$set];
+        }
+        return $changes;
+    }
+
     /** Structural observations only. A scan never grants access to edit another page. */
     public static function scan(array $slides,string $style): array
     {
