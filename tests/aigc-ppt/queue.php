@@ -364,16 +364,23 @@ $book=Projects::book($t,$u,$v['id']);
         &&$data['decisions']===$context['decisions']&&$data['selection']===$context['selected'],'trim old messages before active scope or accepted decisions');
     return ['tool'=>'answer','message'=>'建议保留标题'];
 });
-$context=['instruction'=>'核对上传的原始材料，不用改稿。','current'=>$first['slide_id'],'selected'=>[],'scope'=>[],'chat'=>[]];
+$context=['instruction'=>'核对上传的原始材料，给我两句话。不用改稿。','current'=>$first['slide_id'],'selected'=>[],'scope'=>[],'chat'=>[]];
+$prepare=static function($book,&$context) {
+    $stage=\app\common\service\app\aigc_ppt\Collaboration::step($book,$context,static function(){ throw new RuntimeException('premature model call'); });
+    expectTurn($stage==='assist'&&!empty($context['kernel']['log'])&&!$context['kernel']['used'],'commit evidence before spending a model turn');
+};
+$prepare($book,$context);
 \app\common\service\app\aigc_ppt\Collaboration::step($book,$context,static function($prompt,$data){
-    expectTurn(($data['observations'][0]['text']??'')==='南店到店180人，成交27人'&&
+    expectTurn($data['sentence_count']===2&&($data['observations'][0]['text']??'')==='南店到店180人，成交27人'&&
         !array_intersect(['read_source','propose','redesign'],$data['available_tools']),'read the single short original document before the answer without a paid search');
-    return ['tool'=>'answer','message'=>'成交27人。'];
+    return ['tool'=>'answer','sentences'=>['南店到店180人。','成交27人。'],'message'=>'多余的前言'];
 });
+expectTurn($context['chat'][1]['text']==="南店到店180人。\n成交27人。",'deliver only the requested spoken sentences');
 $book['document']['slides'][1]['objects'][0]['fontSize']=16;
 $book['document']['slides'][1]['objects'][0]['color']=$book['document']['slides'][1]['background'];
 $context=['instruction'=>'请检查整稿，自己选一页给我预览，只改字号和文字颜色。','current'=>$first['slide_id'],'selected'=>[],
     'scope'=>array_column($book['document']['slides'],'slide_id'),'chat'=>[]];
+$prepare($book,$context);
 $flow=\app\common\service\app\aigc_ppt\Collaboration::step($book,$context,static function($prompt,$data){
     expectTurn(isset($data['readability_options'][2])&&in_array('preview_readability',$data['available_tools'],true)&&
         !in_array('redesign',$data['available_tools'],true),'expose authorized preview from the actual scan');

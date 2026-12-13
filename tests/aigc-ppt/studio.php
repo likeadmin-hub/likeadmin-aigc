@@ -93,3 +93,7 @@ check(Collaboration::scope($slides,'第3页只改字号，标题不动',0)===[2]
     Collaboration::scope($slides,'检查整稿，只改第二页的字号和颜色',0)===[1],'page restrictions survive field filters');
 check(Collaboration::scope($slides,'不用改稿。',2)===[]&&Collaboration::scope($slides,'改第三页，不用改数字',0)===[2],
     'distinguish no editing from preserving figures');
+
+check(Collaboration::scope($slides,'先检查整稿，第3页只改字号',0)===[2]&&
+    Collaboration::scope($slides,'先看整稿，只改当前页的标题',2)===[2]&&
+    Collaboration::scope($slides,'标题与第一页一致',2)===[2],'a scan or a reference alone never broadens page permissions');

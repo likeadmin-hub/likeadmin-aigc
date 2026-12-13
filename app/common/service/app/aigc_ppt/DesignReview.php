@@ -128,6 +128,7 @@ final class DesignReview
             if ($o['kind']!=='text'||empty($o['text'])||!empty($o['locked'])||!empty($o['group'])||!empty($o['rotation'])) continue;
             $set=[];
             $heading=($o['name']??'')==='heading';
+            if (in_array('created',$o['manual_fields']??[],true)) continue;
             $allowed=array_diff($fields,$o['manual_fields']??[]);
             if (in_array('color',$allowed,true)) {
                 $bg=ArtDirection::surfaceAt($slide,$i);
@@ -139,7 +140,7 @@ final class DesignReview
             }
             if (in_array('fontSize',$allowed,true)) {
                 $candidate=$o;
-                $candidate['fontSize']=$heading?48:32;
+                $candidate['fontSize']=$heading?48:($o['box'][3]<=54?22:32);
                 ArtDirection::fitText($candidate);
                 if ($candidate['fontSize']>($o['fontSize']??28)) $set['fontSize']=$candidate['fontSize'];
             }
