@@ -632,7 +632,7 @@ final class StudioWorker
             $c['audits'][$last]['choice']=0;
             $c['audits'][$last]['note']=$note;
         }
-        if ($vision&&$choice===0&&($manual||DesignReview::signals($original,$c['constraints']??[]))&&empty($c['art_attempted'])&&!empty($r['policy']['creative_retry'])) {
+        if ($vision&&$choice===0&&($manual||($verdict['retry']??true)!==false||DesignReview::signals($original,$c['constraints']??[]))&&empty($c['art_attempted'])&&!empty($r['policy']['creative_retry'])) {
             $c['art_feedback']=$note;
             return 'reflow';
         }
