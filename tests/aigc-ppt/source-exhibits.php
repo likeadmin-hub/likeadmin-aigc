@@ -19,7 +19,7 @@ $layout=['elements'=>[
 ]];
 $check(PptSourceExhibits::standard($layout,$source,'')===$layout);
 $result=PptSourceExhibits::standard($layout,$source,$instructions);
-$check($result['elements'][1]['rows'][0]['cells'][2]['runs'][0]['text']==='106');
+$check($result['elements'][1]['rows'][0][2]['runs'][0]['text']==='106');
 $page=['presenton_layout'=>$layout,'figures'=>[]];
 \app\common\service\app\aigc_ppt\PptCanvasLayout::apply($page,json_encode($layout),json_encode($result),null);
 $targets=PptCatalogEditAgent::target(['presenton_layout'=>$layout],'catalog-scope:elements.1');

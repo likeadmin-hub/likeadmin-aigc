@@ -54,7 +54,7 @@ final class PptSourceExhibits
                     if ($font<12) continue;
                     $cells=static fn(array $data)=>array_map(static fn($v)=>['runs'=>[['text'=>$v]]],$data);
                     $caption=array_intersect_key($caption,array_flip(['position','size','rotation','name','id']))+[
-                        'type'=>'table','columns'=>$cells($rows[0]),'rows'=>[['cells'=>$cells($rows[$index])]],
+                        'type'=>'table','columns'=>$cells($rows[0]),'rows'=>[$cells($rows[$index])],
                         'column_widths'=>$weights,'font'=>['family'=>'Arial','size'=>$font,'color'=>$chart['text_color'] ?? '#172033']
                     ];
                     break;
@@ -124,7 +124,16 @@ final class PptSourceExhibits
             }
             $table->appendChild($tr);
         }
+        $tableSlot->setAttribute('class',trim((string)preg_replace('/(?:^|\s)overflow-hidden(?=\s|$)/',' ',$tableSlot->getAttribute('class'))));
         $tableSlot->appendChild($table);
+        // A heading without any remaining body is an empty card after filtering.
+        foreach ($xpath->query('./following-sibling::div',$tableSlot) as $card) {
+            $head=$xpath->query('./h3|./h4',$card);
+            if ($head->length!==1 || trim($card->textContent)!==trim($head[0]->textContent)
+                || $xpath->query('.//img|.//canvas|.//table|.//svg',$card)->length) continue;
+            $card->parentNode->removeChild($card);
+            $tableSlot->parentNode->setAttribute('class',$tableSlot->parentNode->getAttribute('class').' justify-center');
+        }
         return true;
     }
 }
