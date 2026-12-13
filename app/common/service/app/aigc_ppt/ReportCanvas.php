@@ -69,7 +69,7 @@ final class ReportCanvas
         $caption=is_string($art['caption']??null)?trim($art['caption']):'';
         if (preg_match('/[\d%]|增长|下滑|突破|达成|完成|领先|审计/u',$caption)) $caption='';
         $label=$type==='cover'?'FULL YEAR  '.$this->year:'FY '.($type==='action'?$this->year+1:$this->year).'    '.mb_substr($caption,0,12);
-        $this->text($label,67+$w-270,56,270,24,15,$this->accent,self::MONO,false,'right');
+        $this->text($label,67+$w-260,56,260,24,15,$this->accent,self::MONO,false,'right');
         $this->rule(67,96,$w);
     }
 
