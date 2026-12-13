@@ -142,6 +142,37 @@ final class EvidenceMath
         },$text);
     }
 
+    /** A tied absolute decline is not evidence of a uniquely worst stage.
+     * Check each source pair, the order and the unit before correcting an overclaim. */
+    public static function qualifyDecline(string $copy,array $rows,string $source): string
+    {
+        if (!preg_match('/人数减少最(?:多|明显)/u',$copy)||count($rows)<4||
+            !preg_match('/步骤|阶段|环节/u',$rows[0][0]??'')||!str_contains($rows[0][1]??'','人数')) return $copy;
+        $labels=$gaps=[];$previous=null;$offset=0;
+        foreach (array_slice($rows,1) as $row) {
+            [$label,$value]=$row;
+            if (!is_string($label)||$label===''||in_array($label,$labels,true)||!preg_match('/^\d{1,10}$/D',(string)$value)) return $copy;
+            if (!preg_match('/'.preg_quote($label,'/').'\s*[:：]?\s*'.preg_quote((string)$value,'/').'\s*人/u',$source,$match,PREG_OFFSET_CAPTURE,$offset)) return $copy;
+            $offset=$match[0][1]+strlen($match[0][0]);
+            if ($previous!==null) $gaps[]=$previous-(int)$value;
+            $previous=(int)$value;
+            $labels[]=$label;
+        }
+        if (min($gaps)<0||max($gaps)<=0) return $copy;
+        $peaks=array_keys($gaps,max($gaps),true);
+        if (count($peaks)<2) return $copy;
+        $changes=[];
+        foreach ($peaks as $k) $changes[]=$labels[$k].'到'.$labels[$k+1];
+        $fact=implode('、',$changes).'各减少'.max($gaps).'人';
+        foreach ($gaps as $k=>$_) {
+            $pattern='/^从'.preg_quote($labels[$k],'/').'到'.preg_quote($labels[$k+1],'/').'[，,]?人数减少最(?:多|明显)(?=[；;。！]|$)/u';
+            if (!preg_match($pattern,$copy,$m)) continue;
+            $result=$fact.substr($copy,strlen($m[0]));
+            if (mb_strlen($result)<=80) return $result;
+        }
+        return $copy;
+    }
+
     /** A single cohort can appear at several stages. Never add those headcounts.
      * Permit a share only for the exact row, an explicit common base and a literal source. */
     private static function cohort(array $rows,string $source): ?array

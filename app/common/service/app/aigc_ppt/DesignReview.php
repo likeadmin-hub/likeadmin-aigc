@@ -142,8 +142,14 @@ final class DesignReview
         $intent=$rules['intent']??'';
         if (!empty($rules['fixed_column'])||!empty($rules['fixed_size'])||!in_array($intent,['opening','action','sequence','statement','comparison'],true)) return 0;
         $ids=[];$head=$sub=null;$rulesOnly=[];$maxRight=0;$badges=[];
+        $topHeavy=$intent==='opening'&&!empty($rules['white']);
+        foreach ($slide['objects'] as $obj) {
+            if ($obj['kind']==='text'&&$obj['box'][1]+$obj['box'][3]>370) $topHeavy=false;
+        }
         foreach ($slide['objects'] as $i=>$o) {
             [$x,$y,$w,$h]=$o['box'];
+            if ($i===0&&$o['kind']==='shape'&&$w>=1279&&$h>=719&&strtolower($o['fill']??'')==='#ffffff'&&
+                !isset($o['points'])&&($o['name']??'')!=='配图') continue;
             if ($o['kind']==='shape'&&($o['geometry']??'rect')==='rect'&&!isset($o['points'])&&min($w,$h)<=6&&($o['name']??'')!=='配图') {
                 $rulesOnly[]=$i;continue;
             }
@@ -151,14 +157,14 @@ final class DesignReview
                 empty($o['source'])&&!isset($o['points'])&&($o['name']??'')!=='配图'&&$w<=360&&$h<=100&&$x+$w<640) {
                 $badges[$i]=$o['box'];continue;
             }
-            if ($o['kind']!=='text'||str_contains($o['text'],"\n")||($o['align']??'left')!=='left') return 0;
+            if ($o['kind']!=='text'||str_contains($o['text'],"\n")||(!$topHeavy&&($o['align']??'left')!=='left')) return 0;
             if (($o['name']??'')==='heading') { $head=$i;continue; }
             if ($o['text']===($rules['subheading']??'')) { $sub=$i;continue; }
-            if ($x>260||mb_strwidth($o['text'])>42) return 0;
+            if ((!$topHeavy&&$x>260)||mb_strwidth($o['text'])>42) return 0;
             $maxRight=max($maxRight,$x+min($w,mb_strwidth($o['text'])*.6*($o['fontSize']??28)));
             $ids[$i]=$y;
         }
-        if ($head===null||$sub===null||$maxRight>710||count($ids)<2||count($ids)>5||count($rulesOnly)>6) return 0;
+        if ($head===null||$sub===null||(!$topHeavy&&$maxRight>710)||count($ids)<2||count($ids)>5||count($rulesOnly)>6) return 0;
         // Only replace small label backgrounds when every item has its own panel.
         // Never infer a group from bar widths or detach a decorative illustration.
         if ($badges) {
@@ -190,6 +196,10 @@ final class DesignReview
             $o=$trial['objects'][$i];
             $o['box']=array_slice($geometry,0,4);
             $o['fontSize']=$geometry[4];
+            if ($topHeavy) {
+                $o['align']='left';
+                if ($i!==$head) $o['color']='#12355B';
+            }
             $o['bold']=$i===$head||($i===$sub&&!$opening)||($opening&&$i===array_key_last($ids));
             ArtDirection::fitText($o);
             if ($o['fontSize']<($i===$head?44:26)) return 0;
@@ -220,12 +230,55 @@ final class DesignReview
             if (strcasecmp($o['color']??'',$rules['highlight'])===0) return 0;
             if (ArtDirection::contrast(ArtDirection::surfaceAt($trial,$i),$rules['highlight'])<4.5) continue;
             preg_match_all('/\d+(?:\.\d+)?%?/u',$o['text'],$m);
-            $targets[$i]=array_intersect($numbers,$m[0])?3:($o['text']===($rules['subheading']??'')?2:($m[0]?1:0));
+            $targets[$i]=array_intersect($numbers,$m[0])?($m[0]&&end($numbers)===end($m[0])?4:3):($o['text']===($rules['subheading']??'')?2:($m[0]?1:0));
         }
         if (!$targets||!max($targets)) return 0;
         $best=array_search(max($targets),$targets,true);
         $trial['objects'][$best]['color']=$rules['highlight'];
         return 1;
+    }
+
+    /** A short table stranded on one side can share a row with its conclusion.
+     * Require a single two-column dataset, no illustrations, and an unambiguous summary. */
+    private static function evidenceLayout(array &$slide,array $rules): int
+    {
+        if (($rules['intent']??'')!=='evidence'||empty($rules['white'])||empty($rules['subheading'])||
+            !empty($rules['fixed_size'])||!empty($rules['fixed_column'])) return 0;
+        $table=$head=$sub=$caption=null;
+        $lines=[];$right=0;
+        foreach ($slide['objects'] as $i=>$o) {
+            [$x,$y,$w,$h]=$o['box'];
+            $right=max($right,$x+$w);
+            if ($o['kind']==='table'&&$table===null&&count($o['rows'])<=6&&count($o['rows'][0]??[])===2) {
+                if ($w>720) return 0;
+                $table=$i;
+            } elseif ($o['kind']==='text') {
+                if (($o['name']??'')==='heading'&&$head===null) $head=$i;
+                elseif ($o['text']===$rules['subheading']&&$sub===null) $sub=$i;
+                elseif ($caption===null) $caption=$i;
+                else return 0;
+            } elseif ($o['kind']==='shape'&&($o['geometry']??'rect')==='rect'&&!isset($o['points'])&&$w<=150&&$h<=14&&
+                empty($o['source'])&&($o['name']??'')!=='配图') $lines[$i]=[$w,$h,$o['fill']??''];
+            else return 0;
+        }
+        if ($right>950||$head===null||$sub===null||$table===null||count(array_unique($lines,SORT_REGULAR))>1) return 0;
+        $trial=$slide;
+        foreach ($lines as $i=>$_) unset($trial['objects'][$i]);
+        $positions=[$head=>[68,60,1144,128,58],$sub=>[798,248,408,350,35]];
+        if ($caption!==null) $positions[$caption]=[72,190,1112,48,26];
+        foreach ($positions as $i=>$pos) {
+            $o=$trial['objects'][$i];
+            $o['box']=array_slice($pos,0,4);
+            $o['fontSize']=$pos[4];$o['align']='left';
+            ArtDirection::fitText($o);
+            if ($o['fontSize']<($i===$head?42:24)) return 0;
+            $trial['objects'][$i]=$o;
+        }
+        $trial['objects'][$table]['box']=[72,258,656,350];
+        $trial['objects']=array_values($trial['objects']);
+        if (ArtDirection::inspect($trial)||!Composition::dataFits($trial)||self::regression($slide,$trial,$rules)) return 0;
+        $slide=$trial;
+        return count($positions)+1+count($lines);
     }
 
     /** Projector legibility. Use existing boxes only and leave explicit type sizes alone. */
@@ -279,7 +332,7 @@ final class DesignReview
     {
         foreach ($slide['objects'] as $o) if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['group'])||!empty($o['rotation'])) return 0;
         $trial=$slide;
-        $changed=self::spread($trial,$constraints);
+        $changed=self::evidenceLayout($trial,$constraints)?:self::spread($trial,$constraints);
         if (!$changed&&empty($constraints['fixed_column'])) $changed=self::expandColumn($trial);
         if (!empty($constraints['plain'])) {
             foreach ($trial['objects'] as $i=>$o) {

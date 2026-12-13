@@ -361,3 +361,28 @@ $original=$badges;
 check(DesignReview::style($badges,$rules)>0&&array_column($badges['objects'],'text')===array_column($original['objects'],'text')&&
     min(array_column($badges['objects'],'fontSize'))>=26&&$badges['objects'][1]['box'][0]>=700&&
     $badges['objects'][1]['color']==='#B44712'&&!ArtDirection::inspect($badges),'open up compressed cover labels without losing text or obscuring the emphasized result');
+
+$stepRows=array_map(static fn($row)=>array_slice($row,0,2),$trial['rows']);
+$summary='从创建项目到发出邀请，人数减少最明显；但单次观察不能说明原因。';
+$group=ArtDirection::evidence([['title'=>'观察','summary'=>$summary,'rows'=>$stepRows,'evidence'=>$observed]],$observed,1)[0];
+check($group['summary']==='新用户到创建项目、创建项目到发出邀请各减少36人；但单次观察不能说明原因。'&&
+    \app\common\service\app\aigc_ppt\EvidenceMath::qualifyDecline($summary,$stepRows,'')===$summary,
+    'recover tied declines only with an ordered literal source and preserve the caveat');
+$stagePage=['background'=>'#FFFFFF','objects'=>[
+    ['kind'=>'text','name'=>'heading','text'=>'一次观察','color'=>'#12355B','fontSize'=>58,'box'=>[64,52,800,96]],
+    ['kind'=>'text','text'=>'同一批用户','fontSize'=>24,'color'=>'#12355B','box'=>[64,152,800,32]],
+    ['kind'=>'shape','fill'=>'#12355B','box'=>[64,200,100,12]],
+    ['kind'=>'table','rows'=>$stepRows,'fill'=>'#12355B','fontSize'=>24,'box'=>[64,320,640,260]],
+    ['kind'=>'text','text'=>$group['summary'],'fontSize'=>24,'color'=>'#12355B','box'=>[64,600,800,64]]]];
+$stageRules=['intent'=>'evidence','subheading'=>$group['summary'],'white'=>true];
+check(DesignReview::style($stagePage,$stageRules)>0&&$stagePage['objects'][3]['box'][0]>780&&
+    $stagePage['objects'][2]['rows']===$stepRows&&!DesignReview::style($stagePage,$stageRules),'use otherwise empty space for a table conclusion without changing the table');
+$upper=['background'=>'#FFFFFF','objects'=>[
+    ['kind'=>'shape','box'=>[0,0,1280,720],'fill'=>'#FFFFFF'],
+    ['kind'=>'text','name'=>'heading','text'=>'100人中有12人完成','fontSize'=>48,'color'=>'#12355B','box'=>[64,48,600,128]],
+    ['kind'=>'text','text'=>'按实际观察顺序','fontSize'=>26,'color'=>'#12355B','box'=>[64,160,600,64]]]];
+foreach (['100人开始','64人创建','28人邀请','12人完成'] as $i=>$line) {
+    $upper['objects'][]=['kind'=>'text','text'=>$line,'align'=>'right','fontSize'=>32,'color'=>'#12355B','box'=>[700,100+$i*60,520,48]];
+}
+check(DesignReview::style($upper,$rules)>0&&$upper['objects'][6]['box'][1]>420&&$upper['objects'][6]['color']==='#B44712'&&
+    !ArtDirection::inspect($upper),'repair an overlapping top-heavy cover and accent the outcome');

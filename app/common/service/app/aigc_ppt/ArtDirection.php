@@ -105,6 +105,7 @@ final class ArtDirection
             if (!empty($p['rows'])&&!$rows) $page['missing']=true;
             if (!str_contains($original,$page['evidence'])) $page['evidence']='';
             if (preg_match('/\[[^\]]+\]|待填|待补/u',implode("\n",CreativeDirection::copy($page)))) $page['missing']=true;
+            if ($page['evidence']!=='') $page['summary']=EvidenceMath::qualifyDecline($page['summary'],$rows,$page['evidence']);
             if ($fixed) $page['verified_differences']=$fixed;
             $pages[]=$page+['rows'=>$rows];
         }
