@@ -36,7 +36,7 @@ final class PptSourceExhibits
      * Order in the input remains authoritative even when the outline transposes it.
      * Never infer the sheet from a title, a subset of values or its position.
      */
-    private static function pageSource(array $page, string $source): string
+    public static function pageSource(array $page, string $source): string
     {
         $tables = PptStandardEvidence::tables($source);
         if (count($tables) < 2) return $source;

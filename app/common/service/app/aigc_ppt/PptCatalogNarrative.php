@@ -8,7 +8,7 @@ namespace app\common\service\app\aigc_ppt;
 final class PptCatalogNarrative
 {
     /** A rejected or empty note may use the page's own source, never an unrelated row or example. */
-    public static function completePage(array $page, array $outline, string $source, array $passages, bool $legacy = false): array
+    public static function completePage(array $page, array $outline, string $source, array $passages, bool $legacy = false, array $template = []): array
     {
         if (empty($page['presenton_layout']) || !empty($page['object_edits'])) return $page;
         $page['presenton_layout'] = PptCatalogFit::fitHeadings($page['presenton_layout']);
@@ -21,6 +21,9 @@ final class PptCatalogNarrative
         if ($steps = PptCatalogFit::steps($outline, $passages)) {
             if ($legacy) self::bindSteps($page['presenton_layout'], $outline, $passages, $steps);
             $page['presenton_layout'] = PptCatalogFit::sparseSteps($page['presenton_layout']);
+        }
+        if (isset($template['catalog_key']) && ($template['catalog_version'] ?? '') === PptTemplateCatalog::VERSION) {
+            self::restoreChartCards($page['presenton_layout'], $template['catalog_key'], $outline, $source);
         }
         if ($summary === '') return $page;
         $existing = trim($page['notes'] ?? '');
@@ -180,6 +183,76 @@ final class PptCatalogNarrative
         });
     }
 
+    /** A missing repeated field can leave an empty flex/grid in an otherwise valid
+     * chart slide. Recover only the original component from the selected version,
+     * with one caption per verified series. Never copy the template's sample text.
+     */
+    private static function restoreChartCards(array &$layout, string $key, array $outline, string $source): void
+    {
+        if (empty($layout['id']) || empty($layout['components'])) return;
+        $charts = $slots = [];
+        foreach ($layout['components'] as $index=>$component) {
+            self::walk($component, static function (array &$node) use (&$charts, &$slots, $index): void {
+                if (!empty($node['decorative'])) return;
+                if (($node['type'] ?? '') === 'chart' && !empty($node['series'])) $charts[] = $node;
+                if (in_array($node['type'] ?? '', ['flex','grid'], true) && ($node['children'] ?? null) === []
+                    && !empty($node['name']) && !empty($node['max_children'])) $slots[] = [$index, $node];
+            });
+        }
+        if (count($charts) !== 1 || count($slots) !== 1) return;
+        [$index, $slot] = $slots[0];
+        $chart = $charts[0];
+        $count = count($chart['series']);
+        if ($count > $slot['max_children'] || $count < ($slot['min_children'] ?? 1)) return;
+        $pairs = self::captions($chart, PptSourceExhibits::pageSource($outline, $source));
+        if (count($pairs) !== $count) return;
+        $component = &$layout['components'][$index];
+        $id = $component['id'] ?? '';
+        if ($id === '') return;
+        try {
+            $original = PptTemplateCatalog::layout($key, $layout['id'], true);
+        } catch (\InvalidArgumentException) {
+            return;
+        }
+        $matches = [];
+        foreach ($original['components'] ?? [] as $block) {
+            if (($block['id'] ?? '') !== $id) continue;
+            self::walk($block, static function (array &$node) use ($slot, &$matches): void {
+                if (($node['type'] ?? '') === $slot['type'] && ($node['name'] ?? '') === $slot['name']
+                    && ($node['size'] ?? null) == ($slot['size'] ?? null)) $matches[] = $node['children'] ?? [];
+            });
+        }
+        if (count($matches) !== 1 || count($matches[0]) < $count) return;
+        $items = [];
+        foreach ($pairs as $i=>$pair) {
+            $item = $matches[0][$i];
+            if (!self::captionPair($item)) return;
+            $ok = true;
+            self::walk($item, static function (array &$node) use (&$ok, $pair): void {
+                $type = $node['type'] ?? '';
+                if (in_array($type, ['chart','table','text-list','infographic'], true)) $ok = false;
+                if ($type !== 'text') return;
+                $value = empty($node['decorative']) ? ($pair[self::role($node)] ?? '') : '';
+                if (mb_strlen($value) > ($node['max_length'] ?? 120)) $ok = false;
+                $node['runs'] = [array_replace($node['runs'][0] ?? [], ['text'=>$value])];
+            });
+            if (!$ok) return;
+            $items[] = $item;
+        }
+        self::walk($component, static function (array &$node) use ($slot, $items): void {
+            if ($node === $slot) $node['children'] = $items;
+        });
+        // A list of chart axes alone is not explanatory copy. Retain any other introduction.
+        $axes = array_merge($chart['categories'], array_column($chart['series'], 'name'));
+        sort($axes, SORT_STRING);
+        self::walk($layout, static function (array &$node) use ($axes): void {
+            if (($node['type'] ?? '') !== 'text' || ($node['name'] ?? '') !== 'intro_description') return;
+            $lines = array_map('trim', preg_split('/\R/u', trim(implode('',array_column($node['runs'] ?? [], 'text')))));
+            sort($lines, SORT_STRING);
+            if ($lines === $axes) foreach ($node['runs'] as &$run) $run['text'] = '';
+        });
+    }
+
     private static function captions(array $chart, string $source): array
     {
         $labels = $chart['categories'];
@@ -238,11 +311,13 @@ final class PptCatalogNarrative
         $prefix = preg_split('/[：:]/u', $list, 2)[0];
         $prefix = preg_replace('/[一二三四五六七八九十两\d]+(?:项|項|个|個)(?=工作|任务|举措|事项)/u', '的', $prefix);
         $label = trim($outline['title'] ?? '');
-        $compact = $label !== '' && $label === trim($prefix);
+        $normalize = static fn(string $value): string => preg_replace('/工作(?=安排|计划|計劃|任务|任務|清单|清單)/u', '', trim($value));
+        $compact = $label !== '' && $normalize($label) === $normalize($prefix);
+        $itemsOnly = trim($outline['summary'] ?? '') === $list;
         $used = [];
         $result = [];
         foreach ($steps as $step) {
-            $detail = $compact ? '' : $prefix.(preg_match('/\p{Han}/u', $prefix) ? '：'.$step.'。' : ': '.$step.'.');
+            $detail = ($compact || $itemsOnly) ? '' : $prefix.(preg_match('/\p{Han}/u', $prefix) ? '：'.$step.'。' : ': '.$step.'.');
             // Keep a directly related historical condition when the material supplies one.
             $best = 0;
             foreach ($passages as $p) {

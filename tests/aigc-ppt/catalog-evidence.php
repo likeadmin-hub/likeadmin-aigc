@@ -295,3 +295,33 @@ expectCatalogEvidence($scaled['font']['size']<72 && $scaled['font']===$scaled['r
 $short=$long;
 $short['runs'][0]['text']='季度简报';
 expectCatalogEvidence($fit($short)===$short, 'Respect the template when the title already fits.');
+
+$matrix="线路\t初期\t末期\n去程（次）\t0\t17\n返程（次）\t3\t12";
+$topic=['title'=>'班次统计','summary'=>$matrix,'layout'=>'chart'];
+$template=['catalog_key'=>'verdant','catalog_version'=>\app\common\service\app\aigc_ppt\PptTemplateCatalog::VERSION];
+$base=\app\common\service\app\aigc_ppt\PptTemplateCatalog::layout('verdant','chart_with_header_and_summary_cards_2617',true);
+$matrixLayout=PptCatalogSlide::mapLayout($base,static function(array $n):array{
+    if (($n['name'] ?? '')==='summary_cards') $n['children']=[];
+    if (($n['name'] ?? '')==='intro_description') $n['runs']=[['text'=>"初期\n末期\n去程（次）\n返程（次）"]];
+    if ($n['type']==='chart') {
+        $n['categories']=['初期','末期'];
+        $n['series']=[['name'=>'去程（次）','values'=>[0,17]],['name'=>'返程（次）','values'=>[3,12]]];
+    }
+    return $n;
+});
+$recover=static fn($layout,$material,$tpl)=>\app\common\service\app\aigc_ppt\PptCatalogNarrative::completePage(
+    ['presenton_layout'=>$layout],$topic,$material,[$material],false,$tpl)['presenton_layout'];
+$repaired=$recover($matrixLayout,$matrix,$template);
+$cards=static fn($layout)=>$layout['components'][3]['elements'][0]['children'];
+$recoveredCards=$cards($repaired);
+expectCatalogEvidence(count($recoveredCards)===2 && $recoveredCards[0]['children'][0]===$cards($base)[0]['children'][0]
+    && $recoveredCards[0]['children'][1]['runs'][0]['text']==='去程（次）'
+    && $recoveredCards[1]['children'][2]['runs'][0]['text']==='返程（次）：初期为3，末期为12。'
+    && $repaired['components'][1]['elements'][0]['children'][1]['runs'][0]['text']==='',
+    'Rebuild a missing repeated card from its exact source, without template copy or axis dumps.');
+expectCatalogEvidence($recover($repaired,$matrix,$template)===$repaired
+    && !$cards($recover($matrixLayout,str_replace('17','18',$matrix),$template))
+    && !$cards($recover($matrixLayout,$matrix,['catalog_version'=>'earlier']+$template))
+    && !$cards($recover($matrixLayout,$matrix,[])), 'Do not swap templates, alter an existing card or fill unverified series.');
+$renamed=['title'=>'本周工作任务','summary'=>$actions];
+expectCatalogEvidence($finish($actionLayout,$renamed,$actions)===$compact,'Short task headings with a generic modifier must not be repeated in every description.');
