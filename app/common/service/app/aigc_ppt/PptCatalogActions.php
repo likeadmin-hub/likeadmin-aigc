@@ -240,7 +240,8 @@ final class PptCatalogActions
             $instructions=$options['agent_request']['message'];
             if ($tool==='updateSlide') $instructions=($options['instructions'] ?? '')."\n".$instructions;
             $pair=PptSourceExhibits::pair($page,$project['source'],$instructions);
-            $next=PptSourceExhibits::bind($slide['presenton_layout'],$pair);
+            $layout=PptCatalogDataCards::complete($slide['presenton_layout'],$page,$evidence);
+            $next=PptSourceExhibits::bind($layout,$pair);
             $next=PptCatalogNarrative::finish($next,$page,$evidence,PptSourcePassages::collect($options,$project['source']));
             $slide['presenton_layout']=PptSourceExhibits::standard($next,$project['source'],$instructions);
             $slide['figures']=$inserted['figures'] ?? [];

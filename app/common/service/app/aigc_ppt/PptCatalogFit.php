@@ -165,36 +165,4 @@ final class PptCatalogFit
         }
         return count($found) === 1 ? $found[0] : [];
     }
-
-    public static function stepArray(array $schema): bool
-    {
-        if (($schema['type'] ?? '') !== 'array') return false;
-        $keys = json_encode($schema['items']['properties'] ?? []);
-        return preg_match('/"(?:step|stage)_(?:heading|description|marker|number|index)"/i', $keys) === 1;
-    }
-
-    public static function fitStepCount(array $schema, int $count): array
-    {
-        if (!$count) return $schema;
-        if (self::stepArray($schema) && $count <= ($schema['maxItems'] ?? 10)) {
-            $schema['minItems'] = $schema['maxItems'] = $count;
-        }
-        foreach ($schema['properties'] ?? [] as $key=>$field) $schema['properties'][$key] = self::fitStepCount($field, $count);
-        return $schema;
-    }
-
-    /** A partially populated provider response still needs one editable group per source action. */
-    public static function stepItems(array $content, array $schema, array $steps): array
-    {
-        foreach ($schema['properties'] ?? [] as $key=>$field) {
-            if (self::stepArray($field) && count($steps) <= ($field['maxItems'] ?? 10)) {
-                $items = is_array($content[$key] ?? null) && array_is_list($content[$key]) ? $content[$key] : [];
-                $content[$key] = array_pad(array_slice($items, 0, count($steps)), count($steps), []);
-            } elseif (isset($field['properties'])) {
-                $child = self::stepItems(is_array($content[$key] ?? null) ? $content[$key] : [], $field, $steps);
-                if ($child) $content[$key] = $child;
-            }
-        }
-        return $content;
-    }
 }

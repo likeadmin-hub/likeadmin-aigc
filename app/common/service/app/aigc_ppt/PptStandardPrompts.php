@@ -14,6 +14,7 @@ final class PptStandardPrompts
 
     public static function outline(array $options, int $count, bool $auto, string $source, array $previous, array $accepted = [], array $passages = []): array
     {
+        $catalog = isset($options['template']['catalog_key']);
         $words = match ($options['verbosity'] ?? '') {
             'concise' => 20,
             'text-heavy' => 60,
@@ -27,6 +28,11 @@ final class PptStandardPrompts
             '{presenter_rule}'=>($options['include_title'] ?? true) ? 'Include presenter name in first slide only when supplied.' : 'Do not include presenter name in any slides.',
             '{toc_rule}'=>!empty($options['include_toc']) ? "Include a table of contents slide in the outline sequence.\n" : '',
         ]);
+        if ($catalog) {
+            // Local fact checks run after decoding. No private citation fields in the model contract.
+            return PptPresentonRequest::outline($system, $options, $count, $auto,
+                self::referenceMaterial($options, $source), $previous, date('Y-m-d'));
+        }
         $system .= $length.' Use cover_title when provided. Never invent names, dates, statistics or sources.';
         if ($accepted) {
             $start = count($accepted) + 1;

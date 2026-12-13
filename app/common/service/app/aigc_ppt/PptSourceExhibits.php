@@ -69,25 +69,6 @@ final class PptSourceExhibits
         return $chart && count($chart['series'])<=5 ? ['chart'=>$chart,'table'=>$rows] : [];
     }
 
-    /** Prefer the model's original choice. If it loses a requested object, use a
-     * compatible layout from the same template before generating any slot text. */
-    public static function choose(int $choice, array $layouts, callable $load, array $pair): int
-    {
-        if (!$pair) return $choice;
-        $best=$choice;
-        $score=0;
-        foreach (array_unique([$choice,...array_keys($layouts)]) as $i) {
-            $layout=$load($layouts[$i]['id']);
-            $slots=self::slots($layout,$pair);
-            if (isset($slots['chart'],$slots['table'])) return $i;
-            if (isset($slots['split']) && ($i===$choice || $slots['score']>$score)) {
-                $score=$i===$choice ? INF : $slots['score'];
-                $best=$i;
-            }
-        }
-        return $best;
-    }
-
     private static function slots(array $layout, array $pair): array
     {
         $slots=$areas=[];

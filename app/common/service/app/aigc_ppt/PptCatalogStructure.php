@@ -9,7 +9,8 @@ final class PptCatalogStructure
 {
     public static function markdown(array $page): string
     {
-        return trim('## '.$page['title']."\n\n".($page['summary'] ?? ''));
+        $markdown = trim('## '.$page['title']."\n\n".($page['summary'] ?? ''));
+        return PptPresentonRequest::limitWords($markdown);
     }
 
     public static function messages(array $layouts, array $outline, string $instructions, string $request): array
@@ -26,9 +27,7 @@ final class PptCatalogStructure
         foreach ($outline as $i=>$row) {
             $markdown = self::markdown($row);
             // SlideOutlineModel.__str__ contains Python's quoted representation of content.
-            $quote = str_contains($markdown, "'") && !str_contains($markdown, '"') ? '"' : "'";
-            $body = strtr($markdown, ["\\"=>"\\\\",$quote=>"\\".$quote,"\n"=>"\\n","\r"=>"\\r","\t"=>"\\t"]);
-            $brief .= '## Slide '.($i+1).":\n  - Content: content=".$quote.$body.$quote." \n";
+            $brief .= '## Slide '.($i+1).":\n  - Content: content=".PptPresentonRequest::quoted($markdown)." \n";
         }
         $count = count($outline);
         return ['system'=>PptStandardPrompts::upstream('structure', ['{n_slides}'=>(string)$count,
@@ -39,15 +38,35 @@ final class PptCatalogStructure
                 'title'=>'Slides','type'=>'array']], 'required'=>['slides'],'title'=>'PresentationStructureModelWithNSlides','type'=>'object']];
     }
 
-    public static function normalize(array $choices, int $count, int $layouts, ?callable $fallback = null): array
+    /** Match /prepare: preserve each valid index and sample only the malformed or missing ones. */
+    public static function normalize(array $choices, int $count, int $layouts): array
     {
         if ($layouts < 1) throw new \InvalidArgumentException('当前模板没有可用的版式');
         $plan = [];
         for ($i = 0; $i < $count; ++$i) {
             $index = $choices[$i] ?? null;
-            $plan[] = is_int($index) && $index >= 0 && $index < $layouts ? $index : ($fallback ? $fallback($i) : $i % $layouts);
+            $plan[] = is_int($index) && $index >= 0 && $index < $layouts ? $index : random_int(0, $layouts - 1);
         }
         return $plan;
+    }
+
+    /** TOC pages are reserved by the host before the structure request, never sent as body pages. */
+    public static function prepare(array $layouts, array $outline, array $options, callable $generate): array
+    {
+        $tocCount = (int)($options['toc_count'] ?? 0);
+        $offset = (int)!empty($options['include_title']);
+        $body = $outline;
+        if ($tocCount) array_splice($body, $offset, $tocCount);
+        $messages = self::messages($layouts, $body, (string)($options['instructions'] ?? ''),
+            (string)($options['original_prompt'] ?? ''));
+        $plan = $generate($messages);
+        $indices = self::normalize(is_array($plan['slides'] ?? null) ? $plan['slides'] : [], count($body), count($layouts));
+        if ($tocCount) {
+            // The host has already shown and counted these pages. Preserve them on old templates without a TOC.
+            $toc = self::contentsLayout($layouts) ?? ($indices[$offset] ?? 0);
+            array_splice($indices, $offset, 0, array_fill(0, $tocCount, $toc));
+        }
+        return array_map(static fn(int $index): string => $layouts[$index]['id'], $indices);
     }
 
     public static function contentsLayout(array $layouts): ?int

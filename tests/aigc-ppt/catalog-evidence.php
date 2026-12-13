@@ -188,12 +188,11 @@ expectCatalogEvidence(is_string($ref) && $check('入馆人数：北馆为18，�
     'Review must preserve cell associations and qualifications, reject invented results and permit supported editorial copy.');
 $layout = ['id'=>'panels','components'=>[['elements'=>[
     ['type'=>'text','name'=>'panel_heading','_generated_value'=>'北馆'],
-    ['type'=>'text','name'=>'panel_description','_generated_value'=>'草稿'],
+    ['type'=>'text','name'=>'panel_description','_generated_value'=>$reading],
     ['type'=>'text','name'=>'top_title'],
 ]]]];
 $profile = PptCatalogSlide::profile($layout);
-$page = PptCatalogSlide::fill($layout, $profile, ['title'=>'场馆对比'], [], $source, 0, $refs,
-    ['slot-1'=>'北馆','slot-2'=>$reading]);
+$page = PptCatalogSlide::fill($layout, $profile, ['title'=>'场馆对比'], [], $source, 0, $refs);
 expectCatalogEvidence($profile['title_slot'] === 'slot-3' && $page['presenton_layout']['components'][0]['elements'][0]['runs'][0]['text'] === '北馆'
     && $page['presenton_layout']['components'][0]['elements'][1]['runs'][0]['text'] === $reading,
     'Keep the two panel titles and reviewed descriptions distinct from a later page title.');
@@ -209,14 +208,16 @@ $indices = \app\common\service\app\aigc_ppt\PptCatalogStructure::normalize([2,0,
 expectCatalogEvidence($indices[0] === 2 && $indices[1] === 0 && min($indices)>=0 && max($indices)<count($pages)
     && count($indices) === 5, 'Preserve every valid original layout index and normalize only missing or invalid entries.');
 $contract = \app\common\service\app\aigc_ppt\PptTemplateCatalog::contentContract('verdant',$pages[3]['id']);
-$steps = \app\common\service\app\aigc_ppt\PptCatalogFit::steps($outline, [$source]);
-$content = \app\common\service\app\aigc_ppt\PptCatalogFit::stepItems([], $contract['schema'], $steps);
+$content = ['vertical_step_sequence'=>['step_sequence_group'=>['steps'=>[[], [], []]]]];
+$prompt = PptCatalogSlide::contentPrompt($contract['schema'], [], $outline, 2);
+expectCatalogEvidence($prompt['schema']['properties']['vertical_step_sequence'] === $contract['schema']['properties']['vertical_step_sequence'],
+    'Do not change template cardinality to match a guessed count in the reference material.');
 $stepLayout = \app\common\service\app\aigc_ppt\PptTemplateContent::hydrate(
     \app\common\service\app\aigc_ppt\PptTemplateCatalog::layout('verdant',$pages[3]['id'],true), $content, $contract);
 $result = PptCatalogSlide::fill($stepLayout,PptCatalogSlide::profile($stepLayout),$outline,[], $source,0);
 $rendered = json_encode($result);
-expectCatalogEvidence(substr_count($rendered, '"name":"step_heading"') === 2 && str_contains($rendered, '"text":"01"')
-    && str_contains($rendered, '"text":"02"'), 'Recover exactly the original number of step groups even from an empty response.');
+expectCatalogEvidence(substr_count($rendered, '"name":"step_heading"') === 3 && str_contains($rendered, '"text":"01"')
+    && str_contains($rendered, '"text":"03"'), 'Render the actual repeated groups in model order.');
 
 $matrix = "区域|入馆人数|开放天数\n北馆|24|4\n南馆|18|3";
 $chart = ['type'=>'chart','categories'=>['北馆','南馆'],'series'=>[['name'=>'入馆人数','values'=>[24,18]]]];
@@ -247,10 +248,9 @@ expectCatalogEvidence(array_column($done['components'],'id') === ['footer_band',
     && $done['components'][1]['elements'][0]['children'][2]['runs'][0]['text'] === '入馆人数：北馆为24，南馆为18。',
     'A backdrop must not cover recovered editable series and their caption.');
 
-$resolved = \app\common\service\app\aigc_ppt\PptCatalogStructure::normalize([0,2,-1,'3'],5,4,
-    static fn(int $page): int => $page === 2 ? 3 : 1);
-if ($resolved !== [0,2,3,1,1]) throw new RuntimeException('Invalid choices must use the deterministic profile lookup');
-
+$resolved = \app\common\service\app\aigc_ppt\PptCatalogStructure::normalize([0,2,-1,'3'],5,4);
+expectCatalogEvidence(array_slice($resolved,0,2)===[0,2] && count($resolved)===5 && min($resolved)>=0 && max($resolved)<4,
+    'Only missing or invalid indexes may be replaced by a valid catalog position.');
 
 // Independent examples, separate from the marketplace comparison material.
 $actions = '本周任务：整理索引，核对页码。';
@@ -278,9 +278,9 @@ $ready = $review($draft,$dataPage,$source);
 expectCatalogEvidence($ready['notes']==="东站 — 周一 0 · 周二 13\n西站 — 周一 7 · 周二 9", 'Exact row and column bindings are required in the note.');
 expectCatalogEvidence($review($draft,$dataPage,str_replace('13','45',$source))['notes']==='', 'Reject a stale matrix.');
 expectCatalogEvidence($review(['notes'=>'保留已有备注']+$draft,$dataPage,$source)['notes']==='保留已有备注', 'Preserve validated notes.');
-$contract = PptCatalogSlide::contentPrompt(['type'=>'object','properties'=>[]], [], $actionOutline, 1, $actions, 0, [$actions])['schema'];
+$contract = PptCatalogSlide::contentPrompt(['type'=>'object','properties'=>['title'=>['type'=>'string']]], [], $actionOutline, 1)['schema'];
 expectCatalogEvidence(in_array('__speaker_note__',$contract['required'],true) && $contract['properties']['__speaker_note__']['maxLength']===500
-    && !$contract['properties']['__speaker_note__']['minLength'], 'Allow short factual speaker notes.');
+    && $contract['properties']['__speaker_note__']['minLength']===100, 'Keep the upstream speaker note length range.');
 
 $labels = $review(['notes'=>"东站\n西站"]+$draft, $dataPage, $source);
 expectCatalogEvidence($labels['notes']===$ready['notes'], 'Do not keep empty row labels as the entire speaker note.');

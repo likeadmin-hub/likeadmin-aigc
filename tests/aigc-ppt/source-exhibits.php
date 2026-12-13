@@ -56,11 +56,16 @@ $layoutB=['id'=>'both','elements'=>[
     ['type'=>'table','size'=>['width'=>400,'height'=>260]],
 ]];
 $layouts=[$layoutA,$layoutB];
-$get=static fn($key)=>$key==='one' ? $layoutA : $layoutB;
 $outline=['title'=>'库存变化','summary'=>"|分类|春季|秋季|\n|---|---|---|\n|入库（件）|73|106|\n|出库（件）|58|94|"];
 $pair=PptSourceExhibits::pair($outline,$source,$instructions);
-$check(PptSourceExhibits::choose(0,$layouts,$get,$pair)===1);
-$check(PptSourceExhibits::choose(1,$layouts,$get,$pair)===1);
+foreach ([0, 1] as $selected) {
+    $ids=\app\common\service\app\aigc_ppt\PptCatalogStructure::prepare(
+        array_map(static fn($layout)=>$layout+['description'=>'Data'], $layouts), [$outline],
+        ['original_prompt'=>$source,'instructions'=>$instructions], static fn()=>['slides'=>[$selected]]);
+    $check($ids===[$layouts[$selected]['id']]);
+    $bound=PptSourceExhibits::bind($layouts[$selected],$pair);
+    $check($bound['id']===$ids[0]);
+}
 $check(!PptSourceExhibits::pair($outline,$source,'仅需要图表，不要数据表'));
 $check(!PptSourceExhibits::pair($outline,$source."\n\n".$source,$instructions));
 $check(!PptSourceExhibits::pair($outline+['layout'=>'cover'],$source,$instructions));

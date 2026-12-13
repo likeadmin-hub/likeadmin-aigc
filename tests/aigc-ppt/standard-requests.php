@@ -24,9 +24,35 @@ checkStandardRequest(str_ends_with($plan['content'], "\" \n"));
 $outline = PptStandardPrompts::outline(['original_prompt'=>'主题', 'include_title'=>true, 'include_toc'=>true], 4, false, '主题', []);
 checkStandardRequest(str_contains($outline['content'], "Language: auto-detect\n") && str_contains($outline['content'], "Include Table Of Contents: true\n"));
 checkStandardRequest(!str_contains($outline['system'], 'otherwise add a small relevant dataset'));
+$options = ['template'=>['catalog_key'=>'general'],'original_prompt'=>'Brief','language'=>'English',
+    'include_title'=>true,'include_toc'=>false,'instructions'=>'No estimates'];
+$catalog = PptStandardPrompts::outline($options, 3, false, "Brief\n\nAttachment", [], [], ['@1'=>'Attachment']);
+checkStandardRequest(!str_contains(json_encode($catalog),'source_refs') && str_contains($catalog['content'],"Content: Brief\n"));
+checkStandardRequest(substr_count($catalog['content'],'Attachment') === 1 && !str_contains($catalog['system'],'otherwise add a small relevant dataset'));
+checkStandardRequest($catalog['schema']['$defs']['SlideOutlineModelWithNSlides']['properties']['content']['minLength']===100);
+checkStandardRequest($catalog['schema']['properties']['slides']['minItems']===3 && $catalog['schema']['properties']['slides']['maxItems']===3);
+$auto = PptStandardPrompts::outline($options, 12, true, 'Brief', []);
+checkStandardRequest(!isset($auto['schema']['properties']['slides']['minItems']) && $auto['schema']['properties']['slides']['maxItems']===12);
+$rows = PptPresentonRequest::outlines(json_encode(['slides'=>[str_repeat('字 ', 104),'next','extra']]), 2);
+checkStandardRequest(count($rows)===2 && $rows[0]['content']===trim(str_repeat('字 ',100)) && $rows[1]['content']==='next');
+checkStandardRequest(PptPresentonRequest::outlines('invalid',3)===[] && count(PptPresentonRequest::outlines(['one'],3))===1);
+$selected = PptCatalogStructure::prepare([
+    ['id'=>'a','description'=>'Cover'],['id'=>'b','description'=>'Agenda'],['id'=>'c','description'=>'List'],
+], [['title'=>'First'],['title'=>'Reserved'],['title'=>'Last']], $options+['toc_count'=>1],
+    static function (array $msg): array {
+        checkStandardRequest(!str_contains($msg['content'],'Reserved') && str_contains($msg['system'],'Brief'));
+        return ['slides'=>[2,0]];
+    });
+checkStandardRequest($selected === ['c','b','a']);
+$native = ['capabilities'=>['supports_json_schema'=>true]];
+checkStandardRequest(PptPresentonRequest::responseFormat($schema,$native,true)['json_schema']===['name'=>'response','schema'=>$schema,'strict'=>true]);
+checkStandardRequest(PptPresentonRequest::responseFormat($schema,[])===['type'=>'json_object']);
 $invalid = ['name'=>'长度不合规'];
 $errors = PptStandardSchema::violations($invalid, $schema);
 checkStandardRequest(count($errors) === 2 && str_contains(implode(' ', $errors), '$.name'));
+checkStandardRequest(in_array("$.name: '长度不合规' is too long",$errors,true));
+checkStandardRequest(PptStandardSchema::violations(['name'=>'对','size'=>0,'extra'=>1],$schema)===[]);
+checkStandardRequest(count(PptStandardSchema::violations(['name'=>'对','size'=>0,'extra'=>1],$schema+['additionalProperties'=>false]))===1);
 $first = PptPresentonRequest::feedback($invalid, $errors);
 $second = PptPresentonRequest::feedback(['name'=>str_repeat('长', 6100)], array_fill(0, 14, 'unusable'));
 checkStandardRequest(str_contains($second, '... (truncated)') && str_contains($second, '...and 4 more'));

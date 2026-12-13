@@ -61,6 +61,21 @@ foreach (glob($root.'/*/template.json') as $file) {
         $profile = PptCatalogSlide::profile($hydrated);
         $filled = PptCatalogSlide::fill($hydrated, $profile, ['title'=>'Reviewed evidence','summary'=>''], [], 'Reviewed evidence', 0);
         verifyCreation($filled['presenton_layout']['id'] === $layout['id'] && !str_contains(json_encode($filled), '_generated_value'), 'Output layout or private bindings changed');
+        $calls = 0;
+        $options = ['template'=>['catalog_key'=>$key],'original_prompt'=>'Reviewed evidence','language'=>'English'];
+        $actual = PptCatalogSlide::generate($layout, $contract, $options, ['title'=>'Reviewed evidence','summary'=>''], 0,
+            "Reviewed evidence\nA document was supplied.", static function ($prompt) use ($fixture, $contract, &$calls) {
+                ++$calls;
+                $schema = $prompt['schema'];
+                unset($schema['properties']['__speaker_note__']);
+                array_pop($schema['required']);
+                verifyCreation($schema === $contract['schema'], 'Template constraints changed before generation');
+                verifyCreation(!str_contains($prompt['content'],'A document was supplied.'), 'Attachment was appended to page request');
+                return $fixture;
+            });
+        verifyCreation($calls === 1 && $actual['layout_id'] === $layout['id'], 'Extra generation or layout switch');
+        verifyCreation(array_column($actual['presenton_layout']['components'],'position') === array_column($layout['components'],'position'),
+            'First draft moved components');
         ++$total;
     }
 }

@@ -164,12 +164,12 @@ final class PptStandardSchema
     /** Match the validation feedback order by field path. Keep the first-error API for legacy callers. */
     public static function violations(mixed $value, array $shape): array
     {
-        $errors = iterator_to_array(self::errors($value, $shape, '$'), false);
+        $errors = iterator_to_array(self::errors($value, $shape, '$', true), false);
         sort($errors, SORT_STRING);
         return $errors;
     }
 
-    private static function errors(mixed $value, array $shape, string $path): \Generator
+    private static function errors(mixed $value, array $shape, string $path, bool $catalog = false): \Generator
     {
         if (array_key_exists('const', $shape) && $value !== $shape['const']) yield "{$path}: expected the declared constant.";
         $type = $shape['type'] ?? '';
@@ -179,8 +179,8 @@ final class PptStandardSchema
             }
             foreach ($value as $key=>$item) {
                 if (isset($shape['properties'][$key])) {
-                    yield from self::errors($item, $shape['properties'][$key], "{$path}.{$key}");
-                } elseif (!($shape['additionalProperties'] ?? false)) {
+                    yield from self::errors($item, $shape['properties'][$key], "{$path}.{$key}", $catalog);
+                } elseif (!($shape['additionalProperties'] ?? $catalog)) {
                     yield "{$path}: unexpected field ".mb_substr((string)$key, 0, 80);
                 }
             }
@@ -190,13 +190,17 @@ final class PptStandardSchema
             if (count($value) < ($shape['minItems'] ?? 0)) yield "{$path}: minimum items ".$shape['minItems'];
             if (count($value) > ($shape['maxItems'] ?? PHP_INT_MAX)) yield "{$path}: maximum items ".$shape['maxItems'];
             if (isset($shape['items'])) foreach ($value as $index=>$item) {
-                yield from self::errors($item, $shape['items'], "{$path}[{$index}]");
+                yield from self::errors($item, $shape['items'], "{$path}[{$index}]", $catalog);
             }
             return;
         }
         if ($type === 'string' && is_string($value)) {
-            if (mb_strlen(trim($value)) < ($shape['minLength'] ?? 0)) yield "{$path}: minimum length ".$shape['minLength'];
-            if (mb_strlen($value) > ($shape['maxLength'] ?? PHP_INT_MAX)) yield "{$path}: maximum length ".$shape['maxLength'];
+            if (mb_strlen($catalog ? $value : trim($value)) < ($shape['minLength'] ?? 0)) {
+                yield $catalog ? "{$path}: ".PptPresentonRequest::quoted($value).' is too short' : "{$path}: minimum length ".$shape['minLength'];
+            }
+            if (mb_strlen($value) > ($shape['maxLength'] ?? PHP_INT_MAX)) {
+                yield $catalog ? "{$path}: ".PptPresentonRequest::quoted($value).' is too long' : "{$path}: maximum length ".$shape['maxLength'];
+            }
             if (isset($shape['enum']) && !in_array($value, $shape['enum'], true)) yield "{$path}: choose a declared enum value.";
             return;
         }

@@ -998,10 +998,11 @@ final class PptStudio
                 $smart = !$outlineOnly && !$outline && ($options['workflow'] ?? '') === 'smart';
                 $requested = $outlineOnly ? [] : ($target >= 0 ? [$outline[$target]] : $outline);
                 $count = $requested ? count($requested) : (int)$project['page_count'];
+                $catalogOutline = $outlineOnly && isset($options['template']['catalog_key']);
                 $outlineOptions = $options;
                 if ($outlineOnly && isset($options['requested_toc_total'])) {
                     $count -= PptContents::reserved($count, !empty($options['include_title']));
-                    $outlineOptions['include_toc'] = false;
+                    if (!$catalogOutline) $outlineOptions['include_toc'] = false;
                     $outlineOptions['minimum_body_pages'] = 2;
                 }
                 $auto = !$requested && !empty($options['auto_pages']);
@@ -1057,12 +1058,18 @@ final class PptStudio
                     if ($completed) Db::name(PptWorkflow::TABLE)->where('project_id',$id)->update(['progress' => self::json(['attempt' => $attempt,'rows' => $preview])]);
                 };
                 $usage = [];
-                $outlineFormat = $outlineOnly ? PptStandardSchema::responseFormat($outlinePrompt['schema'],
-                    MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model'])) : [];
+                $outlineFormat = [];
+                if ($outlineOnly) {
+                    $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
+                    $outlineFormat = $catalogOutline ? PptPresentonRequest::responseFormat($outlinePrompt['schema'], $model)
+                        : PptStandardSchema::responseFormat($outlinePrompt['schema'], $model);
+                }
                 $data = self::generate($project,$outlineOnly ? 'ppt_outline' : 'ppt_content',
                     $outlineOnly ? PptPresentonRequest::turns($outlinePrompt, $outlineFormat)[0]['content'] : $prompt,$onEvent,$usage,$outlinePrompt['system'] ?? null,$outlineFormat);
                 $raw = $data['slides'] ?? null;
-                if ($outlineOnly && !$auto && is_array($raw) && array_is_list($raw) && $raw && count($raw) < $count) {
+                if ($catalogOutline) {
+                    $raw = PptPresentonRequest::outlines($raw, $count);
+                } elseif ($outlineOnly && !$auto && is_array($raw) && array_is_list($raw) && $raw && count($raw) < $count) {
                     $prefix = array_map($projector, $raw, array_keys($raw));
                     $repair = PptStandardPrompts::outline($outlineOptions, $count, false, $source, $outline, $prefix, $passages);
                     $repairUsage = [];
@@ -1105,7 +1112,10 @@ final class PptStudio
                 }
                 if ($outlineOnly) {
                     $issues = PptOutlineReview::incomplete($generated, !empty($options['include_title']));
-                    if ($issues) {
+                    if ($catalogOutline && $issues) {
+                        // Never spend another outline request to supply missing private citations.
+                        $generated = PptOutlineReview::reviewable($generated, [], $issues, $projector, $outlineOptions['language'] ?? '');
+                    } elseif ($issues) {
                         $repairUsage = [];
                         $messages = PptStandardPrompts::outline($outlineOptions, count($generated), false, $source, $generated, [], $passages);
                         $response = self::generate($project, 'ppt_outline', PptPresentonRequest::turns($messages, $outlineFormat)[0]['content'], static function () {}, $repairUsage,
@@ -1322,8 +1332,7 @@ final class PptStudio
     {
         $schema = $messages['schema'];
         $model = MarketTextModelRuntimeService::resolveModel((int)$project['tenant_id'], $project['model']);
-        $format = PptStandardSchema::responseFormat($schema, $model);
-        $lastUsable = [];
+        $format = PptPresentonRequest::responseFormat($schema, $model, isset($schema['properties']['__speaker_note__']));
         $feedback = [];
         for ($attempt = 0; $attempt < 4; ++$attempt) {
             $turns = PptPresentonRequest::turns($messages, $format, $feedback);
@@ -1332,14 +1341,13 @@ final class PptStudio
                 $onEvent, $callUsage, $messages['system'], $format, $turns);
             foreach ($callUsage as $key=>$value) $usage[$key] = ($usage[$key] ?? 0) + $value;
             $fields = array_intersect_key($row, $schema['properties']);
-            $errors = PptStandardSchema::violations($fields, $schema);
+            $errors = PptStandardSchema::violations($row, $schema);
             if (!$errors) return $fields;
-            if (array_diff_key($fields, ['__speaker_note__'=>true])) $lastUsable = $fields;
+            if ($attempt === 3) break;
             $feedback[] = PptPresentonRequest::feedback($row, $errors);
         }
-        // Upstream retains the last parsed candidate. The local renderer additionally source-checks
-        // and bounds every slot, and never imports missing values from a template example.
-        if ($lastUsable) return $lastUsable;
+        // Use the last returned candidate, never silently substitute an earlier correction.
+        if (array_diff_key($fields, ['__speaker_note__'=>true])) return $fields;
         throw new RuntimeException('模型未能返回所选模板的字段，请重试');
     }
 
@@ -1352,9 +1360,10 @@ final class PptStudio
         $key = $options['template']['catalog_key'] ?? '';
         $imported = isset($options['template']['native_pack']) ? PptImportedTemplate::pages($options['template'],(int)$project['tenant_id']) : [];
         $getLayout = static fn(string $layoutId): array => $imported[$layoutId] ?? PptTemplateCatalog::layout($key,$layoutId,true);
-        $evidence = trim($source."\n".($options['instructions'] ?? ''));
         $usage = [];
-        $onEvent = static function () {};
+        $generate = static function (array $messages) use ($project, &$usage): array {
+            return self::catalogResponse($project, $messages, static function () {}, $usage);
+        };
         if (!isset($run['catalog_layouts'])) {
             // The project already selected this version before the worker started. Unlisting only affects new choices.
             if ($imported) $layouts = array_values($imported);
@@ -1364,50 +1373,14 @@ final class PptStudio
                 $layouts = $library['layouts'];
             }
             if (!$layouts) throw new InvalidArgumentException('当前模板没有可用的版式');
-            $tocCount = (int)($options['toc_count'] ?? 0);
-            $offset = (int)!empty($options['include_title']);
-            $body = $outline;
-            if ($tocCount) array_splice($body, $offset, $tocCount);
-            $messages = PptCatalogStructure::messages($layouts, $body, (string)($options['instructions'] ?? ''), $source);
-            $plan = self::catalogResponse($project, $messages, $onEvent, $usage);
-            $fallbacks = [];
-            $indices = PptCatalogStructure::normalize(is_array($plan['slides'] ?? null) ? $plan['slides'] : [],
-                count($body), count($layouts), static function (int $i) use ($body,$layouts,$getLayout,&$fallbacks): int {
-                    $wanted = $body[$i]['layout'] ?? 'list';
-                    $safe = null;
-                    foreach ($layouts as $position=>$candidate) {
-                        $kind = PptCatalogSlide::profile($getLayout($candidate['id']))['layout'];
-                        if ($kind === $wanted) return $fallbacks[$i]=$position;
-                        if ($safe===null && !in_array($kind,['chart','table','cover'],true)) $safe=$position;
-                    }
-                    if ($safe===null) throw new InvalidArgumentException('第'.($i+1).'页没有适合当前内容的版式，请调整大纲或更换模板');
-                    return $fallbacks[$i]=$safe;
-                });
-            if ($tocCount) {
-                $toc = PptCatalogStructure::contentsLayout($layouts) ?? ($indices[$offset] ?? 0);
-                array_splice($indices, $offset, 0, array_fill(0,$tocCount,$toc));
+            $layoutIds = PptCatalogStructure::prepare($layouts, $outline, $options, $generate);
+            foreach ($layoutIds as $page=>$layoutId) {
+                $outline[$page]['layout'] = PptCatalogSlide::profile($getLayout($layoutId))['layout'];
             }
-            $layoutIds = [];
-            $pairs = [];
-            foreach ($indices as $page=>$index) {
-                if ($page >= $offset + $tocCount) {
-                    $pair = PptSourceExhibits::pair($outline[$page], $source, $options['instructions'] ?? '');
-                    if ($pair) {
-                        $pairs[$page] = $pair;
-                        $index = PptSourceExhibits::choose($index, $layouts, $getLayout, $pair);
-                    }
-                }
-                $layoutId = $layouts[$index]['id'];
-                $layoutIds[] = $layoutId;
-                $profile = PptCatalogSlide::profile($getLayout($layoutId));
-                $outline[$page]['layout'] = $profile['layout'];
-            }
-            return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage, $fallbacks, $pairs): bool {
+            return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;
                 $settings = PptWorkflow::get($id);
                 $settings['standard_run']['catalog_layouts'] = $layoutIds;
-                $settings['standard_run']['data_pairs'] = $pairs;
-                $settings['standard_run']['fallback_indices'] = $fallbacks;
                 self::addUsage($settings, $usage);
                 PptWorkflow::put($id, $settings);
                 return true;
@@ -1417,52 +1390,8 @@ final class PptStudio
         $page = count(self::decode($project['slides']));
         if (!isset($outline[$page], $run['catalog_layouts'][$page])) throw new InvalidArgumentException('模板版式与大纲页数不一致');
         $layout = $getLayout($run['catalog_layouts'][$page]);
-        $review = $run['reviewed_edits'][$page] ?? '';
-        $sourcePassages = PptSourcePassages::collect($options, $source, $review);
-        $references = PptCatalogCopyReview::passages($sourcePassages, trim($source."\n".$review));
-        $passages = PptCatalogCopyReview::forPage($references, $outline[$page], trim($source."\n".$review));
-        // A manually rewritten page may have no verbatim matches. In that case keep
-        // the original source available for review, without treating the draft as a source.
-        if ($references && !$passages) $passages = $sourcePassages;
-        $evidence .= "\n".$review;
-        // Only the approved page and its cited material belong in the page-writing and review calls.
-        $pageEvidence = $passages ? implode("\n", $passages)."\n".$review : $evidence;
-        $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
-        $figures = $layout['figures'] ?? [];
-        unset($layout['figures']);
         $contract = $imported ? PptImportedTemplate::contract($layout) : PptTemplateCatalog::contentContract($key, $layout['id']);
-        $messages = PptCatalogSlide::contentPrompt($contract['schema'], $options, $outline[$page], $page, $pageEvidence, $remaining, $passages);
-        $raw = self::catalogResponse($project, $messages, $onEvent, $usage);
-        $steps = PptCatalogFit::steps($outline[$page], $passages);
-        if ($steps) $raw = PptCatalogFit::stepItems($raw, $contract['schema'], $steps);
-        $layout = $imported ? PptCatalogSlide::mapLayout($layout,static function(array $node,string $slot) use ($raw): array {
-            if (array_key_exists($slot,$raw)) $node['_generated_value'] = $raw[$slot];
-            return $node;
-        }) : PptTemplateContent::hydrate($layout, $raw, $contract);
-        $profile = PptCatalogSlide::profile($layout);
-        $reviewedText = [];
-        if ($sourcePassages) {
-            $readings = PptCatalogCopyReview::readings(trim($source."\n".$review));
-            $fields = PptCatalogSlide::reviewFields($layout, $profile);
-            $fields['notes'] = ['type'=>'text','name'=>'speaker_notes','max'=>960,'draft'=>$raw['__speaker_note__'] ?? ''];
-            $check = PptCatalogCopyReview::prompt($fields, $outline[$page], $passages, $options['language'] ?? 'auto');
-            $checkUsage = [];
-            $result = self::generate($project, 'ppt_content', $check['content'], $onEvent, $checkUsage, $check['system'], ['type'=>'json_object']);
-            foreach ($checkUsage as $key=>$amount) $usage[$key] = ($usage[$key] ?? 0) + $amount;
-            foreach ($fields as $idSlot=>$field) {
-                if ($field['type'] !== 'text') continue;
-                $copy = PptCatalogCopyReview::checked($result['fields'][$idSlot] ?? null, $field, $passages, $readings);
-                if ($copy !== '') $reviewedText[$idSlot] = $copy;
-            }
-        }
-        $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages, $reviewedText);
-        if ($figures) array_push($slide['figures'], ...$figures);
-        $slide['presenton_layout'] = PptSourceExhibits::bind($slide['presenton_layout'], $run['data_pairs'][$page] ?? []);
-        $slide['presenton_layout'] = PptCatalogNarrative::finish($slide['presenton_layout'], $outline[$page], $evidence, $sourcePassages);
-        $slide['presenton_layout'] = PptSourceExhibits::standard($slide['presenton_layout'], $source, $options['instructions'] ?? '', $outline[$page]);
-        $slide = PptCatalogNarrative::completePage($slide, $outline[$page], $source, $sourcePassages, false, $options['template']);
-        $slide['layout_id'] = $layout['id'];
-        $slide['layout'] = $outline[$page]['layout'];
+        $slide = PptCatalogSlide::generate($layout, $contract, $options, $outline[$page], $page, $source, $generate);
 
         return Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage): bool {
             $current = Db::name(self::TABLE)->where([
