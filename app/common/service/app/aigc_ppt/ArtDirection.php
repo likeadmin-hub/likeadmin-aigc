@@ -101,13 +101,16 @@ final class ArtDirection
     }
     private static function redact(string $text,string $facts,?int $year): string
     {
-        return preg_replace_callback('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*(?:个百分点|個百分點|[%％]| percentage points?)?(?:年度|年)?/u',
+        return preg_replace_callback('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*(?:\h*(?:个百分点|個百分點|[%％])|\h+percentage points?)?(?:年度|年)?/u',
             static fn($m)=>self::supported($m[0],$facts,$year)?$m[0]:'[XX]',$text);
     }
 
     public static function supported(string $value,string $facts,?int $year=null): bool
     {
-        $value=str_replace('％','%',$value);
+        // A typographic gap is not a unit conversion. Keep a percentage, a
+        // percentage-point difference and a bare count in separate evidence sets.
+        [$value,$facts]=preg_replace(['/(?<=\d)\h+(?=个百分点|個百分點|[%％])/u','/(?<=\d)\h+(?=percentage points?)/u','/％/u'],
+            ['',' ','%'],[$value,$facts]);
         if ($year!==null) {
             // Calendar labels are navigation, not evidence for a KPI of the same magnitude.
             $value=preg_replace('/(?<!\d)(?:'.$year.'|'.($year+1).')(?=年度|年)/u','',$value);

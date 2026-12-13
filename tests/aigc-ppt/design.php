@@ -261,3 +261,11 @@ $repair=DesignReview::readability($weak,['fontSize','color']);
 check(count($repair)===1&&$repair[0]['object_id']==='tag'&&$repair[0]['set']['fontSize']===32&&
     ArtDirection::contrast('#D48F00',$repair[0]['set']['color'])>=4.5&&$weak['objects'][1]['fontSize']===16&&
     DesignReview::readability($weak,['fontSize'])[0]['set']===['fontSize'=>32],'offer only fitting readable text in the authorized fields without editing the draft');
+
+$measures='甲到店100人，成交32人；乙到店200人，成交34人';
+$rates=ArtDirection::evidence([['title'=>'成交比较','summary'=>'相差 15 个百分点，乙为 17 ％，未核实 19 %，未核实 15 件',
+    'evidence'=>$measures,'rows'=>[['门店','到店','成交'],['甲','100','32'],['乙','200','34']]]],$measures,1)[0];
+check($rates['summary']==='相差 15 个百分点，乙为 17 ％，未核实 [XX]，未核实 [XX] 件'&&!empty($rates['missing']),
+    'spaces before percentages and point differences preserve verified values but never authorize invented counts');
+check(!ArtDirection::supported('15 个百分点','15 %')&&!ArtDirection::supported('15人','15 个百分点')&&
+    ArtDirection::supported("15\u{00a0}%","15 ％"),'normalize unit spacing on both sides without mixing counts or percentage points');
