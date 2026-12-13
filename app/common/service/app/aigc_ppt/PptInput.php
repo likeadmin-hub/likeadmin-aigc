@@ -15,25 +15,17 @@ final class PptInput
 {
     private const IMAGE_EXTENSIONS = ['jpg','jpeg','png','gif','bmp','tiff','webp'];
 
-    public static function referenceExtensions(): array
-    {
-        $documents = ['txt','pdf','docx','docm','odt','pptx','pptm','odp','xlsx','xlsm','ods','csv','tsv'];
-        return AgentMediaReader::canReadImageText() ? [...$documents, ...self::IMAGE_EXTENSIONS] : $documents;
-    }
-
-    public static function upload(int $tenant, int $user, $file, string $language = '', bool $assistant = false): array
+    public static function upload(int $tenant, int $user, $file, string $language = ''): array
     {
         if (!$file || (int)$file->getSize() < 1 || (int)$file->getSize() > AgentDocumentReader::MAX_BYTES) {
             throw new InvalidArgumentException('请选择非空且 10 MB 以内的文件');
         }
-        $name = PptDeck::text($file->getOriginalName(), 180, true);
+        $name = Deck::text($file->getOriginalName(), 180, true);
         $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if ($ext === 'pdf') {
             $path = $file->getPathname();
             if (file_get_contents($path, false, null, 0, 5) !== '%PDF-') throw new InvalidArgumentException('文件不是有效的 PDF');
-            if ($assistant) return ['name'=>$name,'text'=>self::assistantPdf($path,$language),'file_id'=>''];
-            $asset = OpenAssets::upload($tenant, $user, 'file');
-            return ['name' => $name, 'text' => '', 'file_id' => $asset['file_id']];
+            return ['name'=>$name,'text'=>self::assistantPdf($path,$language),'file_id'=>''];
         }
         $path = $file->getPathname();
         $text = match ($ext) {
@@ -47,8 +39,8 @@ final class PptInput
             'doc','ppt','xls','rtf' => throw new InvalidArgumentException('请先另存为新版 Office 或 OpenDocument 格式'),
             default => throw new InvalidArgumentException('不支持此参考文档格式'),
         };
-        if (mb_strlen($text) > PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
-        return ['name' => $name, 'text' => PptDeck::text($text, PptDeck::MAX_SOURCE, true), 'file_id' => ''];
+        if (mb_strlen($text) > 64000) throw new InvalidArgumentException('材料总字数超过上限');
+        return ['name' => $name, 'text' => Deck::text($text, 64000, true), 'file_id' => ''];
     }
 
     /** Parse the local upload before a chat turn. No stored asset or paid parse on attachment selection. */
@@ -80,7 +72,7 @@ final class PptInput
                     @unlink($directory.'/scan.png');
                 }
                 if ($page!=='') $result[]=$page;
-                if (mb_strlen(implode("\n\n",$result))>PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
+                if (mb_strlen(implode("\n\n",$result))>64000) throw new InvalidArgumentException('材料总字数超过上限');
             }
         } finally {
             if ($directory!==null) {
@@ -89,7 +81,7 @@ final class PptInput
             }
         }
         if (!$result) throw new InvalidArgumentException('未读取到文档内容');
-        return PptDeck::text(implode("\n\n",$result),PptDeck::MAX_SOURCE,true);
+        return Deck::text(implode("\n\n",$result),64000,true);
     }
 
     private static function delimited(string $path, string $extension): string
@@ -172,11 +164,11 @@ final class PptInput
                     }
                     if ($cells) $rows[] = $cells;
                 }
-                if (count($rows)*$width > PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
+                if (count($rows)*$width > 64000) throw new InvalidArgumentException('材料总字数超过上限');
                 foreach ($rows as $cells) {
                     $line = implode("\t", array_replace(array_fill(0, $width, ''), $cells));
                     $characters += mb_strlen($line) + 1;
-                    if ($characters > PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
+                    if ($characters > 64000) throw new InvalidArgumentException('材料总字数超过上限');
                     $output[] = $line;
                 }
                 $output[] = '';
@@ -220,7 +212,7 @@ final class PptInput
                 $line = implode("\t", $cells);
                 $repeat = max(1, (int)$part->getAttributeNS($tableNs, 'number-rows-repeated'));
                 $length += $repeat * (mb_strlen($line) + 1);
-                if ($length > PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
+                if ($length > 64000) throw new InvalidArgumentException('材料总字数超过上限');
                 array_push($lines, ...array_fill(0, $repeat, $line));
             }
             return implode("\n", $lines);
@@ -243,61 +235,6 @@ final class PptInput
         if (!in_array($asset['mime'],['image/jpeg','image/png','image/webp'],true)) throw new InvalidArgumentException('图片素材无效');
         $row = OpenStore::owner('file',$tenant,$user)->where('file_id',$id)->find();
         return array_intersect_key($row,array_flip(['uri','storage_scope','storage_engine','storage_domain']));
-    }
-
-    public static function template($file, ?callable $storeImage = null): array
-    {
-        if (!$file || strtolower(pathinfo($file->getOriginalName(),PATHINFO_EXTENSION)) !== 'pptx' || $file->getSize() > AgentDocumentReader::MAX_BYTES) throw new InvalidArgumentException('请选择 10 MB 以内的 PPTX 模板');
-        $archive = new ZipArchive();
-        if ($archive->open($file->getPathname(),ZipArchive::RDONLY) !== true) throw new InvalidArgumentException('模板无法读取');
-        try {
-            if ($archive->numFiles > 4096) throw new InvalidArgumentException('模板部件过多');
-            $slides = array_slice(self::orderedSlides($archive),0,PptDeck::MAX_PAGES);
-            if (!$slides) throw new InvalidArgumentException('模板中没有幻灯片');
-            $palette = PptDeck::THEMES['business'];
-            if ($archive->locateName('ppt/theme/theme1.xml') !== false) {
-                $theme = self::xmlPart($archive,'ppt/theme/theme1.xml');
-                foreach (['background'=>'lt1','ink'=>'dk1','accent'=>'accent1','panel'=>'lt2'] as $key=>$tag) {
-                    $node = $theme->query('//*[local-name()="clrScheme"]/*[local-name()="'.$tag.'"]/*')->item(0);
-                    if ($node) $palette[$key] = $node->getAttribute('lastClr') ?: $node->getAttribute('val');
-                }
-            }
-            $canvas = self::xmlPart($archive,'ppt/presentation.xml')->query('//*[local-name()="sldSz"]')->item(0);
-            $width = $canvas ? max(1,(int)$canvas->getAttribute('cx')) : 9144000;
-            $height = $canvas ? max(1,(int)$canvas->getAttribute('cy')) : 5143500;
-            $colors = [];
-            if (isset($theme)) foreach ($theme->query('//*[local-name()="clrScheme"]/*') as $entry) {
-                $value = $entry->firstElementChild;
-                if ($value) $colors[$entry->localName] = $value->getAttribute('lastClr') ?: $value->getAttribute('val');
-            }
-            $colors += ['tx1'=>$colors['dk1'] ?? '111827','bg1'=>$colors['lt1'] ?? 'FFFFFF'];
-            $drawing = new PptDrawingImport($archive,$width,$height,$colors,$storeImage);
-            $layouts = []; $headings = []; $pages = [];
-            foreach ($slides as $i=>$name) {
-                $slide = self::xmlPart($archive,$name);
-                $heading = [];
-                foreach ($slide->query('//*[local-name()="sp"][*[local-name()="txBody"]]') as $shape) {
-                    $title = trim((string)$slide->evaluate('string(.//*[local-name()="t"])',$shape));
-                    if ($title === '' || is_numeric($title)) continue;
-                    $offset = $slide->query('./*[local-name()="spPr"]/*[local-name()="xfrm"]/*[local-name()="off"]',$shape)->item(0);
-                    if ($offset) {
-                        $heading['heading_x'] = round((int)$offset->getAttribute('x')*100/$width,1);
-                        $heading['heading_y'] = round((int)$offset->getAttribute('y')*100/$height,1);
-                    }
-                    $size = (int)$slide->evaluate('string(.//*[local-name()="rPr"]/@sz)',$shape);
-                    if ($size) $heading['font_size'] = round($size/100);
-                    break;
-                }
-                $headings[] = $heading;
-                if ($slide->evaluate('count(//*[local-name()="tbl"])')) $layouts[] = 'table';
-                elseif ($slide->evaluate('count(//*[local-name()="chart"])')) $layouts[] = 'chart';
-                elseif ($i === 0) $layouts[] = 'cover';
-                else $layouts[] = $slide->evaluate('count(//*[local-name()="sp"]/*[local-name()="txBody"])') > 2 ? 'compare' : 'list';
-                if ($storeImage) $pages[] = $drawing->page($name,$i,$layouts[$i]);
-            }
-            $template = PptWorkflow::template(['name' => pathinfo($file->getOriginalName(),PATHINFO_FILENAME),'theme'=>'business','frame'=>'classic','palette'=>$palette,'layouts'=>array_values(array_unique([...$layouts,'list'])),'sequence'=>$layouts,'headings'=>$headings]);
-            return $storeImage ? $template + ['native_pages'=>$pages,'import_warnings'=>$drawing->warnings()] : $template;
-        } finally { $archive->close(); }
     }
 
     public static function readPowerPoint(string $path): string

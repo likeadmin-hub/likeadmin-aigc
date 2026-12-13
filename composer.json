@@ -38,8 +38,7 @@
         "alipaysdk/easysdk": "^2.2",
         "ext-curl": "*",
         "ext-zip": "*",
-        "neuron-core/neuron-ai": "4.1.9",
-        "phpoffice/phppresentation": "^1.2"
+        "neuron-core/neuron-ai": "4.1.9"
     },
     "require-dev": {
         "symfony/var-dumper": ">=4.2",

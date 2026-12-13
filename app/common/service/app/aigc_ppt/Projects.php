@@ -1,0 +1,300 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_ppt;
+
+use app\common\service\ai\AiTaskJobService;
+use app\common\service\point\PointService;
+use InvalidArgumentException;
+use think\facade\{Db,Cache};
+
+final class Projects
+{
+    public const BOOK='aigc_ppt_book', RUN='aigc_ppt_run', CHANGE='aigc_ppt_change', JOB='ppt_design_v2';
+    public const ACTIVE=['queued','brief','plan','compose','illustrate','review','assist'];
+    public static function owner(int $t,int $u): array { return ['tenant_id'=>$t,'user_id'=>$u]; }
+    public static function book(int $t,int $u,int $id,bool $lock=false): array
+    {
+        $q=Db::name(self::BOOK)->where(self::owner($t,$u)+['id'=>$id,'delete_time'=>0]);
+        $row=($lock?$q->lock(true):$q)->find();
+        if (!$row) throw new InvalidArgumentException('项目不存在或无权访问');
+        foreach (['document','brief'] as $field) $row[$field]=json_decode($row[$field],true,64,JSON_THROW_ON_ERROR);
+        return $row;
+    }
+    public static function run(array $book,bool $lock=false): array
+    {
+        if (!$book['active_run']) return [];
+        $q=Db::name(self::RUN)->where(self::owner($book['tenant_id'],$book['user_id'])+['id'=>$book['active_run'],'project_id'=>$book['id']]);
+        $run=($lock?$q->lock(true):$q)->find();
+        if (!$run) throw new InvalidArgumentException('任务不存在');
+        foreach (['context','events','policy'] as $k) $run[$k]=json_decode($run[$k],true,64,JSON_THROW_ON_ERROR);
+        return $run;
+    }
+    public static function info(array $b,array $r): array
+    {
+        $c=$r['context']??[];
+        return ['id'=>(int)$b['id'],'title'=>$b['title'],'revision'=>(int)$b['revision'],'document'=>$b['document'],
+            'run_id'=>(int)$b['active_run'],'state'=>$r['state']??'done','error'=>$r['error']??'','events'=>$r['events']??[],
+            'chat'=>$c['chat']??[],'question'=>$c['question']??null,'plan'=>$c['plan']??[],'warnings'=>$c['warnings']??[],
+            'proposal'=>$c['proposal']??null,'retryable'=>empty($c['uncertain'])&&in_array($r['state']??'',['failed','canceled'],true),'pages'=>$r['policy']['pages']??0,'images'=>$r['policy']['images']??0];
+    }
+    public static function detail(int $t,int $u,int $id): array
+    {
+        $b=self::book($t,$u,$id);
+        return self::info($b,self::run($b));
+    }
+    public static function events(int $t,int $u,int $id,array $p): array
+    {
+        $b=self::book($t,$u,$id);
+        $r=self::run($b);
+        $info=self::info($b,$r);
+        if ((int)($p['revision']??-1)===(int)$b['revision']) unset($info['document']);
+        if ((int)($p['run_id']??0)===(int)$b['active_run']) {
+            $info['events']=array_values(array_filter($info['events'],static fn($v)=>$v['seq']>(int)($p['since']??0)));
+        }
+        return $info;
+    }
+    public static function lists(int $t,int $u,int $page): array
+    {
+        $q=Db::name(self::BOOK)->where(self::owner($t,$u)+['delete_time'=>0]);
+        return ['count'=>(clone $q)->count(),'lists'=>$q->field('id,title,page_count,update_time,revision')->order('update_time desc,id desc')->page(max(1,$page),24)->select()->toArray()];
+    }
+    public static function history(int $t,int $u,int $id): array
+    {
+        self::book($t,$u,$id);
+        return Db::name(self::CHANGE)->where(self::owner($t,$u)+['project_id'=>$id])->whereNotNull('document')
+            ->field('revision,action,create_time')->order('revision desc')->limit(100)->select()->toArray();
+    }
+    public static function config(int $t): array
+    {
+        $p=ModelPolicy::resolve($t);
+        return ['max_pages'=>$p['max_pages'],'max_new_images'=>isset($p['models']['image'])?$p['max_new_images']:0,
+            'ai_ready'=>isset($p['models']['agent'],$p['models']['writing'],$p['models']['layout']) && $p['status'],
+            'can_edit_image'=>isset($p['models']['edit']),'vision_ready'=>isset($p['models']['vision'])];
+    }
+    private static function key(mixed $value): string
+    {
+        if (!is_string($value)||!preg_match('/^[\w-]{12,88}$/D',$value)) throw new InvalidArgumentException('请求标识无效');
+        return $value;
+    }
+    private static function fingerprint(array $p): string
+    {
+        unset($p['quote_id']);
+        ksort($p);
+        return hash('sha256',Deck::encode($p));
+    }
+    public static function quote(int $t,int $u,array $input,bool $check=false): array
+    {
+        $p=ModelPolicy::resolve($t);
+        if (!$p['status']||!isset($p['models']['agent'],$p['models']['writing'],$p['models']['layout'])) throw new InvalidArgumentException('请先在创作配置中设置可用的 Agent、文案和版式模型');
+        $pages=(int)($input['pages']??min(6,$p['max_pages']));
+        $images=(int)($input['images']??0);
+        if ($images>$pages||$pages<1||$pages>$p['max_pages']||$images<0||$images>$p['max_new_images']||($images&&!isset($p['models']['image']))) throw new InvalidArgumentException('页数或生图数量超出限制');
+        $p['pages']=$pages; $p['images']=$images;
+        $action=$input['action']??'create';
+        if (!in_array($action,['assist','edit_image','review','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
+        if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
+        $estimate=ModelPolicy::estimate($p,$pages,$images,$action);
+        if ($estimate['total_user_price']>$p['max_user_points']) throw new InvalidArgumentException('预计消耗超过单稿上限，请减少页数或图片数量');
+        $digest=hash('sha256',Deck::encode([$t,$u,self::fingerprint($input),$p]));
+        if ($check) {
+            $key=self::key($input['quote_id']??null);
+            if (Cache::get('ppt_quote_'.$key)!==$digest) throw new InvalidArgumentException('报价已过期或配置已变更，请重新试算');
+            PointService::assertCanConsumeAmounts($t,$u,(float)$estimate['total_tenant_cost'],(float)$estimate['total_user_price']);
+            return $p;
+        }
+        $key=bin2hex(random_bytes(16));
+        Cache::set('ppt_quote_'.$key,$digest,300);
+        return ['quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points']];
+    }
+
+    public static function create(int $t,int $u,array $p): array
+    {
+        $owner=self::owner($t,$u);
+        $where=$owner+['request_key'=>self::key($p['request_key']??null)];
+        $hash=self::fingerprint($p);
+        $existing=Db::name(self::BOOK)->where($where)->find();
+        if ($existing) {
+            if ($hash!==$existing['fingerprint']) throw new InvalidArgumentException('请求标识重复');
+            return self::detail($t,$u,(int)$existing['id']);
+        }
+        $prompt=trim(Deck::text($p['prompt']??'',6000));
+        $ids=array_values(array_unique(array_map('intval',$p['asset_ids']??[])));
+        if (count($ids)>8) throw new InvalidArgumentException('最多上传八份资料');
+        Assets::owned($t,$u,$ids);
+        $brief=['prompt'=>$prompt,'asset_ids'=>$ids,'style'=>Deck::text($p['style']??'',800),'language'=>Deck::text($p['language']??'zh-CN',30),'review_plan'=>!empty($p['review_plan'])];
+        $import=isset($p['document']);
+        if (!$import&&!$prompt&&!$ids) throw new InvalidArgumentException('请描述主题或上传资料');
+        if (isset($p['action'])) throw new InvalidArgumentException('请求用途无效');
+        $policy=$import?[]:self::quote($t,$u,$p,true);
+        $doc=$import?Deck::check($p['document'],self::config($t)['max_pages'],Assets::imageIds($t,$u,$p['document'])):Deck::EMPTY;
+        if ($import&&!$doc['slides']) throw new InvalidArgumentException('没有可编辑页面');
+        $id=Db::transaction(static function() use($where,$hash,$brief,$prompt,$doc,$policy,$import) {
+            $now=time();
+            $created=Db::name(self::BOOK)->extra('IGNORE')->insert($where+['fingerprint'=>$hash,'title'=>mb_substr($prompt?:'演示文稿',0,80),
+                'document'=>Deck::encode($doc),'brief'=>Deck::encode($brief),'create_time'=>$now,'update_time'=>$now,'page_count'=>count($doc['slides'])]);
+            $b=Db::name(self::BOOK)->where($where)->lock(true)->find();
+            if (!$b||$hash!==$b['fingerprint']) throw new InvalidArgumentException('请求标识重复');
+            if ($created) {
+                if ($import) self::write($b,$doc,'import');
+                else self::start($b,$policy,'queued',['chat'=>[['role'=>'user','text'=>$prompt?:'根据资料生成演示文稿']]]);
+            }
+            return (int)$b['id'];
+        });
+        return self::detail($t,$u,$id);
+    }
+
+    public static function start(array $b,array $policy,string $state,array $context): int
+    {
+        $rid=Db::name(self::RUN)->insertGetId(self::owner($b['tenant_id'],$b['user_id'])+['project_id'=>$b['id'],'state'=>$state,
+            'base_revision'=>$b['revision'],'policy'=>Deck::encode($policy),'events'=>'[]','context'=>Deck::encode($context),'create_time'=>time(),'update_time'=>time()]);
+        Db::name(self::BOOK)->where('id',$b['id'])->update(['active_run'=>$rid,'update_time'=>time()]);
+        self::enqueue($b,(int)$rid,0);
+        return (int)$rid;
+    }
+    private static function enqueue(array $b,int $run,int $step): void
+    {
+        AiTaskJobService::enqueue(self::JOB,0,0,self::owner($b['tenant_id'],$b['user_id'])+['project_id'=>$b['id'],'run_id'=>$run,'step'=>$step],0,false,"ppt:v2:$run:$step");
+    }
+    public static function advance(array $b,array $run,string $state,array $context,string $error=''): void
+    {
+        $step=(int)$run['step']+1;
+        $events=$run['events'];
+        $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time()];
+        Db::name(self::RUN)->where('id',$run['id'])->update(['state'=>$state,'step'=>$step,'events'=>Deck::encode($events),
+            'context'=>Deck::encode($context),'error'=>$error,'update_time'=>time()]);
+        if (in_array($state,self::ACTIVE,true)) self::enqueue($b,$run['id'],$step);
+    }
+
+    public static function write(array &$b,array $doc,string $action,string $command='',string $hash=''): void
+    {
+        $b['revision']++;
+        $b['document']=$doc;
+        $json=Deck::encode($doc);
+        Db::name(self::BOOK)->where('id',$b['id'])->update(['revision'=>$b['revision'],'document'=>$json,'page_count'=>count($doc['slides']),'update_time'=>time()]);
+        self::log($b,$command?:Deck::id(),$hash,$action,$json);
+    }
+    private static function log(array $b,string $cmd,string $hash,string $action,?string $json=null): void
+    {
+        Db::name(self::CHANGE)->insert(self::owner($b['tenant_id'],$b['user_id'])+['project_id'=>$b['id'],'command_id'=>$cmd,'fingerprint'=>$hash,
+            'revision'=>$b['revision'],'action'=>$action,'document'=>$json,'create_time'=>time()]);
+    }
+
+    public static function command(int $t,int $u,array $p,array $allowed): array
+    {
+        $action=$p['action']??'';
+        if (!in_array($action,$allowed,true)) throw new InvalidArgumentException('操作无效');
+        $id=(int)($p['project_id']??0);
+        $cmd=self::key($p['command_id']??null);
+        $hash=self::fingerprint($p);
+        $where=self::owner($t,$u)+['project_id'=>$id,'command_id'=>$cmd];
+        $paid=in_array($action,['assist','review','retry','edit_image'],true);
+        $policy=$paid&&!Db::name(self::CHANGE)->where($where)->find()?self::quote($t,$u,$p,true):[];
+        Db::transaction(static function() use($t,$u,$id,$where,$cmd,$hash,$p,$action,$policy) {
+            $b=self::book($t,$u,$id,true);
+            if ($existing=Db::name(self::CHANGE)->where($where)->find()) {
+                if ($existing['fingerprint']!==$hash) throw new InvalidArgumentException('请求标识重复');
+                return;
+            }
+            $r=self::run($b,true);
+            $state=$r['state']??'done';
+            $ctx=$r['context']??[];
+            $active=in_array($state,self::ACTIVE,true);
+            if ($action==='rename'||$action==='delete') {
+                if ($active&&$action==='delete') throw new InvalidArgumentException('请先停止当前任务');
+                $delta=$action==='rename'?['title'=>Deck::text($p['title']??'',120,true)]:['delete_time'=>time()];
+                Db::name(self::BOOK)->where('id',$id)->update($delta+['update_time'=>time()]);
+            } elseif (in_array($action,['patch','restore','apply_proposal'],true)) {
+                if ((int)($p['base_revision']??-1)!==(int)$b['revision']) throw new InvalidArgumentException('版本冲突，请保留本地副本并重新载入');
+                $doc=$p['document']??[];
+                if ($action==='apply_proposal') {
+                    $proposal=$ctx['proposal']??[];
+                    if ($state!=='proposal'||($p['digest']??null)!==($proposal['digest']??'')||(int)$r['base_revision']!==(int)$b['revision']) throw new InvalidArgumentException('提案已过期，请重新生成');
+                    $doc=$proposal['document'];
+                    unset($ctx['proposal']);
+                    self::advance($b,$r,'done',$ctx);
+                } elseif ($action==='restore') {
+                    if ($active) throw new InvalidArgumentException('请先停止当前任务');
+                    $saved=Db::name(self::CHANGE)->where(self::owner($t,$u)+['project_id'=>$id,'revision'=>(int)($p['target']??-1)])->whereNotNull('document')->value('document');
+                    if (!$saved) throw new InvalidArgumentException('版本不存在');
+                    $doc=json_decode($saved,true);
+                }
+                $limit=min(ModelPolicy::current(0)['max_pages'],ModelPolicy::current($t)['max_pages']);
+                $doc=Deck::check($doc,max(count($b['document']['slides']),$limit),Assets::imageIds($t,$u,$doc),$b['document'],$action==='patch');
+                if (!$doc['slides']) throw new InvalidArgumentException('至少保留一页');
+                self::write($b,$doc,$action,$cmd,$hash);
+                return;
+            } else {
+                if ((int)($p['run_id']??-1)!==(int)$b['active_run']||($p['expected_state']??'')!==$state) throw new InvalidArgumentException('任务状态已经改变，请刷新');
+                if ($action==='cancel'&&($active||in_array($state,['await_plan','await_answer','proposal'],true))) {
+                    $ctx['resume']=$state;
+                    unset($ctx['proposal'],$ctx['question']);
+                    self::advance($b,$r,'canceled',$ctx);
+                } elseif ($action==='answer'&&$state==='await_answer') {
+                    $ctx['answer']=Deck::text($p['answer']??'',2000,true);
+                    $ctx['chat'][]=['role'=>'user','text'=>$ctx['answer']];
+                    unset($ctx['question']);
+                    self::advance($b,$r,'plan',$ctx);
+                } elseif ($action==='approve_plan'&&$state==='await_plan') {
+                    $plan=$p['plan']??$ctx['plan'];
+                    if (!is_array($plan)||count($plan)!==count($ctx['plan'])) throw new InvalidArgumentException('大纲页数已变化');
+                    foreach ($plan as $i=>$entry) foreach (['title','summary'] as $k) $ctx['plan'][$i][$k]=Deck::text($entry[$k]??'',600,$k==='title');
+                    self::advance($b,$r,'compose',$ctx);
+                } elseif (!$active&&$policy&&in_array($state,['done','proposal','failed','canceled'],true)) {
+                    if ((int)($p['base_revision']??-1)!==(int)$b['revision']) throw new InvalidArgumentException('版本冲突，请刷新');
+                    $next=['chat'=>array_slice($ctx['chat']??[],-18)];
+                    if ($action==='retry') {
+                        if (!in_array($state,['failed','canceled'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
+                        if ($policy['pages']!=$r['policy']['pages']||$policy['images']!=$r['policy']['images']) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
+                        $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens']));
+                        $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
+                        if ($stage==='await_answer') $stage='brief';
+                        if ($stage==='await_plan') $stage='plan';
+                        if (!in_array($stage,self::ACTIVE,true)) throw new InvalidArgumentException('请使用新指令继续编辑');
+                    } else {
+                        $slides=$b['document']['slides'];
+                        $page=array_search($p['slide_id']??'',array_column($slides,'slide_id'),true);
+                        if ($page===false) throw new InvalidArgumentException('请选择有效页面');
+                        $instruction=Deck::text($p['instruction']??'',3000,true);
+                        $next['instruction']=$instruction;
+                        $next['chat'][]=['role'=>'user','text'=>$instruction];
+                        $next['selected']=array_values(array_intersect((array)($p['selected']??[]),array_column($slides[$page]['objects'],'object_id')));
+                        if (!empty($p['selected'])&&count($next['selected'])!==count($p['selected'])) throw new InvalidArgumentException('选区已经改变');
+                        $outline=[];
+                        foreach ($slides as $s) {
+                            $titles=array_values(array_filter($s['objects'],static fn($o)=>$o['kind']==='text'));
+                            usort($titles,static fn($a,$b)=>($b['fontSize']??0)<=>($a['fontSize']??0));
+                            $outline[]=['title'=>$titles[0]['text']??''];
+                        }
+                        $scope=PptEditScope::requestedPages($outline,$instruction,$page);
+                        if (!$scope) throw new InvalidArgumentException('未找到指定页面');
+                        $next['scope']=array_map(static fn($i)=>$slides[$i]['slide_id'],$scope);
+                        $stage='assist';
+                        if ($action==='review') {
+                            if (!isset($policy['models']['vision'])) throw new InvalidArgumentException('未启用视觉审稿');
+                            $next['screens']=array_slice(array_map('intval',(array)($p['screens']??[])),0,4);
+                            if (!$next['screens']) throw new InvalidArgumentException('请提供审稿画面');
+                            Assets::owned($t,$u,$next['screens']);
+                            $stage='review';
+                        } elseif ($action==='edit_image') {
+                            $object=array_column($slides[$page]['objects'],null,'object_id')[$next['selected'][0]??'']??[];
+                            if (empty($object['asset_id'])||!empty($object['locked'])||!isset($policy['models']['edit'])||!$policy['images']) throw new InvalidArgumentException('改图不可用');
+                            $next['slots']=[['slide_id'=>$slides[$page]['slide_id'],'object_id'=>$object['object_id'],'asset_id'=>$object['asset_id'],'role'=>'edit','prompt'=>$instruction]];
+                            $stage='illustrate';
+                        }
+                    }
+                    self::start($b,$policy,$stage,$next);
+                } else throw new InvalidArgumentException('当前状态无法执行此操作');
+            }
+            self::log($b,$cmd,$hash,$action);
+        });
+        return $action==='delete'?['deleted'=>true]:self::detail($t,$u,$id);
+    }
+
+    public static function export(int $t,int $u,array $p): array
+    {
+        $b=self::book($t,$u,(int)($p['project_id']??0));
+        if ((int)$b['revision']!==(int)($p['revision']??-1)) throw new InvalidArgumentException('导出前请同步最新版本');
+        Assets::imageIds($t,$u,$b['document']);
+        return ['document'=>$b['document'],'title'=>$b['title'],'revision'=>$b['revision']];
+    }
+}

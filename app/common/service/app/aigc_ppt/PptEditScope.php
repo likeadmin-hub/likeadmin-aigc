@@ -36,6 +36,9 @@ final class PptEditScope
         $all = array_keys($slides);
         $wholeDeck = preg_match('/整[份个個](?:演示文稿|幻灯片|幻燈片|简报|簡報|PPT)|整稿|全稿|所有页(?:面)?|所有頁(?:面)?|每[一]?[页頁]|\b(?:all|every)\s+slides?\b|\b(?:whole|entire)\s+(?:deck|presentation)\b/iu', $instruction)
             && !preg_match('/(?:不要|别|別|不必|无需|無需).{0,12}(?:整份|整稿|全稿|所有[页頁]|每[一]?[页頁])|\b(?:don.t|do not|without)\b.{0,24}\b(?:all|every|whole|entire)\b/iu', $instruction);
+        $instruction = preg_replace('/最后一[页頁]|最後一頁|末页|末頁|尾页|尾頁|last slide/iu','第'.count($slides).'页',$instruction);
+        $instruction = preg_replace('/封面|首页|首頁|first slide/iu','第1页',$instruction);
+        if (preg_match('/除(?:了)?第.+?[页頁](?:以)?外/u',$instruction)) $wholeDeck=true;
         $pattern = '/第\s*([\d一二三四五六七八九十两兩]+(?:\s*(?:到|至|[-–—、,，]|和|及|与|與)\s*第?\s*[\d一二三四五六七八九十两兩]+)*)\s*[页頁]|\bslides?\s+(\d+(?:\s*(?:to|and|[-–—,])\s*\d+)*)/iu';
         preg_match_all($pattern, $instruction, $references, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL | PREG_OFFSET_CAPTURE);
         $pages = [];
@@ -56,7 +59,7 @@ final class PptEditScope
             }
             $prefix = mb_substr(substr($instruction, 0, $offset), -24);
             $suffix = substr($instruction, $offset + strlen($reference));
-            if (preg_match('/(?:除了|除去|保留|(?:别|別|不要|不得)(?:修改|改|动|動)?|\bexcept(?:\s+for)?|\bexcluding)\s*$/iu', $prefix)
+            if (preg_match('/(?:除了|除去|除|保留|(?:别|別|不要|不得)(?:修改|改|动|動)?|\bexcept(?:\s+for)?|\bexcluding)\s*$/iu', $prefix)
                 || preg_match('/^\s*(?:以外|(?:保持|维持|維持)?不变|(?:保持|維持)?不變|不用改|别动|別動|(?:保持)?原样|(?:保持)?原樣|\bunchanged\b)/iu', $suffix)) {
                 $excluded = [...$excluded, ...$group];
             } else {

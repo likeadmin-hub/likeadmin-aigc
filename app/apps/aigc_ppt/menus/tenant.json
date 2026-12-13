@@ -14,7 +14,7 @@
       {
         "source_menu_key": "aigc_ppt_tenant_detail",
         "type": "C",
-        "name": "创作设置",
+        "name": "创作配置",
         "sort": 20,
         "perms": "app.aigc_ppt.manage/detail",
         "paths": "detail",
@@ -23,9 +23,27 @@
           {
             "source_menu_key": "aigc_ppt_tenant_setup",
             "type": "A",
-            "name": "保存设置",
-            "sort": 10,
+            "name": "保存配置",
             "perms": "app.aigc_ppt.manage/setup",
+            "sort": 10,
+            "paths": "",
+            "component": ""
+          },
+          {
+            "source_menu_key": "aigc_ppt_tenant_models",
+            "type": "A",
+            "name": "查看模型",
+            "perms": "app.aigc_ppt.manage/models",
+            "sort": 10,
+            "paths": "",
+            "component": ""
+          },
+          {
+            "source_menu_key": "aigc_ppt_tenant_preview",
+            "type": "A",
+            "name": "费用试算",
+            "perms": "app.aigc_ppt.manage/preview",
+            "sort": 10,
             "paths": "",
             "component": ""
           }
@@ -38,7 +56,18 @@
         "sort": 10,
         "perms": "app.aigc_ppt.manage/lists",
         "paths": "lists",
-        "component": "apps/aigc_ppt/lists"
+        "component": "apps/aigc_ppt/lists",
+        "children": [
+          {
+            "source_menu_key": "aigc_ppt_tenant_record",
+            "type": "A",
+            "name": "查看详情",
+            "perms": "app.aigc_ppt.manage/record",
+            "sort": 10,
+            "paths": "",
+            "component": ""
+          }
+        ]
       }
     ]
   }
