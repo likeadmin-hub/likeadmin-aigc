@@ -10,6 +10,7 @@ final class DesignReview
     public static function constraints(string $style): array
     {
         $result=[];
+        if (preg_match('/字[号號]|[0-9]\s*(?:px|pt|磅)|font size/iu',$style)) $result['fixed_size']=true;
         foreach (preg_split('/[，,；;。\n]/u',$style) as $part) {
             if (preg_match('/不|别|別|避免|无需|不要|或者|可选|(?:no|not|avoid|without|or)\b/iu',$part)) continue;
             if (!preg_match('/表[头頭]|表格[颜顏]色/u',$style)&&preg_match('/(?:琥珀色?|橙[黄黃]色?)\s*(?:[强強][调調]|突出)\s*([\p{L}\d]{2,12}?)(?:[数數][据據]|指[标標]|表[现現]|$)/u',$part,$m)) $result['amber_target']=$m[1];
@@ -139,7 +140,7 @@ final class DesignReview
     private static function spread(array &$slide,array $rules): int
     {
         $intent=$rules['intent']??'';
-        if (!empty($rules['fixed_column'])||!in_array($intent,['opening','action','sequence','statement','comparison'],true)) return 0;
+        if (!empty($rules['fixed_column'])||!empty($rules['fixed_size'])||!in_array($intent,['opening','action','sequence','statement','comparison'],true)) return 0;
         $ids=[];$head=$sub=null;$rulesOnly=[];$maxRight=0;
         foreach ($slide['objects'] as $i=>$o) {
             [$x,$y,$w,$h]=$o['box'];
@@ -206,6 +207,52 @@ final class DesignReview
         return 1;
     }
 
+    /** Projector legibility. Use existing boxes only and leave explicit type sizes alone. */
+    private static function legibility(array &$slide,array $rules): int
+    {
+        if (empty($rules['intent'])||!empty($rules['fixed_size'])) return 0;
+        $count=0;
+        foreach ($slide['objects'] as $i=>$o) {
+            $size=$o['fontSize']??28;
+            if ($o['kind']==='text'&&$size<24&&($o['name']??'')!=='heading') {
+                $o['fontSize']=24;
+                ArtDirection::fitText($o);
+            } elseif ($o['kind']==='table'&&$size<27&&!empty($o['rows'][0])) {
+                $rows=$o['rows'];
+                $room=$o['box'][2]/count($rows[0])-28;
+                $limit=min(27,floor(($o['box'][3]/count($rows)-14)/1.45));
+                foreach ($rows as $row) foreach ($row as $cell) {
+                    if (str_contains((string)$cell,"\n")) continue 3;
+                    $limit=min($limit,floor($room/max(1,.63*mb_strwidth((string)$cell))));
+                }
+                $o['fontSize']=(int)$limit;
+            } else continue;
+            if ($o['fontSize']>$size) { $slide['objects'][$i]=$o;++$count; }
+        }
+        return $count;
+    }
+
+    /** On a plain action list, remove only light rectangles behind dark text.
+     * A drawing, chart or a picture overlapping the area vetoes removal. */
+    private static function textPanel(array $slide,int $index): bool
+    {
+        $o=$slide['objects'][$index];
+        if (($o['geometry']??'rect')!=='rect'||empty($o['fill'])||!empty($o['source'])||
+            ArtDirection::contrast('#FFFFFF',$o['fill'])>1.5) return false;
+        [$x,$y,$w,$h]=$o['box'];
+        if ($w<300||$h<110) return false;
+        $lines=0;
+        foreach ($slide['objects'] as $i=>$item) {
+            if ($i===$index) continue;
+            [$a,$b,$c,$d]=$item['box'];
+            if ($a>=$x+$w||$a+$c<=$x||$b>=$y+$h||$b+$d<=$y) continue;
+            if ($i<$index||$item['kind']!=='text'||$a<$x||$b<$y||$a+$c>$x+$w||$b+$d>$y+$h||
+                ArtDirection::contrast('#FFFFFF',$item['color']??'#16242A')<4.5) return false;
+            ++$lines;
+        }
+        return $lines>=2;
+    }
+
     /** Preserve all copy, order and user work. Do not recolor a heading on a dark panel. */
     public static function style(array &$slide,array $constraints): int
     {
@@ -217,7 +264,9 @@ final class DesignReview
             foreach ($trial['objects'] as $i=>$o) {
                 if ($o['kind']!=='shape'||($o['name']??'')==='配图'||isset($o['points'])) continue;
                 [$x,$y,$w,$h]=$o['box'];
-                if (min($w,$h)<=6) { unset($trial['objects'][$i]);++$changed; }
+                if (min($w,$h)<=6||(!empty($constraints['white'])&&($constraints['intent']??'')==='action'&&self::textPanel($trial,$i))) {
+                    unset($trial['objects'][$i]);++$changed;
+                }
             }
             $trial['objects']=array_values($trial['objects']);
         }
@@ -275,6 +324,7 @@ final class DesignReview
                 }
             }
         }
+        $changed+=self::legibility($trial,$constraints);
         $changed+=self::accent($trial,$constraints);
         if (!$changed) return 0;
         $changed+=StudioCheck::repair($trial);

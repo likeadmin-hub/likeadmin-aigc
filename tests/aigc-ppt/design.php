@@ -308,3 +308,18 @@ check(DesignReview::style($native,$rules)>0&&$native['objects'][3]['box'][0]>650
     DesignReview::style($native,$rules)===0,'balance a left-heavy sequence and accent only the evidence matching the headline');
 $original['objects'][1]['manual_fields']=['text'];
 check(DesignReview::style($original,$rules)===0,'preserve hand edits during editorial balancing');
+
+$projector=['background'=>'#FFFFFF','objects'=>[
+    ['kind'=>'table','box'=>[64,120,1140,350],'fontSize'=>22,'rows'=>[['阶段','人数'],['参加','100'],['完成','12']],'fill'=>'#12355B'],
+    ['kind'=>'text','box'=>[64,510,510,38],'fontSize'=>18,'text'=>'还需要后续观察','color'=>'#12355B']]];
+$fixed=$projector;
+check(DesignReview::style($projector,['intent'=>'evidence'])===2&&array_column($projector['objects'],'fontSize')===[27,24]&&
+    !DesignReview::style($projector,['intent'=>'evidence']),'enlarge a short native table and its caption within measured space only once');
+check(!DesignReview::style($fixed,DesignReview::constraints('字号不变')+['intent'=>'evidence']),'preserve explicitly requested sizes');
+$panels=['background'=>'#FFFFFF','objects'=>[
+    ['kind'=>'shape','box'=>[70,212,480,340],'fill'=>'#F0F4F8'],
+    ['kind'=>'text','box'=>[80,224,420,70],'fontSize'=>30,'text'=>'找当事人核对','color'=>'#12355B'],
+    ['kind'=>'text','box'=>[80,336,420,70],'fontSize'=>30,'text'=>'再观察一轮','color'=>'#12355B'],
+    ['kind'=>'shape','box'=>[756,180,416,316],'fill'=>'#F0F4F8']]];
+check(DesignReview::style($panels,['plain'=>true,'white'=>true,'intent'=>'action'])===1&&
+    array_column($panels['objects'],'kind')===['text','text','shape'],'remove pale text panels for a plain list while retaining independent graphics');
