@@ -299,6 +299,32 @@ expectTurn($paused['state']==='paused'&&$paused['document']===$art['document']&&
 $resumed=sendCommand($t,$u,$paused,'retry',['pages'=>2,'images'=>1],true);
 while (NoCharge::$jobs) $resumed=runNext($t,$u,$art['id']);
 expectTurn($resumed['images']===0&&$resumed['state']==='done'&&NoCharge::$count===$submitted+1,'no repeated image charge or stale write on resume');
+// A reconnect can replay the same command. No second enqueue or extra model turn.
+$cmd=['project_id'=>$v['id'],'command_id'=>Deck::id(),'action'=>'collaborate','expected_state'=>$v['state'],
+    'base_revision'=>$v['revision'],'run_id'=>$v['run_id']]+$payload;
+$cmd['quote_id']=Projects::quote($t,$u,$cmd)['quote_id'];
+$start=Projects::command($t,$u,$cmd,['collaborate']);
+$again=Projects::command($t,$u,$cmd,['collaborate']);
+$events=['revision'=>$v['revision'],'run_id'=>$start['run_id'],'since'=>0];
+$poll=Projects::events($t,$u,$v['id'],$events);
+expectTurn($start['run_id']===$again['run_id']&&count(NoCharge::$jobs)===1&&
+    !isset($poll['document'])&&$poll===Projects::events($t,$u,$v['id'],$events),'repeated command and polling preserve a single job');
+NoCharge::$decisions=[['tool'=>'read_pages','pages'=>[2]],['tool'=>'inspect','page'=>2],
+    ['tool'=>'inspect','page'=>1],['tool'=>'read_pages','pages'=>[1]]];
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+$poll=Projects::events($t,$u,$v['id'],['since'=>3]+$events);
+expectTurn($v['turns']===4&&count($poll['events'])===1&&$poll['events'][0]['seq']===4&&
+    $poll['state']==='done'&&end($poll['chat'])['kind']==='stalled','hard stop at four calls and incremental event replay');
+
+$history=array_fill(0,8,['role'=>'assistant','text'=>str_repeat('长对话',1000)]);
+$context=['instruction'=>'给店长汇报','current'=>$first['slide_id'],'selected'=>[$first['objects'][0]['object_id']],
+    'scope'=>[$first['slide_id']],'chat'=>$history,'decisions'=>[['revision'=>3,'instruction'=>'保留标题']]];
+$book=Projects::book($t,$u,$v['id']);
+\app\common\service\app\aigc_ppt\Collaboration::step($book,$context,static function($prompt,$data)use($context){
+    expectTurn(!empty($data['history_shortened'])&&count($data['history'])<8&&$data['instruction']===$context['instruction']
+        &&$data['decisions']===$context['decisions']&&$data['selection']===$context['selected'],'trim old messages before active scope or accepted decisions');
+    return ['tool'=>'answer','message'=>'建议保留标题'];
+});
 NoCharge::$denied=true;
 try{sendCommand($t,$u,$v,'collaborate',$payload,true);throw new Exception('missing balance check');}
 catch(InvalidArgumentException $e){expectTurn($e->getMessage()==='insufficient'&&!NoCharge::$jobs,'insufficient balance creates no run');}

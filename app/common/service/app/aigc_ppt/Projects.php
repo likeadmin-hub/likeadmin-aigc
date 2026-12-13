@@ -141,7 +141,12 @@ final class Projects
         if (!is_array($ids)||count($ids)>8) throw new InvalidArgumentException('最多上传八份资料');
         $p['read_images']=in_array('image',array_column(Assets::owned($t,$u,$ids),'kind'),true);
         if ($action==='outline'&&$book['document']['slides']) throw new InvalidArgumentException('已有文稿请直接提出修改建议');
-        $estimate=ModelPolicy::estimate($p,$pages,$images,$action);
+        $estimateAction=$action;
+        if ($action==='retry'&&$images&&($resume['slots'][0]['role']??'')==='edit') {
+            if (!isset($p['models']['edit'])) throw new InvalidArgumentException('改图不可用');
+            $estimateAction='edit_image';
+        }
+        $estimate=ModelPolicy::estimate($p,$pages,$images,$estimateAction);
         if ($estimate['total_user_price']>$p['max_user_points']) throw new InvalidArgumentException('预计消耗超过单稿上限，请减少页数或图片数量');
         if ($p['collaboration']) $p['conversation_cap']=$estimate['total_user_price'];
         $digest=hash('sha256',Deck::encode([$t,$u,self::fingerprint($input),$p]));
