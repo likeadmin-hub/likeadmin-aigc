@@ -153,6 +153,11 @@ TEXT;
         return $out;
     }
 
+    public static function safeAnswer(string $text): string
+    {
+        return self::explanation(['message'=>$text],1200);
+    }
+
     private static function explanation(array $out,int $limit=500): string
     {
         $message=$out['message']??'';
@@ -401,6 +406,7 @@ TEXT;
                     $system.=$sentenceCount?
                         "\n口播用可直接讲给听众的表达，遵守明确的称呼偏好。回答时必填 tool，格式为 " . Deck::encode(['tool'=>'answer','sentences'=>array_fill(0,$sentenceCount,'一句话')]).'，严格每项一句。':
                         '\n回答时必填 tool，格式为 {"tool":"answer","message":"直接答复"}。';
+                    if (isset($input['live_snapshot'])) $system.="\n按顺序先返回 tool 再返回 message 或 sentences。接续前一条回答，直接回答本次追问，不要重新介绍整份文稿。";
                     $out=self::normalizeAnswer($ask($system,self::compact($decision+$input)),$sentenceCount);
                 } catch (InvalidArgumentException $e) {
                     // Only a completed but unparsable decision can be corrected in this budget.

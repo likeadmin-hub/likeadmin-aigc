@@ -52,7 +52,7 @@ final class Projects
         }
         return ['schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
             'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
-            'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
+            'live_reply'=>LiveReply::read($b,$r),'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
             'activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
             'pending'=>$pending,'suggestion'=>($b['revision']==($r['base_revision']??-1)?($c['suggestion']??null):null),
@@ -310,12 +310,12 @@ final class Projects
         } else {
             Db::name(self::BOOK)->where('id',$b['id'])->update(['active_run'=>$rid,'update_time'=>time()]);
         }
-        self::enqueue($b,(int)$rid,0);
+        self::enqueue($b,(int)$rid,0,!empty($policy['aside']));
         return (int)$rid;
     }
-    private static function enqueue(array $b,int $run,int $step): void
+    private static function enqueue(array $b,int $run,int $step,bool $aside): void
     {
-        AiTaskJobService::enqueue(self::JOB,0,0,self::owner($b['tenant_id'],$b['user_id'])+['project_id'=>$b['id'],'run_id'=>$run,'step'=>$step],0,false,"ppt:v2:$run:$step");
+        AiTaskJobService::enqueue(self::JOB,0,0,self::owner($b['tenant_id'],$b['user_id'])+['project_id'=>$b['id'],'run_id'=>$run,'step'=>$step],$aside?1:0,false,"ppt:v2:$run:$step");
     }
     public static function advance(array $b,array $run,string $state,array $context,string $error=''): void
     {
@@ -339,7 +339,7 @@ final class Projects
         Db::name(self::RUN)->where('id',$run['id'])->update(['state'=>$state,'step'=>$step,'events'=>Deck::encode($events),
             'context'=>Deck::encode($context),'error'=>$error,'update_time'=>time()]);
         if (!empty($run['policy']['aside'])&&!in_array($state,self::ACTIVE,true)) self::finishLive($b,$run,$context,$state);
-        if (in_array($state,self::ACTIVE,true)) self::enqueue($b,$run['id'],$step);
+        if (in_array($state,self::ACTIVE,true)) self::enqueue($b,$run['id'],$step,!empty($run['policy']['aside']));
     }
 
     public static function write(array &$b,array $doc,string $action,string $command='',string $hash=''): void

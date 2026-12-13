@@ -294,7 +294,8 @@ final class StudioWorker
             $upper=(strlen($args['content'])+strlen($args['system_prompt'])+4096*(count($args['reference_images']??[])+1))*$model['input']['tenant_price']/max(1,$model['input']['usage_unit_size'])
                 +$limit*$model['output']['tenant_price']/max(1,$model['output']['usage_unit_size']);
             if ($upper>$r['remaining']) throw new InvalidArgumentException('本次调用可能超过积分上限，请缩短资料或减少页数');
-            return Text::generate($t,$u,$args+['model_selection'=>$model['id']]);
+            $listener=!empty($r['policy']['aside'])?LiveReply::listener($r):null;
+            return Text::generate($t,$u,$args+['model_selection'=>$model['id']],$listener);
         };
         if (isset($r['replay'])) {
             if ($r['replay']['role']!=='ppt_'.$role) throw new InvalidArgumentException('任务状态已经改变，请刷新');

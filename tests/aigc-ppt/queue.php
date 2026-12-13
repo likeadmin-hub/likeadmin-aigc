@@ -15,7 +15,8 @@ class NoCharge {
     static $layouts=[],$decisions=[],$inputs=[],$interrupt=null,$denied=false;
     static function assertCanConsumeAmounts(...$args) {if(self::$denied)throw new InvalidArgumentException('insufficient');}
     static function assertTenantCanUse(...$args){return null;}
-    static function enqueue(...$args){self::$jobs[]=$args[3];return count(self::$jobs);}
+    static $priorities=[];
+    static function enqueue(...$args){self::$priorities[]=$args[4];self::$jobs[]=$args[3];return count(self::$jobs);}
     static $jobs=[];
     static function resolveModel(...$args){return ['protocol'=>'openai_responses'];}
     static function textOptions($t) {
@@ -440,6 +441,15 @@ $question['quote_id']=Projects::quote($t,$u,$question)['quote_id'];
 $asked=Projects::command($t,$u,$question,['ask_live']);
 Projects::command($t,$u,$question,['ask_live']);
 expectTurn(count(NoCharge::$jobs)===2&&$asked['asking']&&$asked['run_id']===$main['run_id'],'idempotent side question retains primary cursor and quote');
+expectTurn(array_slice(NoCharge::$priorities,-2)===[0,1]&&$asked['live_reply']['phase']==='queued','prioritize a read-only question without changing ordinary job priority');
+$listener=\app\common\service\app\aigc_ppt\LiveReply::listener(['tenant_id'=>$t,'user_id'=>$u,'project_id'=>$main['id'],'id'=>999999991,'step'=>0]);
+$listener('heartbeat',[]);
+$prefix='{"tool":"answer","sentences":["观察只能说明现象。","接下来';
+expectTurn(\app\common\service\app\aigc_ppt\LiveReply::preview($prefix)==="观察只能说明现象。\n接下来",'display only answer fields as they arrive');
+foreach (['{"tool":"inspect","message":"隐藏"}','{"tool":"answer","message":"已保存修改"}',
+    '{"reasoning":"hidden","tool":"answer","message":"hidden"}','{"tool":"answer","message":"<think>"}'] as $raw) {
+    expectTurn(\app\common\service\app\aigc_ppt\LiveReply::preview($raw)==='','ignore unsafe live fragments');
+}
 $side=array_pop(NoCharge::$jobs);
 NoCharge::$decisions=[['tool'=>'answer','message'=>'这是主要结论。'],['tool'=>'answer','message'=>'用于对照。']];
 $v=runNext($t,$u,$v['id']);
