@@ -202,3 +202,34 @@ foreach ([360,240,180] as $i=>$height) $fake['objects'][]=['kind'=>'shape','box'
 check(!\app\common\service\app\aigc_ppt\Composition::dataFits($fake)&&
     !\app\common\service\app\aigc_ppt\Composition::dataFits(['objects'=>[['kind'=>'table','box'=>[104,584,520,112],'fontSize'=>24,'rows'=>$native[0]['rows']]]]),
     'reject duplicate decorative bars and tables smaller than their readable minimum');
+
+require_once "$root/app/common/service/agent/AgentKernel.php";
+require_once "$root/app/common/service/app/aigc_ppt/DesignReview.php";
+use app\common\service\agent\AgentKernel;
+use app\common\service\app\aigc_ppt\DesignReview;
+
+$memory=[];$visited=0;
+$tools=['lookup'=>static function($request)use(&$visited){ ++$visited;return ['status'=>'observed','feedback'=>['found'=>true]]; }];
+$finish=['reply'=>static fn()=>['status'=>'finished','route'=>'done']];
+$once=AgentKernel::turn($memory,4,$tools,$finish,static fn()=>['tool'=>'lookup','id'=>5]);
+$memory=json_decode(json_encode($memory),true);
+$twice=AgentKernel::turn($memory,4,$tools,$finish,static fn()=>['tool'=>'lookup','id'=>5,'message'=>'retry']);
+check($once['status']==='observed'&&$twice['status']==='stopped'&&$visited===1,'kernel restores a checkpoint and ignores repeated reads even if narration changes');
+$memory=[];
+$refusal=AgentKernel::turn($memory,2,$tools,$finish,static fn()=>['tool'=>'publish']);
+$done=AgentKernel::turn($memory,2,$tools,$finish,static function($request){
+    check($request['available_tools']===['reply']&&$request['last_result']['feedback']['code']==='unavailable','last turn only permits finishing actions and contains feedback');
+    return ['tool'=>'reply'];
+});
+check($refusal['status']==='blocked'&&$done['route']==='done'&&$visited===1,'kernel recovers from an unavailable action without executing it');
+for ($i=1;$i<=40;$i++) AgentKernel::record($memory,'verify','checked',[$i]);
+check(count($memory['log'])===24&&end($memory['log'])['pages']===[40],'public evidence log remains bounded');
+
+$theme=DesignReview::constraints('白底、深蓝标题，不要图片');
+$testStyle=['background'=>'#dedede','objects'=>[$heading+['color'=>'#cf0076']]];
+$prior=$testStyle;
+check(DesignReview::style($testStyle,$theme)===2&&$testStyle['background']==='#ffffff'&&$testStyle['objects'][0]['color']==='#12355B',
+    'repair a white background and navy title from the actual brief');
+check(DesignReview::rank([$testStyle,$prior],$theme,1)===0&&DesignReview::regression($testStyle,$prior,$theme),'reject a visually preferred candidate that violates the request');
+$prior['objects'][0]['locked']=true;
+check(DesignReview::style($prior,$theme)===0&&!DesignReview::constraints('不要白底，不要深蓝标题'),'respect negative style and locked elements');

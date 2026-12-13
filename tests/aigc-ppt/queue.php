@@ -318,6 +318,20 @@ expectTurn($paused['state']==='paused'&&$paused['document']===$art['document']&&
 $resumed=sendCommand($t,$u,$paused,'retry',['pages'=>2,'images'=>1],true);
 while (NoCharge::$jobs) $resumed=runNext($t,$u,$art['id']);
 expectTurn($resumed['images']===0&&$resumed['state']==='done'&&NoCharge::$count===$submitted+1,'no repeated image charge or stale write on resume');
+// The kernel should use genuine observations to fix a rejected draft in the same quote.
+$base=$v['revision'];
+$target=$v['document']['slides'][1]['objects'][0]['object_id'];
+$unsafe=['tool'=>'propose','message'=>'建议位置调整','changes'=>[['object_id'=>$target,'set'=>['box'=>[-8,12,650,80]]]]];
+$correct=['tool'=>'propose','message'=>'建议突出标题','changes'=>[['object_id'=>$target,'set'=>['color'=>'#125060']]]];
+NoCharge::$decisions=[['tool'=>'scan_deck','message'=>'对照每页的字号和图层。'],$unsafe,$correct];
+sendCommand($t,$u,$v,'collaborate',$payload,true);
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+$last=end(NoCharge::$inputs);
+expectTurn($v['state']==='proposal'&&$v['revision']===$base&&$v['turns']===3&&
+    $last['last_result']['feedback']['skipped']['invalid']===1&&isset($last['observations'][1]['design_scan'])&&
+    $v['proposal']['operations'][0]['field']==='color'&&count($v['execution'])===2&&
+    !str_contains(json_encode($v['execution']),'object_id'),'inspect deck, reject bad box, adapt and propose safely within the original quote');
+$v=sendCommand($t,$u,$v,'cancel',[]);
 // A reconnect can replay the same command. No second enqueue or extra model turn.
 $cmd=['project_id'=>$v['id'],'command_id'=>Deck::id(),'action'=>'collaborate','expected_state'=>$v['state'],
     'base_revision'=>$v['revision'],'run_id'=>$v['run_id']]+$payload;

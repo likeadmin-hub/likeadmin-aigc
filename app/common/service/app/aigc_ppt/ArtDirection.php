@@ -259,9 +259,9 @@ final class ArtDirection
     }
 
     /** Resolve references to the approved copy. Invalid geometry is returned to the designer. */
-    public static function compose(array $candidates,array $p,bool $photo,int $image=0,array $refs=[]): array
+    public static function compose(array $candidates,array $p,bool $photo,int $image=0,array $refs=[],?array $constraints=null): array
     {
-        $best=null;$score=PHP_INT_MAX;
+        $best=null;$score=PHP_INT_MAX;$valid=[];
         foreach (array_slice($candidates,0,2) as $candidate) {
             if (!is_array($candidate['objects']??null)) continue;
             $candidate=Composition::unpack($candidate);
@@ -317,11 +317,21 @@ final class ArtDirection
             $slide=Composition::fitGaps($slide);
             $warnings=self::inspect($slide);
             if (Composition::obscured($slide)||(!empty($p['native_chart'])&&!Composition::dataFits($slide))) continue;
+            if ($constraints!==null) {
+                $repairs=DesignReview::style($slide,$constraints)+StudioCheck::repair($slide);
+                $warnings=self::inspect($slide);
+                $valid[]=compact('slide','photoId','warnings','repairs');
+                continue;
+            }
             $cost=Composition::score($slide,$warnings);
             if ($cost<$score) {
                 $score=$cost;
                 $best=compact('slide','photoId','warnings');
             }
+        }
+        if ($valid) {
+            $choice=DesignReview::rank(array_column($valid,'slide'),$constraints);
+            if ($choice!==null) $best=$valid[$choice]+['options'=>count($valid)];
         }
         if (!$best) throw new InvalidArgumentException('设计稿缺少已确认的内容、图位或有效坐标');
         return $best;
