@@ -12,10 +12,13 @@ final class Composition
 以一个强焦点带动整页，可让核心文案、主图、数据或有意义的几何图解成为主角。通过标题与细节的尺度反差、对齐与疏密组织信息。允许非对称、出血、反白和张力。留白要服务焦点，避免整片无主空区。不要为每条文案套底框、序号圆点、色条或图标，避免等分卡片墙、空容器、通用页眉、信息无关的装饰和假数据。不要复制同一种仪表盘。用原生图形表达内容关系，拒绝用无含义的矩形拼图。
 输出紧凑 JSON {"candidates":[{"label":"这稿的具体创意短名","background":"#RRGGBB","objects":[...]},{"label":"另一个创意短名","background":"#RRGGBB","objects":[...]}]}。不输出分析。每稿最多26个对象。每个对象用一行紧凑数组，按从底到顶的图层顺序排列。1280×720，x,y为左上角，w,h为宽高，均为正尺寸像素。不要越界。各类对象格式如下：
 ["文案键",x,y,w,h,字号,"#颜色",字重,"left或center或right","serif或sans或mono"]，字重为400或700。字从框顶端开始，中文每个字宽约字号，容器高留每行1.35倍字号，避免孤字折行。建立两到三级字阶，主视觉文字可用68–150，正文宜24–36。为每条 copy 精确放置一次，键不能合并。禁止输出自由文案。
-["shape",x,y,w,h,"#填充色","rect或ellipse或triangle或rtTriangle或diamond或parallelogram或hexagon或chevron",圆角半径]。细线可用长宽比大的矩形，几何背景先画，不能压住文字。
+["shape",x,y,w,h,"#填充色","rect或ellipse或triangle或rtTriangle或diamond或parallelogram或hexagon或chevron",圆角半径]。还可用 ["path",x,y,w,h,"#填充色",[x1,y1,x2,y2,...]] 画原创闭合轮廓，顶点是框内0至100的百分数，3至32个点。避免同一坐标反复叠画，不用一堆箭头、同心色块假装图解。把图形和文字编排成有意义的整体。细线可用长宽比大的矩形，几何背景先画，不能压住文字。
 ["图片键",x,y,w,h]，使用已有素材，不以文字遮盖图片。["数据键",x,y,w,h,"bar或pie或line或table","#主色",字号]，指标名称、刻度与图例需要空间，不用形状代替图表。每个 media 键各一次。无素材时不要预留图片。背景、几何与文字均为可编辑原生图层。
 TEXT;
 
+    public const CRITIQUE=<<<'TEXT'
+你是独立艺术指导。上一轮排版没有说服评审。阅读 correction，避开 previous 中的失败思路，自主设计一个更有说服力、可直接使用的原创版本。用内容解决视觉中心和阅读顺序，不要沿用失败的骨架。发挥字体、色彩、负空间、独特轮廓与图文关系的表现力。保留所有文案和数据，给每个文案键单独留足两行或一行高度，不允许挤压、越界、叠字和框住每条文字。交付一个 candidate，放进 candidates 数组中。紧凑输出，最多20个对象，不解释。
+TEXT;
     public const JUDGE=<<<'TEXT'
 作为创意总监对照原稿和候选稿。所附图片按 frames 顺序，编号0是原稿。逐稿比较画面是否有明确主角、阅读层次、内容特有的视觉想法、构图张力和节奏。尤其检查重复卡片、无意义的空框、贴边、对比度、遮挡、过小的字和无关装饰。核对每份的结构风险和用户要求，渲染图文字或刻度与编辑器可能略有差别。不要因为候选稿是新稿就优先选择。两稿都不及原稿时选0。只输出 {"choice":数字编号,"note":"面向用户简洁指出取舍依据及不足"}，不声称已修改。
 TEXT;
@@ -29,7 +32,9 @@ TEXT;
             if (count($v)<5||!is_string($v[0])) continue;
             $key=$v[0];
             $o=['box'=>array_slice($v,1,4),'ref'=>$key];
-            if ($key==='shape') {
+            if ($key==='path') {
+                $o+=['kind'=>'shape','fill'=>$v[5]??null,'points'=>$v[6]??[]];
+            } elseif ($key==='shape') {
                 $o+=['kind'=>'shape','fill'=>$v[5]??null,'geometry'=>$v[6]??'rect','radius'=>(int)($v[7]??0)];
             } elseif (str_starts_with($key,'photo')) {
                 $o['kind']='photo';
@@ -53,7 +58,7 @@ TEXT;
         foreach ($slide['objects'] as $o) {
             [$x,$y,$w,$h]=$o['box'];
             if ($o['kind']==='shape') {
-                if (!isset($o['geometry'])&&$w>=120&&$h>=55&&$w*$h<320000&&($o['radius']??0)<min($w,$h)*.4) $shapes[]=$o['box'];
+                if (!isset($o['geometry'])&&!isset($o['points'])&&$w>=120&&$h>=55&&$w*$h<320000&&($o['radius']??0)<min($w,$h)*.4) $shapes[]=$o['box'];
                 continue;
             }
             $anchors[]=[$x+$w/2,$y+$h/2];
@@ -76,6 +81,19 @@ TEXT;
         if (count($sizes)>=3&&max($sizes)<min($sizes)*1.45) $risk[]='文字层级接近';
         if (count($anchors)>=3&&max(array_column($anchors,1))<320) $risk[]='内容全部集中在上半页';
         return $risk;
+    }
+
+    /** Reject stacks of identical opaque shapes that hide the earlier layers. */
+    public static function obscured(array $slide): bool
+    {
+        $seen=[];
+        foreach ($slide['objects'] as $o) {
+            if ($o['kind']!=='shape'||isset($o['points'])||($o['opacity']??100)<100) continue;
+            $key=Deck::encode([$o['geometry']??'rect',$o['box'],$o['radius']??0]);
+            if (isset($seen[$key])) return true;
+            $seen[$key]=true;
+        }
+        return false;
     }
 
     public static function score(array $slide,array $warnings): int
@@ -127,7 +145,7 @@ TEXT;
         return $sum/max(1,$n);
     }
 
-    public static function drafts(array $original,array $out): array
+    public static function drafts(array $original,array $out,array &$reasons=[]): array
     {
         $source=self::source($original);$drafts=[];
 
@@ -140,6 +158,7 @@ TEXT;
                 if (($item['kind']??'')==='shape') {
                     $o=['kind'=>'shape','object_id'=>Deck::id(),'fill'=>Deck::color($item['fill']??null,'#cccccc'),
                         'radius'=>(int)($item['radius']??0),'geometry'=>$item['geometry']??'rect'];
+                    if (isset($item['points'])) $o['points']=$item['points'];
                 } elseif (isset($pending[$ref])) {
                     $o=$pending[$ref];unset($pending[$ref]);
                     if ($o['kind']==='text') {
@@ -155,17 +174,20 @@ TEXT;
                 if ($o['kind']==='text') ArtDirection::fitText($o);
                 $objects[]=$o;
             }
-            if ($pending) continue;
+            if ($pending) { $reasons[]='缺少键 '.implode(',',array_keys($pending));continue; }
             $slide=$original;
             $slide['background']=Deck::color($candidate['background']??null,$original['background']);
             $slide['objects']=array_merge($objects,$source['fixed']);
             try {
                 $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,array_column($original['objects'],'asset_id'),
                     ['slides'=>[$original]])['slides'][0];
-            } catch (\Throwable) {continue;}
+            } catch (\Throwable) { $reasons[]='检查边界和图形坐标';continue; }
+            if (self::obscured($slide)) { $reasons[]='多个图形完全覆盖';continue; }
             $warnings=ArtDirection::inspect($slide);
-            if (array_intersect($warnings,['前景图形可能遮挡文字','文字可能溢出','文字对比度不足','内容可能重叠'])) continue;
-            if (self::distance($slide,$original)<.08) continue;
+            if ($invalid=array_intersect($warnings,['前景图形可能遮挡文字','文字可能溢出','文字对比度不足','内容可能重叠'])) {
+                $reasons[]=implode('、',$invalid);continue;
+            }
+            if (self::distance($slide,$original)<.08) { $reasons[]='与原稿构图过于相似';continue; }
             foreach ($drafts as $prior) if (self::distance($slide,$prior['slide'])<.09) continue 2;
             $label=is_string($candidate['label']??null)?mb_substr(trim($candidate['label']),0,60):'';
             $risks=array_merge($warnings,self::signals($slide));

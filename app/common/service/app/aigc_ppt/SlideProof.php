@@ -120,6 +120,12 @@ final class SlideProof
                     break;
                 case 'shape':
                     $fill=self::color($o['fill']??'#dddddd');$r=(int)min($o['radius']??0,$w/2,$h/2);
+                    if (!empty($o['points'])) {
+                        $vertices=[];
+                        foreach ($o['points'] as $i=>$n) $vertices[]=(int)round($i%2?$y+$h*$n/100:$x+$w*$n/100);
+                        imagefilledpolygon($im,$vertices,$fill);
+                        break;
+                    }
                     if (isset($o['geometry'])) {
                         if ($o['geometry']==='ellipse') {
                             imagefilledellipse($im,$x+intdiv($w,2),$y+intdiv($h,2),$w,$h,$fill);

@@ -110,6 +110,7 @@ final class Projects
         $p['auto_review']=$action==='retry'?($base['auto_review']??false):($action==='create'&&!empty($input['auto_review']));
         $p['redesign']=$action==='redesign'||!empty($base['redesign']);
         $p['allow_reflow']=$action==='retry'?($base['allow_reflow']??false):$p['auto_review'];
+        $p['creative_retry']=$action==='retry'?($base['creative_retry']??false):($p['redesign']||$p['allow_reflow']);
         $p['compare_visual']=$action==='retry'?($base['compare_visual']??false):
             ($p['redesign']&&$p['review_rounds']>0&&isset($p['models']['vision'])&&SlideProof::available());
         if ($p['redesign']&&($pages!==1||$images!==0||!empty($input['selected']))) throw new InvalidArgumentException('整页重设计仅限一页，使用现有素材');
@@ -128,7 +129,7 @@ final class Projects
         }
         $key=bin2hex(random_bytes(16));
         Cache::set('ppt_quote_'.$key,$digest,300);
-        return ['quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
+        return ['quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'creative_retry'=>$p['creative_retry'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
     }
 
     public static function create(int $t,int $u,array $p): array
@@ -278,7 +279,7 @@ final class Projects
                         if (!in_array($state,['failed','canceled'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||$policy['images']!=$r['policy']['images']) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
                         if ($stage==='await_answer') $stage='brief';
                         if ($stage==='await_plan') $stage='plan';

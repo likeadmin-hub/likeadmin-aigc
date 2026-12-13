@@ -74,3 +74,13 @@ foreach ([20,420,820] as $x) {
     $wall[]=['kind'=>'text','box'=>[$x+20,110,310,120]];
 }
 check(in_array('多个近似等大的文字卡片',Composition::signals(['objects'=>$wall]),true),'detect repetitive enclosures across topics');
+
+$outline=$one;
+$outline['objects'][0]=['path',80,55,80,80,'#eeeeff',[0,0,100,50,10,100]];
+$custom=Composition::drafts($orig,$outline)[0]['slide'];
+check(count($custom['objects'][0]['points'])===6,'custom native path vertices');
+if (SlideProof::available()) check(strlen(SlideProof::jpeg(1,1,$custom))>100,'rasterize custom geometry');
+$outline['objects'][0][6][0]='text';
+check(!Composition::drafts($orig,$outline),'reject malformed vertices');
+$one['objects'][]=$one['objects'][0];
+check(!Composition::drafts($orig,$one),'reject repeated opaque stacks');

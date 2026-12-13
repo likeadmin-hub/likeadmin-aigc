@@ -183,7 +183,7 @@ final class ModelPolicy
         $cost=$sale=0; $items=[];
         foreach ($policy['models'] as $role=>$m) {
             $roles=match($action) {
-                'redesign'=>!empty($policy['compare_visual'])?['layout','vision']:['layout'],
+                'redesign'=>['layout',!empty($policy['creative_retry'])?'agent':'',!empty($policy['compare_visual'])?'vision':''],
                 'assist'=>['agent'],'review'=>['vision'],'edit_image'=>['edit'],
                 default=>['agent','writing','document','layout','image','cover',!empty($policy['auto_review'])?'vision':'']
             };
@@ -208,7 +208,11 @@ final class ModelPolicy
                 }
                 if ($action==='redesign') { $i=0;$o=0; }
                 $comparisons=$action==='redesign'?1:(!empty($policy['allow_reflow'])?$pages:0);
-                if ($role==='layout') { $i+=8000*$comparisons;$o+=9200*$comparisons; }
+                if ($role==='layout') { $i+=4000*$comparisons;$o+=4600*$comparisons; }
+                if (!empty($policy['creative_retry'])) {
+                    if ($role==='agent') { $i+=3800*$comparisons;$o+=2400*$comparisons; }
+                    if ($role==='vision') { $i+=7500*$comparisons;$o+=900*$comparisons; }
+                }
                 if ($role==='vision') { $i+=7500*$comparisons;$o+=900*$comparisons; }
                 $count=$i+$o; $unit='Token';
                 $rate=static fn($m,$key)=>$i*$m['input'][$key]/max(1,$m['input']['usage_unit_size'])+$o*$m['output'][$key]/max(1,$m['output']['usage_unit_size']);

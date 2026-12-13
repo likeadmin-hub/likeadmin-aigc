@@ -131,7 +131,7 @@ final class ArtDirection
                     $cover=max(0,min($x+$w,$a+$c)-max($x,$a))*max(0,min($y+$h,$b+$d)-max($y,$b));
                     if ($cover>$c*$d*.07&&($o['opacity']??100)>30) $warnings[]='前景图形可能遮挡文字';
                 }
-                if (!isset($o['geometry'])&&$w*$h>120000&&$w*$h<700000&&min($w,$h)>180&&($o['radius']??0)<min($w,$h)/3) {
+                if (!isset($o['geometry'])&&!isset($o['points'])&&$w*$h>120000&&$w*$h<700000&&min($w,$h)>180&&($o['radius']??0)<min($w,$h)/3) {
                     $hasContent=false;
                     foreach ($page['objects'] as $inner) {
                         if ($inner['kind']==='shape'&&($inner['name']??'')!=='配图') continue;
@@ -191,7 +191,7 @@ final class ArtDirection
             $ink=self::luminance($background)>.32?'#16242a':'#f5f6fa';
             foreach (array_slice($candidate['objects'],0,48) as $item) {
                 if (!is_array($item)) continue;
-                $o=array_intersect_key($item,array_flip(['kind','geometry','box','fill','color','font','fontSize','bold','italic','align','radius']));
+                $o=array_intersect_key($item,array_flip(['kind','geometry','points','box','fill','color','font','fontSize','bold','italic','align','radius']));
                 $box=$o['box']??null;
                 if (!is_array($box)||!array_is_list($box)||count($box)!==4||count(array_filter($box,'is_numeric'))!==4) continue;
                 [$x,$y,$w,$h]=array_map('floatval',$box);
@@ -233,6 +233,7 @@ final class ArtDirection
                 $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,[$image])['slides'][0];
             } catch (\Throwable) { continue; }
             $warnings=self::inspect($slide);
+            if (Composition::obscured($slide)) continue;
             $cost=Composition::score($slide,$warnings);
             if ($cost<$score) {
                 $score=$cost;

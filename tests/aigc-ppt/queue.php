@@ -26,6 +26,10 @@ class NoCharge {
         if (!empty($params['tools']) && empty($params['_agent_tool_history'])) throw new RuntimeException('Missing native tool continuation request');
         $data=json_decode($params['content'],true);
         echo 'model '.$params['action_code']."\n";
+        if ($params['action_code']==='ppt_agent'&&isset($data['old'])) {
+            if (empty($data['correction'])) throw new Exception('missing feedback');
+            return ['content'=>json_encode(['objects'=>[['t1',420,140,560,144,72,'#16131c'],['t2',420,350,528,80,35,'#16131c']]])];
+        }
         if ($params['action_code']==='ppt_layout'&&isset($data['old'])) {
             $a=$b=[];
             foreach (array_keys($data['copy']) as $i=>$key) {
@@ -51,7 +55,11 @@ class NoCharge {
         if(!str_starts_with($args['reference_images'][0]??'','data:image/jpeg;base64,'))throw new Exception('empty slide proof');
         if (isset($data['frames'])) {
             if (count($args['reference_images'])!==3) throw new Exception('need 3 images');
-            return ['choice'=>2,'note'=>'留白更集中'];
+            if (self::$rebuild&&self::$rebuild!==2) {
+                self::$rebuild=2;
+                return ['choice'=>0,'note'=>'读图顺序不清'];
+            }
+            return ['choice'=>self::$rebuild?1:2,'note'=>'留白更集中'];
         }
         if (self::$rebuild) return ['rebuild'=>[1,98],'note'=>'重新组织层次','changes'=>[]];
         self::$reviews++;
@@ -143,7 +151,7 @@ if (\app\common\service\app\aigc_ppt\SlideProof::available()) {
         sendCommand($t,$u,$v,'answer',['answer'=>'内部']);
         while(NoCharge::$jobs)$v=runNext($t,$u,$v['id']);
         if (NoCharge::$rebuild) {
-            if ($v['state']!=='done'||end($v['audits'])['applied']!==1||$v['document']['slides'][0]['objects'][0]['box'][0]!=60) throw new Exception('rebuild not applied');
+            if ($v['state']!=='done'||end($v['audits'])['applied']!==1||$v['document']['slides'][0]['objects'][0]['box'][0]!=420) throw new Exception('rebuild not applied');
             echo "PASS automatic full composition after proof\n";
             continue;
         }

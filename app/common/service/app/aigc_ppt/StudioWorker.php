@@ -344,7 +344,7 @@ final class StudioWorker
         $next=count($queue)>1?'reflow':($c['after_reflow']??'done');
         $finish=static function()use(&$c,$next) {
             array_shift($c['reflow']);
-            unset($c['candidates'],$c['comparison_revision'],$c['reflow_correction']);
+            unset($c['candidates'],$c['comparison_revision'],$c['art_feedback'],$c['art_attempted'],$c['invalid_designs']);
             return $next;
         };
         if (!$manual&&time()-$c['proof_started']>=($r['policy']['review_seconds']??300)) {
@@ -367,20 +367,48 @@ final class StudioWorker
             $input+=['page'=>$i+1,'total'=>count($slides),'direction'=>$c['design']['direction']??[],
                 'instruction'=>$manual?$c['instruction']:$c['reflow_note'],'style'=>$b['brief']['style']??'',
                 'language'=>$b['brief']['language'],'risks'=>Composition::signals($original),
-                'correction'=>$c['reflow_correction']??''];
+                'correction'=>$c['art_feedback']??''];
             foreach ([$i-1,$i+1] as $j) {
                 if (isset($slides[$j])) $input['adjacent'][]=['background'=>$slides[$j]['background'],
                     'boxes'=>array_slice(array_column($slides[$j]['objects'],'box'),0,14)];
             }
-            try { $out=self::ask($r,'layout',Composition::RULES,$input,4600); }
+            $art=isset($c['art_feedback']);
+            if ($art) {
+                $c['art_attempted']=true;
+                $input['previous']=array_column($c['candidates']??[],'label');
+                $input['risks']=array_merge($input['risks'],$c['invalid_designs']??[]);
+            }
+            try {
+                $out=$art?self::ask($r,'agent',Composition::RULES."\n".Composition::CRITIQUE,$input,2400)
+                    :self::ask($r,'layout',Composition::RULES,$input,4600);
+            }
             catch (InvalidArgumentException $e) {
                 if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
                 $out=[];
             }
-            $drafts=Composition::drafts($original,$out);
-            if (!$drafts&&!isset($c['reflow_correction'])) {
-                $c['reflow_correction']='候选稿未通过排版检查。必须精确包含所有键，每个键一次。为文字留足行高，移开重叠对象，保证前景和背景的对比度。不要照搬原稿位置。只输出紧凑数组。';
-                return 'reflow';
+            $reasons=[];
+            $drafts=Composition::drafts($original,$out,$reasons);
+            if (!$art) {
+                $c['invalid_designs']=$reasons;
+                if (!$drafts&&!empty($r['policy']['creative_retry'])) {
+                    $c['art_feedback']=implode('、',$reasons)?:'未得到完整的有效构图，检查所有文案键和所占空间。';
+                    $c['comparison_revision']=$b['revision'];
+                    return 'reflow';
+                }
+            } elseif (!empty($c['candidates'])) {
+                // A previous jury preferred the original. Compare only genuinely new work.
+                $prior=$c['candidates'];
+                $drafts=array_values(array_filter($drafts,static fn($d)=>!array_filter($prior,
+                    static fn($p)=>Composition::distance($p['slide'],$d['slide'])<.09)));
+                if (!$drafts) {
+                    $finish();
+                    if (!$manual) return $next;
+                    $c['proposal']=Composition::proposal($b['document'],$i,$prior,0);
+                    $c['proposal']['visual']=true;
+                    $c['chat'][]=['role'=>'assistant','text'=>end($c['audits'])['note']];
+                    return 'proposal';
+                }
+                $drafts=array_slice(array_merge($drafts,$prior),0,2);
             }
             if (!$drafts) {
                 $c['warnings'][]='第'.($i+1).'页重设计未通过完整性和排版检查，已保留原稿';
@@ -409,6 +437,10 @@ final class StudioWorker
         }
         $c['audits'][]=['pages'=>[$i+1],'stage'=>'jury','note'=>$note,'choice'=>$choice,
             'options'=>count($drafts),'visual'=>$vision,'applied'=>0];
+        if ($vision&&$choice===0&&empty($c['art_attempted'])&&!empty($r['policy']['creative_retry'])) {
+            $c['art_feedback']=$note;
+            return 'reflow';
+        }
         $finish();
         if ($manual) {
             $c['proposal']=Composition::proposal($b['document'],$i,$drafts,$choice);
