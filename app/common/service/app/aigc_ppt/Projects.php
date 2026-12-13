@@ -50,7 +50,8 @@ final class Projects
         if (($r['state']??'')==='assist'&&!empty($r['policy']['collaboration'])) {
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
-        return ['memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
+        return ['conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
+            'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
             'activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
             'pending'=>$pending,'suggestion'=>($b['revision']==($r['base_revision']??-1)?($c['suggestion']??null):null),
@@ -92,7 +93,7 @@ final class Projects
     public static function config(int $t): array
     {
         $p=ModelPolicy::resolve($t);
-        return ['collaboration'=>true,'max_pages'=>$p['max_pages'],'max_new_images'=>isset($p['models']['image'])?$p['max_new_images']:0,
+        return ['continuous'=>true,'collaboration'=>true,'max_pages'=>$p['max_pages'],'max_new_images'=>isset($p['models']['image'])?$p['max_new_images']:0,
             'ai_ready'=>isset($p['models']['agent'],$p['models']['writing'],$p['models']['layout']) && $p['status'],
             'can_edit_image'=>isset($p['models']['edit']),'auto_review_ready'=>isset($p['models']['vision'])&&$p['review_rounds']>0&&SlideProof::available(),'vision_ready'=>isset($p['models']['vision'])];
     }
@@ -124,18 +125,21 @@ final class Projects
         $p['pages']=$pages; $p['images']=$images;
         $action=$input['action']??'create';
         if ($action!=='create'&&isset($input['prompt'])) throw new InvalidArgumentException('请求用途无效');
-        if (!in_array($action,['assist','redesign','edit_image','review','collaborate','outline','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
+        if (!in_array($action,['assist','redesign','edit_image','review','collaborate','ask_live','outline','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
         if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
-        if (in_array($action,['assist','redesign','review','edit_image','retry','collaborate','outline'],true)) {
+        if (in_array($action,['assist','redesign','review','edit_image','retry','collaborate','ask_live','outline'],true)) {
             $book=self::book($t,$u,(int)($input['project_id']??0));
             if ($action==='retry'||$action==='outline') $previous=self::run($book);
-            if ((int)$book['revision']!==(int)($input['base_revision']??-1)) throw new InvalidArgumentException('版本冲突，请刷新');
+            if ($action==='ask_live') {
+                $parent=self::run($book);
+                if (!$parent||$parent['id']!=($input['run_id']??-1)||!in_array($parent['state'],self::ACTIVE,true)) throw new InvalidArgumentException('任务状态已经改变，请刷新');
+            } elseif ((int)$book['revision']!==(int)($input['base_revision']??-1)) throw new InvalidArgumentException('版本冲突，请刷新');
             if ($action==='review'&&!isset($p['models']['vision'])) throw new InvalidArgumentException('未启用视觉审稿');
             if ($action==='edit_image'&&(!isset($p['models']['edit'])||$images!==1)) throw new InvalidArgumentException('改图不可用');
         }
         $base=$action==='retry'?($previous['policy']??[]):[];
         if ($action==='retry') $p['no_art']=!empty($base['no_art']);
-        $p['collaboration']=$action==='retry'?($base['collaboration']??false):($action==='collaborate'||($action==='create'&&!empty($input['discuss'])));
+        $p['collaboration']=$action==='retry'?($base['collaboration']??false):(in_array($action,['collaborate','ask_live'],true)||($action==='create'&&!empty($input['discuss'])));
         if ($p['collaboration']&&($images!==0||$pages!==1)) throw new InvalidArgumentException('对话模式不包含生图或整稿生成');
         if ($action==='outline'&&self::noImages(($book['brief']['prompt']??'')."\n".($input['instruction']??''))) {
             $p['no_art']=true;
@@ -248,11 +252,63 @@ final class Projects
         self::advance($b,$r,'paused',$c);
     }
 
+    private static function saveBrief(array $book): void
+    {
+        Db::name(self::BOOK)->where(self::owner($book['tenant_id'],$book['user_id'])+['id'=>$book['id']])
+            ->update(['brief'=>Deck::encode($book['brief'])]);
+    }
+
+    private static function askLive(array $b,array $r,array $policy,array $p): void
+    {
+        if (isset($b['brief']['aside'])) throw new InvalidArgumentException('上一条追问还在处理');
+        $question=Deck::text(trim((string)($p['instruction']??'')),1500,true);
+        $ctx=$r['context'];
+        $chat=[];
+        foreach ($b['brief']['conversation']??[] as $pair) {
+            if (empty($pair['answer'])) continue;
+            $chat[]=['role'=>'user','text'=>$pair['question']];
+            $chat[]=['role'=>'assistant','text'=>$pair['answer']];
+        }
+        $chat[]=['role'=>'user','text'=>$question];
+        $ids=array_column($b['document']['slides'],'slide_id');
+        $current=in_array($p['slide_id']??null,$ids,true)?$p['slide_id']:($ids[0]??'');
+        $summary=['stage'=>$r['state'],'completed'=>count($ctx['generated']??[]),'outline'=>[],
+            'objective'=>$ctx['instruction']??$b['brief']['prompt'],'decisions'=>array_slice($ctx['kernel']['log']??[],-5)];
+        foreach ($ctx['plan']??[] as $i=>$entry) {
+            $summary['outline'][]=['page'=>$i+1,'title'=>$entry['title'],'summary'=>mb_substr($entry['summary'],0,120)];
+        }
+        // The plan is not evidence of a committed slide. Keep the snapshot separate from the user's request.
+        self::start($b,$policy+['aside'=>(int)$r['id']],'assist',[
+            'instruction'=>$question,'chat'=>$chat,'live_snapshot'=>$summary,'current'=>$current,'scope'=>[],'selected'=>[]]);
+    }
+
+    private static function finishLive(array $b,array $r,array $c,string $state): void
+    {
+        $aside=$b['brief']['aside']??[];
+        if (($aside['id']??0)!=$r['id']) return;
+        $answer='';
+        if ($state==='done') foreach (array_reverse($c['chat']) as $line) {
+            if ($line['role']==='user') break;
+            if (!empty($line['text'])&&empty($line['transient'])) { $answer=$line['text'];break; }
+        }
+        $b['brief']['conversation'][]=['question'=>$aside['question'],'answer'=>$answer,
+            'revision'=>(int)$r['base_revision'],'status'=>$answer!==''?'answered':(!empty($c['uncertain'])?'uncertain':'stopped')];
+        $b['brief']['conversation']=array_slice($b['brief']['conversation'],-8);
+        unset($b['brief']['aside']);
+        self::saveBrief($b);
+    }
+
     public static function start(array $b,array $policy,string $state,array $context): int
     {
         $rid=Db::name(self::RUN)->insertGetId(self::owner($b['tenant_id'],$b['user_id'])+['project_id'=>$b['id'],'state'=>$state,
             'base_revision'=>$b['revision'],'policy'=>Deck::encode($policy),'events'=>'[]','context'=>Deck::encode($context),'create_time'=>time(),'update_time'=>time()]);
-        Db::name(self::BOOK)->where('id',$b['id'])->update(['active_run'=>$rid,'update_time'=>time()]);
+        if (!empty($policy['aside'])) {
+            // This job has its own quote, receipt, cursor and chat. Never replace the main run.
+            $b['brief']['aside']=['id'=>(int)$rid,'question'=>$context['instruction']];
+            self::saveBrief($b);
+        } else {
+            Db::name(self::BOOK)->where('id',$b['id'])->update(['active_run'=>$rid,'update_time'=>time()]);
+        }
         self::enqueue($b,(int)$rid,0);
         return (int)$rid;
     }
@@ -279,6 +335,7 @@ final class Projects
             'finished'=>$run['state'],'pages'=>count($context['generated']??[]),'remaining_images'=>count($context['slots']??[])];
         Db::name(self::RUN)->where('id',$run['id'])->update(['state'=>$state,'step'=>$step,'events'=>Deck::encode($events),
             'context'=>Deck::encode($context),'error'=>$error,'update_time'=>time()]);
+        if (!empty($run['policy']['aside'])&&!in_array($state,self::ACTIVE,true)) self::finishLive($b,$run,$context,$state);
         if (in_array($state,self::ACTIVE,true)) self::enqueue($b,$run['id'],$step);
     }
 
@@ -319,7 +376,7 @@ final class Projects
         $cmd=self::key($p['command_id']??null);
         $hash=self::fingerprint($p);
         $where=self::owner($t,$u)+['project_id'=>$id,'command_id'=>$cmd];
-        $paid=in_array($action,['assist','redesign','review','retry','edit_image','collaborate','outline'],true);
+        $paid=in_array($action,['assist','redesign','review','retry','edit_image','collaborate','ask_live','outline'],true);
         $policy=$paid&&!Db::name(self::CHANGE)->where($where)->find()?self::quote($t,$u,$p,true):[];
         Db::transaction(static function() use($t,$u,$id,$where,$cmd,$hash,$p,$action,$policy) {
             $b=self::book($t,$u,$id,true);
@@ -334,7 +391,7 @@ final class Projects
             if ($action==='memory') {
                 PptMemory::save($b,$p);
             } elseif ($action==='rename'||$action==='delete') {
-                if ($active&&$action==='delete') throw new InvalidArgumentException('请先停止当前任务');
+                if (($active||isset($b['brief']['aside']))&&$action==='delete') throw new InvalidArgumentException('请先停止当前任务');
                 if ($action==='delete') Db::name(PptMemory::TABLE)->where(self::owner($t,$u)+['project_id'=>$id])->delete();
                 $delta=$action==='rename'?['title'=>Deck::text($p['title']??'',120,true)]:['delete_time'=>time()];
                 Db::name(self::BOOK)->where('id',$id)->update($delta+['update_time'=>time()]);
@@ -374,6 +431,12 @@ final class Projects
                 }
                 return;
             } else {
+                if ($action==='ask_live'&&$active&&$policy&&(int)($p['run_id']??-1)===(int)$b['active_run']) {
+                    self::askLive($b,$r,$policy,$p);
+                    self::log($b,$cmd,$hash,$action);
+                    return;
+                }
+                if ($action==='ask_live') throw new InvalidArgumentException('任务状态已经改变，请刷新');
                 if ($action==='steer'&&$active&&(int)($p['run_id']??-1)===(int)$b['active_run']) {
                     $lines=self::inbox($b,$r);
                     if (count($lines)>=4) throw new InvalidArgumentException('补充要求已收到，请稍候');

@@ -16,7 +16,11 @@ final class StudioWorker
         $lock=static function() use($t,$u,$id,$payload){
             try { $book=Projects::book($t,$u,$id,true); }
             catch (InvalidArgumentException) { return []; }
-            $run=Projects::run($book,true);
+            $target=$book;
+            $aside=($book['brief']['aside']['id']??0)==$payload['run_id'];
+            if ($aside) $target['active_run']=$payload['run_id'];
+            $run=Projects::run($target,true);
+            if ($aside!==!empty($run['policy']['aside'])) return [];
             if (!$run||(int)$run['id']!==(int)$payload['run_id']||(int)$run['step']!==(int)$payload['step']||
                 !in_array($run['state'],Projects::ACTIVE,true)) return [];
             return [$book,$run];
@@ -54,7 +58,7 @@ final class StudioWorker
                     Projects::advance($b,$r,'failed',$c,$c['uncertain']?'执行回执待核对，请勿重复提交':'此步未完成，已保留之前的内容');
                     return [];
                 }
-                if ($saved['revision']!=$b['revision']) {
+                if (empty($r['policy']['aside'])&&$saved['revision']!=$b['revision']) {
                     Collaboration::record($c,'expired');
                     Projects::advance($b,$r,'done',$c);
                     return [];
@@ -66,10 +70,17 @@ final class StudioWorker
                 Projects::pause($b,$r,$c);
                 return [];
             }
-            if (!empty($r['policy']['collaboration'])&&$r['base_revision']!=$b['revision']) {
+            if (empty($r['policy']['aside'])&&!empty($r['policy']['collaboration'])&&$r['base_revision']!=$b['revision']) {
                 Collaboration::record($c,'expired');
                 Projects::advance($b,$r,'done',$c);
                 return [];
+            }
+            if (!empty($r['policy']['aside'])&&!isset($r['replay'])) {
+                $main=Projects::run($b);
+                if (($main['id']??0)!=$r['policy']['aside']||in_array($main['state'],['canceled','failed','paused'],true)) {
+                    Projects::advance($b,$r,'canceled',$c);
+                    return [];
+                }
             }
             $c['working']=time();
             self::saveContext($r,isset($r['replay'])?$c+['reconcile'=>$r['replay']]:$c);
@@ -89,7 +100,19 @@ final class StudioWorker
                 if (!isset($r['replay'])&&$used>=$policy['max_user_points']) throw new InvalidArgumentException('已达到单稿积分上限');
                 $r['remaining']=min($policy['max_user_points'],$policy['conversation_cap']??PHP_INT_MAX)-$used;
             }
+            if (!empty($policy['aside'])) {
+                if ($r['state']!=='assist'||!empty($c['scope'])||empty($policy['collaboration'])) throw new InvalidArgumentException('追问只能读取文稿');
+                // Keep reads consistent even if the main run saves more pages between tool calls.
+                if ($book['revision']!=$r['base_revision']) {
+                    $raw=$r['base_revision']?Db::name(Projects::CHANGE)->where(Projects::owner($t,$u)+
+                        ['project_id'=>$id,'revision'=>$r['base_revision']])->whereNotNull('document')->value('document'):null;
+                    if ($r['base_revision']&&!$raw) throw new InvalidArgumentException('文稿已更新，请重新提问');
+                    $book['document']=$raw?json_decode($raw,true,64,JSON_THROW_ON_ERROR):Deck::EMPTY;
+                    $book['revision']=$r['base_revision'];
+                }
+            }
             $next=self::step($book,$r,$c);
+            if (!empty($policy['aside'])&&!in_array($next,['assist','done'],true)) throw new InvalidArgumentException('追问只能读取文稿');
             unset($c['working']);
             return Db::transaction(static function() use($lock,$next,$c,$t,$u){
                 if (!$pair=$lock()) return true;
@@ -108,7 +131,7 @@ final class StudioWorker
                     Projects::pause($b,$r,$prior);
                     return true;
                 }
-                if (!empty($r['policy']['collaboration'])&&$r['base_revision']!=$b['revision']) {
+                if (empty($r['policy']['aside'])&&!empty($r['policy']['collaboration'])&&$r['base_revision']!=$b['revision']) {
                     $prior=$r['context'];
                     unset($prior['working']);
                     Collaboration::record($prior,'expired');

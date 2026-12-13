@@ -408,6 +408,35 @@ $v=sendCommand($t,$u,$v,'memory',['scope'=>'project','note'=>'','memory_version'
 $v=sendCommand($t,$u,$v,'memory',['scope'=>'personal','note'=>'','memory_version'=>1]);
 try {sendCommand($t,$u,$other,'memory',['scope'=>'personal','note'=>'过期','memory_version'=>1]);throw new Exception('stale preference');}
 catch(InvalidArgumentException $e){expectTurn(!\app\common\service\app\aigc_ppt\PptMemory::notes(Projects::book($t,$u,$v['id'])),'forget preferences and reject stale writes');}
+
+// Interleave a side question with an independent primary model step, then replay the exact same job.
+$main=sendCommand($t,$u,$v,'collaborate',$payload+['read_only'=>true],true);
+$question=['project_id'=>$main['id'],'run_id'=>$main['run_id'],'expected_state'=>'assist','action'=>'ask_live',
+    'command_id'=>Deck::id(),'base_revision'=>$main['revision'],'instruction'=>'为什么先看这页？','pages'=>1,'images'=>0];
+$question['quote_id']=Projects::quote($t,$u,$question)['quote_id'];
+$asked=Projects::command($t,$u,$question,['ask_live']);
+Projects::command($t,$u,$question,['ask_live']);
+expectTurn(count(NoCharge::$jobs)===2&&$asked['asking']&&$asked['run_id']===$main['run_id'],'idempotent side question retains primary cursor and quote');
+$side=array_pop(NoCharge::$jobs);
+NoCharge::$decisions=[['tool'=>'answer','message'=>'这是主要结论。'],['tool'=>'answer','message'=>'用于对照。']];
+$v=runNext($t,$u,$v['id']);
+$revision=$v['revision'];
+expectTurn($v['asking']&&$v['state']==='done','main job completes without waiting for a read-only question');
+$old=$v['document'];
+$v=sendCommand($t,$u,$v,'patch',['document'=>$old]);
+$call=NoCharge::$textCalls;
+StudioWorker::runQueue($side);StudioWorker::runQueue($side);
+$v=Projects::detail($t,$u,$v['id']);
+$input=end(NoCharge::$inputs);
+expectTurn(!$v['asking']&&end($v['conversation'])['answer']==='用于对照。'&&$input['revision']===$revision&&
+    $input['writable']===[]&&isset($input['live_snapshot'])&&$v['revision']===$revision+1&&$v['run_id']===$main['run_id']&&
+    NoCharge::$textCalls===$call+1,'answer a late question against its own snapshot without writing, replay or reverting the primary');
+$main=sendCommand($t,$u,$v,'collaborate',$payload+['read_only'=>true],true);
+$v=sendCommand($t,$u,$main,'ask_live',['pages'=>1,'images'=>0,'instruction'=>'还有其他建议吗？'],true);
+$v=sendCommand($t,$u,$v,'cancel',[]);
+$call=NoCharge::$textCalls;
+while(NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+expectTurn(!$v['asking']&&end($v['conversation'])['status']==='stopped'&&NoCharge::$textCalls===$call,'cancel queued questions before any unused charge');
 NoCharge::$denied=true;
 try{sendCommand($t,$u,$v,'collaborate',$payload,true);throw new Exception('missing balance check');}
 catch(InvalidArgumentException $e){expectTurn($e->getMessage()==='insufficient'&&!NoCharge::$jobs,'insufficient balance creates no run');}
