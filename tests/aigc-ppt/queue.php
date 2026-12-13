@@ -305,6 +305,8 @@ while (NoCharge::$jobs) {
 $job=array_shift(NoCharge::$jobs);
 $submitted=NoCharge::$count;
 NoCharge::$status=0;
+NoCharge::$pollFail=true;
+expectTurn(!StudioWorker::runQueue($job)&&NoCharge::$count===$submitted+1&&Projects::detail($t,$u,$art['id'])['recovery']['state']==='image','temporary refresh failure keeps original image receipt');
 expectTurn(!StudioWorker::runQueue($job)&&NoCharge::$count===$submitted+1,'one billed image pending');
 expectTurn(Projects::detail($t,$u,$art['id'])['activity']==='receipt','pending image shown as awaiting receipt');
 $waiting=sendCommand($t,$u,$art,'steer',['instruction'=>'不要配图']);

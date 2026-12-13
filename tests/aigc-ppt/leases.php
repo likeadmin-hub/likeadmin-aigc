@@ -8,7 +8,9 @@ require 'runtime-loader.php';
 (new AigcRuntimeApp(getcwd()))->initialize();
 if (!in_array(Db::connect()->getConfig('hostname'),['localhost','127.0.0.1','::1'],true)||Db::connect()->getConfig('prefix')!=='la_') exit(2);
 foreach(['ai_task_job','ai_consumption_event','ai_app_task','ai_consumption_log'] as $name) {
-    Db::execute("CREATE TEMPORARY TABLE la_$name LIKE la_$name");
+    $ddl=Db::query("SHOW CREATE TABLE la_$name")[0]['Create Table'];
+    if (!str_starts_with($ddl,'CREATE TABLE ')) throw new RuntimeException('cannot isolate local queue');
+    Db::execute('CREATE TEMPORARY TABLE '.substr($ddl,13));
 }
 foreach ([1,2,3] as $id) Queue::enqueue(Queue::TYPE_PPT_STUDIO,0,0,['run_id'=>$id],0,false,'ppt:v2:'.$id.':0');
 $first=Queue::claim('first',30,20,'aigc_ppt');
