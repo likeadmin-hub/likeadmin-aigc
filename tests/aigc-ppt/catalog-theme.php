@@ -61,3 +61,13 @@ $next=['id'=>'block','elements'=>[[
 ]]];
 \app\common\service\app\aigc_ppt\PptCanvasLayout::apply($slide,json_encode($frame),json_encode($next),null);
 if ($slide['presenton_layout']!==$next) throw new RuntimeException('Lost block metadata');
+
+$mask = $next;
+$mask['elements'][0]['clippath']="path('M 0 0 L 20.25 2 L 0 0 Z')";
+\app\common\service\app\aigc_ppt\PptCanvasLayout::apply($slide,json_encode($next),json_encode($mask),null);
+$bad = $mask;
+$bad['elements'][0]['clippath']='url(https://example.org/mask.svg)';
+try {
+    \app\common\service\app\aigc_ppt\PptCanvasLayout::apply($slide,json_encode($mask),json_encode($bad),null);
+    throw new RuntimeException('Unexpected external mask');
+} catch (InvalidArgumentException) {}

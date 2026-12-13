@@ -125,6 +125,9 @@ final class PptCanvasLayout
         self::require(is_string($value) && mb_check_encoding($value,'UTF-8') && strlen($value)<=8000);
         if ($key==='data') {
             self::require(isset($known[$value]) || preg_match('/^ppt-upload:[a-zA-Z0-9_-]{1,100}$/D',$value)===1);
+        } elseif (in_array($key,['clippath','clip_path','clipPath'],true)) {
+            // Preset block masks use SVG path commands or simple CSS geometry, never URLs.
+            self::require((bool)preg_match("~^(?:none|path\\('[MmZzLlHhVvCcSsQqTtAaEe0-9.,+\\s-]+'\\)|(?:inset|polygon|circle|ellipse)\\([0-9a-z%.,+\\s-]+\\))$~D",$value));
         } elseif (in_array($key,self::COPY,true) || ($item && in_array($key,['cells','rows','items','columns'],true))) {
             self::require(!preg_match('~[\x00-\x08\x0B\x0C\x0E-\x1F]|[<>]|(?:https?|data|javascript):\S+~iu',$value));
             if ($key==='family') self::require((bool)preg_match('/^[\pL\pN _.-]{1,100}$/uD',$value));
