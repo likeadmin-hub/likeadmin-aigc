@@ -195,28 +195,6 @@ final class PptSourceExhibits
         }
         if ($hasTable) return true;
         [$tableSlot,$next]=$slots['table'][0];
-        if ($xpath->query('.//table|.//canvas',$root)->length) return false;
-        $rows=PptStandardEvidence::catalogTable('', $source, 7, 5);
-        if (!$rows || count($rows)<3 || count($rows[0])<2) return false;
-        $context=$root->textContent;
-        if (!preg_match('/图表|统计|对比|趋势|数据|chart|comparison|trend/iu',$context)) return false;
-        $headers=array_slice($rows[0],1);
-        $names=array_column(array_slice($rows,1),0);
-        $isPresent=static fn(string $value)=>str_contains($context,$value);
-        if (count(array_filter(array_unique([...$headers,...$names]),$isPresent))<2) return false;
-        $slots=[];
-        foreach ($xpath->query('.//div[not(*) and not(normalize-space()) and not(@aria-hidden) and not(@data-decorative)]',$root) as $node) {
-            $class=$node->getAttribute('class');
-            if (preg_match('/(?:^|\s)(?:absolute|fixed|hidden|invisible)(?:\s|$)/',$class)) continue;
-            if (preg_match('/\b(?:flex-1|grow|h-\[|min-h-|h-full|aspect-)/',$class)) $slots['chart'][]=$node;
-            elseif (preg_match('/\b(?:overflow-hidden|overflow-auto|border|rounded-|shadow-)/',$class)) $slots['table'][]=$node;
-        }
-        if (count($slots['chart'] ?? [])!==1 || count($slots['table'] ?? [])!==1) return false;
-        $chart=PptStandardEvidence::sourceSeries($names,$headers,$source);
-        if (!$chart) $chart=PptStandardEvidence::sourceSeries($headers,$names,$source);
-        if (!$chart || count($chart['series'])>5) return false;
-        $chartSlot=$slots['chart'][0];
-        $tableSlot=$slots['table'][0];
         $table=$doc->createElement('table');
         $table->setAttribute('class','w-full text-center text-base text-slate-800 bg-white');
         foreach ($rows as $i=>$row) {
