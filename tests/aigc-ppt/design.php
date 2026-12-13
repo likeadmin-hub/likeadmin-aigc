@@ -98,7 +98,7 @@ $rearranged=Composition::drafts($paper,$two);
 check($rearranged[0]['slide']['objects'][0]['object_id']==='paper'&&$rearranged[0]['slide']['objects'][0]['locked'],'locked paper stays behind the composition');
 
 $input='北站到站160人，登记50人；东站到站120人，登记60人。';
-$report=[['title'=>'结果','rows'=>[['指标','数值'],['登记率（%）','39.29'],['虚构率（%）','50']]],
+$report=[['title'=>'结果','rows'=>[['指标','数值'],['登记率（%）','39.29'],['虚构率（%）','60']]],
     ['title'=>'明细','notes'=>'北站比东站多40人到站，登记少10人。','evidence'=>$input,
     'rows'=>[['站点','到站人数（人）','登记人数（人）'],['北站',160,50],['东站',120,60]]]];
 $summary=ArtDirection::evidence($report,$input,2);
