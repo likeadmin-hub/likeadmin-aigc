@@ -93,4 +93,36 @@ $second = replayCatalogAgent($result['slides'], [[$read(1, $path)], [$update(1, 
 $expected[1]['presenton_layout']['components'][0]['elements'][1]['runs'][0]['text'] = $secondText;
 expectCatalogAgent($second['changed'] && $second['slides'] === $expected, 'A second scoped edit must use the persisted first edit as its input.');
 
+$chartPath='components.0.elements.2';
+$tablePath='components.0.elements.4';
+$cell=static fn(string $text)=>['runs'=>[['text'=>$text,'font'=>['size'=>18]]]];
+$slides[1]['presenton_layout']['components'][0]['elements'][]=[
+    'type'=>'table','columns'=>[$cell('周期'),$cell('数量')],'rows'=>[['cells'=>[$cell('本期'),$cell('17')]]],
+];
+$scope='catalog-scope:'.$chartPath.','.$tablePath;
+$object=static fn(string $path,array $patch)=>['updateElement',['index'=>1,'elementPath'=>$path]+$patch];
+$line=$object($chartPath,['chart'=>['chartType'=>'bar','colors'=>['#286A47'],'legend'=>true]]);
+$fix=$object($tablePath,['tableCell'=>['section'=>'rows','columnIndex'=>1,'rowIndex'=>0,'text'=>'21']]);
+$both=[$read(1,$chartPath),$read(1,$tablePath)];
+$response=replayCatalogAgent($slides,[$both,[$line,$fix]],$scope,'折线图改成柱状图，表格中本期数量改为21');
+$expected=$slides;
+$expected[1]['presenton_layout']['components'][0]['elements'][2]=array_replace(
+    $slides[1]['presenton_layout']['components'][0]['elements'][2],['chart_type'=>'bar','legend'=>true,'colors'=>['#286A47']]);
+$expected[1]['presenton_layout']['components'][0]['elements'][4]['rows'][0]['cells'][1]['runs'][0]['text']='21';
+expectCatalogAgent($response['slides']==$expected && $response['changed'],'Read and patch native chart and table data without affecting styling or other elements.');
+$rewrite=$object($chartPath,['chart'=>['series'=>[['name'=>'使用时间','values'=>[13,96]]]]]);
+foreach ([
+    [[$both,[$line,$fix]],$scope,'给图表设置颜色'],
+    [[$both,[$line,$rewrite]],$scope,'调整图表配色'],
+    [[$both,[$line,$fix]],'catalog-scope:'.$chartPath,'将本期改为21'],
+    [[[$fix]],$scope,'将本期改为21'],
+    [[$both,[$object($tablePath,['tableCell'=>['section'=>'rows','rowIndex'=>1,'columnIndex'=>1,'text'=>'21']])]],$scope,'改为21'],
+] as [$steps,$target,$instruction]) {
+    $reply=replayCatalogAgent($slides,$steps,$target,$instruction);
+    expectCatalogAgent(!$reply['changed'] && $reply['slides']===$slides,'Atomic object rollback failed.');
+}
+$reply=replayCatalogAgent($slides,[$both,[$rewrite]],$scope,'上期使用时间更正为96小时');
+expectCatalogAgent($reply['changed'] && $reply['slides'][1]['presenton_layout']['components'][0]['elements'][2]['series'][0]['values']===[13,96],
+    'Use a user-specified correction on a single existing chart point.');
+
 echo "Presenton template Agent scope, receipts, numeric evidence and atomic edits passed.\n";
