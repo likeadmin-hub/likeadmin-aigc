@@ -87,6 +87,7 @@ final class PptPageEdits
                 } elseif ($type==='restore') {
                     self::check(isset($options['removed_pages'][$id]), '该页面已超出可撤销范围');
                     [$byId[$id],$outline[$id]] = $options['removed_pages'][$id];
+                    $owned += PptFigures::owned([$byId[$id]]);
                     unset($options['removed_pages'][$id]);
                 } else {
                     self::check(!$smart);
@@ -161,6 +162,11 @@ final class PptPageEdits
                 if ($asset['page']<0) $asset['skip_on_completion']=true;
             }
             unset($asset);
+        }
+        // Preserve replaced receipts for undo. A generated asset has no user upload ID to look up.
+        if ($smart) {
+            $replaced = array_diff_key($owned, PptFigures::owned($slides));
+            $options['html_assets'] = array_slice($replaced, 0, 96, true);
         }
         $options['edit_receipts'][$opId]=$digest;
         $options['edit_receipts']=array_slice($options['edit_receipts'],-64,null,true);

@@ -44,3 +44,21 @@ $changed=PptPageEdits::apply($smartProject,['include_title'=>true,'include_toc'=
 ],4,static fn()=>[]);
 verifyPage($changed['slides'][0]['title']==='原稿' && $changed['slides'][1]['title']==='新稿');
 verifyPage($changed['slides'][1]['notes']==='保留讲者备注');
+
+$photo='<section class="relative w-[1280px] h-[720px] overflow-hidden" data-slide-type="content"><h2>照片</h2>'
+    .'<img data-ppt-image="photo" data-ppt-prompt="图书馆" alt="照片" data-ppt-ratio="4:3" width="420" height="315" class="w-[420px] h-[315px] object-cover"></section>';
+$opts=['workflow'=>'smart','include_title'=>false,'include_toc'=>false];
+$slide=\app\common\service\app\aigc_ppt\PptSmartHtml::slide($photo,0,$opts);
+$slide['slide_id']='media';
+$slide['figures'][0]+=['asset_key'=>'generated','asset'=>['uri'=>'old.png']];
+$media=['slides'=>json_encode([$slide]),'page_count'=>1]+$project;
+$swap=static fn(string $id,int $rev)=>['revision'=>$rev,'operation_id'=>'replace-'.$id,'slide_order'=>['media'],
+    'operations'=>[['op'=>'html','slide_id'=>'media','value'=>$photo,'assets'=>['photo'=>$id]]]];
+$lookup=static fn($key)=>$key==='upload'?['uri'=>'new.png']:throw new InvalidArgumentException('Not owned');
+$new=PptPageEdits::apply($media,$opts,$swap('upload',7),4,$lookup);
+verifyPage($new['slides'][0]['figures'][0]['asset']['uri']==='new.png');
+$next=['slides'=>json_encode($new['slides']),'attempt'=>8]+$media;
+$undo=PptPageEdits::apply($next,$new['options'],$swap('generated',8),4,$lookup);
+verifyPage($undo['slides'][0]['figures'][0]['asset']['uri']==='old.png');
+try {PptPageEdits::apply($next,$new['options'],$swap('foreign',8),4,$lookup);throw new RuntimeException('Foreign receipt');}
+catch (InvalidArgumentException $e) {verifyPage($e->getMessage()==='Not owned');}
