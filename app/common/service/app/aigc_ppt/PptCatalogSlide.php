@@ -190,6 +190,7 @@ PROMPT,
                     $copy = $slot === $profile['title_slot'] ? $title : ($reviewed[$slot] ?? self::line($value, $evidence, $field['max'], $passages, $field['name']));
                 }
                 if ($slot !== $profile['title_slot'] && $copy === '' && !$bodyUsed && $subtitle !== ''
+                    && (!$cover || !preg_match('/(?:author|presenter|footer|company|organization|marker|badge|label)/i', $field['name']))
                     && $field['max'] >= 36 && !preg_match('/(?:date|page|index|number)/i', $field['name'])) {
                     // A summary can contain Markdown rows or one cited fact per line. A single
                     // text box should contain only a complete statement that fits its geometry.

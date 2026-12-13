@@ -15,8 +15,12 @@ final class PptCatalogNarrative
         if (!$passages || !$outline) return $page;
         $summary = trim($outline['summary'] ?? '');
         $title = trim($outline['title'] ?? '');
-        if ($legacy && ($steps = PptCatalogFit::steps($outline, $passages))) {
-            self::bindSteps($page['presenton_layout'], $outline, $passages, $steps);
+        if (($outline['layout'] ?? $page['layout'] ?? '') === 'cover') {
+            $page['presenton_layout'] = PptCatalogFit::coverSubtitle($page['presenton_layout'], $title, $source);
+        }
+        if ($steps = PptCatalogFit::steps($outline, $passages)) {
+            if ($legacy) self::bindSteps($page['presenton_layout'], $outline, $passages, $steps);
+            $page['presenton_layout'] = PptCatalogFit::sparseSteps($page['presenton_layout']);
         }
         if ($summary === '') return $page;
         $existing = trim($page['notes'] ?? '');

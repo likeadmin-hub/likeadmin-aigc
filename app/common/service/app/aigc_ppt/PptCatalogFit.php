@@ -46,6 +46,90 @@ final class PptCatalogFit
         });
     }
 
+    /** Keep the original heading and move only its literal qualifier to the subtitle.
+     * A repeated title is not a reason to invent author, date or organisation fields.
+     */
+    public static function coverSubtitle(array $layout, string $title, string $source): array
+    {
+        if ($title === '') return $layout;
+        $profile = PptCatalogSlide::profile($layout);
+        $titleSlot = $profile['title_slot'];
+        if (!$titleSlot) return $layout;
+        $visibleTitle = '';
+        PptCatalogSlide::mapLayout($layout, static function (array $node, string $slot) use ($titleSlot, &$visibleTitle): array {
+            if ($slot === $titleSlot) $visibleTitle = trim(implode('', array_column($node['runs'] ?? [], 'text')));
+            return $node;
+        });
+        if ($visibleTitle !== $title) return $layout;
+        return PptCatalogSlide::mapLayout($layout, static function (array $node) use ($title, $source): array {
+            if ($node['type'] !== 'text' || !empty($node['decorative'])
+                || !preg_match('/(?:^|_)sub_?title(?:_text)?$/iD', $node['name'] ?? '')) return $node;
+            $raw = implode('', array_column($node['runs'] ?? [], 'text'));
+            $copy = trim($raw);
+            if (!str_starts_with($copy, $title)) return $node;
+            $rest = trim(mb_substr($copy, mb_strlen($title)));
+            if ($rest !== '') {
+                if (!str_contains($source, $copy) || !preg_match('/^(?:（([^（）]+)）|\(([^()]+)\)|[：:—–]\s*(.+))$/uD', $rest, $m)) return $node;
+                $rest = trim(end($m));
+                if ($rest === '') return $node;
+            }
+            // Slice the original runs so emphasis on the qualifier is preserved.
+            $start = $rest === '' ? mb_strlen($copy) : mb_strpos($copy, $rest, mb_strlen($title));
+            $start += mb_strlen($raw) - mb_strlen(ltrim($raw));
+            $end = $start + mb_strlen($rest);
+            $offset = 0;
+            foreach ($node['runs'] as &$run) {
+                $value = $run['text'] ?? '';
+                $length = mb_strlen($value);
+                $left = max(0, $start - $offset);
+                $run['text'] = mb_substr($value, $left, max(0, min($length, $end - $offset) - $left));
+                $offset += $length;
+            }
+            unset($run);
+            return $node;
+        });
+    }
+
+    /** Use some of a blank description's height for the adjacent short heading.
+     * Preserve the two editable boxes, their overall height and the flex gap.
+     */
+    public static function sparseSteps(array $layout): array
+    {
+        return PptCatalogSlide::mapLayout($layout, static function (array $node): array {
+            if ($node['type'] !== 'flex' || !array_is_list($node['children'] ?? []) || ($node['direction'] ?? '') !== 'column'
+                || count($node['children'] ?? []) !== 2) return $node;
+            [$heading,$detail] = $node['children'];
+            if (($heading['type'] ?? '') !== 'text' || ($detail['type'] ?? '') !== 'text'
+                || !empty($heading['decorative']) || !empty($detail['decorative'])
+                || !preg_match('/^(step|stage)_heading$/iD', $heading['name'] ?? '', $parts)
+                || strtolower($detail['name'] ?? '') !== strtolower($parts[1]).'_description'
+                || trim(implode('', array_column($detail['runs'] ?? [], 'text'))) !== '') return $node;
+            $label = trim(implode('', array_column($heading['runs'] ?? [], 'text')));
+            $size = (float)($heading['font']['size'] ?? 0);
+            $line = (float)($heading['font']['line_height'] ?? 1.2);
+            $height = (float)($heading['size']['height'] ?? 0);
+            $spare = (float)($detail['size']['height'] ?? 0);
+            $width = (float)($heading['size']['width'] ?? 0);
+            if ($size < 10 || $size >= 20 || $height <= 0 || $line < 0.8 || $line > 2
+                || $label === '' || preg_match('/\R/u', $label)) return $node;
+            foreach ($heading['runs'] as $run) if ((float)($run['font']['size'] ?? $size) !== $size) return $node;
+            $spacing = max(0, (float)($heading['font']['letter_spacing'] ?? 0));
+            $target = floor(min(24, $width / max(1, mb_strwidth($label) * 0.6) - $spacing, ($height + $spare / 2) / $line));
+            if ($target < 20) return $node;
+            $delta = max(0, ceil($target * $line) - $height);
+            if ($spare - $delta < 16) return $node;
+            $heading['size']['height'] = $height + $delta;
+            $detail['size']['height'] = $spare - $delta;
+            $heading['font']['size'] = $target;
+            foreach ($heading['runs'] as &$run) {
+                if (isset($run['font']['size'])) $run['font']['size'] = $target;
+            }
+            unset($run);
+            $node['children'] = [$heading, $detail];
+            return $node;
+        });
+    }
+
     public static function steps(array $outline, array $passages): array
     {
         $body = ($outline['summary'] ?? '')."\n".($outline['title'] ?? '');

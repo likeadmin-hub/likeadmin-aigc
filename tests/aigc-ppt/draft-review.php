@@ -24,3 +24,32 @@ $check(!str_contains($next[0]['html'],'明显增长') && $next[0]['notes']==='�
 $check(PptDraftReview::apply($next,$project['source'],$options)===$next);
 $check(PptDraftReview::apply($slides,$project['source'],['page_format'=>PptCatalogSlide::FORMAT]+$options)===$slides);
 echo "Draft projection, revision, preservation and idempotency passed.\n";
+
+$node=static fn(string $name,string $text)=>['type'=>'text','name'=>$name,'runs'=>[['text'=>$text]],
+    'size'=>['width'=>300,'height'=>22],'font'=>['size'=>16,'line_height'=>1.3]];
+$cover=['id'=>'opening','elements'=>[$node('title','设备清单'),$node('cover_subtitle',' 设备清单（')]];
+$cover['elements'][1]['runs'][]=['text'=>'内部复核）','font'=>['bold'=>true]];
+$coverFit=static fn(array $layout,string $source)=>\app\common\service\app\aigc_ppt\PptCatalogFit::coverSubtitle($layout,'设备清单',$source);
+$trimmed=$coverFit($cover,'设备清单（内部复核）');
+$check($trimmed['elements'][1]['runs']===[['text'=>''],['text'=>'内部复核','font'=>['bold'=>true]]]);
+$check($coverFit($trimmed,'设备清单（内部复核）')===$trimmed);
+$check($coverFit($cover,'设备清单')===$cover);
+$cover['elements'][1]=$node('subtitle','设备清单涉及多个仓库');
+$check($coverFit($cover,'设备清单涉及多个仓库')===$cover);
+$cover['elements'][1]=$node('subtitle','设备清单');
+$check($coverFit($cover,'设备清单')['elements'][1]['runs'][0]['text']==='');
+$cover['elements'][0]=$node('title','');
+$check($coverFit($cover,'设备清单')===$cover);
+$heading=$node('stage_heading','完成验收');
+$heading['runs'][0]['font']=['size'=>16,'bold'=>true];
+$desc=$node('stage_description','');
+$desc['size']['height']=66;
+$flex=['elements'=>[['type'=>'flex','direction'=>'column','gap'=>9,'children'=>[$heading,$desc]]]];
+$balance=static fn(array $layout)=>\app\common\service\app\aigc_ppt\PptCatalogFit::sparseSteps($layout);
+$next=$balance($flex);
+[$label,$remaining]=$next['elements'][0]['children'];
+$check($label['font']['size']>16 && $label['font']['size']===$label['runs'][0]['font']['size']);
+$check($label['size']['height']+$remaining['size']['height']==88 && $next['elements'][0]['gap']===9);
+$check($balance($next)===$next);
+$flex['elements'][0]['children'][1]['runs'][0]['text']='根据计划复核';
+$check($balance($flex)===$flex);
