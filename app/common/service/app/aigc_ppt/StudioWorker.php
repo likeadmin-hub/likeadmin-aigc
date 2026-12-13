@@ -223,7 +223,7 @@ final class StudioWorker
                     $c['plan']=AnnualReport::plan(array_values($out['plan']??[]),$facts,$count,$year);
                 } else {
                     $out=self::ask($r,'writing','输出 {"plan":[{"title":"结论式标题","summary":"核心文案","notes":"演讲备注","visual":"独立摄影素材的真实主体、场景与镜头，禁止写页面、文字、图形或图表的设计指令","evidence":"资料逐字短摘","rows":[]}]}。严格按指定页数，建立前后逻辑。首屏聚焦主题，结尾是具体行动。数据页 rows 第一行放表头，首列为类别。无证据则留空并说明缺什么。结合用户补充重新决定视觉主题，同一主体按远、中、近景变化。每页最多一个核心命题，正文不超过120字。',
-                        ['brief'=>$brief,'pages'=>$count,'material'=>$facts,'direction'=>$c['direction'],'answer'=>$c['answer']??'']],min(24000,500*$count+1000));
+                        ['brief'=>$brief,'pages'=>$count,'material'=>$facts,'direction'=>$c['direction'],'answer'=>$c['answer']??''],min(24000,500*$count+1000));
                     $c['plan']=ArtDirection::evidence($out['plan']??[],$facts,$count);
                 }
                 foreach ($c['plan'] as $i=>$page) if (!empty($page['missing'])) $c['warnings'][]='第'.($i+1).'页缺少原始数据';
