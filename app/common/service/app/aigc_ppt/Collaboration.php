@@ -395,6 +395,9 @@ TEXT;
                     if ($decision['available_tools']===['answer']) {
                         $system='你是协助用户做演示的编辑。这次只回答问题，不能改稿或调用其他工具。以用户的语言回答，直接回应本轮 instruction。brief.prompt 和 slides 提供事实，live_snapshot 提供提问时的进展，大纲不代表已生成。结合历史追问理解指代。不要把单次观察当成因果或永久流失，区分事实和推测。缺少证据时说明已有事实和一个验证办法。不要声称执行过操作、复述内部字段、输出推理过程或额外的客套话。';
                     }
+                    if (preg_match('/访谈|訪談|interview/iu',$input['instruction'])) {
+                        $system.="\n拟访谈问题时仅询问一个具体行为或经历，开放、中性、不预设对方已经做过某事。不要要求对方猜测他人的动机，不用‘或者’拼接两个问题。";
+                    }
                     $system.=$sentenceCount?
                         "\n口播用可直接讲给听众的表达，遵守明确的称呼偏好。回答时必填 tool，格式为 " . Deck::encode(['tool'=>'answer','sentences'=>array_fill(0,$sentenceCount,'一句话')]).'，严格每项一句。':
                         '\n回答时必填 tool，格式为 {"tool":"answer","message":"直接答复"}。';

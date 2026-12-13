@@ -344,3 +344,20 @@ foreach ([[3,2,'64'],[2,1,'28'],[2,3,'28%'],[2,3,'99%']] as [$row,$column,$wrong
     $review=ArtDirection::evidence([$bad],$observed,1)[0];
     check(!empty($review['missing'])&&$review['rows'][2][3]==='','reject misplaced shares, unbound counts and inconsistent bases '.$row.'-'.$column.'-'.$wrong);
 }
+
+$binding=[$ambiguous[0],$ambiguous[0]];
+CreativeDirection::bindChart($binding,'第一页不要用表格，第二页用原生表格。');
+$table=ArtDirection::compose([['objects'=>[['title',64,50,850,80,48],['data',64,240,1152,280,'bar','#304863',22]]]],$binding[1],false);
+check(empty($binding[0]['native_chart'])&&$table['slide']['objects'][1]['kind']==='table'&&
+    ArtDirection::recover($binding[1],false,0,[])['slide']['objects'][1]['kind']==='table','bind a native table to its own page even when a model supplies a chart');
+$badges=['background'=>'#FFFFFF','objects'=>[]];
+foreach (['100人进入','12人完成','不要猜测原因'] as $i=>$text) {
+    $badges['objects'][]=['kind'=>'shape','box'=>[100,80+80*$i,240,60],'fill'=>'#12355B'];
+    $badges['objects'][]=['kind'=>'text','text'=>$text,'box'=>[120,90+80*$i,200,40],'color'=>'#FFFFFF','fontSize'=>18];
+}
+$badges['objects'][]=['kind'=>'text','box'=>[100,340,600,80],'fontSize'=>43,'name'=>'heading','text'=>'这次观察有12人完成','color'=>'#12355B'];
+$badges['objects'][]=['kind'=>'text','box'=>[100,440,600,60],'fontSize'=>22,'text'=>'按实际观察顺序','color'=>'#12355B'];
+$original=$badges;
+check(DesignReview::style($badges,$rules)>0&&array_column($badges['objects'],'text')===array_column($original['objects'],'text')&&
+    min(array_column($badges['objects'],'fontSize'))>=26&&$badges['objects'][1]['box'][0]>=700&&
+    $badges['objects'][1]['color']==='#B44712'&&!ArtDirection::inspect($badges),'open up compressed cover labels without losing text or obscuring the emphasized result');

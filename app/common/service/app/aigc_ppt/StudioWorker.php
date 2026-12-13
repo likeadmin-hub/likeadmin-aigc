@@ -374,7 +374,7 @@ final class StudioWorker
                     if ($m['role']==='user') $facts.="\n".$m['text'];
                 }
                 $auto=!empty($p['auto_pages']);
-                $instructions=CreativeDirection::WRITE."\n表格页的短句要解释差异、意义或证据边界，不要把每一行数据再抄成一列。同一批人的阶段数据不相加，不重复列出相同的分母，未要求比例时只列原始人数。开场只说听众最应记住的判断，后页展开依据。为 plan 的每页加上 intent，按内容关系选择 opening、comparison、sequence、action、statement、evidence 之一。另返回 message，用一两句对用户说明本稿最重要的内容判断和原因，从听众需求出发，不报页数，不复述标题，不承诺未执行的动作，不描述设计参数或思考过程。";
+                $instructions=CreativeDirection::WRITE."\n开场优先给出具体观察，避免“先记住这一点”等空标题。注意区分邀请者与加入者，不要混淆人数和人次。表格页的短句要解释差异、意义或证据边界，不要把每一行数据再抄成一列。同一批人的阶段数据不相加，不重复列出相同的分母，未要求比例时只列原始人数。开场只说听众最应记住的判断，后页展开依据。为 plan 的每页加上 intent，按内容关系选择 opening、comparison、sequence、action、statement、evidence 之一。另返回 message，用一两句对用户说明本稿最重要的内容判断和原因，从听众需求出发，不报页数，不复述标题，不承诺未执行的动作，不描述设计参数或思考过程。";
                 if (!empty($c['replan'])) $instructions.="\n本轮根据 discussion 最后一条用户要求修订 previous_outline，明确的新要求优先于首次描述。严格遵守本次 pages。额外返回 change_note 字段，用一句话解释合并或调整了哪些信息，不声称已经生成幻灯片。";
                 $out=self::ask($r,'writing',$instructions,[
                     'brief'=>$brief,'pages'=>$count,'auto_pages'=>$auto,'material'=>$facts,'answer'=>$c['answer']??'','current_year'=>(int)date('Y')
@@ -442,7 +442,9 @@ final class StudioWorker
                 try {
                     if (isset($page['native_chart'])) {
                         $layoutInput['required_data_type']=$page['native_chart'];
-                        $layoutInput['constraint']='只用原生 data 对象展示用户指定的图表，至少宽420高260，不要表格，不要另画柱形。';
+                        $layoutInput['constraint']=$page['native_chart']==='table'?
+                            '只用原生 data 对象，类型必须为 table。按行数和内容给足宽高，表格旁不再画柱形。':
+                            '只用原生 data 对象展示用户指定的图表，至少宽420高260，不要表格，不要另画柱形。';
                     }
                     // Use the same contiguous text keys as redesign. Bind back to approved copy before validation.
                     $keys=array_keys($layoutInput['copy']);

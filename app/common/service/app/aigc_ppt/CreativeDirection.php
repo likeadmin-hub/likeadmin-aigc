@@ -22,6 +22,18 @@ final class CreativeDirection
     public static function bindChart(array &$plan,string $prompt): void
     {
         $targets=array_keys(array_filter($plan,static fn($page)=>!empty($page['rows'])));
+        // A named table is a format constraint, including when the numbers can form a chart.
+        foreach (preg_split('/[，,。；;\n]/u',$prompt) as $part) {
+            if (!preg_match('/(?:用|做成|保留|展示|提供|原生)(?:一个|一张|可编辑的?|原生)*表格|\bnative table\b/iu',$part)||
+                preg_match('/不|别|別|禁|避免|例如|如果|或者|可选|(?:no|not|without|avoid|or)\b/iu',$part)) continue;
+            if (preg_match('/第\s*([一二三四五六七八九十]|\d+)\s*[页頁]/u',$part,$match)) {
+                $index=(int)strtr($match[1],['一'=>'1','二'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9','十'=>'10'])-1;
+                if (!in_array($index,$targets,true)) continue;
+            } elseif (count($targets)===1) $index=$targets[0];
+            else continue;
+            $plan[$index]['native_chart']='table';
+        }
+        if (count($targets)===1&&isset($plan[$targets[0]]['native_chart'])) return;
         if (count($targets)!==1||preg_match('/饼图|餅圖|散点图|如果|例如|或者|改成|(?:不要|不做|不用|无需|避免|不需要|禁止|别)[^，。；,\n]{0,10}(?:柱|折线|折線|图表|圖表)/u',$prompt)) return;
         $bar=preg_match('/柱状图|柱形图|柱狀圖|柱形圖|原生柱图|\bbar chart\b/iu',$prompt);
         $line=preg_match('/折线图|折線圖|\bline chart\b/iu',$prompt);

@@ -141,11 +141,15 @@ final class DesignReview
     {
         $intent=$rules['intent']??'';
         if (!empty($rules['fixed_column'])||!empty($rules['fixed_size'])||!in_array($intent,['opening','action','sequence','statement','comparison'],true)) return 0;
-        $ids=[];$head=$sub=null;$rulesOnly=[];$maxRight=0;
+        $ids=[];$head=$sub=null;$rulesOnly=[];$maxRight=0;$badges=[];
         foreach ($slide['objects'] as $i=>$o) {
             [$x,$y,$w,$h]=$o['box'];
             if ($o['kind']==='shape'&&($o['geometry']??'rect')==='rect'&&!isset($o['points'])&&min($w,$h)<=6&&($o['name']??'')!=='配图') {
                 $rulesOnly[]=$i;continue;
+            }
+            if ($intent==='opening'&&$o['kind']==='shape'&&($o['geometry']??'rect')==='rect'&&
+                empty($o['source'])&&!isset($o['points'])&&($o['name']??'')!=='配图'&&$w<=360&&$h<=100&&$x+$w<640) {
+                $badges[$i]=$o['box'];continue;
             }
             if ($o['kind']!=='text'||str_contains($o['text'],"\n")||($o['align']??'left')!=='left') return 0;
             if (($o['name']??'')==='heading') { $head=$i;continue; }
@@ -155,10 +159,27 @@ final class DesignReview
             $ids[$i]=$y;
         }
         if ($head===null||$sub===null||$maxRight>710||count($ids)<2||count($ids)>5||count($rulesOnly)>6) return 0;
+        // Only replace small label backgrounds when every item has its own panel.
+        // Never infer a group from bar widths or detach a decorative illustration.
+        if ($badges) {
+            if (count($badges)!==count($ids)||empty($rules['white'])||$rulesOnly) return 0;
+            $matched=[];
+            foreach ($badges as $j=>[$x,$y,$w,$h]) {
+                $k=$j+1;
+                if (!isset($ids[$k])) return 0;
+                [$a,$b,$c,$e]=$slide['objects'][$k]['box'];
+                if ($a<$x||$b<$y||$a+$c>$x+$w||$b+$e>$y+$h) return 0;
+                $matched[$k]=$j;
+            }
+        }
         asort($ids);
         $n=count($ids);
         $trial=$slide;
         $opening=$intent==='opening';
+        foreach ($matched??[] as $k=>$j) {
+            unset($trial['objects'][$j]);
+            $trial['objects'][$k]['color']='#12355B';
+        }
         $positions=[$head=>$opening?[74,138,568,258,66]:[72,62,1136,120,60],
             $sub=>$opening?[76,428,544,126,30]:[74,239,426,240,40]];
         $step=$opening?floor(520/$n):floor(416/$n);
@@ -183,7 +204,7 @@ final class DesignReview
         $trial['objects']=array_values($trial['objects']);
         if (ArtDirection::inspect($trial)||self::regression($slide,$trial,$rules)) return 0;
         $slide=$trial;
-        return count($positions)+count($rulesOnly);
+        return count($positions)+count($rulesOnly)+count($badges);
     }
 
     private static function accent(array &$trial,array $rules): int
