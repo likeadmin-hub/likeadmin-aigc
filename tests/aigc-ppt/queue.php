@@ -406,6 +406,13 @@ $route=\app\common\service\app\aigc_ppt\Collaboration::step($emptyBook,$classroo
     return ['tool'=>'answer','sentences'=>['你觉得水去哪儿了？请提出几种猜想。']];
 });
 expectTurn($route==='done'&&$classroom['turns']===1&&$classroom['chat'][0]['text']==='你觉得水去哪儿了？','deliver only the single requested question without a second provider turn');
+$status=['instruction'=>'为什么先排第三页？画布上能看到哪几页？用两句话解释。','current'=>'','selected'=>[],'scope'=>[],'chat'=>[],
+    'live_snapshot'=>['visible_pages'=>1,'prepared_not_published'=>[3],'prepared_reasons'=>[3=>'requested']]];
+$route=\app\common\service\app\aigc_ppt\Collaboration::step($emptyBook,$status,static function($system,$data){
+    return ['tool'=>'answer','sentences'=>['已经修改并导出整份文件。','现在三页都已保存。']];
+});
+expectTurn($route==='done'&&$status['turns']===1&&str_contains($status['chat'][0]['text'],'按你的优先排版要求')&&
+    str_contains($status['chat'][0]['text'],'只有第 1 页')&&!str_contains($status['chat'][0]['text'],'导出'),'use confirmed schedule facts if a status answer incorrectly claims a write');
 $book['document']['slides'][1]['objects'][0]['fontSize']=16;
 $book['document']['slides'][1]['objects'][0]['color']=$book['document']['slides'][1]['background'];
 $context=['instruction'=>'请检查整稿，自己选一页给我预览，只改字号和文字颜色。','current'=>$first['slide_id'],'selected'=>[],

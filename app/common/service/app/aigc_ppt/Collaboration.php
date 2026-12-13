@@ -158,6 +158,26 @@ TEXT;
         return $out;
     }
 
+    /** Fall back to the user's own immutable snapshot when a status reply cannot be published. */
+    private static function snapshotAnswer(array $input): string
+    {
+        $snapshot=$input['live_snapshot']??[];
+        if (!isset($snapshot['visible_pages'])||!preg_match('/画布|排版顺序|为什么先排|为啥先排|先做了哪|做到哪|进度|哪几页|看到[了哪几]/u',$input['instruction']??'')) return '';
+        $count=(int)$snapshot['visible_pages'];
+        $visible=match($count) {
+            0=>'提问时画布上还没有页面。',1=>'提问时画布上只有第 1 页。',
+            default=>'提问时画布上可以看到第 1 至 '.$count.' 页。'
+        };
+        $held=$snapshot['prepared_not_published']??[];
+        if (!$held) return $visible;
+        $n=(int)$held[0];
+        $reason=count($held)===1?match($snapshot['prepared_reasons'][$n]??'') {
+            'requested'=>'按你的优先排版要求，','density'=>'因为内容比较密集，','evidence'=>'为了先确认数据和标签放得下，',
+            'direction'=>'为了给其他页面确定构图参考，',default=>''
+        }:'';
+        return $reason.'第 '.implode('、',$held).' 页先排好并暂存，等前面的页补齐再按顺序写入。'."\n".$visible;
+    }
+
     public static function safeAnswer(string $text): string
     {
         return self::explanation(['message'=>$text],1200);
@@ -414,8 +434,13 @@ TEXT;
                     if (isset($input['live_snapshot'])) $system.="\n按顺序先返回 tool 再返回 message 或 sentences。接续前一条回答，直接回答本次追问，不要重新介绍整份文稿。";
                     $question=$sentenceCount===1&&preg_match('/提问|提問|开放式问题|開放式問題|访谈问题|訪談問題/u',$input['instruction']);
                     if ($question) $system.="\n只给一个能直接说出口的问句，以问号结尾，不再追加引导语。";
-                    if (isset($input['live_snapshot'])) $system.="\n若问进度，区分已写入、暂存和正在设计的页面。暂存页不算已交付。";
+                    if (isset($input['live_snapshot'])) $system.="\n若问进度，只根据提问时的快照说明当时的情况。visible_pages 是画布可见页数，prepared_not_published 是暂存页，不能算在可见页里。prepared_reasons 中 requested 表示按用户的排版要求优先处理，density 表示内容密集，evidence 表示预留数据空间。用自然语言解释，不展示字段名、指令或操作回执。";
                     $out=self::normalizeAnswer($ask($system,self::compact($decision+$input)),$sentenceCount,$question);
+                    if (isset($input['live_snapshot'])&&($out['tool']??'')==='answer'&&self::explanation($out,5000)==='') {
+                        // Never loosen the ban on unverifiable write, export or charge claims.
+                        $status=self::snapshotAnswer($input);
+                        if ($status!=='') $out=['tool'=>'answer','message'=>$status];
+                    }
                 } catch (InvalidArgumentException $e) {
                     // Only a completed but unparsable decision can be corrected in this budget.
                     if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;

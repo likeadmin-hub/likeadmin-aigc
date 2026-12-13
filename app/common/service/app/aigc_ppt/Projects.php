@@ -277,7 +277,11 @@ final class Projects
             'objective'=>$ctx['instruction']??$b['brief']['prompt'],'decisions'=>array_slice($ctx['kernel']['log']??[],-5)];
         if ($schedule=PptPlanner::summary($ctx)) {
             $summary['layout_target']=$r['state']==='compose'?$schedule['target']:0;
+            $summary['visible_pages']=count($ids);
             $summary['prepared_not_published']=$schedule['held'];
+            foreach ($schedule['trail'] as $item) {
+                if (in_array($item['page'],$schedule['held'],true)) $summary['prepared_reasons'][$item['page']]=$item['reason'];
+            }
             $summary['layout_reason']=$schedule['reason'];
         }
         foreach ($ctx['plan']??[] as $i=>$entry) {
