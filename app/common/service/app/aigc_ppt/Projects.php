@@ -87,6 +87,11 @@ final class Projects
         ksort($p);
         return hash('sha256',Deck::encode($p));
     }
+    private static function noImages(string $prompt): bool
+    {
+        return (bool)preg_match('/(?:不要|禁止|无需|無需|不需要|不加|不使用|不生成|不配)(?:任何|生成|使用|添加)?(?:配图|配圖|图片|圖片|插图|插圖|图像|圖像|图|圖)|纯文字|純文字|\b(?:no images|without images|text only)\b/iu',$prompt);
+    }
+
     public static function quote(int $t,int $u,array $input,bool $check=false): array
     {
         $p=ModelPolicy::resolve($t);
@@ -94,7 +99,7 @@ final class Projects
         $pages=(int)($input['pages']??min(6,$p['max_pages']));
         $images=(int)($input['images']??0);
         if ($images>$pages||$pages<1||$pages>$p['max_pages']||$images<0||$images>$p['max_new_images']||($images&&!isset($p['models']['image']))) throw new InvalidArgumentException('页数或生图数量超出限制');
-        $p['no_art']=!empty($input['prompt'])&&preg_match('/(?:不要|禁止|无需|無需|不需要|不加|不使用|不生成|不配)(?:任何|生成|使用|添加)?(?:配图|配圖|图片|圖片|插图|插圖|图像|圖像|图|圖)|纯文字|純文字|\b(?:no images|without images|text only)\b/iu',(string)$input['prompt']);
+        $p['no_art']=self::noImages((string)($input['prompt']??''));
         if ($p['no_art']) $images=0;
         $p['pages']=$pages; $p['images']=$images;
         $action=$input['action']??'create';
@@ -103,19 +108,23 @@ final class Projects
         if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
         if (in_array($action,['assist','redesign','review','edit_image','retry','collaborate','outline'],true)) {
             $book=self::book($t,$u,(int)($input['project_id']??0));
-            if ($action==='retry') $p['no_art']=!empty(self::run($book)['policy']['no_art']);
+            if ($action==='retry') $previous=self::run($book);
             if ((int)$book['revision']!==(int)($input['base_revision']??-1)) throw new InvalidArgumentException('版本冲突，请刷新');
             if ($action==='review'&&!isset($p['models']['vision'])) throw new InvalidArgumentException('未启用视觉审稿');
             if ($action==='edit_image'&&(!isset($p['models']['edit'])||$images!==1)) throw new InvalidArgumentException('改图不可用');
         }
-        $base=$action==='retry'?self::run($book)['policy']:[];
+        $base=$previous['policy']??[];
+        if ($action==='retry') $p['no_art']=!empty($base['no_art']);
         $p['collaboration']=$action==='retry'?($base['collaboration']??false):($action==='collaborate'||($action==='create'&&!empty($input['discuss'])));
         if ($p['collaboration']&&($images!==0||$pages!==1)) throw new InvalidArgumentException('对话模式不包含生图或整稿生成');
-        if ($action==='outline'&&!empty($book['brief']['prompt'])&&preg_match('/不要配图|不要生图|不需要配图|纯文字|no images|text only/iu',$book['brief']['prompt'])) {
+        if ($action==='outline'&&self::noImages(($book['brief']['prompt']??'')."\n".($input['instruction']??''))) {
             $p['no_art']=true;
             $images=$p['images']=0;
         }
-        if ($action==='retry'&&(!empty($input['skip_images'])||!empty(self::run($book)['context']['skip_images']))) {
+        $resume=$previous['context']??[];
+        if ($action==='retry'&&(!empty($input['skip_images'])||!empty($resume['skip_images'])
+            || (($resume['resume']??'')==='illustrate'&&empty($resume['slots']))
+            || self::noImages(implode("\n",$resume['updates']??[])))) {
             $images=$p['images']=0;
             $p['no_art']=true;
         }
@@ -222,6 +231,17 @@ final class Projects
     }
     public static function advance(array $b,array $run,string $state,array $context,string $error=''): void
     {
+        // A question about an unaccepted proposal must never consume or replace that proposal.
+        if (isset($context['held'])&&in_array($state,['done','failed','canceled'],true)) {
+            $held=$context['held'];
+            unset($context['held']);
+            if ($held['revision']==$b['revision']) {
+                $context['proposal']=$held['proposal'];
+                $context['instruction']=$held['instruction'];
+                $context['warnings']=$held['warnings'];
+                $state='proposal';
+            }
+        }
         $step=(int)$run['step']+1;
         $events=$run['events'];
         $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time(),
@@ -243,6 +263,21 @@ final class Projects
     {
         Db::name(self::CHANGE)->insert(self::owner($b['tenant_id'],$b['user_id'])+['project_id'=>$b['id'],'command_id'=>$cmd,'fingerprint'=>$hash,
             'revision'=>$b['revision'],'action'=>$action,'document'=>$json,'create_time'=>time()]);
+    }
+
+    private static function editedPlan(array $ctx,array $p): array
+    {
+        $plan=$p['plan']??$ctx['plan'];
+        if (!is_array($plan)||count($plan)!==count($ctx['plan'])) throw new InvalidArgumentException('大纲页数已变化');
+        if (!array_is_list($plan)) throw new InvalidArgumentException('大纲顺序已变化');
+        foreach ($plan as $i=>$entry) {
+            foreach (['title','summary'] as $k) $ctx['plan'][$i][$k]=Deck::text($entry[$k]??'',$k==='title'?120:600,$k==='title');
+            if (isset($entry['blocks'])) {
+                if (!is_array($entry['blocks'])||!array_is_list($entry['blocks'])||count($entry['blocks'])>6) throw new InvalidArgumentException('正文段落超出限制');
+                $ctx['plan'][$i]['blocks']=array_map(static fn($text)=>Deck::text($text,300),$entry['blocks']);
+            }
+        }
+        return $ctx['plan'];
     }
 
     public static function command(int $t,int $u,array $p,array $allowed): array
@@ -328,35 +363,30 @@ final class Projects
                     unset($ctx['question']);
                     self::advance($b,$r,'plan',$ctx);
                 } elseif ($action==='approve_plan'&&$state==='await_plan') {
-                    $plan=$p['plan']??$ctx['plan'];
-                    if (!is_array($plan)||count($plan)!==count($ctx['plan'])) throw new InvalidArgumentException('大纲页数已变化');
-                    if (!array_is_list($plan)) throw new InvalidArgumentException('大纲顺序已变化');
-                    foreach ($plan as $i=>$entry) {
-                        foreach (['title','summary'] as $k) $ctx['plan'][$i][$k]=Deck::text($entry[$k]??'',$k==='title'?120:600,$k==='title');
-                        if (isset($entry['blocks'])) {
-                            if (!is_array($entry['blocks'])||!array_is_list($entry['blocks'])||count($entry['blocks'])>6) throw new InvalidArgumentException('正文段落超出限制');
-                            $ctx['plan'][$i]['blocks']=array_map(static fn($text)=>Deck::text($text,300),$entry['blocks']);
-                        }
-                    }
+                    $ctx['plan']=self::editedPlan($ctx,$p);
                     self::advance($b,$r,'direct',$ctx);
                 } elseif (!$active&&$policy&&(in_array($state,['done','proposal','failed','canceled','paused'],true)
                     || ($action==='outline'&&in_array($state,['await_plan','await_answer'],true)))) {
                     if ((int)($p['base_revision']??-1)!==(int)$b['revision']) throw new InvalidArgumentException('版本冲突，请刷新');
-                    if ($state==='proposal') Collaboration::record($ctx,'expired');
+                    $followUp=$action==='collaborate'&&($state==='proposal'||isset($ctx['held']));
+                    if ($state==='proposal'&&!$followUp) Collaboration::record($ctx,'expired');
                     $next=['chat'=>array_slice($ctx['chat']??[],-80)]+array_intersect_key($ctx,array_flip(['design','audits','decisions','answer','requirements','updates']));
                     if ($action==='outline') {
                         if ($b['document']['slides']) throw new InvalidArgumentException('已有文稿请直接提出修改建议');
                         $note=Deck::text($p['instruction']??'',3000,true);
                         $next['chat'][]=['role'=>'user','text'=>$note];
                         $next['replan']=true;
-                        $next['outline_input']=$ctx['plan']??[];
+                        $next['outline_input']=$state==='await_plan'?self::editedPlan($ctx,$p):($ctx['plan']??[]);
                         $stage='queued';
                     } elseif ($action==='retry') {
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
-                        if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($p['skip_images']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
+                        if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
+                        if (!empty($policy['collaboration'])&&$r['base_revision']!=$b['revision']) {
+                            throw new InvalidArgumentException('版本冲突，请刷新');
+                        }
                         if ($state==='paused') {
                             $next['active_update']=implode("\n",$ctx['updates']);
                             if ($stage==='jury') $stage='reflow';
@@ -364,9 +394,16 @@ final class Projects
                             unset($next['candidates'],$next['draft_review'],$next['correction'],$next['first_layout'],$next['art_feedback'],$next['suggestion']);
                             if ($stage==='illustrate'&&empty($next['slots'])) $next['skip_images']=true;
                         }
-                        if (!empty($p['skip_images'])) $next['skip_images']=true;
+                        if (!empty($policy['no_art'])) $next['skip_images']=true;
                         if (!empty($ctx['skip_images'])) $next['skip_images']=true;
                         if ($stage==='assist'&&$state==='paused'&&!empty($policy['collaboration'])) {
+                            // Steering may narrow an existing authorization but may not silently expand it.
+                            $slides=$b['document']['slides'];
+                            $page=array_search($next['current'],array_column($slides,'slide_id'),true);
+                            if ($page!==false&&$next['scope']&&preg_match('/第.+?[页頁]|封面|最后一页|最後一頁|slides?\s+\d+|只分析|只[讨討][论論]|不[要用]?(?:改|修改)|[別别]改|do not (?:edit|modify)/iu',$next['active_update'])) {
+                                $bounds=Collaboration::scope(Collaboration::index($slides),$next['active_update'],$page);
+                                $next['scope']=array_values(array_intersect($next['scope'],array_map(static fn($i)=>$slides[$i]['slide_id'],$bounds)));
+                            }
                             $next['instruction'].="\n".$next['active_update'];
                             $next['instruction']=mb_substr($next['instruction'],-4500);
                         }
@@ -374,6 +411,11 @@ final class Projects
                         if ($stage==='await_plan') $stage='plan';
                         if (!in_array($stage,self::ACTIVE,true)) throw new InvalidArgumentException('请使用新指令继续编辑');
                     } elseif ($action==='collaborate') {
+                        if ($followUp) {
+                            $next['held']=$ctx['held']??['proposal'=>$ctx['proposal'],'revision'=>$r['base_revision'],
+                                'instruction'=>$ctx['instruction']??'','warnings'=>$ctx['warnings']??[]];
+                            if ($next['held']['revision']!=$b['revision']) throw new InvalidArgumentException('提案已过期，请重新生成');
+                        }
                         $slides=$b['document']['slides'];
                         $current=array_search($p['slide_id']??'',array_column($slides,'slide_id'),true);
                         if ($slides&&$current===false) throw new InvalidArgumentException('请选择有效页面');
@@ -385,7 +427,7 @@ final class Projects
                         if (count($next['selected'])!==count((array)($p['selected']??[]))) throw new InvalidArgumentException('选区已经改变');
                         $scope=$slides?Collaboration::scope(Collaboration::index($slides),$instruction,$current):[];
                         $next['scope']=array_map(static fn($i)=>$slides[$i]['slide_id'],$scope);
-                        if (!empty($p['read_only'])) $next['scope']=[];
+                        if ($followUp||!empty($p['read_only'])) $next['scope']=[];
                         $stage='assist';
                     } else {
                         $slides=$b['document']['slides'];
@@ -426,7 +468,7 @@ final class Projects
                             $stage='illustrate';
                         }
                     }
-                    if ($action!=='retry') {
+                    if ($action!=='retry'&&$action!=='collaborate') {
                         $next['requirements'][]=$next['instruction']??$note;
                         $next['requirements']=array_slice($next['requirements'],-20);
                     }

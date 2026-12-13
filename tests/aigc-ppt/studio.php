@@ -63,3 +63,7 @@ $normalized=Deck::propose($doc,[['object_id'=>'a','set'=>['fontSize'=>400,'color
     ['object_id'=>'a','set'=>['fontSize'=>500,'text'=>'增长13%']]],['page'],[],[5]);
 check(count($normalized['operations'])===1&&$normalized['operations'][0]['after']==320
     &&isset($normalized['skipped']['numbers'],$normalized['skipped']['invalid']),'diff reflects normalized fields only once');
+check(Collaboration::scope($slides,'只讨论第二页，不要修改文稿',1)===[],'discussion does not authorize edits');
+$filtered=Deck::propose($doc,[['object_id'=>'a','set'=>['text'=>'增长-12%','box'=>[-30,0,30,30],'fontSize'=>'bad','align'=>'diagonal','bold'=>true]]],['page'],[],[5]);
+check(array_column($filtered['operations'],'field')===['bold']&&$filtered['skipped']===['numbers'=>1,'invalid'=>3],
+    'keep valid changes while rejecting sign changes and bad geometry');

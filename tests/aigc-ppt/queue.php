@@ -11,6 +11,7 @@ require 'runtime-loader.php';
 if (!in_array(Db::connect()->getConfig('hostname'),['localhost','127.0.0.1','::1'],true)||Db::connect()->getConfig('prefix')!=='la_') throw new RuntimeException('local la_ database required');
 
 class NoCharge {
+    static $outline=[];
     static $decisions=[],$inputs=[],$interrupt=null,$denied=false;
     static function assertCanConsumeAmounts(...$args) {if(self::$denied)throw new InvalidArgumentException('insufficient');}
     static function assertTenantCanUse(...$args){return null;}
@@ -27,6 +28,7 @@ class NoCharge {
         if (!empty($params['tools']) && empty($params['_agent_tool_history'])) throw new RuntimeException('Missing native tool continuation request');
         $data=json_decode($params['content'],true);
         echo 'model '.$params['action_code']."\n";
+        if ($params['action_code']==='ppt_writing') self::$outline=$data['brief']['previous_outline']??[];
         if (isset($data['remaining_calls'])) {
             self::$inputs[]=$data;
             if (self::$interrupt) { $call=self::$interrupt;self::$interrupt=null;$call(); }
@@ -214,6 +216,10 @@ expectTurn($q['conversation_turns']===4&&!$v['document']['slides']&&$v['turns']=
 sendCommand($t,$u,$v,'outline',['pages'=>2,'images'=>0,'instruction'=>'给店长讲两页'],true);
 while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
 expectTurn($v['state']==='await_plan'&&count($v['plan'])===2,'move from discussion to a reviewable outline');
+$edited=$v['plan'];$edited[1]['title']='手工调整的大纲标题';
+sendCommand($t,$u,$v,'outline',['pages'=>2,'images'=>0,'plan'=>$edited,'instruction'=>'增加行动建议'],true);
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+expectTurn($v['state']==='await_plan'&&NoCharge::$outline[1]['title']===$edited[1]['title'],'replanning includes unsaved outline edits');
 sendCommand($t,$u,$v,'approve_plan',['plan'=>$v['plan']]);
 while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
 $source=$v['document'];
@@ -228,6 +234,20 @@ while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
 expectTurn($v['state']==='proposal'&&$v['document']===$source&&count($v['proposal']['operations'])===1&&
     $v['proposal']['operations'][0]['slide_id']===$second['slide_id']&&end(NoCharge::$inputs)['writable']===[2]&&
     !str_contains(json_encode($v['chat'],JSON_UNESCAPED_UNICODE),'已保存到正式版本'),'read reference, inspect and propose only on allowed page');
+$digest=$v['proposal']['digest'];
+$question=['instruction'=>'为什么要改成这个颜色？']+$payload;
+NoCharge::$decisions=[['tool'=>'answer','message'=>'建议用强调色来突出第二页的主标题。']];
+sendCommand($t,$u,$v,'collaborate',$question,true);
+$v=runNext($t,$u,$v['id']);
+expectTurn($v['state']==='proposal'&&$v['proposal']['digest']===$digest&&end(NoCharge::$inputs)['writable']===[]
+    &&end(NoCharge::$inputs)['pending_proposal']['changes']===1,'read-only question keeps pending proposal and explains real diff');
+NoCharge::$decisions=[];
+sendCommand($t,$u,$v,'collaborate',$question,true);
+$failedQuestion=array_shift(NoCharge::$jobs);
+StudioWorker::runQueue($failedQuestion);
+$v=Projects::detail($t,$u,$v['id']);
+expectTurn($v['state']==='proposal'&&$v['proposal']['digest']===$digest&&$v['error']!==''&&$v['document']===$source,
+    'failed question preserves pending proposal');
 $v=sendCommand($t,$u,$v,'apply_proposal',['digest'=>$v['proposal']['digest']]);
 expectTurn(end($v['chat'])['revision']===$v['revision']&&$v['document']['slides'][0]===$first,'only persisted change gets applied receipt');
 $before=$v['revision'];
@@ -235,7 +255,7 @@ NoCharge::$decisions=[$patch];
 sendCommand($t,$u,$v,'collaborate',$payload+['read_only'=>true],true);
 $v=runNext($t,$u,$v['id']);
 expectTurn(!$v['proposal']&&$v['revision']===$before&&end($v['chat'])['kind']==='unchanged'&&
-    end(NoCharge::$inputs)['decisions'][0]['revision']===$before,'read-only discussion, remember accepted decision');
+    end(NoCharge::$inputs)['decisions'][0]['revision']===$before&&end(NoCharge::$inputs)['decisions'][0]['instruction']===$payload['instruction'],'read-only discussion, remember accepted decision');
 NoCharge::$decisions=[['tool'=>'read_source','asset'=>9999999],['tool'=>'read_source','asset'=>9999999]];
 sendCommand($t,$u,$v,'collaborate',$payload,true);
 while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
@@ -250,7 +270,35 @@ expectTurn($v['state']==='paused'&&$v['revision']===$before&&!str_contains(json_
 NoCharge::$decisions=[['tool'=>'answer','message'=>'只分析']];
 sendCommand($t,$u,$v,'retry',['pages'=>1,'images'=>0],true);
 $v=runNext($t,$u,$v['id']);
-expectTurn(end(NoCharge::$inputs)['latest_user_update']==='改为只分析'&&$v['revision']===$before,'resume honors correction');
+expectTurn(end(NoCharge::$inputs)['latest_user_update']==='改为只分析'&&end(NoCharge::$inputs)['writable']===[]&&$v['revision']===$before,'resume honors correction');
+NoCharge::$decisions=[['tool'=>'answer','message'=>'已保存修改']];
+sendCommand($t,$u,$v,'collaborate',$payload,true);
+$v=runNext($t,$u,$v['id']);
+expectTurn(end($v['chat'])['kind']==='stalled'&&$v['revision']===$before,'reject false confirmation even on answer path');
+
+// Hold the original image receipt across an interruption, then reconcile without submitting twice.
+$new['request_key']=Deck::id();
+$new['quote_id']=Projects::quote($t,$u,$new)['quote_id'];
+$art=Projects::create($t,$u,$new);
+while (NoCharge::$jobs) {
+    $art=runNext($t,$u,$art['id']);
+    if ($art['state']==='await_answer') sendCommand($t,$u,$art,'answer',['answer'=>'店长']);
+    if ($art['state']==='await_plan') sendCommand($t,$u,$art,'approve_plan',['plan'=>$art['plan']]);
+    if ($art['state']==='illustrate') break;
+}
+$job=array_shift(NoCharge::$jobs);
+$submitted=NoCharge::$count;
+NoCharge::$status=0;
+expectTurn(!StudioWorker::runQueue($job)&&NoCharge::$count===$submitted+1,'one billed image pending');
+$waiting=sendCommand($t,$u,$art,'steer',['instruction'=>'不要配图']);
+expectTurn($waiting['pending']===['不要配图']&&$waiting['state']==='illustrate','steering remains visible while reconciling');
+StudioWorker::runQueue($job);
+$paused=Projects::detail($t,$u,$art['id']);
+expectTurn($paused['state']==='paused'&&$paused['document']===$art['document']&&$paused['remaining_images']===0&&
+    in_array('late_image',array_column($paused['chat'],'kind'),true),'late image left out of document');
+$resumed=sendCommand($t,$u,$paused,'retry',['pages'=>2,'images'=>1],true);
+while (NoCharge::$jobs) $resumed=runNext($t,$u,$art['id']);
+expectTurn($resumed['images']===0&&$resumed['state']==='done'&&NoCharge::$count===$submitted+1,'no repeated image charge or stale write on resume');
 NoCharge::$denied=true;
 try{sendCommand($t,$u,$v,'collaborate',$payload,true);throw new Exception('missing balance check');}
 catch(InvalidArgumentException $e){expectTurn($e->getMessage()==='insufficient'&&!NoCharge::$jobs,'insufficient balance creates no run');}

@@ -139,11 +139,15 @@ final class Deck
                     || $field==='chart'&&$old['kind']!=='chart'
                     || in_array($field,['crop','fit'],true)&&$old['kind']!=='image'
                     || ($field==='text'&&!is_string($value))
-                    || ($field==='box'&&!is_array($value))
+                    || ($field==='box'&&(!is_array($value)||!array_is_list($value)||count($value)!==4||count(array_filter($value,'is_numeric'))!==4
+                        ||min($value)<0||$value[2]<1||$value[3]<1||$value[0]+$value[2]>1280.05||$value[1]+$value[3]>720.05))
+                    || ($field==='align'&&!in_array($value,['left','center','right'],true))
+                    || ($field==='fontSize'&&!is_numeric($value))
+                    || ($field==='bold'&&!is_bool($value)&&!in_array($value,[0,1],true))
                     || ($field!=='box'&&$field!=='crop'&&!is_scalar($value))
                     || (in_array($field,['color','fill'],true)&&!self::color($value,''))) { $skip('invalid');continue; }
-                if ($field==='text'&&preg_match_all('/\d+(?:\.\d+)?%?/u',(string)($old['text']??''),$a)!==false) {
-                    preg_match_all('/\d+(?:\.\d+)?%?/u',(string)$value,$b);
+                if ($field==='text'&&preg_match_all('/[+−-]?\d+(?:[.,]\d+)*[%％]?/u',(string)($old['text']??''),$a)!==false) {
+                    preg_match_all('/[+−-]?\d+(?:[.,]\d+)*[%％]?/u',(string)$value,$b);
                     if ($a[0]!==$b[0]) { $skip('numbers');continue; }
                 }
                 $next['slides'][$i]['objects'][$j][$field]=$value;
