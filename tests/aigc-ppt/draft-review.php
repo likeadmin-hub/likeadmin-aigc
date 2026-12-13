@@ -5,7 +5,7 @@ use app\common\service\app\aigc_ppt\{PptDraftReview,PptSmartHtml,PptCatalogSlide
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
 $project=['attempt'=>4,'stage'=>'render','status'=>'success','phase'=>'','source'=>"月份\t一月\t二月\n库存（件）\t114\t128\n销量（件）\t96\t87"];
-$options=['page_format'=>PptSmartHtml::FORMAT,'draft_review_attempt'=>4,'include_title'=>false,
+$options=['page_format'=>PptSmartHtml::FORMAT,'draft_review_attempt'=>4,'include_title'=>false,'include_toc'=>false,
     'instructions'=>'仅使用原始资料，中文，图表和数据表一起展示。'];
 $check=static function(bool $ok) { if (!$ok) throw new RuntimeException('Draft review mismatch'); };
 $check(PptDraftReview::pending($project,$options));

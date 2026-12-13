@@ -162,7 +162,7 @@ PROMPT;
         if (!is_array($json['actions'] ?? null) || !array_is_list($json['actions']) || !empty($result['tool_calls'])) {
             throw new InvalidArgumentException('大纲内容格式有误');
         }
-        $result['content']=is_string($json['message'] ?? '') ? $json['message'] : '';
+        $result['content']=is_string($json['message'] ?? null) ? $json['message'] : '';
         $result['tool_calls']=[];
         foreach ($json['actions'] as $i=>$action) {
             if (!is_string($action['name'] ?? null) || !is_array($action['arguments'] ?? null)) throw new InvalidArgumentException('大纲内容格式有误');

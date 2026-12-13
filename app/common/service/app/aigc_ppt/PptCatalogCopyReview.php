@@ -24,7 +24,20 @@ final class PptCatalogCopyReview
     {
         if (!$passages) return [];
         $tables = PptStandardEvidence::tables($outline['summary'] ?? '');
-        if (!$tables) return PptSourcePassages::forPage($passages, $outline);
+        if (!$tables) {
+            $relevant = PptSourcePassages::forPage($passages, $outline);
+            // A cell label inside a longer cited sentence is not a second reference.
+            if (count($relevant) === count($passages)) return $relevant;
+            foreach ($relevant as $key=>$part) {
+                foreach ($relevant as $whole) {
+                    if ($part !== $whole && str_contains($whole, $part)) {
+                        unset($relevant[$key]);
+                        break;
+                    }
+                }
+            }
+            return $relevant;
+        }
         $literal = self::literalPassages($passages, $outline);
         if (count($tables) !== 1) return $literal;
         $scope = PptSourceExhibits::pageSource($outline, $source);
@@ -38,6 +51,22 @@ final class PptCatalogCopyReview
             foreach ([...$cells, ...$labels] as $entry) $keep[$entry] = true;
         }
         return $literal + array_filter($passages, static fn(string $line): bool => isset($keep[$line]));
+    }
+
+    /** Keep only complete readings of cited cells when a draft mixes data and unsupported interpretation. */
+    public static function numericCopy(string $draft, array $readings, int $max): string
+    {
+        $numbers = PptStandardCopy::numbers($draft);
+        if (count($numbers) < 2) return '';
+        $used = $sentences = [];
+        foreach ($readings as $reading=>[$cells]) {
+            $values = PptStandardCopy::numbers($reading);
+            if (count($values) < 2 || array_diff($values, $numbers) || array_intersect($used, $cells)) continue;
+            if (mb_strlen(implode("\n", [...$sentences, $reading])) > $max) continue;
+            $sentences[] = $reading;
+            array_push($used, ...$cells);
+        }
+        return implode("\n", $sentences);
     }
 
     private static function literalPassages(array $passages, array $outline): array

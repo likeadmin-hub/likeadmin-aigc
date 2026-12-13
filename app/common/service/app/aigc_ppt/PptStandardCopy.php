@@ -84,7 +84,7 @@ TEXT;
     }
 
     /** Convert the upstream Markdown outline into the editor's existing title and summary fields. */
-    public static function reviewedOutline(array $raw, string $evidence, array $passages, string $coverTitle = ''): array
+    public static function reviewedOutline(array $raw, string $evidence, array $passages, string $coverTitle = '', bool $cover = false): array
     {
         $heading = $raw['title'] ?? '';
         $body = $raw['summary'] ?? '';
@@ -118,7 +118,10 @@ TEXT;
             $summary = PptCatalogCopyReview::summary($matches, PptCatalogCopyReview::readings($evidence), 500);
         }
         $summary = self::line($summary, $evidence);
-        $summary = PptSourcePassages::outlineEvidence($summary,$heading,$body,$passages,$evidence);
+        // A cover mentioning the comparison axes does not itself request a second data page.
+        if (!$cover && !PptStandardEvidence::tables($body)) {
+            $summary = PptSourcePassages::outlineEvidence($summary,$heading,$body,$passages,$evidence);
+        }
         // Keep original Markdown tables visible to the structure model and to the outline editor.
         // Never promote a provider-created table or a swapped source cell into reviewed evidence.
         foreach (PptStandardEvidence::tables($body) as $table) {

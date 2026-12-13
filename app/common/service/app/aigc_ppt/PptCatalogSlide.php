@@ -41,7 +41,7 @@ final class PptCatalogSlide
             return $element;
         });
         $types = array_column($fields, 'type');
-        $name = (string)$layout['id'];
+        $name = (string)($layout['id'] ?? '');
         $description = (string)($layout['description'] ?? '');
         $role = match (true) {
             preg_match('/(?:^|[_-])(?:closing|thanks|thank_you|q_and_a|qa|end)(?:[_-]|$)/i', $name) === 1 => 'closing',
@@ -99,7 +99,12 @@ final class PptCatalogSlide
         $passages = PptCatalogCopyReview::forPage($references, $outline, $material) ?: $sourcePassages;
         $instructions = $options['instructions'] ?? '';
         $evidence = trim($material."\n".$instructions);
-        $slide = self::fill($layout, self::profile($layout), $outline, $raw, $evidence, $remaining, $passages);
+        $readings = [];
+        if ($passages && PptStandardEvidence::tables($outline['summary'] ?? '')) {
+            $scope = PptSourceExhibits::pageSource($outline, $source);
+            $readings = array_intersect_key(PptCatalogCopyReview::readings($scope), array_flip($passages));
+        }
+        $slide = self::fill($layout, self::profile($layout), $outline, $raw, $evidence, $remaining, $passages, $readings);
         if ($figures) array_push($slide['figures'], ...$figures);
         // Bind only explicitly requested paired data, inside the selected layout. Never choose another template.
         $pair = PptSourceExhibits::pair($outline, $source, $instructions);
@@ -118,10 +123,10 @@ final class PptCatalogSlide
         if (!in_array('__speaker_note__', $schema['required'] ?? [], true)) $schema['required'][] = '__speaker_note__';
         // /prepare clears the upload language so edits in the reviewed outline take precedence.
         $options['language'] = '';
-        return PptPresentonRequest::slide($schema, $options, PptCatalogStructure::markdown($outline), $page, $now ?? date('Y-m-d H:i:s'));
+        return PptPresentonRequest::slide($schema, $options, PptCatalogStructure::markdown($outline, $options['single_heading_breaks'] ?? []), $page, $now ?? date('Y-m-d H:i:s'));
     }
 
-    public static function fill(array $layout, array $profile, array $outline, array $response, string $evidence, int $images, array $passages = []): array
+    public static function fill(array $layout, array $profile, array $outline, array $response, string $evidence, int $images, array $passages = [], array $readings = []): array
     {
         $values = is_array($response['values'] ?? null) ? $response['values'] : array_intersect_key($response, $profile['fields']);
         $layout = self::mapLayout($layout, static function (array $element, string $slot) use (&$values): array {
@@ -140,7 +145,7 @@ final class PptCatalogSlide
         $cover = ($outline['layout'] ?? $profile['layout']) === 'cover';
         $hasPlannedCoverImage = $cover && array_filter($profile['fields'], static fn(array $field): bool =>
             $field['type'] === 'image' && self::imageBrief($values[$field['id']] ?? null) !== '');
-        $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $evidence, $passages, $exhibits, $dataSlots, $title, $subtitle, $cover, $hasPlannedCoverImage, &$bodyUsed, &$figures, &$images): array {
+        $layout = self::mapLayout($layout, static function (array $element, string $slot) use ($profile, $values, $evidence, $passages, $readings, $exhibits, $dataSlots, $title, $subtitle, $cover, $hasPlannedCoverImage, &$bodyUsed, &$figures, &$images): array {
             $field = $profile['fields'][$slot] ?? null;
             $type = $element['type'] ?? '';
             $value = $values[$slot] ?? null;
@@ -154,7 +159,7 @@ final class PptCatalogSlide
                 $copy = $element['_step_ordinal'] ?? '';
                 unset($element['_step_ordinal']);
                 if ($copy === '') {
-                    $copy = $slot === $profile['title_slot'] ? $title : self::line($value, $evidence, $field['max'], $passages, $field['name']);
+                    $copy = $slot === $profile['title_slot'] ? $title : self::line($value, $evidence, $field['max'], $passages, $field['name'], $readings);
                 }
                 if ($slot !== $profile['title_slot'] && $copy === '' && !$bodyUsed && $subtitle !== ''
                     && (!$cover || !preg_match('/(?:author|presenter|footer|company|organization|marker|badge|label)/i', $field['name']))
@@ -216,7 +221,7 @@ final class PptCatalogSlide
         });
         return [
             'title'=>$title, 'subtitle'=>'', 'layout'=>$profile['layout'], 'points'=>[], 'rows'=>[], 'chart'=>[],
-            'notes'=>self::line($response['__speaker_note__'] ?? $response['notes'] ?? null, $evidence, 960, $passages),
+            'notes'=>self::line($response['__speaker_note__'] ?? $response['notes'] ?? null, $evidence, 500, $passages, 'notes', $readings),
             'presenton_layout'=>$layout, 'figures'=>$figures,
         ];
     }
@@ -244,12 +249,15 @@ final class PptCatalogSlide
         return $layout;
     }
 
-    private static function line(mixed $value, string $evidence, int $max, array $passages = [], string $field = ''): string
+    private static function line(mixed $value, string $evidence, int $max, array $passages = [], string $field = '', array $readings = []): string
     {
         if (is_string($value) && $passages) {
             $value = str_replace(['**', '__'], '', $value);
             // A supported paraphrase can be kept without asking a second model to rewrite it.
             $literal = PptSourcePassages::slot($value, $passages, $max, $field);
+            if ($literal === '' && $readings) {
+                $literal = PptCatalogCopyReview::numericCopy($value, $readings, $max);
+            }
             $ref = array_search($literal, $passages, true);
             if (is_string($ref) && $literal !== $value && !PptStandardCopy::numbers($value)) {
                 $verified = PptCatalogCopyReview::checked(['text'=>$value, 'refs'=>[$ref]], ['name'=>$field, 'max'=>$max], $passages);

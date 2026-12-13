@@ -232,6 +232,11 @@ expectCatalogEvidence(count($cards) === 1 && $cards[0]['children'][1]['runs'][0]
     && $done === $finish($done,['title'=>'场馆'],$matrix), 'Chart captions must bind to the actual native series and omit unbacked repeat cards.');
 $source = "前期团队已更新索引。\n下季重点工作：更新索引，核查目录。";
 $outline = ['title'=>'下季工作','summary'=>$source];
+// Only the historical two-slot edit can be paired with these two actions.
+$content['vertical_step_sequence']['step_sequence_group']['steps'] = [[], []];
+$historical = \app\common\service\app\aigc_ppt\PptTemplateContent::hydrate(
+    \app\common\service\app\aigc_ppt\PptTemplateCatalog::layout('verdant',$pages[3]['id'],true), $content, $contract);
+$result = PptCatalogSlide::fill($historical,PptCatalogSlide::profile($historical),$outline,[],$source,0);
 $done = $finish($result['presenton_layout'],$outline,$source);
 $text = json_encode($done,JSON_UNESCAPED_UNICODE);
 expectCatalogEvidence(str_contains($text,'前期团队已更新索引。') && str_contains($text,'下季重点工作：核查目录。'),

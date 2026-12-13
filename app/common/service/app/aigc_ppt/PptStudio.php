@@ -1020,9 +1020,9 @@ final class PptStudio
                 $evidence = $source."\n".($options['instructions'] ?? '');
                 if ($requested) $evidence .= "\n".self::json($requested);
                 if ($target >= 0) $evidence .= "\n".self::json($slides[$target])."\n".($options['edit_instruction'] ?? '');
-                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence,$coverTitle,$passages): array {
+                $projector = static function (array $raw, int $i) use ($outlineOnly,$smart,$requested,$options,$target,$evidence,$coverTitle,$passages,$catalogOutline): array {
                     if ($outlineOnly) {
-                        return PptStandardCopy::reviewedOutline($raw, $evidence, $passages, $i === 0 ? $coverTitle : '');
+                        return PptStandardCopy::reviewedOutline($raw, $evidence, $passages, $i === 0 ? $coverTitle : '', $catalogOutline && $i === 0 && !empty($options['include_title']));
                     }
                     if ($smart) return PptSmartComposer::page($raw,$i === 0 && !empty($options['include_title']),$evidence);
                     $plan = $requested[$i] ?? null;
@@ -1127,6 +1127,7 @@ final class PptStudio
                     }
                     $generated = PptDeck::outline($generated);
                     $options['generated_outline'] = array_column($generated, 'summary');
+                    if ($catalogOutline) $options['single_heading_breaks'] = PptCatalogStructure::headingBreaks($raw, $generated);
                     PptWorkflow::put($id, $options);
                     $title = ($options['include_title'] ?? true) ? $generated[0]['title']
                         : (PptStandardCopy::line($data['title'] ?? '', $evidence, 92) ?: $generated[0]['title']);

@@ -72,6 +72,19 @@ $pivot = static fn(string $markdown)=>PptStandardCopy::reviewedOutline(
 checkStandardRequest(str_contains($pivot($body), $body));
 checkStandardRequest(!str_contains($pivot(str_replace('10','12',$body)), '| 早 | 12 |'));
 $selected = $forPage($body);
+$sourceOnly = "地点\t早\t晚\n甲\t10\t0\n乙\t7\t8";
+$sourceRef = PptSourcePassages::collect([], $sourceOnly);
+$projected = PptStandardCopy::reviewedOutline(['content'=>"## 地点对比\n".$body], $sourceOnly, $sourceRef);
+checkStandardRequest(substr_count($projected['summary'],'| 地点 |')===1 && str_contains($projected['summary'], $body));
+$breaks = PptCatalogStructure::headingBreaks([['content'=>"## 地点对比\n".$body]], [$projected]);
+checkStandardRequest(PptCatalogStructure::markdown($projected,$breaks)==="## 地点对比\n".$body);
+checkStandardRequest(PptCatalogStructure::markdown(['title'=>'Changed','summary'=>'Edited'],$breaks)==="## Changed\n\nEdited");
+$scoped = PptCatalogCopyReview::forPage(['@1'=>'北站', '@2'=>'更新北站标识。', '@3'=>'不要引用。'],
+    ['title'=>'工作','summary'=>'更新北站标识。'], '');
+checkStandardRequest($scoped === ['@2'=>'更新北站标识。']);
+$readings = PptCatalogCopyReview::readings($sourceOnly);
+checkStandardRequest(PptCatalogCopyReview::numericCopy('甲从10变为0，增长率为99%。',$readings,100)==='甲：早为10，晚为0。');
+checkStandardRequest(PptCatalogCopyReview::numericCopy('甲从10变为9。',$readings,100)==='');
 checkStandardRequest(!array_diff_key($selected,$refs));
 checkStandardRequest(in_array('甲 · 晚 0', $selected, true) && in_array('甲：早为10，晚为0。', $selected, true));
 checkStandardRequest(!in_array('甲 · 早 99', $selected, true));

@@ -7,13 +7,27 @@ namespace app\common\service\app\aigc_ppt;
 /** Presenton /prepare: the layout index always refers to the original ordered catalogue. */
 final class PptCatalogStructure
 {
-    public static function markdown(array $page): string
+    /** Store only the original heading break. A later edit must never resurrect unreviewed Markdown. */
+    public static function headingBreaks(array $raw, array $pages): array
     {
-        $markdown = trim('## '.$page['title']."\n\n".($page['summary'] ?? ''));
-        return PptPresentonRequest::limitWords($markdown);
+        $single = [];
+        foreach ($pages as $i=>$page) {
+            if (preg_match('/^#{1,6}[^\r\n]*\R[^\s]/u', trim($raw[$i]['content'] ?? ''))) {
+                $single[] = hash('sha256', $page['title']."\n".($page['summary'] ?? ''));
+            }
+        }
+        return $single;
     }
 
-    public static function messages(array $layouts, array $outline, string $instructions, string $request): array
+    public static function markdown(array $page, array $single = []): string
+    {
+        $summary = $page['summary'] ?? '';
+        $key = hash('sha256', $page['title']."\n".$summary);
+        $separator = in_array($key, $single, true) ? "\n" : "\n\n";
+        return PptPresentonRequest::limitWords(trim('## '.$page['title'].$separator.$summary));
+    }
+
+    public static function messages(array $layouts, array $outline, string $instructions, string $request, array $single = []): array
     {
         $intent = [];
         if ($instructions !== '') $intent[] = "# User Instructions:\n".$instructions;
@@ -25,7 +39,7 @@ final class PptCatalogStructure
         }
         $brief = '';
         foreach ($outline as $i=>$row) {
-            $markdown = self::markdown($row);
+            $markdown = self::markdown($row, $single);
             // SlideOutlineModel.__str__ contains Python's quoted representation of content.
             $brief .= '## Slide '.($i+1).":\n  - Content: content=".PptPresentonRequest::quoted($markdown)." \n";
         }
@@ -58,7 +72,7 @@ final class PptCatalogStructure
         $body = $outline;
         if ($tocCount) array_splice($body, $offset, $tocCount);
         $messages = self::messages($layouts, $body, (string)($options['instructions'] ?? ''),
-            (string)($options['original_prompt'] ?? ''));
+            (string)($options['original_prompt'] ?? ''), $options['single_heading_breaks'] ?? []);
         $plan = $generate($messages);
         $indices = self::normalize(is_array($plan['slides'] ?? null) ? $plan['slides'] : [], count($body), count($layouts));
         if ($tocCount) {
