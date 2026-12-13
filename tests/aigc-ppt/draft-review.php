@@ -90,3 +90,40 @@ $check($inside['children'][0]['series']===$data['children'][0]['series']
     && $inside['children'][1]['position']['y']-$inside['children'][0]['size']['height']==12);
 $panel['elements'][0]['children'][0]['decorative']=false;
 $check($fitSpace($panel)===$panel);
+
+$ordered=['复核明细','交接档案'];
+$card=static function ($label) use ($node) {
+    $title=$node('item_heading',$label);
+    $detail=$node('item_description','');
+    $detail['size']['height']=76;
+    return ['type'=>'flex','direction'=>'column','size'=>['width'=>300,'height'=>100],
+        'children'=>[$title,$detail]];
+};
+$applyActions=static function ($layout,$values) {
+    $page=['presenton_layout'=>$layout];
+    \app\common\service\app\aigc_ppt\PptCatalogSpacing::actions($page,$values);
+    return $page['presenton_layout'];
+};
+$stack=['elements'=>array_map($card,$ordered)];
+$tall=$applyActions($stack,$ordered);
+$check($tall['elements'][0]['children'][0]['font']['size']>16 && $applyActions($tall,$ordered)===$tall);
+$check($applyActions($stack,array_reverse($ordered))===$stack);
+$stack['elements'][0]['children'][1]['runs'][0]['text']='逐行比对原始单据';
+$check($applyActions($stack,$ordered)['elements'][0]===$stack['elements'][0]);
+
+$icon=['type'=>'image','position'=>['x'=>8,'y'=>14],'size'=>['width'=>32,'height'=>32],
+       'is_icon'=>true,'data'=>'/api/app.aigc_ppt.template_catalog/asset?key=shared&file=placeholder.svg&version=1'];
+$tiles=[];
+foreach ($ordered as $label) {
+    [$head,$detail]=$card($label)['children'];
+    $head['position']=['x'=>55,'y'=>10];
+    $detail['position']=['x'=>55,'y'=>38];
+    $tiles[]=['type'=>'group','size'=>['width'=>380,'height'=>120],'children'=>[$icon,$head,$detail]];
+}
+$tiles[1]['children'][0]['data']='original.svg';
+$stack=['elements'=>[['type'=>'flex','direction'=>'column','justify_content'=>'flex-start','gap'=>10,
+    'size'=>['width'=>380,'height'=>360],'children'=>$tiles]]];
+$fit=$applyActions($stack,$ordered);
+$check($fit===$applyActions($fit,$ordered) && $fit['elements'][0]['gap']>10);
+$check($fit['elements'][0]['children'][0]['children'][0]['runs'][0]['text']==='1');
+$check($fit['elements'][0]['children'][1]['children'][0]===$tiles[1]['children'][0]);

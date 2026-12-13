@@ -30,6 +30,7 @@ final class PptCatalogNarrative
         if ($steps = PptCatalogFit::steps($outline, $passages)) {
             if ($legacy) self::bindSteps($page['presenton_layout'], $outline, $passages, $steps);
             $page['presenton_layout'] = PptCatalogFit::sparseSteps($page['presenton_layout']);
+            PptCatalogSpacing::actions($page,$steps);
         }
         if (isset($template['catalog_key']) && ($template['catalog_version'] ?? '') === PptTemplateCatalog::VERSION) {
             self::restoreChartCards($page['presenton_layout'], $template['catalog_key'], $outline, $source);

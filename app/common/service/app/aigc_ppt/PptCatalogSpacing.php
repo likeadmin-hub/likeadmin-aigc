@@ -182,4 +182,141 @@ final class PptCatalogSpacing
         $group['children'] = [$chart,$table];
         $panel['children'][1] = $group;
     }
+
+    /** Only reflow a list when its headings reproduce the reviewed actions in order. */
+    public static function actions(array &$page, array $actions): void
+    {
+        $layout = &$page['presenton_layout'];
+        $headings = [];
+        PptCatalogSlide::mapLayout($layout, static function(array $node) use (&$headings): array {
+            if (self::isAction($node)) $headings[] = self::copy($node);
+            return $node;
+        });
+        if ($headings !== array_values($actions) || count($actions) < 2) return;
+        $index = 0;
+        $layout = PptCatalogSlide::mapLayout($layout, static function (array $node) use (&$index, $actions, &$page): array {
+            if (!empty($node['decorative'])) return $node;
+            if ($node['type'] === 'text' && preg_match('/^(body|intro)_(paragraph|description)$/iD',$node['name'] ?? '')) {
+                $parts = preg_split('/[、，,；;]\s*/u',rtrim(self::copy($node),'。.!！'));
+                if ($parts === array_values($actions)) {
+                    foreach ($node['runs'] as &$run) $run['text'] = '';
+                    unset($run);
+                }
+            }
+            if (!in_array($node['type'], ['flex','group'], true) || !array_is_list($node['children'] ?? [])) return $node;
+            $items = $node['children'] ?? [];
+            if (count($items) === count($actions)) self::spread($node);
+            $titles = array_keys(array_filter($items,[self::class,'isAction']));
+            if (count($titles) !== 1) return $node;
+            $index++;
+            $at = $titles[0];
+            $heading = $items[$at];
+            $prefix = explode('_',$heading['name'])[0];
+            $details = array_keys(array_filter($items,static fn($n)=>$n['type']==='text'
+                && empty($n['decorative']) && ($n['name'] ?? '') === $prefix.'_description'));
+            if (count($details)!==1) return $node;
+            $below = $details[0];
+            $detail = $items[$below];
+            $fragment = self::copy($detail);
+            if ($fragment !== '') {
+                if (!str_contains(self::copy($heading),$fragment)) return $node;
+                foreach ($detail['runs'] as &$run) $run['text'] = '';
+                unset($run);
+                if (trim($page['notes'] ?? '') === $fragment) $page['notes'] = implode("\n",$actions);
+            }
+            $height = (float)($heading['size']['height'] ?? 0);
+            $spare = (float)($detail['size']['height'] ?? 0);
+            if ($height<=0 || $spare<=0) return $node;
+            if ($node['type']==='flex' && ($node['direction'] ?? '')==='column' && $below===$at+1
+                && !empty($node['size']['height']) && count($items)===2) {
+                $target = min($height+$spare-18, $node['size']['height']*.70);
+                if ($target>$height) {
+                    $heading['size']['height'] = $target;
+                    $detail['size']['height'] = $height+$spare-$target;
+                    $heading['alignment']['vertical'] = 'center';
+                    self::enlarge($heading,32);
+                }
+            } elseif ($node['type']==='group' && isset($detail['position']['y'],$heading['position']['y'])) {
+                $gap = $detail['position']['y'] - $heading['position']['y'] - $height;
+                if ($gap < 0 || $detail['position']['y']+$spare > ($node['size']['height'] ?? 0)+1) return $node;
+                // Preserve a live detail box. For a caption outside the card,
+                // keep the heading inside the original visual surface.
+                if ($gap < 16 && $spare > 18) {
+                    $heading['size']['height'] += $spare-18;
+                    $detail['position']['y'] += $spare-18;
+                    $detail['size']['height'] = 18;
+                }
+                $heading['alignment']['vertical'] = 'center';
+                self::enlarge($heading,32);
+                foreach ($items as $i=>$icon) {
+                    if ($icon['type']!=='image' || empty($icon['is_icon']) || !empty($icon['asset_slot'])
+                        || !empty($icon['decorative']) || !preg_match('/[?&]file=placeholder\.svg(?:&|$)/D',$icon['data'] ?? '')
+                        || !isset($icon['position'],$icon['size']['width'],$icon['size']['height'])) continue;
+                    $size = floor(min($icon['size']['width'],$icon['size']['height'])*.7);
+                    if ($size < 12) continue;
+                    $ink = $icon['color'] ?? $heading['font']['color'] ?? '#182438';
+                    if (!is_string($ink) || !preg_match('/^#[a-f0-9]{6}$/iD',$ink)) continue;
+                    $font = ['family'=>$heading['font']['family'] ?? 'Arial','size'=>$size,'bold'=>true,'color'=>$ink,'line_height'=>1];
+                    $node['children'][$i] = [
+                        'type'=>'text','name'=>'step_number','position'=>$icon['position'],'size'=>$icon['size'],
+                        'font'=>$font,'alignment'=>['horizontal'=>'center','vertical'=>'center'],
+                        'runs'=>[['text'=>(string)$index,'font'=>$font]],'decorative'=>false,
+                    ];
+                }
+            }
+            $node['children'][$at]=$heading;
+            $node['children'][$below]=$detail;
+            return $node;
+        });
+    }
+
+    private static function isAction(array $node): bool
+    {
+        return ($node['type'] ?? '')==='text' && empty($node['decorative'])
+            && preg_match('/^(step|stage|item|card)_(heading|title)$/iD',$node['name'] ?? '') === 1;
+    }
+
+    private static function spread(array &$node): void
+    {
+        $items=$node['children'];
+        $height=$node['size']['height'] ?? 0;
+        $width=$node['size']['width'] ?? 0;
+        if (!$height || !$width || !empty($node['padding']) || !empty($node['wrap'])) return;
+        $used=0;
+        foreach ($items as $item) {
+            if ($item['type']!=='group' || empty($item['size']['height']) || !empty($item['margin'])
+                || !empty($item['rotation'])) return;
+            $used+=$item['size']['height'];
+        }
+        if ($node['type']==='flex' && ($node['direction'] ?? '')==='column'
+            && ($node['justify_content'] ?? '')==='flex-start' && !isset($node['row_gap'])) {
+            foreach ($items as $item) if (!array_filter($item['children'] ?? [],[self::class,'isAction'])) return;
+            $gap=($height-$used)/count($items);
+            if ($gap>($node['gap'] ?? 0)) {
+                $node['gap']=round($gap,2);
+                $node['justify_content']='center';
+            }
+            return;
+        }
+        if ($node['type']!=='group' || !empty($items[0]['position']['x']) || !empty($items[0]['position']['y'])) return;
+        // Only redistribute a staircase of self-contained numbered groups
+        // with no independent connector, image or other sibling to displace.
+        $bottom=0;
+        $right=0;
+        foreach ($items as $item) {
+            $x=$item['position']['x'] ?? -1;
+            $y=$item['position']['y'] ?? -1;
+            if ($x<0 || $y<$bottom || empty($item['size']['width'])
+                || $x+$item['size']['width']<=$right || !array_filter($item['children'] ?? [],
+                    static fn($n)=>preg_match('/^(item|step|stage)_number$/iD',$n['name'] ?? ''))) return;
+            $right=$x+$item['size']['width'];
+            $bottom=$y+$item['size']['height'];
+        }
+        if ($bottom>=$height*.8 || $right>=$width*.85) return;
+        foreach ($items as $i=>$item) {
+            $ratio=($i+.5)/count($items);
+            $node['children'][$i]['position']['x']+=round(($width-$right)*$ratio,2);
+            $node['children'][$i]['position']['y']+=round(($height-$bottom)*$ratio,2);
+        }
+    }
 }

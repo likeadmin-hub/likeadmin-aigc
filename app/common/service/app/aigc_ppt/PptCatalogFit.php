@@ -25,6 +25,14 @@ final class PptCatalogFit
             $lineHeight = (float)($node['font']['line_height'] ?? 1.15);
             if ($lineHeight <= 0 || $lineHeight > 3) return $node;
             $spacing = max(0, (float)($node['font']['letter_spacing'] ?? 0));
+            // Latin display fonts sometimes use a line height below one em.
+            // Chinese fallback glyphs need a full em when the title wraps.
+            if ($lineHeight < 1 && (count($lines) > 1 || max($lines) * ($largest + $spacing) > $width)) {
+                $lineHeight = 1.1;
+                $node['font']['line_height'] = $lineHeight;
+                foreach ($node['runs'] as &$run) if (isset($run['font'])) $run['font']['line_height'] = $lineHeight;
+                unset($run);
+            }
             $fits = static function(float $size) use ($width,$height,$lines,$lineHeight,$spacing): bool {
                 $columns = floor($width / ($size + $spacing));
                 if (!$columns) return false;
