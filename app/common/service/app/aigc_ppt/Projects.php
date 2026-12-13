@@ -35,7 +35,7 @@ final class Projects
         return ['id'=>(int)$b['id'],'title'=>$b['title'],'revision'=>(int)$b['revision'],'document'=>$b['document'],
             'run_id'=>(int)$b['active_run'],'state'=>$r['state']??'done','error'=>$r['error']??'','events'=>$r['events']??[],
             'chat'=>$c['chat']??[],'question'=>$c['question']??null,'plan'=>$c['plan']??[],'warnings'=>$c['warnings']??[],
-            'proposal'=>$c['proposal']??null,'retryable'=>empty($c['uncertain'])&&in_array($r['state']??'',['failed','canceled'],true),'pages'=>$r['policy']['pages']??0,'images'=>$r['policy']['images']??0];
+            'proposal'=>$c['proposal']??null,'retryable'=>($c['resume']??'')!=='proposal'&&empty($c['uncertain'])&&in_array($r['state']??'',['failed','canceled'],true),'pages'=>$r['policy']['pages']??0,'images'=>$r['policy']['images']??0];
     }
     public static function detail(int $t,int $u,int $id): array
     {
@@ -93,6 +93,15 @@ final class Projects
         $action=$input['action']??'create';
         if (!in_array($action,['assist','edit_image','review','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
         if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
+        if (in_array($action,['assist','review','edit_image','retry'],true)) {
+            $book=self::book($t,$u,(int)($input['project_id']??0));
+            if ((int)$book['revision']!==(int)($input['base_revision']??-1)) throw new InvalidArgumentException('版本冲突，请刷新');
+            if ($action==='review'&&!isset($p['models']['vision'])) throw new InvalidArgumentException('未启用视觉审稿');
+            if ($action==='edit_image'&&(!isset($p['models']['edit'])||$images!==1)) throw new InvalidArgumentException('改图不可用');
+        }
+        $ids=$book['brief']['asset_ids']??($input['asset_ids']??[]);
+        if (!is_array($ids)||count($ids)>8) throw new InvalidArgumentException('最多上传八份资料');
+        $p['read_images']=in_array('image',array_column(Assets::owned($t,$u,$ids),'kind'),true);
         $estimate=ModelPolicy::estimate($p,$pages,$images,$action);
         if ($estimate['total_user_price']>$p['max_user_points']) throw new InvalidArgumentException('预计消耗超过单稿上限，请减少页数或图片数量');
         $digest=hash('sha256',Deck::encode([$t,$u,self::fingerprint($input),$p]));
@@ -226,6 +235,7 @@ final class Projects
             } else {
                 if ((int)($p['run_id']??-1)!==(int)$b['active_run']||($p['expected_state']??'')!==$state) throw new InvalidArgumentException('任务状态已经改变，请刷新');
                 if ($action==='cancel'&&($active||in_array($state,['await_plan','await_answer','proposal'],true))) {
+                    if (isset($ctx['working'])||isset($ctx['receipt'])) $ctx['uncertain']=true;
                     $ctx['resume']=$state;
                     unset($ctx['proposal'],$ctx['question']);
                     self::advance($b,$r,'canceled',$ctx);
@@ -267,6 +277,7 @@ final class Projects
                         }
                         $scope=PptEditScope::requestedPages($outline,$instruction,$page);
                         if (!$scope) throw new InvalidArgumentException('未找到指定页面');
+                        if ($next['selected']&&!in_array($page,$scope,true)) throw new InvalidArgumentException('选区与指令页码不一致，请重新选择');
                         $next['scope']=array_map(static fn($i)=>$slides[$i]['slide_id'],$scope);
                         $stage='assist';
                         if ($action==='review') {

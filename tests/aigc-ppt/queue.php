@@ -1,0 +1,107 @@
+<?php
+declare(strict_types=1);
+// Explicit opt-in. All Studio tables are connection-local temporary tables, and
+// external model, billing, access and queue implementations are replaced here.
+if (PHP_SAPI!=='cli' || !in_array('--local-temp-tables',$argv,true)) exit(2);
+use think\facade\Db;
+use app\common\service\app\aigc_ppt\{Projects,ModelPolicy,StudioWorker,Deck};
+chdir(dirname(__DIR__,2));
+require 'runtime-loader.php';
+(new AigcRuntimeApp(getcwd()))->initialize();
+if (!in_array(Db::connect()->getConfig('hostname'),['localhost','127.0.0.1','::1'],true)||Db::connect()->getConfig('prefix')!=='la_') throw new RuntimeException('local la_ database required');
+
+class NoCharge {
+    static function assertCanConsumeAmounts(...$args) {}
+    static function assertTenantCanUse(...$args){return null;}
+    static function enqueue(...$args){self::$jobs[]=$args[3];return count(self::$jobs);}
+    static $jobs=[];
+    static function textOptions($t) {
+        $side=['sku_id'=>34,'platform_price'=>1,'tenant_price'=>2,'usage_unit_size'=>100000];
+        return [['name'=>'test','market_product_id'=>123,'model_code'=>'fake','protocol'=>'openai_chat','supports_vision'=>true,'input'=>$side,'output'=>$side]];
+    }
+    static function options($t){ return [['name'=>'photo','market_product_id'=>4,'skus'=>[['market_sku_id'=>5,'title'=>'png','quality'=>'high','ratio_options'=>['16:9'],'tenant_unit_price'=>2,'platform_unit_cost'=>1,'usage_unit_size'=>1,'settlement_mode'=>'reserved']]]]; }
+    static function generate($t,$u,$params){
+        $data=json_decode($params['content'],true);
+        echo 'model '.$params['action_code']."\n";
+        $value=match($params['action_code']){
+          'ppt_agent'=>isset($data['instruction'])?['message'=>'优化','changes'=>[['object_id'=>$data['slides'][0]['objects'][1]['object_id'],'set'=>['color'=>'#cc3300']]]]:['tool'=>'clarify','message'=>'请确认','question'=>'受众？','choices'=>['管理层'],'direction'=>[]],
+          'ppt_writing'=>['plan'=>[['title'=>'复盘','summary'=>'汇报','visual'=>'建筑'],['title'=>'计划','summary'=>'总结']]],
+          'ppt_layout'=>['candidates'=>[]]
+        };
+        return ['content'=>json_encode($value)];
+    }
+    static function quote(...$args){return ['market_product_id'=>4,'market_sku_id'=>5,'user_charge_points'=>2];}
+    static function reserve(...$args){return ['consumption_id'=>7,'app_task_id'=>8];}
+    static function linkBusinessTask(...$args){}
+    static function submit(...$args){self::$count++;}
+    static $count=0,$status=0;
+    static function refresh(...$args){return ++self::$status===1?['status'=>'pending']:['status'=>'success','images'=>[['image_uri'=>'uploads/stub.png','storage_engine'=>'local']]];}
+}
+foreach(['ai\AiTaskJobService','point\PointService','app\AppAccessService','power\MarketTextModelRuntimeService','power\MarketImageModelRuntimeService'] as $type){
+if(!class_alias(NoCharge::class,'app\\common\\service\\'.$type))throw new Exception('unable to use mocks');
+}
+$ddl=file_get_contents('app/apps/aigc_ppt/migrations/studio_2_0.sql');
+foreach(explode(';',trim($ddl)) as $sql) if(trim($sql)) Db::execute(str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$sql));
+$t=(int)1; $u=999997;
+$tenant=(int)1;
+$u=999994;
+$t=$tenant;
+$cat=ModelPolicy::catalog($t);
+$m=$cat['agent'][0];
+$rules=array_fill_keys(array_keys(ModelPolicy::ROLES),['enabled'=>true]);
+$rules['agent']['model']=$m['id'];
+$rules['image']=['enabled'=>true,'model'=>$cat['image'][0]['id'],'sku'=>$cat['image'][0]['skus'][0]['id']];
+$payload=['expected_version'=>0,'status'=>1,'max_pages'=>20,'max_new_images'=>5,'max_user_points'=>50000,'roles'=>$rules];
+echo 'save platform ';print_r(ModelPolicy::save(0,1,$payload));
+$p=ModelPolicy::resolve($t);echo 'effective '.implode(',',array_keys($p['models']))."\n";
+$new=['request_key'=>Deck::id(),'prompt'=>'汇报','pages'=>2,'images'=>1,'review_plan'=>true];
+$quote=Projects::quote($t,$u,$new);
+try {Projects::create($t,$u,['pages'=>1,'quote_id'=>$quote['quote_id']]+$new);throw new Exception('changed payload accepted');}catch(InvalidArgumentException){echo "PASS quote binding\n";}
+
+function runNext($t,$u,$id){
+    if(!$next=array_shift(NoCharge::$jobs))throw new Exception('no job');
+    if(!StudioWorker::runQueue($next)&&!StudioWorker::runQueue($next))throw new Exception('refresh failed');
+    StudioWorker::runQueue($next);
+    $v=Projects::detail($t,$u,$id);
+    echo $v['state'].':'.$v['revision'].' '.$v['error']."\n";
+    if($v['state']==='failed')throw new Exception('unexpected failure');
+    return $v;
+}
+function sendCommand($t,$u,$v,$action,$payload,$pay=false){
+    $args=['project_id'=>$v['id'],'command_id'=>Deck::id(),'run_id'=>$v['run_id'],'base_revision'=>$v['revision'],'expected_state'=>$v['state'],'action'=>$action]+$payload;
+    if($pay)$args['quote_id']=Projects::quote($t,$u,$args)['quote_id'];
+    return Projects::command($t,$u,$args,[$action]);
+}
+$new['quote_id']=Projects::quote($t,$u,$new)['quote_id'];
+$b=Projects::create($t,$u,$new);
+$v=runNext($t,$u,$b['id']);
+$v=runNext($t,$u,$b['id']);
+sendCommand($t,$u,$v,'answer',['answer'=>'管理层']);
+$v=runNext($t,$u,$b['id']);
+sendCommand($t,$u,$v,'approve_plan',[]);
+while(NoCharge::$jobs)$v=runNext($t,$u,$b['id']);
+if (NoCharge::$count!==1||$v['state']!=='done'||count($v['document']['slides'])!==2)throw new Exception('generation');
+sendCommand($t,$u,$v,'assist',['instruction'=>'换颜色','slide_id'=>$v['document']['slides'][0]['slide_id']],true);
+$v=runNext($t,$u,$b['id']);
+$v=sendCommand($t,$u,$v,'apply_proposal',['digest'=>$v['proposal']['digest']]);
+echo $v['state'].' '.$v['document']['slides'][0]['objects'][1]['color'].' images='.NoCharge::$count."\n";
+if ($v['state']!=='done'||$v['document']['slides'][0]['objects'][1]['color']!=='#cc3300') throw new Exception('proposal not applied');
+$before=$v['revision'];
+$other=sendCommand($t,$u,$v,'assist',['instruction'=>'换颜色','slide_id'=>$v['document']['slides'][0]['slide_id']],true);
+sendCommand($t,$u,$other,'cancel',[]);
+$stale=runNext($t,$u,$b['id']);
+if ($stale['revision']!==$before||$stale['state']!=='canceled') throw new Exception('late queue result');
+$doc=Deck::EMPTY; $doc['slides'][]=['slide_id'=>'s1','objects'=>[['object_id'=>'t1','kind'=>'text','box'=>[10,10,210,35],'text'=>'文稿']]];
+$p=['prompt'=>'测试','request_key'=>'studio_testing_'.bin2hex(random_bytes(6)),'document'=>$doc];
+$b=Projects::create($t,$u,$p); echo "create v".$b['revision']."\n";
+if($b['id']!==Projects::create($t,$u,$p)['id']) throw new Exception("duplicated");
+$doc['slides'][0]['objects'][0]['text']='保存';
+$arg=['project_id'=>$b['id'],'command_id'=>Deck::id(),'base_revision'=>1,'action'=>'patch','document'=>$doc];
+foreach ([1,2] as $i) { $v=Projects::command($t,$u,$arg,['patch']);echo 'commit '.$v['revision']."\n"; }
+foreach ([[$t+1,$u],[$t,$u+1]] as [$tt,$uu]) {
+try{Projects::detail($tt,$uu,$b['id']);throw new Exception('isolation');}catch(InvalidArgumentException){echo "isolated\n";}}
+$arg['command_id']=Deck::id();
+try{Projects::command($t,$u,$arg,['patch']);throw new Exception('revision');}catch(InvalidArgumentException $e){echo $e->getMessage()."\n";}
+$arg['base_revision']=2;$arg['action']='restore';$arg['target']=1; $v=Projects::command($t,$u,$arg,['restore']);echo "restore v".$v['revision']." ".$v['document']['slides'][0]['objects'][0]['text']."\n";
+if (count(Projects::history($t,$u,$b['id']))!==3) throw new Exception('revision count');
+echo "PASS history and restore\n";

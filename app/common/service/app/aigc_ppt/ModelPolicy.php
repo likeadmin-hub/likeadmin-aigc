@@ -99,8 +99,9 @@ final class ModelPolicy
                 }
             }
             $main=self::match($catalog[$key],$model,$sku);
-            $backup=empty($r['backup'])?null:self::match($catalog[$key],$r['backup'],$r['backup_sku']??'');
-            if (!$main || (!empty($r['backup']) && (!$backup || $main['id']===$backup['id']))) {
+            $fallback=!empty($r['backup'])?$r:($source==='platform'?$p:[]);
+            $backup=empty($fallback['backup'])?null:self::match($catalog[$key],$fallback['backup'],$fallback['backup_sku']??'');
+            if (!$main || (!empty($fallback['backup']) && (!$backup || $main['id']===$backup['id']))) {
                 if ($model!=='' || !empty($r['backup']) || in_array($key,self::REQUIRED,true)) $issues[$key]=$label.'模型或规格不可用，请重新选择';
                 continue;
             }
@@ -172,18 +173,27 @@ final class ModelPolicy
                 'assist'=>['agent'],'review'=>['vision'],'edit_image'=>['edit'],
                 default=>['agent','writing','document','layout','image','cover']
             };
-            if (!in_array($role,$roles,true)) continue;
+            if (!in_array($role,$roles,true)||($role==='document'&&empty($policy['read_images']))) continue;
             if (isset($m['sku'])) {
                 $count=$role==='edit'?1:($role==='cover'?min(1,$n):max(0,$n-(int)isset($policy['models']['cover'])));
                 if (!$count) continue;
                 $s=$m['sku'];
                 $c=$count*$s['cost']/max(1,$s['unit']); $p=$count*$s['price']/max(1,$s['unit']);
+                if (!empty($m['backup']['sku'])) {
+                    $alt=$m['backup']['sku'];
+                    $c=max($c,$count*$alt['cost']/max(1,$alt['unit']));
+                    $p=max($p,$count*$alt['price']/max(1,$alt['unit']));
+                }
                 $unit=$s['settlement']==='actual_usage'?'按量':'张';
             } else {
                 $i=$role==='layout'?$pages*1500:2000+$pages*300; $o=match($role){'layout'=>$pages*900,'writing'=>$pages*400,default=>1200};
                 $count=$i+$o; $unit='Token';
-                $rate=static fn($key)=>$i*$m['input'][$key]/max(1,$m['input']['usage_unit_size'])+$o*$m['output'][$key]/max(1,$m['output']['usage_unit_size']);
-                $c=$rate('platform_price');$p=$rate('tenant_price');
+                $rate=static fn($m,$key)=>$i*$m['input'][$key]/max(1,$m['input']['usage_unit_size'])+$o*$m['output'][$key]/max(1,$m['output']['usage_unit_size']);
+                $c=$rate($m,'platform_price');$p=$rate($m,'tenant_price');
+                if (!empty($m['backup'])) {
+                    $c=max($c,$rate($m['backup'],'platform_price'));
+                    $p=max($p,$rate($m['backup'],'tenant_price'));
+                }
             }
             $items[]=['label'=>self::ROLES[$role],'model'=>$m['name'],'quantity'=>$count.' '.$unit,'cost'=>round($c,6),'sale'=>round($p,6)];
             $cost+=$c; $sale+=$p;

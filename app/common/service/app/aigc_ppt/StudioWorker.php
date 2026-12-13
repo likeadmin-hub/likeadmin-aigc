@@ -126,7 +126,7 @@ final class StudioWorker
             'source_app_code'=>'aigc_ppt','business_table'=>Projects::RUN,'business_id'=>$r['id'],'action_code'=>'ppt_'.$role,
             'max_tokens'=>$limit,'_strict_output_budget'=>true,'_disable_model_fallback'=>true,'_disable_transient_retry'=>true,
             '_disable_compatibility_retry'=>true,'request_timeout_seconds'=>150];
-        if ($tools) $args['tools']=$tools;
+        if ($tools) { $args['tools']=$tools; $args['tool_choice']='required'; }
         else $args['response_format']=['type'=>'json_object'];
         foreach ($images as $id) {
             $raw=Assets::image($t,$u,(int)$id);
@@ -147,7 +147,10 @@ final class StudioWorker
         $text=trim($fn['arguments']??$out['content']??'');
         $result=json_decode(preg_replace('/^.*?(\{.*\}).*$/s','$1',$text),true,48);
         if (!is_array($result)) throw new InvalidArgumentException('模型未返回可编辑内容，请重试');
-        if ($fn) $result['tool']=$fn['name'];
+        if ($fn) {
+            if (!in_array($fn['name']??'',array_column(array_column($tools,'function'),'name'),true)) throw new InvalidArgumentException('模型返回了无效的工具名称');
+            $result['tool']=$fn['name'];
+        }
         return $result;
     }
 
@@ -236,9 +239,17 @@ final class StudioWorker
             $key='ppt2-'.$r['id'].'-'.$slot['object_id'];
             $request=['prompt'=>$slot['prompt'],'quantity'=>1,'idempotency_key'=>$key];
             if ($role==='edit') $request['reference_images']=[Assets::image($t,$u,$slot['asset_id'],true)];
+            // A backup may be used only at local quotation, before any reservation or submission.
             $selection=ModelPolicy::imageSelection($m);
+            try { $quote=Image::quote($t,$selection+$request,1,[],false,'aigc_ppt'); }
+            catch (\Exception $error) {
+                if (empty($m['backup'])) throw $error;
+                $m=$m['backup'];
+                $selection=ModelPolicy::imageSelection($m);
+                $quote=Image::quote($t,$selection+$request,1,[],false,'aigc_ppt');
+                $c['warnings'][]='图片主规格试算失败，已使用预先配置的备用模型';
+            }
             if (isset($selection['ratio'])) $request['ratio']=$selection['ratio'];
-            $quote=Image::quote($t,$selection+$request,1,[],false,'aigc_ppt');
             if ($quote['market_product_id']!==(int)$m['id']||$quote['market_sku_id']!==(int)$m['sku']['id']||$quote['user_charge_points']>$r['remaining']) {
                 throw new InvalidArgumentException('图片规格已变化或积分超限');
             }
