@@ -32,7 +32,7 @@ final class EvidenceMath
     /** Recover a missing count only when both labels, metric, unit and direction match verified source cells. */
     public static function fillCounts(string $text,string $title,array $pairs,int &$fixed): string
     {
-        if (!$pairs||!str_contains($text,'[XX]人')) return $text;
+        if (!$pairs||(!str_contains($text,'[XX]人')&&!str_contains($text,'[XX]倍'))) return $text;
         $counts=[];$labels=[];
         foreach ($pairs as $entries) foreach ($entries as [$metric,$word,$gap,$from,$to,$a,$b,$left,$right]) {
             $labels[$from]=$labels[$to]=true;
@@ -59,6 +59,12 @@ final class EvidenceMath
                 foreach ($aliases as $metric) foreach ($heads as $head) {
                     $stem=preg_quote($head.$metric,'/');
                     $name=preg_quote($to,'/');
+                    // Ratios are directional and local to the named comparison. Never add them to the global evidence.
+                    if ($head!==''&&(int)$b>0&&preg_match('/^'.$stem.'(?:人数)?(?:是|为|相当于)'.$name.'(?:'.preg_quote($metric,'/').'(?:人数)?)?的\s*\[XX\]倍$/u',$line)) {
+                        $ratio=(int)$a/(int)$b;
+                        if (round($ratio,2)==(float)$ratio) $possible[(string)$ratio]=true;
+                        else return $match[0];
+                    }
                     if (preg_match('/^'.$stem.'(?:人数)?(?:却|反而)?(?:比|较)'.$name.'(?:'.preg_quote($metric,'/').')?'.$word.'(?:了)?\s*\[XX\]人$/u',$line)
                         ||($head!==''&&preg_match('/^'.$stem.$a.'人[，,](?:对比|相比)'.$name.$b.'人[，,]'.$word.'\[XX\]人$/u',$line))) {
                         $possible[$gap]=true;

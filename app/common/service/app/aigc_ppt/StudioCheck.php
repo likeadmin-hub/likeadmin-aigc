@@ -12,7 +12,33 @@ final class StudioCheck
         return empty($o['locked'])&&empty($o['manual_fields'])&&empty($o['rotation'])&&empty($o['group']);
     }
 
-    /** Only shrink type and improve contrast. Preserve text, original tables, stacking order and coordinates. */
+    /** Use free space immediately below a small heading, without moving neighbouring objects. */
+    private static function emphasize(array $slide,int $index,array &$o): void
+    {
+        if (($o['name']??'')!=='heading'||($o['fontSize']??28)>=38||
+            !in_array('主次文字都偏小',Composition::signals($slide),true)) return;
+        [$x,$y,$w,$h]=$o['box'];
+        $target=min(44,(int)floor(($o['fontSize']??28)*1.25));
+        if ($target<38) return;
+        $limit=min(720-$y,$h+12);
+        foreach ($slide['objects'] as $j=>$other) {
+            if ($j===$index) continue;
+            [$a,$b,$c,$d]=$other['box'];
+            if ($a+$c<=$x||$a>=$x+$w||$b+$d<=$y+$h) continue;
+            if ($b<$y+$h) { $limit=$h;break; }
+            $limit=min($limit,$b-$y-4);
+        }
+        $trial=$o;
+        $trial['fontSize']=$target;
+        $trial['box'][3]=max($h,$limit);
+        ArtDirection::fitText($trial);
+        if ($trial['fontSize']<38) return;
+        $candidate=$slide;
+        $candidate['objects'][$index]=$trial;
+        if (!array_diff(ArtDirection::inspect($candidate),ArtDirection::inspect($slide))) $o=$trial;
+    }
+
+    /** Keep text, original tables, stacking order and positions intact. */
     public static function repair(array &$slide): int
     {
         $count=0;
@@ -23,6 +49,7 @@ final class StudioCheck
                 ArtDirection::fitText($o);
                 if (($before['fontSize']??28)===$o['fontSize']&&!isset($before['fontSize'])) unset($o['fontSize']);
             }
+            self::emphasize($slide,$i,$o);
             $surface=ArtDirection::surfaceAt($slide,$i);
             if (ArtDirection::contrast($surface,$o['color']??'#172021')<3) {
                 $o['color']=ArtDirection::contrast($surface,'#FFFFFF')>ArtDirection::contrast($surface,'#16242A')?'#FFFFFF':'#16242A';
@@ -32,12 +59,26 @@ final class StudioCheck
         return $count;
     }
 
+    private static function issues(array $doc,array $pages): array
+    {
+        $issues=[];
+        foreach ($doc['slides'] as $i=>$s) {
+            if (!in_array($s['slide_id'],$pages,true)) continue;
+            $risks=array_merge(ArtDirection::inspect($s),Composition::signals($s));
+            if (str_contains(implode("\n",array_column($s['objects'],'text'))."\n".($s['notes']??''),'[XX]')) {
+                $risks[]='正文或备注有待核实的数字';
+            }
+            if ($risks) $issues[]=['page'=>$i+1,'risks'=>array_values(array_unique($risks))];
+        }
+        return $issues;
+    }
+
     /** Final pass also covers changes made by visual review. No manual edits may be rewritten. */
     public static function finish(array &$book,array &$c): void
     {
         $doc=$book['document'];
         $counts=$c['local_repairs']??[];
-        $pages=[];$issues=[];$changed=false;
+        $pages=[];$changed=false;
         foreach ($doc['slides'] as $i=>$s) {
             $id=$s['slide_id'];
             if (!in_array($id,$c['generated'],true)) continue;
@@ -47,12 +88,10 @@ final class StudioCheck
                 $doc['slides'][$i]=$s;
                 $changed=true;
             }
-            $risks=array_unique(array_merge(ArtDirection::inspect($s),Composition::signals($s)));
-            if ($risks) $issues[]=['page'=>$i+1,'risks'=>array_values($risks)];
         }
         if ($changed) self::save($book,$doc);
         $c['quality']=['revision'=>(int)$book['revision'],'slides'=>$pages,'repaired'=>array_sum($counts),
-            'issues'=>$issues,'measured'=>false,'fitted'=>0,'unresolved'=>[]];
+            'issues'=>self::issues($doc,$pages),'measured'=>false,'fitted'=>0,'unresolved'=>[]];
     }
 
     private static function save(array &$book,array $doc): void
@@ -97,6 +136,7 @@ final class StudioCheck
         }
         if ($pending) throw new InvalidArgumentException('无效格式');
         if ($q['fitted']) self::save($book,$doc);
+        $q['issues']=self::issues($book['document'],$q['slides']);
         $q['unresolved']=array_values(array_unique($q['unresolved']));
         $q['revision']=(int)$book['revision'];
         $q['measured']=true;

@@ -138,3 +138,20 @@ $report[1]['title']='北站与东站';
 $report[1]['blocks']=['登记却比东站少10人','北站到站比东站少40人','北站成本比东站多40人','北站到站比东站多40万元'];
 $fixed=ArtDirection::evidence($report,$input,2)[1];
 check(substr_count(implode('',$fixed['blocks']),'[XX]')===4,'ambiguous labels, reversed directions, unsupported measures and units remain flagged');
+
+$report[1]['blocks']=['东站到站人数是北站的0.75倍','北站到站是东站的1.33倍','东站成本是北站的0.75倍','总额0.75元'];
+$fixed=ArtDirection::evidence($report,$input,2)[1];
+check($fixed['blocks']===['东站到站人数是北站的0.75倍','北站到站是东站的[XX]倍','东站成本是北站的[XX]倍','总额[XX]元'],'bind exact ratios to their own subjects and metrics only');
+$sample='甲店到店180人；乙店到店90人；丙店到店0人。';
+$comparison=['title'=>'对比','evidence'=>$sample,'rows'=>[['门店','到店人数（人）'],['甲店',180],['乙店',90],['丙店',0]],
+    'blocks'=>['甲店客流是乙店的2倍','乙店客流是甲店的0.5倍','甲店客流是丙店的7倍']];
+check(ArtDirection::evidence([$comparison],$sample,1)[0]['blocks']===['甲店客流是乙店的2倍','乙店客流是甲店的0.5倍','甲店客流是丙店的[XX]倍'],'recover exact traffic ratios and reject zero denominators');
+
+$heading=['name'=>'heading','kind'=>'text','text'=>'本周经营要点','fontSize'=>36,'box'=>[92,56,800,48]];
+$subtitle=['kind'=>'text','text'=>'仅限周末样本','fontSize'=>20,'box'=>[92,112,800,32]];
+$test=['background'=>'#FFFFFF','objects'=>[$heading,$subtitle,array_replace($subtitle,['box'=>[92,200,800,32]])]];
+$blocked=$test;$blocked['objects'][1]['box'][1]=104;
+check(\app\common\service\app\aigc_ppt\StudioCheck::repair($test)===1&&$test['objects'][0]['fontSize']>=38&&
+    $test['objects'][0]['box'][0]===92&&$test['objects'][0]['box'][3]<=52&&
+    \app\common\service\app\aigc_ppt\StudioCheck::repair($test)===0,'promote small headings in free space once');
+check(\app\common\service\app\aigc_ppt\StudioCheck::repair($blocked)===0,'do not expand heading into subtitle');
