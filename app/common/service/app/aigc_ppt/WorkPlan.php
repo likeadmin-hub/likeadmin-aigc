@@ -1,0 +1,121 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_ppt;
+
+use InvalidArgumentException;
+
+/** Plan user-visible work from the outline, the committed cursor and actual outstanding checks. */
+final class WorkPlan
+{
+    public static function fromPage(array $r): int
+    {
+        $c=$r['context']??[];
+        if (!empty($r['policy']['collaboration'])||isset($c['reconcile'])) return 0;
+        if (in_array($r['state']??'',['queued','brief','plan','direct'],true)) return 1;
+        if (($r['state']??'')!=='compose') return 0;
+        $n=($c['cursor']??0)+1+((!empty($c['working'])||isset($c['correction']))?1:0);
+        return $n<=count($c['plan']??[])?$n:0;
+    }
+
+    public static function guides(array $book,array $r): array
+    {
+        $mail=$book['brief']['guidance']??[];
+        return $mail&&$mail['run']==($r['id']??null)?$mail['entries']:($r['context']['guides']??[]);
+    }
+
+    public static function guide(array &$book,array $r,array $input): void
+    {
+        $from=self::fromPage($r);
+        if (!$from||$from!==(int)($input['from_page']??0)) throw new InvalidArgumentException('可调整的页面已变化，请核对进度后重试');
+        $entries=self::guides($book,$r);
+        if (count($entries)>=6) throw new InvalidArgumentException('本轮排版要求已满，请暂停后继续');
+        $note=trim(Deck::text($input['instruction']??null,500,true));
+        if (preg_match('/(?:暂停|暫停|终止|停止|取消|删[除掉]?|重写|重寫|增[加删]|新[增建]|改[为成]\s*\d+\s*[页頁]|[替更修]改?(?:数据|文案|[数數]字)|不要(?:[配图圖]|再)|\b(?:cancel|pause|delete|rewrite|stop|remove)\b)/iu',$note)) {
+            throw new InvalidArgumentException('涉及内容或任务范围，请使用暂停调整');
+        }
+        $entries[]=['from'=>$from,'instruction'=>$note];
+        $book['brief']['guidance']=['run'=>(int)$r['id'],'entries'=>$entries];
+    }
+
+    public static function tasks(array $plan,array $raw=[]): array
+    {
+        $tasks=[];
+        foreach ($plan as $i=>$p) {
+            $kind=$raw[$i]['intent']??'';
+            if (!empty($p['rows'])) $kind='evidence';
+            elseif (!in_array($kind,['opening','comparison','sequence','action','statement'],true)) {
+                $kind=$i===0?'opening':($i===count($plan)-1?'action':'statement');
+            }
+            $tasks[]=['page'=>$i+1,'intent'=>$kind];
+        }
+        return $tasks;
+    }
+
+    /** Only layout choices are revisable here. Copy, data, page counts and paid capabilities stay fixed. */
+    public static function task(array $c,int $page): array
+    {
+        $task=$c['page_tasks'][$page-1]??['page'=>$page,'intent'=>'statement'];
+        $notes=[];
+        foreach ($c['guides']??[] as $entry) {
+            if ($entry['from']>$page) continue;
+            $note=$entry['instruction'];
+            $notes[]=$note;
+            if ($task['intent']==='evidence'||preg_match('/不要|禁止|避免|[别別]|不用|without|avoid/iu',$note)) continue;
+            if (preg_match('/[对對]比|[对對]照|compare|comparison/iu',$note)) $task['intent']='comparison';
+            elseif (preg_match('/[步流]骤|流程|[时時][间間][轴軸]|sequence|timeline/iu',$note)) $task['intent']='sequence';
+            elseif (preg_match('/行动清单|行動清單|行动项|checklist/iu',$note)) $task['intent']='action';
+            elseif (preg_match('/大字|结论先行|結論先行|headline/iu',$note)) $task['intent']='statement';
+        }
+        if ($notes) $task['layout_updates']=$notes;
+        return $task;
+    }
+
+    public static function view(array $book,array $r): array
+    {
+        if (!$r) return [];
+        $c=$r['context'];$state=$r['state'];
+        $c['guides']=self::guides($book,$r);
+        $items=[];
+        $add=static function($key,$status,$page=0,$intent='')use(&$items){
+            $items[]=compact('key','status','page','intent');
+        };
+        $running=in_array($state,Projects::ACTIVE,true);
+        if (!empty($r['policy']['collaboration'])) {
+            $last=$c['kernel']['last']??[];
+            $observed=!empty($c['observations']);
+            $add('inspect',$observed||$state==='done'||$state==='proposal'?'done':($running?'active':'stopped'));
+            if (!empty($c['kernel']['rejections'])) $add('rethink',$running?'active':($state==='done'||$state==='proposal'?'done':'stopped'));
+            $add(!empty($c['scope'])?'draft':'answer',$running?($observed?'active':'next'):(in_array($state,['done','proposal'],true)?'done':'stopped'));
+            return $items;
+        }
+        if (!empty($c['instruction'])&&empty($c['generated'])) {
+            $add(!empty($c['redesign'])?'reflow':($state==='review'?'proof':'draft'),$running?'active':(in_array($state,['done','proposal'],true)?'done':'stopped'));
+            return $items;
+        }
+        $planned=count($c['plan']??[]);
+        $done=count($c['generated']??[]);
+        $end=$state==='done';
+        $add('outline',$planned?'done':($running?'active':'stopped'));
+        if (!$planned&&$end) return [];
+        $add('direction',isset($c['design'])?'done':($state==='direct'?'active':'next'));
+        foreach ($c['plan']??[] as $i=>$p) {
+            $task=self::task($c,$i+1);
+            $now=$state==='compose'&&$i===($c['cursor']??0);
+            $add($now&&isset($c['correction'])?'repair':'compose',$i<$done?'done':($now?'active':'next'),$i+1,$task['intent']);
+        }
+        if (!empty($c['slots'])) $add('illustrate',$state==='illustrate'?'active':'next');
+        if (!empty($r['policy']['auto_review'])) {
+            $add('proof',$state==='proof'?'active':(!empty($c['audits'])?'done':($end?'stopped':'next')));
+            if ($state==='verify') $add('verify','active');
+            $ids=array_flip(array_column($book['document']['slides'],'slide_id'));
+            foreach ($c['reflow']??[] as $j=>$id) if (isset($ids[$id])) {
+                $add($j===0&&$state==='jury'?'jury':'reflow',$j===0&&in_array($state,['reflow','jury'],true)?'active':'next',$ids[$id]+1);
+            }
+        }
+        $add('check',isset($c['quality'])?'done':($running?'next':'stopped'));
+        if (in_array($state,['paused','failed','canceled'],true)) {
+            foreach ($items as &$item) if ($item['status']!=='done') $item['status']='stopped';
+        }
+        return $items;
+    }
+}

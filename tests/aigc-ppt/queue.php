@@ -12,7 +12,7 @@ if (!in_array(Db::connect()->getConfig('hostname'),['localhost','127.0.0.1','::1
 
 class NoCharge {
     static $outline=[],$pending=null,$pollFail=false,$textCalls=0;
-    static $decisions=[],$inputs=[],$interrupt=null,$denied=false;
+    static $layouts=[],$decisions=[],$inputs=[],$interrupt=null,$denied=false;
     static function assertCanConsumeAmounts(...$args) {if(self::$denied)throw new InvalidArgumentException('insufficient');}
     static function assertTenantCanUse(...$args){return null;}
     static function enqueue(...$args){self::$jobs[]=$args[3];return count(self::$jobs);}
@@ -49,6 +49,7 @@ class NoCharge {
             }
             return ['content'=>json_encode(['candidates'=>[['objects'=>$a],['objects'=>$b]]])];
         }
+        if (isset($data['page_task'])) self::$layouts[]=$data['page_task'];
         $value=match($params['action_code']){
           'ppt_agent'=>isset($data['instruction'])?['message'=>'优化','changes'=>[['object_id'=>$data['slides'][0]['objects'][1]['object_id'],'set'=>['color'=>'#cc3300']]]]:['tool'=>'clarify','message'=>'请确认','question'=>'受众？','choices'=>['管理层'],'direction'=>[]],
           'ppt_writing'=>['plan'=>[['title'=>'复盘','summary'=>'汇报','visual'=>'建筑'],['title'=>'计划','summary'=>'总结']]],
@@ -138,7 +139,18 @@ $v=runNext($t,$u,$b['id']);
 $changed=$v['plan'];$changed[0]['summary']='汇报';$changed[0]['blocks']=['修改后的正文'];
 $approve=sendCommand($t,$u,$v,'approve_plan',['plan'=>$changed]);
 if($approve['plan'][0]['blocks']!==['修改后的正文']) throw new Exception('outline lost');
+$v=runNext($t,$u,$b['id']);
+$v=runNext($t,$u,$b['id']);
+expectTurn($v['state']==='compose'&&$v['guide_from']===2&&array_column($v['work_plan'],'status')===['done','done','done','active','next'],
+    'show the next editable page from the committed cursor');
+try {sendCommand($t,$u,$v,'guide',['instruction'=>'重做第一页','from_page'=>1]);throw new Exception('stale guide');}
+catch(InvalidArgumentException $e){echo "PASS reject obsolete page boundary\n";}
+$v=sendCommand($t,$u,$v,'guide',['from_page'=>2,'instruction'=>'用对比构图，白底、深蓝标题']);
+expectTurn($v['state']==='compose'&&count(NoCharge::$jobs)===1&&$v['work_plan'][3]['intent']==='comparison',
+    'adapt future tasks without a new run or a pause');
 while(NoCharge::$jobs)$v=runNext($t,$u,$b['id']);
+expectTurn(!isset(NoCharge::$layouts[0]['layout_updates'])&&NoCharge::$layouts[1]['intent']==='comparison'&&
+    !empty(NoCharge::$layouts[1]['layout_updates'])&&end($v['work_plan'])['status']==='done','only unstarted pages receive guidance and checks finish');
 if (NoCharge::$count!==1||$v['state']!=='done'||count($v['document']['slides'])!==2)throw new Exception('generation');
 expectTurn(count($v['quality']['slides'])===2&&!$v['quality']['measured'],'automatic native check also runs without paid vision');
 $target=$v['document']['slides'][0]['objects'][0];

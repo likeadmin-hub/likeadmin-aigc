@@ -64,12 +64,12 @@ final class StudioCheck
         return $count;
     }
 
-    private static function issues(array $doc,array $pages,array $constraints): array
+    private static function issues(array $doc,array $pages,array $constraints,array $perPage=[]): array
     {
         $issues=[];
         foreach ($doc['slides'] as $i=>$s) {
             if (!in_array($s['slide_id'],$pages,true)) continue;
-            $risks=DesignReview::signals($s,$constraints);
+            $risks=DesignReview::signals($s,$perPage[$s['slide_id']]??$constraints);
             if (str_contains(implode("\n",array_column($s['objects'],'text'))."\n".($s['notes']??''),'[XX]')) {
                 $risks[]='正文或备注有待核实的数字';
             }
@@ -88,7 +88,7 @@ final class StudioCheck
             $id=$s['slide_id'];
             if (!in_array($id,$c['generated'],true)) continue;
             $pages[]=$id;
-            if ($n=DesignReview::style($s,$c['constraints']??[])+self::repair($s)) {
+            if ($n=DesignReview::style($s,$c['page_constraints'][$id]??$c['constraints']??[])+self::repair($s)) {
                 $counts[$id]=($counts[$id]??0)+$n;
                 $doc['slides'][$i]=$s;
                 $changed=true;
@@ -96,7 +96,7 @@ final class StudioCheck
         }
         if ($changed) self::save($book,$doc);
         $c['quality']=['revision'=>(int)$book['revision'],'slides'=>$pages,'repaired'=>array_sum($counts),
-            'issues'=>self::issues($doc,$pages,$c['constraints']??[]),'measured'=>false,'fitted'=>0,'unresolved'=>[]];
+            'issues'=>self::issues($doc,$pages,$c['constraints']??[],$c['page_constraints']??[]),'measured'=>false,'fitted'=>0,'unresolved'=>[]];
     }
 
     private static function save(array &$book,array $doc): void
@@ -141,7 +141,7 @@ final class StudioCheck
         }
         if ($pending) throw new InvalidArgumentException('无效格式');
         if ($q['fitted']) self::save($book,$doc);
-        $q['issues']=self::issues($book['document'],$q['slides'],$ctx['constraints']??[]);
+        $q['issues']=self::issues($book['document'],$q['slides'],$ctx['constraints']??[],$ctx['page_constraints']??[]);
         $q['unresolved']=array_values(array_unique($q['unresolved']));
         $q['revision']=(int)$book['revision'];
         $q['measured']=true;

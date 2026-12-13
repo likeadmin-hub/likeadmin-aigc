@@ -44,6 +44,11 @@ final class DesignReview
         return array_values(array_unique($issues));
     }
 
+    public static function priority(array $slide,array $constraints): int
+    {
+        return self::cost(self::signals($slide,$constraints));
+    }
+
     private static function cost(array $issues): int
     {
         $hard=['前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足','数据区域空间不足或重复绘制柱形'];

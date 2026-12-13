@@ -50,7 +50,8 @@ final class Projects
         if (($r['state']??'')==='assist'&&!empty($r['policy']['collaboration'])) {
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
-        return ['conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
+        return ['work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
+            'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
             'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
             'activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
@@ -329,6 +330,7 @@ final class Projects
                 $state='proposal';
             }
         }
+        if (empty($run['policy']['aside'])) $context['guides']=WorkPlan::guides($b,$run);
         $step=(int)$run['step']+1;
         $events=$run['events'];
         $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time(),
@@ -431,6 +433,12 @@ final class Projects
                 }
                 return;
             } else {
+                if ($action==='guide'&&$active&&(int)($p['run_id']??-1)===(int)$b['active_run']) {
+                    WorkPlan::guide($b,$r,$p);
+                    self::saveBrief($b);
+                    self::log($b,$cmd,$hash,$action);
+                    return;
+                }
                 if ($action==='ask_live'&&$active&&$policy&&(int)($p['run_id']??-1)===(int)$b['active_run']) {
                     self::askLive($b,$r,$policy,$p);
                     self::log($b,$cmd,$hash,$action);
@@ -464,6 +472,7 @@ final class Projects
                     self::advance($b,$r,'plan',$ctx);
                 } elseif ($action==='approve_plan'&&$state==='await_plan') {
                     $ctx['plan']=self::editedPlan($ctx,$p);
+                    $ctx['page_tasks']=WorkPlan::tasks($ctx['plan'],$ctx['page_tasks']??[]);
                     self::advance($b,$r,'direct',$ctx);
                 } elseif (!$active&&$policy&&(in_array($state,['done','proposal','failed','canceled','paused'],true)
                     || ($action==='outline'&&in_array($state,['await_plan','await_answer'],true)))) {
@@ -482,7 +491,7 @@ final class Projects
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','page_tasks','guides','page_constraints']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
                         if (!empty($policy['collaboration'])&&$r['base_revision']!=$b['revision']) {
                             throw new InvalidArgumentException('版本冲突，请刷新');
