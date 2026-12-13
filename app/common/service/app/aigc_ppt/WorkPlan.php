@@ -59,17 +59,28 @@ final class WorkPlan
         foreach ($c['guides']??[] as $entry) {
             if ($entry['from']>$page) continue;
             $note=$entry['instruction'];
-            $notes[]=$note;
-            if ($task['intent']==='evidence') continue;
+            $applicable=[];
+            $applies=true;
             foreach (preg_split('/[，,；;。\n]/u',$note) as $clause) {
-                if (preg_match('/不要|禁止|避免|[别別]|不用|without|avoid/iu',$clause)) continue;
-                if (preg_match('/末[页頁]|最后一页|最後一頁|结尾|結尾|last slide/iu',$clause)&&$page!==count($c['plan']??[])) continue;
-                if (preg_match('/第\s*(\d+)\s*[页頁]/u',$clause,$n)&&(int)$n[1]!==$page) continue;
+                $clause=trim($clause);
+                if ($clause==='') continue;
+                // Carry scope through a list of instructions until another explicit target.
+                if (preg_match('/末[页頁]|最后一页|最後一頁|结尾|結尾|last slide/iu',$clause)) {
+                    $applies=$page===count($c['plan']??[]);
+                } elseif (preg_match('/第\s*(\d+)\s*[页頁]|\bslide\s*(\d+)/iu',$clause,$n)) {
+                    $applies=(int)($n[2]??$n[1])===$page;
+                } elseif (preg_match('/后[续面]|後[續面]|所有[页頁]|每[页頁]|整[稿套]|接下[来來]|all slides|remaining/iu',$clause)) {
+                    $applies=true;
+                }
+                if (!$applies) continue;
+                $applicable[]=$clause;
+                if ($task['intent']==='evidence'||preg_match('/不要|禁止|避免|[别別]|不用|without|avoid/iu',$clause)) continue;
                 if (preg_match('/[对對]比|[对對]照|compare|comparison/iu',$clause)) $task['intent']='comparison';
                 elseif (preg_match('/步[骤驟]|流程|[时時][间間][轴軸]|sequence|timeline/iu',$clause)) $task['intent']='sequence';
                 elseif (preg_match('/行动清单|行動清單|行动项|checklist/iu',$clause)) $task['intent']='action';
                 elseif (preg_match('/大字|结论先行|結論先行|headline/iu',$clause)) $task['intent']='statement';
             }
+            if ($applicable) $notes[]=implode('，',$applicable);
         }
         if ($notes) $task['layout_updates']=$notes;
         return $task;

@@ -323,3 +323,11 @@ $panels=['background'=>'#FFFFFF','objects'=>[
     ['kind'=>'shape','box'=>[756,180,416,316],'fill'=>'#F0F4F8']]];
 check(DesignReview::style($panels,['plain'=>true,'white'=>true,'intent'=>'action'])===1&&
     array_column($panels['objects'],'kind')===['text','text','shape'],'remove pale text panels for a plain list while retaining independent graphics');
+
+$tasks['page_tasks'][1]['intent']='evidence';
+$tasks['guides'][0]['instruction']='后续白底，第2页表头深蓝，末页用行动清单，不要装饰图形。';
+$proofTask=\app\common\service\app\aigc_ppt\WorkPlan::task($tasks,2);
+$lastTask=\app\common\service\app\aigc_ppt\WorkPlan::task($tasks,3);
+check($proofTask['layout_updates']===['后续白底，第2页表头深蓝']&&$proofTask['intent']==='evidence'&&
+    $lastTask['layout_updates']===['后续白底，末页用行动清单，不要装饰图形']&&$lastTask['intent']==='action',
+    'scope actual layout prompts and constraints to named slides including a follow-on clause');
