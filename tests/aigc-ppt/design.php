@@ -2,6 +2,7 @@
 declare(strict_types=1);
 use app\common\service\app\aigc_ppt\{ArtDirection,CreativeDirection,Deck,ModelPolicy,SlideProof,VisualCheck};
 require __DIR__.'/studio.php';
+require_once "$root/app/common/service/app/aigc_ppt/DesignDirector.php";
 foreach (['VisualCheck','SlideProof'] as $file) require "$root/app/common/service/app/aigc_ppt/$file.php";
 $m=['id'=>'42','sku'=>['id'=>3,'quality'=>'1K','ratios'=>['auto','16:9','1:1','3:4','2:3']]];
 foreach ([[400,602,'2:3'],[520,543,'1:1'],[453,573,'3:4']] as [$w,$h,$ratio]) {
@@ -204,7 +205,6 @@ check(!\app\common\service\app\aigc_ppt\Composition::dataFits($fake)&&
     'reject duplicate decorative bars and tables smaller than their readable minimum');
 
 require_once "$root/app/common/service/agent/AgentKernel.php";
-require_once "$root/app/common/service/app/aigc_ppt/DesignDirector.php";
 require_once "$root/app/common/service/app/aigc_ppt/DesignReview.php";
 use app\common\service\agent\AgentKernel;
 use app\common\service\app\aigc_ppt\DesignReview;
