@@ -331,3 +331,16 @@ $lastTask=\app\common\service\app\aigc_ppt\WorkPlan::task($tasks,3);
 check($proofTask['layout_updates']===['后续白底，第2页表头深蓝']&&$proofTask['intent']==='evidence'&&
     $lastTask['layout_updates']===['后续白底，末页用行动清单，不要装饰图形']&&$lastTask['intent']==='action',
     'scope actual layout prompts and constraints to named slides including a follow-on clause');
+
+$observed='新用户100人，其中创建项目64人、发出邀请28人、同事加入12人。';
+$trial=['title'=>'一次观察','notes'=>'64%、28%、12%分别由64/100、28/100、12/100直接得到。','evidence'=>$observed,
+    'rows'=>[['步骤','达到该步骤人数（人）','新用户总人数（人）','占新用户比例'],['新用户','100','100','100%'],
+        ['创建项目','64','100','64%'],['发出邀请','28','100','28%'],['同事加入','12','100','12%']]];
+$verified=ArtDirection::evidence([$trial,['title'=>'另一次','summary'=>'204人，其中64%参与']],$observed,2);
+check(empty($verified[0]['missing'])&&$verified[0]['notes']===$trial['notes']&&$verified[0]['rows']===$trial['rows']&&
+    $verified[1]['summary']==='[XX]人，其中[XX]参与','verify same-cohort shares without summing overlapping stages or leaking rates across pages');
+foreach ([[3,2,'64'],[2,1,'28'],[2,3,'28%'],[2,3,'99%']] as [$row,$column,$wrong]) {
+    $bad=$trial;$bad['rows'][$row][$column]=$wrong;
+    $review=ArtDirection::evidence([$bad],$observed,1)[0];
+    check(!empty($review['missing'])&&$review['rows'][2][3]==='','reject misplaced shares, unbound counts and inconsistent bases '.$row.'-'.$column.'-'.$wrong);
+}

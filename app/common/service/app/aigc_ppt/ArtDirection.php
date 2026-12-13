@@ -40,9 +40,11 @@ final class ArtDirection
     {
         if (count($plan)!==$count) throw new InvalidArgumentException('大纲页数不符，请重试');
         $pages=[];
-        $original=$facts;$comparisons=[];
-        $facts=str_replace('％','%',$facts)."\n".implode("\n",EvidenceMath::verified($plan,$facts,$comparisons));
+        $original=$facts;$comparisons=$cohorts=[];
+        $shared=str_replace('％','%',$facts)."\n".implode("\n",EvidenceMath::verified($plan,$facts,$comparisons,$cohorts));
         foreach (array_values($plan) as $pageIndex=>$p) {
+            $rates=$cohorts[$pageIndex]??[];
+            $facts=$shared."\n".implode("\n",array_merge([],...array_values($rates)));
             $page=[];
             foreach (['title'=>120,'summary'=>600,'notes'=>2400,'visual'=>800,'evidence'=>500] as $k=>$limit) {
                 $page[$k]=Deck::text($p[$k]??'',$limit,$k==='title');
@@ -75,6 +77,15 @@ final class ArtDirection
                     if ($i&&$j&&$percent&&is_numeric(rtrim($n,'%'))) {
                         $n=rtrim($n,'%').'%';
                         $rows[$i][$j]=rtrim($n,'%');
+                    }
+                    if ($rates&&$i&&$j===3) {
+                        $share=rtrim(trim($n),'%').'%';
+                        if (in_array($share,$rates[$i]??[],true)) {
+                            $rows[$i][$j]=$percent?rtrim($share,'%'):$share;
+                            continue;
+                        }
+                        $rows[$i][$j]='';
+                        continue;
                     }
                     if (!self::supported($n,$facts,$year)) {
                         if (!$i||!$j) { $rows=[];break 2; }

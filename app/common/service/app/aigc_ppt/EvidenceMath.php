@@ -142,7 +142,40 @@ final class EvidenceMath
         },$text);
     }
 
-    public static function verified(array $plan,string $facts,array &$comparisons=[]): array
+    /** A single cohort can appear at several stages. Never add those headcounts.
+     * Permit a share only for the exact row, an explicit common base and a literal source. */
+    private static function cohort(array $rows,string $source): ?array
+    {
+        $header=$rows[0];
+        if (!is_string($header[0]??null)||!preg_match('/步骤|步驟|阶段|階段|环节|環節|stage|step/iu',$header[0])||
+            !is_string($header[1]??null)||!preg_match('/人数|人數|用户数|用戶數|users|people/iu',$header[1])) return null;
+        $result=['rates'=>[]];
+        $first=$rows[1][0]??'';
+        if (!is_string($first)||$first===''||!array_is_list($rows)||count($header)!==4||
+            !is_string($header[2]??null)||!is_string($header[3]??null)||
+            !str_contains($header[2],$first)||!preg_match('/总|總|基数|基數/u',$header[2])||
+            !str_contains($header[3],$first)||!preg_match('/占|佔/u',$header[3])) return $result;
+        $limit=$total=null;$rates=[];$labels=[];
+        foreach (array_slice($rows,1) as $k=>$row) {
+            if (!is_array($row)||!array_is_list($row)||count($row)!==4||!is_string($row[0])||$row[0]===''||
+                isset($labels[$row[0]])||!is_numeric($row[1])||!is_numeric($row[2])||
+                !preg_match('/^\d{1,12}$/D',(string)$row[1])||
+                !preg_match('/'.preg_quote($row[0],'/').'\s*[:：]?\s*'.preg_quote((string)$row[1],'/').'\s*人/u',$source)) return $result;
+            $labels[$row[0]]=true;
+            $n=(int)$row[1];
+            $total??=$n;
+            if (!$total||($limit!==null&&$n>$limit)||(string)$row[2]!== (string)$total) return $result;
+            $limit=$n;
+            foreach ([0,1,2] as $digits) {
+                $value=round(100*$n/$total,$digits);
+                if (($value==0&&$n>0)||($value==100&&$n!==$total)) continue;
+                $rates[$k+1][]=$value.'%';
+            }
+        }
+        return ['rates'=>$rates];
+    }
+
+    public static function verified(array $plan,string $facts,array &$comparisons=[],array &$cohorts=[]): array
     {
         $verified=[];
         foreach (array_values($plan) as $page=>$p) {
@@ -150,6 +183,11 @@ final class EvidenceMath
             if (!is_array($rows)||count($rows)<3||count($rows)>14||!is_array($rows[0]??null)||count($rows[0])>7) continue;
             $source=$p['evidence']??'';
             if (!is_string($source)||$source===''||!str_contains($facts,$source)) continue;
+            $cohort=self::cohort($rows,$source);
+            if ($cohort!==null) {
+                $cohorts[$page]=$cohort['rates'];
+                continue;
+            }
             $columns=[];
             for ($j=1;$j<count($rows[0]);++$j) {
                 if (!is_string($rows[0][$j]??null)||preg_match('/%|％|编号|序号|ID/i',$rows[0][$j])) continue;
