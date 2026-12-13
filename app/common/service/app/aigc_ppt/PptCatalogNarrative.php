@@ -28,7 +28,7 @@ final class PptCatalogNarrative
             self::restoreChartCards($page['presenton_layout'], $template['catalog_key'], $outline, $source);
         }
         // Fit after restoring repeated fields so the first read and a reload are identical.
-        $page['presenton_layout'] = PptCatalogFit::fitHeadings($page['presenton_layout']);
+        $page['presenton_layout'] = PptCatalogSpacing::balance(PptCatalogFit::fitHeadings($page['presenton_layout']));
         if ($summary === '') return $page;
         $existing = trim($page['notes'] ?? '');
         $lines = [];

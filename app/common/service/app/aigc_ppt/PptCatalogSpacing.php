@@ -1,0 +1,185 @@
+<?php
+
+declare(strict_types=1);
+
+namespace app\common\service\app\aigc_ppt;
+
+/** Use only free space inside authored frames. Keep component positions and data intact. */
+final class PptCatalogSpacing
+{
+    public static function balance(array $layout): array
+    {
+        $data = $steps = false;
+        $original = $layout;
+        $layout = PptCatalogSlide::mapLayout($layout, static function (array $node) use (&$data, &$steps): array {
+            if (!empty($node['decorative'])) return $node;
+            if ($node['type'] === 'chart' && !empty($node['series'])) $data = true;
+            if ($node['type'] !== 'flex' || ($node['direction'] ?? '') !== 'column'
+                || !empty($node['wrap']) || !empty($node['padding']) || isset($node['row_gap'])
+                || ($node['justify_content'] ?? '') !== 'center') return $node;
+            $items = $node['children'] ?? [];
+            $count = count($items);
+            $height = (float)($node['size']['height'] ?? 0);
+            $gap = (float)($node['gap'] ?? 0);
+            if ($count < 2 || !array_is_list($items) || $height <= 0 || $gap < 0) return $node;
+            $used = 0;
+            foreach ($items as $item) {
+                if (!empty($item['margin']) || !empty($item['rotation']) || empty($item['size']['height'])) return $node;
+                $used += $item['size']['height'];
+            }
+            $spare = $height - $used - ($count - 1) * $gap;
+            if ($spare < $height * .18 || $spare < 2) return $node;
+
+            // Distribute numbered rows across the existing rail. The marker and its
+            // text move together. Leave breathing room at both ends of the rail.
+            if (($items[0]['type'] ?? '') === 'flex') {
+                foreach ($items as &$row) if (!self::step($row)) return $node;
+                unset($row);
+                $steps = true;
+                $node['children'] = $items;
+                $node['gap'] = round(($height - $used) / $count, 2);
+                return $node;
+            }
+            // A simple decorative fill may follow a taller card. Do not stretch
+            // pictures, icons, arbitrary shapes or a group with additional content.
+            $extra = floor($spare * .8 / $count);
+            foreach ($items as &$card) if (!self::card($card, $extra)) return $node;
+            unset($card);
+            $node['children'] = $items;
+            return $node;
+        });
+        if (!$data && !$steps) return $original;
+        return PptCatalogSlide::mapLayout($layout, static function (array $node) use ($data): array {
+            if (!empty($node['decorative']) || !empty($node['rotation'])) return $node;
+            if ($data && $node['type'] === 'group') self::inset($node);
+            if ($node['type'] !== 'flex' || ($node['direction'] ?? '') !== 'column'
+                || count($node['children'] ?? []) !== 2 || !array_is_list($node['children'])) return $node;
+            [$heading,$detail] = $node['children'];
+            if (($heading['type'] ?? '') !== 'text' || ($detail['type'] ?? '') !== 'text'
+                || !preg_match('/(?:^|_)(title|headline)$/iD',$heading['name'] ?? '')
+                || !preg_match('/(?:^|_)(description|subtitle|summary)$/iD',$detail['name'] ?? '')
+                || !empty($heading['decorative']) || !empty($detail['decorative'])
+                || self::copy($heading) === '' || self::copy($detail) !== '') return $node;
+            $height = (float)($node['size']['height'] ?? 0);
+            if ($height > 0 && ($heading['size']['height'] ?? 0) >= $height * .5) {
+                // Keep the empty slot editable, but centre the visible title in its own frame.
+                $node['children'][0]['alignment']['vertical'] = 'center';
+            }
+            return $node;
+        });
+    }
+
+    private static function copy(array $node): string
+    {
+        return trim(implode('', array_column($node['runs'] ?? [], 'text')));
+    }
+
+    private static function enlarge(array &$node, float $limit): void
+    {
+        $text = self::copy($node);
+        $size = (float)($node['font']['size'] ?? 0);
+        $line = (float)($node['font']['line_height'] ?? 1.25);
+        if ($size < 8 || $line < .8 || $text === '' || preg_match('/\R/u', $text)) return;
+        foreach ($node['runs'] as $run) if ((float)($run['font']['size'] ?? $size) !== $size) return;
+        $width = (float)($node['size']['width'] ?? 0);
+        $height = (float)($node['size']['height'] ?? 0);
+        $spacing = max(0, (float)($node['font']['letter_spacing'] ?? 0));
+        $target = floor(min($limit, $height / $line, $width / max(1, mb_strwidth($text) * .57) - $spacing));
+        if ($target <= $size) return;
+        $node['font']['size'] = $target;
+        foreach ($node['runs'] as &$run) if (isset($run['font']['size'])) $run['font']['size'] = $target;
+        unset($run);
+    }
+
+    private static function step(array &$row): bool
+    {
+        if (($row['type'] ?? '') !== 'flex' || ($row['direction'] ?? '') !== 'row' || count($row['children'] ?? []) !== 2
+            || !array_is_list($row['children'])) return false;
+        [$marker,$copy] = $row['children'];
+        if (($copy['type'] ?? '') !== 'flex' || ($copy['direction'] ?? '') !== 'column'
+            || count($copy['children'] ?? []) !== 2 || !array_is_list($copy['children'])) return false;
+        [$title,$detail] = $copy['children'];
+        if (($title['type'] ?? '') !== 'text' || ($detail['type'] ?? '') !== 'text'
+            || !preg_match('/^(step|stage)_(heading|title)$/iD',$title['name'] ?? '',$match)
+            || ($detail['name'] ?? '') !== $match[1].'_description'
+            || !empty($title['decorative']) || !empty($detail['decorative']) || self::copy($title) === '') return false;
+        if (self::copy($detail) !== '') return true;
+        $available = ($title['size']['height'] ?? 0) + ($detail['size']['height'] ?? 0);
+        $target = min($available - 16, (float)($marker['size']['height'] ?? 0));
+        if ($target < ($title['size']['height'] ?? 0) || $target <= 0) return true;
+        $title['size']['height'] = $target;
+        $title['alignment']['vertical'] = 'center';
+        $detail['size']['height'] = $available - $target;
+        self::enlarge($title, min(36, $target * .52));
+        $row['children'][1]['children'] = [$title,$detail];
+        return true;
+    }
+
+    private static function card(array &$card, float $extra): bool
+    {
+        if (($card['type'] ?? '') !== 'group' || count($card['children'] ?? []) !== 3
+            || !array_is_list($card['children'])) return false;
+        [$surface,$title,$detail] = $card['children'];
+        $height = $card['size']['height'];
+        if (!self::surface($surface, $card) || $extra < 1 || $extra > $height
+            || ($title['type'] ?? '') !== 'text' || ($detail['type'] ?? '') !== 'text'
+            || !empty($title['decorative']) || !empty($detail['decorative'])
+            || self::copy($title) === '' || self::copy($detail) === ''
+            || !preg_match('/(?:^|_)(heading|title)$/iD', $title['name'] ?? '')
+            || !preg_match('/(?:^|_)(body|description|summary)$/iD', $detail['name'] ?? '')) return false;
+        $factor = ($height + $extra) / $height;
+        foreach ([1=>24,2=>19] as $index=>$cap) {
+            $field = &$card['children'][$index];
+            if (!isset($field['position']['y'], $field['size']['height']) || !empty($field['rotation'])) return false;
+            $field['position']['y'] = round($field['position']['y'] * $factor, 2);
+            $field['size']['height'] = round($field['size']['height'] * $factor, 2);
+            self::enlarge($field, $cap);
+            unset($field);
+        }
+        $card['size']['height'] = $card['children'][0]['size']['height'] = $height + $extra;
+        return true;
+    }
+
+    private static function surface(array $image, array $group): bool
+    {
+        if (($image['type'] ?? '') !== 'image' || empty($image['decorative']) || !empty($image['is_icon'])
+            || ($image['fit'] ?? '') !== 'fill' || !empty($image['rotation'])
+            || !empty($image['position']['x']) || !empty($image['position']['y'])) return false;
+        foreach (['width','height'] as $axis) {
+            if (empty($group['size'][$axis]) || abs(($image['size'][$axis] ?? 0) - $group['size'][$axis]) > .5) return false;
+        }
+        return true;
+    }
+
+    /** Reduce large symmetric insets around stacked native data without changing the outer panel. */
+    private static function inset(array &$panel): void
+    {
+        if (count($panel['children'] ?? []) !== 2 || !array_is_list($panel['children'])) return;
+        [$surface,$group] = $panel['children'];
+        if (!self::surface($surface,$panel) || ($group['type'] ?? '') !== 'group' || !empty($group['rotation'])
+            || array_column($group['children'] ?? [],'type') !== ['chart','table']
+            || count($group['children']) !== 2 || !array_is_list($group['children'])) return;
+        [$chart,$table] = $group['children'];
+        $width = $group['size']['width'] ?? 0;
+        $height = $group['size']['height'] ?? 0;
+        $w = $panel['size']['width'];
+        $h = $panel['size']['height'];
+        $x = $group['position']['x'] ?? 0;
+        $y = $group['position']['y'] ?? 0;
+        if ($x < $w * .09 || $y < $h * .09 || abs($width + 2*$x - $w) > $w * .04
+            || abs($height + 2*$y - $h) > $h * .04 || !empty($chart['position']['x']) || !empty($chart['position']['y'])
+            || !empty($table['position']['x']) || !empty($chart['rotation']) || !empty($table['rotation'])
+            || abs(($table['size']['width'] ?? 0) - $width) > 1 || abs(($chart['size']['width'] ?? 0) - $width) > 1
+            || ($table['position']['y'] ?? 0) <= ($chart['size']['height'] ?? 0)
+            || abs($table['position']['y'] + ($table['size']['height'] ?? 0) - $height) > 1) return;
+        $pad = round(min($w, $h) * .055);
+        $delta = $h - 2*$pad - $height;
+        $group['position']['x'] = $group['position']['y'] = $pad;
+        $chart['size']['width'] = $table['size']['width'] = $group['size']['width'] = $w - 2*$pad;
+        $group['size']['height'] = $h - 2*$pad;
+        $chart['size']['height'] += $delta;
+        $table['position']['y'] += $delta;
+        $group['children'] = [$chart,$table];
+        $panel['children'][1] = $group;
+    }
+}

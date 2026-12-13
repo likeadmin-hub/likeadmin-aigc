@@ -325,7 +325,12 @@ $recover=static fn($layout,$material,$tpl)=>\app\common\service\app\aigc_ppt\Ppt
 $repaired=$recover($matrixLayout,$matrix,$template);
 $cards=static fn($layout)=>$layout['components'][3]['elements'][0]['children'];
 $recoveredCards=$cards($repaired);
-expectCatalogEvidence(count($recoveredCards)===2 && $recoveredCards[0]['children'][0]===$cards($base)[0]['children'][0]
+$originalSurface=$cards($base)[0]['children'][0];
+$expanded=$recoveredCards[0]['size']['height'];
+expectCatalogEvidence($expanded>$originalSurface['size']['height'] && $expanded*2+17.39<=360.88,
+    'Use spare space for the two cards inside the existing frame.');
+$originalSurface['size']['height']=$expanded;
+expectCatalogEvidence(count($recoveredCards)===2 && $recoveredCards[0]['children'][0]===$originalSurface
     && $recoveredCards[0]['children'][1]['runs'][0]['text']==='去程（次）'
     && $recoveredCards[1]['children'][2]['runs'][0]['text']==='返程（次）：初期为3，末期为12。'
     && $repaired['components'][1]['elements'][0]['children'][1]['runs'][0]['text']==='',

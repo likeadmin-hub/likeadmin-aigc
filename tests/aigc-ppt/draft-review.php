@@ -53,3 +53,40 @@ $check($label['size']['height']+$remaining['size']['height']==88 && $next['eleme
 $check($balance($next)===$next);
 $flex['elements'][0]['children'][1]['runs'][0]['text']='根据计划复核';
 $check($balance($flex)===$flex);
+
+$fitSpace=static fn(array $layout)=>\app\common\service\app\aigc_ppt\PptCatalogSpacing::balance($layout);
+$marker=['type'=>'group','size'=>['width'=>60,'height'=>64]];
+$row=['type'=>'flex','direction'=>'row','size'=>['height'=>100,'width'=>540],
+    'children'=>[$marker, $next['elements'][0]]];
+$rail=['type'=>'flex','direction'=>'column','justify_content'=>'center','gap'=>10,
+    'size'=>['width'=>540,'height'=>520],'children'=>[$row,$row,$row]];
+$layout=['elements'=>[$rail]];
+$balanced=$fitSpace($layout);
+$rows=$balanced['elements'][0];
+$check($rows['gap']>10 && 300+2*$rows['gap']<520 && $fitSpace($balanced)===$balanced);
+$check($rows['children'][0]['children'][0]===$marker);
+[$big,$small]=$rows['children'][0]['children'][1]['children'];
+$check($big['size']['height']==64 && $big['alignment']['vertical']==='center'
+    && $big['size']['height']+$small['size']['height']==88 && $small['runs']===$remaining['runs']);
+$other=$layout;
+$other['elements'][0]['children'][2]['children'][1]['children'][1]['name']='unrelated';
+$check($fitSpace($other)===$other);
+$other=$layout;
+$other['elements'][0]['size']['height']=322;
+$check($fitSpace($other)===$other);
+
+$surface=['type'=>'image','fit'=>'fill','decorative'=>true,'size'=>['width'=>600,'height'=>400]];
+$data=['type'=>'group','position'=>['x'=>60,'y'=>50],'size'=>['width'=>480,'height'=>300],
+    'children'=>[
+        ['type'=>'chart','position'=>['x'=>0,'y'=>0],'size'=>['width'=>480,'height'=>180],'series'=>[['values'=>[0,5,12]]]],
+        ['type'=>'table','position'=>['x'=>0,'y'=>192],'size'=>['width'=>480,'height'=>108],'rows'=>[['0','5','12']]],
+    ]];
+$panel=['elements'=>[['type'=>'group','size'=>$surface['size'],'children'=>[$surface,$data]]]];
+$roomy=$fitSpace($panel);
+$inside=$roomy['elements'][0]['children'][1];
+$check($inside['size']['width']>480 && $inside['size']['height']>300 && $roomy===$fitSpace($roomy));
+$check($inside['children'][0]['series']===$data['children'][0]['series']
+    && $inside['children'][1]['rows']===$data['children'][1]['rows']
+    && $inside['children'][1]['position']['y']-$inside['children'][0]['size']['height']==12);
+$panel['elements'][0]['children'][0]['decorative']=false;
+$check($fitSpace($panel)===$panel);
