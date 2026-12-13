@@ -274,7 +274,14 @@ final class PptSourceExhibits
                 foreach ([$table,array_map(null,...$table)] as $matrix) {
                     if (array_slice($matrix[0],1)!==$categories || array_slice(array_column($matrix,0),1)!==$labels) continue;
                     $match=PptStandardEvidence::sourceSeries($labels,$categories,$source);
-                    if (!$match || array_column($match['series'],'values')!=array_column($series,'values')) continue;
+                    if (!$match) continue;
+                    foreach ($match['series'] as $i=>$expected) {
+                        $values=$series[$i]['values'] ?? null;
+                        if (!is_array($values) || !array_is_list($values) || count($values)!==count($expected['values'])) continue 2;
+                        foreach ($expected['values'] as $j=>$value) {
+                            if (!is_numeric($values[$j]) || (float)$values[$j] !== (float)$value) continue 3;
+                        }
+                    }
                     return self::bind($layout,['chart'=>$match,'table'=>$table]);
                 }
             }
