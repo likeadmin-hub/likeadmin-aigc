@@ -145,7 +145,7 @@ if (\app\common\service\app\aigc_ppt\SlideProof::available()) {
     if ($v['state']!=='proposal'||$v['proposal']['choice']!==2||$v['document']!==$source) throw new Exception('unapproved redesign');
     $option=$v['proposal']['variants'][0];
     $v=sendCommand($t,$u,$v,'apply_proposal',['digest'=>$option['digest']]);
-    if ($v['document']['slides'][0]!==$option['slide']||$v['document']['slides'][1]!==$source['slides'][1]) throw new Exception('wrong candidate applied');
+    if (end($v['audits'])['user_choice']!==1||$v['document']['slides'][0]!==$option['slide']||$v['document']['slides'][1]!==$source['slides'][1]) throw new Exception('wrong candidate applied');
     echo "PASS compare three rendered frames, preserve original, apply alternative only on target page\n";
     NoCharge::$invalid=true;
     sendCommand($t,$u,$v,'redesign',['pages'=>1,'instruction'=>'重新设计当前页','slide_id'=>$v['document']['slides'][0]['slide_id']],true);

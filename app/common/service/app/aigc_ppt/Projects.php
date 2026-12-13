@@ -235,6 +235,11 @@ final class Projects
                     $proposal=$ctx['proposal']??[];
                     if ($state!=='proposal'||empty($proposal['digest'])||(int)$r['base_revision']!==(int)$b['revision']) throw new InvalidArgumentException('提案已过期，请重新生成');
                     $doc=Composition::apply($proposal,(string)($p['digest']??''));
+                    if (!empty($proposal['variants'])&&!empty($ctx['audits'])) {
+                        $last=array_key_last($ctx['audits']);
+                        $ctx['audits'][$last]['applied']=1;
+                        $ctx['audits'][$last]['user_choice']=1+array_search($p['digest'],array_column($proposal['variants'],'digest'),true);
+                    }
                     unset($ctx['proposal']);
                     self::advance($b,$r,'done',$ctx);
                 } elseif ($action==='restore') {

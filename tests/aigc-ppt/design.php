@@ -91,3 +91,8 @@ $spaced=Composition::fitGaps($near);
 check($spaced['objects'][0]['box'][3]===76&&$spaced['objects'][1]===$near['objects'][1],'trim unused text padding without moving type');
 $near['objects'][0]['locked']=true;
 check(Composition::fitGaps($near)===$near,'never trim protected boxes');
+
+$paper=$orig;
+array_unshift($paper['objects'],['object_id'=>'paper','kind'=>'shape','box'=>[0,0,1280,720],'locked'=>true,'fill'=>'#ffffff']);
+$rearranged=Composition::drafts($paper,$two);
+check($rearranged[0]['slide']['objects'][0]['object_id']==='paper'&&$rearranged[0]['slide']['objects'][0]['locked'],'locked paper stays behind the composition');

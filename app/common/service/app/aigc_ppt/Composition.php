@@ -107,10 +107,14 @@ TEXT;
     /** Fixed and grouped elements are obstacles. User text, media and data stay on the server. */
     public static function source(array $slide): array
     {
-        $copy=$media=$bindings=$fixed=[];
+        $copy=$media=$bindings=$fixed=$underlay=[];
+        $inBackground=true;
         foreach ($slide['objects'] as $o) {
+            if ($o['kind']!=='shape') $inBackground=false;
             if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['group'])||!empty($o['rotation'])) {
-                $fixed[]=$o;continue;
+                if ($inBackground&&empty($o['group'])) $underlay[]=$o;
+                else $fixed[]=$o;
+                continue;
             }
             if ($o['kind']==='shape') continue;
             if ($o['kind']==='text') {
@@ -123,7 +127,7 @@ TEXT;
             $bindings[$key]=$o;
         }
         if (!$bindings||count($bindings)>24) throw new InvalidArgumentException('请保留 1 至 24 个可重排的文字、图片或图表对象');
-        return compact('copy','media','bindings','fixed');
+        return compact('copy','media','bindings','fixed','underlay');
     }
 
     public static function input(array $slide): array
@@ -131,8 +135,9 @@ TEXT;
         $s=self::source($slide);
         $old=[];
         foreach ($s['bindings'] as $key=>$o) $old[$key]=$o['box'];
-        return ['copy'=>$s['copy'],'media'=>$s['media'],'old'=>$old,'original_background'=>$slide['background'],'fixed'=>array_column($s['fixed'],'box'),
-            'requirement'=>'所有 copy 和 media 的对象数组第一项必须逐字使用对应的键，例如 ["t1",80,90,600,180,60,"#122333",700,"left","sans"]。每个键各用一次。固定对象原位保留，避开 fixed 区域。重建原稿的信息层级、焦点与阅读路径，大幅改变关键对象位置和尺度。原装饰将被替换。'];
+        $backgrounds=array_map(static fn($v)=>array_intersect_key($v,array_flip(['box','fill','geometry','opacity'])),$s['underlay']);
+        return ['underlay'=>$backgrounds,'copy'=>$s['copy'],'media'=>$s['media'],'old'=>$old,'original_background'=>$slide['background'],'fixed'=>array_column($s['fixed'],'box'),
+            'requirement'=>'所有 copy 和 media 的对象数组第一项必须逐字使用对应的键，例如 ["t1",80,90,600,180,60,"#122333",700,"left","sans"]。每个键各用一次。固定对象原位保留，避开 fixed 区域。underlay 是已存在的底层图形，保留其可见性，考虑其颜色与文字对比。重建原稿的信息层级、焦点与阅读路径，大幅改变关键对象位置和尺度。原装饰将被替换。'];
     }
 
     /** Tighten empty padding on model-authored boxes only. Never move a protected layer. */
@@ -170,7 +175,8 @@ TEXT;
         $byId=array_column($b['objects'],null,'object_id');
         $sum=0;$n=0;
         foreach ($a['objects'] as $o) {
-            if ($o['kind']==='shape'||!isset($byId[$o['object_id']])) continue;
+            if ($o['kind']==='shape'||!isset($byId[$o['object_id']])||!empty($o['locked'])||!empty($o['manual_fields'])||
+                !empty($o['group'])||!empty($o['rotation'])) continue;
             [$x,$y,$w,$h]=$o['box'];[$l,$t,$u,$v]=$byId[$o['object_id']]['box'];
             $sum+=hypot(($x+$w/2-$l-$u/2)/1280,($y+$h/2-$t-$v/2)/720)+.4*abs($w-$u)/1280+.4*abs($h-$v)/720;
             ++$n;
@@ -198,6 +204,7 @@ TEXT;
                     }
                 }
                 if (($item['kind']??'')==='shape') {
+                    if ($source['underlay']&&is_array($item['box']??null)&&($item['box'][2]??0)>=1279&&($item['box'][3]??0)>=719) continue;
                     $o=['kind'=>'shape','object_id'=>Deck::id(),'fill'=>Deck::color($item['fill']??null,'#cccccc'),
                         'radius'=>(int)($item['radius']??0),'geometry'=>$item['geometry']??'rect'];
                     if (isset($item['points'])) $o['points']=$item['points'];
@@ -223,7 +230,7 @@ TEXT;
             if ($pending) { $reasons[]='缺少键 '.implode(',',array_keys($pending));continue; }
             $slide=$original;
             $slide['background']=Deck::color($candidate['background']??null,$original['background']);
-            $slide['objects']=array_merge($objects,$source['fixed']);
+            $slide['objects']=array_merge($source['underlay'],$objects,$source['fixed']);
             try {
                 $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,array_column($original['objects'],'asset_id'),
                     ['slides'=>[$original]])['slides'][0];
