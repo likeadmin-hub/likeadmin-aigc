@@ -184,6 +184,32 @@ TEXT;
         return $sum/max(1,$n);
     }
 
+    /** Keep redesigns from replacing useful plots with a sliver of data or a second set of fake bars. */
+    public static function dataFits(array $slide): bool
+    {
+        $chart=false;$bars=[];
+        foreach ($slide['objects'] as $o) {
+            [$x,$y,$w,$h]=$o['box'];
+            if ($o['kind']==='chart') {
+                if ($w<320||$h<210) return false;
+                $chart=true;
+            }
+            if ($o['kind']==='table') {
+                $size=max(14,ceil(($o['fontSize']??20)*.7));
+                if ($h<count($o['rows'])*(9+1.2*$size)) return false;
+            }
+            if ($o['kind']==='shape'&&($o['geometry']??'rect')==='rect'&&$w>=25&&$w<220&&$h>=$w&&$h>=80) {
+                $bars[]=[$x,$y+$h,$w,$h];
+            }
+        }
+        if ($chart) foreach ($bars as [$x,$base,$w,$h]) {
+            $matching=array_filter($bars,static fn($bar)=>abs($bar[1]-$base)<=3&&abs($bar[2]-$w)<=3);
+            $heights=array_column($matching,3);
+            if (count(array_unique(array_column($matching,0)))>=3&&max($heights)-min($heights)>20) return false;
+        }
+        return true;
+    }
+
     public static function drafts(array $original,array $out,array &$reasons=[]): array
     {
         $source=self::source($original);$drafts=[];
@@ -236,6 +262,7 @@ TEXT;
                     ['slides'=>[$original]])['slides'][0];
             } catch (\Throwable) { $reasons[]='检查边界和图形坐标';continue; }
             $slide=self::fitGaps($slide);
+            if (!self::dataFits($slide)) { $reasons[]='请给原生图表保留足够空间，避免用形状重复绘制柱子';continue; }
             if (self::obscured($slide)) { $reasons[]='多个图形完全覆盖';continue; }
             $warnings=ArtDirection::inspect($slide);
             if ($invalid=array_intersect($warnings,['前景图形可能遮挡文字','文字可能溢出','文字对比度不足','内容可能重叠'])) {

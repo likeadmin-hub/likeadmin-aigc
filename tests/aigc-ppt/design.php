@@ -187,3 +187,18 @@ check($chain['blocks']===['甲店比乙店多90人，比丙店多180人','乙店
 $comparison['notes']='甲店最高，较乙店多[XX]人，较丙店多180人。乙店最高，较丙店多[XX]人。丙店最低，较甲店少[XX]人。';
 $ranked=ArtDirection::evidence([$comparison],$sample,1)[0];
 check($ranked['notes']==='甲店最高，较乙店多90人，较丙店多180人。乙店最高，较丙店多[XX]人。丙店最低，较甲店少180人。','only a verified unique extreme can introduce a subject for following comparisons');
+
+$native=ArtDirection::evidence([['title'=>'客流','rows'=>$comparison['rows'],'evidence'=>$sample]],$sample,1);
+$ambiguous=$native;
+CreativeDirection::bindChart($ambiguous,'不要用柱状图');
+check(!isset($ambiguous[0]['native_chart']),'do not turn a negative chart request into a constraint');
+CreativeDirection::bindChart($native,'仅使用原生柱状图，不用表格。');
+$draft=ArtDirection::compose([['objects'=>[['title',64,50,850,80,48],['data',64,240,1152,280,'table','#304863',22]]]],$native[0],false);
+check($draft['slide']['objects'][1]['kind']==='chart'&&$draft['slide']['objects'][1]['chart']==='bar'&&
+    $draft['slide']['objects'][1]['rows']===$native[0]['rows'],'explicit native chart wins over a model table without touching data');
+check(ArtDirection::recover($native[0],false,0,[])['slide']['objects'][1]['kind']==='chart','native fallback preserves the requested chart');
+$fake=$draft['slide'];
+foreach ([360,240,180] as $i=>$height) $fake['objects'][]=['kind'=>'shape','box'=>[736+158*$i,640-$height,138,$height]];
+check(!\app\common\service\app\aigc_ppt\Composition::dataFits($fake)&&
+    !\app\common\service\app\aigc_ppt\Composition::dataFits(['objects'=>[['kind'=>'table','box'=>[104,584,520,112],'fontSize'=>24,'rows'=>$native[0]['rows']]]]),
+    'reject duplicate decorative bars and tables smaller than their readable minimum');

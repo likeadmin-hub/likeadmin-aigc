@@ -18,6 +18,22 @@ final class CreativeDirection
             &&mb_strlen($request)>8;
     }
 
+    /** Apply only an unambiguous, positive request to the single numeric dataset it can refer to. */
+    public static function bindChart(array &$plan,string $prompt): void
+    {
+        $targets=array_keys(array_filter($plan,static fn($page)=>!empty($page['rows'])));
+        if (count($targets)!==1||preg_match('/饼图|餅圖|散点图|如果|例如|或者|改成|(?:不要|不做|不用|无需|避免|不需要|禁止|别)[^，。；,\n]{0,10}(?:柱|折线|折線|图表|圖表)/u',$prompt)) return;
+        $bar=preg_match('/柱状图|柱形图|柱狀圖|柱形圖|原生柱图|\bbar chart\b/iu',$prompt);
+        $line=preg_match('/折线图|折線圖|\bline chart\b/iu',$prompt);
+        if ($bar===$line||preg_match('/\b(?:no|not|without|avoid|instead of)\b/iu',$prompt)) return;
+        $i=$targets[0];$rows=$plan[$i]['rows'];
+        if (count($rows)<2||count($rows[0])<2) return;
+        foreach (array_slice($rows,1) as $row) foreach (array_slice($row,1) as $v) {
+            if (!is_numeric($v)||!is_finite((float)$v)) return;
+        }
+        $plan[$i]['native_chart']=$bar?'bar':'line';
+    }
+
     public const BRIEF=<<<'TEXT'
 根据用户的真实需求判断听众、用途、表达重点、硬性约束和已有依据。如果只希望讨论、点评或明确暂不生成，调用 answer 给出具体建议并停止。其他请求调用 clarify 或 plan。
 只有缺少一个会显著改变内容或设计的决策时才追问一次。问题口语、简短，给出三个有实质差异的选项。不要重复用户已经提供的条件。用户明确要求直接做时进入 plan。

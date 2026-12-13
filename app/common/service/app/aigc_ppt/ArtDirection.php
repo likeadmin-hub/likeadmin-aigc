@@ -287,12 +287,13 @@ final class ArtDirection
                 } elseif ($kind==='data'&&!$data&&$p['rows']) {
                     $data=true;
                     $o['rows']=$p['rows'];$o['source']=$p['evidence'];
-                    $chart=$item['chart']??'table';
+                    $chart=$p['native_chart']??$item['chart']??'table';
                     foreach (array_slice($p['rows'],1) as $row) foreach (array_slice($row,1) as $cell) {
                         if ($cell!==''&&!is_numeric($cell)) $chart='table';
                     }
                     $o['kind']=$chart==='table'||count($p['rows'])<2?'table':'chart';
                     $o['chart']=$chart;
+                    if (!empty($p['native_chart'])) $o['fontSize']=min(22,max(16,(int)($o['fontSize']??18)));
                     $o['color']=$o['kind']==='table'?'#16242a':$ink;
                 } elseif ($kind==='text') {
                     $ref=$item['ref']??'';
@@ -315,7 +316,7 @@ final class ArtDirection
             } catch (\Throwable) { continue; }
             $slide=Composition::fitGaps($slide);
             $warnings=self::inspect($slide);
-            if (Composition::obscured($slide)) continue;
+            if (Composition::obscured($slide)||(!empty($p['native_chart'])&&!Composition::dataFits($slide))) continue;
             $cost=Composition::score($slide,$warnings);
             if ($cost<$score) {
                 $score=$cost;

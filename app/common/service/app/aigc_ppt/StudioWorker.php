@@ -347,6 +347,9 @@ final class StudioWorker
                 $raw=$out['plan']??[];
                 if (!is_array($raw)||!$raw||count($raw)>$count) throw new InvalidArgumentException('请检查生成的大纲页数');
                 $c['plan']=ArtDirection::evidence($raw,$facts,$auto?count($raw):$count,(int)date('Y'));
+                if (empty($c['replan'])&&empty($c['answer'])&&empty($c['active_update'])) {
+                    CreativeDirection::bindChart($c['plan'],$brief['prompt']??'');
+                }
                 foreach ($c['plan'] as $index=>$page) {
                     if (!empty($page['verified_differences'])) Collaboration::record($c,'verified_counts',['pages'=>[$index+1],'count'=>$page['verified_differences']]);
                     if (!empty($page['missing'])) $c['warnings'][]='第'.($index+1).'页有数字缺少可核对的来源，请检查表格、正文与备注。';
@@ -387,6 +390,10 @@ final class StudioWorker
                     'copy'=>CreativeDirection::copy($page),'rows'=>$page['rows'],'style'=>$brief['style'],
                     'previous'=>$c['previous']??[],'correction'=>$c['correction']??''];
                 try {
+                    if (isset($page['native_chart'])) {
+                        $layoutInput['required_data_type']=$page['native_chart'];
+                        $layoutInput['constraint']='只用原生 data 对象展示用户指定的图表，至少宽420高260，不要表格，不要另画柱形。';
+                    }
                     // Use the same contiguous text keys as redesign. Bind back to approved copy before validation.
                     $keys=array_keys($layoutInput['copy']);
                     $refs=[];
