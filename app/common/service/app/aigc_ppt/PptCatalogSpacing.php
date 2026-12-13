@@ -104,10 +104,30 @@ final class PptCatalogSpacing
         $lines = preg_split('/\R/u',self::copy($node));
         $spacing = max(0,$node['font']['letter_spacing'] ?? 0);
         for ($target=26; $target>$size; --$target) {
-            $chars = floor($w / ($target+$spacing));
-            $rows = 0;
-            foreach ($lines as $text) $rows += max(1, ceil(mb_strwidth($text)*.56 / $chars));
-            if ($rows * $line * $target > $h) continue;
+            $chars = max(1, floor($w / ($target+$spacing)));
+            $display = [];
+            foreach ($lines as $text) {
+                if (mb_strwidth($text)*.56 <= $chars) {
+                    $display[] = $text;
+                    continue;
+                }
+                // Break only at an existing clause boundary. A period or label
+                // must remain on the same line as its value.
+                $parts = preg_split('/(?<=[：，])|(?<=[,:])\s+/u',$text);
+                $current = '';
+                foreach ($parts as $part) {
+                    $joined = $current.($current !== '' && preg_match('/[,:]$/D',$current) ? ' ' : '').$part;
+                    if ($current !== '' && mb_strwidth($joined)*.56 > $chars) {
+                        $display[] = $current;
+                        $current = $part;
+                    } else $current = $joined;
+                }
+                $display[] = $current;
+            }
+            if (count($display) * $line * $target > $h || max(array_map('mb_strwidth',$display))*.56 > $chars) continue;
+            $copy = implode("\n",$display);
+            if (mb_strlen($copy) > ($node['max_length'] ?? 120)) continue;
+            $node['runs'][0]['text'] = $copy;
             $node['font']['size'] = $target;
             if (isset($node['runs'][0]['font'])) $node['runs'][0]['font']['size'] = $target;
             $node['alignment']['vertical'] = 'center';

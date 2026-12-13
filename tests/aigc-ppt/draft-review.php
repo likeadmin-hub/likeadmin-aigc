@@ -150,3 +150,11 @@ $testCover=static fn($source)=>\app\common\service\app\aigc_ppt\PptCatalogNarrat
     ['presenton_layout'=>$opening],$brief,$source,[$source])['presenton_layout']['elements'];
 $check($testCover($src)[1]['runs'][0]['text']==='初稿' && $testCover($src)[2]['runs'][0]['text']==='');
 $check($testCover($src."\n\n汇报人：类别")[2]['runs'][0]['text']==='类别');
+
+$label=$node('summary_text','客流量：东门为11，南门为14，北门为0。');
+$label['size']=['width'=>275,'height'=>150];
+$original=$label['runs'][0]['text'];
+\app\common\service\app\aigc_ppt\PptCatalogSpacing::caption($label);
+$wrapped=$label['runs'][0]['text'];
+$check(str_contains($wrapped,"\n") && str_replace("\n",'',$wrapped)===$original);
+foreach (explode("\n",$wrapped) as $line) $check((bool)preg_match('/[，：。]$/uD',$line));
