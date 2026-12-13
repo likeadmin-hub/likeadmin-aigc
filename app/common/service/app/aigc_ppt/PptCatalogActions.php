@@ -127,6 +127,53 @@ final class PptCatalogActions
         return ['updated'=>true,'index'=>$index,'pageCount'=>count($slides),'imageStatus'=>$this->image?'pending':null];
     }
 
+    /** Move the user's current data and pictures, including edits newer than the source file. */
+    private static function retainObjects(array &$slide,array $previous): void
+    {
+        $pending=['chart'=>[], 'table'=>[], 'image'=>[]];
+        $owned=array_column($previous['figures'] ?? [],null,'id');
+        PptCatalogSlide::mapLayout($previous['presenton_layout'],static function (array $node) use (&$pending,$owned) {
+            if (!empty($node['hidden']) || !empty($node['decorative'])) return $node;
+            $type=$node['type'];
+            if (($type==='chart' && !empty($node['series'])) || ($type==='table' && !empty($node['rows']))) {
+                $pending[$type][]=$node;
+            } elseif ($type==='image' && isset($owned[$node['asset_slot'] ?? '']['asset']) && empty($node['is_icon'])) {
+                $pending[$type][]=$owned[$node['asset_slot']];
+            }
+            return $node;
+        });
+        $figures=array_column($slide['figures'],null,'id');
+        $slide['presenton_layout']=PptCatalogSlide::mapLayout($slide['presenton_layout'],
+            static function (array $node) use (&$pending,&$figures) {
+                $type=$node['type'];
+                if (empty($pending[$type]) || !empty($node['hidden']) || !empty($node['decorative'])) return $node;
+                if ($type==='image') {
+                    if (!empty($node['is_icon'])) return $node;
+                    $image=array_shift($pending[$type]);
+                    $id=$node['asset_slot'] ?? $image['id'];
+                    unset($node['data']);
+                    $node['asset_slot']=$id;
+                    $figures[$id]=['id'=>$id]+$image;
+                    return $node;
+                }
+                $old=array_shift($pending[$type]);
+                if ($type==='chart') {
+                    foreach (['categories','series','chart_type','title','legend','x_axis_title','y_axis_title'] as $key) {
+                        if (isset($old[$key])) $node[$key]=$old[$key];
+                    }
+                    if (count($old['series'])>1) $node['legend']=true;
+                } else {
+                    // Keep the cells and their styles together. Discard widths for a different grid.
+                    unset($node['column_widths'],$node['row_heights']);
+                    $node['columns']=$old['columns'];
+                    $node['rows']=$old['rows'];
+                }
+                return $node;
+            });
+        if (array_filter($pending)) throw new InvalidArgumentException('所选版式无法保留当前页的图表、表格或图片，请更换版式');
+        $slide['figures']=array_values($figures);
+    }
+
     private static function page(string $tool,array $args,array $project,array $options,array $slides,?array $layouts,array $schemas): array
     {
         $index=$args['index'];
@@ -149,6 +196,9 @@ final class PptCatalogActions
             if ($tool==='updateSlide') {
                 $evidence.="\n".$slides[$index]['title']."\n".implode("\n",PptCatalogEdit::fields($slides[$index]));
                 $page['title']=$slides[$index]['title'];
+                // A layout change must not let the model replace the reviewed source matrix.
+                $previous=json_decode($project['outline'],true,512,JSON_THROW_ON_ERROR)[$index] ?? [];
+                if (!empty($previous['summary'])) $page['summary']=$previous['summary'];
             }
             self::check(PptStandardCopy::line($page['title'],$evidence,100)===$page['title']);
             $values=$content['values'] ?? [];
@@ -167,10 +217,17 @@ final class PptCatalogActions
             $page['layout']=$profile['layout'];
             $page['summary']=PptStandardCopy::line($page['summary'],$evidence,500);
             $slide=PptCatalogSlide::fill($layout,$profile,$page,['values'=>$values],$evidence,0);
-            $slide['presenton_layout']=PptSourceExhibits::bind($slide['presenton_layout'],
-                PptSourceExhibits::pair($page,$project['source'],$options['agent_request']['message']));
+            $instructions=$options['agent_request']['message'];
+            if ($tool==='updateSlide') $instructions=($options['instructions'] ?? '')."\n".$instructions;
+            $pair=PptSourceExhibits::pair($page,$project['source'],$instructions);
+            $next=PptSourceExhibits::bind($slide['presenton_layout'],$pair);
+            $next=PptCatalogNarrative::finish($next,$page,$evidence,PptSourcePassages::collect($options,$project['source']));
+            $slide['presenton_layout']=PptSourceExhibits::standard($next,$project['source'],$instructions);
             $slide['figures']=$inserted['figures'] ?? [];
-            if ($tool==='updateSlide') $slide['notes']=$slides[$index]['notes'] ?? '';
+            if ($tool==='updateSlide') {
+                $slide['notes']=$slides[$index]['notes'] ?? '';
+                self::retainObjects($slide,$slides[$index]);
+            }
             $page['title']=$slide['title'];
             $result['slides'][$index]=$slide+['slide_id'=>$key,'layout_id'=>$id];
             $result['rows'][$index]=$page;

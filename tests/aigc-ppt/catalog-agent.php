@@ -191,6 +191,10 @@ $blankSlides=$slides;
 $blankSlides[]=PptPageEdits::newPage(PptPageEdits::blank());
 $layoutArgs=['index'=>2,'layoutId'=>'__blank_slide__','content'=>json_encode(['title'=>'核心体验'])];
 $discover=[['getAvailableLayouts',[]],['getContentSchemaFromLayoutId',['layoutId'=>'__blank_slide__']],$read(1,$path)];
+$swap=['updateSlide',['index'=>1]+$layoutArgs];
+$reply=replayCatalogAgent($blankSlides,[$discover,[$swap]],'page','请更换当前页的版式');
+expectCatalogAgent(!$reply['changed'] && $reply['slides']===$blankSlides,
+    'A layout with no room for existing chart, table or image cannot replace the original slide.');
 $insert=['addNewSlideLayout',$layoutArgs];
 $reply=replayCatalogAgent($blankSlides,[$discover,[$insert]],'page','在当前页后面新增一页，标题为核心体验');
 expectCatalogAgent($reply['changed'] && count($reply['slides'])===5 && $reply['page_batch']['rows'][2]['title']==='核心体验',
