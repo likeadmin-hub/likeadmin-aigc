@@ -92,6 +92,12 @@ final class DesignDirector
                 $groups[$i][]=$j;
             }
         }
+        $grouped=array_merge(...array_values($groups));
+        foreach ($slide['objects'] as $j=>$o) {
+            if ($o['kind']!=='text'||in_array($j,$grouped,true)) continue;
+            [$a,$b,$c,$e]=$o['box'];
+            if ($b<$y+$h&&$b+$e>$y) return 0;
+        }
         $n=count($groups);
         if ($n<2||$n===count($panels)) return 0;
         $start=reset($panels);

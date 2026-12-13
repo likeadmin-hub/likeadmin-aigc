@@ -440,7 +440,7 @@ $demo=['title'=>'观察','summary'=>'','blocks'=>[],'notes'=>'','evidence'=>'','
 $bad=['background'=>'#FFFFFF','objects'=>[['title',64,48,800,96,54,'#12355B',700,'left'],['data',64,680,1152,40,'table','#305060',20]]];
 $good=$bad;$good['objects'][1][2]=210;$good['objects'][1][4]=330;
 $choice=ArtDirection::compose([$bad,$good],$demo,false);
-check(end($choice['slide']['objects'])['box'][3]===330,'a small nonnumeric experiment table may never be cropped at the foot of the slide');
+check((int)end($choice['slide']['objects'])['box'][3]===330,'a small nonnumeric experiment table may never be cropped at the foot of the slide');
 $ctx=['cursor'=>1,'plan'=>[[],[],[],[]],'guides'=>[['from'=>2,'instruction'=>'第三页优先排版，左右对比，末页行动清单']]];
 PptPlanner::init($ctx,[]);PptPlanner::schedule($ctx);
 check(PptPlanner::page($ctx)===3&&!isset(\app\common\service\app\aigc_ppt\WorkPlan::task($ctx,2)['layout_updates']),'Chinese ordinal guidance does not steer unrelated pages');
