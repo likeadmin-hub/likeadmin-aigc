@@ -47,7 +47,7 @@ final class PptImportedTemplate
 
     public static function summary(array $template): array
     {
-        unset($template['native_pack']);
+        unset($template['native_pack'], $template['layout_metadata']);
         return $template;
     }
 
@@ -61,6 +61,43 @@ final class PptImportedTemplate
         return json_decode($json,true,512,JSON_THROW_ON_ERROR)+['id'=>$id];
     }
 
+    /** Keep the verified pack immutable. The client can only change the labels of existing layouts. */
+    public static function saveVersion(int $tenant, int $user, array $input): array
+    {
+        $id = filter_var($input['source_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id || $id < 1) throw new InvalidArgumentException('请选择个人模板');
+        $template = self::selection($tenant,$user,['id'=>$id]);
+        if (empty($template['native_pack'])) throw new InvalidArgumentException('此模板没有可编辑的版式');
+        $pages = self::pages($template,$tenant);
+        $metadata = self::layoutMetadata($pages, $input['layouts'] ?? null);
+        $name = PptDeck::text($input['name'] ?? null,80,true);
+        unset($template['id']);
+        $template['name'] = $name;
+        $template['source_id'] = $id;
+        $template['layout_metadata'] = $metadata;
+        return self::summary(PptWorkflow::remember($tenant,$user,$template));
+    }
+
+    public static function layoutMetadata(array $pages, mixed $rows): array
+    {
+        if (!is_array($rows) || !array_is_list($rows) || !$pages || count($rows) !== count($pages)) {
+            throw new InvalidArgumentException('版式数量已变化，请重新打开模板');
+        }
+        $result = [];
+        $original = array_keys($pages);
+        foreach ($rows as $i=>$row) {
+            if (!is_array($row) || ($row['original_id'] ?? null) !== $original[$i]) {
+                throw new InvalidArgumentException('版式与原模板不一致，请重新打开模板');
+            }
+            $id = is_string($row['id'] ?? null) ? trim($row['id']) : '';
+            if (!preg_match('/^[a-zA-Z][a-zA-Z0-9_-]{0,79}$/D',$id) || isset($result[$id])) {
+                throw new InvalidArgumentException('版式编号须以英文字母开头，只能含字母、数字、横线或下划线，且不能重复');
+            }
+            $result[$id] = ['id'=>$id,'description'=>PptDeck::text($row['description'] ?? '',300)];
+        }
+        return array_values($result);
+    }
+
     public static function pages(array $template, int $tenant): array
     {
         $receipt = $template['native_pack'];
@@ -72,7 +109,15 @@ final class PptImportedTemplate
             $json = file_get_contents($file);
         } else $json = ManagedStorageReader::readCloud($receipt,$tenant,$limit,20);
         if (!is_string($json) || !hash_equals($receipt['checksum'],hash('sha256',$json))) throw new RuntimeException('模板内容校验失败');
-        return array_column(json_decode($json,true,512,JSON_THROW_ON_ERROR),null,'id');
+        $pages = json_decode($json,true,512,JSON_THROW_ON_ERROR);
+        if (isset($template['layout_metadata'])) {
+            if (count($template['layout_metadata']) !== count($pages)) throw new RuntimeException('模板版式校验失败');
+            foreach ($template['layout_metadata'] as $index=>$metadata) {
+                $pages[$index]['id'] = $metadata['id'];
+                $pages[$index]['description'] = $metadata['description'];
+            }
+        }
+        return array_column($pages,null,'id');
     }
 
     public static function preview(int $tenant, int $user, int $id, int $index=0): array

@@ -86,6 +86,9 @@ final class TaskController extends BaseApiController
 
     public function template()
     {
+        if ($this->request->post('action') === 'save_version') {
+            return $this->call(fn($tenant,$user) => PptImportedTemplate::saveVersion($tenant,$user,$this->request->post('',[],null)));
+        }
         if ($this->request->post('source') === 'community') {
             return $this->call(fn($tenant,$user) => PptCommunity::select($tenant, $user, (int)$this->request->post('id'), (bool)$this->request->post('preview')));
         }
