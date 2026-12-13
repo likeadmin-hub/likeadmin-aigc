@@ -17,6 +17,13 @@ final class PptCatalogNarrative
         }
         $summary = trim($outline['summary'] ?? '');
         $title = trim($outline['title'] ?? '');
+        if ($title !== '' && !empty($page['presenton_layout']['id']) && ($page['title'] ?? '') === $title) {
+            $slot = PptCatalogSlide::profile($page['presenton_layout'])['title_slot'];
+            $page['presenton_layout'] = PptCatalogSlide::mapLayout($page['presenton_layout'], static function (array $node, string $id) use ($title,$slot): array {
+                if ($id === $slot && trim(implode('',array_column($node['runs'] ?? [],'text'))) === '') self::write($node,$title);
+                return $node;
+            });
+        }
         if (($outline['layout'] ?? $page['layout'] ?? '') === 'cover') {
             $page['presenton_layout'] = PptCatalogFit::coverSubtitle($page['presenton_layout'], $title, $source);
         }
@@ -27,6 +34,7 @@ final class PptCatalogNarrative
         if (isset($template['catalog_key']) && ($template['catalog_version'] ?? '') === PptTemplateCatalog::VERSION) {
             self::restoreChartCards($page['presenton_layout'], $template['catalog_key'], $outline, $source);
         }
+        self::explainAxes($page, $outline, $source);
         // Fit after restoring repeated fields so the first read and a reload are identical.
         $page['presenton_layout'] = PptCatalogSpacing::balance(PptCatalogFit::fitHeadings($page['presenton_layout']));
         if ($summary === '') return $page;
@@ -254,6 +262,50 @@ final class PptCatalogNarrative
             $lines = array_map('trim', preg_split('/\R/u', trim(implode('',array_column($node['runs'] ?? [], 'text')))));
             sort($lines, SORT_STRING);
             if ($lines === $axes) foreach ($node['runs'] as &$run) $run['text'] = '';
+        });
+    }
+
+    /** Replace a bare list of labels only after matching the entire reviewed matrix.
+     * Distribute the original measures over the available explanatory text frames. */
+    private static function explainAxes(array &$page, array $outline, string $source): void
+    {
+        $tables = PptStandardEvidence::tables($outline['summary'] ?? '');
+        if (count($tables) !== 1) return;
+        $source = PptSourceExhibits::pageSource($outline,$source);
+        $matrix = PptStandardEvidence::catalogTable('', $source, 7, 5);
+        if (!$matrix || ($tables[0] !== $matrix && $tables[0] !== array_map(null,...$matrix))) return;
+        $layout = &$page['presenton_layout'];
+        $chart = null;
+        $fields = [];
+        $axes = array_merge(array_slice($matrix[0],1),array_slice(array_column($matrix,0),1));
+        sort($axes,SORT_STRING);
+        $labelsOnly = static function (string $copy) use ($axes, $matrix): bool {
+            $lines = array_map('trim',preg_split('/\R/u',trim($copy)));
+            if (($lines[0] ?? '') === $matrix[0][0]) array_shift($lines);
+            sort($lines,SORT_STRING);
+            return $lines === $axes;
+        };
+        PptCatalogSlide::mapLayout($layout, static function (array $node,string $id) use (&$chart,&$fields,$labelsOnly): array {
+            if (!empty($node['decorative'])) return $node;
+            if ($node['type'] === 'chart' && !empty($node['series'])) $chart ??= $node;
+            if ($node['type'] === 'text' && preg_match('/summary|description|intro|body|detail/i',$node['name'] ?? '')
+                && $labelsOnly(implode('',array_column($node['runs'] ?? [],'text')))) $fields[] = $id;
+            return $node;
+        });
+        if (!$chart) return;
+        $pairs = self::captions($chart,$source);
+        if (!$pairs || count($pairs) !== count($chart['series'])) return;
+        $captions = array_column($pairs,'description');
+        if ($labelsOnly($page['notes'] ?? '')) $page['notes'] = '';
+        if (!$fields) return;
+        $groups = array_chunk($captions,(int)ceil(count($captions)/count($fields)));
+        $layout = PptCatalogSlide::mapLayout($layout,static function (array $node,string $id) use ($fields,$groups): array {
+            $index = array_search($id,$fields,true);
+            if ($index === false || !isset($groups[$index])) return $node;
+            $copy = implode("\n",$groups[$index]);
+            if (mb_strlen($copy) > ($node['max_length'] ?? 120)) return $node;
+            self::write($node,$copy);
+            return $node;
         });
     }
 

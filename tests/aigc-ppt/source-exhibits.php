@@ -122,3 +122,32 @@ $check(PptSourceExhibits::standard($originalChart,$many,$instructions,['summary'
 $bound=PptSourceExhibits::standard($originalChart,$many,$instructions,$approved);
 $check(array_column($bound['elements'][0]['children'] ?? [],'type')===['chart','table']);
 $check(PptSourceExhibits::standard($bound,$many,$instructions,$approved)===$bound);
+
+// Independently bound queue results can contain a source table or two views of one series.
+$raw="区域\t周一\t周二\n甲馆（人）\t0\t31\n乙馆（人）\t25\t16";
+$page=['title'=>'登记记录','summary'=>$raw,'layout'=>'table'];
+$both='使用图表和原表';
+$pair=PptSourceExhibits::pair($page,$raw,$both);
+$tab=\app\common\service\app\aigc_ppt\PptCatalogSlide::fillTable(
+    ['type'=>'table','size'=>['width'=>850,'height'=>310]],$pair['table']);
+$rebind=static fn(array $items)=>PptSourceExhibits::standard(['elements'=>$items],$raw,$both,$page);
+$fixed=$rebind([$tab]);
+$check($fixed['elements'][0]['type']==='group' && $fixed===$rebind($fixed['elements']));
+$check($fixed['elements'][0]['children'][1]['rows'][0][1]['runs'][0]['text']==='0');
+$tab['rows'][0][1]['runs'][0]['text']='11';
+$check($rebind([$tab])['elements']===[$tab]);
+$plot=['type'=>'chart','size'=>['width'=>520,'height'=>420]]+$pair['chart'];
+$small=array_replace($plot,['size'=>['width'=>180,'height'=>165],'chart_type'=>'horizontal_bar']);
+$check($rebind([$plot,$small])['elements'][0]['type']==='group');
+$small['series'][0]['values'][0]=4;
+$check($rebind([$plot,$small])['elements']===[$plot,$small]);
+$info=['type'=>'text','name'=>'intro_paragraph','runs'=>[['text'=>"周一\n周二\n甲馆（人）\n乙馆（人）"]]];
+$head=['type'=>'text','name'=>'section_heading','runs'=>[['text'=>'']]];
+$draft=['title'=>$page['title'],'presenton_layout'=>['id'=>'summary','elements'=>[$head,$plot,$info]]];
+$finish=static fn($p)=>\app\common\service\app\aigc_ppt\PptCatalogNarrative::completePage($p,$page,$raw,[$raw],true);
+$improved=$finish($draft);
+$check($improved['presenton_layout']['elements'][0]['runs'][0]['text']===$page['title']);
+$check(str_contains($improved['presenton_layout']['elements'][2]['runs'][0]['text'],'周一为0'));
+$check($finish($improved)===$improved);
+$draft['object_edits']=['manual'];
+$check($finish($draft)===$draft);

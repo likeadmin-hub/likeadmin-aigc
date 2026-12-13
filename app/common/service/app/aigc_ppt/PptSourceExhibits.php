@@ -278,18 +278,36 @@ final class PptSourceExhibits
         $source = self::pageSource($page, $source);
         $table=PptStandardEvidence::catalogTable('', $source, 12, 9);
         if (!$table) return $layout;
-        $alreadyBound=false;
-        $charts=[];
-        PptCatalogSlide::mapLayout($layout,static function (array $node) use (&$alreadyBound,&$charts): array {
-            if ($node['type']==='table' && !empty($node['rows'])) $alreadyBound=true;
+        $tables=$charts=[];
+        PptCatalogSlide::mapLayout($layout,static function (array $node) use (&$tables,&$charts): array {
+            if ($node['type']==='table' && empty($node['decorative'])) $tables[]=$node;
             if ($node['type']==='chart' && empty($node['decorative'])) $charts[]=$node;
             return $node;
         });
-        if ($alreadyBound) return $layout;
-        // Older workers can finish with a single chart and no table slot.
-        // Split that frame only if its plotted axes and all values exactly
-        // cover the source matrix. Keep the chart's original orientation.
-        if (count($charts)===1 && self::partition($charts[0],$table)) {
+        // A queued worker can return just the table. Split only an exact,
+        // complete copy of the reviewed matrix, never an edited subset.
+        if ($tables) {
+            if ($charts || count($tables)!==1 || !self::partition($tables[0],$table)) return $layout;
+            $rows=[$tables[0]['columns'] ?? []];
+            foreach ($tables[0]['rows'] ?? [] as $row) $rows[]=$row['cells'] ?? $row;
+            foreach ($rows as &$line) {
+                $line=array_map(static fn($cell)=>is_array($cell)
+                    ? implode('',array_column($cell['runs'] ?? [],'text')) : (string)$cell,$line);
+            }
+            unset($line);
+            if ($rows!==$table) return $layout;
+            return self::bind($layout,self::pair($page,$source,$instructions));
+        }
+        // Multiple plots can repeat the same matrix in different orientations.
+        // Split the largest eligible frame only when all series are identical.
+        if (count($charts)>1) {
+            foreach ($charts as $other) {
+                if (($other['categories'] ?? [])!==($charts[0]['categories'] ?? [])
+                    || ($other['series'] ?? [])!==($charts[0]['series'] ?? [])) return $layout;
+            }
+            if (!self::pair($page,$source,$instructions)) return $layout;
+        }
+        if ($charts && array_filter($charts,static fn(array $chart): bool => (bool)self::partition($chart,$table))) {
             $chart=$charts[0];
             $series=$chart['series'] ?? [];
             $labels=array_column($series,'name');
