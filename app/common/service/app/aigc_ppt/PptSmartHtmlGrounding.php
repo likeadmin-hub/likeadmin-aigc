@@ -190,7 +190,10 @@ REGEX;
             $extra = $strict && (preg_match('/(?:以应对|从而|以便|旨在|预计|计划中|待执行|将(?:在|根据|于)|针对.{1,30}需求|下(?:月|周|季度).{0,16}(?:反馈|实施|发布))/u',$line)
                 || (mb_strlen($line)>22 && preg_match('/[。！？]$/uD',$line)));
             if (!$meta && !$foreign && !$extra) continue;
-            if ($meta && preg_match('/[:：]\s*$/u',$line) && $node->parentNode->childNodes->length>1) continue;
+            if ($meta && preg_match('/[:：]\s*$/u',$line)) {
+                $value=trim(mb_substr(trim($node->parentNode->textContent),mb_strlen($line)));
+                if ($value!=='' && str_contains($facts,self::canonical($value))) continue;
+            }
             $node->parentNode->removeChild($node);
             $changed=true;
         }

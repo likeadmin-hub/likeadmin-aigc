@@ -5,7 +5,7 @@ require dirname(__DIR__,2).'/vendor/autoload.php';
 $source="分类\t春季\t秋季\n入库（件）\t73\t106\n出库（件）\t58\t94";
 $instructions='只使用原始资料，中文，图表与数据表同时保留。';
 $check=static function(bool $result): void { if (!$result) throw new RuntimeException('Source exhibit mismatch'); };
-$html='<section data-slide-type="content"><h2>春季与秋季数据对比</h2><div class="flex-1"></div><div class="border rounded-lg"></div><p>数据来源：行业白皮书</p></section>';
+$html='<section data-slide-type="content"><h2>春季与秋季数据对比</h2><div class="flex-1"></div><div class="border rounded-lg overflow-hidden"></div><p>数据来源：行业白皮书</p></section>';
 $smart=PptSmartHtmlGrounding::apply($html,$source,1,$instructions);
 $check(str_contains($smart,'<canvas') && str_contains($smart,'<table') && !str_contains($smart,'白皮书'));
 $check(str_contains($smart,'[73,106]') && str_contains($smart,'[58,94]'));
@@ -20,6 +20,8 @@ $layout=['elements'=>[
 $check(PptSourceExhibits::standard($layout,$source,'')===$layout);
 $result=PptSourceExhibits::standard($layout,$source,$instructions);
 $check($result['elements'][1]['rows'][0]['cells'][2]['runs'][0]['text']==='106');
+$page=['presenton_layout'=>$layout,'figures'=>[]];
+\app\common\service\app\aigc_ppt\PptCanvasLayout::apply($page,json_encode($layout),json_encode($result),null);
 $targets=PptCatalogEditAgent::target(['presenton_layout'=>$layout],'catalog-scope:elements.1');
 $check(array_keys($targets)===['elements.1.runs.0.text']);
 echo "Source exhibits and element scopes passed\n";

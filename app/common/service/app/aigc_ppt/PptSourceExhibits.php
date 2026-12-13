@@ -52,7 +52,7 @@ final class PptSourceExhibits
                     $weights=array_map(static fn($a,$b)=>max(4,mb_strwidth($a),mb_strwidth($b))+2,$rows[0],$rows[$index]);
                     $font=min(18,(int)floor($width*1.6/array_sum($weights)),(int)floor($height/3.6));
                     if ($font<12) continue;
-                    $cells=static fn(array $data)=>array_map(static fn($v)=>['runs'=>[['text'=>$v]],'alignment'=>'center'],$data);
+                    $cells=static fn(array $data)=>array_map(static fn($v)=>['runs'=>[['text'=>$v]]],$data);
                     $caption=array_intersect_key($caption,array_flip(['position','size','rotation','name','id']))+[
                         'type'=>'table','columns'=>$cells($rows[0]),'rows'=>[['cells'=>$cells($rows[$index])]],
                         'column_widths'=>$weights,'font'=>['family'=>'Arial','size'=>$font,'color'=>$chart['text_color'] ?? '#172033']
@@ -86,7 +86,7 @@ final class PptSourceExhibits
         $slots=[];
         foreach ($xpath->query('.//div[not(*) and not(normalize-space()) and not(@aria-hidden) and not(@data-decorative)]',$root) as $node) {
             $class=$node->getAttribute('class');
-            if (preg_match('/\b(?:absolute|fixed|hidden|invisible)\b/',$class)) continue;
+            if (preg_match('/(?:^|\s)(?:absolute|fixed|hidden|invisible)(?:\s|$)/',$class)) continue;
             if (preg_match('/\b(?:flex-1|grow|h-\[|min-h-|h-full|aspect-)/',$class)) $slots['chart'][]=$node;
             elseif (preg_match('/\b(?:overflow-hidden|overflow-auto|border|rounded-|shadow-)/',$class)) $slots['table'][]=$node;
         }
