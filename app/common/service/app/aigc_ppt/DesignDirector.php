@@ -1,0 +1,116 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_ppt;
+
+/** Give the visual reviewer a common frame of reference across otherwise independent batches. */
+final class DesignDirector
+{
+    public const DIRECT='按实际受众和任务定设计语言，选两个真正不同的构图方向，给出具体取舍。每页 pages 增加 family，从 focal、split、steps、matrix、comparison、evidence、illustration 中选。标题和网格要形成秩序，但不要把每页都做成同一种卡片。禁止在 reason 或 note 中直接引用内置字段名。';
+    public const LAYOUT='director 指定本页的阅读任务、全稿已出现的版式与相邻页层级。按内容设计两个区别明显的候选布局，避免仅换颜色。构图要有明确的视觉主体，勿强塞卡片。标题、正文、图示要有层级，有意义的留白可保留，整页压在一个角落则必须调整。数据、素材、用户原话和 required_keys 优先。';
+    public const REVIEW='全稿缩略信息用于对照不同页面的节奏与层级，只评价截图中实际可见的页面。检查相邻页是否重复、标题是否换行生硬、主次是否清楚、图表是否有阅读空间。列表、分节和封面允许不同重心。页码一定读取 numbers 而非图片次序。输出意见时用「本页」「排版要求」等自然用语，不要透露输入字段名称或技术术语。';
+
+    public static function map(array $c,array $out): array
+    {
+        $requested=[];
+        foreach ((array)($out['pages']??[]) as $frame) {
+            if (!is_array($frame)||!is_int($frame['page']??null)) continue;
+            $family=$frame['family']??'';
+            if (in_array($family,['focal','split','steps','matrix','comparison','evidence','illustration'],true)) $requested[$frame['page']]=$family;
+        }
+        $result=[];
+        foreach ($c['plan'] as $i=>$page) {
+            $n=$i+1;$task=WorkPlan::task($c,$n);
+            $result[$n]=!empty($page['rows'])?'evidence':(!empty($c['design']['scenes'][$n])?'illustration':
+                ($requested[$n]??self::family($task['intent'])));
+        }
+        return $result;
+    }
+
+    private static function family(string $intent): string
+    {
+        return match($intent) {
+            'action','sequence'=>'steps','comparison'=>'comparison','opening'=>'focal','evidence'=>'evidence',default=>'split'
+        };
+    }
+
+    public static function instruction(array $c,int $n): array
+    {
+        $task=WorkPlan::task($c,$n);
+        $family=$c['director'][$n]??self::family($task['intent']);
+        if (isset($task['layout_updates'])&&!in_array($family,['evidence','illustration'],true)&&
+            ($c['page_tasks'][$n-1]['intent']??'')!==$task['intent']) $family=self::family($task['intent']);
+        $map=$c['rhythm']??[];
+        $neighbors=[];
+        foreach ([$n-2,$n-1,$n+1,$n+2] as $id) if (isset($map[$id])) $neighbors[$id]=$map[$id];
+        $focus=match($family) {
+            'steps'=>'行动或教学步骤按先后排列，动词清楚、行距充足，避免大块底板。',
+            'comparison'=>'对照项共享基线、尺度和阅读顺序，差异突出，避免平均切成几张卡片。',
+            'matrix'=>'按行列建立关联，保持相同语义对齐，避免密集边框。',
+            'evidence'=>'以原生数据对象为中心，预留长标签空间。结论解释证据，不重复数字。',
+            'illustration'=>'图像承担叙事，文字让开主体，不要在图位叠加冗余图形。',
+            'focal'=>'只突出最值得记住的一句话，以尺度和空间区分证据与结论。',
+            default=>'依据内容长短组织不等宽区域，保持视觉重心和对齐关系。'
+        };
+        return ['family'=>$family,'focus'=>$focus,'neighbors'=>$neighbors,'requested_style'=>$task['layout_updates']??[]];
+    }
+
+    /** Measure visible content rather than decoration, using percentages of the 1280 x 720 canvas. */
+    public static function profile(array $s): array
+    {
+        $title=0;$body=[];$columns=[];$media=[];$right=$bottom=0;$left=1280;$top=720;
+        foreach ($s['objects'] as $o) {
+            if ($o['kind']==='shape'&&($o['name']??'')!=='配图') continue;
+            [$x,$y,$w,$h]=$o['box'];
+            if ($o['kind']==='text') {
+                $size=$o['fontSize']??28;
+                $span=min($w,max($size,mb_strwidth($o['text'])*.59*$size));
+                $x+=($w-$span)*match($o['align']??'left') {'right'=>1,'center'=>.5,default=>0};
+                $w=$span;
+                if (($o['name']??'')==='heading') $title=$size;
+                else { $body[]=$size;$columns[]=(int)floor($x/256); }
+            } else $media[]=$o['kind'];
+            $left=min($left,$x);$right=max($right,$x+$w);$top=min($top,$y);$bottom=max($bottom,$y+$h);
+        }
+        sort($body);sort($columns);
+        $shape=($media[0]??(count(array_unique($columns))>1?'columns':'stack')).'-'.min(5,count($body));
+        return ['layout'=>$shape,'title'=>$title,'body'=>$body[intdiv(count($body),2)]??0,
+            'width'=>(int)round(max(0,$right-$left)/12.8),'height'=>(int)round(max(0,$bottom-$top)/7.2),
+            'background'=>strtolower($s['background']??'#ffffff')];
+    }
+
+    /** An aesthetic preference only breaks structural ties. It is never an editing authorization. */
+    public static function penalty(array $s,array $rules): int
+    {
+        if (empty($rules['intent'])) return 0;
+        $m=self::profile($s);$cost=0;
+        if (empty($rules['fixed_column'])&&$m['body']>0) {
+            if ($m['width']<48&&$m['height']<66) $cost+=4;
+            if ($m['height']<39&&count($s['objects'])>3) $cost+=2;
+        }
+        if (empty($rules['fixed_size'])&&$m['body']&&$m['title']&&$m['title']<$m['body']*1.4) ++$cost;
+        $neighbors=$rules['neighbors']??[];
+        if (count($neighbors)>=2&&count(array_unique(array_column($neighbors,'layout')))===1&&
+            reset($neighbors)['layout']===$m['layout']) $cost+=2;
+        return $cost;
+    }
+
+    /** Keep safe modifications even when a different page in the batch fails geometry validation. */
+    public static function revise(array $slides,array $changes,array $constraints): array
+    {
+        $result=['slides'=>$slides,'changes'=>[],'rejected'=>[]];
+        $changes=array_slice($changes,0,50);
+        foreach ($slides as $i=>$s) {
+            $keys=array_column($s['objects'],'object_id');
+            $ops=array_values(array_filter($changes,static fn($op)=>is_array($op)&&in_array($op['object_id']??null,$keys,true)));
+            if (!$ops) continue;
+            $id=$s['slide_id'];$rules=$constraints[$id]??[];
+            try { $new=VisualCheck::revise([$s],$ops); } catch (\InvalidArgumentException) { $new=[]; }
+            if (!$new||DesignReview::regression($s,$new['slides'][0],$rules)) {
+                $result['rejected'][]=$id;continue;
+            }
+            $result['slides'][$i]=$new['slides'][0];
+            array_push($result['changes'],...$new['changes']);
+        }
+        return $result;
+    }
+}

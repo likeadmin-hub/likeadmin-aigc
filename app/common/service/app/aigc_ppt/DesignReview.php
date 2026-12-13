@@ -66,7 +66,7 @@ final class DesignReview
         $options=[];
         foreach ($slides as $i=>$s) {
             $issues=self::signals($s,$constraints);
-            $options[$i]=['cost'=>self::cost($issues),'blocked'=>Composition::obscured($s)];
+            $options[$i]=['cost'=>self::cost($issues)*10+DesignDirector::penalty($s,$constraints),'blocked'=>Composition::obscured($s)];
         }
         return AgentKernel::choose($options,$preferred);
     }
@@ -196,6 +196,10 @@ final class DesignReview
             $o=$trial['objects'][$i];
             $o['box']=array_slice($geometry,0,4);
             $o['fontSize']=$geometry[4];
+            if ($i!==$head&&$i!==$sub) {
+                // Long headings can fit only after shrinking. Keep the supporting copy subordinate.
+                $o['fontSize']=min($o['fontSize'],max(26,(int)floor($trial['objects'][$head]['fontSize']/1.67)));
+            }
             if ($topHeavy) {
                 $o['align']='left';
                 if ($i!==$head) $o['color']='#12355B';

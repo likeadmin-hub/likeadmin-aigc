@@ -189,6 +189,9 @@ final class StudioWorker
                         foreach ($doc['slides'] as $i=>$slide) $doc['slides'][$i]=$revised[$slide['slide_id']]??$slide;
                         $doc=Deck::check($doc,$r['policy']['max_pages'],Assets::imageIds($t,$u,$doc),$b['document']);
                         Projects::write($b,$doc,$patch['action']??'visual_revision');
+                        foreach ($doc['slides'] as $i=>$slide) if (isset($revised[$slide['slide_id']])) {
+                            $c['rhythm'][$i+1]=DesignDirector::profile($slide);
+                        }
                         $c['audits'][array_key_last($c['audits'])]['applied']=$patch['count'];
                         AgentKernel::record($c['kernel'],'review','applied',end($c['audits'])['pages'],$patch['count']);
                     } else $c['warnings'][]='审稿期间文稿已变化，已保留最新编辑';
@@ -412,13 +415,14 @@ final class StudioWorker
                 }
                 $images=$p['no_art']?[]:array_values($c['images']??[]);
                 $budget=$p['no_art']||!empty($c['skip_images'])?0:$p['images'];
-                $out=self::ask($r,'layout',CreativeDirection::DIRECT."\n".PptPlanner::BRIEF,[
+                $out=self::ask($r,'layout',CreativeDirection::DIRECT."\n".PptPlanner::BRIEF."\n".DesignDirector::DIRECT,[
                     'brief'=>$brief,'answer'=>$c['answer']??'','story'=>$story,'image_limit'=>$budget,
                     'uploaded_images'=>count($images),'material'=>mb_substr($c['facts']??'',0,2500)
                 ],min(12000,1400+220*count($story)));
                 $c['design']=CreativeDirection::select($out,count($story),$budget,$images);
                 $c['direction']=$c['design']['direction'];
                 PptPlanner::init($c,$out);
+                $c['director']=DesignDirector::map($c,$out);
                 $message=Collaboration::progressMessage(['message'=>$c['direction']['reason']],$c['facts']??'');
                 if ($message!==''&&mb_strlen($message)>8) $c['chat'][]=['role'=>'assistant','text'=>$message];
                 return 'compose';
@@ -441,7 +445,9 @@ final class StudioWorker
                     if (preg_match('/(?:不用|不要|取消|改用)[^，。]{0,6}深[蓝藍]/u',$update)) unset($rules['navy']);
                     $rules=DesignReview::constraints($update)+$rules;
                 }
-                $layoutInput=['page_task'=>$task,'page'=>$i+1,'total'=>count($c['plan']),'direction'=>$c['direction']??[],
+                $briefing=DesignDirector::instruction($c,$i+1);
+                $rules['neighbors']=$briefing['neighbors'];
+                $layoutInput=['director'=>$briefing,'page_task'=>$task,'page'=>$i+1,'total'=>count($c['plan']),'direction'=>$c['direction']??[],
                     'composition'=>$c['design']['frames'][$i+1]??$page['visual']??'','scene'=>$scene['scene']??'',
                     'media'=>($scene?['photo'=>$scene['scene']]:[])+($page['rows']?['data'=>$page['rows']]:[]),
                     'copy'=>CreativeDirection::copy($page),'rows'=>$page['rows'],'style'=>$style,
@@ -461,7 +467,7 @@ final class StudioWorker
                     if ($page['rows']) $layoutInput['data_rule']='数据由原生对象承载，不再用 shape 模拟额外的柱形。';
                     $layoutInput['required_keys']=array_merge(array_keys($refs),array_keys($layoutInput['media']));
                     $layoutInput['requirement']='对象数组第一项逐字使用 required_keys 中的键。示例 ["t1",64,48,1120,128,56,"#122333",700,"left","sans"]。不得把文字本身当键。';
-                    $out=self::ask($r,'layout',Composition::RULES."\npage_task 的 intent 决定阅读路径。开场优先用大标题、关键信息和有意义的留白，不要无意义的圆、菱形和箭头占位。投影时标题建议至少44px，正文建议至少26px，保证阅读顺序，避免整组文案堆在左侧。layout_updates 是后续页排版的新要求，冲突时以后者为准。只作用于版式，不能当作数据或新文案。required_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
+                    $out=self::ask($r,'layout',Composition::RULES."\n".DesignDirector::LAYOUT."\npage_task 的 intent 决定阅读路径。开场优先用大标题、关键信息和有意义的留白，不要无意义的圆、菱形和箭头占位。投影时标题建议至少44px，正文建议至少26px，保证阅读顺序，避免整组文案堆在左侧。layout_updates 是后续页排版的新要求，冲突时以后者为准。只作用于版式，不能当作数据或新文案。required_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
                 } catch (InvalidArgumentException $e) {
                     if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
                     $out=[];
@@ -499,6 +505,7 @@ final class StudioWorker
                 }
                 unset($c['first_layout'],$c['correction']);
                 $c['page_constraints'][$layout['slide']['slide_id']]=$rules;
+                $c['rhythm'][$i+1]=DesignDirector::profile($layout['slide']);
                 $c['append']=$layout['slide'];
                 if (($layout['options']??0)>1) AgentKernel::record($c['kernel'],'layout','compared',[$i+1],$layout['options']);
                 if ($layout['repairs']) AgentKernel::record($c['kernel'],'layout','repaired',[$i+1],$layout['repairs']);
@@ -652,12 +659,12 @@ final class StudioWorker
         if ($vision) {
             $frames=$proofs=[];
             foreach ([$original,...array_column($drafts,'slide')] as $n=>$frame) {
-                $frames[]=['index'=>$n,'risks'=>array_merge(Composition::signals($frame),ArtDirection::inspect($frame))];
+                $frames[]=['index'=>$n,'profile'=>DesignDirector::profile($frame),'risks'=>array_merge(Composition::signals($frame),ArtDirection::inspect($frame))];
                 $proofs[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$frame);
             }
             try {
-                $verdict=self::ask($r,'vision',Composition::JUDGE,[
-                    'frames'=>$frames,'instruction'=>$manual?$c['instruction']:$c['reflow_note'],
+                $verdict=self::ask($r,'vision',Composition::JUDGE."\n".DesignDirector::REVIEW,[
+                    'frames'=>$frames,'numbers'=>[$i+1],'director'=>$manual?[]:DesignDirector::instruction($c,$i+1),'instruction'=>$manual?$c['instruction']:$c['reflow_note'],
                     'direction'=>$c['design']['direction']??[],'language'=>$b['brief']['language'],'user_style'=>$style
                 ],900,[],[],$proofs);
             } catch (InvalidArgumentException $e) {
@@ -750,13 +757,14 @@ final class StudioWorker
         }
         $input=['language'=>$b['brief']['language'],'direction'=>$c['direction'],'story'=>array_column($c['plan'],'title'),
             'numbers'=>$numbers,'pages'=>VisualCheck::pages($slides),
+            'deck_profiles'=>$c['rhythm']??[],'families'=>$c['director']??[],
             'page_guidance'=>$c['guides']??[],'user_style'=>$b['brief']['style']??'','design_checks'=>array_map(static fn($s)=>DesignReview::signals($s,$c['page_constraints'][$s['slide_id']]??$c['constraints']??[]),$slides)];
         if ($feedback!=='') $input['previous_rejection']=$feedback;
         if ($verify) $input+=['prior'=>$draft['note'],'changes'=>$draft['changes']];
         $screens=[];
         foreach ($slides as $slide) $screens[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$slide);
         $guidance="\npage_guidance 是从指定页开始的追加排版要求，不影响之前页面。检查内容重心、阅读顺序、表格和结论的关系，优先去掉无意义的装饰。";
-        $out=self::ask($r,'vision',($verify?VisualCheck::VERIFY:VisualCheck::CHECK).$guidance,$input,1800,[],[],$screens);
+        $out=self::ask($r,'vision',($verify?VisualCheck::VERIFY:VisualCheck::CHECK).$guidance."\n".DesignDirector::REVIEW,$input,1800,[],[],$screens);
         $note=trim(Deck::text($out['note']??'',800));
         if (is_array($out['rebuild']??null)) $out['changes']??=[];
         if ($note===''||($verify?!is_bool($out['accept']??null):!is_array($out['changes']??null))) {
@@ -770,7 +778,9 @@ final class StudioWorker
                 $queue=[];
                 foreach ($slides as $i=>$s) {
                     $signals=Composition::signals($s);
-                    if (in_array($numbers[$i],$targets)||count($signals)>=2||in_array('多个近似等大的文字卡片',$signals,true)) {
+                    $rules=$c['page_constraints'][$s['slide_id']]??[];
+                    $unbalanced=DesignDirector::penalty($s,$rules)>=4&&count($s['objects'])>=4;
+                    if ($unbalanced||in_array($numbers[$i],$targets)||count($signals)>=2||in_array('多个近似等大的文字卡片',$signals,true)) {
                         $queue[$s['slide_id']]=DesignReview::priority($s,$c['page_constraints'][$s['slide_id']]??$c['constraints']??[]);
                     }
                 }
@@ -791,15 +801,13 @@ final class StudioWorker
                 }
             }
             if (!$out['changes']) return $next;
-            $revised=VisualCheck::revise($slides,$out['changes']);
-            if ($revised) foreach ($revised['slides'] as $k=>$candidate) {
-                if (DesignReview::regression($slides[$k],$candidate,$c['page_constraints'][$candidate['slide_id']]??$c['constraints']??[])) { $revised=[];break; }
+            $revised=DesignDirector::revise($slides,$out['changes'],$c['page_constraints']??[]);
+            if ($revised['rejected']) {
+                $rejected=array_map(static fn($id)=>$numbers[array_search($id,array_column($slides,'slide_id'),true)],$revised['rejected']);
+                AgentKernel::record($c['kernel'],'review','retained',$rejected);
+                $c['warnings'][]='第'.implode('、',$rejected).'页的修改未通过安全或排版检查，已保留原稿';
             }
-            if (!$revised) {
-                AgentKernel::record($c['kernel'],'review','retained',$numbers);
-                $c['warnings'][]='第'.implode('、',$numbers).'页的修改未通过安全或排版检查，已保留原稿';
-                return $next;
-            }
+            if (!$revised['changes']) return $next;
             $modified=array_unique(array_column($revised['changes'],'slide_id'));
             $subset=$subsetNumbers=[];
             foreach ($revised['slides'] as $n=>$slide) {

@@ -204,6 +204,7 @@ check(!\app\common\service\app\aigc_ppt\Composition::dataFits($fake)&&
     'reject duplicate decorative bars and tables smaller than their readable minimum');
 
 require_once "$root/app/common/service/agent/AgentKernel.php";
+require_once "$root/app/common/service/app/aigc_ppt/DesignDirector.php";
 require_once "$root/app/common/service/app/aigc_ppt/DesignReview.php";
 use app\common\service\agent\AgentKernel;
 use app\common\service\app\aigc_ppt\DesignReview;
@@ -409,3 +410,19 @@ foreach ([1,3,2,4,5] as $n) {
     if ($n===2) check(array_column($ctx['publish'],'slide_id')===['s2','s3'],'join prepared pages in presentation order');
 }
 check($ctx['cursor']===5&&empty($ctx['agenda']['held']),'complete each layout once');
+
+use app\common\service\app\aigc_ppt\DesignDirector;
+$two=[];
+foreach (['left','right'] as $id) {
+    $two[]=['slide_id'=>$id,'background'=>'#FFFFFF','notes'=>'','objects'=>[
+        ['kind'=>'text','object_id'=>'o'.$id,'name'=>'heading','text'=>'观察','box'=>[50,70,450,110],'fontSize'=>46,'color'=>'#12355B'],
+        ['kind'=>'text','object_id'=>'t'.$id,'text'=>'讲述观察','box'=>[50,260,600,80],'fontSize'=>28,'color'=>'#12355B']]];
+}
+$joint=DesignDirector::revise($two,[['object_id'=>'oleft','set'=>['box'=>[50,254,450,70]]],['object_id'=>'tright','set'=>['bold'=>true]]],[]);
+check($joint['rejected']===['left']&&$joint['slides'][0]===$two[0]&&!empty($joint['slides'][1]['objects'][1]['bold']),'quarantine an overlapping page without losing a good change on a different page');
+$compressed=['background'=>'#FFFFFF','objects'=>[]];
+foreach (['下一步先验证“在哪一步、什么情况下停下”','先补证据，再决定要改什么。','记录每一步未继续的人数与场景','访谈停在不同步骤的用户','重复观察，确认现象是否稳定'] as $i=>$text) {
+    $compressed['objects'][]=['kind'=>'text','name'=>$i?'':'heading','text'=>$text,'fontSize'=>$i?24:56,'box'=>$i?[120,260+$i*47,720,40]:[80,100,720,160],'color'=>'#12355B'];
+}
+$rule=['white'=>true,'intent'=>'action','subheading'=>'先补证据，再决定要改什么。'];
+check(DesignReview::style($compressed,$rule)>0&&DesignDirector::profile($compressed)['layout']==='columns-4'&&!ArtDirection::inspect($compressed),'reconcile long titles and list hierarchy when distributing a closing slide');
