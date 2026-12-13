@@ -467,7 +467,7 @@ final class StudioWorker
                     if ($page['rows']) $layoutInput['data_rule']='数据由原生对象承载，不再用 shape 模拟额外的柱形。';
                     $layoutInput['required_keys']=array_merge(array_keys($refs),array_keys($layoutInput['media']));
                     $layoutInput['requirement']='对象数组第一项逐字使用 required_keys 中的键。示例 ["t1",64,48,1120,128,56,"#122333",700,"left","sans"]。不得把文字本身当键。';
-                    $out=self::ask($r,'layout',Composition::RULES."\n".DesignDirector::LAYOUT."\npage_task 的 intent 决定阅读路径。开场优先用大标题、关键信息和有意义的留白，不要无意义的圆、菱形和箭头占位。投影时标题建议至少44px，正文建议至少26px，保证阅读顺序，避免整组文案堆在左侧。layout_updates 是后续页排版的新要求，冲突时以后者为准。只作用于版式，不能当作数据或新文案。required_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象，表格包含表头每行至少预留 42 像素，表格要完整可见，不要挤到页脚。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
+                    $out=self::ask($r,'layout',Composition::RULES."\n".DesignDirector::LAYOUT."\npage_task 的 intent 决定阅读路径。开场优先用大标题、关键信息和有意义的留白，不要无意义的圆、菱形和箭头占位。超过四个字的短句不要放进小气泡。投影时标题建议至少44px，正文建议至少26px，保证阅读顺序，避免整组文案堆在左侧。layout_updates 是后续页排版的新要求，冲突时以后者为准。只作用于版式，不能当作数据或新文案。required_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象，表格包含表头每行至少预留 42 像素，表格要完整可见，不要挤到页脚。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
                 } catch (InvalidArgumentException $e) {
                     if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
                     $out=[];
@@ -503,6 +503,22 @@ final class StudioWorker
                 }
                 if ($first=$c['first_layout']??null) {
                     if (DesignReview::rank([$first['slide'],$layout['slide']],$rules,1)===0) $layout=$first;
+                }
+                // Both model attempts can agree on a layout that still clips the approved text.
+                // Compare one local editable alternative; never send a third layout request.
+                if (isset($c['correction'])&&array_intersect(ArtDirection::inspect($layout['slide']),
+                    ['文字可能溢出','内容可能重叠','前景图形可能遮挡文字'])) {
+                    try {
+                        $safe=ArtDirection::recover($page,(bool)$scene,$image,$c['direction']??[]);
+                        $safe['repairs']=DesignReview::style($safe['slide'],$rules)+StudioCheck::repair($safe['slide']);
+                        $safe['warnings']=ArtDirection::inspect($safe['slide']);
+                        if (!$safe['warnings']&&DesignReview::rank([$layout['slide'],$safe['slide']],$rules,0)===1) {
+                            $layout=$safe;
+                            $c['warnings'][]='第'.($i+1).'页存在遮挡风险，已改用可编辑版式保留原文和素材。';
+                        }
+                    } catch (InvalidArgumentException) {
+                        // Keep the checked candidate and its warnings when recovery cannot fit all copy.
+                    }
                 }
                 unset($c['first_layout'],$c['correction']);
                 $c['page_constraints'][$layout['slide']['slide_id']]=$rules;

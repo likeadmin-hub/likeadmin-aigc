@@ -145,6 +145,56 @@ final class DesignDirector
         return 2;
     }
 
+    /** Move a group of unreadable bubble labels into an unused horizontal band. */
+    public static function rescueLabels(array &$slide,array $rules): int
+    {
+        if (empty($rules['intent'])||!empty($rules['fixed_size'])||!empty($rules['fixed_column'])) return 0;
+        $pairs=[];$skip=[];$tiny=0;
+        foreach ($slide['objects'] as $i=>$o) {
+            if (!empty($o['manual_fields'])||!empty($o['locked'])||!empty($o['rotation'])||!empty($o['group'])) return 0;
+            if ($o['kind']!=='text'||($o['name']??'')==='heading'||mb_strlen($o['text'])<4) continue;
+            $back=$slide['objects'][$i-1]??[];
+            if (($back['geometry']??'')!=='ellipse'||!empty($back['source'])||($back['name']??'')==='配图') continue;
+            [$x,$y,$w,$h]=$back['box'];[$a,$b,$c,$d]=$o['box'];
+            if ($w>180||$h>180||$a<$x||$b<$y||$a+$c>$x+$w||$b+$d>$y+$h) continue;
+            if (($o['fontSize']??28)<18) ++$tiny;
+            $pairs[$i]=$x;$skip[$i-1]=$skip[$i]=true;
+        }
+        $n=count($pairs);
+        if ($tiny<2||$n<2||$n>4) return 0;
+        $occupied=[];
+        foreach ($slide['objects'] as $i=>$o) {
+            if (isset($skip[$i])) continue;
+            [, $y,$w,$h]=$o['box'];
+            if ($i===0&&$w>=1279&&$h>=719&&$o['kind']==='shape') continue;
+            $occupied[]=[$y,$y+$h];
+        }
+        sort($occupied);
+        $start=40;$space=0;$row=0;
+        foreach ([...$occupied,[680,680]] as [$y,$end]) {
+            if ($y-$start>$space) { $space=$y-$start;$row=$start; }
+            $start=max($start,$end);
+        }
+        if ($space<112) return 0;
+        $trial=$slide;
+        $step=(int)floor(1176/$n);$y=$row+floor(($space-88)/2);
+        $ink=ArtDirection::ink($slide['background']??'#FFFFFF');
+        asort($pairs,SORT_NUMERIC);
+        foreach (array_keys($pairs) as $k=>$i) {
+            $x=64+$step*$k;
+            $o=$trial['objects'][$i];$o['box']=[$x+32,$y,$step-56,88];$o['align']='left';
+            $o['fontSize']=30;ArtDirection::fitText($o);
+            if ($o['fontSize']<24) return 0;
+            if (ArtDirection::contrast($slide['background']??'#FFFFFF',$o['color']??$ink)<4.5) $o['color']=$ink;
+            $trial['objects'][$i]=$o;
+            $trial['objects'][$i-1]['box']=[$x,$y+8,16,16];
+            $trial['objects'][$i-1]['fill']=$o['color']??$ink;
+        }
+        if (ArtDirection::inspect($trial)||DesignReview::regression($slide,$trial,$rules)) return 0;
+        $slide=$trial;
+        return 2*$n;
+    }
+
     /** Give the captions of a single wide illustration a distinct reading band. */
     public static function captions(array &$slide,array $rules): int
     {

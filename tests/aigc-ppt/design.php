@@ -468,3 +468,12 @@ check(DesignDirector::captions($art,['intent'=>'sequence'])===5&&$art['objects']
 $line=['objects'=>[['kind'=>'shape','object_id'=>'line','box'=>[198,230,3,268]],['kind'=>'text','box'=>[144,258,760,96],'text'=>'变更目的']]];
 check(DesignDirector::clearRules($line)===1&&$line['objects'][0]['box']===[198,230,3,20]&&$line['objects'][1]['box']===[198,362,3,136]&&
     $line['objects'][1]['object_id']!=='line'&&!DesignDirector::clearRules($line),'avoid drawing thin vertical guides through text and keep both segments editable');
+
+$bubbles=['background'=>'#FFF8E7','objects'=>[['kind'=>'text','box'=>[64,48,600,100],'fontSize'=>56,'name'=>'heading','color'=>'#2D5A3D','text'=>'水洼里的水去哪儿了？']]];
+foreach (['被太阳“收走”了吗？','还是变成了看不见的东西？'] as $j=>$text) {
+    $bubbles['objects'][]=['kind'=>'shape','geometry'=>'ellipse','fill'=>'#FFEADD','box'=>[740+90*$j,80,80,80]];
+    $bubbles['objects'][]=['kind'=>'text','box'=>[750+90*$j,110,60,30],'fontSize'=>14,'text'=>$text,'color'=>'#16242A'];
+}
+$copy=array_column($bubbles['objects'],'text');
+check(in_array('文字可能溢出',ArtDirection::inspect($bubbles),true)&&DesignDirector::rescueLabels($bubbles,['intent'=>'opening'])===4&&
+    $copy===array_column($bubbles['objects'],'text')&&!ArtDirection::inspect($bubbles)&&$bubbles['objects'][4]['fontSize']>=24,'reposition oversized classroom questions without truncation or a paid retry');
