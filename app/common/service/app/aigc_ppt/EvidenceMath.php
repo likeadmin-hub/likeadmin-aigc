@@ -90,11 +90,24 @@ final class EvidenceMath
         return preg_replace_callback('/[^。！？\n]+/u',static function($match)use($labels,$values,&$fixed) {
             $line=$match[0];
             if (!str_contains($line,'[XX]人')) return $line;
-            if (preg_match('/^('.$labels.')(?:比|较)('.$labels.')(多|少)(?:了)?\[XX\]人$/u',$line,$m)) {
-                $diff=$values[$m[1]]-$values[$m[2]];
-                if (!$diff||($diff>0)!==($m[3]==='多')) return $line;
-                ++$fixed;
-                return str_replace('[XX]',(string)abs($diff),$line);
+            // Subject elision is legal only inside one uninterrupted chain of verified comparisons.
+            if (preg_match('/^('.$labels.')(?:比|较)/u',$line)) {
+                $parts=preg_split('/([，,、])/u',$line,-1,PREG_SPLIT_DELIM_CAPTURE);
+                $subject=null;$changed=0;
+                foreach ($parts as $i=>$part) {
+                    if ($i%2) continue;
+                    if (!preg_match('/^('.$labels.')?(?:比|较)('.$labels.')(多|少)(?:了)?(\[XX\]|\d+)人$/u',$part,$m)) return $line;
+                    if ($m[1]!=='') $subject=$m[1];
+                    if ($subject===null) return $line;
+                    $diff=$values[$subject]-$values[$m[2]];
+                    if (!$diff||($diff>0)!==($m[3]==='多')) return $line;
+                    if ($m[4]==='[XX]') {
+                        $parts[$i]=str_replace('[XX]',(string)abs($diff),$part);
+                        ++$changed;
+                    } elseif ((int)$m[4]!==abs($diff)) return $line;
+                }
+                $fixed+=$changed;
+                return implode('',$parts);
             }
             // In a "respectively" statement require the entire ordered list, counts and direction.
             if (!preg_match('/^([^；]+)；('.$labels.')分别(领先|落后)(.+)$/u',$line,$m)) return $line;

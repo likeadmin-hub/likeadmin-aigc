@@ -177,3 +177,9 @@ $chart=ArtDirection::evidence([$comparison,$other],$sample,2);
 check(str_contains($chart[0]['notes'],'[XX]')&&$chart[1]['blocks']===$other['blocks'],'reject reordered inconsistent gaps and cross-page metric guesses');
 check(CreativeDirection::direct(['prompt'=>'一页柱状图，不用表格，不要图片，直接做'],[])&&
     !CreativeDirection::direct(['prompt'=>'一页柱状图，先不用表格，不要图片，直接做'],[]),'explicit table exclusions do not obscure a direct request');
+
+$comparison['blocks']=['甲店比乙店多[XX]人，比丙店多180人','乙店比丙店多[XX]人，甲店比乙店多[XX]人',
+    '甲店比乙店多[XX]人，比丙店多90人','甲店比乙店多[XX]人，成本增加90人'];
+$chain=ArtDirection::evidence([$comparison],$sample,1)[0];
+check($chain['blocks']===['甲店比乙店多90人，比丙店多180人','乙店比丙店多90人，甲店比乙店多90人',
+    $comparison['blocks'][2],$comparison['blocks'][3]]&&$chain['verified_differences']===3,'check each clause before restoring chained count comparisons');
