@@ -125,4 +125,16 @@ $reply=replayCatalogAgent($slides,[$both,[$rewrite]],$scope,'上期使用时间�
 expectCatalogAgent($reply['changed'] && $reply['slides'][1]['presenton_layout']['components'][0]['elements'][2]['series'][0]['values']===[13,96],
     'Use a user-specified correction on a single existing chart point.');
 
+$multi=replayCatalogAgent($slides,[
+    [['getAvailableLayouts',[]],['getContentSchemaFromLayoutId',['layoutId'=>'own-layout']]],
+    [$read(0,$path),$read(2,$path)],[$update(0,$path),$update(2,$path)],
+], 'page','请把第1页和第3页的段落改为「续航体验覆盖日常使用。」');
+expectCatalogAgent($multi['changed'] && $multi['slides'][1]===$slides[1] && $multi['slides'][0]!==$slides[0]
+    && $multi['slides'][2]!==$slides[2] && count($multi['tools'])===6,'Use the project template catalogue and only explicitly requested pages.');
+$note=replayCatalogAgent($slides,[[$read(1,'speaker_note')],[$update(1,'speaker_note','续航体验覆盖日常使用。')]],
+    'page','将本页备注改为「续航体验覆盖日常使用。」');
+expectCatalogAgent($note['changed'] && $note['slides'][1]['notes']==='续航体验覆盖日常使用。','Allow explicit speaker note edits.');
+$forbidden=replayCatalogAgent($slides,[[$read(1,'speaker_note')],[$update(1,'speaker_note')]],$scope,'改全稿备注');
+expectCatalogAgent(!$forbidden['changed'],'An element selection takes precedence over full deck instructions.');
+
 echo "Presenton template Agent scope, receipts, numeric evidence and atomic edits passed.\n";
