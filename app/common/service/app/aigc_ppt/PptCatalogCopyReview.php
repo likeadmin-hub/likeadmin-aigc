@@ -25,14 +25,13 @@ final class PptCatalogCopyReview
         if (!$passages) return [];
         $tables = PptStandardEvidence::tables($outline['summary'] ?? '');
         if (!$tables) {
-            $relevant = PptSourcePassages::forPage($passages, $outline);
-            // A title alone can mention an axis. It never establishes an attribution or a speaker note.
             if (trim($outline['summary'] ?? '') === '') {
-                foreach (PptStandardEvidence::tables($source) as $matrix) {
-                    $relevant = array_diff($relevant, $matrix[0], array_column($matrix, 0));
-                }
-                return $relevant;
+                // A title by itself does not cite a table. Do not expand it to unrelated cells or derived readings.
+                $title = trim($outline['title']);
+                return array_filter($passages, static fn(string $line): bool =>
+                    $title !== '' && str_contains($line, $title) && str_contains($source, $line));
             }
+            $relevant = PptSourcePassages::forPage($passages, $outline);
             // A cell label inside a longer cited sentence is not a second reference.
             if (count($relevant) === count($passages)) return $relevant;
             foreach ($relevant as $key=>$part) {

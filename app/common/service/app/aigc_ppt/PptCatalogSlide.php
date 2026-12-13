@@ -98,8 +98,12 @@ final class PptCatalogSlide
         $references = PptCatalogCopyReview::passages($sourcePassages, $material);
         $passages = PptCatalogCopyReview::forPage($references, $outline, $material);
         if (!$passages && $sourcePassages) {
-            // A rejected table or an unsupported cover must not disable the evidence filter.
-            $passages = $sourcePassages;
+            // No scoped evidence. Keep the approved title and media slots, never borrow another page's facts.
+            $layout = self::mapLayout($layout, static function (array $node): array {
+                if (in_array($node['type'] ?? '', ['text','text-list','infographic'], true)) unset($node['_generated_value']);
+                return $node;
+            });
+            $raw = [];
         }
         $instructions = $options['instructions'] ?? '';
         $evidence = trim($material."\n".$instructions);

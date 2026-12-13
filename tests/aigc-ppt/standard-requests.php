@@ -90,6 +90,9 @@ checkStandardRequest(PptCatalogStructure::markdown(['title'=>'Changed','summary'
 $scoped = PptCatalogCopyReview::forPage(['@1'=>'北站', '@2'=>'更新北站标识。', '@3'=>'不要引用。'],
     ['title'=>'工作','summary'=>'更新北站标识。'], '');
 checkStandardRequest($scoped === ['@2'=>'更新北站标识。']);
+$titleOnly = ['title'=>'地点汇总','summary'=>''];
+checkStandardRequest(PptCatalogCopyReview::forPage($sourceRef, $titleOnly, $sourceOnly)===[]);
+checkStandardRequest(PptCatalogCopyReview::forPage(['@1'=>'地点汇总','@2'=>'甲 · 早 10'], $titleOnly, "地点汇总\n".$sourceOnly)===['@1'=>'地点汇总']);
 $readings = PptCatalogCopyReview::readings($sourceOnly);
 checkStandardRequest(PptCatalogCopyReview::numericCopy('甲从10变为0，增长率为99%。',$readings,100)==='甲：早为10，晚为0。');
 checkStandardRequest(PptCatalogCopyReview::numericCopy('甲从10变为9。',$readings,100)==='');
