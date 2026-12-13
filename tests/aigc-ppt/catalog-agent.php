@@ -253,4 +253,40 @@ foreach ([
     expectCatalogAgent(!$reply['changed'] && $reply['slides']===$blocks,'No uninspected, negated, out-of-scope or off-canvas block edits.');
 }
 
+
+$scaled=$change('graph','update',['size'=>['width'=>630,'height'=>372]]);
+$reply=replayCatalogAgent($blocks,[$all,[$scaled]],$graph,'放大图表组件');
+$resized=$reply['slides'][1]['presenton_layout']['components'];
+$node=$resized[1]['elements'][0];
+expectCatalogAgent($reply['changed'] && $resized[0]===$parts[0] && $resized[2]===$parts[2]
+    && $node['size']['width']==620 && $node['position']['x']==10 && $node['series']===$chart['series'],'Scale the coordinate space only.');
+$reply=replayCatalogAgent($blocks,[$all,[$scaled]],$graph,'不要放大图表组件');
+expectCatalogAgent(!$reply['changed'],'Negative resize instruction.');
+$create=static fn(string $text)=>['createComponent',['index'=>1,'component'=>json_encode([
+    'position'=>['x'=>40,'y'=>60],'elements'=>[
+        ['type'=>'rectangle','x'=>0,'y'=>0,'width'=>200,'height'=>95],
+        ['type'=>'text','text'=>$text,'x'=>10,'y'=>10,'width'=>180,'height'=>70,'color'=>'#FFFFFF'],
+    ]])]];
+$reply=replayCatalogAgent($blocks,[$all,[$create('本期使用时间13小时')]],'page','创建一个使用时间卡片');
+expectCatalogAgent($reply['changed'] && count($reply['slides'][1]['presenton_layout']['components'][3]['elements'])===2,'Compose new block from supplied text.');
+$reply=replayCatalogAgent($blocks,[$all,[$create('本期使用时间42小时')]],'page','创建一个使用时间卡片');
+expectCatalogAgent(!$reply['changed'],'Reject unsupported claims in new blocks.');
+$insert=$imageStep;
+$insert[0][1]['frame']=['x'=>960,'y'=>20,'width'=>300,'height'=>100];
+foreach ([true,false] as $hasImage) {
+    $deck=$slides;
+    if (!$hasImage) {
+        array_pop($deck[1]['presenton_layout']['components'][0]['elements']);
+        $deck[1]['figures']=[];
+    }
+    $reply=replayCatalogAgent($deck,[$all,$insert],'page','新增一张手机配图',true);
+    $next=$reply['slides'][1];
+    expectCatalogAgent($reply['changed'] && $next['presenton_layout']['components']===$deck[1]['presenton_layout']['components']
+        && $next['presenton_layout']['elements'][0]['asset_slot']===$reply['image_job']['figure']
+        && count($next['figures'])===($hasImage ? 2 : 1),'Stage a new slot without overwriting an image.');
+}
+$insert[0][1]['frame']['x']=1200;
+$reply=replayCatalogAgent($slides,[$all,$insert],'page','新增一张手机配图',true);
+expectCatalogAgent(!$reply['changed'] && !$reply['image_job'],'Do not queue images beyond the canvas.');
+
 echo "Presenton template Agent scope, receipts, numeric evidence and atomic edits passed.\n";

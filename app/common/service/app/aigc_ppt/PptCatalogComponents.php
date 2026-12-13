@@ -6,7 +6,7 @@ namespace app\common\service\app\aigc_ppt;
 
 use InvalidArgumentException;
 
-/** Presenton component tools. Only project-owned blocks may be copied, never model-authored asset references. */
+/** Presenton component tools. Copy project-owned blocks or compose grounded text and geometry. */
 final class PptCatalogComponents
 {
     public array $seen = [];
@@ -28,19 +28,22 @@ final class PptCatalogComponents
             'query'=>$optional,'layoutId'=>$optional,'elementType'=>$optional,'blockId'=>$optional,
             'includeFullContent'=>['type'=>['boolean','null']],'maxResults'=>['type'=>['integer','null'],'minimum'=>1,'maximum'=>50],
         ],[]);
-        $define('updateComponent','Modify a component identified in getSlideAtIndex. Position is the new absolute origin. Use componentIds for grouping.',[
+        $define('updateComponent','Modify a component identified in getSlideAtIndex. Position is the new absolute origin. Pass size with the desired width and height to resize children together. Use componentIds for grouping.',[
             'index'=>$index,'componentId'=>$id,'position'=>['type'=>['object','null']]+$position,
+            'size'=>['type'=>['object','null'],'properties'=>['width'=>['type'=>'number','minimum'=>1,'maximum'=>1280],
+                'height'=>['type'=>'number','minimum'=>1,'maximum'=>720]],'required'=>['width','height'],'additionalProperties'=>false],
             'componentIds'=>['type'=>['array','null'],'items'=>$id,'minItems'=>2,'maxItems'=>20],
             'action'=>['type'=>'string','enum'=>['update','group','ungroup','duplicate','bringToFront','bringForward','sendBackward','sendToBack']],
         ],['index','componentId','action']);
         $define('deleteComponent','Remove one explicitly requested component by its inspected id.',
             ['index'=>$index,'componentId'=>$id],['index','componentId']);
-        foreach (['addComponent','createComponent'] as $name) {
-            $define($name,'Reuse an inspected block with its actual content. Pass sourceBlockId and the component JSON string {"position":{"x":0,"y":0}} with desired origin.',[
+        $define('addComponent','Reuse an inspected block with its actual content. Pass sourceBlockId and the component JSON string {"position":{"x":0,"y":0}} with desired origin.',[
                 'index'=>$index,'component'=>['type'=>'string','minLength'=>2,'maxLength'=>512],
                 'sourceBlockId'=>['type'=>'string','minLength'=>1,'maxLength'=>300],'insertIndex'=>$edge,
             ],['index','component','sourceBlockId']);
-        }
+        $define('createComponent','Compose a new block using a JSON string {position:{x,y},elements:[{type,x,y,width,height,text,color}]}. Each element is text (exact source wording) or rectangle, local integer coordinates, optional hex color. To reuse a block use addComponent.',[
+            'index'=>$index,'component'=>['type'=>'string','minLength'=>2,'maxLength'=>12000],'insertIndex'=>$edge,
+        ],['index','component']);
         $define('addNewSlide','Add a blank slide at the specified index. Use null to append.',['index'=>$edge],['index']);
         return $definitions;
     }
@@ -69,7 +72,7 @@ final class PptCatalogComponents
         });
         return ['componentId'=>$component['id'],'blockId'=>"slide-$page-block-$index",'path'=>"components.$index",
             'description'=>mb_substr($component['description'] ?? '',0,140),'position'=>$component['position'] ?? ['x'=>0,'y'=>0],
-            'types'=>array_keys($types)];
+            'size'=>self::extent($component),'types'=>array_keys($types)];
     }
 
     public static function inspected(array $slide,int $page,array $visible): array
@@ -111,6 +114,73 @@ final class PptCatalogComponents
         return compact('blocks');
     }
 
+    public static function element(array $data,string $evidence): array
+    {
+        self::check(!array_diff(array_keys($data),['type','x','y','width','height','text','color']));
+        foreach (['x','y','width','height'] as $field) self::check(is_int($data[$field] ?? null) && $data[$field]>=0);
+        self::check($data['width']>0 && $data['height']>0 && $data['x']+$data['width']<=1280 && $data['y']+$data['height']<=720);
+        $color=$data['color'] ?? '#233652';
+        self::check(is_string($color) && preg_match('/^#[a-f0-9]{6}$/iD',$color)===1);
+        $node=['position'=>['x'=>$data['x'],'y'=>$data['y']],'size'=>['width'=>$data['width'],'height'=>$data['height']]];
+        if (($data['type'] ?? '')==='text') {
+            $text=PptDeck::text($data['text'] ?? '',240,true);
+            self::check(str_contains($evidence,$text));
+            $node+=['type'=>'text','runs'=>[['text'=>$text,'font'=>['size'=>22,'color'=>$color]]]];
+        } else {
+            self::check(($data['type'] ?? '')==='rectangle');
+            $node+=['type'=>'vector','shape'=>'polygon','closed'=>true,'fill'=>['color'=>$color],
+                'points'=>[['x'=>0,'y'=>0],['x'=>$data['width'],'y'=>0],['x'=>$data['width'],'y'=>$data['height']],['x'=>0,'y'=>$data['height']]]];
+        }
+        return $node;
+    }
+
+    // Presenton memory_layer.py scales the child coordinate space, not a wrapper box.
+    private static function metrics(array &$record,float $factor): void
+    {
+        foreach ($record as $key=>&$value) {
+            if (!is_array($value) || in_array($key,['children','elements','child'],true)) continue;
+            if ($key!=='font') {
+                self::metrics($value,$factor);
+                continue;
+            }
+            foreach (['size','letter_spacing','letterSpacing'] as $metric) {
+                if (!is_numeric($value[$metric] ?? null)) continue;
+                $v=round($value[$metric]*$factor,2);
+                $value[$metric]=$metric==='size' ? min(512,max(1,$v)) : $v;
+            }
+        }
+    }
+
+    private static function scale(array &$node,float $x,float $y): void
+    {
+        self::check(empty($node['locked']));
+        foreach (['x'=>['width',$x],'y'=>['height',$y]] as $axis=>[$dimension,$ratio]) {
+            if (isset($node['position'][$axis])) $node['position'][$axis]*=$ratio;
+            if (isset($node['size'][$dimension])) $node['size'][$dimension]=max(1,$node['size'][$dimension]*$ratio);
+            if (($node['type'] ?? '')==='vector') {
+                foreach ($node['points'] ?? [] as $i=>$point) {
+                    if (isset($point[$axis])) $node['points'][$i][$axis]*=$ratio;
+                }
+            }
+        }
+        if (in_array($node['type'] ?? '',['text','math','text-list','table'],true)) self::metrics($node,sqrt($x*$y));
+        foreach (['children','elements'] as $key) {
+            foreach ($node[$key] ?? [] as $i=>$child) self::scale($node[$key][$i],$x,$y);
+        }
+        if (isset($node['child'])) self::scale($node['child'],$x,$y);
+    }
+
+    private static function extent(array $component): array
+    {
+        $bounds=['width'=>1,'height'=>1];
+        foreach ($component['elements'] as $node) {
+            foreach (['x'=>'width','y'=>'height'] as $axis=>$length) {
+                $bounds[$length]=max($bounds[$length],$node['position'][$axis]+$node['size'][$length]);
+            }
+        }
+        return $bounds;
+    }
+
     private static function place(array &$component,array $position): void
     {
         self::check(isset($position['x'],$position['y']) && count($position)===2);
@@ -140,18 +210,28 @@ final class PptCatalogComponents
         return $layout['components'][0];
     }
 
-    public function apply(string $name,array $args,array &$slides,array $read,array $request): void
+    public function apply(string $name,array $args,array &$slides,array $read,array $request,string $sourceText=''): void
     {
         $page=$args['index'];
         $draft=$slides[$page];
         $parts=$draft['presenton_layout']['components'] ?? [];
         $message=$request['message'];
         if (in_array($name,['addComponent','createComponent'],true)) {
-            self::check(isset($this->seen[$args['sourceBlockId']]));
-            [$source,$i]=$this->seen[$args['sourceBlockId']];
             $patch=json_decode($args['component'],true,5);
-            self::check(is_array($patch) && array_keys($patch)===['position'] && is_array($patch['position']));
-            $component=self::copy($slides[$source]['presenton_layout']['components'][$i],$slides[$source],$draft);
+            self::check(is_array($patch) && is_array($patch['position'] ?? null));
+            if ($name==='addComponent') {
+                self::check(array_keys($patch)===['position'] && isset($this->seen[$args['sourceBlockId']]));
+                [$source,$i]=$this->seen[$args['sourceBlockId']];
+                $component=self::copy($slides[$source]['presenton_layout']['components'][$i],$slides[$source],$draft);
+            } else {
+                self::check(!preg_match('/复用|重用|reuse/iu',$message) && count($patch)===2 && is_array($patch['elements'] ?? null)
+                    && array_is_list($patch['elements']) && count($patch['elements'])>0 && count($patch['elements'])<=24);
+                $component=['id'=>'block-'.bin2hex(random_bytes(8)),'elements'=>[]];
+                foreach ($patch['elements'] as $item) {
+                    self::check(is_array($item));
+                    $component['elements'][]=self::element($item,$sourceText."\n".$message);
+                }
+            }
             self::place($component,$patch['position']);
             $at=$args['insertIndex'] ?? count($parts);
             self::check($at<=count($parts));
@@ -163,7 +243,7 @@ final class PptCatalogComponents
                 'ungroup'=>'取消组合|解组|拆分|ungroup', 'delete'=>'删除|移除|删掉|delete|remove',
                 'bringToFront'=>'置顶|最上层|顶层|front', 'sendToBack'=>'置底|最下层|底层|to back',
                 'bringForward'=>'上移一层|向前一层|forward', 'sendBackward'=>'下移一层|向后一层|backward',
-                'update'=>'位置|移动|移到|平移|左移|右移|上移|下移|move|position',
+                'update'=>'缩放|放大|缩小|调整大小|尺寸|resize|scale|位置|移动|移到|平移|左移|右移|上移|下移|move|position',
             };
             self::check(preg_match('/(?:'.$intent.')/iu',$message)===1);
             $ids=$action==='group' ? ($args['componentIds'] ?? []) : [$args['componentId']];
@@ -206,8 +286,16 @@ final class PptCatalogComponents
                 if (isset($args['position'])) self::place($component,$args['position']);
                 array_splice($parts,$at+1,0,[$component]);
             } elseif ($action==='update') {
-                self::check(isset($args['position']));
-                self::place($parts[$at],$args['position']);
+                self::check(isset($args['position']) || isset($args['size']));
+                if (isset($args['size'])) {
+                    self::check(preg_match('/缩放|放大|缩小|调整大小|尺寸|resize|scale/iu',$message)===1);
+                    $old=self::extent($component);
+                    foreach ($parts[$at]['elements'] as &$element) {
+                        self::scale($element,$args['size']['width']/$old['width'],$args['size']['height']/$old['height']);
+                    }
+                    unset($element);
+                }
+                self::place($parts[$at],$args['position'] ?? $component['position'] ?? ['x'=>0,'y'=>0]);
             } else {
                 array_splice($parts,$at,1);
                 if ($action==='delete') {
@@ -235,7 +323,13 @@ final class PptCatalogComponents
             }
         }
         self::check(count($parts)<=512 && strlen(json_encode($parts,JSON_THROW_ON_ERROR))<=800000);
-        $draft['presenton_layout']['components']=array_values($parts);
+        if ($name==='createComponent') {
+            $before=$draft['presenton_layout'];
+            PptCanvasLayout::apply($draft,json_encode($before,JSON_THROW_ON_ERROR),
+                json_encode(['components'=>array_values($parts)]+$before,JSON_THROW_ON_ERROR),null);
+        } else {
+            $draft['presenton_layout']['components']=array_values($parts);
+        }
         unset($draft['_exhibit_styles']);
         $slides[$page]=$draft;
     }

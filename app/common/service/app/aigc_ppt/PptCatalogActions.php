@@ -24,7 +24,7 @@ final class PptCatalogActions
         $message=$request['message'];
         $tools=[];
         if (is_string($selection)) return [];
-        if (preg_match('/(?:不要|不能|不许|别|禁止|不用|无需|不必|勿|不准|do not|don.t|without)[^，。！？\n]{0,14}(?:删除|删掉|移除|去掉|增加|新增|添加|插入|替换|更换|改变|换|改|移到|移动|复制|组合|置顶|置底|add|remove|delete|replace|copy|move|group)/iu',$message)) return [];
+        if (preg_match('/(?:不要|不能|不许|别|禁止|不用|无需|不必|勿|不准|do not|don.t|without)[^，。！？\n]{0,14}(?:缩放|放大|缩小|调整大小|resize|scale|新建|创建|删除|删掉|移除|去掉|增加|新增|添加|插入|替换|更换|改变|换|改|移到|移动|复制|组合|置顶|置底|add|remove|delete|replace|copy|move|group)/iu',$message)) return [];
         if ($selection===null && preg_match('/(?:新建|插入|新增|添加|增加|加).{0,6}空白(?:幻灯片|页)|(?:add|insert|new).{0,12}blank slide/iu',$message)) return ['addNewSlide'];
         $component=preg_match('/组件|区块|内容块|卡片|component|\bblock\b/iu',$message);
         if (!empty($request['image_model']) && !preg_match('/(?:新建|插入|新增|添加|增加|加).{0,3}(?:页|幻灯片)/u',$message) && PptEditScope::requestsImage($message,is_array($selection)
@@ -37,9 +37,9 @@ final class PptCatalogActions
         }
         if (!$tools && $component) {
             if (preg_match('/(?:删除|移除|删掉|delete|remove).{0,12}(?:组件|区块|内容块|卡片|component|block)(?=$|[，。！？\s])/iu',$message)) return ['deleteComponent'];
-            if ($selection===null && preg_match('/添加|增加|插入|新增|复用|重用|reuse|add|insert/iu',$message)) return ['addComponent','createComponent'];
+            if ($selection===null && preg_match('/新建|创建|绘制|create|添加|增加|插入|新增|复用|重用|reuse|add|insert/iu',$message)) return ['addComponent','createComponent'];
         }
-        if (!$tools && ($component || is_array($selection)) && preg_match('/位置|移动|移到|平移|左移|右移|上移|下移|复制|复刻|组合|编组|合并|解组|拆分|置顶|置底|最上层|顶层|最下层|底层|一层|move|position|duplicate|copy|group|front|back|forward/iu',$message)
+        if (!$tools && ($component || is_array($selection)) && preg_match('/缩放|放大|缩小|调整大小|尺寸|resize|scale|位置|移动|移到|平移|左移|右移|上移|下移|复制|复刻|组合|编组|合并|解组|拆分|置顶|置底|最上层|顶层|最下层|底层|一层|move|position|duplicate|copy|group|front|back|forward/iu',$message)
             && ($selection===null || preg_match('/^catalog-scope:components\.\d+(?:,components\.\d+)*$/D',$request['target']))) return ['updateComponent'];
         if (!$tools && preg_match('/(?:删除|移除|去掉|删掉|remove|delete).{0,18}(?:对象|元素|组件|文本框|文字框|图表|表格|形状|element|chart|table|shape)/iu',$message)) $tools[]='deleteElement';
         return $tools;
@@ -71,16 +71,29 @@ final class PptCatalogActions
             self::check(in_array($index,$editable,true) && isset($inspected[$index]));
         }
         if (str_ends_with($tool,'Component')) {
-            $this->components->apply($tool,$args,$slides,$read,$request);
+            $this->components->apply($tool,$args,$slides,$read,$request,$project['source']);
         } elseif ($tool==='generateAssets') {
             $targets=[];
             foreach (PptCatalogObjects::fields($slides[$page]) as $path=>$entry) {
                 if (is_array($entry) && $entry['type']==='image' && ($selection===null || isset($selection[$path]))) $targets[]=$path;
             }
-            self::check(count($targets)===1 && isset($read[$page][$targets[0]]) && !empty($request['image_model']));
-            $node=&$slides[$page]['presenton_layout'];
-            foreach (explode('.',$targets[0]) as $key) $node=&$node[$key];
-            self::check(empty($node['is_icon']));
+            self::check(!empty($request['image_model']) && isset($inspected[$page]) && in_array($page,$editable,true));
+            $extra=$selection===null && preg_match('/新增|添加|加上|加一张|插入|补上|补一张|补充|\b(?:add|insert)\b/iu',$request['message']);
+            if ($extra || (!$targets && $selection===null && !preg_match('/替换|更换|换掉|换一张|重新生成|replace/iu',$request['message']))) {
+                // A new slot is only staged in this draft. It is published on image success.
+                $frame=$args['frame'] ?? [];
+                self::check(is_array($frame) && count($frame)===4);
+                $box=PptCatalogComponents::element(['type'=>'rectangle']+$frame,'');
+                $layout=&$slides[$page]['presenton_layout'];
+                self::check(count($layout['elements'] ?? [])<512);
+                $layout['elements'][]=['type'=>'image','position'=>$box['position'],'size'=>$box['size']];
+                $node=&$layout['elements'][array_key_last($layout['elements'])];
+            } else {
+                self::check(!isset($args['frame']) && count($targets)===1 && isset($read[$page][$targets[0]]));
+                $node=&$slides[$page]['presenton_layout'];
+                foreach (explode('.',$targets[0]) as $key) $node=&$node[$key];
+                self::check(empty($node['is_icon']));
+            }
             $id=$node['asset_slot'] ?? 'image-'.bin2hex(random_bytes(8));
             $node['asset_slot']=$id;
             unset($node['data']);
@@ -112,21 +125,7 @@ final class PptCatalogActions
                 unset($slides[$index]['_exhibit_styles']);
             } else {
                 $data=self::content($args['element']);
-                self::check(!array_diff(array_keys($data),['type','x','y','width','height','text','color']));
-                foreach (['x','y','width','height'] as $field) self::check(is_int($data[$field] ?? null) && $data[$field]>=0);
-                self::check($data['width']>0 && $data['height']>0 && $data['x']+$data['width']<=1280 && $data['y']+$data['height']<=720);
-                $color=$data['color'] ?? '#233652';
-                self::check(is_string($color) && preg_match('/^#[a-f0-9]{6}$/iD',$color)===1);
-                $node=['position'=>['x'=>$data['x'],'y'=>$data['y']],'size'=>['width'=>$data['width'],'height'=>$data['height']]];
-                if (($data['type'] ?? '')==='text') {
-                    $text=PptDeck::text($data['text'] ?? '',240,true);
-                    self::check(str_contains($project['source']."\n".$request['message'],$text));
-                    $node+=['type'=>'text','runs'=>[['text'=>$text,'font'=>['size'=>22,'color'=>$color]]]];
-                } else {
-                    self::check(($data['type'] ?? '')==='rectangle');
-                    $node+=['type'=>'vector','shape'=>'polygon','closed'=>true,'fill'=>['color'=>$color],
-                        'points'=>[['x'=>0,'y'=>0],['x'=>$data['width'],'y'=>0],['x'=>$data['width'],'y'=>$data['height']],['x'=>0,'y'=>$data['height']]]];
-                }
+                $node=PptCatalogComponents::element($data,$project['source']."\n".$request['message']);
                 $layout['elements']??=[];
                 $at=$args['insertIndex'] ?? count($layout['elements']);
                 self::check($at===count($layout['elements']));

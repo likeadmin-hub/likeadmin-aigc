@@ -302,7 +302,11 @@ PROMPT;
             $tools['addNewSlideLayout']['description'] = 'Read the selected slide first. Insert a slide at a zero-based index.' . $content;
             $tools['addElement']['description'] = 'Append one element. Omit insertIndex. Pass element as a JSON string with type (text or rectangle), integer x, y, width, height on a 1280 by 720 canvas, optional hex color, and exact text from the user for text.';
             $tools['deleteElement']['description'] = 'Remove only the requested object using the exact elementPath read from this page.';
-            $tools['generateAssets']['description'] = 'Read the single target image first. Send one prompt to queue its replacement. The result is assigned automatically.';
+            $tools['generateAssets']['description'] = 'Read the slide first. For replacement read one target image and omit frame. For an additional image or a slide without an image, specify a free frame on a 1280 by 720 canvas. Queue one prompt. The result is assigned automatically.';
+            $tools['generateAssets']['parameters']['properties']['frame'] = [
+                'type'=>['object','null'],'required'=>['x','y','width','height'],'additionalProperties'=>false,
+                'properties'=>array_fill_keys(['x','y','width','height'],['type'=>'integer','minimum'=>0,'maximum'=>1280]),
+            ];
             $write = array_map(static fn($name)=>$tools[$name], $allowed);
         }
         return array_map(static fn(array $function): array => ['type'=>'function', 'function'=>$function],
