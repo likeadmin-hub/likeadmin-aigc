@@ -204,4 +204,53 @@ expectCatalogAgent(!$reply['changed'],'An unread layout must not be inserted.');
 $reply=replayCatalogAgent([...$blankSlides,$slides[0]],[$discover,[$insert]],'page','新增一页，标题为核心体验');
 expectCatalogAgent(!$reply['changed'],'The same tenant page limit applies to the assistant and manual insertion.');
 
+$blank=replayCatalogAgent($slides,[[$read(1,$path)],[['addNewSlide',['index'=>null]]]],'page','在末尾添加空白页');
+expectCatalogAgent($blank['changed'] && $blank['slides'][3]['layout_id']==='__blank_slide__','Append a blank slide with a fresh id.');
+$blocks=$slides;
+[$title,$body,$chart,$image]=$blocks[1]['presenton_layout']['components'][0]['elements'];
+$chart+=['position'=>['x'=>5,'y'=>6],'size'=>['width'=>310,'height'=>180]];
+$parts=[
+    ['id'=>'heading','elements'=>[$title],'position'=>['x'=>10,'y'=>15]],
+    ['id'=>'graph','elements'=>[$chart],'position'=>['x'=>400,'y'=>145]],
+    ['id'=>'media','elements'=>[$image],'position'=>['x'=>20,'y'=>10]],
+];
+$blocks[1]['presenton_layout']['components']=$parts;
+$change=static fn(string $id,string $action,array $extra=[])=>['updateComponent',
+    ['index'=>1,'componentId'=>$id,'action'=>$action]+$extra];
+$all=[['getSlideAtIndex',['index'=>1]]];
+$first='catalog-scope:components.0';
+$graph='catalog-scope:components.1';
+$last='catalog-scope:components.2';
+$reply=replayCatalogAgent($blocks,[$all,[$change('graph','bringToFront')]],$graph,'将图表组件置顶');
+expectCatalogAgent(array_column($reply['slides'][1]['presenton_layout']['components'],'id')===['heading','media','graph'],'Layer order.');
+$reply=replayCatalogAgent($blocks,[$all,[$change('graph','update',['position'=>['x'=>50,'y'=>200]])]],$graph,'移动图表组件');
+expectCatalogAgent($reply['slides'][1]['presenton_layout']['components'][1]['position']===['x'=>50,'y'=>200],'Position a whole selected component.');
+$reply=replayCatalogAgent($blocks,[$all,[$change('heading','group',['componentIds'=>['heading','graph']])]],$first.',components.1','组合所选组件');
+$group=$reply['slides'][1]['presenton_layout']['components'][0];
+expectCatalogAgent($reply['changed'] && $group['elements'][1]['position']===['x'=>395,'y'=>136]
+    && $group['elements'][1]['series']===$chart['series'],'Preserve absolute positions and chart values after grouping.');
+$split=replayCatalogAgent($reply['slides'],[$all,[$change($group['id'],'ungroup')]],$first,'取消组合');
+expectCatalogAgent(count($split['slides'][1]['presenton_layout']['components'])===3,'Ungroup selected objects.');
+$reply=replayCatalogAgent($blocks,[$all,[$change('media','duplicate')]],$last,'复制图片组件');
+$copy=$reply['slides'][1];
+expectCatalogAgent(count($copy['figures'])===2 && $copy['figures'][1]['id']!==$copy['figures'][0]['id']
+    && $copy['figures'][1]['asset']===$copy['figures'][0]['asset']
+    && $copy['presenton_layout']['components'][3]['elements'][0]['asset_slot']===$copy['figures'][1]['id'],'Independent slots for duplicated assets.');
+$removed=replayCatalogAgent($blocks,[$all,[['deleteComponent',['index'=>1,'componentId'=>'media']]]],$last,'删除图片组件');
+expectCatalogAgent($removed['changed'] && !$removed['slides'][1]['figures'],'Remove only unreferenced figure receipts.');
+$reuse=['addComponent',['index'=>1,'sourceBlockId'=>'slide-1-block-1','component'=>'{"position":{"x":200,"y":200}}']];
+$reply=replayCatalogAgent($blocks,[$all,[['getAvailableBlocks',['elementType'=>'chart']]],[$reuse]],'page','复用图表组件');
+expectCatalogAgent($reply['changed'] && $reply['slides'][1]['presenton_layout']['components'][3]['elements'][0]===$chart,
+    'Only a previously discovered project block may be reused.');
+foreach ([
+    [$graph,$change('graph','update',['position'=>['x'=>1200,'y'=>8]]),'移动组件'],
+    [$first,$change('graph','bringToFront'),'置顶组件'],
+    [$graph.'.elements.0',$change('graph','duplicate'),'复制图表组件'],
+    [$last,$change('media','duplicate'),'不要复制图片组件'],
+    ['page',$reuse,'复用图表组件'],
+] as [$selection,$call,$instruction]) {
+    $reply=replayCatalogAgent($blocks,[$all,[$call]],$selection,$instruction);
+    expectCatalogAgent(!$reply['changed'] && $reply['slides']===$blocks,'No uninspected, negated, out-of-scope or off-canvas block edits.');
+}
+
 echo "Presenton template Agent scope, receipts, numeric evidence and atomic edits passed.\n";

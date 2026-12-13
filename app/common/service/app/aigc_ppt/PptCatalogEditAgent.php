@@ -113,6 +113,7 @@ PROMPT;
                     if ($acted && $mutation !== null) throw new InvalidArgumentException('本轮已完成一次结构修改或配图');
                     $value = match ($name) {
                         'getTemplateSummary' => self::summary($project, $options, $slides, $page),
+                        'getAvailableBlocks' => $actions->components->blocks($slides,$args),
                         'getAvailableLayouts' => ['layouts'=>array_values(array_map(
                             static fn(array $layout)=>['layoutId'=>$layout['layoutId'],'description'=>$layout['description'],
                                 'slots'=>array_count_values(array_column($layout['fields'],'type'))],
@@ -241,6 +242,7 @@ PROMPT;
         }
         return ['index'=>$index, 'layoutId'=>$slide['presenton_layout']['id'], 'title'=>$slide['title'],
             'elements'=>$elements, 'total'=>count($fields),
+            'components'=>is_string($selection) ? [] : PptCatalogComponents::inspected($slide,$index,$visible),
             'nextElementOffset'=>$path === null && $offset + $limit < count($fields) ? $offset + $limit : null];
     }
 
@@ -276,6 +278,7 @@ PROMPT;
         // An exact text selection never exposes the broader object mutation schema.
         $tools = json_decode(file_get_contents(__DIR__.'/presenton/standard-agent-tools.json'), true, 40, JSON_THROW_ON_ERROR);
         $tools = array_column(array_column($tools, 'function'), null, 'name');
+        $tools = array_replace($tools,PptCatalogComponents::definitions());
         $read = $tools['getSlideAtIndex'];
         $read['description'] = 'Read the exact current slide elements by zero-based index. To read one element, pass its elementPath. Without a path, the current selection is returned first. Paginate page-wide discovery with elementOffset.';
         unset($read['parameters']['properties']['componentId'], $read['parameters']['properties']['includeFullContent']);
@@ -304,6 +307,6 @@ PROMPT;
         }
         return array_map(static fn(array $function): array => ['type'=>'function', 'function'=>$function],
             [$tools['getTemplateSummary'], $tools['getAvailableLayouts'], $tools['getContentSchemaFromLayoutId'],
-                $tools['readSourceDocuments'], $tools['searchSlide'], $read, ...$write]);
+                $tools['readSourceDocuments'], $tools['searchSlide'], $read, ...($objects ? [$tools['getAvailableBlocks']] : []), ...$write]);
     }
 }

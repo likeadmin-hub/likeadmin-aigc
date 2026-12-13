@@ -11,15 +11,23 @@ final class PptCatalogActions
 {
     public ?array $batch=null;
     public ?array $image=null;
+    public PptCatalogComponents $components;
     private bool $structural=false;
+
+    public function __construct()
+    {
+        $this->components=new PptCatalogComponents();
+    }
 
     public static function tools(array $request,string|array|null $selection): array
     {
         $message=$request['message'];
         $tools=[];
         if (is_string($selection)) return [];
-        if (preg_match('/(?:不要|不能|不许|别|禁止|不用|无需|不必|勿|do not|don.t|without)[^，。！？\n]{0,14}(?:删除|删掉|移除|去掉|增加|新增|添加|插入|替换|更换|改变|换|改|add|remove|delete|replace)/iu',$message)) return [];
-        if (!empty($request['image_model']) && PptEditScope::requestsImage($message,is_array($selection)
+        if (preg_match('/(?:不要|不能|不许|别|禁止|不用|无需|不必|勿|不准|do not|don.t|without)[^，。！？\n]{0,14}(?:删除|删掉|移除|去掉|增加|新增|添加|插入|替换|更换|改变|换|改|移到|移动|复制|组合|置顶|置底|add|remove|delete|replace|copy|move|group)/iu',$message)) return [];
+        if ($selection===null && preg_match('/(?:新建|插入|新增|添加|增加|加).{0,6}空白(?:幻灯片|页)|(?:add|insert|new).{0,12}blank slide/iu',$message)) return ['addNewSlide'];
+        $component=preg_match('/组件|区块|内容块|卡片|component|\bblock\b/iu',$message);
+        if (!empty($request['image_model']) && !preg_match('/(?:新建|插入|新增|添加|增加|加).{0,3}(?:页|幻灯片)/u',$message) && PptEditScope::requestsImage($message,is_array($selection)
             && count(array_filter($selection,static fn($v)=>is_array($v) && $v['type']==='image'))===1)) return ['generateAssets'];
         if ($selection===null) {
             if (preg_match('/(?:新建|增加|新增|添加|插入|加)\s*(?:一|新)?(?:页|张幻灯片)|(?:add|insert|new)\s+(?:a\s+)?(?:new\s+)?slide\b/iu',$message)) $tools[]='addNewSlideLayout';
@@ -27,6 +35,12 @@ final class PptCatalogActions
             if (preg_match('/(?:删除|移除|删掉|去掉)\s*(?:整个?|这|该|当前|第\s*[\d一二三四五六七八九十两]+)?\s*(?:张幻灯片|页)(?=$|[，。！？\s])|\b(?:remove|delete)\s+(?:this\s+|the\s+)?slide(?:\s+\d+)?[.!]?\s*$/iu',$message)) $tools[]='deleteSlide';
             if (preg_match('/(?:新增|添加|插入|加上|增加|add|insert).{0,15}(?:文本框|文字框|形状|矩形|text box|rectangle)/iu',$message)) $tools[]='addElement';
         }
+        if (!$tools && $component) {
+            if (preg_match('/(?:删除|移除|删掉|delete|remove).{0,12}(?:组件|区块|内容块|卡片|component|block)(?=$|[，。！？\s])/iu',$message)) return ['deleteComponent'];
+            if ($selection===null && preg_match('/添加|增加|插入|新增|复用|重用|reuse|add|insert/iu',$message)) return ['addComponent','createComponent'];
+        }
+        if (!$tools && ($component || is_array($selection)) && preg_match('/位置|移动|移到|平移|左移|右移|上移|下移|复制|复刻|组合|编组|合并|解组|拆分|置顶|置底|最上层|顶层|最下层|底层|一层|move|position|duplicate|copy|group|front|back|forward/iu',$message)
+            && ($selection===null || preg_match('/^catalog-scope:components\.\d+(?:,components\.\d+)*$/D',$request['target']))) return ['updateComponent'];
         if (!$tools && preg_match('/(?:删除|移除|去掉|删掉|remove|delete).{0,18}(?:对象|元素|组件|文本框|文字框|图表|表格|形状|element|chart|table|shape)/iu',$message)) $tools[]='deleteElement';
         return $tools;
     }
@@ -49,13 +63,16 @@ final class PptCatalogActions
         self::check(!$this->structural && in_array($tool,self::tools($options['agent_request'],$selection),true));
         $request=$options['agent_request'];
         $page=$request['page'];
-        $index=$args['index'] ?? $page;
-        if ($tool==='addNewSlideLayout') {
+        $index=$args['index'] ?? ($tool==='addNewSlide' ? count($slides) : $page);
+        if ($tool==='addNewSlide') $args['index']=$index;
+        if ($tool==='addNewSlideLayout' || $tool==='addNewSlide') {
             self::check(isset($inspected[$page]) && $editable && $index<=count($slides));
         } else {
             self::check(in_array($index,$editable,true) && isset($inspected[$index]));
         }
-        if ($tool==='generateAssets') {
+        if (str_ends_with($tool,'Component')) {
+            $this->components->apply($tool,$args,$slides,$read,$request);
+        } elseif ($tool==='generateAssets') {
             $targets=[];
             foreach (PptCatalogObjects::fields($slides[$page]) as $path=>$entry) {
                 if (is_array($entry) && $entry['type']==='image' && ($selection===null || isset($selection[$path]))) $targets[]=$path;
@@ -181,12 +198,16 @@ final class PptCatalogActions
         $project['slides']=json_encode($slides,JSON_THROW_ON_ERROR);
         $order=array_column($slides,'slide_id');
         $ops=[];
-        if ($tool!=='addNewSlideLayout') {
+        if ($tool!=='addNewSlideLayout' && $tool!=='addNewSlide') {
             self::check(isset($order[$index]) && ($tool!=='deleteSlide' || count($slides)>1));
             $ops[]=['op'=>'delete','slide_id'=>$order[$index]];
             array_splice($order,$index,1);
         }
-        if ($tool!=='deleteSlide') {
+        if ($tool==='addNewSlide') {
+            $key='page-'.bin2hex(random_bytes(12));
+            $ops[]=['op'=>'insert','layout'=>'__blank_slide__','slide_id'=>$key];
+            array_splice($order,$index,0,[$key]);
+        } elseif ($tool!=='deleteSlide') {
             $id=$args['layoutId'];
             self::check(isset($layouts[$id],$schemas[$id]) && isset($options['template']));
             $content=self::content($args['content']);
@@ -210,7 +231,7 @@ final class PptCatalogActions
         $batch=['operations'=>$ops,'slide_order'=>$order,'revision'=>(int)$project['attempt'],'operation_id'=>'assistant-'.bin2hex(random_bytes(12))];
         $result=PptPageEdits::apply($project,$options,$batch,(int)($options['agent_request']['page_limit'] ?? count($slides)),
             static fn()=>throw new InvalidArgumentException('请从画布上传素材'),true);
-        if ($tool!=='deleteSlide') {
+        if ($tool!=='deleteSlide' && $tool!=='addNewSlide') {
             $inserted=$result['slides'][$index];
             $layout=$inserted['presenton_layout'];
             $profile=PptCatalogSlide::profile($layout);
