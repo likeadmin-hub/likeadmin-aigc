@@ -26,11 +26,40 @@ final class StudioWorker
             $c=$r['context'];
             if (!empty($c['working'])) {
                 if (time()-$c['working']<540) return null;
-                if (empty($c['receipt'])) {
+                if (empty($c['receipt'])&&empty($c['reconcile'])) {
                     $c['uncertain']=true;
                     Projects::advance($b,$r,'failed',$c,'上次执行中断，待核对回执，请勿重复提交');
                     return [];
                 }
+            }
+            if (isset($c['reconcile'])) {
+                $saved=$c['reconcile'];
+                $status=StudioReceipt::status($r,$saved);
+                $c['recovery']=['state'=>$status,'checks'=>++$c['reconcile']['checks']];
+                unset($c['working']);
+                if ($status==='waiting') {
+                    self::saveContext($r,$c);
+                    return null;
+                }
+                unset($c['reconcile']);
+                if ($status!=='ready') {
+                    $c['uncertain']=$status!=='refunded';
+                    $c['resume']=$r['state'];
+                    if ($status==='partial'&&$r['state']==='compose'&&$saved['revision']==$b['revision']&&!Projects::inbox($b,$r)
+                        &&!AppAccessService::assertTenantCanUse($b['tenant_id'],'aigc_ppt',$b['user_id'])) {
+                        try { $c['recovery']['local_pages']=StudioReceipt::salvage($b,$c); }
+                        catch (InvalidArgumentException) { $c['recovery']['local_pages']=0; }
+                    }
+                    Projects::advance($b,$r,'failed',$c,$c['uncertain']?'执行回执待核对，请勿重复提交':'此步未完成，已保留之前的内容');
+                    return [];
+                }
+                if ($saved['revision']!=$b['revision']) {
+                    Collaboration::record($c,'expired');
+                    Projects::advance($b,$r,'done',$c);
+                    return [];
+                }
+                // Retain the checkpoint in durable storage until this step commits.
+                $r['replay']=$saved;
             }
             if (empty($c['receipt'])&&Projects::inbox($b,$r)) {
                 Projects::pause($b,$r,$c);
@@ -42,7 +71,7 @@ final class StudioWorker
                 return [];
             }
             $c['working']=time();
-            self::saveContext($r,$c);
+            self::saveContext($r,isset($r['replay'])?$c+['reconcile'=>$r['replay']]:$c);
             return [$b,$r,$c];
         });
         if (!$job) return $job!==null;
@@ -56,7 +85,7 @@ final class StudioWorker
                     $now['platform_version']!=$policy['platform_version']) throw new InvalidArgumentException('模型或计费配置已变化，请重新试算');
                 $used=Db::name('ai_app_task')->alias('a')->join('ai_consumption_log l','a.id=l.app_task_id AND a.tenant_id=l.tenant_id AND a.user_id=l.user_id')
                     ->where(['a.tenant_id'=>$t,'a.user_id'=>$u,'a.app_code'=>'aigc_ppt','a.business_table'=>Projects::RUN,'a.business_id'=>$r['id'],'l.billing_status'=>'settled'])->sum('l.actual_user_price');
-                if ($used>=$policy['max_user_points']) throw new InvalidArgumentException('已达到单稿积分上限');
+                if (!isset($r['replay'])&&$used>=$policy['max_user_points']) throw new InvalidArgumentException('已达到单稿积分上限');
                 $r['remaining']=min($policy['max_user_points'],$policy['conversation_cap']??PHP_INT_MAX)-$used;
             }
             $next=self::step($book,$r,$c);
@@ -141,6 +170,7 @@ final class StudioWorker
                         $c['proof_started']=time();
                         $next='proof';
                     } else {
+                        StudioCheck::finish($b,$c);
                         $missing=array_keys(array_filter($c['plan'],static fn($p)=>!empty($p['missing'])));
                         $message='已生成 '.count($c['generated']).' 页。';
                         if ($missing) $message.='第 '.implode('、',array_map(static fn($v)=>$v+1,$missing)).' 页有待核实内容。';
@@ -152,9 +182,25 @@ final class StudioWorker
             });
         } catch (\Throwable $e) {
             Log::error('ppt run '.$r['id'].' '.$r['state'].' '.get_class($e).' '.basename($e->getFile()).':'.$e->getLine());
-            return Db::transaction(static function() use($lock,$e,$c){
+            return Db::transaction(static function() use($lock,$e,$c,$book){
                 if (!$pair=$lock()) return true;
                 [$b,$r]=$pair;
+                if ($e instanceof TextSettlementPending) {
+                    // Restore the pre-step cursor so a recovered response is applied exactly once.
+                    $c=$r['context'];
+                    unset($c['working']);
+                    $c['reconcile']=StudioReceipt::capture($book,$r,$e);
+                    $c['recovery']=['state'=>'waiting','checks'=>0];
+                    self::saveContext($r,$c);
+                    return false;
+                }
+                if (isset($c['receipt'])&&time()-($c['started']??0)<1800&&($c['image_checks']??0)<3) {
+                    unset($c['working'],$c['result']);
+                    $c['image_checks']=($c['image_checks']??0)+1;
+                    $c['recovery']=['state'=>'image','checks'=>$c['image_checks']];
+                    self::saveContext($r,$c);
+                    return false;
+                }
                 unset($c['working'],$c['append'],$c['result']);
                 $c['resume']=$r['state'];
                 $c['uncertain']=$e instanceof TextSettlementPending||($e instanceof MarketTextModelProviderException&&!$e->requestNotSent())||isset($c['receipt']);
@@ -214,10 +260,16 @@ final class StudioWorker
             if ($upper>$r['remaining']) throw new InvalidArgumentException('本次调用可能超过积分上限，请缩短资料或减少页数');
             return Text::generate($t,$u,$args+['model_selection'=>$model['id']]);
         };
-        try { $out=$call($m); }
+        if (isset($r['replay'])) {
+            if ($r['replay']['role']!=='ppt_'.$role) throw new InvalidArgumentException('任务状态已经改变，请刷新');
+            $out=$r['replay']['response'];
+        } else try { $out=$call($m); }
         catch (MarketTextModelProviderException $e) {
             if (!$e->allowsModelFallback||!$e->requestNotSent()||empty($m['backup'])) throw $e;
             $out=$call($m['backup']);
+        }
+        if (isset($out['consumption_id'])&&($out['billing']['billing_status']??'')!=='settled') {
+            throw new TextSettlementPending((int)$out['consumption_id'],$out,$out['usage']??[],new \RuntimeException('Awaiting usage'));
         }
         $fn=$out['tool_calls'][0]['function']??[];
         $text=trim($fn['arguments']??$out['content']??'');
@@ -357,6 +409,8 @@ final class StudioWorker
                         $c['warnings'][]='第'.($i+1).'页两次排版不完整，已用可编辑版式保留原文和素材。';
                     }
                 }
+                $layout['repairs']=StudioCheck::repair($layout['slide']);
+                if ($layout['repairs']) $layout['warnings']=ArtDirection::inspect($layout['slide']);
                 $issues=array_intersect($layout['warnings'],['大面积色块缺少内容','前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足']);
                 if (in_array('多个近似等大的文字卡片',Composition::signals($layout['slide']),true)) $issues[]='多个近似等大的文字卡片';
                 if ($issues&&!isset($c['correction'])) {
@@ -370,6 +424,7 @@ final class StudioWorker
                 }
                 unset($c['first_layout'],$c['correction']);
                 $c['append']=$layout['slide'];
+                if (!empty($layout['repairs'])) $c['local_repairs'][$c['append']['slide_id']]=$layout['repairs'];
                 $c['previous']=array_map(static fn($o)=>[$o['kind'],$o['box']],$c['append']['objects']);
                 foreach ($layout['warnings'] as $warning) $c['warnings'][]='第'.($i+1).'页'.$warning;
                 if ($layout['photoId']&&!$image) {
@@ -704,10 +759,14 @@ final class StudioWorker
             unset($c['receipt'],$c['started']);
             throw new InvalidArgumentException('配图未完成，已保留文字和图位');
         }
-        if (time()-$c['started']>1800) throw new InvalidArgumentException('配图回执待核对');
+        if (($out['status']??'')!=='success'&&time()-$c['started']>1800) throw new InvalidArgumentException('配图回执待核对');
         if (($out['status']??'')!=='success') return 'wait';
         $image=$out['images'][0]??[];
         if (empty($image['image_uri'])) throw new InvalidArgumentException('配图结果待核对');
+        if (isset($c['image_checks'])) {
+            $c['recovery']=['state'=>'ready','checks'=>$c['image_checks']];
+            unset($c['image_checks']);
+        }
         $c['result']=['uri'=>$image['image_uri'],'storage_scope'=>$image['storage_scope']??'','storage_engine'=>$image['storage_engine']??'','storage_domain'=>$image['storage_domain']??''];
         return $role==='edit'?'proposal':(count($c['slots'])>1?'illustrate':'done');
     }

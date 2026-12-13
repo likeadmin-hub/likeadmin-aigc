@@ -38,7 +38,17 @@ final class Projects
         elseif (in_array($r['state']??'',self::ACTIVE,true)) {
             $activity=!empty($c['receipt'])?'receipt':(!empty($c['working'])?'running':'waiting');
         }
-        return ['activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
+        if (!empty($c['reconcile']['pending'])&&in_array($r['state'],self::ACTIVE,true)) $activity='reconciling';
+        $quality=($c['quality']['revision']??-1)==$b['revision']?$c['quality']:null;
+        $page=match($r['state']??'') {
+            'compose'=>($c['cursor']??0)+1,
+            'reflow','jury','illustrate'=>array_search($r['state']==='illustrate'?($c['slots'][0]['slide_id']??''):($c['reflow'][0]??''),array_column($b['document']['slides'],'slide_id'),true),
+            default=>null,
+        };
+        if (in_array($r['state']??'',['reflow','jury','illustrate'],true)) $page=$page===false?null:$page+1;
+        return ['quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
+            'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
+            'activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
             'pending'=>$pending,'suggestion'=>($b['revision']==($r['base_revision']??-1)?($c['suggestion']??null):null),
             'completed_pages'=>count($c['generated']??[]),'remaining_images'=>count($c['slots']??[]),
             'turns'=>$c['turns']??0,'updates'=>$c['updates']??[]]+ ['id'=>(int)$b['id'],'title'=>$b['title'],'revision'=>(int)$b['revision'],'document'=>$b['document'],
@@ -363,13 +373,16 @@ final class Projects
                     $lines[]=Deck::text(trim((string)($p['instruction']??'')),1500,true);
                     $b['brief']['steering']=['run_id'=>(int)$r['id'],'messages'=>$lines];
                     Db::name(self::BOOK)->where(self::owner($t,$u)+['id'=>$id])->update(['brief'=>Deck::encode($b['brief'])]);
-                    if (empty($ctx['working'])&&empty($ctx['receipt'])) self::pause($b,$r,$ctx);
+                    if (empty($ctx['working'])&&empty($ctx['receipt'])&&empty($ctx['reconcile'])) self::pause($b,$r,$ctx);
                     self::log($b,$cmd,$hash,$action);
                     return;
                 }
                 if ((int)($p['run_id']??-1)!==(int)$b['active_run']||($p['expected_state']??'')!==$state) throw new InvalidArgumentException('任务状态已经改变，请刷新');
-                if ($action==='cancel'&&($active||in_array($state,['await_plan','await_answer','proposal'],true))) {
-                    if (isset($ctx['working'])||isset($ctx['receipt'])) $ctx['uncertain']=true;
+                if ($action==='layout_check'&&$state==='done') {
+                    StudioCheck::measure($b,$ctx,$p);
+                    self::advance($b,$r,'done',$ctx);
+                } elseif ($action==='cancel'&&($active||in_array($state,['await_plan','await_answer','proposal'],true))) {
+                    if (isset($ctx['working'])||isset($ctx['receipt'])||isset($ctx['reconcile'])) $ctx['uncertain']=true;
                     if ($state==='proposal') Collaboration::record($ctx,'discarded');
                     $ctx['resume']=$state;
                     unset($ctx['proposal'],$ctx['question']);
@@ -399,7 +412,7 @@ final class Projects
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
                         if (!empty($policy['collaboration'])&&$r['base_revision']!=$b['revision']) {
                             throw new InvalidArgumentException('版本冲突，请刷新');

@@ -115,3 +115,10 @@ $measure=static fn($obj)=>in_array('文字可能溢出',ArtDirection::inspect(['
 check($measure($metric),'detect clipped CJK percentage missed by average line width');
 ArtDirection::fitText($metric);
 check($metric['fontSize']<65&&!$measure($metric)&&str_ends_with($metric['text'],'15%'),'fit mixed CJK and percentage runs without changing values');
+
+require_once "$root/app/common/service/app/aigc_ppt/StudioCheck.php";
+$inkTest=['background'=>'#FFFFFF','objects'=>[$metric,array_replace($metric,['locked'=>true]),array_replace($metric,['manual_fields'=>['text']])]];
+$copy=$inkTest;
+check(\app\common\service\app\aigc_ppt\StudioCheck::repair($inkTest)===1&&$inkTest['objects'][0]['color']!=='#FFFFFF'&&
+    array_slice($inkTest['objects'],1)===array_slice($copy['objects'],1),'repair contrast without touching manual and locked text');
+check(\app\common\service\app\aigc_ppt\StudioCheck::repair($inkTest)===0,'native repair converges');

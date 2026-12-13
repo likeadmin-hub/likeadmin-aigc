@@ -1,0 +1,67 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_ppt;
+
+use app\common\service\power\TextSettlementPending;
+use think\facade\Db;
+
+/** Observe the original ledger. No provider submission, repricing, wallet write or refund here. */
+final class StudioReceipt
+{
+    private static function find(array $run,int $cid): ?array
+    {
+        if ($cid<=0) return null;
+        return Db::name('ai_app_task')->alias('a')->join('ai_consumption_log l',
+            'a.id=l.app_task_id AND a.tenant_id=l.tenant_id AND a.user_id=l.user_id AND a.app_code=l.app_code')
+            ->where(['a.tenant_id'=>$run['tenant_id'],'a.user_id'=>$run['user_id'],'a.app_code'=>'aigc_ppt',
+                'a.business_table'=>Projects::RUN,'a.business_id'=>$run['id'],'l.id'=>$cid])
+            ->field('l.run_status,l.billing_status,l.error_code,l.action_code')->find()?:null;
+    }
+
+    public static function capture(array $book,array $run,TextSettlementPending $e): array
+    {
+        $row=self::find($run,$e->consumptionId);
+        $complete=$row&&$row['run_status']==='success'&&$row['error_code']!=='provider_stream_incomplete'
+            &&($e->usage['usage_complete']??true)!==false;
+        $saved=['id'=>$e->consumptionId,'pending'=>true,'start'=>time(),'checks'=>0,'step'=>(int)$run['step'],
+            'revision'=>(int)$book['revision'],'role'=>$row['action_code']??'','partial'=>$row&&$row['error_code']==='provider_stream_incomplete'];
+        if ($complete) {
+            $fn=$e->result['tool_calls'][0]['function']??[];
+            $result=['content'=>(string)($e->result['content']??'')];
+            if ($fn) $result['tool_calls']=[['function'=>array_intersect_key($fn,['name'=>1,'arguments'=>1])]];
+            if (strlen(Deck::encode($result))<=256000) $saved['response']=$result;
+        }
+        return $saved;
+    }
+
+    public static function status(array $run,array $saved): string
+    {
+        $row=self::find($run,$saved['id']);
+        if (!$row||$saved['step']!=(int)$run['step']||$row['action_code']!==$saved['role']) return 'unknown';
+        if ($row['billing_status']==='refunded') return 'refunded';
+        if ($row['billing_status']==='settled'&&$row['run_status']==='success'&&isset($saved['response'])&&!$saved['partial']) return 'ready';
+        if ($saved['partial']) return 'partial';
+        return $saved['checks']>=8||time()-$saved['start']>100?'unknown':'waiting';
+    }
+
+    /** A partial reply is never parsed. Finish remaining approved copy locally without new paid steps. */
+    public static function salvage(array &$book,array &$ctx): int
+    {
+        $doc=$book['document'];$added=[];
+        for ($i=(int)($ctx['cursor']??0);$i<count($ctx['plan']??[]);++$i) {
+            try {
+                $layout=ArtDirection::recover($ctx['plan'][$i],false,0,$ctx['direction']??[]);
+            } catch (\InvalidArgumentException) { break; }
+            $doc['slides'][]=$layout['slide'];
+            $added[]=$layout['slide']['slide_id'];
+        }
+        if ($added) {
+            $assets=Assets::imageIds($book['tenant_id'],$book['user_id'],$doc);
+            Projects::write($book,Deck::check($doc,count($doc['slides']),$assets,$book['document']),'local_recovery');
+            $ctx['generated']=array_merge($ctx['generated']??[],$added);
+            $ctx['cursor']=($ctx['cursor']??0)+count($added);
+            StudioCheck::finish($book,$ctx);
+        }
+        return count($added);
+    }
+}

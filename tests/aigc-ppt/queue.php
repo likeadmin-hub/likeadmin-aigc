@@ -11,7 +11,7 @@ require 'runtime-loader.php';
 if (!in_array(Db::connect()->getConfig('hostname'),['localhost','127.0.0.1','::1'],true)||Db::connect()->getConfig('prefix')!=='la_') throw new RuntimeException('local la_ database required');
 
 class NoCharge {
-    static $outline=[];
+    static $outline=[],$pending=null,$pollFail=false,$textCalls=0;
     static $decisions=[],$inputs=[],$interrupt=null,$denied=false;
     static function assertCanConsumeAmounts(...$args) {if(self::$denied)throw new InvalidArgumentException('insufficient');}
     static function assertTenantCanUse(...$args){return null;}
@@ -24,6 +24,8 @@ class NoCharge {
     }
     static function options($t){ return [['name'=>'photo','market_product_id'=>4,'skus'=>[['market_sku_id'=>5,'title'=>'png','quality'=>'high','ratio_options'=>['16:9'],'tenant_unit_price'=>2,'platform_unit_cost'=>1,'usage_unit_size'=>1,'settlement_mode'=>'reserved']]]]; }
     static function generate($t,$u,$params){
+        ++self::$textCalls;
+        if ($exception=self::$pending) {self::$pending=null;throw $exception;}
         if ($params['action_code']==='ppt_agent' && (isset($params['tools']) || ($params['response_format']['type']??'')!=='json_object')) throw new RuntimeException('Responses routing must be single-turn JSON');
         if (!empty($params['tools']) && empty($params['_agent_tool_history'])) throw new RuntimeException('Missing native tool continuation request');
         $data=json_decode($params['content'],true);
@@ -87,7 +89,9 @@ class NoCharge {
     static function linkBusinessTask(...$args){}
     static function submit(...$args){self::$count++;}
     static $count=0,$status=0;
-    static function refresh(...$args){return ++self::$status===1?['status'=>'pending']:['status'=>'success','images'=>[['image_uri'=>'uploads/stub.png','storage_engine'=>'local']]];}
+    static function refresh(...$args){
+        if (self::$pollFail) { self::$pollFail=false;throw new RuntimeException('test transient refresh'); }
+        return ++self::$status===1?['status'=>'pending']:['status'=>'success','images'=>[['image_uri'=>'uploads/stub.png','storage_engine'=>'local']]];}
 }
 foreach(['ai\AiTaskJobService','point\PointService','app\AppAccessService','power\MarketTextModelRuntimeService','power\MarketImageModelRuntimeService'] as $type){
 if(!class_alias(NoCharge::class,'app\\common\\service\\'.$type))throw new Exception('unable to use mocks');
@@ -136,6 +140,14 @@ $approve=sendCommand($t,$u,$v,'approve_plan',['plan'=>$changed]);
 if($approve['plan'][0]['blocks']!==['修改后的正文']) throw new Exception('outline lost');
 while(NoCharge::$jobs)$v=runNext($t,$u,$b['id']);
 if (NoCharge::$count!==1||$v['state']!=='done'||count($v['document']['slides'])!==2)throw new Exception('generation');
+expectTurn(count($v['quality']['slides'])===2&&!$v['quality']['measured'],'automatic native check also runs without paid vision');
+$target=$v['document']['slides'][0]['objects'][0];
+try{sendCommand($t,$u,$v,'layout_check',['measurements'=>[['object_id'=>'foreign','size'=>18]]]);throw new Exception('foreign id accepted');}catch(InvalidArgumentException $e){}
+$measured=sendCommand($t,$u,$v,'layout_check',['measurements'=>[['object_id'=>$target['object_id'],'size'=>40]]]);
+expectTurn($measured['revision']===$v['revision']+1&&$measured['quality']['fitted']===1&&$measured['document']['slides'][0]['objects'][0]['fontSize']==40,'browser repair is versioned and restricted to generated type');
+try{sendCommand($t,$u,$measured,'layout_check',['measurements'=>[]]);throw new Exception('duplicate pass accepted');}
+catch(InvalidArgumentException $e){expectTurn(!NoCharge::$jobs,'no repeated check, model charge or job');}
+$v=$measured;
 sendCommand($t,$u,$v,'assist',['instruction'=>'换颜色','slide_id'=>$v['document']['slides'][0]['slide_id']],true);
 $v=runNext($t,$u,$b['id']);
 $v=sendCommand($t,$u,$v,'apply_proposal',['digest'=>$v['proposal']['digest']]);
@@ -352,3 +364,41 @@ expectTurn($old['slides'][0]==$revised[0]&&$revised[1]['background']==='#FFFFFF'
     !in_array('文字对比度不足',\app\common\service\app\aigc_ppt\ArtDirection::inspect($revised[1])),'preview changes only the requested sheet and preserves contrast');
 $book['document']['slides'][1]['objects'][0]['locked']=true;
 expectTurn(!\app\common\service\app\aigc_ppt\PaperRevision::propose($book,$context),'skip locked slides on interrupted background edits');
+
+// Provider and ledger isolation. Only these connection-local tables receive test receipts.
+NoCharge::$denied=false;
+Db::execute('CREATE TEMPORARY TABLE la_ai_app_task(id INT, tenant_id INT, user_id INT,app_code VARCHAR(40),business_table VARCHAR(80),business_id INT)');
+Db::execute('CREATE TEMPORARY TABLE la_ai_consumption_log(id INT,app_task_id INT,tenant_id INT,user_id INT,app_code VARCHAR(40),action_code VARCHAR(40),run_status VARCHAR(40),billing_status VARCHAR(40),actual_user_price DECIMAL(12,6),error_code VARCHAR(80))');
+foreach (['late','partial','foreign','refunded','timeout'] as $n=>$mode) {
+    $ask=['request_key'=>Deck::id(),'pages'=>1,'images'=>0,'prompt'=>'只讨论','discuss'=>true];
+    $v=Projects::create($t,$u,$ask+['quote_id'=>Projects::quote($t,$u,$ask)['quote_id']]);
+    $job=array_shift(NoCharge::$jobs);
+    $id=$n+100;
+    $partial=$mode==='partial';
+    if($partial){
+        $page=['title'=>'批准的原文','summary'=>'结论','notes'=>'','evidence'=>'','rows'=>[],'blocks'=>[]];
+        $ctx=['chat'=>[],'plan'=>[$page],'cursor'=>0,'direction'=>[],'design'=>[]];
+        Db::name(Projects::RUN)->where('id',$v['run_id'])->update(['context'=>Deck::encode($ctx),'state'=>'compose']);
+    }
+    $owner=['tenant_id'=>$t,'user_id'=>$u,'app_code'=>'aigc_ppt'];
+    Db::name('ai_app_task')->insert($owner+['id'=>$id,'business_table'=>Projects::RUN,'business_id'=>$v['run_id']+($mode==='foreign'?5:0)]);
+    Db::name('ai_consumption_log')->insert($owner+['id'=>$id,'app_task_id'=>$id,'action_code'=>$partial?'ppt_layout':'ppt_agent','run_status'=>$partial?'failed':'success','billing_status'=>'settlement_failed','actual_user_price'=>0,'error_code'=>$partial?'provider_stream_incomplete':'settlement_failed']);
+    NoCharge::$pending=new \app\common\service\power\TextSettlementPending($id,['content'=>'{"tool":"answer","message":"已核对的回答"}'],['usage_complete'=>!$partial],new RuntimeException('fixture'));
+    $calls=NoCharge::$textCalls;
+    expectTurn(!StudioWorker::runQueue($job)&&Projects::detail($t,$u,$v['id'])['activity']==='reconciling','hold original receipt '.$mode);
+    if($mode==='late'){
+        expectTurn(!StudioWorker::runQueue($job),'pending receipt cannot trigger another model turn');
+        Db::name('ai_consumption_log')->where('id',$id)->update(['billing_status'=>'settled']);
+    }
+    if($mode==='refunded')Db::name('ai_consumption_log')->where('id',$id)->update(['billing_status'=>'refunded']);
+    for ($k=0;$k<12;++$k) if (StudioWorker::runQueue($job)) break;
+    StudioWorker::runQueue($job);
+    $v=Projects::detail($t,$u,$v['id']);
+    $ok=match($mode){
+        'late'=>$v['state']==='done'&&end($v['chat'])['kind']==='readonly'&&in_array('已核对的回答',array_column($v['chat'],'text'),true),
+        'partial'=>$v['state']==='failed'&&$v['recovery']['local_pages']===1&&$v['document']['slides'][0]['objects'][0]['text']==='批准的原文'&&!$v['retryable'],
+        'refunded'=>$v['state']==='failed'&&$v['retryable'],
+        default=>$v['state']==='failed'&&!$v['retryable']&&!$v['document']['slides']
+    };
+    expectTurn($ok&&NoCharge::$textCalls===$calls+1&&!NoCharge::$jobs,'reconcile without replaying submission '.$mode);
+}

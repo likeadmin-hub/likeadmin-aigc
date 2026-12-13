@@ -241,6 +241,9 @@ class AiTaskJobService
             });
             if ($claimed === null) break;
             $jobs[] = $claimed;
+            // One PPT step can wait minutes on the provider. Leave subsequent leases
+            // available to other workers instead of letting them expire in this batch.
+            if ($claimed['job_type'] === self::TYPE_PPT_STUDIO) break;
         }
         return $jobs;
     }
