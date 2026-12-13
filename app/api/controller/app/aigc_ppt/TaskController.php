@@ -55,6 +55,9 @@ final class TaskController extends BaseApiController
     public function save()
     {
         $input = $this->request->post('', [], null);
+        if (($input['action'] ?? '') === 'delete_conversation') {
+            return $this->call(fn($tenant,$user) => PptStudio::deleteConversation($tenant,$user,$input));
+        }
         if (($input['edit_version'] ?? null) === 2) {
             return $this->call(fn($tenant,$user) => PptStudio::savePages($tenant,$user,$input));
         }
