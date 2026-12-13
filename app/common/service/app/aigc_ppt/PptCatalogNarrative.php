@@ -11,8 +11,10 @@ final class PptCatalogNarrative
     public static function completePage(array $page, array $outline, string $source, array $passages, bool $legacy = false, array $template = []): array
     {
         if (empty($page['presenton_layout']) || !empty($page['object_edits'])) return $page;
-        $page['presenton_layout'] = PptCatalogFit::fitHeadings($page['presenton_layout']);
-        if (!$passages || !$outline) return $page;
+        if (!$passages || !$outline) {
+            $page['presenton_layout'] = PptCatalogFit::fitHeadings($page['presenton_layout']);
+            return $page;
+        }
         $summary = trim($outline['summary'] ?? '');
         $title = trim($outline['title'] ?? '');
         if (($outline['layout'] ?? $page['layout'] ?? '') === 'cover') {
@@ -25,6 +27,8 @@ final class PptCatalogNarrative
         if (isset($template['catalog_key']) && ($template['catalog_version'] ?? '') === PptTemplateCatalog::VERSION) {
             self::restoreChartCards($page['presenton_layout'], $template['catalog_key'], $outline, $source);
         }
+        // Fit after restoring repeated fields so the first read and a reload are identical.
+        $page['presenton_layout'] = PptCatalogFit::fitHeadings($page['presenton_layout']);
         if ($summary === '') return $page;
         $existing = trim($page['notes'] ?? '');
         $lines = [];
