@@ -40,6 +40,7 @@ $proof=ArtDirection::evidence($evidence,$facts,2);
 check($proof[1]['summary']==='合计100件，合格14件，合格占14%，误差[XX]'&&$proof[1]['rows'][1][1]==='20','derive only recomputed totals and shares');
 $evidence[0]['rows'][1][2]=7;
 check(ArtDirection::evidence($evidence,$facts,2)[1]['rows'][1][1]==='','unverified inputs cannot substantiate a percentage');
+$p=$l;
 $p['review_rounds']=1;$p['review_seconds']=160;$l['review_rounds']=2;$l['review_seconds']=300;
 $limits=ModelPolicy::compile($p,$l,$catalog,true);
 check($limits['review_rounds']===1&&$limits['review_seconds']===160,'respect platform review limits');
