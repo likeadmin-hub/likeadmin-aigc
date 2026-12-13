@@ -126,9 +126,12 @@ final class PptSourceExhibits
         $table['size']=['width'=>$tw,'height'=>$th];
         $table['name']='table';
         $table['font']=['size'=>min(18,(int)floor($th/count($rows)*.48))]+($table['font'] ?? ['family'=>'Arial','color'=>'#172033']);
-        if ($frame['type']==='chart') {
-            // In a split chart the new table can sit over a photo or a gradient.
-            // Give its text an opaque surface, independent of the slide background.
+        $first=$table['columns'][0] ?? [];
+        if ($frame['type']==='chart' || ($first['font']['opacity'] ?? 1)==0 || ($first['runs'][0]['font']['opacity'] ?? 1)==0) {
+            // A template can use a transparent backing table with separate text boxes.
+            // The native replacement needs visible text and its own opaque surface.
+            $table['font']['color']='#172033';
+            $table['font']['opacity']=1;
             $header=['fill'=>['color'=>'#E5ECF4'],'runs'=>[['text'=>'']]];
             $body=['fill'=>['color'=>'#FFFFFF'],'runs'=>[['text'=>'']]];
             $table['columns']=array_fill(0,count($rows[0]),$header);
