@@ -12,11 +12,11 @@ final class PptCanvasLayout
     private const EDITOR_FLAGS = ['__presenton_manual_position','__presenton_items_ungrouped','__presenton_ungrouped'];
     private const NODES = ['text','text-list','vector','image','chart','table','infographic','container','group','flex','grid','shape','line','math'];
     private const SEQUENCES = ['components','elements','children','points','runs','items','values','columns','rows','cells','categories','series','colors','stops','segments','column_widths','row_heights','dashes'];
-    private const RECORDS = ['child','position','size','font','fill','stroke','alignment','padding','border','shadow','margin','inset'];
-    private const COPY = ['text','name','id','description','label','heading','title','caption','detail','categories','unit','formula','latex','value','family'];
-    private const FLAGS = ['bold','italic','underline','strikethrough','closed','flip_h','flip_v','decorative','is_icon','legend','data_labels','wrap','hidden','locked','bullet','display_mode'];
-    private const NUMBERS = ['x','y','width','height','rotation','opacity','focus_x','focus_y','crop_scale','gap','letter_spacing','line_height','radius','corner_radius','top','bottom','left','right','offset','blur','row_gap','column_gap','max_length','max_items','max_item_length','weight','values','column_widths','row_heights'];
-    private const TOKENS = ['type','shape','chart_type','direction','align_items','justify_content','horizontal','vertical','fit','icon_type','style','align','data_label_position','legend_position','dash','variant','orientation','list_type','transform','weight','decoration','asset_slot'];
+    private const RECORDS = ['layout','border_radius','borders','top','bottom','left','right','start_marker','end_marker','curve','child','position','size','font','fill','stroke','alignment','padding','border','shadow','margin','inset'];
+    private const COPY = ['component_slot','component_id','component_instance_id','component_description','text','name','id','description','label','heading','title','caption','detail','categories','unit','formula','latex','value','family'];
+    private const FLAGS = ['x_axis','y_axis','x_axis_grid','y_axis_grid','show_label','bold','italic','underline','strikethrough','closed','flip_h','flip_v','decorative','is_icon','legend','data_labels','wrap','hidden','locked','bullet','display_mode'];
+    private const NUMBERS = ['min_length','min_items','min_item_length','min_children','max_children','min_columns','max_columns','min_rows','max_rows','grow','shrink','basis','tl','tr','bl','br','offset_x','offset_y','tension','marker_gap','x','y','width','height','rotation','opacity','focus_x','focus_y','crop_scale','gap','letter_spacing','line_height','radius','corner_radius','top','bottom','left','right','offset','blur','row_gap','column_gap','max_length','max_items','max_item_length','weight','values','column_widths','row_heights'];
+    private const TOKENS = ['line_cap','justify_items','marker','type','shape','chart_type','direction','align_items','justify_content','horizontal','vertical','fit','icon_type','style','align','data_label_position','legend_position','dash','variant','orientation','list_type','transform','weight','decoration','asset_slot'];
 
     private static function require(bool $condition): void
     {

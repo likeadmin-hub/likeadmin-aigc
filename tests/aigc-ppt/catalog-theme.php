@@ -48,3 +48,16 @@ foreach ($templates as $path) {
     }
 }
 if (PptTemplateCatalog::presentationTheme([])!==null) throw new RuntimeException('Unexpected fallback');
+
+
+$frame = ['id'=>'block','elements'=>[]];
+$slide=['presenton_layout'=>$frame];
+$next=['id'=>'block','elements'=>[[
+    'type'=>'group','component_slot'=>'title_stack','component_id'=>'headline',
+    'component_instance_id'=>'headline:2','component_description'=>'内容区块',
+    'children'=>[['type'=>'flex','layout'=>['grow'=>1,'shrink'=>1],
+        'min_children'=>1,'max_children'=>2,'children'=>[['type'=>'text','min_length'=>2,
+        'max_length'=>42,'runs'=>[['text'=>'标题']]]]]]
+]]];
+\app\common\service\app\aigc_ppt\PptCanvasLayout::apply($slide,json_encode($frame),json_encode($next),null);
+if ($slide['presenton_layout']!==$next) throw new RuntimeException('Lost block metadata');
