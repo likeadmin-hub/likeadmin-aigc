@@ -17,6 +17,36 @@ final class PptCatalogCopyReview
         return $passages;
     }
 
+    /** Markdown rows do not literally contain the labelled cell passages.
+     * Recover those citations only for a complete, unambiguous source matrix.
+     */
+    public static function forPage(array $passages, array $outline, string $source): array
+    {
+        $selected = PptSourcePassages::forPage($passages, $outline);
+        if (!$passages) return [];
+        $tables = PptStandardEvidence::tables($outline['summary'] ?? '');
+        if (!$tables) return $selected;
+        if (count($tables) !== 1) return self::literalPassages($passages, $outline);
+        $scope = PptSourceExhibits::pageSource($outline, $source);
+        $original = PptStandardEvidence::tables($scope);
+        if (count($original) !== 1 || ($original !== $tables && $original[0] !== array_map(null, ...$tables[0]))) {
+            return self::literalPassages($passages, $outline);
+        }
+        $keys = self::readings($scope);
+        $keep = array_fill_keys(array_keys($keys), true);
+        foreach ($keys as [$cells, $labels]) {
+            foreach ([...$cells, ...$labels] as $entry) $keep[$entry] = true;
+        }
+        $literal = self::literalPassages($passages, $outline);
+        return $literal + array_filter($passages, static fn(string $line): bool => isset($keep[$line]));
+    }
+
+    private static function literalPassages(array $passages, array $outline): array
+    {
+        $text = $outline['title']."\n".$outline['summary'];
+        return array_filter($passages, static fn(string $line): bool => str_contains($text, $line));
+    }
+
     /** Group only cited cells and retain non-tabular source statements. */
     public static function summary(array $refs, array $readings, int $max): string
     {

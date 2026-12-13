@@ -23,3 +23,14 @@ PptPrompts::COMPOSITION incorporates four original bullets from SMART_VISUAL_EVI
 
 - [Template sources](https://github.com/presenton/presenton/tree/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/templates)
 - [Standard page and asset scheduling](https://github.com/presenton/presenton/blob/d4b7a8026bcb20194d5e6c3d1a1a2e2912e63bd4/servers/fastapi/api/v1/ppt/endpoints/presentation.py#L2364)
+
+### Standard generation messages
+
+The Standard templates and message builders use Presenton [2c232599d](https://github.com/presenton/presenton/tree/2c232599d018644856303585061f749eedb3685d/servers/fastapi/utils), Apache-2.0. The original license is in this directory.
+
+- standard-slide.txt and standard-slide-user.txt come from the two prompt literals in llm_calls/generate_slide_content.py. PptPresentonRequest ports field interpolation and JSON spacing.
+- standard-structure.txt uses GET_MESSAGES_SYSTEM_PROMPT from llm_calls/generate_presentation_structure.py. The {sp} markers preserve the upstream spaces at line ends. PptCatalogStructure supplies the final newline.
+- standard-outline.txt and standard-outline-user.txt use get_system_prompt and get_user_prompt from llm_calls/generate_presentation_outlines.py. The variable arguments have PHP placeholders. Estimates and implicit presenter names are excluded. The local editor still tracks citations and approved edits.
+- standard-feedback.txt uses structured_validation_feedback_user_message from llm_utils.py. PptPresentonRequest retains each user correction and sends the schema once on JSON-object transports. PptStandardSchema uses the native validator for the supported layout fields.
+
+Source-bound pages retain the evidence review, tolerate shorter text and notes, and require exact source values. No external API or Python process is required by the application.

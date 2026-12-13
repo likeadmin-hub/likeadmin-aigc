@@ -104,30 +104,19 @@ PROMPT,
             $steps = PptCatalogFit::steps($outline, $passages);
             $schema = PptCatalogFit::fitStepCount($schema, count($steps));
         }
-        // Presenton adds a speaker note to the page contract. A short source takes
-        // precedence over the usual minimum length. Never pad it with new claims.
         $schema['properties']['__speaker_note__'] = [
             'type'=>'string', 'minLength'=>$passages ? 0 : 100, 'maxLength'=>500,
-            'description'=>'Speaker note for this slide only. Use the supplied facts. Leave empty if unsupported.',
+            'description'=>'Speaker note for the slide',
         ];
         if (!in_array('__speaker_note__', $schema['required'] ?? [], true)) $schema['required'][] = '__speaker_note__';
-        $language = $options['language'] ?? 'auto';
-        if (in_array(strtolower($language), ['','auto','auto-detect','auto (english)'], true)) $language = 'auto-detect from the slide content and use the same language as the slide content';
-        $system = PptStandardPrompts::upstream('slide', [
-            '{markdown_emphasis_rules}'=>'Use Markdown bold or italic for important words. Editable text runs preserve the emphasis.',
-            '{user_instructions}'=>empty($options['instructions']) ? '' : "# User Instructions:\n".$options['instructions'],
-            '{tone_instructions}'=>empty($options['tone']) ? '' : "# Tone Instructions:\nMake slide as ".$options['tone']." as possible.",
-            '{verbosity_instructions}'=>"# Verbosity Instructions:\nMake slide as ".($options['verbosity'] ?? 'standard')." as possible.",
-            '{output_fields_instructions}'=>"# Output Fields:\nFollow this response schema exactly: ".json_encode($schema,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),
-        ]);
-        $number = $page + 1;
-        $brief = PptCatalogStructure::markdown($outline);
-        $source = $evidence === '' ? '' : "\n# Supplied evidence\n".$evidence;
-        return ['system'=>$system."\n".PptStandardCopy::RULES,
-            'content'=>"# Current Date and Time:\n".date('Y-m-d H:i:s')."\n\n# Icon Query And Image Prompt Language:\nEnglish"
-                ."\n\n# Slide Language:\n{$language}\n\n# Slide Number:\n{$number}\n\n# SLIDE CONTENT: START\n{$brief}\n# SLIDE CONTENT: END"
-                .$source."\nRemaining automatic image slots: ".$images,
-            'schema'=>$schema];
+        $prompt = PptPresentonRequest::slide($schema, $options, PptCatalogStructure::markdown($outline), $page, date('Y-m-d H:i:s'));
+        // Keep the material separate from both user instructions and the selected layout.
+        $prompt['system'] .= $passages
+            ? "\nUse only supplied facts, including in notes. Keep labels, values and units together. Leave unsupported fields empty."
+            : "\n".PptStandardCopy::RULES;
+        if ($evidence !== '') $prompt['content'] .= "\n# Supplied evidence\n".$evidence;
+        $prompt['content'] .= "\nRemaining automatic image slots: ".$images;
+        return $prompt;
     }
 
     /** Sparse source material may fill fewer cards or use shorter copy than a template sample. */

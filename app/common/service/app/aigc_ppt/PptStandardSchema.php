@@ -158,39 +158,55 @@ final class PptStandardSchema
 
     public static function violation(mixed $value, array $shape, string $path): string
     {
-        if (array_key_exists('const', $shape) && $value !== $shape['const']) return "{$path} needs its declared constant value.";
-        switch ($shape['type'] ?? '') {
-            case 'string':
-                if (!is_string($value) || mb_strlen(trim($value)) < ($shape['minLength'] ?? 0)
-                    || mb_strlen($value) > ($shape['maxLength'] ?? PHP_INT_MAX)
-                    || (isset($shape['enum']) && !in_array($value, $shape['enum'], true))) break;
-                return '';
-            case 'integer':
-                if (!is_int($value)) break;
-                // Both numeric types share their range constraints.
-            case 'number':
-                if (self::isNumber($value) && $value >= ($shape['minimum'] ?? -INF) && $value <= ($shape['maximum'] ?? INF)) return '';
-                break;
-            case 'object':
-                if (!is_array($value)) break;
-                foreach ($shape['required'] ?? [] as $key) {
-                    if (!array_key_exists($key, $value)) return "{$path}.{$key} is required by the selected layout.";
+        return self::errors($value, $shape, $path)->current() ?? '';
+    }
+
+    /** Match the validation feedback order by field path. Keep the first-error API for legacy callers. */
+    public static function violations(mixed $value, array $shape): array
+    {
+        $errors = iterator_to_array(self::errors($value, $shape, '$'), false);
+        sort($errors, SORT_STRING);
+        return $errors;
+    }
+
+    private static function errors(mixed $value, array $shape, string $path): \Generator
+    {
+        if (array_key_exists('const', $shape) && $value !== $shape['const']) yield "{$path}: expected the declared constant.";
+        $type = $shape['type'] ?? '';
+        if ($type === 'object' && is_array($value) && (!$value || !array_is_list($value))) {
+            foreach ($shape['required'] ?? [] as $key) {
+                if (!array_key_exists($key, $value)) yield "{$path}: '{$key}' is a required property";
+            }
+            foreach ($value as $key=>$item) {
+                if (isset($shape['properties'][$key])) {
+                    yield from self::errors($item, $shape['properties'][$key], "{$path}.{$key}");
+                } elseif (!($shape['additionalProperties'] ?? false)) {
+                    yield "{$path}: unexpected field ".mb_substr((string)$key, 0, 80);
                 }
-                foreach ($value as $key=>$item) {
-                    if (!isset($shape['properties'][$key])) return "{$path} includes a field not used by the selected layout.";
-                    $error = self::violation($item, $shape['properties'][$key], "{$path}.{$key}");
-                    if ($error !== '') return $error;
-                }
-                return '';
-            case 'array':
-                if (!is_array($value) || !array_is_list($value) || count($value) < ($shape['minItems'] ?? 0) || count($value) > ($shape['maxItems'] ?? PHP_INT_MAX)) break;
-                foreach ($value as $index=>$item) {
-                    $error = self::violation($item, $shape['items'], "{$path}[{$index}]");
-                    if ($error !== '') return $error;
-                }
-                return '';
+            }
+            return;
         }
-        return "{$path} does not satisfy the selected layout's type, count or length constraints.";
+        if ($type === 'array' && is_array($value) && array_is_list($value)) {
+            if (count($value) < ($shape['minItems'] ?? 0)) yield "{$path}: minimum items ".$shape['minItems'];
+            if (count($value) > ($shape['maxItems'] ?? PHP_INT_MAX)) yield "{$path}: maximum items ".$shape['maxItems'];
+            if (isset($shape['items'])) foreach ($value as $index=>$item) {
+                yield from self::errors($item, $shape['items'], "{$path}[{$index}]");
+            }
+            return;
+        }
+        if ($type === 'string' && is_string($value)) {
+            if (mb_strlen(trim($value)) < ($shape['minLength'] ?? 0)) yield "{$path}: minimum length ".$shape['minLength'];
+            if (mb_strlen($value) > ($shape['maxLength'] ?? PHP_INT_MAX)) yield "{$path}: maximum length ".$shape['maxLength'];
+            if (isset($shape['enum']) && !in_array($value, $shape['enum'], true)) yield "{$path}: choose a declared enum value.";
+            return;
+        }
+        if (($type === 'integer' && is_int($value)) || ($type === 'number' && self::isNumber($value))) {
+            if ($value < ($shape['minimum'] ?? -INF)) yield "{$path}: minimum ".$shape['minimum'];
+            if ($value > ($shape['maximum'] ?? INF)) yield "{$path}: maximum ".$shape['maximum'];
+            return;
+        }
+        if ($type === 'boolean' && is_bool($value)) return;
+        yield "{$path}: expected {$type}.";
     }
 
     private static function isNumber(mixed $value): bool

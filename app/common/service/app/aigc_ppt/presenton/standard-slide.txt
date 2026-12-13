@@ -1,3 +1,4 @@
+
 You will be given slide content and response schema.
 You need to generate structured content json based on the schema.
 

@@ -1,0 +1,11 @@
+The previous JSON response did not match the required response schema.
+
+Validation errors:
+{issues}
+
+Previous invalid JSON:
+```json
+{previous_response}
+```
+
+Return corrected JSON only. Make sure it fully matches the required schema.

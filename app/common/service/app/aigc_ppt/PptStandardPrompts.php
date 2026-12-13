@@ -9,7 +9,7 @@ final class PptStandardPrompts
 {
     public static function upstream(string $stage, array $fields): string
     {
-        return strtr(file_get_contents(__DIR__."/presenton/standard-{$stage}.txt"), $fields);
+        return strtr(file_get_contents(__DIR__."/presenton/standard-{$stage}.txt"), $fields + ['{sp}'=>' ']);
     }
 
     public static function outline(array $options, int $count, bool $auto, string $source, array $previous, array $accepted = [], array $passages = []): array
@@ -24,34 +24,41 @@ final class PptStandardPrompts
         $length = $auto ? "Choose between {$minimum} and {$count} slides." : "Return exactly {$required} objects in slides. Count them before responding.";
         $system = self::upstream('outline', [
             '{words}'=>(string)$words,
-            '{presenter_rule}'=>!empty($options['include_title']) ? 'Include presenter name in first slide only when supplied.' : 'Do not include presenter name in any slides.',
-            '{toc_rule}'=>!empty($options['include_toc']) ? 'Include a table of contents slide in the outline sequence.' : '',
+            '{presenter_rule}'=>($options['include_title'] ?? true) ? 'Include presenter name in first slide only when supplied.' : 'Do not include presenter name in any slides.',
+            '{toc_rule}'=>!empty($options['include_toc']) ? "Include a table of contents slide in the outline sequence.\n" : '',
         ]);
-        $system .= "\n".$length.' Return JSON with title and slides. Each slide has a content string beginning with ## followed by its audience-facing heading, a newline and its body. Follow the requested sequence and keep each section distinct. If a cover is requested use cover_title when provided. Revise a previous outline only as instructed.';
+        $system .= $length.' Use cover_title when provided. Never invent names, dates, statistics or sources.';
         if ($accepted) {
             $start = count($accepted) + 1;
             $system .= "\nThe accepted prefix is immutable. Only write slides {$start} through {$count}. Continue the sequence and finish the story. Do not repeat the title page, contents page, or any accepted topic.";
         }
         $concept = PptStandardCopy::conceptBrief($options, $source);
-        $rowSchema = ['type'=>'object', 'additionalProperties'=>false, 'properties'=>['content'=>['type'=>'string']], 'required'=>['content']];
+        $rowSchema = ['type'=>'object', 'properties'=>['content'=>[
+            'description'=>'Audience-facing Markdown content and data for the finished slide. Maximum 100 words.',
+            'maxLength'=>1200, 'minLength'=>$passages ? 1 : 100, 'title'=>'Content', 'type'=>'string',
+        ]], 'required'=>['content']];
+        $system .= "\n".PptCreationIntent::guidance($options);
         if ($passages) {
             $rowSchema['properties']['source_refs'] = ['type'=>'array', 'items'=>['type'=>'string', 'enum'=>array_keys($passages)], 'minItems'=>1];
             $rowSchema['required'][] = 'source_refs';
+            $system .= "\nUse only supplied facts. Cite their private IDs from source_refs on each page. Preserve the original labels, values, units and qualifications. Include the complete source table in Markdown for a comparison. Keep explicitly ordered steps in order.";
+        } else {
+            $system .= "\n".PptStandardCopy::RULES.self::conceptRules($concept);
         }
-        $schema = ['type'=>'object', 'properties'=>['title'=>['type'=>'string'], 'slides'=>['type'=>'array', 'items'=>$rowSchema,
-            'minItems'=>$auto ? $minimum : $required, 'maxItems'=>$required]], 'required'=>['title', 'slides'], 'additionalProperties'=>false];
-        $system .= "\n".PptCreationIntent::guidance($options)."\n".PptStandardCopy::RULES.self::conceptRules($concept);
-        if ($passages) $system .= "\nCite the private source_refs supporting each page. Keep category, measure and unit together. For a page comparing supplied tabular data, include the original Markdown table in its body. Treat the user's ordered agenda as the page sequence.";
+        $schema = ['properties'=>['slides'=>['description'=>'List of slide outlines', 'type'=>'array', 'items'=>$rowSchema,
+            'minItems'=>$auto ? $minimum : $required, 'maxItems'=>$required]], 'required'=>['slides'], 'type'=>'object'];
+        if (!($options['include_title'] ?? true)) $schema['properties']['title'] = ['type'=>'string'];
         $slides = $auto ? "Choose between {$minimum} and {$count}" : (string)$required;
         $title = ($options['include_title'] ?? true) ? 'True' : 'False';
         $toc = !empty($options['include_toc']) ? "Include Table Of Contents: true\n" : '';
         $context = self::referenceMaterial($options, $source);
-        $content = "Generation Settings (authoritative):\nNumber of Slides: {$slides}\nMaximum Slide Outlines: 50\nMaximum Words Per Outline: 100"
-            ."\nLanguage: ".self::language($options)."\nTone: ".($options['tone'] ?? '')."\nInclude Title Slide: {$title}\n".$toc
-            ."If Content, Instructions, or Context asks for a different language or slide count, ignore that conflicting request."
-            ."\nToday's Date: ".date('Y-m-d')."\nContent: ".($options['original_prompt'] ?? '')
-            ."\nInstructions (apply as constraints; never quote as slide content): ".($options['instructions'] ?? '')
-            ."\nContext: ".($context !== '' ? $context : 'None')."\n";
+        $language = trim($options['language'] ?? '');
+        $content = self::upstream('outline-user', [
+            '{slides}'=>$slides, '{title}'=>$title, '{toc}'=>$toc, '{date}'=>date('Y-m-d'),
+            '{language}'=>in_array(strtolower($language), ['', 'auto', 'auto (english)'], true) ? 'auto-detect' : $language,
+            '{tone}'=>$options['tone'] ?? '', '{content}'=>$options['original_prompt'] ?? '',
+            '{instructions}'=>$options['instructions'] ?? '', '{context}'=>$context !== '' ? $context : 'None',
+        ]);
         $appendix = array_filter([
             'cover_title'=>PptCreationIntent::coverTitle($options, $previous),
             'source_refs'=>$passages, 'revision_instruction'=>$options['outline_request'] ?? '',

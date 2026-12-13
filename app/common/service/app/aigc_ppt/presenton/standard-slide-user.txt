@@ -1,0 +1,14 @@
+
+# Current Date and Time:
+{current_date_time}
+
+# Icon Query And Image Prompt Language:
+English
+
+# Slide Language:
+{language}
+
+{slide_number_section}
+# SLIDE CONTENT: START
+{content}
+# SLIDE CONTENT: END

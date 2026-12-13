@@ -32,11 +32,11 @@ final class PptCatalogStructure
         }
         $count = count($outline);
         return ['system'=>PptStandardPrompts::upstream('structure', ['{n_slides}'=>(string)$count,
-            '{user_instruction_header}'=>implode("\n\n",$intent)]),
-            'content'=>$catalog."\n\n--------------------------------------\n\n".$brief,
-            'schema'=>['type'=>'object','title'=>'PresentationStructureModelWithNSlides','properties'=>['slides'=>[
+            '{user_instruction_header}'=>implode("\n\n",$intent)])."\n",
+            'content'=>$catalog."\n\n--------------------------------------\n\n".$brief."\n",
+            'schema'=>['properties'=>['slides'=>[
                 'description'=>'List of slide layouts','items'=>['type'=>'integer'],'maxItems'=>$count,'minItems'=>$count,
-                'title'=>'Slides','type'=>'array']], 'required'=>['slides']]];
+                'title'=>'Slides','type'=>'array']], 'required'=>['slides'],'title'=>'PresentationStructureModelWithNSlides','type'=>'object']];
     }
 
     public static function normalize(array $choices, int $count, int $layouts, ?callable $fallback = null): array

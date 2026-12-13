@@ -1,0 +1,12 @@
+Generation Settings (authoritative):
+Number of Slides: {slides}
+Maximum Slide Outlines: 50
+Maximum Words Per Outline: 100
+Language: {language}
+Tone: {tone}
+Include Title Slide: {title}
+{toc}If Content, Instructions, or Context asks for a different language or slide count, ignore that conflicting request.
+Today's Date: {date}
+Content: {content}
+Instructions (apply as constraints; never quote as slide content): {instructions}
+Context: {context}
