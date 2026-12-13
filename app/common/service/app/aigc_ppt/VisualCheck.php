@@ -1,0 +1,62 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_ppt;
+
+final class VisualCheck
+{
+    public const BATCH=3;
+    public const CHECK=<<<'TEXT'
+你是演示设计审稿人。查看所附的实际排版预览，顺序和 pages 一致。预览字体与图表刻度可能有差异。对照全稿方向和前后文，检查焦点、阅读路径、对比度、间距、裁切、重复构图、内容遮挡与整体节奏。只针对真实可见的问题修改。若图意不符等问题无法通过样式修正，请在 note 报告。禁止改文案、数据、对象顺序和图片。使用原 object_id，按 1280×720 像素给出绝对坐标。可同时移动多个元素，但不可引入覆盖或越界。允许字段为 box、fontSize、color、fill、bold、align、radius。无需改善时 changes 为空。只输出 JSON {"note":"简短具体的审阅结果","changes":[{"object_id":"...","set":{"box":[x,y,w,h]}}]}。用指定语言，不说已经执行了修改。
+TEXT;
+    public const VERIFY=<<<'TEXT'
+你在复核一批修改后的演示页面。查看重新渲染的每张预览，与前次意见及变更核对。检查对比度、裁切、重叠、文字层级、图像配合和全稿一致性。只有整批修改解决了目标问题且没有引入新的可见问题才允许写回。只输出 JSON {"accept":true或false,"note":"用指定语言简述复核发现"}。不确定时拒绝，保留原稿。
+TEXT;
+
+    public static function revise(array $slides,array $changes): array
+    {
+        $eligible=[];
+        foreach ($slides as $s) foreach ($s['objects'] as $o) {
+            if (empty($o['locked'])&&empty($o['manual_fields'])) $eligible[$o['object_id']]=$o;
+        }
+        $safe=[];
+        foreach (array_slice($changes,0,50) as $patch) {
+            $id=$patch['object_id']??null;
+            if (!is_string($id)||!isset($eligible[$id])) continue;
+            $kind=$eligible[$id]['kind'];
+            $set=[];
+            foreach ((array)($patch['set']??[]) as $field=>$value) {
+                $ok=match($field) {
+                    'box'=>is_array($value)&&array_is_list($value)&&count($value)===4&&count(array_filter($value,'is_numeric'))===4
+                        &&min($value)>=0&&$value[2]>=1&&$value[3]>=1&&$value[0]+$value[2]<=1280&&$value[1]+$value[3]<=720,
+                    'color'=>$kind==='text'&&Deck::color($value,'')!=='',
+                    'fill'=>$kind==='shape'&&Deck::color($value,'')!=='',
+                    'fontSize'=>$kind==='text'&&is_numeric($value)&&$value>=14&&$value<=240,
+                    'bold'=>$kind==='text'&&is_bool($value),
+                    'align'=>$kind==='text'&&in_array($value,['left','center','right'],true),
+                    'radius'=>$kind==='shape'&&is_numeric($value)&&$value>=0&&$value<=640,
+                    default=>false
+                };
+                if ($ok&&(!isset($eligible[$id][$field])||$eligible[$id][$field]!=$value)) $set[$field]=$value;
+            }
+            if ($set) $safe[]=['object_id'=>$id,'set'=>$set];
+        }
+        if (!$safe) return [];
+        $doc=Deck::EMPTY;$doc['slides']=$slides;
+        $ids=[];
+        foreach ($slides as $s) $ids=array_merge($ids,array_column($s['objects'],'asset_id'));
+        $result=Deck::propose($doc,$safe,array_column($slides,'slide_id'),[],$ids);
+        $next=$result['document']['slides'];
+        foreach ($next as $i=>$s) {
+            if (array_diff(ArtDirection::inspect($s),ArtDirection::inspect($slides[$i]))) return [];
+        }
+        return $result['operations']?['slides'=>$next,'changes'=>$result['operations']]:[];
+    }
+
+    public static function pages(array $slides): array
+    {
+        return array_map(static function($s) {
+            return ['background'=>$s['background'],'warnings'=>ArtDirection::inspect($s),
+                'objects'=>array_map(static fn($o)=>array_diff_key($o,array_flip(['asset_id','manual_fields','source','crop'])),$s['objects'])];
+        },$slides);
+    }
+}

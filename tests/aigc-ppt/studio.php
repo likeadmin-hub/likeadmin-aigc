@@ -2,7 +2,7 @@
 declare(strict_types=1);
 use app\common\service\app\aigc_ppt\{Deck,ArtDirection,ModelPolicy,PptEditScope};
 $root=dirname(__DIR__,2);
-foreach (['Deck','ArtDirection','ModelPolicy','PptEditScope'] as $file) require "$root/app/common/service/app/aigc_ppt/$file.php";
+foreach (['Deck','CreativeDirection','ArtDirection','ModelPolicy','PptEditScope'] as $file) require "$root/app/common/service/app/aigc_ppt/$file.php";
 function check(bool $ok,string $name): void {
     if (!$ok) throw new RuntimeException($name);
     echo "PASS $name\n";
@@ -36,8 +36,7 @@ check(PptEditScope::requestedPages($slides,'除了第2页以外，全稿精简',
 check(PptEditScope::requestedPages($slides,'只修改最后一页',0)===[5],'last page');
 $plan=ArtDirection::evidence([['title'=>'营收增长12%','summary'=>'经营复盘'],['title'=>'未提供的100万元']],'营收增长12%',2);
 check(!empty($plan[1]['missing'])&&!isset($plan[0]['missing']),'unsupported numeric claims');
-$layout=ArtDirection::compose([['objects'=>[['kind'=>'text','box'=>[0,0,5000,400],'text'=>'营收增长12%']]]],$plan[0],0,[],true);
-check($layout['photoId']&&$layout['slide']['objects'][1]['text']===$plan[0]['title'],'invalid layout replaced with editable objects');
+rejects(fn()=>ArtDirection::compose([['objects'=>[['kind'=>'text','box'=>[0,0,5000,400],'ref'=>'title']]]],$plan[0],true),'invalid design cannot silently become a template');
 $catalog=array_fill_keys(array_keys(ModelPolicy::ROLES),[]);
 $catalog['agent']=$catalog['layout']=$catalog['writing']=[['id'=>'1','skus'=>[]],['id'=>'2','skus'=>[]]];
 $p=['status'=>1,'max_pages'=>20,'max_new_images'=>10,'max_user_points'=>20,'roles'=>['agent'=>['model'=>'1']]];

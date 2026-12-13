@@ -59,6 +59,7 @@ final class StudioWorker
                 if (isset($c['append'])) {
                     $doc=$b['document'];
                     $doc['slides'][]=$c['append'];
+                    $c['generated'][]=$c['append']['slide_id'];
                     unset($c['append']);
                     Projects::write($b,Deck::check($doc,$r['policy']['max_pages'],Assets::imageIds($t,$u,$doc),$b['document']),'generate');
                 }
@@ -95,12 +96,26 @@ final class StudioWorker
                     $c['warnings'][]='生成期间文稿发生变化，请重新审稿';
                     $next='done';
                 }
-                if ($next==='done' && in_array($r['state'],['illustrate','compose'],true) && empty($c['instruction']) && !empty($c['year'])) {
-                    $pages=$b['document']['slides'];
-                    $missing=array_keys(array_filter($c['plan'],static fn($p)=>!empty($p['missing'])));
-                    $message='已完成 '.count($pages).' 页。'.implode('、',array_slice(array_column($c['plan'],'title'),0,6)).'。';
-                    if ($missing) $message.='第 '.implode('、',array_map(static fn($v)=>$v+1,$missing)).' 页留有待核实内容，可双击填写或补充真实资料后再修改。';
-                    $c['chat'][]=['role'=>'assistant','text'=>$message];
+                if (isset($c['accepted'])) {
+                    $patch=$c['accepted'];unset($c['accepted']);
+                    if ($patch['revision']==$b['revision']) {
+                        $revised=array_column($patch['slides'],null,'slide_id');
+                        $doc=$b['document'];
+                        foreach ($doc['slides'] as $i=>$slide) $doc['slides'][$i]=$revised[$slide['slide_id']]??$slide;
+                        $doc=Deck::check($doc,$r['policy']['max_pages'],Assets::imageIds($t,$u,$doc),$b['document']);
+                        Projects::write($b,$doc,'visual_revision');
+                        $c['audits'][array_key_last($c['audits'])]['applied']=$patch['count'];
+                    } else $c['warnings'][]='审稿期间文稿已变化，已保留最新编辑';
+                }
+                if ($next==='done'&&empty($c['instruction'])&&!empty($c['generated'])) {
+                    if (!empty($r['policy']['auto_review'])&&in_array($r['state'],['compose','illustrate'],true)) {
+                        $next='proof';
+                    } else {
+                        $missing=array_keys(array_filter($c['plan'],static fn($p)=>!empty($p['missing'])));
+                        $message='已生成 '.count($c['generated']).' 页。';
+                        if ($missing) $message.='第 '.implode('、',array_map(static fn($v)=>$v+1,$missing)).' 页有待核实内容。';
+                        $c['chat'][]=['role'=>'assistant','text'=>$message];
+                    }
                 }
                 Projects::advance($b,$r,$next,$c);
                 return true;
@@ -125,7 +140,7 @@ final class StudioWorker
         Db::name(Projects::RUN)->where('id',$r['id'])->update(['context'=>Deck::encode($c),'update_time'=>time()]);
     }
 
-    private static function ask(array $r,string $role,string $system,array $data,int $limit,array $images=[],array $tools=[]): array
+    private static function ask(array $r,string $role,string $system,array $data,int $limit,array $images=[],array $tools=[],array $proofs=[]): array
     {
         $m=$r['policy']['models'][$role]??null;
         if (!$m) throw new InvalidArgumentException('该环节未配置模型');
@@ -145,7 +160,8 @@ final class StudioWorker
             $raw=Assets::image($t,$u,(int)$id);
             $args['reference_images'][]='data:'.getimagesizefromstring($raw)['mime'].';base64,'.base64_encode($raw);
         }
-        $call=static function($model) use($t,$u,$r,$args,$limit,$images) {
+        foreach ($proofs as $raw) $args['reference_images'][]='data:image/jpeg;base64,'.base64_encode($raw);
+        $call=static function($model) use($t,$u,$r,$args,$limit) {
             // Briefing is a single routing decision. Some Responses gateways omit
             // the signed continuation even when requested. Use JSON up front,
             // never retry a paid output or weaken the shared receipt validator.
@@ -154,7 +170,7 @@ final class StudioWorker
                 $args['response_format']=['type'=>'json_object'];
                 $args['system_prompt'].="\n以单个 JSON 对象表达决定。字段为 tool (clarify 或 plan)、message、direction (paper,ink,accent,motif,typography)。缺少关键决策时选 clarify，再加 question 和 choices（三项选择）。资料充分或要求直接生成时选 plan。";
             }
-            $upper=(strlen($args['content'])+strlen($args['system_prompt'])+4096*(count($images)+1))*$model['input']['tenant_price']/max(1,$model['input']['usage_unit_size'])
+            $upper=(strlen($args['content'])+strlen($args['system_prompt'])+4096*(count($args['reference_images']??[])+1))*$model['input']['tenant_price']/max(1,$model['input']['usage_unit_size'])
                 +$limit*$model['output']['tenant_price']/max(1,$model['output']['usage_unit_size']);
             if ($upper>$r['remaining']) throw new InvalidArgumentException('本次调用可能超过积分上限，请缩短资料或减少页数');
             return Text::generate($t,$u,$args+['model_selection'=>$model['id']]);
@@ -203,7 +219,7 @@ final class StudioWorker
                 foreach (['clarify'=>'仅缺少关键决策时提出一个问题与三项选择','plan'=>'资料足够或用户要求直接生成时开始编排'] as $name=>$description) {
                     $tools[]=['type'=>'function','function'=>compact('name','description')+['parameters'=>$schema]];
                 }
-                $result=self::ask($r,'agent','判断受众、行动目标与证据。调用 clarify 或 plan。message 面向用户说明你的设计建议，direction 定义整稿纸色、墨色、强调色（#RRGGBB）、图像母题和字形风格。只问影响故事走向的问题，不重复用户已给的信息。年终、年度总结未说明汇报主体时，优先问给谁看、讲什么，选项要区别公司/团队年度经营汇报、个人年度述职、项目年度复盘。用户已说明主体或要求直接做则开始编排。提问时用一句话说明选择将怎样影响内容，不提前确定风格。',
+                $result=self::ask($r,'agent',CreativeDirection::BRIEF,
                     ['brief'=>$brief,'material'=>$c['facts'],'pages'=>$count],1300,[],$tools);
                 $c['direction']=is_array($result['direction']??null)?$result['direction']:[];
                 $c['chat'][]=['role'=>'assistant','text'=>Deck::text($result['message']??'',2000)];
@@ -214,65 +230,67 @@ final class StudioWorker
                 return 'plan';
             case 'plan':
                 $facts=$c['facts']."\n".($c['answer']??'');
-                $year=AnnualReport::year($brief,$c['answer']??'',(int)date('Y'));
-                if ($year!==null) {
-                    $out=self::ask($r,'writing',AnnualReport::WRITE,[
-                        'brief'=>$brief,'pages'=>$count,'year'=>$year,'material'=>$facts,'answer'=>$c['answer']??'',
-                    ],min(24000,640*$count+900));
-                    $c['year']=$year;
-                    $c['plan']=AnnualReport::plan(array_values($out['plan']??[]),$facts,$count,$year);
-                } else {
-                    $out=self::ask($r,'writing','输出 {"plan":[{"title":"结论式标题","summary":"核心文案","notes":"演讲备注","visual":"独立摄影素材的真实主体、场景与镜头，禁止写页面、文字、图形或图表的设计指令","evidence":"资料逐字短摘","rows":[]}]}。严格按指定页数，建立前后逻辑。首屏聚焦主题，结尾是具体行动。数据页 rows 第一行放表头，首列为类别。无证据则留空并说明缺什么。结合用户补充重新决定视觉主题，同一主体按远、中、近景变化。每页最多一个核心命题，正文不超过120字。',
-                        ['brief'=>$brief,'pages'=>$count,'material'=>$facts,'direction'=>$c['direction'],'answer'=>$c['answer']??''],min(24000,500*$count+1000));
-                    $c['plan']=ArtDirection::evidence($out['plan']??[],$facts,$count);
+                $auto=!empty($p['auto_pages']);
+                $out=self::ask($r,'writing',CreativeDirection::WRITE,[
+                    'brief'=>$brief,'pages'=>$count,'auto_pages'=>$auto,'material'=>$facts,'answer'=>$c['answer']??'','current_year'=>(int)date('Y')
+                ],min(24000,620*$count+900));
+                $raw=$out['plan']??[];
+                if (!is_array($raw)||!$raw||count($raw)>$count) throw new InvalidArgumentException('请检查生成的大纲页数');
+                $c['plan']=ArtDirection::evidence($raw,$facts,$auto?count($raw):$count,(int)date('Y'));
+                $c['cursor']=0;
+                $c['slots']=[];
+                return $brief['review_plan']?'await_plan':'direct';
+            case 'direct':
+                $story=[];
+                foreach ($c['plan'] as $i=>$page) {
+                    $story[]=['page'=>$i+1,'title'=>$page['title'],'summary'=>$page['summary'],'visual'=>$page['visual'],
+                        'chart'=>!empty($page['rows']),'blocks'=>count($page['blocks']??[])];
                 }
-                foreach ($c['plan'] as $i=>$page) if (!$year && !empty($page['missing'])) $c['warnings'][]='第'.($i+1).'页缺少原始数据';
-                $c['cursor']=0;$c['slots']=[];
-                return $brief['review_plan']?'await_plan':'compose';
+                $images=$p['no_art']?[]:array_values($c['images']??[]);
+                $budget=$p['no_art']?0:$p['images'];
+                $out=self::ask($r,'layout',CreativeDirection::DIRECT,[
+                    'brief'=>$brief,'answer'=>$c['answer']??'','story'=>$story,'image_limit'=>$budget,
+                    'uploaded_images'=>count($images),'material'=>mb_substr($c['facts']??'',0,2500)
+                ],min(12000,1400+220*count($story)));
+                $c['design']=CreativeDirection::select($out,count($story),$budget,$images);
+                $c['direction']=$c['design']['direction'];
+                $c['chat'][]=['role'=>'assistant','text'=>trim($c['direction']['concept']."\n".$c['direction']['reason'])];
+                return 'compose';
             case 'compose':
-                $i=(int)$c['cursor'];
+                $i=$c['cursor'];
                 $page=$c['plan'][$i]??null;
                 if (!$page) return !empty($c['slots'])?'illustrate':'done';
-                if (isset($c['year'])) {
-                    if (!isset($c['art'])) {
-                        $frames=AnnualReport::photos($c['plan'],$p['no_art']?0:count($c['images'])+$p['images']);
-                        $shots=[];
-                        foreach ($c['plan'] as $n=>$part) {
-                            if (in_array($n,$frames,true)) $shots[]=['page'=>$n+1,'title'=>$part['title'],'angle'=>AnnualReport::shot($part['type'])];
-                        }
-                        $art=$shots?self::ask($r,'layout',AnnualReport::ART,[
-                            'frames'=>$shots,'brief'=>$brief,'decision'=>$c['answer']??'','year'=>$c['year']
-                        ],min(10000,320*count($shots)+650)):[];
-                        $c['art']=['frames'=>$frames,'motif'=>Deck::text($art['motif']??'',800),'shots'=>AnnualReport::shots($art,$shots)];
-                        $c['chat'][]=['role'=>'assistant','text'=>'我会用月份标记串起各章，保留可单独修改的文字和数据。'.($frames?'配图采用同一主题的不同视角。':'')];
-                    }
-                    $art=$c['art'];
-                    $photo=in_array($i,$art['frames'],true);
-                    $which=count(array_filter($art['frames'],static fn($n)=>$n<$i));
-                    $image=$photo?($c['images'][$which]??0):0;
-                    $layout=ReportCanvas::compose($page,$c['year'],$photo,$image);
-                    $subject=($art['motif']?:'自然光照下的现代建筑摄影')."\n".($art['shots'][$i+1]??'')."\n".AnnualReport::shot($page['type']);
-                } else {
-                    $image=$c['images'][$i]??0;
-                    $photo=empty($p['no_art'])&&empty($page['rows'])&&($image||count($c['slots'])<$p['images']);
-                    $out=self::ask($r,'layout',ArtDirection::RULES,['index'=>$i+1,'page'=>$page,'need_photo'=>$photo,'direction'=>$c['direction'],
-                        'language'=>$brief['language'],'style'=>$brief['style'],'previous'=>$c['previous']??[]],3500);
-                    $layout=ArtDirection::compose($out['candidates']??[],$page,$i,$c['direction'],$photo,$image);
-                    $subject=$page['visual']."\n".Deck::encode($c['direction']);
+                // Pending pre-upgrade jobs keep their paid image budget and approved outline.
+                $scene=$c['design']['scenes'][$i+1]??null;
+                $image=$scene['asset']??0;
+                $layoutInput=['page'=>$i+1,'total'=>count($c['plan']),'direction'=>$c['direction']??[],
+                    'composition'=>$c['design']['frames'][$i+1]??$page['visual']??'','scene'=>$scene['scene']??'',
+                    'copy'=>CreativeDirection::copy($page),'rows'=>$page['rows'],'style'=>$brief['style'],
+                    'previous'=>$c['previous']??[],'correction'=>$c['correction']??''];
+                $out=self::ask($r,'layout',CreativeDirection::LAYOUT,$layoutInput,3900);
+                try {
+                    $layout=ArtDirection::compose((array)($out['candidates']??[]),$page,(bool)$scene,$image);
+                } catch (InvalidArgumentException $e) {
+                    if (isset($c['correction'])) throw $e;
+                    $c['correction']=$e->getMessage().'。只给一份完整设计，逐个检查所有 ref 和图位，坐标必须在画布内。';
+                    $c['warnings'][]='第'.($i+1).'页首次排版不完整，已请求重新设计';
+                    return 'compose';
                 }
+                unset($c['correction']);
                 $c['append']=$layout['slide'];
-                $c['previous']=array_column($c['append']['objects'],'box');
+                $c['previous']=array_map(static fn($o)=>[$o['kind'],$o['box']],$c['append']['objects']);
                 foreach ($layout['warnings'] as $warning) $c['warnings'][]='第'.($i+1).'页'.$warning;
                 if ($layout['photoId']&&!$image) {
                     $objects=array_column($c['append']['objects'],null,'object_id');
                     $box=$objects[$layout['photoId']]['box'];
                     $c['slots'][]=['aspect'=>$box[2]/$box[3],'object_id'=>$layout['photoId'],'slide_id'=>$c['append']['slide_id'],
-                        'prompt'=>$subject."\n".$brief['style']."\n制作一张独立的满幅视觉素材，主体居中。禁止图解、图表、幻灯片、边框、拼贴、符号、文字、标志、水印。",
+                        'prompt'=>$c['direction']['motif']."\n".$scene['scene']."\n".$brief['style']."\n仅制作该画面中的独立视觉素材，禁止文字、数字、标志、水印、图表、幻灯片及整页排版。",
                         'role'=>!$i&&isset($p['models']['cover'])?'cover':'image'];
                 }
                 return ++$c['cursor']<count($c['plan'])?'compose':($c['slots']?'illustrate':'done');
-            case 'illustrate':
-                return self::illustrate($r,$c);
+            case 'proof':
+            case 'verify':
+                return self::proof($b,$r,$c);
             case 'review':
             case 'assist':
                 $vision=$r['state']==='review';
@@ -286,6 +304,59 @@ final class StudioWorker
                 return 'proposal';
         }
         throw new InvalidArgumentException('无法识别的生成阶段');
+    }
+
+    private static function proof(array $b,array $r,array &$c): string
+    {
+        $offset=$c['proof_offset']??0;
+        $ids=array_slice($c['generated']??[],$offset,VisualCheck::BATCH);
+        $c['proof_offset']=$offset+count($ids);
+        $next=$c['proof_offset']<count($c['generated']??[])?'proof':'done';
+        $draft=$c['draft_review']??null;
+        unset($c['draft_review']);
+        $verify=$r['state']==='verify';
+        if ($verify&&(!$draft||$draft['revision']!=$b['revision'])) {
+            $c['warnings'][]='复核期间文稿已变化，已保留最新编辑';
+            return $next;
+        }
+        $index=array_column($b['document']['slides'],null,'slide_id');
+        $slides=$numbers=[];
+        foreach ($ids as $i=>$id) {
+            if (!isset($index[$id])||array_filter($index[$id]['objects'],static fn($o)=>!empty($o['manual_fields'])||!empty($o['locked']))) {
+                $c['warnings'][]='已跳过手工编辑、锁定或移除的第'.($offset+$i+1).'页';
+                continue;
+            }
+            $slides[]=$index[$id];$numbers[]=$offset+$i+1;
+        }
+        if (!$slides) return $next;
+        if ($verify) $slides=$draft['slides'];
+        $input=['language'=>$b['brief']['language'],'direction'=>$c['direction'],'story'=>array_column($c['plan'],'title'),
+            'numbers'=>$numbers,'pages'=>VisualCheck::pages($slides)];
+        if ($verify) $input+=['prior'=>$draft['note'],'changes'=>$draft['changes']];
+        $screens=[];
+        foreach ($slides as $slide) $screens[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$slide);
+        $out=self::ask($r,'vision',$verify?VisualCheck::VERIFY:VisualCheck::CHECK,$input,1800,[],[],$screens);
+        $note=trim(Deck::text($out['note']??'',800));
+        if ($note===''||($verify?!is_bool($out['accept']??null):!is_array($out['changes']??null))) {
+            $c['warnings'][]='审稿意见格式无效，未改动文稿';
+            return $next;
+        }
+        $c['audits'][]=['pages'=>$numbers,'note'=>$note,'stage'=>$r['state'],'applied'=>0];
+        if (!$verify) {
+            if (!$out['changes']) return $next;
+            $revised=VisualCheck::revise($slides,$out['changes']);
+            if (!$revised) {
+                $c['warnings'][]='第'.implode('、',$numbers).'页的修改未通过安全或排版检查，已保留原稿';
+                return $next;
+            }
+            $c['draft_review']=$revised+['note'=>$note,'revision'=>$b['revision']];
+            $c['proof_offset']=$offset;
+            return 'verify';
+        }
+        if ($out['accept']) {
+            $c['accepted']=['revision'=>$b['revision'],'slides'=>$slides,'count'=>count($draft['changes'])];
+        } else $c['warnings'][]='第'.implode('、',$numbers).'页的调整未通过复核，已保留原稿';
+        return $next;
     }
 
     private static function illustrate(array $r,array &$c): string

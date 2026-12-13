@@ -179,7 +179,7 @@ final class ModelPolicy
         foreach ($policy['models'] as $role=>$m) {
             $roles=match($action) {
                 'assist'=>['agent'],'review'=>['vision'],'edit_image'=>['edit'],
-                default=>['agent','writing','document','layout','image','cover']
+                default=>['agent','writing','document','layout','image','cover',!empty($policy['auto_review'])?'vision':'']
             };
             if (!in_array($role,$roles,true)||($role==='document'&&empty($policy['read_images']))) continue;
             if (isset($m['sku'])) {
@@ -194,7 +194,12 @@ final class ModelPolicy
                 }
                 $unit=$s['settlement']==='actual_usage'?'按量':'张';
             } else {
-                $i=$role==='layout'?$pages*1500:2000+$pages*300; $o=match($role){'layout'=>$pages*900,'writing'=>$pages*400,default=>1200};
+                $i=$role==='layout'?2500+$pages*2200:2000+$pages*300;
+                $o=match($role){'layout'=>1000+$pages*1850,'writing'=>$pages*500,default=>1200};
+                if ($role==='vision'&&!empty($policy['auto_review'])) {
+                    $rounds=2*(int)ceil($pages/VisualCheck::BATCH);
+                    $i=$rounds*7500;$o=$rounds*1200;
+                }
                 $count=$i+$o; $unit='Token';
                 $rate=static fn($m,$key)=>$i*$m['input'][$key]/max(1,$m['input']['usage_unit_size'])+$o*$m['output'][$key]/max(1,$m['output']['usage_unit_size']);
                 $c=$rate($m,'platform_price');$p=$rate($m,'tenant_price');

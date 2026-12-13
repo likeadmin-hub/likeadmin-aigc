@@ -29,9 +29,21 @@ class NoCharge {
         $value=match($params['action_code']){
           'ppt_agent'=>isset($data['instruction'])?['message'=>'优化','changes'=>[['object_id'=>$data['slides'][0]['objects'][1]['object_id'],'set'=>['color'=>'#cc3300']]]]:['tool'=>'clarify','message'=>'请确认','question'=>'受众？','choices'=>['管理层'],'direction'=>[]],
           'ppt_writing'=>['plan'=>[['title'=>'复盘','summary'=>'汇报','visual'=>'建筑'],['title'=>'计划','summary'=>'总结']]],
-          'ppt_layout'=>['candidates'=>[]]
+          'ppt_layout'=>isset($data['story'])?['concepts'=>['散点','网格'],'choice'=>2,'reason'=>'可对照','shots'=>[['page'=>2,'scene'=>'楼宇']]]:
+            ['candidates'=>[['background'=>'#ffffff','objects'=>array_merge([
+              ['kind'=>'text','ref'=>'title','box'=>[50,40,430,100],'fontSize'=>45],
+              ['kind'=>'text','ref'=>'summary','box'=>[51,250,450,120],'color'=>'#172021']
+            ],$data['scene']?[['kind'=>'photo','box'=>[600,0,665,720]]]:[])]]],
+          'ppt_vision'=>self::inspect($params,$data)
         };
         return ['content'=>json_encode($value)];
+    }
+    static $reviews=0,$accept=true;
+    static function inspect($args,$data){
+        if(!str_starts_with($args['reference_images'][0]??'','data:image/jpeg;base64,'))throw new Exception('empty slide proof');
+        self::$reviews++;
+        if(isset($data['prior']))return ['accept'=>self::$accept,'note'=>'已复查'];
+        return ['note'=>'调整字重','changes'=>[['object_id'=>$data['pages'][0]['objects'][1]['object_id'],'set'=>['bold'=>true,'text'=>'覆盖原文']]]];
     }
     static function quote(...$args){return ['market_product_id'=>4,'market_sku_id'=>5,'user_charge_points'=>2];}
     static function reserve(...$args){return ['consumption_id'=>7,'app_task_id'=>8];}
@@ -52,7 +64,7 @@ $t=$tenant;
 $cat=ModelPolicy::catalog($t);
 $m=$cat['agent'][0];
 $rules=array_fill_keys(array_keys(ModelPolicy::ROLES),['enabled'=>true]);
-$rules['agent']['model']=$m['id'];
+$rules['agent']['model']=$rules['vision']['model']=$m['id'];
 $rules['image']=['enabled'=>true,'model'=>$cat['image'][0]['id'],'sku'=>$cat['image'][0]['skus'][0]['id']];
 $payload=['expected_version'=>0,'status'=>1,'max_pages'=>20,'max_new_images'=>5,'max_user_points'=>50000,'roles'=>$rules];
 echo 'save platform ';print_r(ModelPolicy::save(0,1,$payload));
@@ -95,6 +107,22 @@ $other=sendCommand($t,$u,$v,'assist',['instruction'=>'换颜色','slide_id'=>$v[
 sendCommand($t,$u,$other,'cancel',[]);
 $stale=runNext($t,$u,$b['id']);
 if ($stale['revision']!==$before||$stale['state']!=='canceled') throw new Exception('late queue result');
+if (\app\common\service\app\aigc_ppt\SlideProof::available()) {
+    foreach([true,false] as $accept){
+        NoCharge::$accept=$accept;
+        $request=['prompt'=>'无图','request_key'=>Deck::id(),'pages'=>5,'images'=>0,'auto_pages'=>true,'auto_review'=>true];
+        $offer=Projects::quote($t,$u,$request);
+        $v=Projects::create($t,$u,$request+['quote_id'=>$offer['quote_id']]);
+        runNext($t,$u,$v['id']);
+        $v=runNext($t,$u,$v['id']);
+        sendCommand($t,$u,$v,'answer',['answer'=>'内部']);
+        while(NoCharge::$jobs)$v=runNext($t,$u,$v['id']);
+        $object=$v['document']['slides'][0]['objects'][1];
+        if($v['state']!=='done'||count($v['audits'])!==2||$v['planned_pages']!==2||!empty($object['bold'])!==$accept||$object['text']!=='汇报')throw new Exception('review safety');
+    }
+    if(NoCharge::$reviews!==4)throw new Exception('visual loop exceeded call budget');
+    echo "PASS approve and reject re-rendered visual changes\n";
+}
 $doc=Deck::EMPTY; $doc['slides'][]=['slide_id'=>'s1','objects'=>[['object_id'=>'t1','kind'=>'text','box'=>[10,10,210,35],'text'=>'文稿']]];
 $p=['prompt'=>'测试','request_key'=>'studio_testing_'.bin2hex(random_bytes(6)),'document'=>$doc];
 $b=Projects::create($t,$u,$p); echo "create v".$b['revision']."\n";

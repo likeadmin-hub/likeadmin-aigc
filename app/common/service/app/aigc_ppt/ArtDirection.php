@@ -7,44 +7,97 @@ use InvalidArgumentException;
 /** Compile layout candidates into bounded, editable slide objects. No model HTML or arbitrary URLs. */
 final class ArtDirection
 {
-    public const RULES=<<<'PROMPT'
-你是演示文稿美术指导。只返回 JSON {"candidates":[{"background":"#ffffff","objects":[...]}]}。
-提供两套不同构图，按重要度建立视觉层级。画布 1280×720，文字距边至少 48，正文 22–34，标题 48–104。
-采用杂志式网格、非对称留白和有意义的对齐，深浅页交替要有叙事目的。不要把所有页面做成卡片。
-每个对象有 kind、box:[x,y,width,height]，按从底到顶排序。文本 kind=text, text,fontSize,color,bold,align(left|center|right)，顶部对齐，行高1.2。形状 kind=shape,fill,radius。颜色只用 #RRGGBB。
-必须逐字保留标题，表达摘要，信息不可虚构。标题以外必须保留摘要的实质内容，不画空卡片。若需要图像，必须预留 kind=photo 的矩形，不能压字。若有数据表，使用一个 kind=data 并设置 chart 为 bar/line/pie/table，预留至少 460×260。不要重复上一页构图。
-PROMPT;
+    /** Quarter labels identify positions, never evidence for numbers in the series. */
+    private static function quarterly(array $rows,string $facts): array
+    {
+        $header=$rows[0]??null;
+        if (!is_array($header)||!array_is_list($header)||count($header)<2||count($header)>7||count($rows)>5) return [];
+        foreach ($header as $label) {
+            if (!is_string($label)||mb_strlen($label)>100||!ArtDirection::supported($label,$facts)) return [];
+        }
+        $source=preg_replace('/Q[1-4](?!\d)|第?[1-4]季度|(?:19|20)\d{2}年/iu',' ',str_replace('％','%',$facts));
+        $seen=$data=[];
+        for ($q=1;$q<=4;++$q) $data[$q]=['Q'.$q,...array_fill(0,count($header)-1,'')];
+        foreach (array_slice($rows,1) as $row) {
+            if (!is_array($row)||!array_is_list($row)||count($row)!==count($header)||!is_string($row[0])) return [];
+            if (!preg_match('/^(?:Q([1-4])|第?([一二三四1-4])季度)$/iu',trim($row[0]),$m)) return [];
+            $q=(int)strtr($m[1]?:$m[2],['一'=>'1','二'=>'2','三'=>'3','四'=>'4']);
+            if (isset($seen[$q])) return [];
+            $seen[$q]=true;
+            for ($i=1;$i<count($header);++$i) {
+                if (!is_string($row[$i])&&!is_numeric($row[$i])) continue;
+                $value=trim(str_replace('％','%',(string)$row[$i]));
+                $percent=preg_match('/[%％]/u',$header[$i]);
+                if ($percent) $value=preg_replace('/%$/','',$value);
+                if (!preg_match('/^[+-]?\d+(?:\.\d+)?$/D',$value)||strlen($value)>32) continue;
+                if (ArtDirection::supported($value.($percent?'%':''),$source)) $data[$q][$i]=$value;
+            }
+        }
+        return [$header,...array_values($data)];
+    }
 
     public static function evidence(array $plan,string $facts,int $count,?int $year=null): array
     {
         if (count($plan)!==$count) throw new InvalidArgumentException('大纲页数不符，请重试');
         $pages=[];
+        $facts=str_replace('％','%',$facts);
         foreach (array_values($plan) as $i=>$p) {
             $page=[];
             foreach (['title'=>120,'summary'=>600,'notes'=>2400,'visual'=>800,'evidence'=>500] as $k=>$limit) {
                 $page[$k]=Deck::text($p[$k]??'',$limit,$k==='title');
             }
-            $rows=$p['rows']??[];
-            if (!is_array($rows)||count($rows)>14) $rows=[];
-            if ($rows) foreach ($rows as $row) {
-                if (!is_array($row)||count($row)!==count($rows[0])||count($row)>7||count($row)<2) { $rows=[]; break; }
-                foreach ($row as $cell) if (!is_scalar($cell)||!self::supported((string)$cell,$facts)) { $rows=[]; break 2; }
+            $page['blocks']=[];
+            foreach (array_slice((array)($p['blocks']??[]),0,6) as $line) {
+                $line=trim(Deck::text($line,300));
+                if ($line==='') continue;
+                if (!self::supported($line,$facts,$year)) {
+                    $page['missing']=true;
+                    $line=self::redact($line,$facts,$year);
+                }
+                $page['blocks'][]=$line;
             }
+            $rows=$p['rows']??[];
+            if (!is_array($rows)||!array_is_list($rows)||count($rows)>14||!is_array($rows[0]??null)) $rows=[];
+            if ($rows&&is_string($rows[1][0]??null)&&preg_match('/^(?:Q[1-4]|第?[一二三四1-4]季度)$/iu',trim($rows[1][0]))) {
+                $rows=self::quarterly($rows,$facts);
+            } else foreach ($rows as $i=>$row) {
+                if (!is_array($row)||!array_is_list($row)||count($row)!==count($rows[0])||count($row)>7||count($row)<2) { $rows=[]; break; }
+                foreach ($row as $j=>$cell) {
+                    if (!is_string($cell)&&!is_numeric($cell)) { $rows=[];break 2; }
+                    $n=str_replace('％','%',(string)$cell);
+                    if ($i&&$j&&preg_match('/[%％]/u',(string)$rows[0][$j])&&is_numeric(rtrim($n,'%'))) {
+                        $n=rtrim($n,'%').'%';
+                        $rows[$i][$j]=rtrim($n,'%');
+                    }
+                    if (!self::supported($n,$facts,$year)) {
+                        if (!$i||!$j) { $rows=[];break 2; }
+                        $rows[$i][$j]='';
+                    }
+                }
+            }
+            foreach (array_slice($rows,1) as $row) if (in_array('',$row,true)) $page['missing']=true;
             // One unsupported figure in notes must not erase valid headings or copy.
             foreach (['title','summary','notes'] as $field) {
                 if (self::supported($page[$field],$facts,$year)) continue;
-                $page[$field]=preg_replace_callback('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*%?(?:年度|年)?/u',
-                    static fn($m)=>self::supported($m[0],$facts,$year)?$m[0]:'[XX]',$page[$field]);
+                $page[$field]=self::redact($page[$field],$facts,$year);
                 $page['missing']=true;
             }
             if (!empty($p['rows'])&&!$rows) $page['missing']=true;
             if (!str_contains($facts,$page['evidence'])) $page['evidence']='';
+            if (preg_match('/\[[^\]]+\]|待填|待补/u',implode("\n",CreativeDirection::copy($page)))) $page['missing']=true;
             $pages[]=$page+['rows'=>$rows];
         }
         return $pages;
     }
+    private static function redact(string $text,string $facts,?int $year): string
+    {
+        return preg_replace_callback('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*[%％]?(?:年度|年)?/u',
+            static fn($m)=>self::supported($m[0],$facts,$year)?$m[0]:'[XX]',$text);
+    }
+
     public static function supported(string $value,string $facts,?int $year=null): bool
     {
+        $value=str_replace('％','%',$value);
         if ($year!==null) {
             // Calendar labels are navigation, not evidence for a KPI of the same magnitude.
             $value=preg_replace('/(?<!\d)(?:'.$year.'|'.($year+1).')(?=年度|年)/u','',$value);
@@ -90,84 +143,79 @@ PROMPT;
         return array_values(array_unique($warnings));
     }
 
-    private static function alternative(array $p,int $i,array $direction,bool $photo): array
+    public static function fitText(array &$o): void
     {
-        $bg=Deck::color($direction['paper']??'','#f6f3eb');
-        $ink=Deck::color($direction['ink']??'','#142c30');
-        $accent=Deck::color($direction['accent']??'','#dd6133');
-        if (!$i||$i%4===3) [$bg,$ink]=[$ink,$bg];
-        $data=!empty($p['rows']);
-        $visual=$data||$photo;
-        $left=$visual&&$i%2?724:72;
-        $width=$visual?490:1120;
-        $x=$i%2?56:640;
-        $headline=$i?54:76;
-        $objects=[
-            ['kind'=>'shape','fill'=>$accent,'box'=>[$left,78,78,8]],
-            ['kind'=>'text','text'=>$p['title'],'fontSize'=>$headline,'color'=>$ink,'bold'=>true,'box'=>[$left,124,$width,240]],
-            ['kind'=>'text','text'=>$p['summary'],'fontSize'=>29,'color'=>$ink,'box'=>[$left,392,$width,250]]
-        ];
-        if ($visual) $objects[]=['kind'=>$data?'data':'photo','box'=>[$x,64,584,592]];
-        else {
-            $objects[]=['kind'=>'shape','fill'=>$accent,'box'=>[70,656,min(1120,90+80*$i),4]];
+        [$x,$y,$width,$height]=$o['box'];
+        $size=min(240,max(14,(int)($o['fontSize']??28)));
+        while ($size>14) {
+            $n=0;
+            foreach (explode("\n",$o['text']) as $line) $n+=max(1,ceil(mb_strwidth($line)*.54*$size/$width));
+            if ($n*$size*1.22<=$height) break;
+            --$size;
         }
-        return ['background'=>$bg,'objects'=>$objects];
+        $o['fontSize']=$size;
     }
 
-    public static function compose(array $candidates,array $p,int $i,array $direction,bool $photo,int $image=0): array
+    /** Resolve references to the approved copy. Invalid geometry is returned to the designer. */
+    public static function compose(array $candidates,array $p,bool $photo,int $image=0): array
     {
-        $best=null; $score=PHP_INT_MAX;
-        $candidates=array_slice(array_values($candidates),0,2);
-        $candidates[]=self::alternative($p,$i,$direction,$photo);
-        foreach ($candidates as $n=>$candidate) {
-            $photoId=null; $data=false; $objects=[]; $words='';
+        $best=null;$score=PHP_INT_MAX;
+        foreach (array_slice($candidates,0,2) as $candidate) {
             if (!is_array($candidate['objects']??null)) continue;
-            foreach (array_slice($candidate['objects'],0,40) as $item) {
+            $pending=CreativeDirection::copy($p);
+            $photoId=null;$data=false;$objects=[];
+            $background=Deck::color($candidate['background']??null,'#ffffff');
+            $ink=self::luminance($background)>.32?'#16242a':'#f5f6fa';
+            foreach (array_slice($candidate['objects'],0,48) as $item) {
                 if (!is_array($item)) continue;
-                $o=array_intersect_key($item,array_flip(['kind','box','fill','color','text','fontSize','bold','italic','align','radius']));
+                $o=array_intersect_key($item,array_flip(['kind','box','fill','color','font','fontSize','bold','italic','align','radius']));
+                $box=$o['box']??null;
+                if (!is_array($box)||!array_is_list($box)||count($box)!==4||count(array_filter($box,'is_numeric'))!==4) continue;
+                [$x,$y,$w,$h]=array_map('floatval',$box);
+                if ($w<1||$h<1||$x< -2||$y< -2||$x>=1280||$y>=720||$x+$w>1300||$y+$h>740) continue;
+                $o['box']=[max(0,$x),max(0,$y),min(1280-max(0,$x),$w),min(720-max(0,$y),$h)];
                 $o['object_id']=Deck::id();
                 $kind=$o['kind']??'';
                 if ($kind==='photo'&&$photo&&!$photoId) {
                     $photoId=$o['object_id'];
                     $o['name']='配图';
                     if ($image) { $o['kind']='image';$o['asset_id']=$image;$o['fit']='cover'; }
-                    else { $o['kind']='shape';$o['fill']=Deck::color($direction['accent']??'','#b9c2c4'); }
+                    else { $o['kind']='shape';$o['fill']='#c1c7ca'; }
                 } elseif ($kind==='data'&&!$data&&$p['rows']) {
                     $data=true;
                     $o['rows']=$p['rows'];$o['source']=$p['evidence'];
-                    $o['color']=self::luminance(Deck::color($candidate['background']??'','#ffffff'))>.3?'#16242a':'#f5f6fa';
                     $chart=$item['chart']??'table';
-                    foreach (array_slice($p['rows'],1) as $row) foreach (array_slice($row,1) as $cell) if (!is_numeric($cell)) $chart='table';
+                    foreach (array_slice($p['rows'],1) as $row) foreach (array_slice($row,1) as $cell) {
+                        if ($cell!==''&&!is_numeric($cell)) $chart='table';
+                    }
                     $o['kind']=$chart==='table'||count($p['rows'])<2?'table':'chart';
                     $o['chart']=$chart;
-                    if ($o['kind']==='table') $o['color']='#16242a';
-                } elseif ($kind==='text'&&is_string($o['text']??null)) {
-                    if (!self::supported($o['text'],Deck::encode(array_intersect_key($p,array_flip(['title','summary','rows','evidence','notes']))))) continue;
-                    $words.=$o['text'];
-                    $o['fontSize']=min(130,max(16,(int)($o['fontSize']??28)));
-                    if (isset($o['box'][3])&&is_numeric($o['box'][3])&&is_numeric($o['box'][2])) {
-                        $w=max(1,(float)$o['box'][2]); $h=(float)$o['box'][3];
-                        while ($o['fontSize']>16&&ceil(mb_strwidth($o['text'])*.53*$o['fontSize']/$w)*$o['fontSize']*1.2>$h) $o['fontSize']--;
-                    }
+                    $o['color']=$o['kind']==='table'?'#16242a':$ink;
+                } elseif ($kind==='text') {
+                    $ref=$item['ref']??'';
+                    if (!is_string($ref)) continue;
+                    if (!isset($pending[$ref])) $ref=array_search($item['text']??null,$pending,true);
+                    if ($ref===false) continue;
+                    $o['text']=$pending[$ref];unset($pending[$ref]);
+                    $o['color']=Deck::color($o['color']??null,$ink);
+                    if ($ref==='title') $o['name']='heading';
+                    self::fitText($o);
                 } elseif ($kind!=='shape') continue;
                 $objects[]=$o;
             }
-            if (!$words||!str_contains($words,$p['title'])||($p['rows']&&!$data)||($photo&&!$photoId&&!$data)) continue;
-            if ($n<count($candidates)-1 && !$data && mb_strlen(trim($p['summary']))>=10 &&
-                mb_strlen(str_replace($p['title'],'',$words))<min(14,mb_strlen($p['summary'])/2)) continue;
+            if ($pending||($p['rows']&&!$data)||($photo&&!$photoId)) continue;
             $notes=trim(($p['notes']?:$p['summary'])."\n".$p['evidence']);
-            $slide=['slide_id'=>Deck::id(),'background'=>$candidate['background']??'#ffffff','notes'=>$notes,'objects'=>$objects];
+            $slide=['slide_id'=>Deck::id(),'background'=>$background,'notes'=>$notes,'objects'=>$objects];
             try {
                 $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,[$image])['slides'][0];
             } catch (\Throwable) { continue; }
             $warnings=self::inspect($slide);
-            $grade=count($warnings)*10+$n;
-            if ($grade<$score) {
-                $score=$grade;
+            if (count($warnings)<$score) {
+                $score=count($warnings);
                 $best=compact('slide','photoId','warnings');
             }
         }
-        if (!$best) throw new InvalidArgumentException('无法排版，请精简大纲后重新生成');
+        if (!$best) throw new InvalidArgumentException('设计稿缺少已确认的内容、图位或有效坐标');
         return $best;
     }
 }
