@@ -390,6 +390,15 @@ $prepare($book,$context);
     return ['tool'=>'answer','sentences'=>['南店到店180人。','成交27人。'],'message'=>'多余的前言'];
 });
 expectTurn($context['chat'][1]['text']==="南店到店180人。\n成交27人。",'deliver only the requested spoken sentences');
+$oral=['instruction'=>'请给我两句口播。','current'=>'','selected'=>[],'scope'=>[],'chat'=>[],'live_snapshot'=>['completed'=>0]];
+$emptyBook=$book;
+$emptyBook['document']=Deck::EMPTY;
+$emptyBook['brief']['asset_ids']=[];
+$route=\app\common\service\app\aigc_ppt\Collaboration::step($emptyBook,$oral,static function($system,$data){
+    expectTurn($data['available_tools']===['answer']&&str_contains($system,'"tool":"answer","sentences"'),'expose only a direct response when no evidence tools remain');
+    return ['sentences'=>['观察了一次。','要再验证。']];
+});
+expectTurn($route==='done'&&$oral['turns']===1&&$oral['chat'][0]['text']==="观察了一次。\n要再验证。",'accept bare sentences without granting modification tools');
 $book['document']['slides'][1]['objects'][0]['fontSize']=16;
 $book['document']['slides'][1]['objects'][0]['color']=$book['document']['slides'][1]['background'];
 $context=['instruction'=>'请检查整稿，自己选一页给我预览，只改字号和文字颜色。','current'=>$first['slide_id'],'selected'=>[],
@@ -445,6 +454,12 @@ $input=end(NoCharge::$inputs);
 expectTurn(!$v['asking']&&end($v['conversation'])['answer']==='用于对照。'&&$input['revision']===$revision&&
     $input['writable']===[]&&isset($input['live_snapshot'])&&$v['revision']===$revision+1&&$v['run_id']===$main['run_id']&&
     NoCharge::$textCalls===$call+1,'answer a late question against its own snapshot without writing, replay or reverting the primary');
+$main=sendCommand($t,$u,$v,'collaborate',$payload+['read_only'=>true],true);
+$v=sendCommand($t,$u,$main,'ask_live',['pages'=>1,'images'=>0,'instruction'=>'这页能展示什么？'],true);
+NoCharge::$decisions=[['tool'=>'answer','message'=>'完成核对。'],['tool'=>'bad_read'],['tool'=>'bad_retry']];
+for ($i=0;$i<3;$i++) $v=runNext($t,$u,$v['id']);
+expectTurn(!$v['asking']&&end($v['conversation'])['status']==='stopped'&&end($v['conversation'])['answer']==='',
+    'an exhausted question cannot record a generic fallback as an answer');
 $main=sendCommand($t,$u,$v,'collaborate',$payload+['read_only'=>true],true);
 $v=sendCommand($t,$u,$main,'ask_live',['pages'=>1,'images'=>0,'instruction'=>'还有其他建议吗？'],true);
 $v=sendCommand($t,$u,$v,'cancel',[]);

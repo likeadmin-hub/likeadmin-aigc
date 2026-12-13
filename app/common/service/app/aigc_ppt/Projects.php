@@ -288,7 +288,7 @@ final class Projects
         $aside=$b['brief']['aside']??[];
         if (($aside['id']??0)!=$r['id']) return;
         $answer='';
-        if ($state==='done') foreach (array_reverse($c['chat']) as $line) {
+        if ($state==='done'&&(end($c['chat'])['kind']??'')!=='stalled') foreach (array_reverse($c['chat']) as $line) {
             if ($line['role']==='user') break;
             if (!empty($line['text'])&&empty($line['transient'])) { $answer=$line['text'];break; }
         }
