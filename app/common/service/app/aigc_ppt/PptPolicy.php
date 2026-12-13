@@ -81,6 +81,10 @@ final class PptPolicy
     {
         $query = Db::name(PptStudio::TABLE)->where('delete_time', 0);
         if ($tenant > 0) $query->where('tenant_id', $tenant);
+        if (($input['project_id'] ?? '') !== '') {
+            $id=filter_var($input['project_id'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+            $query->where('id', $id ?: -1);
+        }
         $status = $input['status'] ?? '';
         if (in_array($status, [...self::ACTIVE_OR_FAILED, 'success'], true)) $query->where('status', $status);
         $recordStatus = $input['record_status'] ?? '';
@@ -92,10 +96,10 @@ final class PptPolicy
         $page = max(1,(int)($input['page_no'] ?? 1));
         $size = max(1,min(100,(int)($input['page_size'] ?? 20)));
         $count = (clone $query)->count();
-        $rows = $query->field('id,tenant_id,user_id,title,page_count,stage,status,update_time')->order('id','desc')->page($page,$size)->select()->toArray();
+        $rows = $query->field('id,tenant_id,user_id,title,page_count,stage,status,update_time,error,attempt')->order('id','desc')->page($page,$size)->select()->toArray();
         $usage = self::settledUsage($rows);
         foreach ($rows as &$row) {
-            $row['usage'] = $usage[(int)$row['id']] ?? ['models'=>[], 'calls'=>0, 'settled'=>0, 'pending'=>0, 'user_points'=>0, 'tenant_points'=>0];
+            $row['usage'] = $usage[(int)$row['id']] ?? ['breakdown'=>[], 'models'=>[], 'calls'=>0, 'settled'=>0, 'pending'=>0, 'user_points'=>0, 'tenant_points'=>0];
             $row['record_status'] = $row['status'];
             if ($row['status'] !== 'success') continue;
             foreach (self::SUCCESS_STAGES as $recordStatus => $stages) {
@@ -115,17 +119,24 @@ final class PptPolicy
             ->join('ai_consumption_log l','l.app_task_id=t.id AND l.tenant_id=t.tenant_id AND l.user_id=t.user_id AND l.app_code=t.app_code')
             ->where(['t.business_table'=>PptStudio::TABLE,'t.app_code'=>PptStudio::CODE])
             ->whereIn('t.business_id',array_column($projects,'id'))
-            ->field('t.business_id,t.tenant_id,t.user_id,l.model_code,l.billing_status,count(*) AS calls,sum(l.actual_user_price) AS user_points,sum(l.actual_tenant_cost) AS tenant_points')
-            ->group('t.business_id,t.tenant_id,t.user_id,l.model_code,l.billing_status')->select()->toArray();
+            ->field('t.business_id,t.tenant_id,t.user_id,t.action_code,l.model_code,l.billing_status,count(*) AS calls,sum(l.actual_user_price) AS user_points,sum(l.actual_tenant_cost) AS tenant_points')
+            ->group('t.business_id,t.tenant_id,t.user_id,t.action_code,l.model_code,l.billing_status')->select()->toArray();
         $owners = array_column($projects,null,'id');
         $out = [];
         foreach ($receipts as $entry) {
             $id = (int)$entry['business_id'];
             if ((int)$owners[$id]['tenant_id'] !== (int)$entry['tenant_id'] || (int)$owners[$id]['user_id'] !== (int)$entry['user_id']) continue;
-            $out[$id] ??= ['models'=>[], 'calls'=>0, 'settled'=>0, 'pending'=>0, 'user_points'=>0, 'tenant_points'=>0];
+            $out[$id] ??= ['breakdown'=>[], 'models'=>[], 'calls'=>0, 'settled'=>0, 'pending'=>0, 'user_points'=>0, 'tenant_points'=>0];
             $row = &$out[$id];
             $calls = (int)$entry['calls'];
             $row['calls'] += $calls;
+            $settled = $entry['billing_status'] === 'settled';
+            $row['breakdown'][] = [
+                'action'=>(string)$entry['action_code'], 'model'=>(string)$entry['model_code'],
+                'status'=>(string)$entry['billing_status'], 'calls'=>$calls,
+                'user_points'=>$settled ? round((float)$entry['user_points'],6) : null,
+                'tenant_points'=>$settled ? round((float)$entry['tenant_points'],6) : null,
+            ];
             $model = (string)$entry['model_code'];
             if ($model !== '' && !in_array($model,$row['models'],true)) $row['models'][] = $model;
             if ($entry['billing_status'] === 'settled') {
