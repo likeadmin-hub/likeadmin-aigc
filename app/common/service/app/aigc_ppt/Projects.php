@@ -417,7 +417,8 @@ final class Projects
                             // Steering may narrow an existing authorization but may not silently expand it.
                             $slides=$b['document']['slides'];
                             $page=array_search($next['current'],array_column($slides,'slide_id'),true);
-                            if ($page!==false&&$next['scope']&&preg_match('/第.+?[页頁]|封面|最后一页|最後一頁|slides?\s+\d+|只分析|只[讨討][论論]|不[要用]?(?:改|修改)|[別别]改|do not (?:edit|modify)/iu',$next['active_update'])) {
+                            if (Collaboration::readOnly($next['active_update'])) $next['scope']=[];
+                            elseif ($page!==false&&$next['scope']&&preg_match('/第.+?[页頁]|封面|最后一页|最後一頁|slides?\s+\d+|只分析|只[讨討][论論]|不[要用]?(?:改|修改)|[別别]改|do not (?:edit|modify)/iu',$next['active_update'])) {
                                 $bounds=Collaboration::scope(Collaboration::index($slides),$next['active_update'],$page);
                                 $next['scope']=array_values(array_intersect($next['scope'],array_map(static fn($i)=>$slides[$i]['slide_id'],$bounds)));
                             }

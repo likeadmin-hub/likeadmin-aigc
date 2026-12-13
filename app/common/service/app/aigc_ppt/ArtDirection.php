@@ -167,8 +167,7 @@ final class ArtDirection
                 $bg=self::surfaceAt($page,$i);
                 if (self::contrast($bg,$o['color']??'#172021')<3) $warnings[]='文字对比度不足';
                 $size=$o['fontSize']??28;
-                $lines=0;
-                foreach (explode("\n",$o['text']??'') as $line) $lines+=max(1,ceil(mb_strwidth($line)*.52*$size/$w));
+                $lines=self::lines(self::runs($o['text']??''),$w/$size);
                 if ($lines*$size*1.2>$h+2) $warnings[]='文字可能溢出';
             }
             foreach ($occupied as [$a,$b,$c,$d]) {
@@ -180,17 +179,45 @@ final class ArtDirection
         return array_values(array_unique($warnings));
     }
 
+    /** Measure unbroken runs in em. CJK punctuation and percentage suffixes stay with the preceding token. */
+    private static function runs(string $text): array
+    {
+        preg_match_all('/\n|(?:[+-]?\d+(?:[.,]\d+)*[%％]?|[a-zA-Z]+|.)[，。！？、：；）】」]*/u',$text,$m);
+        $runs=[];
+        foreach ($m[0] as $token) {
+            if ($token==="\n") { $runs[]=0;continue; }
+            $ascii=preg_match_all('/[\x00-\x7F]/',$token);
+            $runs[]=(mb_strlen($token)-$ascii)*1.04+$ascii*.63;
+        }
+        return $runs;
+    }
+
+    private static function lines(array $runs,float $width): int
+    {
+        $lines=1;$used=0;
+        foreach ($runs as $run) {
+            if (!$run) { ++$lines;$used=0;continue; }
+            if ($used>0&&$used+$run>$width) { ++$lines;$used=0; }
+            if ($run>$width) {
+                $wraps=(int)ceil($run/$width)-1;
+                $lines+=$wraps;$run-=$wraps*$width;
+            }
+            $used+=$run;
+        }
+        return $lines;
+    }
+
     public static function fitText(array &$o): void
     {
-        [$x,$y,$width,$height]=$o['box'];
-        $size=min(240,max(14,(int)($o['fontSize']??28)));
-        while ($size>14) {
-            $n=0;
-            foreach (explode("\n",$o['text']) as $line) $n+=max(1,ceil(mb_strwidth($line)*.54*$size/$width));
-            if ($n*$size*1.32<=$height) break;
-            --$size;
+        [,,$width,$height]=$o['box'];
+        $runs=self::runs($o['text']);
+        $lo=14;$hi=min(240,max($lo,(int)($o['fontSize']??28)));
+        while ($lo<$hi) {
+            $size=(int)ceil(($lo+$hi)/2);
+            if (self::lines($runs,$width/$size)*$size*1.32<=$height) $lo=$size;
+            else $hi=$size-1;
         }
-        $o['fontSize']=$size;
+        $o['fontSize']=$lo;
     }
 
     /** A second incomplete design may not discard an approved page or start a third charge. */

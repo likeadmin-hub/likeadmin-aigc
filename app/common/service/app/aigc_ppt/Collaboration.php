@@ -28,10 +28,18 @@ TEXT;
         $c['chat'][]=['role'=>'assistant','kind'=>$kind,'text'=>'']+$values;
     }
 
+    /** A request for an assessment never needs write access. Apply the same rule when resuming. */
+    public static function readOnly(string $instruction): bool
+    {
+        if (preg_match('/(?:不要|先不|暂不|暫不|別|别|不許|不许|不得)(?:直接)?(?:改[动動]?|[动動]|修改|重写|重寫|编辑|編輯)(?:我的|这份|這份)?(?:原稿|原文稿|文稿|整稿|原文件)|只(?:做)?(?:检查|檢查|核[对對]|[评評]估)(?=第|这|這|排版|数据|資料|數據|文稿|[，。！？\s]|$)|\b(?:leave (?:the )?original (?:alone|unchanged)|read[ -]only|do not touch (?:the )?original)\b/iu',$instruction)) return true;
+        if (preg_match('/(?:你(?:觉得|覺得)|你(?:认为|認為)|是否|有没有必要|有沒有必要|值不值得|有必要|应不应该|應不應該|该不该|該不該).{0,30}(?:重新[设設][计計]|重做|重排|改[动動稿]|修改|优化|優化)[^，,。；;]*[吗嗎?？]\s*[?？]?\s*$|\b(?:should (?:we|i)|would you recommend)\s+(?:redesign|rework|change|edit)/iu',$instruction)) return true;
+        return (bool)preg_match('/只(?:做)?(?:分析|[讨討][论論]|[点點][评評]|[给給]建[议議])|(?:不要|先不|暂不|暫不|別|别)(?:改稿|改[动動]?文稿|修改文稿|直接修改)|(?:不要|先不|暂不|暫不|別|别)(?:改|修改)(?=[，。；,.!?！？\s]|$)|\b(?:do not|don.t)\s+(?:edit|modify)(?!\s+slides?\s+\d)\b/iu',$instruction);
+    }
+
     /** A reference or comparison may be read but does not grant edit permission. */
     public static function scope(array $outline,string $instruction,int $current): array
     {
-        if (preg_match('/只(?:做)?(?:分析|[讨討][论論]|[点點][评評]|[给給]建[议議])|(?:不要|先不|暂不|暫不|別|别)(?:改稿|改[动動]?文稿|修改文稿|直接修改)|(?:不要|先不|暂不|暫不|別|别)(?:改|修改)(?=[，。；,.!?！？\s]|$)|\b(?:do not|don.t)\s+(?:edit|modify)(?!\s+slides?\s+\d)\b/iu',$instruction)) return [];
+        if (self::readOnly($instruction)) return [];
         $bounds=PptEditScope::requestedPages($outline,$instruction,$current);
         if (preg_match('/(?:仅|只|僅)(?:需|能)?(?:修改|改动|改動|改|调整|調整|重排|重做|优化|優化|编辑|編輯|重新设计|重新設計)\s*([^。；，,！!？?\n]+)/u',$instruction,$match)
             ||preg_match('/(?:only\s+(?:edit|change|modify)|(?:edit|change|modify)\s+only)\s+(slides?\s+\d+)/iu',$instruction,$match)) {
@@ -177,6 +185,13 @@ TEXT;
         // Make a single named target available on the first turn, even when another slide is on screen.
         if (empty($c['turns'])) {
             $target=$ambiguity['page']??(count($writable)===1?$writable[0]:0);
+            if (!$target&&!$writable&&$slides) {
+                $current=array_search($c['current'],array_column($slides,'slide_id'),true);
+                if ($current!==false) {
+                    $references=PptEditScope::requestedPages(self::index($slides),$c['instruction'],$current);
+                    if (count($references)===1) $target=$references[0]+1;
+                }
+            }
             if ($target&&$slides[$target-1]['slide_id']!==$c['current']&&strlen(Deck::encode($slides[$target-1]))<16000) {
                 $c['observations'][]=['pages'=>[self::slide($slides,$target)]];
                 self::record($c,'read_pages',['pages'=>[$target]]);

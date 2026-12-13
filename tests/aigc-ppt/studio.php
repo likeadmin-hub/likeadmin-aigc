@@ -81,3 +81,8 @@ $context=['current'=>'next','selected'=>['target'],'scope'=>['next'],'instructio
 check(count(Collaboration::ambiguous([$neighbor,$focus],$context)['options'])===2,'multiple reference objects require a question');
 $context['instruction']='跟上一页的投资左对齐';
 check(!Collaboration::ambiguous([$neighbor,$focus],$context),'a named reference is not an ambiguous pointer');
+
+check(Collaboration::scope($slides,'先说哪些地方要改，别动原稿',1)===[],'explicit original preservation closes proposal scope');
+check(Collaboration::scope($slides,'你觉得应该重新设计第三页吗？',0)===[],'assessment is not a redesign request');
+check(Collaboration::scope($slides,'请改第三页，别动我的标题',2)===[2],'a protected title does not block the rest of the slide');
+check(Collaboration::scope($slides,'只检查第三页排版。',1)===[],'structural inspection alone is read-only');

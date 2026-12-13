@@ -109,3 +109,9 @@ check(ArtDirection::evidence($report,$input,2)[1]['notes']==='北站比东站少
 $page=['title'=>'标题','blocks'=>['要点'],'summary'=>'','notes'=>'','evidence'=>'','rows'=>[]];
 $resolved=ArtDirection::compose([['objects'=>[['t2',70,320,750,80,36],['t1',60,50,790,122,64]]]],$page,false,0,['t1'=>'title','t2'=>'b1']);
 check(array_column($resolved['slide']['objects'],'text')===['要点','标题'],'bind contiguous layout keys to approved text even without a subtitle');
+
+$metric=['kind'=>'text','text'=>'东店、西店成交率均为30%，南店仅15%','fontSize'=>65,'box'=>[80,220,400,280],'color'=>'#FFFFFF'];
+$measure=static fn($obj)=>in_array('文字可能溢出',ArtDirection::inspect(['background'=>'#E63946','objects'=>[$obj]]),true);
+check($measure($metric),'detect clipped CJK percentage missed by average line width');
+ArtDirection::fitText($metric);
+check($metric['fontSize']<65&&!$measure($metric)&&str_ends_with($metric['text'],'15%'),'fit mixed CJK and percentage runs without changing values');
