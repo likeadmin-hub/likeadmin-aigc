@@ -122,7 +122,11 @@ TEXT;
         // Keep original Markdown tables visible to the structure model and to the outline editor.
         // Never promote a provider-created table or a swapped source cell into reviewed evidence.
         foreach (PptStandardEvidence::tables($body) as $table) {
-            if (!in_array($table, PptStandardEvidence::tables($evidence), true)) continue;
+            $sourceTables = PptStandardEvidence::tables($evidence);
+            // Presenton can pivot a comparison in Markdown. Require a full matrix match,
+            // including the corner header, before retaining that orientation.
+            if (!in_array($table, $sourceTables, true)
+                && !in_array(array_map(null, ...$table), $sourceTables, true)) continue;
             $lines = array_map(static fn(array $row): string => '| '.implode(' | ', $row).' |', $table);
             array_splice($lines, 1, 0, ['| '.implode(' | ', array_fill(0,count($table[0]),'---')).' |']);
             $markdown = implode("\n", $lines);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
-use app\common\service\app\aigc_ppt\{PptCatalogCopyReview, PptCatalogStructure, PptPresentonRequest, PptSourcePassages, PptStandardPrompts, PptStandardSchema};
+use app\common\service\app\aigc_ppt\{PptCatalogCopyReview, PptCatalogStructure, PptPresentonRequest, PptSourcePassages, PptStandardPrompts, PptStandardSchema, PptStandardCopy};
 
 function checkStandardRequest(bool $ok): void
 {
@@ -40,6 +40,11 @@ $source = "地点\t早\t晚\n甲\t10\t0\n乙\t7\t8\n\n地点\t早\t晚\n甲\t99\
 $refs = PptCatalogCopyReview::passages(PptSourcePassages::collect([], $source), $source);
 $forPage = static fn(string $body)=>PptCatalogCopyReview::forPage($refs, ['title'=>'变化','summary'=>$body], $source);
 $body = "| 地点 | 甲 | 乙 |\n| --- | --- | --- |\n| 早 | 10 | 7 |\n| 晚 | 0 | 8 |";
+$pivot = static fn(string $markdown)=>PptStandardCopy::reviewedOutline(
+    ['content'=>"## 地点对比\n\n".$markdown], $source, $refs
+)['summary'];
+checkStandardRequest(str_contains($pivot($body), $body));
+checkStandardRequest(!str_contains($pivot(str_replace('10','12',$body)), '| 早 | 12 |'));
 $selected = $forPage($body);
 checkStandardRequest(!array_diff_key($selected,$refs));
 checkStandardRequest(in_array('甲 · 晚 0', $selected, true) && in_array('甲：早为10，晚为0。', $selected, true));

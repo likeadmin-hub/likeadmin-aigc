@@ -1421,7 +1421,9 @@ final class PptStudio
         $sourcePassages = PptSourcePassages::collect($options, $source, $review);
         $references = PptCatalogCopyReview::passages($sourcePassages, trim($source."\n".$review));
         $passages = PptCatalogCopyReview::forPage($references, $outline[$page], trim($source."\n".$review));
-        if ($references && !$passages) throw new InvalidArgumentException('当前页的表格与原始资料不匹配，请核对大纲');
+        // A manually rewritten page may have no verbatim matches. In that case keep
+        // the original source available for review, without treating the draft as a source.
+        if ($references && !$passages) $passages = $sourcePassages;
         $evidence .= "\n".$review;
         // Only the approved page and its cited material belong in the page-writing and review calls.
         $pageEvidence = $passages ? implode("\n", $passages)."\n".$review : $evidence;

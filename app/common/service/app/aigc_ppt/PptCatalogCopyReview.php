@@ -22,22 +22,21 @@ final class PptCatalogCopyReview
      */
     public static function forPage(array $passages, array $outline, string $source): array
     {
-        $selected = PptSourcePassages::forPage($passages, $outline);
         if (!$passages) return [];
         $tables = PptStandardEvidence::tables($outline['summary'] ?? '');
-        if (!$tables) return $selected;
-        if (count($tables) !== 1) return self::literalPassages($passages, $outline);
+        if (!$tables) return PptSourcePassages::forPage($passages, $outline);
+        $literal = self::literalPassages($passages, $outline);
+        if (count($tables) !== 1) return $literal;
         $scope = PptSourceExhibits::pageSource($outline, $source);
         $original = PptStandardEvidence::tables($scope);
         if (count($original) !== 1 || ($original !== $tables && $original[0] !== array_map(null, ...$tables[0]))) {
-            return self::literalPassages($passages, $outline);
+            return $literal;
         }
         $keys = self::readings($scope);
         $keep = array_fill_keys(array_keys($keys), true);
         foreach ($keys as [$cells, $labels]) {
             foreach ([...$cells, ...$labels] as $entry) $keep[$entry] = true;
         }
-        $literal = self::literalPassages($passages, $outline);
         return $literal + array_filter($passages, static fn(string $line): bool => isset($keep[$line]));
     }
 
