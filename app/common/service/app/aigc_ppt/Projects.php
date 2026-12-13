@@ -33,7 +33,12 @@ final class Projects
     {
         $c=$r['context']??[];
         $pending=self::inbox($b,$r);
-        return ['auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
+        $activity='';
+        if (!empty($c['uncertain'])) $activity='uncertain';
+        elseif (in_array($r['state']??'',self::ACTIVE,true)) {
+            $activity=!empty($c['receipt'])?'receipt':(!empty($c['working'])?'running':'waiting');
+        }
+        return ['activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
             'pending'=>$pending,'suggestion'=>($b['revision']==($r['base_revision']??-1)?($c['suggestion']??null):null),
             'completed_pages'=>count($c['generated']??[]),'remaining_images'=>count($c['slots']??[]),
             'turns'=>$c['turns']??0,'updates'=>$c['updates']??[]]+ ['id'=>(int)$b['id'],'title'=>$b['title'],'revision'=>(int)$b['revision'],'document'=>$b['document'],

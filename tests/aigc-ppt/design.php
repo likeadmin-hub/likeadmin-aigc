@@ -96,3 +96,16 @@ $paper=$orig;
 array_unshift($paper['objects'],['object_id'=>'paper','kind'=>'shape','box'=>[0,0,1280,720],'locked'=>true,'fill'=>'#ffffff']);
 $rearranged=Composition::drafts($paper,$two);
 check($rearranged[0]['slide']['objects'][0]['object_id']==='paper'&&$rearranged[0]['slide']['objects'][0]['locked'],'locked paper stays behind the composition');
+
+$input='北站到站160人，登记50人；东站到站120人，登记60人。';
+$report=[['title'=>'结果','rows'=>[['指标','数值'],['登记率（%）','39.29'],['虚构率（%）','50']]],
+    ['title'=>'明细','notes'=>'北站比东站多40人到站，登记少10人。','evidence'=>$input,
+    'rows'=>[['站点','到站人数（人）','登记人数（人）'],['北站',160,50],['东站',120,60]]]];
+$summary=ArtDirection::evidence($report,$input,2);
+check($summary[0]['rows'][1][1]==='39.29'&&$summary[0]['rows'][2][1]==='','metric row unit preserves a verified rate but rejects an unrelated raw count');
+check($summary[1]['notes']===$report[1]['notes'],'verify signed differences for two named categories in notes');
+$report[1]['notes']='北站比东站少40人到站。总共10件。';
+check(ArtDirection::evidence($report,$input,2)[1]['notes']==='北站比东站少[XX]人到站。总共[XX]件。','do not promote a gap to an arbitrary amount or reverse direction');
+$page=['title'=>'标题','blocks'=>['要点'],'summary'=>'','notes'=>'','evidence'=>'','rows'=>[]];
+$resolved=ArtDirection::compose([['objects'=>[['t2',70,320,750,80,36],['t1',60,50,790,122,64]]]],$page,false,0,['t1'=>'title','t2'=>'b1']);
+check(array_column($resolved['slide']['objects'],'text')===['要点','标题'],'bind contiguous layout keys to approved text even without a subtitle');

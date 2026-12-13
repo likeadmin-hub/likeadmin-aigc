@@ -291,6 +291,9 @@ final class StudioWorker
                 $raw=$out['plan']??[];
                 if (!is_array($raw)||!$raw||count($raw)>$count) throw new InvalidArgumentException('请检查生成的大纲页数');
                 $c['plan']=ArtDirection::evidence($raw,$facts,$auto?count($raw):$count,(int)date('Y'));
+                foreach ($c['plan'] as $index=>$page) {
+                    if (!empty($page['missing'])) $c['warnings'][]='第'.($index+1).'页有数字缺少可核对的来源，请检查表格、正文与备注。';
+                }
                 if (!empty($c['replan'])&&is_string($out['change_note']??null)&&trim($out['change_note'])!=='') {
                     $c['chat'][]=['role'=>'assistant','text'=>mb_substr($out['change_note'],0,300)];
                 }
@@ -327,15 +330,21 @@ final class StudioWorker
                     'copy'=>CreativeDirection::copy($page),'rows'=>$page['rows'],'style'=>$brief['style'],
                     'previous'=>$c['previous']??[],'correction'=>$c['correction']??''];
                 try {
-                    $layoutInput['required_keys']=array_merge(array_keys($layoutInput['copy']),array_keys($layoutInput['media']));
-                    $out=self::ask($r,'layout',Composition::RULES."\nrequired_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象。不要自己画柱子，不得漏掉 b1、b2 等实际存在的键。",$layoutInput,4800);
+                    // Use the same contiguous text keys as redesign. Bind back to approved copy before validation.
+                    $keys=array_keys($layoutInput['copy']);
+                    $refs=[];
+                    foreach ($keys as $j=>$key) $refs['t'.($j+1)]=$key;
+                    $layoutInput['copy']=array_combine(array_keys($refs),array_values($layoutInput['copy']));
+                    $layoutInput['required_keys']=array_merge(array_keys($refs),array_keys($layoutInput['media']));
+                    $layoutInput['requirement']='对象数组第一项逐字使用 required_keys 中的键。示例 ["t1",64,48,1120,128,56,"#122333",700,"left","sans"]。不得把文字本身当键。';
+                    $out=self::ask($r,'layout',Composition::RULES."\nrequired_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
                 } catch (InvalidArgumentException $e) {
                     if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
                     $out=[];
                 }
                 try {
                     $candidates=$out['candidates']??(isset($out['objects'])?[$out]:[]);
-                    $layout=ArtDirection::compose((array)$candidates,$page,(bool)$scene,$image);
+                    $layout=ArtDirection::compose((array)$candidates,$page,(bool)$scene,$image,$refs);
                 } catch (InvalidArgumentException $e) {
                     if (!isset($c['correction'])) {
                         $c['correction']=$e->getMessage().'。只给一份完整设计，逐个检查所有键和图位，坐标必须在画布内。';
@@ -345,7 +354,7 @@ final class StudioWorker
                     if (isset($c['first_layout'])) $layout=$c['first_layout'];
                     else {
                         $layout=ArtDirection::recover($page,(bool)$scene,$image,$c['direction']??[]);
-                        $c['warnings'][]='两次排版不完整，已用可编辑版式保留原文和素材。';
+                        $c['warnings'][]='第'.($i+1).'页两次排版不完整，已用可编辑版式保留原文和素材。';
                     }
                 }
                 $issues=array_intersect($layout['warnings'],['大面积色块缺少内容','前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足']);

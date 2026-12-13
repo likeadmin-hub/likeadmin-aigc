@@ -234,6 +234,10 @@ while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
 expectTurn($v['state']==='proposal'&&$v['document']===$source&&count($v['proposal']['operations'])===1&&
     $v['proposal']['operations'][0]['slide_id']===$second['slide_id']&&end(NoCharge::$inputs)['writable']===[2]&&
     !str_contains(json_encode($v['chat'],JSON_UNESCAPED_UNICODE),'已保存到正式版本'),'read reference, inspect and propose only on allowed page');
+$context=['selected'=>[$second['objects'][0]['object_id']],'instruction'=>'和上一页对齐'];
+$block=\app\common\service\app\aigc_ppt\Collaboration::proposal(['tenant_id'=>$t,'user_id'=>$u,'document'=>$source],
+    $context,[$second['slide_id']],[['object_id'=>$context['selected'][0],'set'=>['box'=>$second['objects'][1]['box']]]]);
+expectTurn($block==='done'&&!isset($context['proposal'])&&!empty($context['warnings']),'do not offer an alignment that hides existing text');
 $digest=$v['proposal']['digest'];
 $question=['instruction'=>'为什么要改成这个颜色？']+$payload;
 NoCharge::$decisions=[['tool'=>'answer','message'=>'建议用强调色来突出第二页的主标题。']];
@@ -290,6 +294,7 @@ $job=array_shift(NoCharge::$jobs);
 $submitted=NoCharge::$count;
 NoCharge::$status=0;
 expectTurn(!StudioWorker::runQueue($job)&&NoCharge::$count===$submitted+1,'one billed image pending');
+expectTurn(Projects::detail($t,$u,$art['id'])['activity']==='receipt','pending image shown as awaiting receipt');
 $waiting=sendCommand($t,$u,$art,'steer',['instruction'=>'不要配图']);
 expectTurn($waiting['pending']===['不要配图']&&$waiting['state']==='illustrate','steering remains visible while reconciling');
 StudioWorker::runQueue($job);
@@ -307,6 +312,7 @@ $start=Projects::command($t,$u,$cmd,['collaborate']);
 $again=Projects::command($t,$u,$cmd,['collaborate']);
 $events=['revision'=>$v['revision'],'run_id'=>$start['run_id'],'since'=>0];
 $poll=Projects::events($t,$u,$v['id'],$events);
+expectTurn($poll['activity']==='waiting','queued work does not advertise a running model');
 expectTurn($start['run_id']===$again['run_id']&&count(NoCharge::$jobs)===1&&
     !isset($poll['document'])&&$poll===Projects::events($t,$u,$v['id'],$events),'repeated command and polling preserve a single job');
 NoCharge::$decisions=[['tool'=>'read_pages','pages'=>[2]],['tool'=>'inspect','page'=>2],

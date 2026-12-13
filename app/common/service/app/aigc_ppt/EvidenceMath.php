@@ -5,7 +5,31 @@ namespace app\common\service\app\aigc_ppt;
 /** Recompute only from a complete source-backed numeric column. No model expressions are evaluated. */
 final class EvidenceMath
 {
-    public static function verified(array $plan,string $facts): array
+    /** Find a supported statement in the same sentence, e.g. "甲店比乙店多12人到店，成交少3人". */
+    public static function verifyComparisons(string $text,array $pairs): string
+    {
+        if (!$pairs||!str_contains($text,'比')) return $text;
+        return preg_replace_callback('/[^。！？；\n]+/u',static function($match)use($pairs) {
+            $line=$match[0];
+            if (substr_count($line,'比')!==1) return $line;
+            foreach ($pairs as $key=>$entries) {
+                if (!str_contains($line,$key)) continue;
+                [$before,$after]=explode($key,$line,2);
+                $parts=preg_split('/([，,])/u',$after,3,PREG_SPLIT_DELIM_CAPTURE);
+                foreach ([0,2] as $i) {
+                    if (!isset($parts[$i])) continue;
+                    foreach ($entries as [$metric,$word,$value]) {
+                        if (!str_contains($parts[$i],$metric)||($i===2&&!str_starts_with(trim($parts[$i]),$metric))) continue;
+                        $parts[$i]=preg_replace('/('.$word.'(?:了)?\s*)'.preg_quote($value,'/').'(?![.\d%％]|个百分)/u','$1#',$parts[$i]);
+                    }
+                }
+                return $before.$key.implode('',$parts);
+            }
+            return $line;
+        },$text);
+    }
+
+    public static function verified(array $plan,string $facts,array &$comparisons=[]): array
     {
         $verified=[];
         foreach ($plan as $p) {
@@ -31,6 +55,15 @@ final class EvidenceMath
                     $series[]=(float)$cell;
                 }
                 $columns[]=$series;
+                // Keep differences bound to the two labels and metric, never in the global number pool.
+                $metric=preg_replace('/[（(].*$/u','',trim($rows[0][$j]));
+                $metric=preg_replace('/人数$/u','',$metric);
+                if (mb_strlen($metric)<2) continue;
+                $names=array_keys($labels);
+                foreach ($series as $i=>$v) foreach ($series as $k=>$other) {
+                    if ($i===$k||$v===$other) continue;
+                    $comparisons[$names[$i].'比'.$names[$k]][]=[$metric,$v>$other?'多':'少',(string)round(abs($v-$other),6)];
+                }
             }
             $rate=static function($n,$d)use(&$verified) {
                 if ($d<=0||$n<0||$n>$d) return;

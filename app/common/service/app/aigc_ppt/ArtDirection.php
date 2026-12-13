@@ -40,8 +40,8 @@ final class ArtDirection
     {
         if (count($plan)!==$count) throw new InvalidArgumentException('大纲页数不符，请重试');
         $pages=[];
-        $original=$facts;
-        $facts=str_replace('％','%',$facts)."\n".implode("\n",EvidenceMath::verified($plan,$facts));
+        $original=$facts;$comparisons=[];
+        $facts=str_replace('％','%',$facts)."\n".implode("\n",EvidenceMath::verified($plan,$facts,$comparisons));
         foreach (array_values($plan) as $i=>$p) {
             $page=[];
             foreach (['title'=>120,'summary'=>600,'notes'=>2400,'visual'=>800,'evidence'=>500] as $k=>$limit) {
@@ -66,7 +66,10 @@ final class ArtDirection
                 foreach ($row as $j=>$cell) {
                     if (!is_string($cell)&&!is_numeric($cell)) { $rows=[];break 2; }
                     $n=str_replace('％','%',(string)$cell);
-                    if ($i&&$j&&preg_match('/[%％]/u',(string)$rows[0][$j])&&is_numeric(rtrim($n,'%'))) {
+                    // A transposed two-column metric table can carry its unit in the first cell of a row.
+                    $percent=preg_match('/[%％]/u',(string)$rows[0][$j])||
+                        (count($row)===2&&is_string($row[0])&&preg_match('/[（(]\s*[%％]\s*[）)]$/u',trim($row[0])));
+                    if ($i&&$j&&$percent&&is_numeric(rtrim($n,'%'))) {
                         $n=rtrim($n,'%').'%';
                         $rows[$i][$j]=rtrim($n,'%');
                     }
@@ -79,7 +82,7 @@ final class ArtDirection
             foreach (array_slice($rows,1) as $row) if (in_array('',$row,true)) $page['missing']=true;
             // One unsupported figure in notes must not erase valid headings or copy.
             foreach (['title','summary','notes'] as $field) {
-                if (self::supported($page[$field],$facts,$year)) continue;
+                if (self::supported(EvidenceMath::verifyComparisons($page[$field],$comparisons),$facts,$year)) continue;
                 $page[$field]=self::redact($page[$field],$facts,$year);
                 $page['missing']=true;
             }
@@ -217,7 +220,7 @@ final class ArtDirection
     }
 
     /** Resolve references to the approved copy. Invalid geometry is returned to the designer. */
-    public static function compose(array $candidates,array $p,bool $photo,int $image=0): array
+    public static function compose(array $candidates,array $p,bool $photo,int $image=0,array $refs=[]): array
     {
         $best=null;$score=PHP_INT_MAX;
         foreach (array_slice($candidates,0,2) as $candidate) {
@@ -255,7 +258,8 @@ final class ArtDirection
                 } elseif ($kind==='text') {
                     $ref=$item['ref']??'';
                     if (!is_string($ref)) continue;
-                    if (!isset($pending[$ref])) $ref=array_search($item['text']??null,$pending,true);
+                    $ref=$refs[$ref]??$ref;
+                    if (!isset($pending[$ref])) $ref=array_search($item['text']??$ref,$pending,true);
                     if ($ref===false) continue;
                     $o['text']=$pending[$ref];unset($pending[$ref]);
                     $o['color']=Deck::color($o['color']??null,$ink);
