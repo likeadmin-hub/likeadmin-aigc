@@ -1831,7 +1831,7 @@ final class PptStudio
                     'title'=>$title, 'slides'=>$values['slides'], 'outline'=>self::json(PptDeck::outline($published)),
                     'phase'=>$assets ? 'smart_assets' : '', 'status'=>$assets ? 'running' : 'success', 'error'=>'',
                 ];
-                if (!$assets) unset($options['auto_images']);
+                if (!$assets) unset($options['auto_images'],$options['draft_review_attempt']);
             }
             self::update($id, $attempt, $values);
             PptWorkflow::updateOptions($id, $options);

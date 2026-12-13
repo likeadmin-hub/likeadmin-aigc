@@ -194,6 +194,18 @@ REGEX;
             $extra = $strict && (preg_match('/(?:以应对|从而|以便|旨在|预计|(?:明显|显著|快速|大幅|持续)(?:上升|下降|增长|减少|下滑)|基于当前.{1,12}(?:情况|状况)|(?:提升|提高|改善|增强|优化|降低|减少).{1,22}(?:体验|效率|成本|质量|水平|准确性|风险)|计划中|待执行|将(?:在|根据|于)|针对.{1,30}需求|下(?:月|周|季度).{0,16}(?:反馈|实施|发布))/u',$line)
                 || (mb_strlen($line)>22 && preg_match('/[。！？]$/uD',$line)));
             if (!$meta && !$foreign && !$extra) continue;
+            // Preserve independently sourced labels within a mixed badge.
+            if ($meta && preg_match('/[·|｜]/u',$line)) {
+                $parts=array_filter(array_map('trim',preg_split('/[·|｜]/u',$line)),static function(string $part) use ($facts): bool {
+                    $key=self::canonical($part);
+                    return mb_strlen($key)>=2 && str_contains($facts,$key);
+                });
+                if ($parts) {
+                    $node->nodeValue=implode(' · ',$parts);
+                    $changed=true;
+                    continue;
+                }
+            }
             if ($meta && preg_match('/[:：]\s*$/u',$line)) {
                 $value=trim(mb_substr(trim($node->parentNode->textContent),mb_strlen($line)));
                 if ($value!=='' && str_contains($facts,self::canonical($value))) continue;

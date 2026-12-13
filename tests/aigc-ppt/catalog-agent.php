@@ -260,6 +260,10 @@ $resized=$reply['slides'][1]['presenton_layout']['components'];
 $node=$resized[1]['elements'][0];
 expectCatalogAgent($reply['changed'] && $resized[0]===$parts[0] && $resized[2]===$parts[2]
     && $node['size']['width']==620 && $node['position']['x']==10 && $node['series']===$chart['series'],'Scale the coordinate space only.');
+$moved=$scaled;
+$moved[1]['position']=['x'=>0,'y'=>0];
+$reply=replayCatalogAgent($blocks,[$all,[$moved]],$graph,'放大图表组件');
+expectCatalogAgent(!$reply['changed'],'Resizing alone cannot move the origin.');
 $reply=replayCatalogAgent($blocks,[$all,[$scaled]],$graph,'不要放大图表组件');
 expectCatalogAgent(!$reply['changed'],'Negative resize instruction.');
 $create=static fn(string $text)=>['createComponent',['index'=>1,'component'=>json_encode([

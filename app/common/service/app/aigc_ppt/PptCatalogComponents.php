@@ -38,9 +38,9 @@ final class PptCatalogComponents
         $define('deleteComponent','Remove one explicitly requested component by its inspected id.',
             ['index'=>$index,'componentId'=>$id],['index','componentId']);
         $define('addComponent','Reuse an inspected block with its actual content. Pass sourceBlockId and the component JSON string {"position":{"x":0,"y":0}} with desired origin.',[
-                'index'=>$index,'component'=>['type'=>'string','minLength'=>2,'maxLength'=>512],
-                'sourceBlockId'=>['type'=>'string','minLength'=>1,'maxLength'=>300],'insertIndex'=>$edge,
-            ],['index','component','sourceBlockId']);
+            'index'=>$index,'component'=>['type'=>'string','minLength'=>2,'maxLength'=>512],
+            'sourceBlockId'=>['type'=>'string','minLength'=>1,'maxLength'=>300],'insertIndex'=>$edge,
+        ],['index','component','sourceBlockId']);
         $define('createComponent','Compose a new block using a JSON string {position:{x,y},elements:[{type,x,y,width,height,text,color}]}. Each element is text (exact source wording) or rectangle, local integer coordinates, optional hex color. To reuse a block use addComponent.',[
             'index'=>$index,'component'=>['type'=>'string','minLength'=>2,'maxLength'=>12000],'insertIndex'=>$edge,
         ],['index','component']);
@@ -287,6 +287,9 @@ final class PptCatalogComponents
                 array_splice($parts,$at+1,0,[$component]);
             } elseif ($action==='update') {
                 self::check(isset($args['position']) || isset($args['size']));
+                if (isset($args['position']) && $args['position']!=($component['position'] ?? ['x'=>0,'y'=>0])) {
+                    self::check(preg_match('/位置|移动|移到|平移|左移|右移|上移|下移|move|position/iu',$message)===1);
+                }
                 if (isset($args['size'])) {
                     self::check(preg_match('/缩放|放大|缩小|调整大小|尺寸|resize|scale/iu',$message)===1);
                     $old=self::extent($component);
