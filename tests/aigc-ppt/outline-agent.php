@@ -80,7 +80,7 @@ $multi=PptOutlineAgent::run($project,$options,$pages,static function($p) use (&$
         'name'=>'updateOutline','arguments'=>json_encode(['index'=>$step,'content'=>$step===1 ? "## 检查\n检查记录" : "## 清点\n清点物资"])]]],
         'usage'=>['provider_reported'=>true,'token_fields'=>['valid'=>true,'output'=>true],'completion_tokens'=>31]];
 });
-expectOutline(array_column($multi['outline'],'title')===['年度安排','检查','清点'] && $multi['usage']['completion_tokens']===62,
+expectOutline(array_column($multi['outline'],'title')===['年度安排','检查','清点'] && $multi['usage']['output']===62,
     'Multi-round edits and usage must include each settled tool result once.');
 $legacy=PptOutlineAgent::run($project,$options,$pages,static function($p) {
     expectOutline(!isset($p['tools']) && $p['response_format']['type']==='json_object','JSON transport leaked tool arguments.');
