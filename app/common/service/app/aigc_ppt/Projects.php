@@ -246,6 +246,10 @@ final class Projects
                 $limit=min(ModelPolicy::current(0)['max_pages'],ModelPolicy::current($t)['max_pages']);
                 $doc=Deck::check($doc,max(count($b['document']['slides']),$limit),Assets::imageIds($t,$u,$doc),$b['document'],$action==='patch');
                 if (!$doc['slides']) throw new InvalidArgumentException('至少保留一页');
+                if ($state==='proposal'&&$action!=='apply_proposal') {
+                    unset($ctx['proposal']);
+                    self::advance($b,$r,'done',$ctx);
+                }
                 self::write($b,$doc,$action,$cmd,$hash);
                 return;
             } else {

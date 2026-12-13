@@ -132,7 +132,37 @@ TEXT;
         $old=[];
         foreach ($s['bindings'] as $key=>$o) $old[$key]=$o['box'];
         return ['copy'=>$s['copy'],'media'=>$s['media'],'old'=>$old,'original_background'=>$slide['background'],'fixed'=>array_column($s['fixed'],'box'),
-            'requirement'=>'每个键各用一次。固定对象原位保留，避开 fixed 区域。重建原稿的信息层级、焦点与阅读路径，大幅改变关键对象位置和尺度。原装饰将被替换。'];
+            'requirement'=>'所有 copy 和 media 的对象数组第一项必须逐字使用对应的键，例如 ["t1",80,90,600,180,60,"#122333",700,"left","sans"]。每个键各用一次。固定对象原位保留，避开 fixed 区域。重建原稿的信息层级、焦点与阅读路径，大幅改变关键对象位置和尺度。原装饰将被替换。'];
+    }
+
+    /** Tighten empty padding on model-authored boxes only. Never move a protected layer. */
+    public static function fitGaps(array $slide): array
+    {
+        foreach ($slide['objects'] as $i=>$o) {
+            if ($o['kind']!=='text'||!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['group'])||!empty($o['rotation'])) continue;
+            [$x,$y,$w,$h]=$o['box'];
+            $original=$o['fontSize']??28;
+            foreach ($slide['objects'] as $j=>$other) {
+                if ($i===$j||($other['kind']==='shape'&&($other['name']??'')!=='配图')) continue;
+                [$a,$b,$c,$d]=$other['box'];
+                $overlapX=min($x+$w,$a+$c)-max($x,$a);
+                $overlapY=min($y+$h,$b+$d)-max($y,$b);
+                if ($overlapX<=0||$overlapY<=0) continue;
+                $trial=$o;
+                if ($b>$y&&$overlapY<=$h*.34) {
+                    $trial['box'][3]=$b-$y-4;
+                } elseif ($a>$x&&$overlapX<=$w*.16&&($o['align']??'left')==='left') {
+                    $trial['box'][2]=$a-$x-4;
+                } else continue;
+                if (min($trial['box'][2],$trial['box'][3])<1) continue;
+                ArtDirection::fitText($trial);
+                if ($trial['fontSize']<$original*.92) continue;
+                $o=$trial;
+                [$x,$y,$w,$h]=$o['box'];
+            }
+            $slide['objects'][$i]=$o;
+        }
+        return $slide;
     }
 
     public static function distance(array $a,array $b): float
@@ -152,12 +182,21 @@ TEXT;
     {
         $source=self::source($original);$drafts=[];
 
-        foreach (array_slice((array)($out['candidates']??(isset($out['objects'])?[$out]:[])),0,2) as $candidate) {
+        $list=$out['candidates']??(isset($out['candidate'])?[$out['candidate']]:[$out]);
+        if (is_array($list)&&isset($list['objects'])) $list=[$list];
+        foreach (array_slice((array)$list,0,2) as $candidate) {
             if (!is_array($candidate)) continue;
             $pending=$source['bindings'];$objects=[];
             foreach (self::unpack($candidate)['objects'] as $item) {
                 $ref=$item['ref']??'';
                 if (!is_string($ref)) continue;
+                if (!isset($pending[$ref])&&($item['kind']??'')==='text') {
+                    // Some providers repeat the exact supplied text instead of the key.
+                    $literal=$item['text']??$ref;
+                    foreach ($source['copy'] as $key=>$copy) {
+                        if ($copy===$literal&&isset($pending[$key])) { $ref=$key;break; }
+                    }
+                }
                 if (($item['kind']??'')==='shape') {
                     $o=['kind'=>'shape','object_id'=>Deck::id(),'fill'=>Deck::color($item['fill']??null,'#cccccc'),
                         'radius'=>(int)($item['radius']??0),'geometry'=>$item['geometry']??'rect'];
@@ -174,6 +213,10 @@ TEXT;
                 $box=$item['box']??null;
                 if (!is_array($box)||!array_is_list($box)||count($box)!==4||count(array_filter($box,'is_numeric'))!==4||min($box[2],$box[3])<1) continue 2;
                 $o['box']=array_map('floatval',$box);
+                [$x,$y,$w,$h]=$o['box'];
+                if ($x>=0&&$y>=0&&$x+$w<=1296&&$y+$h<=736) {
+                    $o['box']=[(float)$x,(float)$y,min(1280-$x,$w),min(720-$y,$h)];
+                }
                 if ($o['kind']==='text') ArtDirection::fitText($o);
                 $objects[]=$o;
             }
@@ -185,6 +228,7 @@ TEXT;
                 $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,array_column($original['objects'],'asset_id'),
                     ['slides'=>[$original]])['slides'][0];
             } catch (\Throwable) { $reasons[]='检查边界和图形坐标';continue; }
+            $slide=self::fitGaps($slide);
             if (self::obscured($slide)) { $reasons[]='多个图形完全覆盖';continue; }
             $warnings=ArtDirection::inspect($slide);
             if ($invalid=array_intersect($warnings,['前景图形可能遮挡文字','文字可能溢出','文字对比度不足','内容可能重叠'])) {

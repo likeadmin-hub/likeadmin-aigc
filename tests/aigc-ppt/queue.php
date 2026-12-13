@@ -50,10 +50,12 @@ class NoCharge {
         };
         return ['content'=>json_encode($value)];
     }
+    static $invalid=false;
     static $reviews=0,$accept=true,$rebuild=false;
     static function inspect($args,$data){
         if(!str_starts_with($args['reference_images'][0]??'','data:image/jpeg;base64,'))throw new Exception('empty slide proof');
         if (isset($data['frames'])) {
+            if (self::$invalid) return ['bad_response'=>true];
             if (count($args['reference_images'])!==3) throw new Exception('need 3 images');
             if (self::$rebuild&&self::$rebuild!==2) {
                 self::$rebuild=2;
@@ -61,7 +63,12 @@ class NoCharge {
             }
             return ['choice'=>self::$rebuild?1:2,'note'=>'留白更集中'];
         }
-        if (self::$rebuild) return ['rebuild'=>[1,98],'note'=>'重新组织层次','changes'=>[]];
+        if (self::$rebuild&&isset($data['prior'])) {
+            if ($data['numbers']!==[2]||count($data['pages'])!==1) throw new Exception('unrelated page sent for verification');
+            return ['accept'=>true,'note'=>'已复核指定页'];
+        }
+        if (self::$rebuild) return ['rebuild'=>[1,98],'note'=>'重新组织层次','changes'=>[
+            ['object_id'=>$data['pages'][1]['objects'][1]['object_id'],'set'=>['bold'=>true]]]];
         self::$reviews++;
         if(isset($data['prior']))return ['accept'=>self::$accept,'note'=>'已复查'];
         return ['note'=>'调整字重','changes'=>[['object_id'=>$data['pages'][0]['objects'][1]['object_id'],'set'=>['bold'=>true,'text'=>'覆盖原文']]]];
@@ -140,6 +147,14 @@ if (\app\common\service\app\aigc_ppt\SlideProof::available()) {
     $v=sendCommand($t,$u,$v,'apply_proposal',['digest'=>$option['digest']]);
     if ($v['document']['slides'][0]!==$option['slide']||$v['document']['slides'][1]!==$source['slides'][1]) throw new Exception('wrong candidate applied');
     echo "PASS compare three rendered frames, preserve original, apply alternative only on target page\n";
+    NoCharge::$invalid=true;
+    sendCommand($t,$u,$v,'redesign',['pages'=>1,'instruction'=>'重新设计当前页','slide_id'=>$v['document']['slides'][0]['slide_id']],true);
+    while(NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+    if ($v['state']!=='proposal'||$v['proposal']['visual']||$v['proposal']['choice']!==0) throw new Exception('invalid review should not choose a winner');
+    $v=sendCommand($t,$u,$v,'patch',['document'=>$v['document']]);
+    if ($v['state']!=='done'||$v['proposal']) throw new Exception('stale proposal');
+    NoCharge::$invalid=false;
+    echo "PASS malformed verdict exposes candidates without endorsing a winner and subsequent edits expire them\n";
     foreach([true,false,'rebuild'] as $accept){
         NoCharge::$rebuild=$accept==='rebuild';
         NoCharge::$accept=$accept;

@@ -232,6 +232,7 @@ final class ArtDirection
             try {
                 $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,[$image])['slides'][0];
             } catch (\Throwable) { continue; }
+            $slide=Composition::fitGaps($slide);
             $warnings=self::inspect($slide);
             if (Composition::obscured($slide)) continue;
             $cost=Composition::score($slide,$warnings);

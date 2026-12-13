@@ -84,3 +84,10 @@ $outline['objects'][0][6][0]='text';
 check(!Composition::drafts($orig,$outline),'reject malformed vertices');
 $one['objects'][]=$one['objects'][0];
 check(!Composition::drafts($orig,$one),'reject repeated opaque stacks');
+
+$box=['kind'=>'text','text'=>'留白','fontSize'=>34,'box'=>[50,110,310,100]];
+$near=['objects'=>[$box,array_replace($box,['box'=>[50,190,310,120]])]];
+$spaced=Composition::fitGaps($near);
+check($spaced['objects'][0]['box'][3]===76&&$spaced['objects'][1]===$near['objects'][1],'trim unused text padding without moving type');
+$near['objects'][0]['locked']=true;
+check(Composition::fitGaps($near)===$near,'never trim protected boxes');

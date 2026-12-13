@@ -421,7 +421,8 @@ final class StudioWorker
                 $drafts=[$drafts[0],$prior[0]];
             }
             if (!$drafts) {
-                $c['warnings'][]='第'.($i+1).'页重设计未通过完整性和排版检查，已保留原稿';
+                $why=implode('、',array_unique($reasons))?:'没有可用的构图数据';
+                $c['warnings'][]='第'.($i+1).'页已保留原稿（'.$why.'）';
                 return $finish();
             }
             $c['candidates']=$drafts;
@@ -437,13 +438,25 @@ final class StudioWorker
                 $frames[]=['index'=>$n,'risks'=>array_merge(Composition::signals($frame),ArtDirection::inspect($frame))];
                 $proofs[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$frame);
             }
-            $verdict=self::ask($r,'vision',Composition::JUDGE,[
-                'frames'=>$frames,'instruction'=>$manual?$c['instruction']:$c['reflow_note'],
-                'direction'=>$c['design']['direction']??[],'language'=>$b['brief']['language']
-            ],900,[],[],$proofs);
-            $selected=filter_var($verdict['choice']??null,FILTER_VALIDATE_INT);
-            if ($selected!==false&&isset($drafts[$selected-1])) $choice=$selected;
-            $note=trim(Deck::text($verdict['note']??'',1200))?:'未给出明确评审意见';
+            try {
+                $verdict=self::ask($r,'vision',Composition::JUDGE,[
+                    'frames'=>$frames,'instruction'=>$manual?$c['instruction']:$c['reflow_note'],
+                    'direction'=>$c['design']['direction']??[],'language'=>$b['brief']['language']
+                ],900,[],[],$proofs);
+            } catch (InvalidArgumentException $e) {
+                if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
+                $verdict=[];
+            }
+            $selected=$verdict['choice']??null;
+            if (is_string($selected)&&ctype_digit($selected)) $selected=(int)$selected;
+            if (!is_int($selected)||$selected<0||$selected>count($drafts)||!is_string($verdict['note']??null)||trim($verdict['note'])==='') {
+                $vision=false;
+                $note='视觉评审未返回有效结论，保留原稿。';
+                $c['warnings'][]=$note;
+            } else {
+                $choice=$selected;
+                $note=mb_substr(trim($verdict['note']),0,1200);
+            }
         }
         $c['audits'][]=['pages'=>[$i+1],'stage'=>'jury','note'=>$note,'choice'=>$choice,
             'options'=>count($drafts),'visual'=>$vision,'applied'=>0];
@@ -507,6 +520,7 @@ final class StudioWorker
         if (!$slides) return $next;
         if ($verify) {
             $slides=$draft['slides'];
+            $numbers=$draft['numbers']??$numbers;
             if (!empty($c['reflow'])) $next='reflow';
         }
         $input=['language'=>$b['brief']['language'],'direction'=>$c['direction'],'story'=>array_column($c['plan'],'title'),
@@ -552,7 +566,16 @@ final class StudioWorker
                 $c['warnings'][]='第'.implode('、',$numbers).'页的修改未通过安全或排版检查，已保留原稿';
                 return $next;
             }
-            $c['draft_review']=$revised+['note'=>$note,'revision'=>$b['revision']];
+            $modified=array_unique(array_column($revised['changes'],'slide_id'));
+            $subset=$subsetNumbers=[];
+            foreach ($revised['slides'] as $n=>$slide) {
+                if (!in_array($slide['slide_id'],$modified,true)) continue;
+                $subset[]=$slide;
+                $subsetNumbers[]=$numbers[$n];
+            }
+            if (!$subset) return $next;
+            $c['draft_review']=['slides'=>$subset,'numbers'=>$subsetNumbers,'changes'=>$revised['changes'],
+                'note'=>$note,'revision'=>$b['revision']];
             $c['proof_offset']=$offset;
             $c['round']=$round;
             return 'verify';
