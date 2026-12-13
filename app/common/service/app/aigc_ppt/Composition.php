@@ -222,7 +222,7 @@ TEXT;
         return true;
     }
 
-    public static function drafts(array $original,array $out,array &$reasons=[]): array
+    public static function drafts(array $original,array $out,array &$reasons=[],?array $constraints=null): array
     {
         $source=self::source($original);$drafts=[];
 
@@ -274,6 +274,11 @@ TEXT;
                     ['slides'=>[$original]])['slides'][0];
             } catch (\Throwable) { $reasons[]='检查边界和图形坐标';continue; }
             $slide=self::fitGaps($slide);
+            if ($constraints!==null) {
+                // Evaluate the same repaired version that will be shown to the visual reviewer.
+                DesignReview::style($slide,$constraints);
+                StudioCheck::repair($slide);
+            }
             if (!self::dataFits($slide)) { $reasons[]='请给原生图表保留足够空间，避免用形状重复绘制柱子';continue; }
             if (self::obscured($slide)) { $reasons[]='多个图形完全覆盖';continue; }
             $warnings=ArtDirection::inspect($slide);

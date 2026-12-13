@@ -548,7 +548,7 @@ final class StudioWorker
                 $out=[];
             }
             $reasons=[];
-            $drafts=Composition::drafts($original,$out,$reasons);
+            $drafts=Composition::drafts($original,$out,$reasons,$manual?null:($c['constraints']??[]));
             foreach ($drafts as $j=>$candidate) $drafts[$j]['designer']=$art?'agent':'layout';
             if (!$art) {
                 $c['invalid_designs']=$reasons;
@@ -583,6 +583,7 @@ final class StudioWorker
             }
             if (!$drafts) {
                 $why=implode('、',array_unique($reasons))?:'没有可用的构图数据';
+                if (!$manual) AgentKernel::record($c['kernel'],'review','retained',[$i+1]);
                 $c['warnings'][]='第'.($i+1).'页已保留原稿（'.$why.'）';
                 return $finish();
             }

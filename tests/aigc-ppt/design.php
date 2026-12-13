@@ -269,3 +269,25 @@ check($rates['summary']==='相差 15 个百分点，乙为 17 ％，未核实 [X
     'spaces before percentages and point differences preserve verified values but never authorize invented counts');
 check(!ArtDirection::supported('15 个百分点','15 %')&&!ArtDirection::supported('15人','15 个百分点')&&
     ArtDirection::supported("15\u{00a0}%","15 ％"),'normalize unit spacing on both sides without mixing counts or percentage points');
+
+$compressed=['background'=>'#FFFFFF','objects'=>[]];
+foreach (range(0,3) as $i) $compressed['objects'][]=['kind'=>'text','name'=>$i?'':'heading','color'=>'#12355B','fontSize'=>18,'text'=>'文本'.$i,'box'=>[64,55+$i*60,$i?340:550,42]];
+$copy=$compressed;
+check(DesignReview::style($compressed,[])>0&&$compressed['objects'][0]['fontSize']>=38&&$compressed['objects'][3]['box'][1]>400
+    &&$compressed['objects'][3]['box'][2]>500&&array_column($copy['objects'],'text')===array_column($compressed['objects'],'text')
+    &&!ArtDirection::inspect($compressed)&&DesignReview::style($compressed,[])===0,'use free space to expand a compressed native column and converge after one pass');
+$copy['objects'][2]['locked']=true;
+check(DesignReview::style($copy,[])===0,'do not redistribute a partially locked column');
+$source=['background'=>'#ffffff','slide_id'=>'intro','objects'=>[
+    ['kind'=>'text','object_id'=>'title','name'=>'heading','text'=>'核对','fontSize'=>48,'box'=>[30,30,400,90],'color'=>'#12355B']]];
+$badInk=['objects'=>[['t1',520,370,680,180,75,'#FFFFFF',700]]];
+$reasons=[];
+$auto=Composition::drafts($source,$badInk,$reasons,$theme);
+check(!Composition::drafts($source,$badInk)&&count($auto)===1&&empty(ArtDirection::inspect($auto[0]['slide']))&&
+    $auto[0]['slide']['objects'][0]['color']==='#12355B','rescue a low-contrast redesign for visual comparison without weakening manual draft checks');
+$focus=['background'=>'#FFFFFF','objects'=>[
+    ['kind'=>'table','box'=>[64,90,1100,300],'fontSize'=>20,'fill'=>'#F59E0B','rows'=>[['团队','数量'],['甲组','15']]],
+    ['kind'=>'text','box'=>[64,450,720,60],'text'=>'甲组 15 人','color'=>'#12355B','fontSize'=>24]]];
+$intent=DesignReview::constraints('白底、深蓝标题，琥珀色突出甲组数据。');
+check(DesignReview::style($focus,$intent)===2&&$focus['objects'][0]['fill']==='#12355B'&&
+    $focus['objects'][1]['color']==='#995000'&&DesignReview::style($focus,$intent)===0,'keep an explicit emphasis on the requested subject instead of tinting every table heading');

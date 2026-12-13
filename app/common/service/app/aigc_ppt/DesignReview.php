@@ -12,6 +12,7 @@ final class DesignReview
         $result=[];
         foreach (preg_split('/[，,；;。\n]/u',$style) as $part) {
             if (preg_match('/不|别|別|避免|无需|不要|或者|可选|(?:no|not|avoid|without|or)\b/iu',$part)) continue;
+            if (!preg_match('/表[头頭]|表格[颜顏]色/u',$style)&&preg_match('/(?:琥珀色?|橙[黄黃]色?)\s*(?:[强強][调調]|突出)\s*([\p{L}\d]{2,12}?)(?:[数數][据據]|指[标標]|表[现現]|$)/u',$part,$m)) $result['amber_target']=$m[1];
             if (preg_match('/强调|強調|点缀|點綴|accent|highlight/iu',$part)) $result['accent']=true;
             if (preg_match('/白底|白色背景|白色底|white background/iu',$part)) $result['white']=true;
             if (preg_match('/深蓝(?:色)?(?:大|主)?标题|深藍(?:色)?(?:大|主)?標題|navy (?:headings?|titles?)/iu',$part)) $result['navy']=true;
@@ -72,12 +73,64 @@ final class DesignReview
         return self::cost($next)>self::cost($prior)||array_intersect($hard,$introduced)?$introduced:[];
     }
 
+    /**
+     * Expand a compressed, single-column generated composition into unused space.
+     * Only axis-aligned text and plain, co-aligned rules/backgrounds are eligible.
+     * Keep all layers, their order and the relative positions of aligned panels.
+     */
+    private static function expandColumn(array &$slide): int
+    {
+        $text=[];$bottom=0;$right=0;$left=1280;$top=720;$head=null;
+        foreach ($slide['objects'] as $i=>$o) {
+            if (!in_array($o['kind'],['shape','text'],true)||isset($o['points'])||($o['name']??'')==='配图'||
+                ($o['geometry']??'rect')!=='rect'||!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['group'])||!empty($o['rotation'])) return 0;
+            [$x,$y,$w,$h]=$o['box'];
+            $top=min($top,$y);$bottom=max($bottom,$y+$h);
+            $left=min($left,$x);$right=max($right,$x+$w);
+            if ($o['kind']!=='text') continue;
+            if (($o['name']??'')==='heading') $head=$i;
+            $text[$i]=$y;
+        }
+        if ($head===null||count($text)<3||count($text)>7||$left>180||$top>160) return 0;
+        $vertical=$bottom<=380&&$bottom-$top>=160;
+        $narrow=$right<810&&$right-$left>350;
+        if (!$vertical&&!$narrow) return 0;
+        asort($text);
+        $end=0;
+        foreach ($text as $index=>$_) {
+            [$x,$y,$w,$h]=$slide['objects'][$index]['box'];
+            if ($x-$left>24||$y<$end||$w<180) return 0;
+            $end=$y+$h;
+        }
+        $trial=$slide;
+        $sy=$vertical?min(2.5,(630-$top)/($bottom-$top)):1;
+        $changed=0;
+        foreach ($trial['objects'] as $i=>&$o) {
+            [$x,$y,$w,$h]=$o['box'];
+            if ($x-$left>24) return 0;
+            $o['box'][1]=round($top+($y-$top)*$sy);
+            $o['box'][3]=round($h*($h<=5?1:$sy));
+            if ($narrow&&$w>=180) $o['box'][2]=min(1200-$x,round($w*2.45));
+            if ($o['kind']==='text') {
+                $size=$o['fontSize']??28;
+                $o['fontSize']=max($size,$i===$head?52:($h>=64?38:30));
+                ArtDirection::fitText($o);
+                if ($o['fontSize']<$size) return 0;
+                if ($i===$head) $o['bold']=true;
+            }
+            if ($o!=$slide['objects'][$i]) ++$changed;
+        }
+        unset($o);
+        if (!$changed||self::regression($slide,$trial)||Composition::obscured($trial)||ArtDirection::inspect($trial)) return 0;
+        $slide=$trial;
+        return $changed;
+    }
+
     /** Preserve all copy, order and user work. Do not recolor a heading on a dark panel. */
     public static function style(array &$slide,array $constraints): int
     {
-        if (!$constraints) return 0;
         foreach ($slide['objects'] as $o) if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['group'])||!empty($o['rotation'])) return 0;
-        $trial=$slide;$changed=0;
+        $trial=$slide;$changed=self::expandColumn($trial);
         if (!empty($constraints['white'])&&strtolower($trial['background'])!=='#ffffff') {
             $trial['background']='#ffffff';++$changed;
         }
@@ -110,6 +163,25 @@ final class DesignReview
                 if (($o['name']??'')!=='heading'||$o['kind']!=='text') continue;
                 if (ArtDirection::contrast(ArtDirection::surfaceAt($trial,$i),'#12355B')>=4.5) {
                     $trial['objects'][$i]['color']='#12355B';++$changed;
+                }
+            }
+        }
+        // Reserve a specifically requested amber highlight for the named subject.
+        // Use the existing table header palette when no matching callout is present.
+        if (isset($constraints['amber_target'],$constraints['navy'])) {
+            $accent=[];
+            foreach ($trial['objects'] as $i=>$o) {
+                if ($o['kind']==='text'&&($o['name']??'')!=='heading'&&str_starts_with(trim($o['text']),$constraints['amber_target'])&&
+                    ArtDirection::contrast(ArtDirection::surfaceAt($trial,$i),'#995000')>=4.5) $accent[]=$i;
+            }
+            if ($accent) foreach ($trial['objects'] as $i=>$o) {
+                if (in_array($i,$accent,true)&&($o['color']??'')!=='#995000') {
+                    $trial['objects'][$i]['color']='#995000';++$changed;
+                }
+                if ($o['kind']!=='table'||empty($o['fill'])) continue;
+                [$r,$g,$b]=array_map('hexdec',str_split(substr($o['fill'],1),2));
+                if ($r>=200&&$g>=110&&$g<$r&&$b<100) {
+                    $trial['objects'][$i]['fill']='#12355B';++$changed;
                 }
             }
         }
