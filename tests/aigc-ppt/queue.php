@@ -55,6 +55,7 @@ $payload=['expected_version'=>0,'status'=>1,'max_pages'=>20,'max_new_images'=>5,
 echo 'save platform ';print_r(ModelPolicy::save(0,1,$payload));
 $p=ModelPolicy::resolve($t);echo 'effective '.implode(',',array_keys($p['models']))."\n";
 $new=['request_key'=>Deck::id(),'prompt'=>'汇报','pages'=>2,'images'=>1,'review_plan'=>true];
+if (Projects::quote($t,$u,['prompt'=>'只做纯文字年报，不要配图']+$new)['images']!==0) throw new Exception('negative image instruction');
 $quote=Projects::quote($t,$u,$new);
 try {Projects::create($t,$u,['pages'=>1,'quote_id'=>$quote['quote_id']]+$new);throw new Exception('changed payload accepted');}catch(InvalidArgumentException){echo "PASS quote binding\n";}
 

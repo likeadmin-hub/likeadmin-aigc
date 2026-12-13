@@ -75,6 +75,7 @@ final class StudioWorker
                             if (!$edit && (!empty($o['manual_fields'])||$o['kind']!=='shape')) continue;
                             if ($edit&&($o['asset_id']??0)!==$slot['asset_id']) continue;
                             $o['kind']='image';$o['asset_id']=$image['id'];
+                            if (!$edit) $o['fit']='cover';
                             unset($o['fill']);
                             $changed=true;
                         }
@@ -201,7 +202,7 @@ final class StudioWorker
                 $page=$c['plan'][$i]??null;
                 if (!$page) return !empty($c['slots'])?'illustrate':'done';
                 $image=$c['images'][$i]??0;
-                $photo=empty($page['rows'])&&($image||count($c['slots'])<$p['images']);
+                $photo=empty($p['no_art'])&&empty($page['rows'])&&($image||count($c['slots'])<$p['images']);
                 $out=self::ask($r,'layout',ArtDirection::RULES,['index'=>$i+1,'page'=>$page,'need_photo'=>$photo,'direction'=>$c['direction'],
                     'language'=>$brief['language'],'style'=>$brief['style'],'previous'=>$c['previous']??[]],3500);
                 $layout=ArtDirection::compose($out['candidates']??[],$page,$i,$c['direction'],$photo,$image);

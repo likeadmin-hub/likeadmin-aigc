@@ -8,7 +8,7 @@ use InvalidArgumentException;
 final class Deck
 {
     public const EMPTY=['schema_version'=>'deck.v2','slides'=>[]];
-    private const FIELDS=['box','text','color','fill','fontSize','font','bold','italic','align','rotation','radius','asset_id','crop','rows','chart','group','locked','name','opacity','source'];
+    private const FIELDS=['box','text','color','fill','fontSize','font','bold','italic','align','rotation','radius','asset_id','crop','fit','rows','chart','group','locked','name','opacity','source'];
     public static function id(): string { return 'o'.bin2hex(random_bytes(9)); }
     public static function encode(mixed $value): string { return json_encode($value,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR); }
     public static function text(mixed $v,int $limit,bool $required=false): string
@@ -67,6 +67,7 @@ final class Deck
                     $crop=$o['crop']??[0,0,0,0];
                     if (!array_is_list($crop)||count($crop)!==4||count(array_filter($crop,'is_numeric'))!==4||min($crop)<0||$crop[0]+$crop[2]>=100||$crop[1]+$crop[3]>=100) throw new InvalidArgumentException('裁切区域无效');
                     $v['crop']=array_map('floatval',$crop);
+                    if (($o['fit']??'')==='cover'&&!array_sum($v['crop'])) $v['fit']='cover';
                 }
                 if (in_array($kind,['chart','table'],true)) {
                     $rows=$o['rows']??[];

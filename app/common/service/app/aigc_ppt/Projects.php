@@ -89,12 +89,16 @@ final class Projects
         $pages=(int)($input['pages']??min(6,$p['max_pages']));
         $images=(int)($input['images']??0);
         if ($images>$pages||$pages<1||$pages>$p['max_pages']||$images<0||$images>$p['max_new_images']||($images&&!isset($p['models']['image']))) throw new InvalidArgumentException('页数或生图数量超出限制');
+        $p['no_art']=!empty($input['prompt'])&&preg_match('/(?:不要|禁止|无需|無需|不需要|不加|不使用|不生成|不配)(?:任何|生成|使用|添加)?(?:配图|配圖|图片|圖片|插图|插圖|图像|圖像|图|圖)|纯文字|純文字|\b(?:no images|without images|text only)\b/iu',(string)$input['prompt']);
+        if ($p['no_art']) $images=0;
         $p['pages']=$pages; $p['images']=$images;
         $action=$input['action']??'create';
+        if ($action!=='create'&&isset($input['prompt'])) throw new InvalidArgumentException('请求用途无效');
         if (!in_array($action,['assist','edit_image','review','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
         if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
         if (in_array($action,['assist','review','edit_image','retry'],true)) {
             $book=self::book($t,$u,(int)($input['project_id']??0));
+            if ($action==='retry') $p['no_art']=!empty(self::run($book)['policy']['no_art']);
             if ((int)$book['revision']!==(int)($input['base_revision']??-1)) throw new InvalidArgumentException('版本冲突，请刷新');
             if ($action==='review'&&!isset($p['models']['vision'])) throw new InvalidArgumentException('未启用视觉审稿');
             if ($action==='edit_image'&&(!isset($p['models']['edit'])||$images!==1)) throw new InvalidArgumentException('改图不可用');

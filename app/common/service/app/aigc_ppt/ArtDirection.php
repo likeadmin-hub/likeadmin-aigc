@@ -124,17 +124,19 @@ PROMPT;
                 if ($kind==='photo'&&$photo&&!$photoId) {
                     $photoId=$o['object_id'];
                     $o['name']='配图';
-                    if ($image) { $o['kind']='image';$o['asset_id']=$image; }
+                    if ($image) { $o['kind']='image';$o['asset_id']=$image;$o['fit']='cover'; }
                     else { $o['kind']='shape';$o['fill']=Deck::color($direction['accent']??'','#b9c2c4'); }
                 } elseif ($kind==='data'&&!$data&&$p['rows']) {
                     $data=true;
                     $o['rows']=$p['rows'];$o['source']=$p['evidence'];
+                    $o['color']=self::luminance(Deck::color($candidate['background']??'','#ffffff'))>.3?'#16242a':'#f5f6fa';
                     $chart=$item['chart']??'table';
                     foreach (array_slice($p['rows'],1) as $row) foreach (array_slice($row,1) as $cell) if (!is_numeric($cell)) $chart='table';
                     $o['kind']=$chart==='table'||count($p['rows'])<2?'table':'chart';
                     $o['chart']=$chart;
+                    if ($o['kind']==='table') $o['color']='#16242a';
                 } elseif ($kind==='text'&&is_string($o['text']??null)) {
-                    if (!self::supported($o['text'],Deck::encode($p))) continue;
+                    if (!self::supported($o['text'],Deck::encode(array_intersect_key($p,array_flip(['title','summary','rows','evidence','notes']))))) continue;
                     $words.=$o['text'];
                     $o['fontSize']=min(130,max(16,(int)($o['fontSize']??28)));
                     if (isset($o['box'][3])&&is_numeric($o['box'][3])&&is_numeric($o['box'][2])) {
