@@ -328,3 +328,21 @@ $book=Projects::book($t,$u,$v['id']);
 NoCharge::$denied=true;
 try{sendCommand($t,$u,$v,'collaborate',$payload,true);throw new Exception('missing balance check');}
 catch(InvalidArgumentException $e){expectTurn($e->getMessage()==='insufficient'&&!NoCharge::$jobs,'insufficient balance creates no run');}
+$old=$art['document'];
+$old['slides'][1]['background']='#10243A';
+$oid='';
+foreach ($old['slides'][1]['objects'] as &$o) {
+    if (($o['name']??'')==='配图') $oid=$o['object_id'];
+    if ($o['kind']==='text') $o['color']='#EEEEEE';
+}
+unset($o);
+$book=['tenant_id'=>$t,'user_id'=>$u,'document'=>$old];
+$context=['active_update'=>'后面的图都不要了，改为白底，封面保留','generated'=>array_column($old['slides'],'slide_id'),
+    'skipped_slots'=>[['slide_id'=>$old['slides'][1]['slide_id'],'object_id'=>$oid]]];
+expectTurn($oid!==''&&\app\common\service\app\aigc_ppt\PaperRevision::propose($book,$context),'interrupted images can transfer into a native revision');
+$revised=$context['proposal']['document']['slides'];
+expectTurn($old['slides'][0]==$revised[0]&&$revised[1]['background']==='#FFFFFF'&&$book['document']===$old&&
+    !in_array($oid,array_column($revised[1]['objects'],'object_id'))&&
+    !in_array('文字对比度不足',\app\common\service\app\aigc_ppt\ArtDirection::inspect($revised[1])),'preview changes only the requested sheet and preserves contrast');
+$book['document']['slides'][1]['objects'][0]['locked']=true;
+expectTurn(!\app\common\service\app\aigc_ppt\PaperRevision::propose($book,$context),'skip locked slides on interrupted background edits');

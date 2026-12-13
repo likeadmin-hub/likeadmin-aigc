@@ -121,6 +121,23 @@ final class ArtDirection
         return self::luminance($background)>.32?'#16242a':'#f5f6fa';
     }
 
+    public static function contrast(string $background,string $color): float
+    {
+        $l=self::luminance($background);$f=self::luminance($color);
+        return (max($l,$f)+.05)/(min($l,$f)+.05);
+    }
+
+    public static function surfaceAt(array $page,int $i): string
+    {
+        $bg=$page['background'];
+        [$x,$y,$w,$h]=$page['objects'][$i]['box'];
+        foreach (array_slice($page['objects'],0,$i) as $layer) {
+            [$a,$b,$c,$d]=$layer['box'];
+            if ($layer['kind']==='shape'&&$x>=$a&&$y>=$b&&$x+$w<=$a+$c&&$y+$h<=$b+$d) $bg=$layer['fill']??$bg;
+        }
+        return $bg;
+    }
+
     public static function inspect(array $page): array
     {
         $warnings=[]; $occupied=[];
@@ -144,13 +161,8 @@ final class ArtDirection
             }
             [$x,$y,$w,$h]=$o['box'];
             if ($o['kind']==='text') {
-                $bg=$page['background'];
-                foreach (array_slice($page['objects'],0,$i) as $layer) {
-                    [$a,$b,$c,$d]=$layer['box'];
-                    if ($layer['kind']==='shape'&&$x>=$a&&$y>=$b&&$x+$w<=$a+$c&&$y+$h<=$b+$d) $bg=$layer['fill']??$bg;
-                }
-                $l=self::luminance($bg);$f=self::luminance($o['color']??'#172021');
-                if ((max($l,$f)+.05)/(min($l,$f)+.05)<3) $warnings[]='文字对比度不足';
+                $bg=self::surfaceAt($page,$i);
+                if (self::contrast($bg,$o['color']??'#172021')<3) $warnings[]='文字对比度不足';
                 $size=$o['fontSize']??28;
                 $lines=0;
                 foreach (explode("\n",$o['text']??'') as $line) $lines+=max(1,ceil(mb_strwidth($line)*.52*$size/$w));
@@ -176,6 +188,32 @@ final class ArtDirection
             --$size;
         }
         $o['fontSize']=$size;
+    }
+
+    /** A second incomplete design may not discard an approved page or start a third charge. */
+    public static function recover(array $page,bool $photo,int $image,array $direction): array
+    {
+        $paper=Deck::color($direction['paper']??null,'#FFFFFF');
+        $ink=self::ink($paper);
+        $copy=CreativeDirection::copy($page);
+        $data=!empty($page['rows']);
+        $width=$photo||$data?482:1112;
+        $objects=[['title',64,40,1152,110,54,$ink,700,'left']];
+        unset($copy['title']);
+        $top=185;
+        $step=(int)floor(480/max(1,count($copy)));
+        foreach ($copy as $key=>$text) {
+            $size=$key==='summary'?36:28;
+            $objects[]=[$key,66,$top,$width,$step-12,$size,$ink,$key==='summary'?700:400,'left'];
+            $top+=$step;
+        }
+        if ($data) $objects[]=['data',588,178,628,$photo?259:470,'table','#304863',20];
+        if ($photo) $objects[]=['photo',588,$data?458:166,628,$data?205:494];
+        $layout=self::compose([['background'=>$paper,'objects'=>$objects]],$page,$photo,$image);
+        if (array_intersect($layout['warnings'],['文字可能溢出','内容可能重叠','文字对比度不足'])) {
+            throw new InvalidArgumentException('设计稿缺少已确认的内容、图位或有效坐标');
+        }
+        return $layout;
     }
 
     /** Resolve references to the approved copy. Invalid geometry is returned to the designer. */

@@ -67,3 +67,17 @@ check(Collaboration::scope($slides,'只讨论第二页，不要修改文稿',1)=
 $filtered=Deck::propose($doc,[['object_id'=>'a','set'=>['text'=>'增长-12%','box'=>[-30,0,30,30],'fontSize'=>'bad','align'=>'diagonal','bold'=>true]]],['page'],[],[5]);
 check(array_column($filtered['operations'],'field')===['bold']&&$filtered['skipped']===['numbers'=>1,'invalid'=>3],
     'keep valid changes while rejecting sign changes and bad geometry');
+
+// Reproduce incomplete model designs using the unchanged, approved data.
+$approved=['title'=>'门店转化','summary'=>'先核实差距','blocks'=>['查看时段差异','核对接待结果','下周复测'],
+    'rows'=>[['门店','到店','成交'],['东店','120','36'],['南店','180','27']],'notes'=>'讲解','evidence'=>'原始门店样本'];
+$recovered=ArtDirection::recover($approved,true,0,['paper'=>'#0A1F3D']);
+$items=$recovered['slide']['objects'];
+check($recovered['photoId']&&array_column($items,'text')===array_values(\app\common\service\app\aigc_ppt\CreativeDirection::copy($approved))
+    &&array_column($items,'rows')===[$approved['rows']]&&!$recovered['warnings'],'recover an incomplete layout without dropping text, media or native data');
+$neighbor=$doc['slides'][0];
+$focus=$neighbor;$focus['slide_id']='next';$focus['objects']=[['object_id'=>'target','kind'=>'text','box'=>[50,100,320,42],'text'=>'这个']];
+$context=['current'=>'next','selected'=>['target'],'scope'=>['next'],'instruction'=>'把这个和上一页那个对齐'];
+check(count(Collaboration::ambiguous([$neighbor,$focus],$context)['options'])===2,'multiple reference objects require a question');
+$context['instruction']='跟上一页的投资左对齐';
+check(!Collaboration::ambiguous([$neighbor,$focus],$context),'a named reference is not an ambiguous pointer');

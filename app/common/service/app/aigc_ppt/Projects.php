@@ -33,7 +33,8 @@ final class Projects
     {
         $c=$r['context']??[];
         $pending=self::inbox($b,$r);
-        return ['pending'=>$pending,'suggestion'=>($b['revision']==($r['base_revision']??-1)?($c['suggestion']??null):null),
+        return ['auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
+            'pending'=>$pending,'suggestion'=>($b['revision']==($r['base_revision']??-1)?($c['suggestion']??null):null),
             'completed_pages'=>count($c['generated']??[]),'remaining_images'=>count($c['slots']??[]),
             'turns'=>$c['turns']??0,'updates'=>$c['updates']??[]]+ ['id'=>(int)$b['id'],'title'=>$b['title'],'revision'=>(int)$b['revision'],'document'=>$b['document'],
             'run_id'=>(int)$b['active_run'],'state'=>$r['state']??'done','error'=>$r['error']??'','events'=>$r['events']??[],
@@ -89,7 +90,7 @@ final class Projects
     }
     private static function noImages(string $prompt): bool
     {
-        return (bool)preg_match('/(?:不要|禁止|无需|無需|不需要|不加|不使用|不生成|不配)(?:任何|生成|使用|添加)?(?:配图|配圖|图片|圖片|插图|插圖|图像|圖像|图|圖)|纯文字|純文字|\b(?:no images|without images|text only)\b/iu',$prompt);
+        return (bool)preg_match('/(?:不要|禁止|无需|無需|不需要|不加|不使用|不生成|不配)(?:任何|生成|使用|添加)?(?:配图|配圖|图片|圖片|插图|插圖|图像|圖像|图|圖)|(?:配图|配圖|图片|圖片|插图|插圖|图|圖)(?:都|全)?(?:不要|取消|不需要|不用|停掉)|纯文字|純文字|\b(?:no (?:more )?images|without images|text only|skip (?:the )?(?:remaining )?images)\b/iu',$prompt);
     }
 
     public static function quote(int $t,int $u,array $input,bool $check=false): array
@@ -108,12 +109,12 @@ final class Projects
         if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
         if (in_array($action,['assist','redesign','review','edit_image','retry','collaborate','outline'],true)) {
             $book=self::book($t,$u,(int)($input['project_id']??0));
-            if ($action==='retry') $previous=self::run($book);
+            if ($action==='retry'||$action==='outline') $previous=self::run($book);
             if ((int)$book['revision']!==(int)($input['base_revision']??-1)) throw new InvalidArgumentException('版本冲突，请刷新');
             if ($action==='review'&&!isset($p['models']['vision'])) throw new InvalidArgumentException('未启用视觉审稿');
             if ($action==='edit_image'&&(!isset($p['models']['edit'])||$images!==1)) throw new InvalidArgumentException('改图不可用');
         }
-        $base=$previous['policy']??[];
+        $base=$action==='retry'?($previous['policy']??[]):[];
         if ($action==='retry') $p['no_art']=!empty($base['no_art']);
         $p['collaboration']=$action==='retry'?($base['collaboration']??false):($action==='collaborate'||($action==='create'&&!empty($input['discuss'])));
         if ($p['collaboration']&&($images!==0||$pages!==1)) throw new InvalidArgumentException('对话模式不包含生图或整稿生成');
@@ -128,8 +129,12 @@ final class Projects
             $images=$p['images']=0;
             $p['no_art']=true;
         }
+        if ($action==='retry'&&$p['no_art']&&($resume['resume']??'')==='illustrate'&&empty($base['auto_review'])) {
+            $p['finish_locally']=true;
+        }
         $p['auto_pages']=$action==='retry'?($base['auto_pages']??false):(in_array($action,['create','outline'],true)&&!empty($input['auto_pages']));
         $p['auto_review']=$action==='retry'?($base['auto_review']??false):(!$p['collaboration']&&in_array($action,['create','outline'],true)&&!empty($input['auto_review']));
+        if ($action==='outline'&&($previous['state']??'')==='await_plan') $p['auto_review']=!empty($previous['policy']['auto_review']);
         $p['redesign']=$action==='redesign'||!empty($base['redesign']);
         $p['allow_reflow']=$action==='retry'?($base['allow_reflow']??false):$p['auto_review'];
         $p['creative_retry']=$action==='retry'?($base['creative_retry']??false):($p['redesign']||$p['allow_reflow']);
@@ -146,7 +151,8 @@ final class Projects
             if (!isset($p['models']['edit'])) throw new InvalidArgumentException('改图不可用');
             $estimateAction='edit_image';
         }
-        $estimate=ModelPolicy::estimate($p,$pages,$images,$estimateAction);
+        $estimate=!empty($p['finish_locally'])?['total_user_price'=>0,'total_tenant_cost'=>0]:ModelPolicy::estimate($p,$pages,$images,$estimateAction);
+        $p['estimate_points']=$estimate['total_user_price'];
         if ($estimate['total_user_price']>$p['max_user_points']) throw new InvalidArgumentException('预计消耗超过单稿上限，请减少页数或图片数量');
         if ($p['collaboration']) $p['conversation_cap']=$estimate['total_user_price'];
         $digest=hash('sha256',Deck::encode([$t,$u,self::fingerprint($input),$p]));
@@ -211,7 +217,8 @@ final class Projects
 
     public static function pause(array $b,array $r,array $c): void
     {
-        foreach (self::inbox($b,$r) as $line) {
+        $c['interruption']=self::inbox($b,$r);
+        foreach ($c['interruption'] as $line) {
             $c['chat'][]=['role'=>'user','text'=>$line];
             $c['updates'][]=$line;
         }
@@ -387,13 +394,13 @@ final class Projects
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
                         if (!empty($policy['collaboration'])&&$r['base_revision']!=$b['revision']) {
                             throw new InvalidArgumentException('版本冲突，请刷新');
                         }
                         if ($state==='paused') {
-                            $next['active_update']=implode("\n",$ctx['updates']);
+                            $next['active_update']=implode("\n",$ctx['interruption']??$ctx['updates']);
                             if ($stage==='jury') $stage='reflow';
                             if ($stage==='verify') $stage='proof';
                             unset($next['candidates'],$next['draft_review'],$next['correction'],$next['first_layout'],$next['art_feedback'],$next['suggestion']);
@@ -457,6 +464,9 @@ final class Projects
                         if ($action==='redesign') {
                             if (count($scope)!==1||$next['selected']) throw new InvalidArgumentException('请指定一页进行整页重设计');
                             Composition::source($slides[reset($scope)]);
+                            $suggested=$ctx['suggestion']??null;
+                            if ($suggested&&$suggested['slide_id']===$next['scope'][0]&&$suggested['instruction']===$instruction
+                                &&$r['base_revision']==$b['revision']) $next['design_note']=$ctx['design_note']??'';
                             $next['redesign']=true;
                             $next['reflow']=$next['scope'];
                             $stage='reflow';

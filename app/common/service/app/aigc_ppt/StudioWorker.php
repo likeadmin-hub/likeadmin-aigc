@@ -70,7 +70,8 @@ final class StudioWorker
                     $prior=$r['context'];
                     if (isset($c['result'])) {
                         Assets::add($t,$u,'image','演示配图',$c['result']);
-                        array_shift($prior['slots']);
+                        $slot=array_shift($prior['slots']);
+                        $prior['skipped_slots'][]=array_intersect_key($slot,array_flip(['object_id','slide_id']));
                         unset($prior['started'],$prior['receipt']);
                         Collaboration::record($prior,'late_image');
                     }
@@ -282,12 +283,17 @@ final class StudioWorker
                     if ($m['role']==='user') $facts.="\n".$m['text'];
                 }
                 $auto=!empty($p['auto_pages']);
-                $out=self::ask($r,'writing',CreativeDirection::WRITE,[
+                $instructions=CreativeDirection::WRITE;
+                if (!empty($c['replan'])) $instructions.="\n本轮根据 discussion 最后一条用户要求修订 previous_outline，明确的新要求优先于首次描述。严格遵守本次 pages。额外返回 change_note 字段，用一句话解释合并或调整了哪些信息，不声称已经生成幻灯片。";
+                $out=self::ask($r,'writing',$instructions,[
                     'brief'=>$brief,'pages'=>$count,'auto_pages'=>$auto,'material'=>$facts,'answer'=>$c['answer']??'','current_year'=>(int)date('Y')
                 ],min(24000,620*$count+900));
                 $raw=$out['plan']??[];
                 if (!is_array($raw)||!$raw||count($raw)>$count) throw new InvalidArgumentException('请检查生成的大纲页数');
                 $c['plan']=ArtDirection::evidence($raw,$facts,$auto?count($raw):$count,(int)date('Y'));
+                if (!empty($c['replan'])&&is_string($out['change_note']??null)&&trim($out['change_note'])!=='') {
+                    $c['chat'][]=['role'=>'assistant','text'=>mb_substr($out['change_note'],0,300)];
+                }
                 $c['cursor']=0;
                 $c['slots']=[];
                 return $brief['review_plan']?'await_plan':'direct';
@@ -321,7 +327,8 @@ final class StudioWorker
                     'copy'=>CreativeDirection::copy($page),'rows'=>$page['rows'],'style'=>$brief['style'],
                     'previous'=>$c['previous']??[],'correction'=>$c['correction']??''];
                 try {
-                    $out=self::ask($r,'layout',Composition::RULES,$layoutInput,4800);
+                    $layoutInput['required_keys']=array_merge(array_keys($layoutInput['copy']),array_keys($layoutInput['media']));
+                    $out=self::ask($r,'layout',Composition::RULES."\nrequired_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象。不要自己画柱子，不得漏掉 b1、b2 等实际存在的键。",$layoutInput,4800);
                 } catch (InvalidArgumentException $e) {
                     if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
                     $out=[];
@@ -335,8 +342,11 @@ final class StudioWorker
                         $c['warnings'][]='第'.($i+1).'页首次排版不完整，已请求重新设计';
                         return 'compose';
                     }
-                    if (!isset($c['first_layout'])) throw $e;
-                    $layout=$c['first_layout'];
+                    if (isset($c['first_layout'])) $layout=$c['first_layout'];
+                    else {
+                        $layout=ArtDirection::recover($page,(bool)$scene,$image,$c['direction']??[]);
+                        $c['warnings'][]='两次排版不完整，已用可编辑版式保留原文和素材。';
+                    }
                 }
                 $issues=array_intersect($layout['warnings'],['大面积色块缺少内容','前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足']);
                 if (in_array('多个近似等大的文字卡片',Composition::signals($layout['slide']),true)) $issues[]='多个近似等大的文字卡片';
@@ -363,8 +373,10 @@ final class StudioWorker
                 return ++$c['cursor']<count($c['plan'])?'compose':($c['slots']?'illustrate':'done');
             case 'illustrate':
                 if (!empty($c['skip_images'])&&empty($c['receipt'])) {
+                    foreach ($c['slots']??[] as $slot) $c['skipped_slots'][]=array_intersect_key($slot,array_flip(['object_id','slide_id']));
                     $c['slots']=[];
                     Collaboration::record($c,'skipped_images');
+                    if (PaperRevision::propose($b,$c)) return 'proposal';
                     return 'done';
                 }
                 return self::illustrate($r,$c);
@@ -422,6 +434,7 @@ final class StudioWorker
                 $c['warnings'][]=$e->getMessage();return $finish();
             }
             $input+=['page'=>$i+1,'total'=>count($slides),'direction'=>$c['design']['direction']??[],
+                'approved_layout_suggestion'=>$manual?($c['design_note']??''):'',
                 'instruction'=>$manual?$c['instruction']:$c['reflow_note'],'style'=>$b['brief']['style']??'',
                 'language'=>$b['brief']['language'],'risks'=>Composition::signals($original),
                 'correction'=>$c['art_feedback']??''];
