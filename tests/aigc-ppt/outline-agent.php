@@ -68,4 +68,26 @@ foreach ([
         throw new RuntimeException('Expected outline rollback for '.$bad[0]);
     } catch (InvalidArgumentException) {}
 }
+$project=['id'=>76,'tenant_id'=>7,'user_id'=>8,'model'=>'fixture','source'=>"整理资料\n检查记录\n清点物资"];
+$options=['agent_request'=>['page'=>1,'page_limit'=>5,'message'=>'修改第2页和第3页']];
+$step=0;
+$multi=PptOutlineAgent::run($project,$options,$pages,static function($p) use (&$step) {
+    $history=$p['messages'];
+    if ($step>0) expectOutline(end($history)['role']==='tool','Pass the prior result to the next model turn.');
+    if ($step===2) return ['content'=>'修改完成','finish_reason'=>'stop'];
+    ++$step;
+    return ['finish_reason'=>'tool_calls','tool_calls'=>[['id'=>'call-'.$step,'type'=>'function','function'=>[
+        'name'=>'updateOutline','arguments'=>json_encode(['index'=>$step,'content'=>$step===1 ? "## 检查\n检查记录" : "## 清点\n清点物资"])]]],
+        'usage'=>['provider_reported'=>true,'token_fields'=>['valid'=>true,'output'=>true],'completion_tokens'=>31]];
+});
+expectOutline(array_column($multi['outline'],'title')===['年度安排','检查','清点'] && $multi['usage']['completion_tokens']===62,
+    'Multi-round edits and usage must include each settled tool result once.');
+$legacy=PptOutlineAgent::run($project,$options,$pages,static function($p) {
+    expectOutline(!isset($p['tools']) && $p['response_format']['type']==='json_object','JSON transport leaked tool arguments.');
+    return ['content'=>json_encode(['actions'=>[
+        ['name'=>'updateOutline','arguments'=>['index'=>1,'content'=>"## 检查\n检查记录"]],
+        ['name'=>'updateOutline','arguments'=>['index'=>2,'content'=>"## 清点\n清点物资"]],
+    ]])];
+},false);
+expectOutline($legacy['outline']===$multi['outline'],'Both transports should produce identical validated edits.');
 echo "Outline tool scope, page limits, numbering, settlement and atomic changes passed.\n";
