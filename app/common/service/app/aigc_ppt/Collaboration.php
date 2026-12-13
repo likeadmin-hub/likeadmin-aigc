@@ -327,7 +327,7 @@ TEXT;
         }
         $complete=static function(array $out)use(&$c,$b,$ambiguity,$seen,$writable,$slides,$options,$fields,$sentenceCount): array {
             $trial=$c;
-            if ($out['tool']==='answer'&&!$ambiguity&&self::explanation($out,5000)==='') {
+            if ($out['tool']==='answer'&&!$ambiguity&&empty($out['message'])) {
                 return ['status'=>'blocked','feedback'=>['code'=>'invalid_answer','sentence_count'=>$sentenceCount]];
             }
             if ($out['tool']==='preview_readability') {
