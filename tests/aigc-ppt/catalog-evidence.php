@@ -246,3 +246,7 @@ expectCatalogEvidence(array_column($done['components'],'id') === ['footer_band',
     && $done['components'][1]['elements'][0]['children'][1]['series'][0]['values'] === [24.0,18.0]
     && $done['components'][1]['elements'][0]['children'][2]['runs'][0]['text'] === '入馆人数：北馆为24，南馆为18。',
     'A backdrop must not cover recovered editable series and their caption.');
+
+$resolved = \app\common\service\app\aigc_ppt\PptCatalogStructure::normalize([0,2,-1,'3'],5,4,
+    static fn(int $page): int => $page === 2 ? 3 : 1);
+if ($resolved !== [0,2,3,1,1]) throw new RuntimeException('Invalid choices must use the deterministic profile lookup');

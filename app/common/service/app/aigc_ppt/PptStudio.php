@@ -1234,7 +1234,19 @@ final class PptStudio
             if ($tocCount) array_splice($body, $offset, $tocCount);
             $messages = PptCatalogStructure::messages($layouts, $body, (string)($options['instructions'] ?? ''), $source);
             $plan = self::catalogResponse($project, $messages, $onEvent, $usage);
-            $indices = PptCatalogStructure::normalize($plan['slides'] ?? [], count($body), count($layouts));
+            $fallbacks = [];
+            $indices = PptCatalogStructure::normalize(is_array($plan['slides'] ?? null) ? $plan['slides'] : [],
+                count($body), count($layouts), static function (int $i) use ($body,$layouts,$getLayout,&$fallbacks): int {
+                    $wanted = $body[$i]['layout'] ?? 'list';
+                    $safe = null;
+                    foreach ($layouts as $position=>$candidate) {
+                        $kind = PptCatalogSlide::profile($getLayout($candidate['id']))['layout'];
+                        if ($kind === $wanted) return $fallbacks[$i]=$position;
+                        if ($safe===null && !in_array($kind,['chart','table','cover'],true)) $safe=$position;
+                    }
+                    if ($safe===null) throw new InvalidArgumentException('第'.($i+1).'页没有适合当前内容的版式，请调整大纲或更换模板');
+                    return $fallbacks[$i]=$safe;
+                });
             if ($tocCount) {
                 $toc = PptCatalogStructure::contentsLayout($layouts) ?? ($indices[$offset] ?? 0);
                 array_splice($indices, $offset, 0, array_fill(0,$tocCount,$toc));
@@ -1246,10 +1258,11 @@ final class PptStudio
                 $profile = PptCatalogSlide::profile($getLayout($layoutId));
                 $outline[$page]['layout'] = $profile['layout'];
             }
-            return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage): bool {
+            return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage, $fallbacks): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;
                 $settings = PptWorkflow::get($id);
                 $settings['standard_run']['catalog_layouts'] = $layoutIds;
+                $settings['standard_run']['fallback_indices'] = $fallbacks;
                 self::addUsage($settings, $usage);
                 PptWorkflow::put($id, $settings);
                 return true;
@@ -1265,7 +1278,7 @@ final class PptStudio
         $passages = PptSourcePassages::forPage($references, $outline[$page]);
         $evidence .= "\n".$review;
         // Only the approved page and its cited material belong in the page-writing and review calls.
-        $pageEvidence = $passages ? implode("\n", $passages)."\n".$outline[$page]['summary'] : $evidence;
+        $pageEvidence = $passages ? implode("\n", $passages)."\n".$review : $evidence;
         $remaining = max(0, (int)($options['auto_images']['limit'] ?? 0) - count($run['assets'] ?? []));
         $figures = $layout['figures'] ?? [];
         unset($layout['figures']);
@@ -1297,6 +1310,7 @@ final class PptStudio
         $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages, $reviewedText);
         if ($figures) array_push($slide['figures'], ...$figures);
         $slide['presenton_layout'] = PptCatalogNarrative::finish($slide['presenton_layout'], $outline[$page], $evidence, $sourcePassages);
+        $slide['layout_id'] = $layout['id'];
         $slide['layout'] = $outline[$page]['layout'];
 
         return Db::transaction(static function () use ($project, $id, $attempt, $page, $slide, $outline, $usage): bool {

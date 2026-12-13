@@ -39,13 +39,13 @@ final class PptCatalogStructure
                 'title'=>'Slides','type'=>'array']], 'required'=>['slides']]];
     }
 
-    public static function normalize(array $choices, int $count, int $layouts): array
+    public static function normalize(array $choices, int $count, int $layouts, ?callable $fallback = null): array
     {
         if ($layouts < 1) throw new \InvalidArgumentException('当前模板没有可用的版式');
         $plan = [];
         for ($i = 0; $i < $count; ++$i) {
             $index = $choices[$i] ?? null;
-            $plan[] = is_int($index) && $index >= 0 && $index < $layouts ? $index : random_int(0,$layouts-1);
+            $plan[] = is_int($index) && $index >= 0 && $index < $layouts ? $index : ($fallback ? $fallback($i) : $i % $layouts);
         }
         return $plan;
     }
