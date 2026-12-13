@@ -63,6 +63,26 @@ final class PptTemplateCatalog
         throw new InvalidArgumentException('未找到模板版式');
     }
 
+    /** Resolve an already selected, immutable version, including historical off-shelf projects. */
+    public static function presentationTheme(array $selection): ?array
+    {
+        $key = $selection['catalog_key'] ?? null;
+        if (!is_string($key) || !isset(self::CATEGORIES[$key]) || ($selection['catalog_version'] ?? null) !== self::VERSION) {
+            return null;
+        }
+        $template = self::template($key);
+        $theme = $template['theme'] ?? [];
+        if (empty($theme['colors'])) return null;
+        $result = ['colors'=>$theme['colors']];
+        $font = $theme['fonts']['textFont'] ?? [];
+        $family = $font['name'] ?? '';
+        if ($family !== '') {
+            $files = self::fonts($key, [$family=>$font['url'] ?? ''] + ($template['fonts'] ?? []));
+            if (isset($files[$family])) $result['fonts'] = ['textFont'=>['name'=>$family,'url'=>$files[$family]]];
+        }
+        return $result;
+    }
+
     public static function contentContract(string $key, string $layoutId): array
     {
         if (!isset(self::CATEGORIES[$key])) throw new InvalidArgumentException('未找到内置模板');

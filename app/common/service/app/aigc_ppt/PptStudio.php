@@ -2024,6 +2024,10 @@ final class PptStudio
             $response['workflow'] = PptWorkflow::displayMode($project['stage'], $options['workflow'] ?? null);
             if (!empty($options['page_format'])) $response['page_format'] = $options['page_format'];
             $response['template'] = isset($options['template']) ? PptImportedTemplate::summary($options['template']) : null;
+            if ($project['stage'] === 'render' && $response['workflow'] === 'standard' && is_array($response['template'])) {
+                $theme = PptTemplateCatalog::presentationTheme($response['template']);
+                if ($theme) $response['template_theme'] = $theme;
+            }
             if ($project['stage'] === 'outline') {
                 $response['outline_turns'] = $options['outline_turns'] ?? [];
                 $response['creation_settings'] = array_intersect_key($options, array_flip([
