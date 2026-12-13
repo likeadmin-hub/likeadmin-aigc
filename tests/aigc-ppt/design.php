@@ -183,3 +183,7 @@ $comparison['blocks']=['甲店比乙店多[XX]人，比丙店多180人','乙店�
 $chain=ArtDirection::evidence([$comparison],$sample,1)[0];
 check($chain['blocks']===['甲店比乙店多90人，比丙店多180人','乙店比丙店多90人，甲店比乙店多90人',
     $comparison['blocks'][2],$comparison['blocks'][3]]&&$chain['verified_differences']===3,'check each clause before restoring chained count comparisons');
+
+$comparison['notes']='甲店最高，较乙店多[XX]人，较丙店多180人。乙店最高，较丙店多[XX]人。丙店最低，较甲店少[XX]人。';
+$ranked=ArtDirection::evidence([$comparison],$sample,1)[0];
+check($ranked['notes']==='甲店最高，较乙店多90人，较丙店多180人。乙店最高，较丙店多[XX]人。丙店最低，较甲店少180人。','only a verified unique extreme can introduce a subject for following comparisons');

@@ -30,7 +30,7 @@ final class EvidenceMath
     }
 
     /** Recover a missing count only when both labels, metric, unit and direction match verified source cells. */
-    public static function fillCounts(string $text,string $title,array $pairs,int &$fixed,int $page): string
+    public static function fillCounts(string $text,string $title,array $pairs,int &$fixed,int $page,int $rowCount): string
     {
         if (!$pairs||(!str_contains($text,'[XX]人')&&!str_contains($text,'[XX]倍'))) return $text;
         $counts=[];$labels=[];$series=[];
@@ -52,7 +52,7 @@ final class EvidenceMath
             }
             $counts[]=[$from,$to,$names,$word,$gap,$a,$b];
         }
-        if ($series) $text=self::singleSeries($text,$series,$fixed);
+        if ($series&&count($series)===$rowCount) $text=self::singleSeries($text,$series,$fixed);
         $subjects=array_filter(array_keys($labels),static fn($label)=>str_contains($title,(string)$label));
         $subject=count($subjects)===1?(string)reset($subjects):null;
         return preg_replace_callback('/[^。！？；\n]+/u',static function($match)use($counts,$subject,&$fixed){
@@ -91,9 +91,16 @@ final class EvidenceMath
             $line=$match[0];
             if (!str_contains($line,'[XX]人')) return $line;
             // Subject elision is legal only inside one uninterrupted chain of verified comparisons.
-            if (preg_match('/^('.$labels.')(?:比|较)/u',$line)) {
-                $parts=preg_split('/([，,、])/u',$line,-1,PREG_SPLIT_DELIM_CAPTURE);
-                $subject=null;$changed=0;
+            $prefix='';$subject=null;
+            if (preg_match('/^('.$labels.')(最高|最低)[，,]/u',$line,$rank)) {
+                $target=$rank[2]==='最高'?max($values):min($values);
+                if ($values[$rank[1]]!==$target||count(array_keys($values,$target,true))!==1) return $line;
+                $prefix=$rank[0];
+                $subject=$rank[1];
+            }
+            if ($prefix!==''||preg_match('/^('.$labels.')(?:比|较)/u',$line)) {
+                $parts=preg_split('/([，,、])/u',substr($line,strlen($prefix)),-1,PREG_SPLIT_DELIM_CAPTURE);
+                $changed=0;
                 foreach ($parts as $i=>$part) {
                     if ($i%2) continue;
                     if (!preg_match('/^('.$labels.')?(?:比|较)('.$labels.')(多|少)(?:了)?(\[XX\]|\d+)人$/u',$part,$m)) return $line;
@@ -107,7 +114,7 @@ final class EvidenceMath
                     } elseif ((int)$m[4]!==abs($diff)) return $line;
                 }
                 $fixed+=$changed;
-                return implode('',$parts);
+                return $prefix.implode('',$parts);
             }
             // In a "respectively" statement require the entire ordered list, counts and direction.
             if (!preg_match('/^([^；]+)；('.$labels.')分别(领先|落后)(.+)$/u',$line,$m)) return $line;
