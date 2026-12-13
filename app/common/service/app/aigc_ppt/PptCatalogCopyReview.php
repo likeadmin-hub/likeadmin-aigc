@@ -26,6 +26,13 @@ final class PptCatalogCopyReview
         $tables = PptStandardEvidence::tables($outline['summary'] ?? '');
         if (!$tables) {
             $relevant = PptSourcePassages::forPage($passages, $outline);
+            // A title alone can mention an axis. It never establishes an attribution or a speaker note.
+            if (trim($outline['summary'] ?? '') === '') {
+                foreach (PptStandardEvidence::tables($source) as $matrix) {
+                    $relevant = array_diff($relevant, $matrix[0], array_column($matrix, 0));
+                }
+                return $relevant;
+            }
             // A cell label inside a longer cited sentence is not a second reference.
             if (count($relevant) === count($passages)) return $relevant;
             foreach ($relevant as $key=>$part) {
@@ -54,14 +61,15 @@ final class PptCatalogCopyReview
     }
 
     /** Keep only complete readings of cited cells when a draft mixes data and unsupported interpretation. */
-    public static function numericCopy(string $draft, array $readings, int $max): string
+    public static function numericCopy(?string $draft, array $readings, int $max): string
     {
-        $numbers = PptStandardCopy::numbers($draft);
-        if (count($numbers) < 2) return '';
+        // Null requests a factual speaker note containing the page's verified rows.
+        $numbers = $draft === null ? null : PptStandardCopy::numbers($draft);
+        if ($numbers !== null && count($numbers) < 2) return '';
         $used = $sentences = [];
         foreach ($readings as $reading=>[$cells]) {
             $values = PptStandardCopy::numbers($reading);
-            if (count($values) < 2 || array_diff($values, $numbers) || array_intersect($used, $cells)) continue;
+            if (count($values) < 2 || ($numbers !== null && array_diff($values, $numbers)) || array_intersect($used, $cells)) continue;
             if (mb_strlen(implode("\n", [...$sentences, $reading])) > $max) continue;
             $sentences[] = $reading;
             array_push($used, ...$cells);

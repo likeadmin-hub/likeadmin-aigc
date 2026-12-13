@@ -96,7 +96,11 @@ final class PptCatalogSlide
         $material = trim($source."\n".$review);
         $sourcePassages = PptSourcePassages::collect($options, $source, $review);
         $references = PptCatalogCopyReview::passages($sourcePassages, $material);
-        $passages = PptCatalogCopyReview::forPage($references, $outline, $material) ?: $sourcePassages;
+        $passages = PptCatalogCopyReview::forPage($references, $outline, $material);
+        if (!$passages && $sourcePassages) {
+            // A rejected table or an unsupported cover must not disable the evidence filter.
+            $passages = $sourcePassages;
+        }
         $instructions = $options['instructions'] ?? '';
         $evidence = trim($material."\n".$instructions);
         $readings = [];
@@ -255,7 +259,10 @@ final class PptCatalogSlide
             $value = str_replace(['**', '__'], '', $value);
             // A supported paraphrase can be kept without asking a second model to rewrite it.
             $literal = PptSourcePassages::slot($value, $passages, $max, $field);
-            if ($literal === '' && $readings) {
+            if ($field === 'notes' && $readings && !PptStandardCopy::numbers($literal)) {
+                // Read only the confirmed rows for this page, omitting overlapping column readings.
+                $literal = PptCatalogCopyReview::numericCopy(null, $readings, $max);
+            } elseif ($literal === '' && $readings) {
                 $literal = PptCatalogCopyReview::numericCopy($value, $readings, $max);
             }
             $ref = array_search($literal, $passages, true);

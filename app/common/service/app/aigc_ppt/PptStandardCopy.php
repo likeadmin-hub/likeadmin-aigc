@@ -119,17 +119,16 @@ TEXT;
         }
         $summary = self::line($summary, $evidence);
         // A cover mentioning the comparison axes does not itself request a second data page.
-        if (!$cover && !PptStandardEvidence::tables($body)) {
+        $tables = PptStandardEvidence::tables($body);
+        if (!$cover && !$tables) {
             $summary = PptSourcePassages::outlineEvidence($summary,$heading,$body,$passages,$evidence);
         }
         // Keep original Markdown tables visible to the structure model and to the outline editor.
         // Never promote a provider-created table or a swapped source cell into reviewed evidence.
-        foreach (PptStandardEvidence::tables($body) as $table) {
-            $sourceTables = PptStandardEvidence::tables($evidence);
-            // Presenton can pivot a comparison in Markdown. Require a full matrix match,
-            // including the corner header, before retaining that orientation.
-            if (!in_array($table, $sourceTables, true)
-                && !in_array(array_map(null, ...$table), $sourceTables, true)) continue;
+        $sourceTables = $tables ? PptStandardEvidence::tables($evidence) : [];
+        foreach ($tables as $draft) {
+            $table = PptStandardEvidence::originalMatrix($draft, $sourceTables);
+            if (!$table) continue;
             $lines = array_map(static fn(array $row): string => '| '.implode(' | ', $row).' |', $table);
             array_splice($lines, 1, 0, ['| '.implode(' | ', array_fill(0,count($table[0]),'---')).' |']);
             $markdown = implode("\n", $lines);

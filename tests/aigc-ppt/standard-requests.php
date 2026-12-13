@@ -71,6 +71,14 @@ $pivot = static fn(string $markdown)=>PptStandardCopy::reviewedOutline(
 )['summary'];
 checkStandardRequest(str_contains($pivot($body), $body));
 checkStandardRequest(!str_contains($pivot(str_replace('10','12',$body)), '| 早 | 12 |'));
+$unitSource = "地点\t工作日\t周末\n甲（次）\t7\t8\n乙（次）\t2\t0";
+$unitDraft = "## 到访次数\n|地点|工作日（次）|周末（次）|\n|甲|7|8|\n|乙|2|0|";
+$unitPage = static fn(string $draft, string $source) => PptStandardCopy::reviewedOutline(['content'=>$draft],
+    $source, PptSourcePassages::collect([], $source))['summary'];
+checkStandardRequest(str_contains($unitPage($unitDraft, $unitSource),'| 乙（次） | 2 | 0 |'));
+checkStandardRequest(!str_contains($unitPage(str_replace('（次）','（人）',$unitDraft), $unitSource),'|'));
+checkStandardRequest(!str_contains($unitPage(str_replace('2|0','0|2',$unitDraft), $unitSource),'|'));
+checkStandardRequest(!str_contains($unitPage($unitDraft, $unitSource."\n\n".$unitSource),'|'));
 $selected = $forPage($body);
 $sourceOnly = "地点\t早\t晚\n甲\t10\t0\n乙\t7\t8";
 $sourceRef = PptSourcePassages::collect([], $sourceOnly);

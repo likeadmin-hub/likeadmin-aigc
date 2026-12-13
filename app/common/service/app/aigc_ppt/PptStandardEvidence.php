@@ -281,6 +281,47 @@ final class PptStandardEvidence
         return 'Each chart value must match its exact category and series in the source. Copy all series from the same source table or use clearly paired category and value statements.';
     }
 
+    /** A unit on a row or column heading qualifies every cell below that pair of axes.
+     * If a model moves it, emit the source matrix, never the model's rewritten headings.
+     */
+    public static function originalMatrix(array $draft, array $sources): array
+    {
+        $transposed = self::transpose($draft);
+        if (in_array($draft, $sources, true) || in_array($transposed, $sources, true)) return $draft;
+        $direct = self::qualifiedCells($draft);
+        $pivot = self::qualifiedCells($transposed);
+        $match = [];
+        foreach ($sources as $source) {
+            $cells = self::qualifiedCells($source);
+            if ($cells !== $direct && $cells !== $pivot) continue;
+            if ($match) return [];
+            $match = $source;
+        }
+        return $match;
+    }
+
+    private static function qualifiedCells(array $table): array
+    {
+        $axis = static function (string $name): array {
+            if (preg_match('/^(.+?)\s*[(（]([^()（）]+)[)）]$/uD', $name, $parts)) return [trim($parts[1]), trim($parts[2])];
+            return [$name, ''];
+        };
+        $columns = array_map($axis, $table[0]);
+        $cells = [$table[0][0]];
+        foreach (array_slice($table, 1) as $row) {
+            [$item, $rowUnit] = $axis($row[0]);
+            $values = [];
+            foreach (array_slice($row, 1, null, true) as $i=>$value) {
+                [$label, $columnUnit] = $columns[$i];
+                $qualifiers = [$rowUnit, $columnUnit];
+                sort($qualifiers, SORT_STRING);
+                $values[] = [$item, $label, $qualifiers, $value];
+            }
+            $cells[] = $values;
+        }
+        return $cells;
+    }
+
     private static function tableMatches(array $rows, array $table): bool
     {
         $rows = array_map(static fn(array $row): array => array_map(self::cell(...), $row), $rows);

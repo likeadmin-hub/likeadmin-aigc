@@ -13,6 +13,14 @@
 
 开源高级弹窗保存口吻、详略、补充要求、目录和封面。联网默认值来自部署设置。官网还显示图片来源、偏好字体及引导偏好，本次没有把这些账号设置移植为模型供应商或独立服务。[模式默认规则](https://github.com/presenton/presenton/blob/2c232599d018644856303585061f749eedb3685d/servers/nextjs/utils/presentationGenerationMode.ts) · [上传与分流](https://github.com/presenton/presenton/blob/2c232599d018644856303585061f749eedb3685d/servers/nextjs/app/%28presentation-generator%29/upload/components/UploadPage.tsx) · [文档解析](https://github.com/presenton/presenton/blob/2c232599d018644856303585061f749eedb3685d/servers/fastapi/services/office_document_service.py)
 
+## Standard 内置模板首稿核对（2026-12-13）
+
+- 大纲使用上游固定页数或自动页数的 Markdown 结构。原文和附件分别进入 Content 与 Context。保留两项来源限制，未提供时不加报告人，不使用估算或示例补齐缺少的数据。租户页数上限继续生效。固定页数的多余页截掉，缺页直接提示，取消额外的大纲引用编号和补写调用。
+- 选版按原顺序提交模板目录和审阅大纲。只对缺失或越界的下标在当前目录取有效值。显式要求图表和原表时，在已选版式内核对并绑定原始数据，不再替换有效下标。若该版式没有可用的数据区域，不保证两个对象都能放下。
+- 按开源交互端的 prepare 和 stream_presentation，在生成单页时跟随已审大纲的语言。沿用原版的最小字数、条目范围和 100 至 500 字符的备注约束。字段不合规最多追加三轮校正，均按现有市场实际调用结算。合规的单页不再提交第二次文案复核。停止依据材料改卡片数、首稿二次重排和补写卡片。
+- 本地保留资料核对、手动编辑、配图配额、历史稿读取和站内导出。若原文不支持某个字段，该字段可能留空。工作室使用已有 PHP 队列和轮询。原版 FastAPI 的服务端事件、外部搜索和托管服务没有引入。
+- 离线测试用 standard-requests.php 记录主请求和逐轮修正，creation-parity.php 覆盖 383 个原版式，catalog-evidence.php 和 source-exhibits.php 检查来源关联及版式保留。离线回放能核对消息和字段绑定，不能代替两边独立生成后的视觉验收。
+
 ## Standard 从选模板到可编辑文件
 
 | 步骤 | 开源逻辑和本机落点 |
