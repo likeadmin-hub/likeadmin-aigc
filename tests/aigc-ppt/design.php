@@ -386,3 +386,26 @@ foreach (['100人开始','64人创建','28人邀请','12人完成'] as $i=>$line
 }
 check(DesignReview::style($upper,$rules)>0&&$upper['objects'][6]['box'][1]>420&&$upper['objects'][6]['color']==='#B44712'&&
     !ArtDirection::inspect($upper),'repair an overlapping top-heavy cover and accent the outcome');
+
+require_once "$root/app/common/service/agent/TaskPlanner.php";
+require_once "$root/app/common/service/app/aigc_ppt/PptPlanner.php";
+use app\common\service\agent\TaskPlanner;
+use app\common\service\app\aigc_ppt\PptPlanner;
+check(!TaskPlanner::valid([1=>['requires'=>[2]],2=>['requires'=>[1]]])&&TaskPlanner::valid([1=>[],2=>['requires'=>[1]]]),'reject cyclic dependencies before dispatch');
+$ctx=['cursor'=>0,'plan'=>[[],[],['rows'=>[['item','n']]],[],[]]];
+PptPlanner::init($ctx,['layout_order'=>[999,4,'unknown'],'depends'=>[['page'=>4,'after'=>2]]]);
+foreach ([1,3,2,4,5] as $n) {
+    PptPlanner::schedule($ctx);
+    check(PptPlanner::page($ctx)===$n,'choose next eligible task '.$n);
+    if ($n===3) {
+        $ctx['correction']='fix';
+        PptPlanner::schedule($ctx);
+        check(PptPlanner::page($ctx)===3,'keep an interrupted correction on its own page');
+        unset($ctx['correction']);
+    }
+    $ctx['append']=['slide_id'=>'s'.$n];
+    PptPlanner::complete($ctx);
+    if ($n===3) check(!$ctx['publish']&&$ctx['cursor']===1,'hold a data draft without renumbering the deck');
+    if ($n===2) check(array_column($ctx['publish'],'slide_id')===['s2','s3'],'join prepared pages in presentation order');
+}
+check($ctx['cursor']===5&&empty($ctx['agenda']['held']),'complete each layout once');

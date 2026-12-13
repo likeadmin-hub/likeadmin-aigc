@@ -13,7 +13,8 @@ final class WorkPlan
         if (!empty($r['policy']['collaboration'])||isset($c['reconcile'])) return 0;
         if (in_array($r['state']??'',['queued','brief','plan','direct'],true)) return 1;
         if (($r['state']??'')!=='compose') return 0;
-        $n=($c['cursor']??0)+1+((!empty($c['working'])||isset($c['correction']))?1:0);
+        $n=($c['cursor']??0)+1;
+        while (isset($c['agenda']['held'][$n])||((!empty($c['working'])||isset($c['correction']))&&$n===PptPlanner::page($c))) ++$n;
         return $n<=count($c['plan']??[])?$n:0;
     }
 
@@ -33,7 +34,10 @@ final class WorkPlan
         if (preg_match('/(?:暂停|暫停|终止|停止|取消|删[除掉]?|重写|重寫|增[加删]|新[增建]|改[为成]\s*\d+\s*[页頁]|[替更修]改?(?:数据|文案|[数數]字)|不要(?:[配图圖]|再)|\b(?:cancel|pause|delete|rewrite|stop|remove)\b)/iu',$note)) {
             throw new InvalidArgumentException('涉及内容或任务范围，请使用暂停调整');
         }
-        $entries[]=['from'=>$from,'instruction'=>$note];
+        $c=$r['context'];
+        $except=array_keys($c['agenda']['held']??[]);
+        if ((!empty($c['working'])||isset($c['correction']))&&PptPlanner::page($c)>$from) $except[]=PptPlanner::page($c);
+        $entries[]=['from'=>$from,'instruction'=>$note]+($except?['except'=>$except]:[]);
         $book['brief']['guidance']=['run'=>(int)$r['id'],'entries'=>$entries];
     }
 
@@ -57,7 +61,7 @@ final class WorkPlan
         $task=$c['page_tasks'][$page-1]??['page'=>$page,'intent'=>'statement'];
         $notes=[];
         foreach ($c['guides']??[] as $entry) {
-            if ($entry['from']>$page) continue;
+            if ($entry['from']>$page||in_array($page,$entry['except']??[],true)) continue;
             $note=$entry['instruction'];
             $applicable=[];
             $applies=true;
@@ -115,8 +119,8 @@ final class WorkPlan
         $add('direction',isset($c['design'])?'done':($state==='direct'?'active':'next'));
         foreach ($c['plan']??[] as $i=>$p) {
             $task=self::task($c,$i+1);
-            $now=$state==='compose'&&$i===($c['cursor']??0);
-            $add($now&&isset($c['correction'])?'repair':'compose',$i<$done?'done':($now?'active':'next'),$i+1,$task['intent']);
+            $now=$state==='compose'&&$i+1===PptPlanner::page($c);
+            $add($now&&isset($c['correction'])?'repair':'compose',($i<$done||isset($c['agenda']['held'][$i+1]))?'done':($now?'active':'next'),$i+1,$task['intent']);
         }
         if (!empty($c['slots'])) $add('illustrate',$state==='illustrate'?'active':'next');
         if (!empty($r['policy']['auto_review'])) {

@@ -41,7 +41,7 @@ final class Projects
         if (!empty($c['reconcile']['pending'])&&in_array($r['state'],self::ACTIVE,true)) $activity='reconciling';
         $quality=($c['quality']['revision']??-1)==$b['revision']?$c['quality']:null;
         $page=match($r['state']??'') {
-            'compose'=>($c['cursor']??0)+1,
+            'compose'=>PptPlanner::page($c),
             'reflow','jury','illustrate'=>array_search($r['state']==='illustrate'?($c['slots'][0]['slide_id']??''):($c['reflow'][0]??''),array_column($b['document']['slides'],'slide_id'),true),
             default=>null,
         };
@@ -50,7 +50,7 @@ final class Projects
         if (($r['state']??'')==='assist'&&!empty($r['policy']['collaboration'])) {
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
-        return ['work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
+        return ['schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
             'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
             'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
@@ -331,6 +331,7 @@ final class Projects
             }
         }
         if (empty($run['policy']['aside'])) $context['guides']=WorkPlan::guides($b,$run);
+        if ($state==='compose') PptPlanner::schedule($context);
         $step=(int)$run['step']+1;
         $events=$run['events'];
         $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time(),
@@ -436,6 +437,11 @@ final class Projects
                 if ($action==='guide'&&$active&&(int)($p['run_id']??-1)===(int)$b['active_run']) {
                     WorkPlan::guide($b,$r,$p);
                     self::saveBrief($b);
+                    if ($state==='compose'&&!isset($ctx['working'])&&!empty($ctx['agenda'])) {
+                        $ctx['guides']=WorkPlan::guides($b,$r);
+                        PptPlanner::schedule($ctx);
+                        Db::name(self::RUN)->where('id',$r['id'])->update(['context'=>Deck::encode($ctx)]);
+                    }
                     self::log($b,$cmd,$hash,$action);
                     return;
                 }
@@ -491,13 +497,19 @@ final class Projects
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','page_tasks','guides','page_constraints']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','page_tasks','guides','page_constraints']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
                         if (!empty($policy['collaboration'])&&$r['base_revision']!=$b['revision']) {
                             throw new InvalidArgumentException('版本冲突，请刷新');
                         }
                         if ($state==='paused') {
                             $next['active_update']=implode("\n",$ctx['interruption']??$ctx['updates']);
+                            if ($stage==='compose'&&isset($next['agenda'])) {
+                                foreach ($next['agenda']['held'] as $held) unset($next['page_constraints'][$held['slide_id']],$next['local_repairs'][$held['slide_id']]);
+                                $next['agenda']['held']=[];
+                                unset($next['agenda']['target']);
+                                $next['agenda']['trail']=array_values(array_filter($next['agenda']['trail'],static fn($item)=>$item['page']<=$next['cursor']));
+                            }
                             if ($stage==='jury') $stage='reflow';
                             if ($stage==='verify') $stage='proof';
                             unset($next['candidates'],$next['draft_review'],$next['correction'],$next['first_layout'],$next['art_feedback'],$next['suggestion']);
@@ -505,7 +517,8 @@ final class Projects
                         }
                         if (!empty($policy['no_art'])) $next['skip_images']=true;
                         if (!empty($ctx['skip_images'])) $next['skip_images']=true;
-                        if ($stage==='assist'&&$state==='paused'&&!empty($policy['collaboration'])) {
+                        if ($stage==='compose') PptPlanner::schedule($next);
+                    if ($stage==='assist'&&$state==='paused'&&!empty($policy['collaboration'])) {
                             // Steering may narrow an existing authorization but may not silently expand it.
                             $slides=$b['document']['slides'];
                             $page=array_search($next['current'],array_column($slides,'slide_id'),true);

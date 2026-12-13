@@ -49,6 +49,13 @@ final class StudioReceipt
     {
         $doc=$book['document'];$added=[];
         for ($i=(int)($ctx['cursor']??0);$i<count($ctx['plan']??[]);++$i) {
+            if (isset($ctx['agenda']['held'][$i+1])) {
+                $slide=$ctx['agenda']['held'][$i+1];
+                $doc['slides'][]=$slide;
+                $added[]=$slide['slide_id'];
+                unset($ctx['agenda']['held'][$i+1]);
+                continue;
+            }
             try {
                 $layout=ArtDirection::recover($ctx['plan'][$i],false,0,$ctx['direction']??[]);
             } catch (\InvalidArgumentException) { break; }

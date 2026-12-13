@@ -138,11 +138,14 @@ final class StudioWorker
                     Projects::advance($b,$r,'done',$prior);
                     return true;
                 }
-                if (isset($c['append'])) {
+                $publish=$c['publish']??[];
+                unset($c['publish']);
+                if ($publish) {
                     $doc=$b['document'];
-                    $doc['slides'][]=$c['append'];
-                    $c['generated'][]=$c['append']['slide_id'];
-                    unset($c['append']);
+                    foreach ($publish as $slide) {
+                        $doc['slides'][]=$slide;
+                        $c['generated'][]=$slide['slide_id'];
+                    }
                     Projects::write($b,Deck::check($doc,$r['policy']['max_pages'],Assets::imageIds($t,$u,$doc),$b['document']),'generate');
                 }
                 if (isset($c['result'])) {
@@ -193,6 +196,7 @@ final class StudioWorker
                 if ($next==='done'&&empty($c['instruction'])&&!empty($c['generated'])) {
                     if (!empty($r['policy']['auto_review'])&&in_array($r['state'],['compose','illustrate'],true)) {
                         $c['proof_started']=time();
+                        PptPlanner::review($b,$c);
                         $next='proof';
                     } else {
                         StudioCheck::finish($b,$c);
@@ -228,6 +232,7 @@ final class StudioWorker
                     self::saveContext($r,$c);
                     return false;
                 }
+                if (isset($c['publish'])) $c=$r['context'];
                 unset($c['working'],$c['append'],$c['result']);
                 $c['resume']=$r['state'];
                 $c['uncertain']=$e instanceof TextSettlementPending||($e instanceof MarketTextModelProviderException&&!$e->requestNotSent())||isset($c['receipt']);
@@ -406,17 +411,18 @@ final class StudioWorker
                 }
                 $images=$p['no_art']?[]:array_values($c['images']??[]);
                 $budget=$p['no_art']||!empty($c['skip_images'])?0:$p['images'];
-                $out=self::ask($r,'layout',CreativeDirection::DIRECT,[
+                $out=self::ask($r,'layout',CreativeDirection::DIRECT."\n".PptPlanner::BRIEF,[
                     'brief'=>$brief,'answer'=>$c['answer']??'','story'=>$story,'image_limit'=>$budget,
                     'uploaded_images'=>count($images),'material'=>mb_substr($c['facts']??'',0,2500)
                 ],min(12000,1400+220*count($story)));
                 $c['design']=CreativeDirection::select($out,count($story),$budget,$images);
                 $c['direction']=$c['design']['direction'];
+                PptPlanner::init($c,$out);
                 $message=Collaboration::progressMessage(['message'=>$c['direction']['reason']],$c['facts']??'');
                 if ($message!==''&&mb_strlen($message)>8) $c['chat'][]=['role'=>'assistant','text'=>$message];
                 return 'compose';
             case 'compose':
-                $i=$c['cursor'];
+                $i=PptPlanner::page($c)-1;
                 $page=$c['plan'][$i]??null;
                 if (!$page) return !empty($c['slots'])?'illustrate':'done';
                 // Pending pre-upgrade jobs keep their paid image budget and approved outline.
@@ -505,7 +511,8 @@ final class StudioWorker
                         'prompt'=>$c['direction']['motif']."\n".$scene['scene']."\n".$brief['style']."\n仅制作该画面中的独立视觉素材，禁止文字、数字、标志、水印、图表、幻灯片及整页排版。",
                         'role'=>!$i&&isset($p['models']['cover'])?'cover':'image'];
                 }
-                return ++$c['cursor']<count($c['plan'])?'compose':($c['slots']?'illustrate':'done');
+                PptPlanner::complete($c);
+                return $c['cursor']<count($c['plan'])?'compose':($c['slots']?'illustrate':'done');
             case 'illustrate':
                 if (!empty($c['skip_images'])&&empty($c['receipt'])) {
                     foreach ($c['slots']??[] as $slot) $c['skipped_slots'][]=array_intersect_key($slot,array_flip(['object_id','slide_id']));
@@ -713,9 +720,11 @@ final class StudioWorker
         $feedback=$c['feedback']??'';
         unset($c['round'],$c['feedback']);
         $offset=$c['proof_offset']??0;
-        $ids=array_slice($c['generated']??[],$offset,VisualCheck::BATCH);
+        $order=$c['agenda']['checks']??array_map(static fn($k)=>$k+1,array_keys($c['generated']??[]));
+        $batch=array_slice($order,$offset,VisualCheck::BATCH);
+        $ids=array_map(static fn($page)=>$c['generated'][$page-1],$batch);
         $c['proof_offset']=$offset+count($ids);
-        $next=$c['proof_offset']<count($c['generated']??[])?'proof':'done';
+        $next=$c['proof_offset']<count($order)?'proof':'done';
         $draft=$c['draft_review']??null;
         unset($c['draft_review']);
         $verify=$r['state']==='verify';
@@ -727,10 +736,10 @@ final class StudioWorker
         $slides=$numbers=[];
         foreach ($ids as $i=>$id) {
             if (!isset($index[$id])||array_filter($index[$id]['objects'],static fn($o)=>!empty($o['manual_fields'])||!empty($o['locked']))) {
-                $c['warnings'][]='已跳过手工编辑、锁定或移除的第'.($offset+$i+1).'页';
+                $c['warnings'][]='已跳过手工编辑、锁定或移除的第'.($batch[$i]).'页';
                 continue;
             }
-            $slides[]=$index[$id];$numbers[]=$offset+$i+1;
+            $slides[]=$index[$id];$numbers[]=$batch[$i];
         }
         if (!$slides) return $next;
         if ($verify) {
