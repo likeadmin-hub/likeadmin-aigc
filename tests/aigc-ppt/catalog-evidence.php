@@ -295,16 +295,16 @@ expectCatalogEvidence($scaled['font']['size']<72 && $scaled['font']===$scaled['r
 $short=$long;
 $short['runs'][0]['text']='季度简报';
 expectCatalogEvidence($fit($short)===$short, 'Respect the template when the title already fits.');
-$compact=$long;
-$compact['runs'][0]['text']='季度物资流转情况';
-$oneLine=$fit($compact);
+$compactHeading=$long;
+$compactHeading['runs'][0]['text']='季度物资流转情况';
+$oneLine=$fit($compactHeading);
 expectCatalogEvidence($oneLine['font']['size']*8<=462 && $oneLine['font']['size']>=48
-    && $oneLine['font']===$oneLine['runs'][0]['font'] && $oneLine['size']===$compact['size']
-    && $oneLine['runs'][0]['text']===$compact['runs'][0]['text'] && $fit($oneLine)===$oneLine,
+    && $oneLine['font']===$oneLine['runs'][0]['font'] && $oneLine['size']===$compactHeading['size']
+    && $oneLine['runs'][0]['text']===$compactHeading['runs'][0]['text'] && $fit($oneLine)===$oneLine,
     'Avoid a short final line on compact Han headings without inserting breaks into the source.');
 foreach (["季度物资\n流转情况", '季度物资入库与出库情况', 'Q3物资流转情况'] as $keep) {
-    $compact['runs'][0]['text']=$keep;
-    expectCatalogEvidence($fit($compact)===$compact, 'Preserve balanced, mixed and manually split headings.');
+    $compactHeading['runs'][0]['text']=$keep;
+    expectCatalogEvidence($fit($compactHeading)===$compactHeading, 'Preserve balanced, mixed and manually split headings.');
 }
 
 $matrix="线路\t初期\t末期\n去程（次）\t0\t17\n返程（次）\t3\t12";
