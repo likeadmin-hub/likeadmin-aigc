@@ -195,7 +195,7 @@ check(!isset($ambiguous[0]['native_chart']),'do not turn a negative chart reques
 CreativeDirection::bindChart($native,'仅使用原生柱状图，不用表格。');
 $draft=ArtDirection::compose([['objects'=>[['title',64,50,850,80,48],['data',64,240,1152,280,'table','#304863',22]]]],$native[0],false);
 check($draft['slide']['objects'][1]['kind']==='chart'&&$draft['slide']['objects'][1]['chart']==='bar'&&
-    $draft['slide']['objects'][1]['rows']===$native[0]['rows'],'explicit native chart wins over a model table without touching data');
+    $draft['slide']['objects'][1]['rows']===array_map(static fn($row)=>array_map('strval',$row),$native[0]['rows']),'explicit native chart wins over a model table without touching data');
 check(ArtDirection::recover($native[0],false,0,[])['slide']['objects'][1]['kind']==='chart','native fallback preserves the requested chart');
 $fake=$draft['slide'];
 foreach ([360,240,180] as $i=>$height) $fake['objects'][]=['kind'=>'shape','box'=>[736+158*$i,640-$height,138,$height]];
