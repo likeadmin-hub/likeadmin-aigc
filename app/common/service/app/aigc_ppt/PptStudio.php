@@ -465,6 +465,27 @@ final class PptStudio
         });
     }
 
+    public static function savePages(int $tenant, int $user, array $input): array
+    {
+        $id = (int)($input['id'] ?? 0);
+        return Db::transaction(function () use ($tenant, $user, $id, $input) {
+            $project = self::owned($tenant, $user, $id, true);
+            $options = PptWorkflow::get($id);
+            $batch = PptPageEdits::apply($project, $options, $input, PptPolicy::detail($tenant)['max_pages'],
+                static fn(string $key): array => PptInput::imageReceipt($tenant,$user,$key));
+            if ($batch !== null) {
+                $revision = (int)$project['attempt'];
+                $values = ['title'=>$batch['title'],'page_count'=>count($batch['slides']),
+                    'slides'=>self::json($batch['slides']),'outline'=>self::json($batch['rows']),
+                    'attempt'=>$revision+1,'phase'=>'edited','result'=>'{}'];
+                if (!self::update($id,$revision,$values)) throw new InvalidArgumentException('项目已更新，请重新打开后编辑');
+                PptWorkflow::put($id,$batch['options']);
+                $project = array_replace($project,$values);
+            }
+            return self::view($project) + ['operation_id'=>$input['operation_id'], 'confirmed_revision'=>$input['revision']+1];
+        });
+    }
+
     public static function save(int $tenant, int $user, int $id, int $revision, array $rows): array
     {
         return Db::transaction(function () use ($tenant,$user,$id,$revision,$rows) {
@@ -1853,6 +1874,8 @@ final class PptStudio
                     }
                 }
             }
+            $response['edit_version'] = 2;
+            $response['slides'] = PptPageEdits::identify((int)$project['id'], $response['slides']);
             $response['slides'] = array_map(static fn(array $slide): array =>
                 self::slideForDisplay($slide, (int)$project['tenant_id']), $response['slides']);
             $response['cover_url'] = PptExport::url(self::decode($project['cover']), (int)$project['tenant_id']);

@@ -55,6 +55,9 @@ final class TaskController extends BaseApiController
     public function save()
     {
         $input = $this->request->post('', [], null);
+        if (($input['edit_version'] ?? null) === 2) {
+            return $this->call(fn($tenant,$user) => PptStudio::savePages($tenant,$user,$input));
+        }
         return $this->call(fn($tenant,$user) => PptStudio::save($tenant,$user,(int)($input['id'] ?? 0),(int)($input['revision'] ?? 0),(array)($input['rows'] ?? [])));
     }
 
