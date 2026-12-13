@@ -30,11 +30,11 @@ final class EvidenceMath
     }
 
     /** Recover a missing count only when both labels, metric, unit and direction match verified source cells. */
-    public static function fillCounts(string $text,string $title,array $pairs,int &$fixed): string
+    public static function fillCounts(string $text,string $title,array $pairs,int &$fixed,int $page): string
     {
         if (!$pairs||(!str_contains($text,'[XX]人')&&!str_contains($text,'[XX]倍'))) return $text;
-        $counts=[];$labels=[];
-        foreach ($pairs as $entries) foreach ($entries as [$metric,$word,$gap,$from,$to,$a,$b,$left,$right]) {
+        $counts=[];$labels=[];$series=[];
+        foreach ($pairs as $entries) foreach ($entries as [$metric,$word,$gap,$from,$to,$a,$b,$left,$right,$onlyPage]) {
             $labels[$from]=$labels[$to]=true;
             if (!ctype_digit($a)||!ctype_digit($b)||!ctype_digit($gap)) continue;
             $metric=preg_replace('/(?<=客流)量$/u','',$metric);
@@ -45,8 +45,14 @@ final class EvidenceMath
                 $pattern=implode('|',array_map(static fn($v)=>preg_quote($v,'/'),$names));
                 if (!preg_match('/(?:'.$pattern.')(?:人数|量)?\s*[：:]?\s*'.$number.'\s*人(?!次)/u',$part)) continue 2;
             }
+            // Only this page's single series may supply an omitted metric, never another slide.
+            if ($onlyPage===$page&&array_filter($names,static fn($name)=>str_contains($title,$name))) {
+                $series[$from]=(int)$a;
+                $series[$to]=(int)$b;
+            }
             $counts[]=[$from,$to,$names,$word,$gap,$a,$b];
         }
+        if ($series) $text=self::singleSeries($text,$series,$fixed);
         $subjects=array_filter(array_keys($labels),static fn($label)=>str_contains($title,(string)$label));
         $subject=count($subjects)===1?(string)reset($subjects):null;
         return preg_replace_callback('/[^。！？；\n]+/u',static function($match)use($counts,$subject,&$fixed){
@@ -77,10 +83,49 @@ final class EvidenceMath
         },$text);
     }
 
+    /** A single count chart can omit the metric. Explicit labels must still identify both sides. */
+    private static function singleSeries(string $text,array $values,int &$fixed): string
+    {
+        $labels=implode('|',array_map(static fn($s)=>preg_quote((string)$s,'/'),array_keys($values)));
+        return preg_replace_callback('/[^。！？\n]+/u',static function($match)use($labels,$values,&$fixed) {
+            $line=$match[0];
+            if (!str_contains($line,'[XX]人')) return $line;
+            if (preg_match('/^('.$labels.')(?:比|较)('.$labels.')(多|少)(?:了)?\[XX\]人$/u',$line,$m)) {
+                $diff=$values[$m[1]]-$values[$m[2]];
+                if (!$diff||($diff>0)!==($m[3]==='多')) return $line;
+                ++$fixed;
+                return str_replace('[XX]',(string)abs($diff),$line);
+            }
+            // In a "respectively" statement require the entire ordered list, counts and direction.
+            if (!preg_match('/^([^；]+)；('.$labels.')分别(领先|落后)(.+)$/u',$line,$m)) return $line;
+            $order=[];
+            foreach (preg_split('/[，,、]/u',$m[1]) as $entry) {
+                if (!preg_match('/^('.$labels.')(\d+)人$/u',$entry,$a)||$values[$a[1]]!==(int)$a[2]||isset($order[$a[1]])) return $line;
+                $order[$a[1]]=$values[$a[1]];
+            }
+            if (count($order)!==count($values)||(string)array_key_first($order)!==$m[2]) return $line;
+            $list=preg_split('/[、和与]/u',$m[4]);
+            if (count($list)!==count($order)-1) return $line;
+            $gaps=[];
+            foreach (array_slice(array_values($order),1) as $i=>$value) {
+                $diff=($values[$m[2]]-$value)*($m[3]==='领先'?1:-1);
+                if ($diff<=0) return $line;
+                if ($list[$i]==='[XX]人') $gaps[]=$diff;
+                elseif ($list[$i]!==$diff.'人') return $line;
+            }
+            if (count($gaps)!==substr_count($line,'[XX]')) return $line;
+            $fixed+=count($gaps);
+            $parts=explode('[XX]',$line);
+            $out=array_shift($parts);
+            foreach ($parts as $i=>$part) $out.=$gaps[$i].$part;
+            return $out;
+        },$text);
+    }
+
     public static function verified(array $plan,string $facts,array &$comparisons=[]): array
     {
         $verified=[];
-        foreach ($plan as $p) {
+        foreach (array_values($plan) as $page=>$p) {
             $rows=$p['rows']??[];
             if (!is_array($rows)||count($rows)<3||count($rows)>14||!is_array($rows[0]??null)||count($rows[0])>7) continue;
             $source=$p['evidence']??'';
@@ -112,7 +157,7 @@ final class EvidenceMath
                 foreach ($series as $i=>$v) foreach ($series as $k=>$other) {
                     if ($i===$k||$v===$other) continue;
                     $comparisons[$names[$i].'比'.$names[$k]][]=[$metric,$v>$other?'多':'少',(string)round(abs($v-$other),6),
-                        (string)$names[$i],(string)$names[$k],(string)$v,(string)$other,$sources[$i],$sources[$k]];
+                        (string)$names[$i],(string)$names[$k],(string)$v,(string)$other,$sources[$i],$sources[$k],count($rows[0])===2?$page:null];
                 }
             }
             $rate=static function($n,$d)use(&$verified) {

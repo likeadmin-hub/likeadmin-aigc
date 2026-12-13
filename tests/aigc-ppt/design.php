@@ -165,3 +165,15 @@ check(\app\common\service\app\aigc_ppt\StudioCheck::repair($small)===1&&$small['
 check(ArtDirection::headerInk('#ffc000')==='#000000'&&ArtDirection::headerInk('#0f4c81')==='#ffffff','choose readable table header text');
 $light=['objects'=>[['kind'=>'table','color'=>'#ffffff'],['kind'=>'table','color'=>'#ffffff','locked'=>true]]];
 check(\app\common\service\app\aigc_ppt\StudioCheck::repair($light)===1&&array_column($light['objects'],'color')===['#172021','#ffffff'],'keep table body legible without overwriting locked ink');
+
+$comparison['title']='到店客流';
+$comparison['blocks']=['甲店比乙店多[XX]人','乙店比甲店多80人'];
+$comparison['notes']='甲店180人，乙店90人，丙店0人；甲店分别领先[XX]人和180人。';
+$chart=ArtDirection::evidence([$comparison],$sample,1)[0];
+check($chart['blocks']===['甲店比乙店多90人','乙店比甲店多[XX]人']&&$chart['notes']==='甲店180人，乙店90人，丙店0人；甲店分别领先90人和180人。','resolve local single-series comparisons in chart and ordered notes');
+$comparison['notes']='甲店180人，丙店0人，乙店90人；甲店分别领先[XX]人和180人。';
+$other=['title'=>'到店客流','blocks'=>['甲店比乙店多[XX]人']];
+$chart=ArtDirection::evidence([$comparison,$other],$sample,2);
+check(str_contains($chart[0]['notes'],'[XX]')&&$chart[1]['blocks']===$other['blocks'],'reject reordered inconsistent gaps and cross-page metric guesses');
+check(CreativeDirection::direct(['prompt'=>'一页柱状图，不用表格，不要图片，直接做'],[])&&
+    !CreativeDirection::direct(['prompt'=>'一页柱状图，先不用表格，不要图片，直接做'],[]),'explicit table exclusions do not obscure a direct request');

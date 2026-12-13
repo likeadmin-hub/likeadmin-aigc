@@ -42,7 +42,7 @@ final class ArtDirection
         $pages=[];
         $original=$facts;$comparisons=[];
         $facts=str_replace('％','%',$facts)."\n".implode("\n",EvidenceMath::verified($plan,$facts,$comparisons));
-        foreach (array_values($plan) as $i=>$p) {
+        foreach (array_values($plan) as $pageIndex=>$p) {
             $page=[];
             foreach (['title'=>120,'summary'=>600,'notes'=>2400,'visual'=>800,'evidence'=>500] as $k=>$limit) {
                 $page[$k]=Deck::text($p[$k]??'',$limit,$k==='title');
@@ -55,7 +55,7 @@ final class ArtDirection
                 if (!self::supported($line,$facts,$year)) {
                     $line=self::redact($line,$facts,$year);
                 }
-                $line=EvidenceMath::fillCounts($line,$page['title'],$comparisons,$fixed);
+                $line=EvidenceMath::fillCounts($line,$page['title'],$comparisons,$fixed,$pageIndex);
                 if (str_contains($line,'[XX]')) $page['missing']=true;
                 $page['blocks'][]=$line;
             }
@@ -87,7 +87,7 @@ final class ArtDirection
                 if (!self::supported(EvidenceMath::verifyComparisons($page[$field],$comparisons),$facts,$year)) {
                     $page[$field]=self::redact($page[$field],$facts,$year);
                 }
-                $page[$field]=EvidenceMath::fillCounts($page[$field],$page['title'],$comparisons,$fixed);
+                $page[$field]=EvidenceMath::fillCounts($page[$field],$page['title'],$comparisons,$fixed,$pageIndex);
                 if (str_contains($page[$field],'[XX]')) $page['missing']=true;
             }
             if (!empty($p['rows'])&&!$rows) $page['missing']=true;
