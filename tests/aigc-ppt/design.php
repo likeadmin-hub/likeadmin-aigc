@@ -35,12 +35,16 @@ check($concept['choice']===2,'named concept chosen by designer');
 rejects(fn()=>CreativeDirection::select(['concepts'=>['one','two'],'choice'=>'unknown'],2,0,[]),'never guess an undesignated concept');
 $facts='铜样本共40件，合格8件；银样本共60件，合格6件';
 $evidence=[['title'=>'检查','evidence'=>$facts,'rows'=>[['类别','数量','合格数'],['铜',40,8],['银',60,6]]],
-    ['title'=>'结果','summary'=>'合计100件，合格14件，合格占14%，误差99%','rows'=>[['类别','合格率（%）'],['铜',20],['银',10]]]];
+    ['title'=>'结果','summary'=>'合计100件，合格14件，合格占14%，差10个百分点，误差99%','rows'=>[['类别','合格率（%）'],['铜',20],['银',10]]]];
 $proof=ArtDirection::evidence($evidence,$facts,2);
-check($proof[1]['summary']==='合计100件，合格14件，合格占14%，误差[XX]'&&$proof[1]['rows'][1][1]==='20','derive only recomputed totals and shares');
+check($proof[1]['summary']==='合计100件，合格14件，合格占14%，差10个百分点，误差[XX]'&&$proof[1]['rows'][1][1]==='20','derive only recomputed totals and shares');
 $evidence[0]['rows'][1][2]=7;
 check(ArtDirection::evidence($evidence,$facts,2)[1]['rows'][1][1]==='','unverified inputs cannot substantiate a percentage');
 $p=$l;
 $p['review_rounds']=1;$p['review_seconds']=160;$l['review_rounds']=2;$l['review_seconds']=300;
 $limits=ModelPolicy::compile($p,$l,$catalog,true);
 check($limits['review_rounds']===1&&$limits['review_seconds']===160,'respect platform review limits');
+check(in_array('大面积色块缺少内容',ArtDirection::inspect(['background'=>'#ffffff','objects'=>[
+    ['kind'=>'shape','box'=>[400,10,310,520],'fill'=>'#202428']
+]]),true),'empty visual panels are reported to the designer');
+check(!ArtDirection::supported('10万元','差10个百分点')&&!ArtDirection::supported('10个百分点','10%'),'distinguish percentage points and standalone amounts');

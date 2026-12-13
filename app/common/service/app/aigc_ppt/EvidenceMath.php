@@ -46,7 +46,15 @@ final class EvidenceMath
                 foreach ($values as $v) $rate($v,$total);
                 foreach ($columns as $base) {
                     if ($values===$base) continue;
-                    foreach ($values as $k=>$v) $rate($v,$base[$k]);
+                    $ratios=[];
+                    foreach ($values as $k=>$v) {
+                        $rate($v,$base[$k]);
+                        if ($base[$k]>0&&$v>=0&&$v<=$base[$k]) $ratios[]=100*$v/$base[$k];
+                    }
+                    foreach ($ratios as $k=>$value) foreach (array_slice($ratios,$k+1) as $other) {
+                        $gap=round(abs($value-$other),2);
+                        foreach (['个百分点','個百分點',' percentage points',' percentage point'] as $suffix) $verified[]=$gap.$suffix;
+                    }
                     $rate($total,array_sum($base));
                 }
             }

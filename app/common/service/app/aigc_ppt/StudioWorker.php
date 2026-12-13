@@ -285,6 +285,12 @@ final class StudioWorker
                     $c['warnings'][]='第'.($i+1).'页首次排版不完整，已请求重新设计';
                     return 'compose';
                 }
+                $issues=array_intersect($layout['warnings'],['大面积色块缺少内容','前景图形可能遮挡文字','文字可能溢出','内容可能重叠']);
+                if ($issues&&!isset($c['correction'])) {
+                    $c['correction']='上一轮设计检查发现'.implode('、',$issues).'。请重新组织构图，检查每个文字框和图层，清除未使用的容器。';
+                    $c['warnings'][]='第'.($i+1).'页首稿存在排版风险，已请求重新设计';
+                    return 'compose';
+                }
                 unset($c['correction']);
                 $c['append']=$layout['slide'];
                 $c['previous']=array_map(static fn($o)=>[$o['kind'],$o['box']],$c['append']['objects']);

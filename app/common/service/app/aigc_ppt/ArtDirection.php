@@ -92,7 +92,7 @@ final class ArtDirection
     }
     private static function redact(string $text,string $facts,?int $year): string
     {
-        return preg_replace_callback('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*[%％]?(?:年度|年)?/u',
+        return preg_replace_callback('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*(?:个百分点|個百分點|[%％]| percentage points?)?(?:年度|年)?/u',
             static fn($m)=>self::supported($m[0],$facts,$year)?$m[0]:'[XX]',$text);
     }
 
@@ -103,8 +103,8 @@ final class ArtDirection
             // Calendar labels are navigation, not evidence for a KPI of the same magnitude.
             $value=preg_replace('/(?<!\d)(?:'.$year.'|'.($year+1).')(?=年度|年)/u','',$value);
         }
-        preg_match_all('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*%?/u',$value,$a);
-        preg_match_all('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*%?/u',$facts,$b);
+        preg_match_all('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*(?:个百分点|個百分點|%| percentage points?)?/u',$value,$a);
+        preg_match_all('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*(?:个百分点|個百分點|%| percentage points?)?/u',$facts,$b);
         return !array_diff($a[0],$b[0]);
     }
     private static function luminance(string $color): float
@@ -120,7 +120,19 @@ final class ArtDirection
     {
         $warnings=[]; $occupied=[];
         foreach ($page['objects'] as $i=>$o) {
-            if ($o['kind']==='shape'&&($o['name']??'')!=='配图') continue;
+            if ($o['kind']==='shape'&&($o['name']??'')!=='配图') {
+                [$x,$y,$w,$h]=$o['box'];
+                if ($w*$h>120000&&$w*$h<700000&&min($w,$h)>180&&($o['radius']??0)<min($w,$h)/3) {
+                    $hasContent=false;
+                    foreach ($page['objects'] as $inner) {
+                        if ($inner['kind']==='shape'&&($inner['name']??'')!=='配图') continue;
+                        [$a,$b,$c,$d]=$inner['box'];
+                        if ($a+$c/2>=$x&&$a+$c/2<=$x+$w&&$b+$d/2>=$y&&$b+$d/2<=$y+$h) { $hasContent=true;break; }
+                    }
+                    if (!$hasContent) $warnings[]='大面积色块缺少内容';
+                }
+                continue;
+            }
             [$x,$y,$w,$h]=$o['box'];
             if ($o['kind']==='text') {
                 $bg=$page['background'];
@@ -151,7 +163,7 @@ final class ArtDirection
         while ($size>14) {
             $n=0;
             foreach (explode("\n",$o['text']) as $line) $n+=max(1,ceil(mb_strwidth($line)*.54*$size/$width));
-            if ($n*$size*1.22<=$height) break;
+            if ($n*$size*1.32<=$height) break;
             --$size;
         }
         $o['fontSize']=$size;
