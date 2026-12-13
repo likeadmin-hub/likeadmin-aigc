@@ -169,7 +169,18 @@ TEXT;
 
     public static function noImages(string $brief, string $instructions): bool
     {
-        return (bool)preg_match('~(?:不需要|不要|无需|不使用)(?:任何)?外部(?:图片|配图|插图)|(?:全稿|所有页面|整套|全篇)[^。；!?\n]{0,14}(?:不配图|不(?:要|用|加)(?:任何)?(?:图片|配图|插图|生图))|^(?:不配图|不使用图片)(?:[。！.!\s]|$)|\b(?:text-only(?:\s+(?:deck|presentation))?|no\s+images|without\s+any\s+images)\b~iu', trim($brief."\n".$instructions));
+        $text = trim($brief."\n".$instructions);
+        $optOut = '(?:不配图|不生图|(?:不需要|不要|无需|不使用|不用|不加|禁止)(?:生成|使用|添加|插入|提供)?(?:任何)?(?:外部)?(?:图片|配图|插图|生图|图像))';
+        $scope = '(?:全稿|所有页面|整套|全篇|全程|整份(?:演示文稿|PPT)?|整篇|全文|全部页面)';
+        foreach (preg_split('/[。；;！!?？\r\n]+/u', $text, -1, PREG_SPLIT_NO_EMPTY) as $sentence) {
+            $sentence = trim($sentence);
+            // A local exception should not suppress illustration on unrelated pages.
+            if (preg_match('~(?:第\s*[\d一二三四五六七八九十两]+\s*页|封面|扉页|封底|首页|尾页|最后一页|本页|这一页|目录页|正文页|其余页|其他页|部分页|只有.{1,8}页|仅.{1,8}页|除.{1,10}外)~u', $sentence)) continue;
+            if (preg_match('~\b(?:text-only(?:\s+(?:deck|presentation))?|no\s+images|without\s+any\s+images)\b~iu', $sentence)) return true;
+            if (preg_match('~(?:^|[，,、：:\s])(?:请)?'.$optOut.'(?=$|[，,、.\s])~u', $sentence)
+                || preg_match('~'.$scope.'.{0,14}?'.$optOut.'(?=$|[，,、.\s])~iu', $sentence)) return true;
+        }
+        return false;
     }
 
     private static function referenceMaterial(array $options, string $source): string

@@ -86,6 +86,13 @@ if (!PptStandardPrompts::noImages('社区活动策划', '整套不配图')
     throw new RuntimeException('Image opt-out did not preserve normal visual planning');
 }
 
+foreach (['以图表呈现，不需要配图。','无需插图','请不要生成图片','只列结论。全篇不加任何图像。','整套使用文字，不使用外部图片','No images'] as $optOut) {
+    if (!PptStandardPrompts::noImages('库存周报', $optOut)) throw new RuntimeException('Missed opt-out '.$optOut);
+}
+foreach (['第 2 页无需配图','封面只放标题，不需要配图。其他页放照片','不需要配图说明','请不要生成图片以外的内容','图片数量不限','只有结尾页不配图'] as $local) {
+    if (PptStandardPrompts::noImages('库存周报', $local)) throw new RuntimeException('Local instruction used globally '.$local);
+}
+
 $template = PptWorkflow::TEMPLATES['report'];
 $profiles = PptStandardLayouts::catalog($template, PptDeck::LAYOUTS, true);
 if (array_diff(['paired-image-cards', 'vertical-timeline', 'evidence-chart-wide'], array_column($profiles, 'id'))) {
