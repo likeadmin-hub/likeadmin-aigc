@@ -139,6 +139,14 @@ final class StudioWorker
             $args['reference_images'][]='data:'.getimagesizefromstring($raw)['mime'].';base64,'.base64_encode($raw);
         }
         $call=static function($model) use($t,$u,$r,$args,$limit,$images) {
+            // Briefing is a single routing decision. Some Responses gateways omit
+            // the signed continuation even when requested. Use JSON up front,
+            // never retry a paid output or weaken the shared receipt validator.
+            if (isset($args['tools']) && (Text::resolveModel($t,$model['id'])['protocol']??'')==='openai_responses') {
+                unset($args['tools'],$args['tool_choice'],$args['_agent_tool_history']);
+                $args['response_format']=['type'=>'json_object'];
+                $args['system_prompt'].="\n以单个 JSON 对象表达决定。字段为 tool (clarify 或 plan)、message、direction (paper,ink,accent,motif,typography)。缺少关键决策时选 clarify，再加 question 和 choices（三项选择）。资料充分或要求直接生成时选 plan。";
+            }
             $upper=(strlen($args['content'])+strlen($args['system_prompt'])+4096*(count($images)+1))*$model['input']['tenant_price']/max(1,$model['input']['usage_unit_size'])
                 +$limit*$model['output']['tenant_price']/max(1,$model['output']['usage_unit_size']);
             if ($upper>$r['remaining']) throw new InvalidArgumentException('本次调用可能超过积分上限，请缩短资料或减少页数');
@@ -156,6 +164,9 @@ final class StudioWorker
         if ($fn) {
             if (!in_array($fn['name']??'',array_column(array_column($tools,'function'),'name'),true)) throw new InvalidArgumentException('模型返回了无效的工具名称');
             $result['tool']=$fn['name'];
+        }
+        if ($tools && !in_array($result['tool']??'',array_column(array_column($tools,'function'),'name'),true)) {
+            throw new InvalidArgumentException('模型未给出有效的创作决定');
         }
         return $result;
     }

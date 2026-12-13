@@ -15,12 +15,14 @@ class NoCharge {
     static function assertTenantCanUse(...$args){return null;}
     static function enqueue(...$args){self::$jobs[]=$args[3];return count(self::$jobs);}
     static $jobs=[];
+    static function resolveModel(...$args){return ['protocol'=>'openai_responses'];}
     static function textOptions($t) {
         $side=['sku_id'=>34,'platform_price'=>1,'tenant_price'=>2,'usage_unit_size'=>100000];
         return [['name'=>'test','market_product_id'=>123,'model_code'=>'fake','protocol'=>'openai_chat','supports_vision'=>true,'input'=>$side,'output'=>$side]];
     }
     static function options($t){ return [['name'=>'photo','market_product_id'=>4,'skus'=>[['market_sku_id'=>5,'title'=>'png','quality'=>'high','ratio_options'=>['16:9'],'tenant_unit_price'=>2,'platform_unit_cost'=>1,'usage_unit_size'=>1,'settlement_mode'=>'reserved']]]]; }
     static function generate($t,$u,$params){
+        if ($params['action_code']==='ppt_agent' && (isset($params['tools']) || ($params['response_format']['type']??'')!=='json_object')) throw new RuntimeException('Responses routing must be single-turn JSON');
         if (!empty($params['tools']) && empty($params['_agent_tool_history'])) throw new RuntimeException('Missing native tool continuation request');
         $data=json_decode($params['content'],true);
         echo 'model '.$params['action_code']."\n";
