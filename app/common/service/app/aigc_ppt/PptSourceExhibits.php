@@ -83,11 +83,40 @@ final class PptSourceExhibits
     {
         if (!$pair) return $layout;
         $slots=self::slots($layout,$pair);
-        return PptCatalogSlide::mapLayout($layout,static function(array $node,string $id) use ($slots,$pair): array {
+        $chart=$pair['chart'];
+        $last=array_key_last($chart['categories']);
+        $labels=array_column($chart['series'],'name');
+        $values=array_map(static fn(array $s)=>(string)$s['values'][$last],$chart['series']);
+        $details=[];
+        foreach ($chart['series'] as $series) {
+            $details[]=$series['name'].'  '.implode('  ·  ',array_map(static fn($c,$v)=>$c.' '.$v,$chart['categories'],$series['values']));
+        }
+        $captions=[
+            'chart_summary_text'=>implode("\n",$details),
+            'insight_label'=>$chart['categories'][$last],
+            'insight_value'=>implode('  /  ',$values),
+            'insight_comparison_label'=>implode('  /  ',$labels),
+        ];
+        $palette=[];
+        PptCatalogSlide::mapLayout($layout,static function (array $node) use (&$palette): array {
+            if ($node['type']==='chart') array_push($palette,...($node['colors'] ?? []));
+            return $node;
+        });
+        $palette=array_values(array_unique([...$palette,'#3674B5','#AF5720','#604491','#0C7772','#94566F']));
+        return PptCatalogSlide::mapLayout($layout,static function(array $node,string $id) use ($slots,$pair,$palette,$captions): array {
+            if ($node['type']==='text' && empty($node['decorative']) && isset($captions[$node['name'] ?? ''])
+                && trim(implode('',array_column($node['runs'] ?? [],'text')))==='') {
+                $text=$captions[$node['name']];
+                if (mb_strlen($text)<=($node['max_length'] ?? 100)) $node['runs']=[array_replace($node['runs'][0] ?? [],['text'=>$text])];
+            }
             if ($id===($slots['chart'] ?? null)) {
                 $node['series']=$pair['chart']['series'];
                 $node['categories']=$pair['chart']['categories'];
                 $node['title']=$pair['chart']['label'];
+                if (count($node['series'])>1) {
+                    $node['legend']=true;
+                    $node['colors']=array_slice($palette,0,count($node['series']));
+                }
             }
             if ($id===($slots['table'] ?? null)) $node=PptCatalogSlide::fillTable($node,$pair['table']);
             return $node;
@@ -163,7 +192,9 @@ final class PptSourceExhibits
         $labels=array_unique([...array_slice($rows[0],1),...array_column(array_slice($rows,1),0)]);
         $matched=array_filter($labels,static function(string $label) use ($context): bool {
             $label=trim((string)preg_replace('/[(（][^()（）]+[)）]$/u','',$label));
-            return $label!=='' && str_contains($context,$label);
+            if ($label!=='' && str_contains($context,$label)) return true;
+            $metric=preg_replace('/(?:数量|总数|次数|件数|人数|笔数|册数|金额|总量|数|量)$/u','',$label);
+            return mb_strlen($metric)>=2 && str_contains($context,$metric);
         });
         $bothRemoved=isset($anchors['chart'],$anchors['table']);
         if (!$bothRemoved && (count($matched)<2 || !preg_match('/图表|统计|对比|趋势|数据|chart|comparison|trend/iu',$context))) return false;
@@ -177,7 +208,7 @@ final class PptSourceExhibits
             elseif (preg_match('/\b(?:overflow-hidden|overflow-auto|border|rounded-|shadow-)/',$class)) $slots['table'][]=[$node,null];
         }
         if (empty($slots['table']) && empty($anchors['table'])) {
-            foreach ($xpath->query('.//div[not(*) and not(normalize-space()) and contains(concat(" ",@class," ")," mt-auto ")]',$root) as $node) {
+            foreach ($xpath->query('.//div[not(*[not(self::p or self::span)]) and not(normalize-space()) and contains(concat(" ",@class," ")," mt-auto ")]',$root) as $node) {
                 if (!preg_match('/hidden|absolute|invisible/',$node->getAttribute('class'))) $slots['table'][]=[$node,null];
             }
         }
@@ -208,7 +239,17 @@ final class PptSourceExhibits
             $table->appendChild($tr);
         }
         $tableSlot->setAttribute('class',trim((string)preg_replace('/(?:^|\s)overflow-hidden(?=\s|$)/',' ',$tableSlot->getAttribute('class'))));
+        foreach (iterator_to_array($xpath->query('./p[not(*) and not(normalize-space())]',$tableSlot)) as $empty) {
+            if ($empty!==$next) $tableSlot->removeChild($empty);
+        }
         $tableSlot->insertBefore($table,$next?->parentNode===$tableSlot ? $next : null);
+        // An earlier pass can leave a lone metric label in a multi-card grid with no values.
+        foreach (iterator_to_array($xpath->query('./preceding-sibling::div[contains(@class,"grid-cols-") and count(*)=1]',$tableSlot)) as $grid) {
+            $label=trim($grid->textContent);
+            if ($label!=='' && mb_strlen($label)<18 && !str_contains($source,$label)
+                && !preg_match('/\d/u',$label) && !$xpath->query('.//img|.//table|.//svg|.//canvas|.//h2|.//h3',$grid)->length
+                && $xpath->query('.//p',$grid)->length===1) $grid->parentNode->removeChild($grid);
+        }
         // A heading without any remaining body is an empty card after filtering.
         foreach ($xpath->query('./following-sibling::div',$tableSlot) as $card) {
             $head=$xpath->query('./h3|./h4',$card);

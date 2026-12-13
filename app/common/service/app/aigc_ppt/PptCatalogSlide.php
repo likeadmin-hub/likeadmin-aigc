@@ -61,7 +61,7 @@ final class PptCatalogSlide
         $title = '';
         foreach ($fields as $field) {
             if ($field['type'] !== 'text') continue;
-            if (preg_match('/^(?:(?:primary|top|intro|slide|main|section|cover|page)_)?(?:title|headline)(?:_text)?$/i', $field['name'])) {
+            if (preg_match('/^(?:(?:primary|top|intro|slide|main|section|cover|page)_)?(?:title|headline|main_heading|slide_heading|page_heading)(?:_text)?$/i', $field['name'])) {
                 $title = $field['id'];
                 break;
             }
