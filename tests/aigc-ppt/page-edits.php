@@ -30,3 +30,17 @@ foreach ([[$other,$result['options']],[$request,[],3],[['revision'=>6]+$request]
     try { $apply(...$bad); throw new RuntimeException('Accepted invalid save'); } catch (InvalidArgumentException) {}
 }
 echo "Page identities, atomic edits, slot remap, replay and conflicts passed\n";
+
+$html='<section class="relative w-[1280px] h-[720px] overflow-hidden" data-slide-type="title"><h1>原稿</h1></section>';
+$smart=\app\common\service\app\aigc_ppt\PptSmartHtml::slide($html,0,['include_title'=>true,'include_toc'=>false]);
+$smart['notes']='保留讲者备注';
+$smart['slide_id']='first';
+$smartProject=['slides'=>json_encode([$smart]),'page_count'=>1]+$project;
+$changed=PptPageEdits::apply($smartProject,['include_title'=>true,'include_toc'=>false],[
+    'revision'=>7,'operation_id'=>'copy-title','slide_order'=>['first','second'],'operations'=>[
+        ['op'=>'duplicate','source'=>'first','new_id'=>'second'],
+        ['op'=>'html','value'=>str_replace('原稿','新稿',$html),'slide_id'=>'second'],
+    ]
+],4,static fn()=>[]);
+verifyPage($changed['slides'][0]['title']==='原稿' && $changed['slides'][1]['title']==='新稿');
+verifyPage($changed['slides'][1]['notes']==='保留讲者备注');

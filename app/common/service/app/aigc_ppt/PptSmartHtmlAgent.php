@@ -238,7 +238,9 @@ final class PptSmartHtmlAgent
                 return '<img'.$attributes.substr($attrs, 4);
             }, $html);
         }
-        $new = PptSmartHtml::slide($html, $index, $options);
+        $new = $replace
+            ? PptSmartHtml::editedSlide($html, $slides[$index], $options)
+            : PptSmartHtml::slide($html, $index, $options);
         if ($selection !== '' && self::selection($slides[$index]['html'], $selection, true) !== self::selection($new['html'], $selection, true)) {
             throw new InvalidArgumentException('Keep all content and markup outside the selected element unchanged.');
         }

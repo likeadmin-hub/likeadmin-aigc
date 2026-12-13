@@ -219,6 +219,16 @@ PROMPT;
         return $prompt;
     }
 
+    // Once a user reorders or copies a slide, its role travels with it. Generation
+    // still validates title and contents against their original positions.
+    public static function editedSlide(string $html, array $previous, array $options): array
+    {
+        $role = $previous['slide_type'] ?? (($previous['layout'] ?? '') === 'cover' ? 'title' : 'content');
+        $options['include_title'] = $role === 'title';
+        $options['include_toc'] = in_array($role, ['toc','table_of_contents'], true);
+        return self::slide($html, 0, $options);
+    }
+
     public static function slide(string $html, int $index, array $options, ?string $evidence = null): array
     {
         $html = trim($html);

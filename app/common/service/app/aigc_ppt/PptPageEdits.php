@@ -121,7 +121,7 @@ final class PptPageEdits
                 $page['notes'] = PptDeck::text($op['value'],960);
             } elseif ($type==='html') {
                 self::check($smart && is_string($op['value'] ?? null));
-                $parsed = PptSmartHtml::slide($op['value'], (int)array_search($id,$order,true), $options);
+                $parsed = PptSmartHtml::editedSlide($op['value'], $page, $options);
                 $figures = array_column($page['figures'] ?? [], null, 'id');
                 foreach ($parsed['figures'] ?? [] as $i=>$fig) {
                     $ref = $figures[$fig['id']] ?? [];
@@ -129,7 +129,9 @@ final class PptPageEdits
                     if (is_string($key)) $ref = ['asset_key'=>$key];
                     PptFigures::attach($parsed['figures'][$i],$ref,$owned,$lookup);
                 }
-                $page = $parsed + ['slide_id'=>$id,'notes'=>$page['notes'] ?? ''];
+                $parsed['notes'] = $page['notes'] ?? '';
+                $parsed['slide_id'] = $id;
+                $page = $parsed;
             } else {
                 throw new InvalidArgumentException('不支持的页面操作');
             }
