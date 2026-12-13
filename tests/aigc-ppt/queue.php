@@ -21,6 +21,7 @@ class NoCharge {
     }
     static function options($t){ return [['name'=>'photo','market_product_id'=>4,'skus'=>[['market_sku_id'=>5,'title'=>'png','quality'=>'high','ratio_options'=>['16:9'],'tenant_unit_price'=>2,'platform_unit_cost'=>1,'usage_unit_size'=>1,'settlement_mode'=>'reserved']]]]; }
     static function generate($t,$u,$params){
+        if (!empty($params['tools']) && empty($params['_agent_tool_history'])) throw new RuntimeException('Missing native tool continuation request');
         $data=json_decode($params['content'],true);
         echo 'model '.$params['action_code']."\n";
         $value=match($params['action_code']){

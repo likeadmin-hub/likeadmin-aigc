@@ -127,7 +127,12 @@ final class StudioWorker
             'source_app_code'=>'aigc_ppt','business_table'=>Projects::RUN,'business_id'=>$r['id'],'action_code'=>'ppt_'.$role,
             'max_tokens'=>$limit,'_strict_output_budget'=>true,'_disable_model_fallback'=>true,'_disable_transient_retry'=>true,
             '_disable_compatibility_retry'=>true,'request_timeout_seconds'=>150];
-        if ($tools) { $args['tools']=$tools; $args['tool_choice']='required'; }
+        if ($tools) {
+            // The market adapter requires signed continuation data for native Responses tool calls.
+            $args['_agent_tool_history']=true;
+            $args['tools']=$tools;
+            $args['tool_choice']='required';
+        }
         else $args['response_format']=['type'=>'json_object'];
         foreach ($images as $id) {
             $raw=Assets::image($t,$u,(int)$id);
