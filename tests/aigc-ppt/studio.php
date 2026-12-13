@@ -2,7 +2,7 @@
 declare(strict_types=1);
 use app\common\service\app\aigc_ppt\{Deck,ArtDirection,ModelPolicy,PptEditScope};
 $root=dirname(__DIR__,2);
-foreach (['Deck','CreativeDirection','ArtDirection','ModelPolicy','PptEditScope'] as $file) require "$root/app/common/service/app/aigc_ppt/$file.php";
+foreach (['Deck','CreativeDirection','EvidenceMath','ArtDirection','ModelPolicy','PptEditScope'] as $file) require "$root/app/common/service/app/aigc_ppt/$file.php";
 function check(bool $ok,string $name): void {
     if (!$ok) throw new RuntimeException($name);
     echo "PASS $name\n";

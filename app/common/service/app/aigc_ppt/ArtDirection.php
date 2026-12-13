@@ -40,7 +40,8 @@ final class ArtDirection
     {
         if (count($plan)!==$count) throw new InvalidArgumentException('大纲页数不符，请重试');
         $pages=[];
-        $facts=str_replace('％','%',$facts);
+        $original=$facts;
+        $facts=str_replace('％','%',$facts)."\n".implode("\n",EvidenceMath::verified($plan,$facts));
         foreach (array_values($plan) as $i=>$p) {
             $page=[];
             foreach (['title'=>120,'summary'=>600,'notes'=>2400,'visual'=>800,'evidence'=>500] as $k=>$limit) {
@@ -83,7 +84,7 @@ final class ArtDirection
                 $page['missing']=true;
             }
             if (!empty($p['rows'])&&!$rows) $page['missing']=true;
-            if (!str_contains($facts,$page['evidence'])) $page['evidence']='';
+            if (!str_contains($original,$page['evidence'])) $page['evidence']='';
             if (preg_match('/\[[^\]]+\]|待填|待补/u',implode("\n",CreativeDirection::copy($page)))) $page['missing']=true;
             $pages[]=$page+['rows'=>$rows];
         }

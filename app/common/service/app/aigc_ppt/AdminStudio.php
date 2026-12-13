@@ -44,6 +44,7 @@ trait AdminStudio
     {
         return $this->respond('preview',function($t){
             $policy=ModelPolicy::resolve($t,$this->request->post());
+            $policy['auto_review']=$policy['review_rounds']>0&&isset($policy['models']['vision'])&&SlideProof::available();
             return ModelPolicy::estimate($policy,min(6,$policy['max_pages']),3);
         },['models','setup']);
     }

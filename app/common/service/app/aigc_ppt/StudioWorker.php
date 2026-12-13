@@ -109,6 +109,7 @@ final class StudioWorker
                 }
                 if ($next==='done'&&empty($c['instruction'])&&!empty($c['generated'])) {
                     if (!empty($r['policy']['auto_review'])&&in_array($r['state'],['compose','illustrate'],true)) {
+                        $c['proof_started']=time();
                         $next='proof';
                     } else {
                         $missing=array_keys(array_filter($c['plan'],static fn($p)=>!empty($p['missing'])));
@@ -267,9 +268,17 @@ final class StudioWorker
                     'composition'=>$c['design']['frames'][$i+1]??$page['visual']??'','scene'=>$scene['scene']??'',
                     'copy'=>CreativeDirection::copy($page),'rows'=>$page['rows'],'style'=>$brief['style'],
                     'previous'=>$c['previous']??[],'correction'=>$c['correction']??''];
-                $out=self::ask($r,'layout',CreativeDirection::LAYOUT,$layoutInput,3900);
                 try {
-                    $layout=ArtDirection::compose((array)($out['candidates']??[]),$page,(bool)$scene,$image);
+                    $out=self::ask($r,'layout',CreativeDirection::LAYOUT,$layoutInput,4800);
+                } catch (InvalidArgumentException $e) {
+                    if (isset($c['correction'])||$e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
+                    $c['correction']='上次返回的 JSON 不完整。仅输出一份设计，最多 14 个对象，禁止冗余字段或多余装饰。';
+                    $c['warnings'][]='第'.($i+1).'页格式不完整，已请求精简设计';
+                    return 'compose';
+                }
+                try {
+                    $candidates=$out['candidates']??(isset($out['objects'])?[$out]:[]);
+                    $layout=ArtDirection::compose((array)$candidates,$page,(bool)$scene,$image);
                 } catch (InvalidArgumentException $e) {
                     if (isset($c['correction'])) throw $e;
                     $c['correction']=$e->getMessage().'。只给一份完整设计，逐个检查所有 ref 和图位，坐标必须在画布内。';
@@ -310,6 +319,15 @@ final class StudioWorker
 
     private static function proof(array $b,array $r,array &$c): string
     {
+        $c['proof_started']??=time();
+        if (time()-$c['proof_started']>=($r['policy']['review_seconds']??300)) {
+            unset($c['draft_review']);
+            $c['warnings'][]='达到审稿时长上限，已保留当前文稿';
+            return 'done';
+        }
+        $round=$c['round']??1;
+        $feedback=$c['feedback']??'';
+        unset($c['round'],$c['feedback']);
         $offset=$c['proof_offset']??0;
         $ids=array_slice($c['generated']??[],$offset,VisualCheck::BATCH);
         $c['proof_offset']=$offset+count($ids);
@@ -334,6 +352,7 @@ final class StudioWorker
         if ($verify) $slides=$draft['slides'];
         $input=['language'=>$b['brief']['language'],'direction'=>$c['direction'],'story'=>array_column($c['plan'],'title'),
             'numbers'=>$numbers,'pages'=>VisualCheck::pages($slides)];
+        if ($feedback!=='') $input['previous_rejection']=$feedback;
         if ($verify) $input+=['prior'=>$draft['note'],'changes'=>$draft['changes']];
         $screens=[];
         foreach ($slides as $slide) $screens[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$slide);
@@ -343,7 +362,7 @@ final class StudioWorker
             $c['warnings'][]='审稿意见格式无效，未改动文稿';
             return $next;
         }
-        $c['audits'][]=['pages'=>$numbers,'note'=>$note,'stage'=>$r['state'],'applied'=>0];
+        $c['audits'][]=['pages'=>$numbers,'round'=>$round,'note'=>$note,'stage'=>$r['state'],'applied'=>0];
         if (!$verify) {
             if (!$out['changes']) return $next;
             $revised=VisualCheck::revise($slides,$out['changes']);
@@ -353,10 +372,16 @@ final class StudioWorker
             }
             $c['draft_review']=$revised+['note'=>$note,'revision'=>$b['revision']];
             $c['proof_offset']=$offset;
+            $c['round']=$round;
             return 'verify';
         }
         if ($out['accept']) {
             $c['accepted']=['revision'=>$b['revision'],'slides'=>$slides,'count'=>count($draft['changes'])];
+        } elseif ($round<($r['policy']['review_rounds']??1)) {
+            $c['round']=$round+1;
+            $c['proof_offset']=$offset;
+            $c['feedback']=$note;
+            return 'proof';
         } else $c['warnings'][]='第'.implode('、',$numbers).'页的调整未通过复核，已保留原稿';
         return $next;
     }

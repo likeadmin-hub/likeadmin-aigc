@@ -33,7 +33,7 @@ class NoCharge {
             ['candidates'=>[['background'=>'#ffffff','objects'=>array_merge([
               ['kind'=>'text','ref'=>'title','box'=>[50,40,430,100],'fontSize'=>45],
               ['kind'=>'text','ref'=>'summary','box'=>[51,250,450,120],'color'=>'#172021']
-            ],$data['scene']?[['kind'=>'photo','box'=>[600,0,665,720]]]:[])]]],
+            ],isset($data['copy']['b1'])?[['kind'=>'text','ref'=>'b1','box'=>[51,500,450,120]]]:[],$data['scene']?[['kind'=>'photo','box'=>[600,0,665,720]]]:[])]]],
           'ppt_vision'=>self::inspect($params,$data)
         };
         return ['content'=>json_encode($value)];
@@ -94,7 +94,9 @@ $v=runNext($t,$u,$b['id']);
 $v=runNext($t,$u,$b['id']);
 sendCommand($t,$u,$v,'answer',['answer'=>'管理层']);
 $v=runNext($t,$u,$b['id']);
-sendCommand($t,$u,$v,'approve_plan',[]);
+$changed=$v['plan'];$changed[0]['summary']='汇报';$changed[0]['blocks']=['修改后的正文'];
+$approve=sendCommand($t,$u,$v,'approve_plan',['plan'=>$changed]);
+if($approve['plan'][0]['blocks']!==['修改后的正文']) throw new Exception('outline lost');
 while(NoCharge::$jobs)$v=runNext($t,$u,$b['id']);
 if (NoCharge::$count!==1||$v['state']!=='done'||count($v['document']['slides'])!==2)throw new Exception('generation');
 sendCommand($t,$u,$v,'assist',['instruction'=>'换颜色','slide_id'=>$v['document']['slides'][0]['slide_id']],true);

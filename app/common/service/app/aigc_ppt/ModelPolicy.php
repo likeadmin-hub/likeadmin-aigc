@@ -51,13 +51,14 @@ final class ModelPolicy
         $access = Db::name('aigc_ppt_config')->where('tenant_id',$tenant)->find();
         $latest = Db::name('aigc_ppt_policy')->where('tenant_id',$tenant)->order('version','desc')->find();
         return ['version'=>(int)($latest['version']??0),'status'=>(int)($access['status']??1),'max_pages'=>(int)($access['max_pages']??50)]
-            + json_decode($latest['settings']??'{}',true) + ['max_new_images'=>5,'max_user_points'=>1000,'roles'=>[]];
+            + json_decode($latest['settings']??'{}',true) + ['max_new_images'=>5,'max_user_points'=>1000,'review_rounds'=>1,'review_seconds'=>300,'roles'=>[]];
     }
 
     private static function validate(array $input): array
     {
         $result = [];
-        foreach (['status'=>[0,1],'max_pages'=>[1,50],'max_new_images'=>[0,50],'max_user_points'=>[1,10000000]] as $key=>[$min,$max]) {
+        $input+=['review_rounds'=>1,'review_seconds'=>300];
+        foreach (['review_rounds'=>[0,3],'review_seconds'=>[60,1800],'status'=>[0,1],'max_pages'=>[1,50],'max_new_images'=>[0,50],'max_user_points'=>[1,10000000]] as $key=>[$min,$max]) {
             $v = filter_var($input[$key]??null,FILTER_VALIDATE_INT);
             if ($v===false || $v<$min || $v>$max) throw new InvalidArgumentException('请检查应用开关和创作上限');
             $result[$key]=$v;
@@ -109,6 +110,9 @@ final class ModelPolicy
         }
         $limits=[];
         foreach (['status','max_pages','max_new_images','max_user_points'] as $key) $limits[$key]=min($platform[$key],$local[$key]);
+        foreach (['review_rounds'=>1,'review_seconds'=>300] as $key=>$default) {
+            $limits[$key]=min($platform[$key]??$default,$local[$key]??$default);
+        }
         return $limits+['models'=>$resolved,'issues'=>$issues,'platform_version'=>$platform['version']??0,'version'=>$local['version']??0];
     }
 
@@ -197,7 +201,7 @@ final class ModelPolicy
                 $i=$role==='layout'?2500+$pages*2200:2000+$pages*300;
                 $o=match($role){'layout'=>1000+$pages*1850,'writing'=>$pages*500,default=>1200};
                 if ($role==='vision'&&!empty($policy['auto_review'])) {
-                    $rounds=2*(int)ceil($pages/VisualCheck::BATCH);
+                    $rounds=2*($policy['review_rounds']??1)*(int)ceil($pages/VisualCheck::BATCH);
                     $i=$rounds*7500;$o=$rounds*1200;
                 }
                 $count=$i+$o; $unit='Token';

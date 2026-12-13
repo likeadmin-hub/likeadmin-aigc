@@ -71,7 +71,7 @@ final class Projects
         $p=ModelPolicy::resolve($t);
         return ['max_pages'=>$p['max_pages'],'max_new_images'=>isset($p['models']['image'])?$p['max_new_images']:0,
             'ai_ready'=>isset($p['models']['agent'],$p['models']['writing'],$p['models']['layout']) && $p['status'],
-            'can_edit_image'=>isset($p['models']['edit']),'auto_review_ready'=>isset($p['models']['vision'])&&SlideProof::available(),'vision_ready'=>isset($p['models']['vision'])];
+            'can_edit_image'=>isset($p['models']['edit']),'auto_review_ready'=>isset($p['models']['vision'])&&$p['review_rounds']>0&&SlideProof::available(),'vision_ready'=>isset($p['models']['vision'])];
     }
     private static function key(mixed $value): string
     {
@@ -108,7 +108,7 @@ final class Projects
         $base=$action==='retry'?self::run($book)['policy']:[];
         $p['auto_pages']=$action==='retry'?($base['auto_pages']??false):($action==='create'&&!empty($input['auto_pages']));
         $p['auto_review']=$action==='retry'?($base['auto_review']??false):($action==='create'&&!empty($input['auto_review']));
-        if ($p['auto_review']&&(!isset($p['models']['vision'])||!SlideProof::available())) throw new InvalidArgumentException('自动审稿暂不可用，请取消自动审稿或检查模型与渲染环境');
+        if ($p['auto_review']&&(!$p['review_rounds']||!isset($p['models']['vision'])||!SlideProof::available())) throw new InvalidArgumentException('自动审稿暂不可用，请取消自动审稿或检查模型与渲染环境');
         $ids=$book['brief']['asset_ids']??($input['asset_ids']??[]);
         if (!is_array($ids)||count($ids)>8) throw new InvalidArgumentException('最多上传八份资料');
         $p['read_images']=in_array('image',array_column(Assets::owned($t,$u,$ids),'kind'),true);
@@ -123,7 +123,7 @@ final class Projects
         }
         $key=bin2hex(random_bytes(16));
         Cache::set('ppt_quote_'.$key,$digest,300);
-        return ['quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages];
+        return ['quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
     }
 
     public static function create(int $t,int $u,array $p): array
@@ -257,7 +257,14 @@ final class Projects
                 } elseif ($action==='approve_plan'&&$state==='await_plan') {
                     $plan=$p['plan']??$ctx['plan'];
                     if (!is_array($plan)||count($plan)!==count($ctx['plan'])) throw new InvalidArgumentException('大纲页数已变化');
-                    foreach ($plan as $i=>$entry) foreach (['title','summary'] as $k) $ctx['plan'][$i][$k]=Deck::text($entry[$k]??'',600,$k==='title');
+                    if (!array_is_list($plan)) throw new InvalidArgumentException('大纲顺序已变化');
+                    foreach ($plan as $i=>$entry) {
+                        foreach (['title','summary'] as $k) $ctx['plan'][$i][$k]=Deck::text($entry[$k]??'',$k==='title'?120:600,$k==='title');
+                        if (isset($entry['blocks'])) {
+                            if (!is_array($entry['blocks'])||!array_is_list($entry['blocks'])||count($entry['blocks'])>6) throw new InvalidArgumentException('正文段落超出限制');
+                            $ctx['plan'][$i]['blocks']=array_map(static fn($text)=>Deck::text($text,300),$entry['blocks']);
+                        }
+                    }
                     self::advance($b,$r,'direct',$ctx);
                 } elseif (!$active&&$policy&&in_array($state,['done','proposal','failed','canceled'],true)) {
                     if ((int)($p['base_revision']??-1)!==(int)$b['revision']) throw new InvalidArgumentException('版本冲突，请刷新');
@@ -265,7 +272,7 @@ final class Projects
                     if ($action==='retry') {
                         if (!in_array($state,['failed','canceled'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||$policy['images']!=$r['policy']['images']) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
-                        $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction']));
+                        $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','round','feedback']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
                         if ($stage==='await_answer') $stage='brief';
                         if ($stage==='await_plan') $stage='plan';
