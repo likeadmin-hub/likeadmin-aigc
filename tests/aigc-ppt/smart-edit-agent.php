@@ -137,4 +137,13 @@ foreach ([
         'An incomplete Smart batch executed a tool before validation');
 }
 
+$extra = PptSmartHtml::slide($html('设计流程','<p>项目安排</p>'),2,$settings);
+$deck = [...$slides,$extra];
+$remove = ['deleteSlide',['index'=>2]];
+$result = replaySmartEdit($deck, $settings, '删除第3页', 'page', false, [[$read(2)],[$remove]]);
+expectSmartEdit($result['changed'] && $result['slides']===$slides, 'Default visible page blocked an explicit different slide.');
+foreach ([['不要删除第3页','page'],['删除第3页','html:0'],['删除第3页的配图','page'],['删除第1页','page']] as [$message,$target]) {
+    $reply=replaySmartEdit($deck,$settings,$message,$target,false,[[$read(2)],[$remove]]);
+    expectSmartEdit(!$reply['changed'] && $reply['slides']===$deck,'Deletion escaped the requested scope.');
+}
 echo "Smart editor scoped changes, context compaction, atomic validation and image receipts passed\n";

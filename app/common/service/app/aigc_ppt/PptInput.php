@@ -21,7 +21,7 @@ final class PptInput
         return AgentMediaReader::canReadImageText() ? [...$documents, ...self::IMAGE_EXTENSIONS] : $documents;
     }
 
-    public static function upload(int $tenant, int $user, $file, string $language = ''): array
+    public static function upload(int $tenant, int $user, $file, string $language = '', bool $assistant = false): array
     {
         if (!$file || (int)$file->getSize() < 1 || (int)$file->getSize() > AgentDocumentReader::MAX_BYTES) {
             throw new InvalidArgumentException('请选择非空且 10 MB 以内的文件');
@@ -31,6 +31,7 @@ final class PptInput
         if ($ext === 'pdf') {
             $path = $file->getPathname();
             if (file_get_contents($path, false, null, 0, 5) !== '%PDF-') throw new InvalidArgumentException('文件不是有效的 PDF');
+            if ($assistant) return ['name'=>$name,'text'=>self::assistantPdf($path,$language),'file_id'=>''];
             $asset = OpenAssets::upload($tenant, $user, 'file');
             return ['name' => $name, 'text' => '', 'file_id' => $asset['file_id']];
         }
@@ -48,6 +49,47 @@ final class PptInput
         };
         if (mb_strlen($text) > PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
         return ['name' => $name, 'text' => PptDeck::text($text, PptDeck::MAX_SOURCE, true), 'file_id' => ''];
+    }
+
+    /** Parse the local upload before a chat turn. No stored asset or paid parse on attachment selection. */
+    private static function assistantPdf(string $path, string $language): string
+    {
+        $info=AgentMediaReader::command(['/usr/bin/pdfinfo',$path],5,65536);
+        if (!preg_match('/^Pages:\s+(\d+)/m',$info,$m) || (int)$m[1]<1 || (int)$m[1]>100)
+            throw new InvalidArgumentException('PDF 最多 100 页，请拆分后上传');
+        if (preg_match('/^Encrypted:\s+yes/m',$info)) throw new InvalidArgumentException('请先解除 PDF 加密');
+        $raw=AgentMediaReader::command(['/usr/bin/pdftotext','-layout','-enc','UTF-8',$path,'-'],12,512000);
+        $pages=explode("\f",$raw);
+        if (end($pages)==='') array_pop($pages);
+        $result=[];
+        $scans=0;
+        $directory=null;
+        try {
+            for ($i=0;$i<(int)$m[1];++$i) {
+                $page=trim($pages[$i] ?? '');
+                if ($page==='' && AgentMediaReader::canReadImageText()) {
+                    if (++$scans>5) throw new InvalidArgumentException('扫描页较多，请将扫描件拆分后添加');
+                    if ($directory===null) {
+                        $directory=sys_get_temp_dir().'/ppt-read-'.bin2hex(random_bytes(12));
+                        if (!mkdir($directory,0700)) throw new InvalidArgumentException('无法读取文档');
+                    }
+                    $number=(string)($i+1);
+                    AgentMediaReader::command(['/usr/bin/pdftoppm','-f',$number,'-l',$number,'-singlefile',
+                        '-scale-to','1600','-png',$path,$directory.'/scan'],6);
+                    $page=trim(AgentMediaReader::imageText($directory.'/scan.png',$language));
+                    @unlink($directory.'/scan.png');
+                }
+                if ($page!=='') $result[]=$page;
+                if (mb_strlen(implode("\n\n",$result))>PptDeck::MAX_SOURCE) throw new InvalidArgumentException('材料总字数超过上限');
+            }
+        } finally {
+            if ($directory!==null) {
+                @unlink($directory.'/scan.png');
+                @rmdir($directory);
+            }
+        }
+        if (!$result) throw new InvalidArgumentException('未读取到文档内容');
+        return PptDeck::text(implode("\n\n",$result),PptDeck::MAX_SOURCE,true);
     }
 
     private static function delimited(string $path, string $extension): string

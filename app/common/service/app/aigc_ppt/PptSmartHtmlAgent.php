@@ -19,7 +19,10 @@ final class PptSmartHtmlAgent
         $request = $options['agent_request'];
         $page = $request['page'];
         $target = $request['target'];
-        $explicitScope = $target !== '';
+        // The workspace sends 'page' for the visible page even when there is no explicit selection.
+        $requestScope = preg_match('/第.{1,36}[页頁]|整稿|整[份个個]|全稿|所有[页頁]|每一?[页頁]|(?:新建|新增|添加|增加|插入|删除|移除|删掉|加).{0,6}(?:页|幻灯片)|\b(?:slides?|whole deck|entire deck)\b/iu',$request['message']);
+        $explicitScope = $target !== '' && ($target !== 'page' || !$requestScope);
+        $fixedOrder = preg_match('/(?:不(?:要|用|必|允许)|禁止|别|无需|勿|do not|don.t|without)[^，。！？\n]{0,14}(?:删除|移除|删掉|新增|添加|插入|增加|add|insert|delete|remove)/iu',$request['message']);
         $selection = str_starts_with($target, 'html:') ? substr($target, 5) : '';
         $selectedHtml = $selection === '' ? '' : self::selection($slides[$page]['html'], $selection);
         $selectedImage = preg_match('~^<img\b~i', $selectedHtml) === 1;
@@ -27,8 +30,8 @@ final class PptSmartHtmlAgent
             && PptEditScope::requestsImage($request['message'], $selectedImage);
         $originalIndices = array_keys($slides);
         $editable = $explicitScope ? [$page] : PptEditScope::requestedPages($slides, $request['message'], $page);
-        $canInsert = !$explicitScope && preg_match('/(?:新建|新增|添加|增加|插入|加)\s*(?:一|新|\d+)?\s*(?:张|張)?\s*(?:幻灯片|幻燈片|页|頁)|\b(?:new|add|insert)\s+(?:a\s+|one\s+|new\s+)?slides?\b/iu', $request['message']);
-        $canDelete = !$explicitScope && preg_match('/(?:删除|刪除|移除|删掉|刪掉)\s*(?:整张?|整張?)?(?:这|這|该|該|当|当前|當前|第\s*[\d一二三四五六七八九十两兩]+)?\s*(?:幻灯片|幻燈片|页|頁)(?!的|上|里|裡|中)|\b(?:delete|remove|drop)\s+(?:the\s+|this\s+|current\s+)?(?:entire\s+)?slides?\b(?!\s+(?:title|image|text|content))/iu', $request['message']);
+        $canInsert = !$explicitScope && !$fixedOrder && $editable && preg_match('/(?:新建|新增|添加|增加|插入|加)\s*(?:一|新|\d+)?\s*(?:张|張)?\s*(?:幻灯片|幻燈片|页|頁)|\b(?:new|add|insert)\s+(?:a\s+|one\s+|new\s+)?slides?\b/iu', $request['message']);
+        $canDelete = !$explicitScope && !$fixedOrder && preg_match('/(?:删除|刪除|移除|删掉|刪掉)\s*(?:整张?|整張?)?(?:这|這|该|該|当|当前|當前|第\s*[\d一二三四五六七八九十两兩]+)?\s*(?:幻灯片|幻燈片|页|頁)(?!的|上|里|裡|中)|\b(?:delete|remove|drop)\s+(?:the\s+|this\s+|current\s+)?(?:entire\s+)?slides?\b(?!\s+(?:title|image|text|content))/iu', $request['message']);
         $canRemoveImage = preg_match('/(?:删除|刪除|移除|删掉|刪掉|去掉)[^，。；!?\n]{0,10}(?:图片|圖片|照片|插画|插畫|配图|配圖)|\b(?:delete|remove)\b[^.!?]{0,20}\b(?:images?|photos?|illustrations?|pictures?)\b/iu', $request['message']) === 1;
         $userText = "Current slide index: {$page}.\n".$request['message'];
         $userText .= "\nEditable original zero-based slide indices: ".json_encode($editable).'.';

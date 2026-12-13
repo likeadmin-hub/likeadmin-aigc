@@ -21,7 +21,8 @@ final class TaskController extends BaseApiController
 
     public function upload()
     {
-        return $this->call(fn($tenant, $user) => PptInput::upload($tenant, $user, $this->request->file('file'), (string)$this->request->post('language', '')));
+        return $this->call(fn($tenant, $user) => PptInput::upload($tenant, $user, $this->request->file('file'),
+            (string)$this->request->post('language', ''), $this->request->post('purpose') === 'assistant'));
     }
 
     public function create()
