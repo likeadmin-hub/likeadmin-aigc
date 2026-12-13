@@ -52,6 +52,7 @@ final class PptCatalogSpacing
         return PptCatalogSlide::mapLayout($layout, static function (array $node) use ($data): array {
             if (!empty($node['decorative']) || !empty($node['rotation'])) return $node;
             if ($data && $node['type'] === 'group') self::inset($node);
+            if ($data && $node['type'] === 'table') self::tableText($node);
             if ($node['type'] !== 'flex' || ($node['direction'] ?? '') !== 'column'
                 || count($node['children'] ?? []) !== 2 || !array_is_list($node['children'])) return $node;
             [$heading,$detail] = $node['children'];
@@ -89,6 +90,29 @@ final class PptCatalogSpacing
         $node['font']['size'] = $target;
         foreach ($node['runs'] as &$run) if (isset($run['font']['size'])) $run['font']['size'] = $target;
         unset($run);
+    }
+
+    /** Factual captions often replace a much longer template paragraph.
+     * Estimate line count from the actual copy, including explicit breaks. */
+    public static function caption(array &$node): void
+    {
+        $w = $node['size']['width'] ?? 0;
+        $h = $node['size']['height'] ?? 0;
+        $size = $node['font']['size'] ?? 0;
+        $line = $node['font']['line_height'] ?? 1.3;
+        if ($w < 200 || $h < 75 || $size < 8 || $line < .8 || count($node['runs'] ?? []) !== 1) return;
+        $lines = preg_split('/\R/u',self::copy($node));
+        $spacing = max(0,$node['font']['letter_spacing'] ?? 0);
+        for ($target=26; $target>$size; --$target) {
+            $chars = floor($w / ($target+$spacing));
+            $rows = 0;
+            foreach ($lines as $text) $rows += max(1, ceil(mb_strwidth($text)*.56 / $chars));
+            if ($rows * $line * $target > $h) continue;
+            $node['font']['size'] = $target;
+            if (isset($node['runs'][0]['font'])) $node['runs'][0]['font']['size'] = $target;
+            $node['alignment']['vertical'] = 'center';
+            break;
+        }
     }
 
     private static function step(array &$row): bool
@@ -183,6 +207,36 @@ final class PptCatalogSpacing
         $panel['children'][1] = $group;
     }
 
+    private static function tableText(array &$table): void
+    {
+        $columns = count($table['columns'] ?? []);
+        $rows = $table['rows'] ?? [];
+        if (!$columns || !$rows || !empty($table['column_widths']) || !empty($table['row_heights'])) return;
+        $width = ($table['size']['width'] ?? 0) / $columns;
+        $height = ($table['size']['height'] ?? 0) / (count($rows)+1);
+        if ($width < 90 || $height < 70) return;
+        $target = min(23, floor($height*.32));
+        foreach ([$table['columns'],...$rows] as $row) {
+            if (!array_is_list($row) || count($row) !== $columns) return;
+            foreach ($row as $cell) {
+                if (count($cell['runs'] ?? []) !== 1 || !empty($cell['col_span']) || !empty($cell['row_span'])) return;
+                $units = max(1, mb_strwidth($cell['runs'][0]['text'] ?? '')*.56);
+                // Allow at most two lines per cell, including the text inset.
+                $target = min($target, floor(($width-20)*2/$units));
+            }
+        }
+        $fit = static function (array $cell) use ($target): array {
+            $size = $cell['runs'][0]['font']['size'] ?? $cell['font']['size'] ?? null;
+            if ($size && $size<$target) {
+                $cell['font']['size']=$target;
+                $cell['runs'][0]['font']['size']=$target;
+            }
+            return $cell;
+        };
+        $table['columns']=array_map($fit,$table['columns']);
+        foreach ($rows as $i=>$row) $table['rows'][$i]=array_map($fit,$row);
+    }
+
     /** Only reflow a list when its headings reproduce the reviewed actions in order. */
     public static function actions(array &$page, array $actions): void
     {
@@ -268,6 +322,29 @@ final class PptCatalogSpacing
             $node['children'][$below]=$detail;
             return $node;
         });
+        if (!empty($layout['components'])) self::centreTitle($layout);
+    }
+
+    private static function centreTitle(array &$layout): void
+    {
+        foreach ($layout['components'] as &$component) {
+            if (count($component['elements'] ?? []) !== 2 || !array_is_list($component['elements'])) continue;
+            [$title,$body]=$component['elements'];
+            if ($title['type']!=='text' || $body['type']!=='text' || !empty($title['decorative']) || !empty($body['decorative'])
+                || !preg_match('/(?:^|_)(title|heading)$/iD',$title['name'] ?? '')
+                || !preg_match('/(?:^|_)(paragraph|description)$/iD',$body['name'] ?? '')
+                || self::copy($title)==='' || self::copy($body)!=='' || !empty($title['rotation']) || !empty($body['rotation'])
+                || !isset($body['position']['y'],$title['position']['y'],$title['size']['height'],$body['size']['height'])) continue;
+            $space=$body['size']['height'];
+            if ($space < 80 || $body['position']['y'] < $title['position']['y']+$title['size']['height']) continue;
+            $title['size']['height']+=$space-30;
+            $body['position']['y']+=$space-30;
+            $body['size']['height']=30;
+            $title['alignment']['vertical']='center';
+            self::enlarge($title,60);
+            $component['elements']=[$title,$body];
+        }
+        unset($component);
     }
 
     private static function isAction(array $node): bool

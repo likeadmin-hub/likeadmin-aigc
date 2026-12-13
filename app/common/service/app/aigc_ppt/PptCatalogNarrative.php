@@ -24,8 +24,26 @@ final class PptCatalogNarrative
                 return $node;
             });
         }
-        if (($outline['layout'] ?? $page['layout'] ?? '') === 'cover') {
+        $cover = ($outline['layout'] ?? $page['layout'] ?? '') === 'cover';
+        if (!$cover && !empty($page['presenton_layout']['id'])) {
+            $profile = PptCatalogSlide::profile($page['presenton_layout']);
+            $cover = ($profile['fields'][$profile['title_slot']]['name'] ?? '') === 'cover_title';
+        }
+        if ($cover) {
             $page['presenton_layout'] = PptCatalogFit::coverSubtitle($page['presenton_layout'], $title, $source);
+            // A row heading or a parenthetical title qualifier is not a speaker name.
+            $labels = [];
+            foreach (PptStandardEvidence::tables($source) as $matrix) $labels[] = $matrix[0][0];
+            if (preg_match('/[（(]([^()（）]+)[）)]$/uD', $summary,$m)) $labels[] = $m[1];
+            self::walk($page['presenton_layout'],static function (array &$node) use ($source,$labels): void {
+                if (($node['type'] ?? '') !== 'text' || !empty($node['decorative'])
+                    || !preg_match('/^(?:presenter_metadata|attribution_value|speaker_name)$/iD',$node['name'] ?? '')) return;
+                $value = trim(implode('',array_column($node['runs'] ?? [],'text')));
+                if ($value === '' || !in_array($value,$labels,true)
+                    || preg_match('/(?:汇报人|演讲者|报告人|主讲人|presenter|speaker)\s*[:：]?\s*'.preg_quote($value,'/').'/iu',$source)) return;
+                foreach ($node['runs'] as &$run) $run['text']='';
+                unset($run);
+            });
         }
         if ($steps = PptCatalogFit::steps($outline, $passages)) {
             if ($legacy) self::bindSteps($page['presenton_layout'], $outline, $passages, $steps);
@@ -306,6 +324,7 @@ final class PptCatalogNarrative
             $copy = implode("\n",$groups[$index]);
             if (mb_strlen($copy) > ($node['max_length'] ?? 120)) return $node;
             self::write($node,$copy);
+            PptCatalogSpacing::caption($node);
             return $node;
         });
     }

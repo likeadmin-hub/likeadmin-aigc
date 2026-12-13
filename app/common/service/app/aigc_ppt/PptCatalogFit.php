@@ -84,7 +84,7 @@ final class PptCatalogFit
         if ($visibleTitle !== $title) return $layout;
         return PptCatalogSlide::mapLayout($layout, static function (array $node) use ($title, $source): array {
             if ($node['type'] !== 'text' || !empty($node['decorative'])
-                || !preg_match('/(?:^|_)sub_?title(?:_text)?$/iD', $node['name'] ?? '')) return $node;
+                || !preg_match('/^(?:(?:.*_)?sub_?title(?:_text)?|supporting_paragraph|summary)$/iD', $node['name'] ?? '')) return $node;
             $raw = implode('', array_column($node['runs'] ?? [], 'text'));
             $copy = trim($raw);
             if (!str_starts_with($copy, $title)) return $node;

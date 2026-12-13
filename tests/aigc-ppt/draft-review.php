@@ -127,3 +127,26 @@ $fit=$applyActions($stack,$ordered);
 $check($fit===$applyActions($fit,$ordered) && $fit['elements'][0]['gap']>10);
 $check($fit['elements'][0]['children'][0]['children'][0]['runs'][0]['text']==='1');
 $check($fit['elements'][0]['children'][1]['children'][0]===$tiles[1]['children'][0]);
+
+$caption=$node('summary_text',"周一 4\n周二 5");
+$caption['size']['height']=110;
+\app\common\service\app\aigc_ppt\PptCatalogSpacing::caption($caption);
+$check($caption['font']['size']>16 && $caption['alignment']['vertical']==='center');
+$intro=$node('section_heading','验收流程');
+$intro['position']=['x'=>0,'y'=>0];
+$body=$node('body_paragraph','复核明细，交接档案。');
+$body['position']=['x'=>0,'y'=>32];
+$body['size']['height']=180;
+$stack['components']=[['elements'=>[$intro,$body]]];
+$center=$applyActions($stack,$ordered);
+$check($applyActions($center,$ordered)===$center);
+[$intro,$body]=$center['components'][0]['elements'];
+$check($intro['alignment']['vertical']==='center' && $body['position']['y']+$body['size']['height']==212
+    && $body['runs'][0]['text']==='');
+$src="维护说明（初稿）\n类别\t一月\t二月\n记录\t1\t2";
+$opening=['id'=>'opening','elements'=>[$node('primary_heading','维护说明'),$node('supporting_paragraph','维护说明（初稿）'),$node('presenter_metadata','类别')]];
+$brief=['layout'=>'cover','title'=>'维护说明','summary'=>'维护说明（初稿）'];
+$testCover=static fn($source)=>\app\common\service\app\aigc_ppt\PptCatalogNarrative::completePage(
+    ['presenton_layout'=>$opening],$brief,$source,[$source])['presenton_layout']['elements'];
+$check($testCover($src)[1]['runs'][0]['text']==='初稿' && $testCover($src)[2]['runs'][0]['text']==='');
+$check($testCover($src."\n\n汇报人：类别")[2]['runs'][0]['text']==='类别');
