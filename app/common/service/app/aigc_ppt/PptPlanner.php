@@ -53,7 +53,8 @@ final class PptPlanner
             if (!empty($p['rows'])) { $node['priority']+=80;$reason='evidence'; }
             elseif (count($p['blocks']??[])>=4) { $node['priority']+=55;$reason='density'; }
             if (!empty($task['layout_updates'])) {
-                foreach ($task['layout_updates'] as $note) if (preg_match('/优先|先做|先排|先处理|優先|first|prioriti[sz]e/iu',$note)) {
+                foreach ($task['layout_updates'] as $note) if (preg_match('/优先|先做|先排|先处理|先處理|優先|\bfirst\b|prioriti[sz]e/iu',$note)&&
+                    !preg_match('/(?:不(?:用|要|必|需)?|无须|無須|[别別]|不要再|不再|不用再|don.t|do not)\s*(?:优先|優先|先做|先排|先处理|先處理|prioriti[sz]e)/iu',$note)) {
                     $node['priority']+=200;$reason='requested';
                 }
             }

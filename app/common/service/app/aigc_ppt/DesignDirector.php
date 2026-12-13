@@ -6,7 +6,7 @@ namespace app\common\service\app\aigc_ppt;
 final class DesignDirector
 {
     public const DIRECT='按实际受众和任务定设计语言，选两个真正不同的构图方向，给出具体取舍。每页 pages 增加 family，从 focal、split、steps、matrix、comparison、evidence、illustration 中选。标题和网格要形成秩序，但不要把每页都做成同一种卡片。禁止在 reason 或 note 中直接引用内置字段名。';
-    public const LAYOUT='director 指定本页的阅读任务、全稿已出现的版式与相邻页层级。按内容设计两个区别明显的候选布局，避免仅换颜色。构图要有明确的视觉主体，勿强塞卡片。标题、正文、图示要有层级，有意义的留白可保留，整页压在一个角落则必须调整。数据、素材、用户原话和 required_keys 优先。';
+    public const LAYOUT='director 指定本页的阅读任务、全稿已出现的版式与相邻页层级。按内容设计两个区别明显的候选布局，避免仅换颜色。构图要有明确的视觉主体，勿强塞卡片。标题、正文、图示要有层级，有意义的留白可保留，整页压在一个角落则必须调整。数据、素材、用户原话和 required_keys 优先。数据表和带标注的图示必须分区，不用表格覆盖图示。不要绘制没有内容的侧栏。';
     public const REVIEW='全稿缩略信息用于对照不同页面的节奏与层级，只评价截图中实际可见的页面。检查相邻页是否重复、标题是否换行生硬、主次是否清楚、图表是否有阅读空间。列表、分节和封面允许不同重心。图片顺序和文稿页码不同。只用 pages 中每张图的 page 指定重排页码，建议写清实际页码。输出意见时用「本页」「排版要求」等自然用语，不要透露输入字段名称或技术术语。';
 
     public static function map(array $c,array $out): array
@@ -118,6 +118,133 @@ final class DesignDirector
         return count($panels);
     }
 
+    /** Only flatten an empty sidebar on a plain generated text slide. */
+    public static function emptyAside(array &$slide,array $rules): int
+    {
+        if (empty($rules['white'])||!empty($rules['fixed_column'])||!empty($rules['fixed_size'])) return 0;
+        $line=$panel=null;$right=0;$lines=0;
+        foreach ($slide['objects'] as $i=>$o) {
+            if (isset($o['points'])||!empty($o['source'])||!empty($o['manual_fields'])||!empty($o['locked'])||
+                !empty($o['rotation'])||!empty($o['group'])||($o['name']??'')==='配图') return 0;
+            [$x,$y,$w,$h]=$o['box'];
+            if ($o['kind']==='text') {
+                $right=max($right,$x+$w);++$lines;continue;
+            }
+            if ($o['kind']!=='shape'||($o['geometry']??'rect')!=='rect'||$x<650||empty($o['fill'])||
+                ArtDirection::contrast('#FFFFFF',$o['fill'])>1.55) return 0;
+            if ($line===null&&$w<=6&&$h>=350) $line=$i;
+            elseif ($panel===null&&$w>=220&&$h>=32&&$h<110) $panel=$i;
+            else return 0;
+        }
+        if ($lines<4||$line===null||$panel===null) return 0;
+        [$x,$y]=$slide['objects'][$line]['box'];
+        [$a,$b]=$slide['objects'][$panel]['box'];
+        if ($right>$x||$a<$x||$a-$x>100||abs($b-$y)>24) return 0;
+        unset($slide['objects'][$panel],$slide['objects'][$line]);
+        $slide['objects']=array_values($slide['objects']);
+        return 2;
+    }
+
+    /** Give the captions of a single wide illustration a distinct reading band. */
+    public static function captions(array &$slide,array $rules): int
+    {
+        if (!empty($rules['fixed_size'])||!empty($rules['fixed_column'])||empty($rules['intent'])) return 0;
+        $art=null;$labels=[];$top=0;$small=0;
+        foreach ($slide['objects'] as $i=>$o) {
+            [$x,$y,$w,$h]=$o['box'];
+            if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['rotation'])||!empty($o['group'])||
+                !empty($o['source'])||($o['name']??'')==='配图') return 0;
+            if ($o['kind']==='shape') {
+                if (!$i&&$w>=1279&&$h>=719&&!isset($o['points'])) continue;
+                if ($art!==null||empty($o['points'])||$w<900||$h<160) return 0;
+                $art=$i;continue;
+            }
+            if ($o['kind']!=='text') return 0;
+            if ($y<200&&$w>=480) { $top=max($top,$y+$h);continue; }
+            if ($w>360||$y<200||mb_strwidth($o['text'])>36||str_contains($o['text'],"\n")) return 0;
+            if (($o['fontSize']??28)<22) ++$small;
+            $labels[$i]=$x;
+        }
+        $n=count($labels);
+        if ($art===null||$n<3||$n>5||$small<2||$top<30||$top>290) return 0;
+        asort($labels,SORT_NUMERIC);
+        $trial=$slide;
+        $start=max($top+24,min(300,$slide['objects'][$art]['box'][1]));
+        $trial['objects'][$art]['box']=[64,$start,1152,548-$start];
+        $step=(int)floor(1172/$n);
+        foreach (array_keys($labels) as $k=>$idx) {
+            if (abs($labels[$idx]-(64+$step*$k))>$step*.45) return 0;
+            $item=$slide['objects'][$idx];
+            $item['box']=[64+$step*$k,574,$step-20,104];
+            $item['fontSize']=26;
+            ArtDirection::fitText($item);
+            if ($item['fontSize']<23) return 0;
+            $trial['objects'][$idx]=$item;
+        }
+        if (ArtDirection::inspect($trial)||DesignReview::regression($slide,$trial,$rules)) return 0;
+        $slide=$trial;
+        return $n+1;
+    }
+
+    /** Cut hairlines around text before rasterization. Only generated, ungrouped rectangles qualify. */
+    public static function clearRules(array &$slide): int
+    {
+        $result=[];$cuts=0;
+        foreach ($slide['objects'] as $o) {
+            if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['rotation'])||!empty($o['group'])) return 0;
+            [$x,$y,$w,$h]=$o['box'];
+            if ($o['kind']!=='shape'||$w>5||$h<90||!empty($o['source'])||isset($o['points'])||
+                ($o['name']??'')==='配图'||($o['geometry']??'rect')!=='rect') {
+                $result[]=$o;continue;
+            }
+            $segments=[[$y,$y+$h]];
+            foreach ($slide['objects'] as $text) {
+                if ($text['kind']!=='text') continue;
+                [$a,$b,$c,$d]=$text['box'];
+                if ($x<=$a+4||$x+$w>=$a+$c-4||$b>=$y+$h||$b+$d<=$y) continue;
+                $next=[];
+                foreach ($segments as [$top,$bottom]) {
+                    if ($top>=$b+$d||$bottom<=$b) { $next[]=[$top,$bottom];continue; }
+                    if ($b-$top>=20) $next[]=[$top,$b-8];
+                    if ($bottom-$b-$d>=20) $next[]=[$b+$d+8,$bottom];
+                    ++$cuts;
+                }
+                $segments=$next;
+            }
+            foreach ($segments as $k=>[$top,$bottom]) {
+                $part=$o;
+                if ($k) $part['object_id']=Deck::id();
+                $part['box']=[$x,$top,$w,$bottom-$top];
+                $result[]=$part;
+            }
+        }
+        if (!$cuts||count($result)>48) return 0;
+        $slide['objects']=$result;
+        return $cuts;
+    }
+
+    /** Small, labelled diagrams can be hidden by a data object without any text boxes intersecting. */
+    public static function coveredDiagram(array $slide): bool
+    {
+        foreach ($slide['objects'] as $i=>$o) {
+            if (!in_array($o['kind'],['table','chart'],true)) continue;
+            [$x,$y,$w,$h]=$o['box'];
+            foreach (array_slice($slide['objects'],0,$i) as $shape) {
+                if ($shape['kind']!=='shape'||isset($shape['points'])) continue;
+                [$a,$b,$c,$d]=$shape['box'];
+                if (min($c,$d)<64||$c>280||$d>360||$c>=$w) continue;
+                $area=max(0,min($x+$w,$a+$c)-max($x,$a))*max(0,min($y+$h,$b+$d)-max($y,$b));
+                if ($area<$c*$d*.22) continue;
+                foreach ($slide['objects'] as $label) {
+                    if ($label['kind']!=='text') continue;
+                    [$l,$t,$u]=$label['box'];
+                    if ($t>=$b+$d-2&&$t<=$b+$d+40&&$u<=$c*1.5&&abs(($l+$u/2)-($a+$c/2))<$c*.3) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** Measure visible content rather than decoration, using percentages of the 1280 x 720 canvas. */
     public static function profile(array $s): array
     {
@@ -146,7 +273,7 @@ final class DesignDirector
     public static function penalty(array $s,array $rules): int
     {
         if (empty($rules['intent'])) return 0;
-        $m=self::profile($s);$cost=0;
+        $m=self::profile($s);$cost=self::coveredDiagram($s)?40:0;
         if (empty($rules['fixed_column'])&&$m['body']>0) {
             if ($m['width']<48&&$m['height']<66) $cost+=4;
             if ($m['height']<39&&count($s['objects'])>3) $cost+=2;

@@ -275,6 +275,11 @@ final class Projects
         $current=in_array($p['slide_id']??null,$ids,true)?$p['slide_id']:($ids[0]??'');
         $summary=['stage'=>$r['state'],'completed'=>count($ctx['generated']??[]),'outline'=>[],
             'objective'=>$ctx['instruction']??$b['brief']['prompt'],'decisions'=>array_slice($ctx['kernel']['log']??[],-5)];
+        if ($schedule=PptPlanner::summary($ctx)) {
+            $summary['layout_target']=$r['state']==='compose'?$schedule['target']:0;
+            $summary['prepared_not_published']=$schedule['held'];
+            $summary['layout_reason']=$schedule['reason'];
+        }
         foreach ($ctx['plan']??[] as $i=>$entry) {
             $summary['outline'][]=['page'=>$i+1,'title'=>$entry['title'],'summary'=>mb_substr($entry['summary'],0,120)];
         }

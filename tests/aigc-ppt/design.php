@@ -444,3 +444,27 @@ check((int)end($choice['slide']['objects'])['box'][3]===330,'a small nonnumeric 
 $ctx=['cursor'=>1,'plan'=>[[],[],[],[]],'guides'=>[['from'=>2,'instruction'=>'第三页优先排版，左右对比，末页行动清单']]];
 PptPlanner::init($ctx,[]);PptPlanner::schedule($ctx);
 check(PptPlanner::page($ctx)===3&&!isset(\app\common\service\app\aigc_ppt\WorkPlan::task($ctx,2)['layout_updates']),'Chinese ordinal guidance does not steer unrelated pages');
+
+check(empty(DesignReview::constraints('保留足够投影字号')['fixed_size'])&&!empty(DesignReview::constraints('保留原字号')['fixed_size'])&&
+    !empty(DesignReview::constraints('正文 32 磅')['fixed_size']),'distinguish a request for legibility from explicit size locks');
+$aside=['background'=>'#FFFFFF','objects'=>[]];
+foreach (['统一比较范围','仅限上月','包含三个门店','观察到店与成交','不推断原因'] as $j=>$t) {
+    $aside['objects'][]=['kind'=>'text','name'=>$j?'':'heading','text'=>$t,'fontSize'=>$j?28:48,'box'=>[96,72+100*$j,640,84],'color'=>'#12355B'];
+}
+$aside['objects'][]=['kind'=>'shape','box'=>[800,72,4,576],'fill'=>'#E0E0E0'];
+$aside['objects'][]=['kind'=>'shape','box'=>[820,72,360,48],'fill'=>'#F5F5F5'];
+$before=$aside;
+check(!DesignDirector::emptyAside($aside,['white'=>true,'fixed_column'=>true])&&$aside===$before,'protect intentional negative space');
+check(DesignReview::style($aside,['white'=>true,'intent'=>'statement','subheading'=>'仅限上月'])&&count($aside['objects'])===5&&
+    DesignDirector::profile($aside)['width']>=55&&!ArtDirection::inspect($aside),'redistribute the copy after removing a completely empty sidebar');
+$cup=['objects'=>[['kind'=>'shape','box'=>[720,220,160,200]],['kind'=>'text','box'=>[720,430,160,36]],['kind'=>'table','box'=>[420,220,440,100]]]];
+check(DesignDirector::coveredDiagram($cup),'detect a table covering a labelled classroom illustration');
+$cup['objects'][2]['box'][0]=180;
+check(!DesignDirector::coveredDiagram($cup),'accept a table beside the illustration');
+$art=['background'=>'#FFFFFF','objects'=>[['kind'=>'shape','box'=>[100,100,1080,520],'points'=>[0,100,50,20,100,100],'fill'=>'#303030'],
+    ['kind'=>'text','box'=>[64,40,700,68],'fontSize'=>44,'text'=>'走进展厅','name'=>'heading','color'=>'#16242A']]];
+foreach (range(0,3) as $j) $art['objects'][]=['kind'=>'text','box'=>[100+$j*250,500-100*$j,250,40],'fontSize'=>17,'text'=>'感受材料的不同触感','color'=>'#16242A'];
+check(DesignDirector::captions($art,['intent'=>'sequence'])===5&&$art['objects'][2]['fontSize']>=23&&$art['objects'][5]['box'][1]===574,'keep small labels off the silhouette of a wide path illustration');
+$line=['objects'=>[['kind'=>'shape','object_id'=>'line','box'=>[198,230,3,268]],['kind'=>'text','box'=>[144,258,760,96],'text'=>'变更目的']]];
+check(DesignDirector::clearRules($line)===1&&$line['objects'][0]['box']===[198,230,3,20]&&$line['objects'][1]['box']===[198,362,3,136]&&
+    $line['objects'][1]['object_id']!=='line'&&!DesignDirector::clearRules($line),'avoid drawing thin vertical guides through text and keep both segments editable');

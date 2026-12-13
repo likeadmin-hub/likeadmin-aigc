@@ -400,6 +400,12 @@ $route=\app\common\service\app\aigc_ppt\Collaboration::step($emptyBook,$oral,sta
     return ['sentences'=>['观察了一次。','要再验证。']];
 });
 expectTurn($route==='done'&&$oral['turns']===1&&$oral['chat'][0]['text']==="观察了一次。\n要再验证。",'accept bare sentences without granting modification tools');
+$classroom=['instruction'=>'给我一句开放式提问。','current'=>'','selected'=>[],'scope'=>[],'chat'=>[],'live_snapshot'=>['completed'=>0]];
+$route=\app\common\service\app\aigc_ppt\Collaboration::step($emptyBook,$classroom,static function($system,$data){
+    expectTurn($data['sentence_count']===1&&str_contains($system,'只给一个能直接说出口的问句'),'brief the live answer model on the exact classroom question format');
+    return ['tool'=>'answer','sentences'=>['你觉得水去哪儿了？请提出几种猜想。']];
+});
+expectTurn($route==='done'&&$classroom['turns']===1&&$classroom['chat'][0]['text']==='你觉得水去哪儿了？','deliver only the single requested question without a second provider turn');
 $book['document']['slides'][1]['objects'][0]['fontSize']=16;
 $book['document']['slides'][1]['objects'][0]['color']=$book['document']['slides'][1]['background'];
 $context=['instruction'=>'请检查整稿，自己选一页给我预览，只改字号和文字颜色。','current'=>$first['slide_id'],'selected'=>[],

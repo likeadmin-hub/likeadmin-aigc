@@ -279,6 +279,7 @@ TEXT;
                 DesignReview::style($slide,$constraints);
                 StudioCheck::repair($slide);
             }
+            if (DesignDirector::coveredDiagram($slide)) { $reasons[]='表格或图表遮挡了带标注的示意图';continue; }
             if (!self::dataFits($slide)) { $reasons[]='请给原生图表保留足够空间，避免用形状重复绘制柱子';continue; }
             if (self::obscured($slide)) { $reasons[]='多个图形完全覆盖';continue; }
             $warnings=ArtDirection::inspect($slide);

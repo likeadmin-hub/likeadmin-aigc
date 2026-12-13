@@ -10,7 +10,8 @@ final class DesignReview
     public static function constraints(string $style): array
     {
         $result=[];
-        if (preg_match('/字[号號]|[0-9]\s*(?:px|pt|磅)|font size/iu',$style)) $result['fixed_size']=true;
+        // “投影字号要大” is a readability request, not a lock on every size.
+        if (preg_match('/[0-9]\s*(?:px|pt|磅|[号號]字)|字[号號].{0,5}\d|(?:保持|保留原|固定|锁定|鎖定|不[改变變]|勿[改动動]|不要(?:调|調|改|动|動)).{0,5}字[号號]|字[号號].{0,4}(?:不变|不變|照旧|照舊|固定|不[动動改]|保持|不要改)|(?:keep|fixed|unchanged|preserve).{0,15}font size|font size.{0,6}(?:\d|fixed|unchanged)/iu',$style)) $result['fixed_size']=true;
         foreach (preg_split('/[，,；;。\n]/u',$style) as $part) {
             if (preg_match('/不|别|別|避免|无需|不要|或者|可选|(?:no|not|avoid|without|or)\b/iu',$part)) continue;
             if (!preg_match('/表[头頭]|表格[颜顏]色/u',$style)&&preg_match('/(?:琥珀色?|橙[黄黃]色?)\s*(?:[强強][调調]|突出)\s*([\p{L}\d]{2,12}?)(?:[数數][据據]|指[标標]|表[现現]|$)/u',$part,$m)) $result['amber_target']=$m[1];
@@ -27,6 +28,7 @@ final class DesignReview
     public static function signals(array $slide,array $constraints=[]): array
     {
         $issues=array_merge(ArtDirection::inspect($slide),Composition::signals($slide));
+        if (DesignDirector::coveredDiagram($slide)) $issues[]='数据对象遮挡了标注图形';
         if (!Composition::dataFits($slide)) $issues[]='数据区域空间不足或重复绘制柱形';
         if (!empty($constraints['white'])&&strtolower($slide['background'])!=='#ffffff') $issues[]='背景不符合白底要求';
         $area=0;$titles=0;
@@ -55,7 +57,7 @@ final class DesignReview
 
     private static function cost(array $issues): int
     {
-        $hard=['前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足','数据区域空间不足或重复绘制柱形'];
+        $hard=['前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足','数据对象遮挡了标注图形','数据区域空间不足或重复绘制柱形'];
         $style=['背景不符合白底要求','标题不符合深蓝色要求','大面积底色覆盖了白底'];
         return 20*count(array_intersect($hard,$issues))+5*count(array_intersect($style,$issues))+count($issues);
     }
@@ -77,7 +79,7 @@ final class DesignReview
         $next=self::signals($after,$constraints);
         $introduced=array_values(array_diff($next,$prior));
         if (!$introduced) return [];
-        $hard=['前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足','数据区域空间不足或重复绘制柱形',
+        $hard=['前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足','数据对象遮挡了标注图形','数据区域空间不足或重复绘制柱形',
             '背景不符合白底要求','标题不符合深蓝色要求','大面积底色覆盖了白底'];
         return self::cost($next)>self::cost($prior)||array_intersect($hard,$introduced)?$introduced:[];
     }
@@ -336,7 +338,9 @@ final class DesignReview
     {
         foreach ($slide['objects'] as $o) if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['group'])||!empty($o['rotation'])) return 0;
         $trial=$slide;
-        $changed=empty($constraints['fixed_column'])?DesignDirector::balanceRow($trial):0;
+        $changed=DesignDirector::emptyAside($trial,$constraints);
+        $changed+=DesignDirector::captions($trial,$constraints);
+        $changed+=empty($constraints['fixed_column'])?DesignDirector::balanceRow($trial):0;
         $changed+=self::evidenceLayout($trial,$constraints)?:self::spread($trial,$constraints);
         if (!$changed&&empty($constraints['fixed_column'])) $changed=self::expandColumn($trial);
         if (!empty($constraints['plain'])) {
@@ -403,6 +407,7 @@ final class DesignReview
                 }
             }
         }
+        $changed+=DesignDirector::clearRules($trial);
         $changed+=self::legibility($trial,$constraints);
         $changed+=self::accent($trial,$constraints);
         if (!$changed) return 0;

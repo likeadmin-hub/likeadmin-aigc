@@ -137,7 +137,7 @@ TEXT;
     }
 
     /** A spoken response may arrive as bare sentences. Never infer a tool that writes. */
-    private static function normalizeAnswer(array $out,int $count): array
+    private static function normalizeAnswer(array $out,int $count,bool $question): array
     {
         if (!array_key_exists('tool',$out)&&!array_diff(array_keys($out),['sentences','message'])) {
             if (($count&&isset($out['sentences']))||is_string($out['message']??null)) $out['tool']='answer';
@@ -149,6 +149,11 @@ TEXT;
             $out['message']=implode("\n",array_map('trim',$lines));
         } elseif (isset($out['sentences'])) {
             unset($out['message']);
+        }
+        // A single classroom prompt sometimes arrives with an extra coaching sentence.
+        // Only strip a trailing invitation after an already complete, standalone question.
+        if ($question&&is_string($out['message']??null)&&preg_match('/^([^。！？!?]{2,}？)\s*(?:请|請|试着|試著|大家可以)[^。！？!?]+[。！]?$/u',trim($out['message']),$m)) {
+            $out['message']=$m[1];
         }
         return $out;
     }
@@ -407,7 +412,10 @@ TEXT;
                         "\n口播用可直接讲给听众的表达，遵守明确的称呼偏好。回答时必填 tool，格式为 " . Deck::encode(['tool'=>'answer','sentences'=>array_fill(0,$sentenceCount,'一句话')]).'，严格每项一句。':
                         '\n回答时必填 tool，格式为 {"tool":"answer","message":"直接答复"}。';
                     if (isset($input['live_snapshot'])) $system.="\n按顺序先返回 tool 再返回 message 或 sentences。接续前一条回答，直接回答本次追问，不要重新介绍整份文稿。";
-                    $out=self::normalizeAnswer($ask($system,self::compact($decision+$input)),$sentenceCount);
+                    $question=$sentenceCount===1&&preg_match('/提问|提問|开放式问题|開放式問題|访谈问题|訪談問題/u',$input['instruction']);
+                    if ($question) $system.="\n只给一个能直接说出口的问句，以问号结尾，不再追加引导语。";
+                    if (isset($input['live_snapshot'])) $system.="\n若问进度，区分已写入、暂存和正在设计的页面。暂存页不算已交付。";
+                    $out=self::normalizeAnswer($ask($system,self::compact($decision+$input)),$sentenceCount,$question);
                 } catch (InvalidArgumentException $e) {
                     // Only a completed but unparsable decision can be corrected in this budget.
                     if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
