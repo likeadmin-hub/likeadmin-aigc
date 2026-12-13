@@ -60,11 +60,16 @@ final class WorkPlan
             if ($entry['from']>$page) continue;
             $note=$entry['instruction'];
             $notes[]=$note;
-            if ($task['intent']==='evidence'||preg_match('/不要|禁止|避免|[别別]|不用|without|avoid/iu',$note)) continue;
-            if (preg_match('/[对對]比|[对對]照|compare|comparison/iu',$note)) $task['intent']='comparison';
-            elseif (preg_match('/步[骤驟]|流程|[时時][间間][轴軸]|sequence|timeline/iu',$note)) $task['intent']='sequence';
-            elseif (preg_match('/行动清单|行動清單|行动项|checklist/iu',$note)) $task['intent']='action';
-            elseif (preg_match('/大字|结论先行|結論先行|headline/iu',$note)) $task['intent']='statement';
+            if ($task['intent']==='evidence') continue;
+            foreach (preg_split('/[，,；;。\n]/u',$note) as $clause) {
+                if (preg_match('/不要|禁止|避免|[别別]|不用|without|avoid/iu',$clause)) continue;
+                if (preg_match('/末[页頁]|最后一页|最後一頁|结尾|結尾|last slide/iu',$clause)&&$page!==count($c['plan']??[])) continue;
+                if (preg_match('/第\s*(\d+)\s*[页頁]/u',$clause,$n)&&(int)$n[1]!==$page) continue;
+                if (preg_match('/[对對]比|[对對]照|compare|comparison/iu',$clause)) $task['intent']='comparison';
+                elseif (preg_match('/步[骤驟]|流程|[时時][间間][轴軸]|sequence|timeline/iu',$clause)) $task['intent']='sequence';
+                elseif (preg_match('/行动清单|行動清單|行动项|checklist/iu',$clause)) $task['intent']='action';
+                elseif (preg_match('/大字|结论先行|結論先行|headline/iu',$clause)) $task['intent']='statement';
+            }
         }
         if ($notes) $task['layout_updates']=$notes;
         return $task;

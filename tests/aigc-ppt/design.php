@@ -291,3 +291,20 @@ $focus=['background'=>'#FFFFFF','objects'=>[
 $intent=DesignReview::constraints('白底、深蓝标题，琥珀色突出甲组数据。');
 check(DesignReview::style($focus,$intent)===2&&$focus['objects'][0]['fill']==='#12355B'&&
     $focus['objects'][1]['color']==='#995000'&&DesignReview::style($focus,$intent)===0,'keep an explicit emphasis on the requested subject instead of tinting every table heading');
+
+require_once "$root/app/common/service/app/aigc_ppt/WorkPlan.php";
+$tasks=['page_tasks'=>[['page'=>1,'intent'=>'opening'],['page'=>2,'intent'=>'statement'],['page'=>3,'intent'=>'statement']],
+    'guides'=>[['from'=>2,'instruction'=>'后续白底，末页用行动清单，不要装饰图形。']],'plan'=>[[],[],[]]];
+check(\app\common\service\app\aigc_ppt\WorkPlan::task($tasks,2)['intent']==='statement'&&
+    \app\common\service\app\aigc_ppt\WorkPlan::task($tasks,3)['intent']==='action','replan only the requested closing slide, even with a separate negative clause');
+$native=['background'=>'#FFFFFF','objects'=>[]];
+foreach (['协作试用剩下12人','按实际观察顺序','开始100人','创建64人','加入12人'] as $i=>$text) {
+    $native['objects'][]=['kind'=>'text','name'=>$i?'':'heading','text'=>$text,'fontSize'=>24,'color'=>'#12355B','box'=>[66,40+$i*110,1140,72],'object_id'=>'k'.$i];
+}
+$original=$native;
+$rules=DesignReview::constraints('白底，暖橙强调一个结论')+['intent'=>'opening','subheading'=>'按实际观察顺序'];
+check(DesignReview::style($native,$rules)>0&&$native['objects'][3]['box'][0]>650&&$native['objects'][4]['color']==='#B44712'&&
+    !ArtDirection::inspect($native)&&array_column($native['objects'],'text')===array_column($original['objects'],'text')&&
+    DesignReview::style($native,$rules)===0,'balance a left-heavy sequence and accent only the evidence matching the headline');
+$original['objects'][1]['manual_fields']=['text'];
+check(DesignReview::style($original,$rules)===0,'preserve hand edits during editorial balancing');

@@ -374,7 +374,7 @@ final class StudioWorker
                     if ($m['role']==='user') $facts.="\n".$m['text'];
                 }
                 $auto=!empty($p['auto_pages']);
-                $instructions=CreativeDirection::WRITE."\n为 plan 的每页加上 intent，按内容关系选择 opening、comparison、sequence、action、statement、evidence 之一。另返回 message，用一两句对用户说明本稿最重要的内容判断和原因，从听众需求出发，不报页数，不复述标题，不承诺未执行的动作，不描述设计参数或思考过程。";
+                $instructions=CreativeDirection::WRITE."\n表格页的短句要解释差异、意义或证据边界，不要把每一行数据再抄成一列。开场只说听众最应记住的判断，后页展开依据。为 plan 的每页加上 intent，按内容关系选择 opening、comparison、sequence、action、statement、evidence 之一。另返回 message，用一两句对用户说明本稿最重要的内容判断和原因，从听众需求出发，不报页数，不复述标题，不承诺未执行的动作，不描述设计参数或思考过程。";
                 if (!empty($c['replan'])) $instructions.="\n本轮根据 discussion 最后一条用户要求修订 previous_outline，明确的新要求优先于首次描述。严格遵守本次 pages。额外返回 change_note 字段，用一句话解释合并或调整了哪些信息，不声称已经生成幻灯片。";
                 $out=self::ask($r,'writing',$instructions,[
                     'brief'=>$brief,'pages'=>$count,'auto_pages'=>$auto,'material'=>$facts,'answer'=>$c['answer']??'','current_year'=>(int)date('Y')
@@ -426,6 +426,8 @@ final class StudioWorker
                 $task=WorkPlan::task($c,$i+1);
                 $style=$brief['style'];
                 $rules=$c['constraints']??[];
+                $rules['intent']=$task['intent'];
+                $rules['subheading']=$page['summary']??'';
                 foreach ($task['layout_updates']??[] as $update) {
                     $style.="\n".$update;
                     if (preg_match('/深色|黑底|暗色|dark/iu',$update)) unset($rules['white'],$rules['navy']);
@@ -450,7 +452,7 @@ final class StudioWorker
                     if ($page['rows']) $layoutInput['data_rule']='数据由原生对象承载，不再用 shape 模拟额外的柱形。';
                     $layoutInput['required_keys']=array_merge(array_keys($refs),array_keys($layoutInput['media']));
                     $layoutInput['requirement']='对象数组第一项逐字使用 required_keys 中的键。示例 ["t1",64,48,1120,128,56,"#122333",700,"left","sans"]。不得把文字本身当键。';
-                    $out=self::ask($r,'layout',Composition::RULES."\npage_task 的 intent 决定阅读路径。layout_updates 是后续页排版的新要求，冲突时以后者为准。只作用于版式，不能当作数据或新文案。required_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
+                    $out=self::ask($r,'layout',Composition::RULES."\npage_task 的 intent 决定阅读路径。开场优先用大标题、关键信息和有意义的留白，不要无意义的圆、菱形和箭头占位。投影时标题建议至少44px，正文建议至少26px，保证阅读顺序，避免整组文案堆在左侧。layout_updates 是后续页排版的新要求，冲突时以后者为准。只作用于版式，不能当作数据或新文案。required_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
                 } catch (InvalidArgumentException $e) {
                     if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
                     $out=[];
@@ -741,7 +743,8 @@ final class StudioWorker
         if ($verify) $input+=['prior'=>$draft['note'],'changes'=>$draft['changes']];
         $screens=[];
         foreach ($slides as $slide) $screens[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$slide);
-        $out=self::ask($r,'vision',$verify?VisualCheck::VERIFY:VisualCheck::CHECK,$input,1800,[],[],$screens);
+        $guidance="\npage_guidance 是从指定页开始的追加排版要求，不影响之前页面。检查内容重心、阅读顺序、表格和结论的关系，优先去掉无意义的装饰。";
+        $out=self::ask($r,'vision',($verify?VisualCheck::VERIFY:VisualCheck::CHECK).$guidance,$input,1800,[],[],$screens);
         $note=trim(Deck::text($out['note']??'',800));
         if (is_array($out['rebuild']??null)) $out['changes']??=[];
         if ($note===''||($verify?!is_bool($out['accept']??null):!is_array($out['changes']??null))) {

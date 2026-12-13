@@ -13,10 +13,13 @@ final class DesignReview
         foreach (preg_split('/[，,；;。\n]/u',$style) as $part) {
             if (preg_match('/不|别|別|避免|无需|不要|或者|可选|(?:no|not|avoid|without|or)\b/iu',$part)) continue;
             if (!preg_match('/表[头頭]|表格[颜顏]色/u',$style)&&preg_match('/(?:琥珀色?|橙[黄黃]色?)\s*(?:[强強][调調]|突出)\s*([\p{L}\d]{2,12}?)(?:[数數][据據]|指[标標]|表[现現]|$)/u',$part,$m)) $result['amber_target']=$m[1];
+            if (preg_match('/(?:暖橙|橘色|橙色|warm orange).*(?:[强強][调調]|突出|accent|highlight)/iu',$part)) $result['highlight']='#B44712';
             if (preg_match('/强调|強調|点缀|點綴|accent|highlight/iu',$part)) $result['accent']=true;
             if (preg_match('/白底|白色背景|白色底|white background/iu',$part)) $result['white']=true;
             if (preg_match('/深蓝(?:色)?(?:大|主)?标题|深藍(?:色)?(?:大|主)?標題|navy (?:headings?|titles?)/iu',$part)) $result['navy']=true;
         }
+        if (preg_match('/(?:无|無|不要|不加|去[掉除]|避免|不用|禁用)(?:任何|多余的)?[装裝][饰飾]|no decorations/iu',$style)) $result['plain']=true;
+        if (preg_match('/单栏|單欄|左侧留白|右侧留白|single column/iu',$style)) $result['fixed_column']=true;
         return $result;
     }
 
@@ -131,11 +134,93 @@ final class DesignReview
         return $changed;
     }
 
+    /** Measure occupied text, not empty space inside a wide text box. Only rebalance
+     * a short, single reading sequence; leave illustrations and designed groups alone. */
+    private static function spread(array &$slide,array $rules): int
+    {
+        $intent=$rules['intent']??'';
+        if (!empty($rules['fixed_column'])||!in_array($intent,['opening','action','sequence','statement','comparison'],true)) return 0;
+        $ids=[];$head=$sub=null;$rulesOnly=[];$maxRight=0;
+        foreach ($slide['objects'] as $i=>$o) {
+            [$x,$y,$w,$h]=$o['box'];
+            if ($o['kind']==='shape'&&($o['geometry']??'rect')==='rect'&&!isset($o['points'])&&min($w,$h)<=6&&($o['name']??'')!=='配图') {
+                $rulesOnly[]=$i;continue;
+            }
+            if ($o['kind']!=='text'||str_contains($o['text'],"\n")||($o['align']??'left')!=='left') return 0;
+            if (($o['name']??'')==='heading') { $head=$i;continue; }
+            if ($o['text']===($rules['subheading']??'')) { $sub=$i;continue; }
+            if ($x>260||mb_strwidth($o['text'])>42) return 0;
+            $maxRight=max($maxRight,$x+min($w,mb_strwidth($o['text'])*.6*($o['fontSize']??28)));
+            $ids[$i]=$y;
+        }
+        if ($head===null||$sub===null||$maxRight>710||count($ids)<2||count($ids)>5||count($rulesOnly)>6) return 0;
+        asort($ids);
+        $n=count($ids);
+        $trial=$slide;
+        $opening=$intent==='opening';
+        $positions=[$head=>$opening?[74,138,568,258,66]:[72,62,1136,120,60],
+            $sub=>$opening?[76,428,544,126,30]:[74,239,426,240,40]];
+        $step=$opening?floor(520/$n):floor(416/$n);
+        foreach (array_keys($ids) as $j=>$i) {
+            $positions[$i]=$opening?[710,102+$j*$step,498,$step-22,46]:[552,235+$j*$step,642,$step-18,36];
+        }
+        foreach ($positions as $i=>$geometry) {
+            $o=$trial['objects'][$i];
+            $o['box']=array_slice($geometry,0,4);
+            $o['fontSize']=$geometry[4];
+            $o['bold']=$i===$head||($i===$sub&&!$opening)||($opening&&$i===array_key_last($ids));
+            ArtDirection::fitText($o);
+            if ($o['fontSize']<($i===$head?44:26)) return 0;
+            $trial['objects'][$i]=$o;
+        }
+        // Reuse only the existing separator lines, maintaining all text IDs and ordering.
+        foreach ($rulesOnly as $j=>$i) {
+            if (!empty($rules['plain'])||$j>=$n) { unset($trial['objects'][$i]);continue; }
+            $trial['objects'][$i]['box']=$j===0?($opening?[667,90,2,520]:[72,196,1136,2]):
+                ($opening?[710,89+$j*$step,498,2]:[552,222+$j*$step,642,2]);
+        }
+        $trial['objects']=array_values($trial['objects']);
+        if (ArtDirection::inspect($trial)||self::regression($slide,$trial,$rules)) return 0;
+        $slide=$trial;
+        return count($positions)+count($rulesOnly);
+    }
+
+    private static function accent(array &$trial,array $rules): int
+    {
+        if (empty($rules['highlight'])) return 0;
+        $targets=[];$numbers=[];
+        foreach ($trial['objects'] as $o) if (($o['name']??'')==='heading') {
+            preg_match_all('/\d+(?:\.\d+)?%?/u',$o['text'],$m);
+            $numbers=$m[0];
+        }
+        foreach ($trial['objects'] as $i=>$o) {
+            if ($o['kind']!=='text'||($o['name']??'')==='heading') continue;
+            if (strcasecmp($o['color']??'',$rules['highlight'])===0) return 0;
+            if (ArtDirection::contrast(ArtDirection::surfaceAt($trial,$i),$rules['highlight'])<4.5) continue;
+            preg_match_all('/\d+(?:\.\d+)?%?/u',$o['text'],$m);
+            $targets[$i]=array_intersect($numbers,$m[0])?3:($o['text']===($rules['subheading']??'')?2:($m[0]?1:0));
+        }
+        if (!$targets||!max($targets)) return 0;
+        $best=array_search(max($targets),$targets,true);
+        $trial['objects'][$best]['color']=$rules['highlight'];
+        return 1;
+    }
+
     /** Preserve all copy, order and user work. Do not recolor a heading on a dark panel. */
     public static function style(array &$slide,array $constraints): int
     {
         foreach ($slide['objects'] as $o) if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['group'])||!empty($o['rotation'])) return 0;
-        $trial=$slide;$changed=self::expandColumn($trial);
+        $trial=$slide;
+        $changed=self::spread($trial,$constraints);
+        if (!$changed&&empty($constraints['fixed_column'])) $changed=self::expandColumn($trial);
+        if (!empty($constraints['plain'])) {
+            foreach ($trial['objects'] as $i=>$o) {
+                if ($o['kind']!=='shape'||($o['name']??'')==='配图'||isset($o['points'])) continue;
+                [$x,$y,$w,$h]=$o['box'];
+                if (min($w,$h)<=6) { unset($trial['objects'][$i]);++$changed; }
+            }
+            $trial['objects']=array_values($trial['objects']);
+        }
         if (!empty($constraints['white'])&&strtolower($trial['background'])!=='#ffffff') {
             $trial['background']='#ffffff';++$changed;
         }
@@ -190,6 +275,7 @@ final class DesignReview
                 }
             }
         }
+        $changed+=self::accent($trial,$constraints);
         if (!$changed) return 0;
         $changed+=StudioCheck::repair($trial);
         if (self::regression($slide,$trial,$constraints)) return 0;
