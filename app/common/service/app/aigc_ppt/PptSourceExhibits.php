@@ -342,6 +342,20 @@ final class PptSourceExhibits
                 if (!preg_match('/hidden|absolute|invisible/',$node->getAttribute('class'))) $slots['table'][]=[$node,null];
             }
         }
+        // Two flexible columns may use the same flex-1 utility. A framed
+        // data card and a separate centered plotting area disambiguate them.
+        if (!$hasTable && empty($anchors['table']) && empty($slots['table']) && count($slots['chart'] ?? [])===2) {
+            $cards=$plots=[];
+            foreach ($slots['chart'] as $slot) {
+                $class=$slot[0]->getAttribute('class');
+                if (preg_match('/\b(?:border|shadow-|rounded-)/',$class) && str_contains($class,'overflow-hidden')) $cards[]=$slot;
+                elseif (preg_match('/\b(?:relative|items-center|justify-center)\b/',$class)) $plots[]=$slot;
+            }
+            if (count($cards)===1 && count($plots)===1) {
+                $slots['chart']=$plots;
+                $slots['table']=$cards;
+            }
+        }
         $slots=$anchors+$slots;
         foreach (['chart'=>!$hasChart,'table'=>!$hasTable] as $kind=>$needed) {
             if (!$needed) continue;
@@ -368,7 +382,11 @@ final class PptSourceExhibits
             }
             $table->appendChild($tr);
         }
-        $tableSlot->setAttribute('class',trim((string)preg_replace('/(?:^|\s)overflow-hidden(?=\s|$)/',' ',$tableSlot->getAttribute('class'))));
+        $class=trim((string)preg_replace('/(?:^|\s)overflow-hidden(?=\s|$)/',' ',$tableSlot->getAttribute('class')));
+        if (preg_match('/(?:^|\s)flex-col(?:\s|$)/',$class) && str_contains($class,'flex-1') && !str_contains($class,'justify-')) {
+            $class.=' justify-center';
+        }
+        $tableSlot->setAttribute('class',$class);
         foreach (iterator_to_array($xpath->query('./p[not(*) and not(normalize-space())]',$tableSlot)) as $empty) {
             if ($empty!==$next) $tableSlot->removeChild($empty);
         }

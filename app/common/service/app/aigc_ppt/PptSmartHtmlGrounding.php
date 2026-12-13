@@ -189,9 +189,9 @@ REGEX;
             $line = trim($node->textContent);
             if (str_contains($facts,self::canonical($line))) continue;
             $meta = preg_match('~^(?:(?:数据)?来源|出处|状态|汇报人|内部资料|请勿外传|保密级别|仅供内部|prepared (?:for|by)|confidential|source\s*:)~iu',$line);
-            $meta = $meta || ($strict && preg_match('/(?:^|[|·，。；]\s*)(?:内部资料|保密|仅供内部|数据来源[：:]|注[：:])/u',$line));
+            $meta = $meta || ($strict && preg_match('/(?:^|[|·，。；]\s*)(?:内部(?:资料|简报|报告|文件)|保密|仅供内部|数据来源[：:]|注[：:])/u',$line));
             $foreign = $chinese && preg_match('/^[a-z]+(?:[\s-]+[a-z]+)+$/iuD',$line);
-            $extra = $strict && (preg_match('/(?:以应对|从而|以便|旨在|预计|(?:提升|提高|改善|增强|优化|降低|减少).{1,22}(?:体验|效率|成本|质量|水平|准确性|风险)|计划中|待执行|将(?:在|根据|于)|针对.{1,30}需求|下(?:月|周|季度).{0,16}(?:反馈|实施|发布))/u',$line)
+            $extra = $strict && (preg_match('/(?:以应对|从而|以便|旨在|预计|(?:明显|显著|快速|大幅|持续)(?:上升|下降|增长|减少|下滑)|基于当前.{1,12}(?:情况|状况)|(?:提升|提高|改善|增强|优化|降低|减少).{1,22}(?:体验|效率|成本|质量|水平|准确性|风险)|计划中|待执行|将(?:在|根据|于)|针对.{1,30}需求|下(?:月|周|季度).{0,16}(?:反馈|实施|发布))/u',$line)
                 || (mb_strlen($line)>22 && preg_match('/[。！？]$/uD',$line)));
             if (!$meta && !$foreign && !$extra) continue;
             if ($meta && preg_match('/[:：]\s*$/u',$line)) {

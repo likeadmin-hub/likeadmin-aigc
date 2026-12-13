@@ -12,6 +12,12 @@ $check(str_contains($smart,'[73,106]') && str_contains($smart,'[58,94]'));
 $check(PptSmartHtmlGrounding::apply($smart,$source,1,$instructions)===$smart);
 $check(!str_contains(PptSmartHtmlGrounding::apply($html,$source."\n\n".$source,1,$instructions),'<canvas'));
 $check(!str_contains(PptSmartHtmlGrounding::apply($html,str_replace('件','时',$source)."\n\n".$source,1,$instructions),'<table'));
+$panels=str_replace(['class="flex-1"','class="border rounded-lg overflow-hidden"'],
+    ['class="flex-1 relative items-center"','class="flex-1 border rounded-lg overflow-hidden flex flex-col"'],$html);
+$both=PptSmartHtmlGrounding::apply($panels,$source,1,$instructions);
+$check(substr_count($both,'<canvas')===1 && substr_count($both,'<table')===1);
+$ambiguous=str_replace('border rounded-lg overflow-hidden','relative justify-center',$panels);
+$check(!str_contains(PptSmartHtmlGrounding::apply($ambiguous,$source,1,$instructions),'<canvas'));
 $layout=['elements'=>[
     ['type'=>'chart','series'=>[['name'=>'入库（件）','values'=>[73,106]]],'categories'=>['春季','秋季']],
     ['type'=>'text','size'=>['width'=>440,'height'=>84],'runs'=>[['text'=>'入库（件）春季为73，秋季为106。']]],

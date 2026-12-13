@@ -113,6 +113,7 @@ final class PptStudio
             $project = Db::name(self::TABLE)->where($where)->lock(true)->find();
             if (!$project || (int)$project['delete_time'] !== 0) throw new InvalidArgumentException('项目不存在，请重新创建');
             if ($created) {
+                if (!$chooseTemplate) $options['draft_review_attempt']=1;
                 PptWorkflow::put((int)$project['id'], $options);
                 if (!$chooseTemplate) self::enqueue((int)$project['id'], 1);
             }
@@ -210,6 +211,7 @@ final class PptStudio
                 'outline'=>$smart?'[]':self::json($outline),'attempt'=>1,
                 'status'=>$smart?'pending':'success','stage'=>$smart?'render':'outline','create_time'=>time(),'update_time'=>time(),
             ]);
+            if ($smart) $options['draft_review_attempt']=1;
             PptWorkflow::put($copy,$options);
             if (!$smart) return self::render($tenant,$user,$copy,1,$outline);
             self::enqueue($copy,1);
@@ -559,6 +561,9 @@ final class PptStudio
                 } elseif ($repairStandard && $imageLimit) {
                     throw new InvalidArgumentException('此版式需要可用的配图商品');
                 }
+            }
+            if ($standard && ($options['page_format'] ?? '')===PptCatalogSlide::FORMAT) {
+                $options['draft_review_attempt']=$revision+1;
             }
             $options['edit_instruction'] = PptDeck::text($instruction,800);
             PptWorkflow::put($id,$options);
@@ -1593,6 +1598,8 @@ final class PptStudio
                 }
             }
             $options['image_warning_count'] = $failed;
+            // This worker has already applied the current evidence checks.
+            unset($options['draft_review_attempt']);
             if ($phase === 'smart_assets') {
                 $previousPhase = $options['smart_run']['previous_phase'] ?? '';
                 unset($options['smart_run'], $options['auto_images']);
@@ -1943,6 +1950,26 @@ final class PptStudio
         if ($lock) $query->lock(true);
         $project = $query->find();
         if (!$project || $tenant <= 0 || $user <= 0) throw new InvalidArgumentException('项目不存在或无权访问');
+        // A long-running worker can finish with an earlier generation pipeline.
+        // Apply the same projection on read and under the first edit lock, so
+        // previous-value comparisons and chart paths agree with the editor.
+        if ($project['stage']==='render' && $project['status']==='success' && $project['phase']==='') {
+            $options=PptWorkflow::get($id);
+            if (PptDraftReview::pending($project,$options)) {
+                $before=self::decode($project['slides']);
+                $slides=PptDraftReview::apply($before,$project['source'],$options);
+                if ($slides!==$before) {
+                    $project['slides']=self::json($slides);
+                    // GET stays read-only. A mutation may enqueue a follow-up job
+                    // that must see the same stored draft as the current request.
+                    if ($lock) self::update($id,(int)$project['attempt'],['slides'=>$project['slides']]);
+                }
+                if ($lock) {
+                    unset($options['draft_review_attempt']);
+                    PptWorkflow::updateOptions($id,$options);
+                }
+            }
+        }
         return $project;
     }
 
