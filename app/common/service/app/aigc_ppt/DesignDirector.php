@@ -7,7 +7,7 @@ final class DesignDirector
 {
     public const DIRECT='按实际受众和任务定设计语言，选两个真正不同的构图方向，给出具体取舍。每页 pages 增加 family，从 focal、split、steps、matrix、comparison、evidence、illustration 中选。标题和网格要形成秩序，但不要把每页都做成同一种卡片。禁止在 reason 或 note 中直接引用内置字段名。';
     public const LAYOUT='director 指定本页的阅读任务、全稿已出现的版式与相邻页层级。按内容设计两个区别明显的候选布局，避免仅换颜色。构图要有明确的视觉主体，勿强塞卡片。标题、正文、图示要有层级，有意义的留白可保留，整页压在一个角落则必须调整。数据、素材、用户原话和 required_keys 优先。';
-    public const REVIEW='全稿缩略信息用于对照不同页面的节奏与层级，只评价截图中实际可见的页面。检查相邻页是否重复、标题是否换行生硬、主次是否清楚、图表是否有阅读空间。列表、分节和封面允许不同重心。页码一定读取 numbers 而非图片次序。输出意见时用「本页」「排版要求」等自然用语，不要透露输入字段名称或技术术语。';
+    public const REVIEW='全稿缩略信息用于对照不同页面的节奏与层级，只评价截图中实际可见的页面。检查相邻页是否重复、标题是否换行生硬、主次是否清楚、图表是否有阅读空间。列表、分节和封面允许不同重心。图片顺序和文稿页码不同。只用 pages 中每张图的 page 指定重排页码，建议写清实际页码。输出意见时用「本页」「排版要求」等自然用语，不要透露输入字段名称或技术术语。';
 
     public static function map(array $c,array $out): array
     {
@@ -52,6 +52,64 @@ final class DesignDirector
             default=>'依据内容长短组织不等宽区域，保持视觉重心和对齐关系。'
         };
         return ['family'=>$family,'focus'=>$focus,'neighbors'=>$neighbors,'requested_style'=>$task['layout_updates']??[]];
+    }
+
+    /**
+     * Rebalance a generated row only when identical pale panels clearly contain
+     * groups of copy and one or more siblings have been left completely empty.
+     * Refuse diagrams, full-bleed art, mixed shapes or intersecting content.
+     */
+    public static function balanceRow(array &$slide): int
+    {
+        $panels=[];$groups=[];$key=null;
+        foreach ($slide['objects'] as $i=>$o) {
+            if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['rotation'])||
+                !empty($o['group'])||!empty($o['source'])||isset($o['points'])) return 0;
+            if ($o['kind']==='text') continue;
+            [$x,$y,$w,$h]=$o['box'];
+            if ($o['kind']!=='shape'||($o['name']??'')==='配图'||($o['geometry']??'rect')!=='rect') return 0;
+            if (min($w,$h)<=6) continue;
+            if ($w<220||$h<100||empty($o['fill'])||ArtDirection::contrast('#FFFFFF',$o['fill'])>1.6) return 0;
+            $spec=[$y,$w,$h,$o['fill'],$o['radius']??0,$o['opacity']??100];
+            if ($key!==null&&$spec!==$key) return 0;
+            $key=$spec;
+            $panels[$i]=$x;
+        }
+        if (count($panels)<3) return 0;
+        asort($panels,SORT_NUMERIC);
+        [$y,$w,$h]=$key;
+        $end=0;
+        foreach ($panels as $i=>$x) {
+            if ($x<$end) return 0;
+            $end=$x+$w;
+            foreach ($slide['objects'] as $j=>$o) {
+                if (isset($panels[$j])) continue;
+                [$a,$b,$c,$e]=$o['box'];
+                if ($b>=$y+$h||$b+$e<=$y) continue;
+                if ($o['kind']!=='text') return 0;
+                if ($a>=$end||$a+$c<=$x) continue;
+                if ($j<$i||$a<$x||$a+$c>$end||$b<$y||$b+$e>$y+$h) return 0;
+                $groups[$i][]=$j;
+            }
+        }
+        $n=count($groups);
+        if ($n<2||$n===count($panels)) return 0;
+        $start=reset($panels);
+        $gap=(end($panels)-$start-$w*(count($panels)-1))/(count($panels)-1);
+        $width=(int)floor(($end-$start-$gap*($n-1))/$n);
+        $trial=$slide;$col=0;
+        foreach ($panels as $i=>$x) {
+            if (!isset($groups[$i])) { unset($trial['objects'][$i]);continue; }
+            $delta=(int)round($start+$col++*($width+$gap)-$x);
+            foreach ([$i,...$groups[$i]] as $j) {
+                $trial['objects'][$j]['box'][0]+=$delta;
+                $trial['objects'][$j]['box'][2]+=$width-$w;
+            }
+        }
+        $trial['objects']=array_values($trial['objects']);
+        if (DesignReview::regression($slide,$trial)) return 0;
+        $slide=$trial;
+        return count($panels);
     }
 
     /** Measure visible content rather than decoration, using percentages of the 1280 x 720 canvas. */

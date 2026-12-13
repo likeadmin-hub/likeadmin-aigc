@@ -426,3 +426,21 @@ foreach (['下一步先验证“在哪一步、什么情况下停下”','先补
 }
 $rule=['white'=>true,'intent'=>'action','subheading'=>'先补证据，再决定要改什么。'];
 check(DesignReview::style($compressed,$rule)>0&&DesignDirector::profile($compressed)['layout']==='columns-4'&&!ArtDirection::inspect($compressed),'reconcile long titles and list hierarchy when distributing a closing slide');
+
+$cards=['background'=>'#FFFFFF','objects'=>[]];
+foreach ([64,460,856] as $i=>$x) {
+    $cards['objects'][]=['kind'=>'shape','box'=>[$x,260,360,196],'fill'=>'#FDFBF7'];
+    if ($i!==1) $cards['objects'][]=['kind'=>'text','box'=>[$x+24,284,312,64],'text'=>'结论'.$i,'fontSize'=>26,'color'=>'#12355B'];
+}
+$safe=$cards;$safe['objects'][1]['locked']=true;
+check(DesignDirector::balanceRow($safe)===0,'never rebalance a locked panel');
+check(DesignDirector::balanceRow($cards)===3&&array_column($cards['objects'],'text')===['结论0','结论2']&&
+    $cards['objects'][2]['box']===[658,260,558,196]&&DesignDirector::balanceRow($cards)===0,'redistribute intact text groups across an orphan middle card exactly once');
+$demo=['title'=>'观察','summary'=>'','blocks'=>[],'notes'=>'','evidence'=>'','rows'=>[['对象','观察'],['敞口杯',''],['有盖杯','']]];
+$bad=['background'=>'#FFFFFF','objects'=>[['title',64,48,800,96,54,'#12355B',700,'left'],['data',64,680,1152,40,'table','#305060',20]]];
+$good=$bad;$good['objects'][1][2]=210;$good['objects'][1][4]=330;
+$choice=ArtDirection::compose([$bad,$good],$demo,false);
+check(end($choice['slide']['objects'])['box'][3]===330,'a small nonnumeric experiment table may never be cropped at the foot of the slide');
+$ctx=['cursor'=>1,'plan'=>[[],[],[],[]],'guides'=>[['from'=>2,'instruction'=>'第三页优先排版，左右对比，末页行动清单']]];
+PptPlanner::init($ctx,[]);PptPlanner::schedule($ctx);
+check(PptPlanner::page($ctx)===3&&!isset(\app\common\service\app\aigc_ppt\WorkPlan::task($ctx,2)['layout_updates']),'Chinese ordinal guidance does not steer unrelated pages');

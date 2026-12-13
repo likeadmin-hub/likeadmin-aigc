@@ -55,6 +55,16 @@ final class WorkPlan
         return $tasks;
     }
 
+    private static function pageNumber(string $value): int
+    {
+        if (ctype_digit($value)) return (int)$value;
+        $digits=array_flip(mb_str_split('零一二三四五六七八九'));
+        $digits['两']=$digits['兩']=2;
+        if (!str_contains($value,'十')) return $digits[$value]??0;
+        [$tens,$ones]=explode('十',$value,2);
+        return ($digits[$tens]??1)*10+($digits[$ones]??0);
+    }
+
     /** Only layout choices are revisable here. Copy, data, page counts and paid capabilities stay fixed. */
     public static function task(array $c,int $page): array
     {
@@ -71,8 +81,8 @@ final class WorkPlan
                 // Carry scope through a list of instructions until another explicit target.
                 if (preg_match('/末[页頁]|最后一页|最後一頁|结尾|結尾|last slide/iu',$clause)) {
                     $applies=$page===count($c['plan']??[]);
-                } elseif (preg_match('/第\s*(\d+)\s*[页頁]|\bslide\s*(\d+)/iu',$clause,$n)) {
-                    $applies=(int)($n[2]??$n[1])===$page;
+                } elseif (preg_match('/第\s*(\d+|[一二两兩三四五六七八九]?十[一二三四五六七八九]?|[一二两兩三四五六七八九])\s*[页頁]|\bslide\s*(\d+)/iu',$clause,$n)) {
+                    $applies=self::pageNumber($n[2]??$n[1])===$page;
                 } elseif (preg_match('/后[续面]|後[續面]|所有[页頁]|每[页頁]|整[稿套]|接下[来來]|all slides|remaining/iu',$clause)) {
                     $applies=true;
                 }

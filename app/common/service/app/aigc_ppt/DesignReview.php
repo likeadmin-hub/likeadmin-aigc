@@ -336,7 +336,8 @@ final class DesignReview
     {
         foreach ($slide['objects'] as $o) if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['group'])||!empty($o['rotation'])) return 0;
         $trial=$slide;
-        $changed=self::evidenceLayout($trial,$constraints)?:self::spread($trial,$constraints);
+        $changed=empty($constraints['fixed_column'])?DesignDirector::balanceRow($trial):0;
+        $changed+=self::evidenceLayout($trial,$constraints)?:self::spread($trial,$constraints);
         if (!$changed&&empty($constraints['fixed_column'])) $changed=self::expandColumn($trial);
         if (!empty($constraints['plain'])) {
             foreach ($trial['objects'] as $i=>$o) {

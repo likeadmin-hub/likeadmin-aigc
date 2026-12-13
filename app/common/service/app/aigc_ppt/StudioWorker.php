@@ -467,7 +467,7 @@ final class StudioWorker
                     if ($page['rows']) $layoutInput['data_rule']='数据由原生对象承载，不再用 shape 模拟额外的柱形。';
                     $layoutInput['required_keys']=array_merge(array_keys($refs),array_keys($layoutInput['media']));
                     $layoutInput['requirement']='对象数组第一项逐字使用 required_keys 中的键。示例 ["t1",64,48,1120,128,56,"#122333",700,"left","sans"]。不得把文字本身当键。';
-                    $out=self::ask($r,'layout',Composition::RULES."\n".DesignDirector::LAYOUT."\npage_task 的 intent 决定阅读路径。开场优先用大标题、关键信息和有意义的留白，不要无意义的圆、菱形和箭头占位。投影时标题建议至少44px，正文建议至少26px，保证阅读顺序，避免整组文案堆在左侧。layout_updates 是后续页排版的新要求，冲突时以后者为准。只作用于版式，不能当作数据或新文案。required_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
+                    $out=self::ask($r,'layout',Composition::RULES."\n".DesignDirector::LAYOUT."\npage_task 的 intent 决定阅读路径。开场优先用大标题、关键信息和有意义的留白，不要无意义的圆、菱形和箭头占位。投影时标题建议至少44px，正文建议至少26px，保证阅读顺序，避免整组文案堆在左侧。layout_updates 是后续页排版的新要求，冲突时以后者为准。只作用于版式，不能当作数据或新文案。required_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象，表格包含表头每行至少预留 42 像素，表格要完整可见，不要挤到页脚。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
                 } catch (InvalidArgumentException $e) {
                     if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
                     $out=[];
@@ -663,8 +663,8 @@ final class StudioWorker
                 $proofs[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$frame);
             }
             try {
-                $verdict=self::ask($r,'vision',Composition::JUDGE."\n".DesignDirector::REVIEW,[
-                    'frames'=>$frames,'numbers'=>[$i+1],'director'=>$manual?[]:DesignDirector::instruction($c,$i+1),'instruction'=>$manual?$c['instruction']:$c['reflow_note'],
+                $verdict=self::ask($r,'vision',Composition::JUDGE."\n图片是同一页的不同方案，只按 frames 的 index 编号选择，禁止用页码当编号。不要透露字段名。",[
+                    'frames'=>$frames,'page'=>$i+1,'director'=>$manual?[]:DesignDirector::instruction($c,$i+1),'instruction'=>$manual?$c['instruction']:$c['reflow_note'],
                     'direction'=>$c['design']['direction']??[],'language'=>$b['brief']['language'],'user_style'=>$style
                 ],900,[],[],$proofs);
             } catch (InvalidArgumentException $e) {
@@ -755,8 +755,10 @@ final class StudioWorker
             $numbers=$draft['numbers']??$numbers;
             if (!empty($c['reflow'])) $next='reflow';
         }
+        $pages=VisualCheck::pages($slides);
+        foreach ($numbers as $i=>$n) $pages[$i]['page']=$n;
         $input=['language'=>$b['brief']['language'],'direction'=>$c['direction'],'story'=>array_column($c['plan'],'title'),
-            'numbers'=>$numbers,'pages'=>VisualCheck::pages($slides),
+            'numbers'=>$numbers,'pages'=>$pages,
             'deck_profiles'=>$c['rhythm']??[],'families'=>$c['director']??[],
             'page_guidance'=>$c['guides']??[],'user_style'=>$b['brief']['style']??'','design_checks'=>array_map(static fn($s)=>DesignReview::signals($s,$c['page_constraints'][$s['slide_id']]??$c['constraints']??[]),$slides)];
         if ($feedback!=='') $input['previous_rejection']=$feedback;

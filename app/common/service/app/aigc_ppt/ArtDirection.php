@@ -264,8 +264,9 @@ final class ArtDirection
             $objects[]=[$key,66,$top,$width,$step-12,$size,$ink,$key==='summary'?700:400,'left'];
             $top+=$step;
         }
-        if ($data) $objects[]=['data',588,178,628,$photo?259:470,'table','#304863',20];
-        if ($photo) $objects[]=['photo',588,$data?458:166,628,$data?205:494];
+        $height=$photo?max(259,(int)ceil(count($page['rows']??[])*26)):470;
+        if ($data) $objects[]=['data',588,178,628,$height,'table','#304863',20];
+        if ($photo) $objects[]=['photo',588,$data?199+$height:166,628,$data?464-$height:494];
         $layout=self::compose([['background'=>$paper,'objects'=>$objects]],$page,$photo,$image);
         if (array_intersect($layout['warnings'],['文字可能溢出','内容可能重叠','文字对比度不足'])) {
             throw new InvalidArgumentException('设计稿缺少已确认的内容、图位或有效坐标');
@@ -331,7 +332,7 @@ final class ArtDirection
             } catch (\Throwable) { continue; }
             $slide=Composition::fitGaps($slide);
             $warnings=self::inspect($slide);
-            if (Composition::obscured($slide)||(!empty($p['native_chart'])&&!Composition::dataFits($slide))) continue;
+            if (Composition::obscured($slide)||($data&&!Composition::dataFits($slide))) continue;
             if ($constraints!==null) {
                 $repairs=DesignReview::style($slide,$constraints)+StudioCheck::repair($slide);
                 $warnings=self::inspect($slide);

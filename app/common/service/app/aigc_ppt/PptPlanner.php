@@ -103,7 +103,12 @@ final class PptPlanner
                 min(30,(int)($c['local_repairs'][$id]??0))+(!empty($c['plan'][$i]['rows'])?8:0);
         }
         arsort($priority,SORT_NUMERIC);
-        $c['agenda']['checks']=array_keys($priority);
+        // Prioritize high-risk batches, but present each set to vision in reading order.
+        $c['agenda']['checks']=[];
+        foreach (array_chunk(array_keys($priority),VisualCheck::BATCH) as $batch) {
+            sort($batch,SORT_NUMERIC);
+            array_push($c['agenda']['checks'],...$batch);
+        }
         ++$c['agenda']['version'];
     }
 
