@@ -122,3 +122,9 @@ $copy=$inkTest;
 check(\app\common\service\app\aigc_ppt\StudioCheck::repair($inkTest)===1&&$inkTest['objects'][0]['color']!=='#FFFFFF'&&
     array_slice($inkTest['objects'],1)===array_slice($copy['objects'],1),'repair contrast without touching manual and locked text');
 check(\app\common\service\app\aigc_ppt\StudioCheck::repair($inkTest)===0,'native repair converges');
+
+$go=['prompt'=>'给门店经理讲三分钟，做三页，数据如上，不要图片，直接做'];
+check(CreativeDirection::direct($go,[]),'explicit complete brief skips a billable routing call');
+check(!CreativeDirection::direct($go,['collaboration'=>true])&&!CreativeDirection::direct(['review_plan'=>true]+$go,[])
+    &&!CreativeDirection::direct(['prompt'=>'如果我同意，直接做'],[])&&!CreativeDirection::direct(['prompt'=>'只讨论这份报告，直接做'],[])
+    &&!CreativeDirection::direct(['prompt'=>'不要直接做'],[]),'ambiguous requests, conditions and review mode still use routing');

@@ -307,6 +307,10 @@ final class StudioWorker
                     $read=self::ask($r,'document','按顺序识别画面可见文字和品牌风格。返回 {"facts":"可核对内容"}。',[],2500,$c['images']);
                     $c['facts'].="\n".Deck::text($read['facts']??'',5000);
                 }
+                if (empty($c['replan'])&&empty($c['active_update'])&&CreativeDirection::direct($brief,$p)) {
+                    Collaboration::record($c,'direct_plan');
+                    return 'plan';
+                }
                 return !empty($c['replan'])?'plan':'brief';
             case 'brief':
                 $str=['type'=>'string'];

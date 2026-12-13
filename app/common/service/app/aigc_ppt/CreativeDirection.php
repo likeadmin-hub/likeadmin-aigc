@@ -7,6 +7,17 @@ use InvalidArgumentException;
 /** Model-owned story, visual language, pacing and allocation. No topic or theme dispatch. */
 final class CreativeDirection
 {
+    /** Only a standalone, explicit go-ahead can skip the paid routing decision. */
+    public static function direct(array $brief,array $policy): bool
+    {
+        if (!empty($brief['review_plan'])||!empty($policy['collaboration'])||!empty($policy['auto_pages'])) return false;
+        $request=trim($brief['prompt']??'');
+        if (!preg_match('/(?:^|[。！,，；;\n])\s*(?:请|請)?直接(?:做|制作|製作|生成)(?:成稿|整稿|完整文稿|PPT)?[。！!.\s]*$/iu',$request)) return false;
+        $rest=preg_replace('/(?:不要|不配|无需|無需|不加|不需要)(?:配图|配圖|图|圖|图片|圖片)(?=[，。；,;\s]|$)/u','',$request);
+        return !preg_match('/[?？不否勿别別先等若暂暫停待再]|如果|如需|如有|(?:大纲|大綱|讨论|討論|建议|建議|确认|確認|只要|仅需|原稿|条件|條件|能否|可以吗|[“”「」])|\b(?:if|wait|only|before|don.t|not|review|outline)\b/iu',$rest)
+            &&mb_strlen($request)>8;
+    }
+
     public const BRIEF=<<<'TEXT'
 根据用户的真实需求判断听众、用途、表达重点、硬性约束和已有依据。如果只希望讨论、点评或明确暂不生成，调用 answer 给出具体建议并停止。其他请求调用 clarify 或 plan。
 只有缺少一个会显著改变内容或设计的决策时才追问一次。问题口语、简短，给出三个有实质差异的选项。不要重复用户已经提供的条件。用户明确要求直接做时进入 plan。
