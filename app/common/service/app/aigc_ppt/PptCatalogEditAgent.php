@@ -58,7 +58,14 @@ PROMPT;
                 'elementPath'=>$selection, 'text'=>PptCatalogEdit::fields($slides[$page])[$selection],
             ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         }
-        $tools = self::tools(!is_string($selection));
+        $actions = new PptCatalogActions();
+        $allowed = PptCatalogActions::tools($request, $selection);
+        $inspected = $schemas = [];
+        $acted = false;
+        if ($allowed) {
+            $system .= "\nUse only the requested action, once, after getSlideAtIndex. Use getAvailableLayouts and getContentSchemaFromLayoutId before inserting or replacing a slide. Preserve the user's facts and wording. Never report a queued image as complete.";
+        }
+        $tools = self::tools(!is_string($selection), $allowed);
         $model = $generate === null
             ? MarketTextModelRuntimeService::resolveAgentModel((int)$project['tenant_id'], $project['model']) : [];
         $generate ??= static fn(array $params): array => MarketTextModelRuntimeService::generate(
@@ -100,8 +107,10 @@ PROMPT;
             $messages[] = $assistant;
             foreach ($batch as [$call, $args]) {
                 $name = $call['function']['name'];
-                $mutation = $name === 'updateElement' ? $args['index'].':'.$args['elementPath'] : null;
+                $mutation = $name === 'updateElement' ? $args['index'].':'.$args['elementPath']
+                    : (in_array($name, $allowed, true) ? 'structure' : null);
                 try {
+                    if ($acted && $mutation !== null) throw new InvalidArgumentException('本轮已完成一次结构修改或配图');
                     $value = match ($name) {
                         'getTemplateSummary' => self::summary($project, $options, $slides, $page),
                         'getAvailableLayouts' => ['layouts'=>array_values(array_map(
@@ -113,7 +122,12 @@ PROMPT;
                         'searchSlide' => self::search($slides, $args),
                         'getSlideAtIndex' => self::read($slides, $args, $read, $page, $selection, (bool)$notes),
                         'updateElement' => self::update($slides, $args, $read, $editable, $selection, $evidence, (string)$project['source'], $userText),
+                        default => $actions->execute($name, $args, $project, $options, $slides, $editable, $read,
+                            $inspected, $layouts, $schemas, $selection),
                     };
+                    if ($name === 'getSlideAtIndex') $inspected[$args['index']] = true;
+                    if ($name === 'getContentSchemaFromLayoutId') $schemas[$args['layoutId']] = true;
+                    if ($mutation === 'structure') $acted = true;
                     $executed[] = $name;
                     if ($mutation !== null) unset($failed[$mutation]);
                     $answer = ['ok'=>true, 'tool'=>$name, 'result'=>$value];
@@ -128,12 +142,13 @@ PROMPT;
         if (!$finished || $failed) {
             return ['changed'=>false, 'slides'=>$original, 'tools'=>$executed, 'message'=>'未能完成本轮修改，原稿已保留。', 'image_job'=>null];
         }
-        $changed = $original !== $slides;
+        $changed = $original !== $slides || $actions->image !== null;
         if (!$changed && (in_array('updateElement', $executed, true) || preg_match('/^(?:已|完成|done\b|updated\b)/iu', $reply))) {
             $reply = '本轮未修改演示文稿。';
         }
         return ['changed'=>$changed, 'slides'=>$slides, 'tools'=>$executed,
-            'message'=>$reply ?: ($changed ? '修改已应用' : '本轮未修改演示文稿。'), 'image_job'=>null];
+            'message'=>$reply ?: ($changed ? '修改已应用' : '本轮未修改演示文稿。'),
+            'image_job'=>$actions->image, 'page_batch'=>$actions->batch];
     }
 
     private static function summary(array $project, array $options, array $slides, int $page): array
@@ -256,7 +271,7 @@ PROMPT;
         return ['updated'=>$slides[$index] !== $before, 'index'=>$index, 'elementPath'=>$path];
     }
 
-    private static function tools(bool $objects): array
+    private static function tools(bool $objects, array $allowed): array
     {
         // An exact text selection never exposes the broader object mutation schema.
         $tools = json_decode(file_get_contents(__DIR__.'/presenton/standard-agent-tools.json'), true, 40, JSON_THROW_ON_ERROR);
@@ -277,8 +292,18 @@ PROMPT;
             $update['parameters']['properties']['text']['type']=['string','null'];
             $update['parameters']['properties']+=PptCatalogObjects::schema($tools['updateElement']['parameters']['properties']);
         }
+        $write = [$update];
+        if ($allowed) {
+            $content = ' Pass content as a JSON string {title, summary, values: {"slot-N": ...}} using only slot IDs from the selected layout schema.';
+            $tools['updateSlide']['description'] = 'Replace one requested slide in the same template.' . $content;
+            $tools['addNewSlideLayout']['description'] = 'Read the selected slide first. Insert a slide at a zero-based index.' . $content;
+            $tools['addElement']['description'] = 'Append one element. Omit insertIndex. Pass element as a JSON string with type (text or rectangle), integer x, y, width, height on a 1280 by 720 canvas, optional hex color, and exact text from the user for text.';
+            $tools['deleteElement']['description'] = 'Remove only the requested object using the exact elementPath read from this page.';
+            $tools['generateAssets']['description'] = 'Read the single target image first. Send one prompt to queue its replacement. The result is assigned automatically.';
+            $write = array_map(static fn($name)=>$tools[$name], $allowed);
+        }
         return array_map(static fn(array $function): array => ['type'=>'function', 'function'=>$function],
             [$tools['getTemplateSummary'], $tools['getAvailableLayouts'], $tools['getContentSchemaFromLayoutId'],
-                $tools['readSourceDocuments'], $tools['searchSlide'], $read, $update]);
+                $tools['readSourceDocuments'], $tools['searchSlide'], $read, ...$write]);
     }
 }

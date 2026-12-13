@@ -354,7 +354,8 @@ final class PptStudio
             $options['agent_request'] = ['page'=>$page,'target'=>$target,'message'=>PptDeck::text($input['instruction'] ?? '',800,true),'previous_phase'=>$project['phase']];
             $history = $forOutline ? 'outline_turns' : 'agent_turns';
             $options['agent_request'] += PptConversation::request($options[$history] ?? [], $id, $input);
-            if ($html || $standardEditor) {
+            if ($catalog) $options['agent_request']['page_limit'] = (int)PptPolicy::detail($tenant)['max_pages'];
+            if ($html || $standardEditor || ($catalog && PptEditScope::requestsImage($options['agent_request']['message'], true))) {
                 $imageProduct = PptCover::models($tenant)[0] ?? null;
                 if ($imageProduct) {
                     $options['agent_request']['image_model'] = (string)$imageProduct['id'];
@@ -400,8 +401,18 @@ final class PptStudio
             }
             $message = $reply['message'];
             $tools = $reply['tools'];
-            if ($reply['changed'] && $catalog) {
+            if ($reply['changed'] && !empty($reply['page_batch'])) {
+                $batch = $reply['page_batch'];
+                $values = ['status'=>'success', 'phase'=>'edited', 'result'=>'{}', 'slides'=>self::json($batch['slides']),
+                    'outline'=>self::json($batch['rows']), 'title'=>$batch['title'], 'page_count'=>count($batch['slides'])];
+                // Conversation context includes only the selected thread. Retain all other threads.
+                $options = array_replace($options, array_intersect_key($batch['options'], array_flip([
+                    'removed_pages','edit_receipts','standard_failed_assets','standard_run',
+                ])));
+            } elseif ($reply['changed'] && $catalog) {
                 $values = self::catalogEditValues($project, $slides, $reply['slides']);
+                $slides = $reply['slides'];
+                $outline = self::decode($values['outline'] ?? $project['outline']);
             } elseif ($reply['changed']) {
                 $slides = $reply['slides'];
                 $outline = PptDeck::outline($slides);
@@ -409,16 +420,16 @@ final class PptStudio
                 unset($slide);
                 $values = ['status'=>'success','phase'=>'edited','result'=>'{}','slides'=>self::json($slides),'outline'=>self::json($outline),
                     'title'=>$html ? $project['title'] : $slides[0]['title'],'page_count'=>count($slides)];
-                if ($reply['image_job']) {
-                    $options['illustration'] = ['jobs'=>[$reply['image_job']],'cursor'=>0,'model'=>$request['image_model'],
-                        'image_id'=>0,'attempt'=>$attempt,'reference'=>$request['reference'],'from_agent'=>true];
-                    // Save the edit and its assets together. Keep the published deck available until then.
-                    $options['illustration']['draft'] = [
-                        'slides'=>$slides, 'outline'=>$outline, 'title'=>$values['title'], 'previous_phase'=>$request['previous_phase'],
-                    ];
-                    $values = ['phase'=>'slide_image','status'=>'running'];
-                    $message = '配图任务已提交';
-                }
+            }
+            if ($reply['changed'] && !empty($reply['image_job'])) {
+                $options['illustration'] = ['jobs'=>[$reply['image_job']],'cursor'=>0,'model'=>$request['image_model'],
+                    'image_id'=>0,'attempt'=>$attempt,'reference'=>$request['reference'],'from_agent'=>true];
+                // Save the edit and its assets together. Keep the published deck available until then.
+                $options['illustration']['draft'] = [
+                    'slides'=>$slides, 'outline'=>$outline, 'title'=>$values['title'] ?? $project['title'], 'previous_phase'=>$request['previous_phase'],
+                ];
+                $values = ['phase'=>'slide_image','status'=>'running'];
+                $message = '配图任务已提交';
             }
         } catch (\Throwable $error) {
             $message = self::publicError($error);

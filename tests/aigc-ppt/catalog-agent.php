@@ -5,6 +5,8 @@ declare(strict_types=1);
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
 use app\common\service\app\aigc_ppt\PptCatalogEditAgent;
+use app\common\service\app\aigc_ppt\PptDeck;
+use app\common\service\app\aigc_ppt\PptPageEdits;
 
 function expectCatalogAgent(bool $condition, string $message): void
 {
@@ -28,16 +30,19 @@ function catalogAgentPage(string $title): array
     ];
 }
 
-function replayCatalogAgent(array $slides, array $rounds, string $target, string $message = '请把这段改成「续航体验覆盖日常使用。」'): array
+function replayCatalogAgent(array $slides, array $rounds, string $target, string $message = '请把这段改成「续航体验覆盖日常使用。」', bool $image = false): array
 {
     $project = ['id'=>42, 'tenant_id'=>1, 'user_id'=>8, 'title'=>'新品手机发布会', 'file_name'=>'测试资料',
         'source'=>'本期使用时间13小时，上期使用时间15小时。', 'model'=>'fixture'];
-    $options = ['agent_request'=>['page'=>1, 'target'=>$target, 'message'=>$message]];
+    $project += ['status'=>'pending', 'phase'=>'agent', 'stage'=>'render', 'attempt'=>2, 'page_count'=>count($slides),
+        'slides'=>json_encode($slides), 'outline'=>json_encode(PptDeck::outline($slides))];
+    $options = ['template'=>['name'=>'fixture'], 'agent_request'=>['page'=>1, 'target'=>$target, 'message'=>$message, 'page_limit'=>5]];
+    if ($image) $options['agent_request']['image_model']='fixture';
     $round = 0;
-    return PptCatalogEditAgent::run($project, $options, $slides, static function (array $params) use (&$round, $rounds): array {
+    return PptCatalogEditAgent::run($project, $options, $slides, static function (array $params) use (&$round, $rounds, $image): array {
         expectCatalogAgent($params['action_code'] === 'ppt_edit_agent' && $params['model_selection'] === 'fixture'
             && $params['business_id'] === 42, 'Catalog editing must use the marketplace editing receipt.');
-        expectCatalogAgent(!in_array('generateAssets', array_column(array_column($params['tools'], 'function'), 'name'), true),
+        expectCatalogAgent($image === in_array('generateAssets', array_column(array_column($params['tools'], 'function'), 'name'), true),
             'A scoped text edit cannot request an image replacement.');
         $turn = $round++;
         $step = $rounds[$turn] ?? [];
@@ -136,5 +141,63 @@ $note=replayCatalogAgent($slides,[[$read(1,'speaker_note')],[$update(1,'speaker_
 expectCatalogAgent($note['changed'] && $note['slides'][1]['notes']==='续航体验覆盖日常使用。','Allow explicit speaker note edits.');
 $forbidden=replayCatalogAgent($slides,[[$read(1,'speaker_note')],[$update(1,'speaker_note')]],$scope,'改全稿备注');
 expectCatalogAgent(!$forbidden['changed'],'An element selection takes precedence over full deck instructions.');
+
+$delete=['deleteSlide',['index'=>1]];
+$erase=[[$read(1,$path)],[$delete]];
+$removed=replayCatalogAgent($slides,$erase,'page','删除当前页');
+$ids=array_column(PptPageEdits::identify(42,$slides),'slide_id');
+expectCatalogAgent($removed['changed'] && array_column($removed['slides'],'slide_id')===[$ids[0],$ids[2]]
+    && isset($removed['page_batch']['options']['removed_pages'][$ids[1]]) && count($removed['page_batch']['rows'])===2,
+    'Delete only the requested page and keep a recoverable receipt and aligned outline.');
+foreach ([
+    [[[$delete]],'page','删除当前页'],
+    [$erase,'page','请不要删除当前页'],
+    [$erase,'page','删除第3页'],
+    [$erase,$selected,'删除当前页'],
+    [[[$read(1,$path)],[$delete,$delete]],'page','删除当前页'],
+    [[...$erase,['raw'=>['finish_reason'=>'length']]],'page','删除当前页'],
+] as [$steps,$target,$instruction]) {
+    $reply=replayCatalogAgent($slides,$steps,$target,$instruction);
+    expectCatalogAgent(!$reply['changed'] && !isset($reply['page_batch']) && $reply['slides']===$slides,
+        'No partial or unrequested structural change may survive a failed turn.');
+}
+
+$element=['type'=>'text','text'=>'测试文字','x'=>32,'y'=>100,'width'=>220,'height'=>70,'color'=>'#213D57'];
+$add=static fn(array $node)=>['addElement',['index'=>1,'element'=>json_encode($node)]];
+$added=replayCatalogAgent($slides,[[$read(1,$path)],[$add($element)]],'page','请添加文本框，内容为测试文字');
+expectCatalogAgent($added['changed'] && $added['slides'][1]['presenton_layout']['elements'][0]['runs'][0]['text']==='测试文字',
+    'Append a grounded text box through the regular canvas validator.');
+foreach ([['x'=>1250],['color'=>'invalid'],['text'=>'增长了96%']] as $bad) {
+    $reply=replayCatalogAgent($slides,[[$read(1,$path)],[$add($bad+$element)]],'page','请添加文本框，内容为测试文字');
+    expectCatalogAgent(!$reply['changed'],'Reject ungrounded or malformed new elements.');
+}
+$removeObject=static fn(string $path)=>['deleteElement',['index'=>1,'elementPath'=>$path]];
+$reply=replayCatalogAgent($slides,[[$read(1,$chartPath)],[$removeObject($chartPath)]],'catalog-scope:'.$chartPath,'删除所选图表');
+$expected=$slides;
+array_splice($expected[1]['presenton_layout']['components'][0]['elements'],2,1);
+expectCatalogAgent($reply['changed'] && $reply['slides']===$expected,'Remove only the selected chart and keep all image receipts.');
+$reply=replayCatalogAgent($slides,[$both,[$removeObject($tablePath)]],$scope,'删除图表');
+expectCatalogAgent(!$reply['changed'],'The model cannot substitute a table for the requested chart.');
+$imagePath='components.0.elements.3';
+$imageStep=[['generateAssets',['assets'=>[['kind'=>'image','prompt'=>'蓝色手机']]]]];
+$imageSteps=[[$read(1,$imagePath)],$imageStep];
+$reply=replayCatalogAgent($slides,$imageSteps,'catalog-scope:'.$imagePath,'替换这张图片',true);
+expectCatalogAgent($reply['changed'] && $reply['image_job']===['page'=>1,'figure'=>'slot-4','prompt'=>'蓝色手机']
+    && $reply['slides'][1]['figures'][0]['asset_key']==='approved-image','Stage the selected image without losing its original receipt.');
+$reply=replayCatalogAgent($slides,[...$imageSteps,['raw'=>['billing'=>['billing_status'=>'settlement_pending']]]],
+    'catalog-scope:'.$imagePath,'替换这张图片',true);
+expectCatalogAgent(!$reply['changed'] && $reply['image_job']===null && $reply['slides']===$slides,'Unsettled edits cannot enqueue a paid image.');
+$blankSlides=$slides;
+$blankSlides[]=PptPageEdits::newPage(PptPageEdits::blank());
+$layoutArgs=['index'=>2,'layoutId'=>'__blank_slide__','content'=>json_encode(['title'=>'核心体验'])];
+$discover=[['getAvailableLayouts',[]],['getContentSchemaFromLayoutId',['layoutId'=>'__blank_slide__']],$read(1,$path)];
+$insert=['addNewSlideLayout',$layoutArgs];
+$reply=replayCatalogAgent($blankSlides,[$discover,[$insert]],'page','在当前页后面新增一页，标题为核心体验');
+expectCatalogAgent($reply['changed'] && count($reply['slides'])===5 && $reply['page_batch']['rows'][2]['title']==='核心体验',
+    'Insert only a schema-inspected layout from this project.');
+$reply=replayCatalogAgent($blankSlides,[[$read(1,$path)],[$insert]],'page','新增一页，标题为核心体验');
+expectCatalogAgent(!$reply['changed'],'An unread layout must not be inserted.');
+$reply=replayCatalogAgent([...$blankSlides,$slides[0]],[$discover,[$insert]],'page','新增一页，标题为核心体验');
+expectCatalogAgent(!$reply['changed'],'The same tenant page limit applies to the assistant and manual insertion.');
 
 echo "Presenton template Agent scope, receipts, numeric evidence and atomic edits passed.\n";

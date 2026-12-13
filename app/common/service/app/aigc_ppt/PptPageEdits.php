@@ -36,7 +36,7 @@ final class PptPageEdits
         return $id;
     }
 
-    public static function apply(array $project, array $options, array $batch, int $limit, callable $lookup): ?array
+    public static function apply(array $project, array $options, array $batch, int $limit, callable $lookup, bool $fromAgent = false): ?array
     {
         $opId = self::key($batch['operation_id'] ?? null);
         $ops = $batch['operations'] ?? null;
@@ -52,7 +52,9 @@ final class PptPageEdits
             return null;
         }
         self::check($revision === (int)$project['attempt'], '项目已更新，请重新打开后编辑');
-        self::check($project['status']==='success' && $project['stage']==='render', '请等待当前任务完成');
+        // The worker holds the pre-claim snapshot. Publication still requires the matching agent_run lock.
+        $ready = $fromAgent ? $project['status']==='pending' && ($project['phase'] ?? '')==='agent' : $project['status']==='success';
+        self::check($ready && $project['stage']==='render', '请等待当前任务完成');
         self::check(count($order)<=max($limit,(int)$project['page_count']), '超过当前允许的最大页数');
         $pages = self::identify((int)$project['id'],json_decode($project['slides'],true,512,JSON_THROW_ON_ERROR));
         $outlines = json_decode($project['outline'],true,512,JSON_THROW_ON_ERROR);
