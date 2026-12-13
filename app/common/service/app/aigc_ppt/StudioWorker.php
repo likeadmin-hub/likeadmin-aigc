@@ -408,6 +408,7 @@ final class StudioWorker
                     $refs=[];
                     foreach ($keys as $j=>$key) $refs['t'.($j+1)]=$key;
                     $layoutInput['copy']=array_combine(array_keys($refs),array_values($layoutInput['copy']));
+                    if ($page['rows']) $layoutInput['data_rule']='数据由原生对象承载，不再用 shape 模拟额外的柱形。';
                     $layoutInput['required_keys']=array_merge(array_keys($refs),array_keys($layoutInput['media']));
                     $layoutInput['requirement']='对象数组第一项逐字使用 required_keys 中的键。示例 ["t1",64,48,1120,128,56,"#122333",700,"left","sans"]。不得把文字本身当键。';
                     $out=self::ask($r,'layout',Composition::RULES."\nrequired_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
@@ -420,6 +421,7 @@ final class StudioWorker
                     $layout=ArtDirection::compose((array)$candidates,$page,(bool)$scene,$image,$refs,$c['constraints']??[]);
                 } catch (InvalidArgumentException $e) {
                     if (!isset($c['correction'])) {
+                        AgentKernel::record($c['kernel'],'layout','retry',[$i+1],1);
                         $c['correction']=$e->getMessage().'。只给一份完整设计，逐个检查所有键和图位，坐标必须在画布内。';
                         $c['warnings'][]='第'.($i+1).'页首次排版不完整，已请求重新设计';
                         return 'compose';
@@ -526,7 +528,7 @@ final class StudioWorker
                 'approved_layout_suggestion'=>$manual?($c['design_note']??''):'',
                 'instruction'=>$manual?$c['instruction']:$c['reflow_note'],'style'=>$b['brief']['style']??'',
                 'language'=>$b['brief']['language'],'risks'=>Composition::signals($original),
-                'correction'=>$c['art_feedback']??''];
+                'correction'=>$c['art_feedback']??'','data_rule'=>'有图表或表格时不得另用形状模拟柱图。'];
             foreach ([$i-1,$i+1] as $j) {
                 if (isset($slides[$j])) $input['adjacent'][]=['background'=>$slides[$j]['background'],
                     'boxes'=>array_slice(array_column($slides[$j]['objects'],'box'),0,14)];
@@ -620,7 +622,7 @@ final class StudioWorker
         if (!$manual&&$choice>0&&($risks=DesignReview::regression($original,$drafts[$choice-1]['slide'],$c['constraints']??[]))) {
             $choice=0;
             $note='候选稿新增'.implode('、',$risks).'，保留原稿。';
-            AgentKernel::record($c['kernel'],'review','retained',[$i+1],count($risks));
+            $verdict['retry']=true;
         }
         $c['audits'][]=['pages'=>[$i+1],'stage'=>'jury','note'=>$note,'choice'=>$choice,
             'options'=>count($drafts),'visual'=>$vision,'applied'=>0];
@@ -759,7 +761,10 @@ final class StudioWorker
             $c['proof_offset']=$offset;
             $c['feedback']=$note;
             return 'proof';
-        } else $c['warnings'][]='第'.implode('、',$numbers).'页的调整未通过复核，已保留原稿';
+        } else {
+            AgentKernel::record($c['kernel'],'review','retained',$numbers);
+            $c['warnings'][]='第'.implode('、',$numbers).'页的调整未通过复核，已保留原稿';
+        }
         return $next;
     }
 

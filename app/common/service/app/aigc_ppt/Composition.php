@@ -187,7 +187,7 @@ TEXT;
     /** Keep redesigns from replacing useful plots with a sliver of data or a second set of fake bars. */
     public static function dataFits(array $slide): bool
     {
-        $chart=false;$bars=[];
+        $chart=false;$table=false;$bars=[];
         foreach ($slide['objects'] as $o) {
             [$x,$y,$w,$h]=$o['box'];
             if ($o['kind']==='chart') {
@@ -195,17 +195,29 @@ TEXT;
                 $chart=true;
             }
             if ($o['kind']==='table') {
+                $table=true;
                 $size=max(14,ceil(($o['fontSize']??20)*.7));
                 if ($h<count($o['rows'])*(9+1.2*$size)) return false;
             }
-            if ($o['kind']==='shape'&&($o['geometry']??'rect')==='rect'&&$w>=25&&$w<220&&$h>=$w&&$h>=80) {
+            if ($o['kind']==='shape'&&($o['geometry']??'rect')==='rect'&&$w>=25&&$w<220&&$h>=$w*.6&&$h>=60&&!isset($o['points'])) {
                 $bars[]=[$x,$y+$h,$w,$h];
             }
         }
-        if ($chart) foreach ($bars as [$x,$base,$w,$h]) {
+        if ($chart||$table) foreach ($bars as [$x,$base,$w,$h]) {
             $matching=array_filter($bars,static fn($bar)=>abs($bar[1]-$base)<=3&&abs($bar[2]-$w)<=3);
             $heights=array_column($matching,3);
-            if (count(array_unique(array_column($matching,0)))>=3&&max($heights)-min($heights)>20) return false;
+            if (count(array_unique(array_column($matching,0)))<3||max($heights)-min($heights)<=20) continue;
+            if ($chart) return false;
+            // A table may be accompanied by a diagram, but not unexplained bars without individual labels.
+            foreach ($matching as [$left,$bottom,$width,$height]) {
+                foreach ($slide['objects'] as $item) {
+                    if ($item['kind']!=='text') continue;
+                    [$a,$b,$c,$d]=$item['box'];
+                    if ($c<=$width*1.5&&abs(($a+$c/2)-($left+$width/2))<=$width*.5&&
+                        $b+$d>=$bottom-$height-44&&$b<=$bottom+44) continue 2;
+                }
+                return false;
+            }
         }
         return true;
     }

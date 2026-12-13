@@ -332,6 +332,11 @@ expectTurn($v['state']==='proposal'&&$v['revision']===$base&&$v['turns']===3&&
     $v['proposal']['operations'][0]['field']==='color'&&count($v['execution'])===2&&
     !str_contains(json_encode($v['execution']),'object_id'),'inspect deck, reject bad box, adapt and propose safely within the original quote');
 $v=sendCommand($t,$u,$v,'cancel',[]);
+NoCharge::$decisions=[['tool'=>'invented_action'],['tool'=>'answer','message'=>'我会保留原稿。']];
+$pending=sendCommand($t,$u,$v,'collaborate',$payload+['read_only'=>true],true);
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+expectTurn($pending['focus']==='discuss'&&$v['focus']===null&&$v['turns']===2&&$v['revision']===$base&&
+    end(NoCharge::$inputs)['units']['fontSize']==='px'&&end($v['chat'])['kind']==='readonly','recover invalid decision into a grounded answer without write access');
 // A reconnect can replay the same command. No second enqueue or extra model turn.
 $cmd=['project_id'=>$v['id'],'command_id'=>Deck::id(),'action'=>'collaborate','expected_state'=>$v['state'],
     'base_revision'=>$v['revision'],'run_id'=>$v['run_id']]+$payload;

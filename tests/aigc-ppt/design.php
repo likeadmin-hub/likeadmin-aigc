@@ -233,3 +233,22 @@ check(DesignReview::style($testStyle,$theme)===2&&$testStyle['background']==='#f
 check(DesignReview::rank([$testStyle,$prior],$theme,1)===0&&DesignReview::regression($testStyle,$prior,$theme),'reject a visually preferred candidate that violates the request');
 $prior['objects'][0]['locked']=true;
 check(DesignReview::style($prior,$theme)===0&&!DesignReview::constraints('不要白底，不要深蓝标题'),'respect negative style and locked elements');
+
+$prior['objects'][0]['source']='do not return source';
+$prior['notes']='private notes';
+$observed=DesignReview::scan([$testStyle,$prior],'白底、深蓝标题');
+check($observed['unit']==='px'&&$observed['priority_page']===2&&!isset($observed['pages'][0]['notes'])&&
+    !isset($observed['pages'][0]['objects'][0]['source']),'native scan identifies highest risk with measured units and without unrelated private fields');
+
+$panel=['background'=>'#FFFFFF','objects'=>[
+    ['kind'=>'shape','box'=>[0,0,1280,720],'fill'=>'#F8FAFC','points'=>[0,0,100,0,100,60,0,100]],
+    ['kind'=>'shape','box'=>[720,160,480,400],'fill'=>'#FFBF00'],
+    ['kind'=>'text','box'=>[760,288,400,80],'fontSize'=>32,'color'=>'#0A2540','text'=>'观察周末转化']]];
+$intent=DesignReview::constraints('白底，琥珀色强调重点');
+check(DesignReview::style($panel,$intent)===2&&$panel['objects'][0]['fill']==='#ffffff'&&
+    $panel['objects'][1]['fill']!=='#FFBF00'&&DesignReview::style($panel,$intent)===0,'repair a disguised background and oversized accent locally and converge');
+$unlabelled=['objects'=>[['kind'=>'table','box'=>[80,480,1100,184],'fontSize'=>24,'rows'=>$native[0]['rows']]]];
+foreach ([180,90,180] as $i=>$height) $unlabelled['objects'][]=['kind'=>'shape','box'=>[846+114*$i,274-$height,92,$height]];
+check(!\app\common\service\app\aigc_ppt\Composition::dataFits($unlabelled),'reject a second unlabeled bar graphic beside a native data table');
+foreach ([0,1,2] as $i) $unlabelled['objects'][]=['kind'=>'text','text'=>'分类','box'=>[846+114*$i,285,92,28]];
+check(\app\common\service\app\aigc_ppt\Composition::dataFits($unlabelled),'keep individually labelled diagrams alongside a table');
