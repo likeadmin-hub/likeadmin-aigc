@@ -51,15 +51,16 @@ final class SlideProof
     private static function chart(\GdImage $im,array $o): void
     {
         [$x,$y,$w,$h]=$o['box'];
-        $rows=$o['rows'];$font=$o['fontSize']??18;
+        $rows=$o['rows'];$font=$o['fontSize']??($o['kind']==='table'?20:18);
         $fill=$o['fill']??self::COLORS[0];
         $ink=$o['color']??'#172021';
         if ($o['kind']==='table') {
             $cw=$w/count($rows[0]);$rh=$h/count($rows);
+            $header=ArtDirection::headerInk($fill);
             foreach ($rows as $i=>$row) foreach ($row as $j=>$cell) {
                 $a=$x+$j*$cw;$b=$y+$i*$rh;
                 imagefilledrectangle($im,(int)$a,(int)$b,(int)($a+$cw-1),(int)($b+$rh-1),self::color($i?($i%2?'#f2f5fa':'#ffffff'):$fill));
-                self::text($im,['text'=>$cell,'fontSize'=>$font,'color'=>$i?$ink:'#ffffff','box'=>[$a+5,$b+4,max(1,$cw-10),max(1,$rh-5)]]);
+                self::text($im,['text'=>$cell,'fontSize'=>$font,'color'=>$i?$ink:$header,'box'=>[$a+5,$b+4,max(1,$cw-10),max(1,$rh-5)]]);
             }
             return;
         }

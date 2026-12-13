@@ -124,6 +124,12 @@ final class ArtDirection
         return $rgb[0]*.2126+$rgb[1]*.7152+$rgb[2]*.0722;
     }
 
+    /** Same luminance boundary as the canvas and the exported native table. */
+    public static function headerInk(string $fill): string
+    {
+        return self::luminance($fill)>.179?'#000000':'#ffffff';
+    }
+
     public static function ink(string $background): string
     {
         return self::luminance($background)>.32?'#16242a':'#f5f6fa';

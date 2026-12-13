@@ -155,3 +155,13 @@ check(\app\common\service\app\aigc_ppt\StudioCheck::repair($test)===1&&$test['ob
     $test['objects'][0]['box'][0]===92&&$test['objects'][0]['box'][3]<=52&&
     \app\common\service\app\aigc_ppt\StudioCheck::repair($test)===0,'promote small headings in free space once');
 check(\app\common\service\app\aigc_ppt\StudioCheck::repair($blocked)===0,'do not expand heading into subtitle');
+
+$small=$blocked;
+$small['objects'][0]=array_replace($heading,['box'=>[64,48,1152,40],'fontSize'=>30]);
+$small['objects'][1]['box'][1]=120;
+$small['objects'][2]['box'][1]=440;
+check(\app\common\service\app\aigc_ppt\StudioCheck::repair($small)===1&&$small['objects'][0]['fontSize']>=38&&
+    !\app\common\service\app\aigc_ppt\Composition::signals($small),'use spare height to restore contrast in heading sizes');
+check(ArtDirection::headerInk('#ffc000')==='#000000'&&ArtDirection::headerInk('#0f4c81')==='#ffffff','choose readable table header text');
+$light=['objects'=>[['kind'=>'table','color'=>'#ffffff'],['kind'=>'table','color'=>'#ffffff','locked'=>true]]];
+check(\app\common\service\app\aigc_ppt\StudioCheck::repair($light)===1&&array_column($light['objects'],'color')===['#172021','#ffffff'],'keep table body legible without overwriting locked ink');

@@ -18,7 +18,7 @@ final class StudioCheck
         if (($o['name']??'')!=='heading'||($o['fontSize']??28)>=38||
             !in_array('主次文字都偏小',Composition::signals($slide),true)) return;
         [$x,$y,$w,$h]=$o['box'];
-        $target=min(44,(int)floor(($o['fontSize']??28)*1.25));
+        $target=min(44,(int)floor(($o['fontSize']??28)*1.3));
         if ($target<38) return;
         $limit=min(720-$y,$h+12);
         foreach ($slide['objects'] as $j=>$other) {
@@ -43,7 +43,12 @@ final class StudioCheck
     {
         $count=0;
         foreach ($slide['objects'] as $i=>$o) {
-            if (!self::editable($o)||$o['kind']!=='text') continue;
+            if (!self::editable($o)) continue;
+            if ($o['kind']==='table'&&ArtDirection::contrast('#f2f5fa',$o['color']??'#172021')<3) {
+                $slide['objects'][$i]['color']='#172021';
+                ++$count;
+            }
+            if ($o['kind']!=='text') continue;
             $before=$o;
             if (($o['fontSize']??28)>14) {
                 ArtDirection::fitText($o);
@@ -123,8 +128,8 @@ final class StudioCheck
                 $id=$o['object_id'];
                 if (!isset($pending[$id])) continue;
                 $size=$pending[$id];unset($pending[$id]);
-                if (!in_array($o['kind'],['text','table'],true)) throw new InvalidArgumentException('无效格式');
-                $old=$o['fontSize']??($o['kind']==='text'?28:20);
+                if (!in_array($o['kind'],['text','table','chart'],true)) throw new InvalidArgumentException('无效格式');
+                $old=$o['fontSize']??match($o['kind']) {'text'=>28,'table'=>20,'chart'=>18};
                 if (!$size||!self::editable($o)||$size<ceil($old*.7)) {
                     $q['unresolved'][]=$i+1;
                     continue;
