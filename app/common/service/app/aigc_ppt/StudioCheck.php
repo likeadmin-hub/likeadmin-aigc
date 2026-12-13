@@ -20,11 +20,17 @@ final class StudioCheck
         [$x,$y,$w,$h]=$o['box'];
         $target=min(44,(int)floor(($o['fontSize']??28)*1.3));
         if ($target<38) return;
-        $limit=min(720-$y,$h+12);
+        $limit=min(720-$y,$h+24);
         foreach ($slide['objects'] as $j=>$other) {
             if ($j===$index) continue;
             [$a,$b,$c,$d]=$other['box'];
             if ($a+$c<=$x||$a>=$x+$w||$b+$d<=$y+$h) continue;
+            // A panel behind the entire title is its surface. Only its bottom edge limits growth.
+            if ($j<$index&&$other['kind']==='shape'&&!isset($other['points'])&&($other['geometry']??'rect')==='rect'&&
+                ($other['name']??'')!=='配图'&&$a<=$x&&$b<=$y&&$a+$c>=$x+$w&&$b+$d>=$y+$h) {
+                $limit=min($limit,$b+$d-$y-8);
+                continue;
+            }
             if ($b<$y+$h) { $limit=$h;break; }
             $limit=min($limit,$b-$y-4);
         }
@@ -39,7 +45,7 @@ final class StudioCheck
     }
 
     /** Keep text, original tables, stacking order and positions intact. */
-    public static function repair(array &$slide): int
+    public static function repair(array &$slide,array $rules=[]): int
     {
         $count=0;
         foreach ($slide['objects'] as $i=>$o) {
@@ -54,7 +60,7 @@ final class StudioCheck
                 ArtDirection::fitText($o);
                 if (($before['fontSize']??28)===$o['fontSize']&&!isset($before['fontSize'])) unset($o['fontSize']);
             }
-            self::emphasize($slide,$i,$o);
+            if (empty($rules['fixed_size'])) self::emphasize($slide,$i,$o);
             $surface=ArtDirection::surfaceAt($slide,$i);
             if (ArtDirection::contrast($surface,$o['color']??'#172021')<3) {
                 $o['color']=ArtDirection::contrast($surface,'#FFFFFF')>ArtDirection::contrast($surface,'#16242A')?'#FFFFFF':'#16242A';
@@ -88,7 +94,8 @@ final class StudioCheck
             $id=$s['slide_id'];
             if (!in_array($id,$c['generated'],true)) continue;
             $pages[]=$id;
-            if ($n=DesignReview::style($s,$c['page_constraints'][$id]??$c['constraints']??[])+self::repair($s)) {
+            $rules=$c['page_constraints'][$id]??$c['constraints']??[];
+            if ($n=DesignReview::style($s,$rules)+self::repair($s,$rules)) {
                 $counts[$id]=($counts[$id]??0)+$n;
                 $doc['slides'][$i]=$s;
                 $changed=true;

@@ -412,7 +412,7 @@ final class DesignReview
         $changed+=self::legibility($trial,$constraints);
         $changed+=self::accent($trial,$constraints);
         if (!$changed) return 0;
-        $changed+=StudioCheck::repair($trial);
+        $changed+=StudioCheck::repair($trial,$constraints);
         if (self::regression($slide,$trial,$constraints)) return 0;
         $slide=$trial;
         return $changed;

@@ -488,7 +488,7 @@ final class StudioWorker
                         $c['warnings'][]='第'.($i+1).'页两次排版不完整，已用可编辑版式保留原文和素材。';
                     }
                 }
-                $layout['repairs']??=DesignReview::style($layout['slide'],$rules)+StudioCheck::repair($layout['slide']);
+                $layout['repairs']??=DesignReview::style($layout['slide'],$rules)+StudioCheck::repair($layout['slide'],$rules);
                 if ($layout['repairs']) $layout['warnings']=ArtDirection::inspect($layout['slide']);
                 $issues=array_intersect($layout['warnings'],['大面积色块缺少内容','前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足']);
                 if (in_array('多个近似等大的文字卡片',Composition::signals($layout['slide']),true)) $issues[]='多个近似等大的文字卡片';
@@ -510,7 +510,7 @@ final class StudioWorker
                     ['文字可能溢出','内容可能重叠','前景图形可能遮挡文字'])) {
                     try {
                         $safe=ArtDirection::recover($page,(bool)$scene,$image,$c['direction']??[]);
-                        $safe['repairs']=DesignReview::style($safe['slide'],$rules)+StudioCheck::repair($safe['slide']);
+                        $safe['repairs']=DesignReview::style($safe['slide'],$rules)+StudioCheck::repair($safe['slide'],$rules);
                         $safe['warnings']=ArtDirection::inspect($safe['slide']);
                         if (!$safe['warnings']&&DesignReview::rank([$layout['slide'],$safe['slide']],$rules,0)===1) {
                             $layout=$safe;

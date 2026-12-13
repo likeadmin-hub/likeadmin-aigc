@@ -334,7 +334,7 @@ final class ArtDirection
             $warnings=self::inspect($slide);
             if (Composition::obscured($slide)||($data&&!Composition::dataFits($slide))) continue;
             if ($constraints!==null) {
-                $repairs=DesignReview::style($slide,$constraints)+StudioCheck::repair($slide);
+                $repairs=DesignReview::style($slide,$constraints)+StudioCheck::repair($slide,$constraints);
                 $warnings=self::inspect($slide);
                 $valid[]=compact('slide','photoId','warnings','repairs');
                 continue;

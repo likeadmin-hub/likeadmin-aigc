@@ -477,3 +477,14 @@ foreach (['被太阳“收走”了吗？','还是变成了看不见的东西？
 $copy=array_column($bubbles['objects'],'text');
 check(in_array('文字可能溢出',ArtDirection::inspect($bubbles),true)&&DesignDirector::rescueLabels($bubbles,['intent'=>'opening'])===4&&
     $copy===array_column($bubbles['objects'],'text')&&!ArtDirection::inspect($bubbles)&&$bubbles['objects'][4]['fontSize']>=24,'reposition oversized classroom questions without truncation or a paid retry');
+
+$panel=['background'=>'#FFFFFF','objects'=>[
+    ['kind'=>'shape','box'=>[80,216,1152,320],'fill'=>'#2C4638'],
+    ['kind'=>'text','box'=>[120,240,600,48],'text'=>'上次是怎样完成的？','fontSize'=>32,'color'=>'#FFFFFF'],
+    ['kind'=>'text','name'=>'heading','box'=>[760,260,440,96],'text'=>'先问最近一次，而不是泛泛而谈','fontSize'=>36,'color'=>'#FFFFFF'],
+    ['kind'=>'text','box'=>[760,380,440,64],'text'=>'结合真实经历','fontSize'=>24,'color'=>'#FFFFFF']]];
+$lockedSize=$panel;
+\app\common\service\app\aigc_ppt\StudioCheck::repair($lockedSize,['fixed_size'=>true]);
+\app\common\service\app\aigc_ppt\StudioCheck::repair($panel);
+check($lockedSize['objects'][2]['fontSize']===36&&$panel['objects'][2]['fontSize']>=40&&$panel['objects'][2]['box'][3]<=116&&
+    !ArtDirection::inspect($panel),'grow a small heading inside a backing panel without crossing its subtitle or overriding a size lock');
