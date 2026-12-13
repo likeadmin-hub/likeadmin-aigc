@@ -126,7 +126,43 @@ final class PptSourceExhibits
         $table['size']=['width'=>$tw,'height'=>$th];
         $table['name']='table';
         $table['font']=['size'=>min(18,(int)floor($th/count($rows)*.48))]+($table['font'] ?? ['family'=>'Arial','color'=>'#172033']);
+        if ($frame['type']==='chart') {
+            // In a split chart the new table can sit over a photo or a gradient.
+            // Give its text an opaque surface, independent of the slide background.
+            $header=['fill'=>['color'=>'#E5ECF4'],'runs'=>[['text'=>'']]];
+            $body=['fill'=>['color'=>'#FFFFFF'],'runs'=>[['text'=>'']]];
+            $table['columns']=array_fill(0,count($rows[0]),$header);
+            $table['rows']=[array_fill(0,count($rows[0]),$body)];
+        }
         return $group+['type'=>'group','children'=>[$chart,$table]];
+    }
+
+    /** Some templates draw a table using a data node under vector fills and
+     * separate labels. Bring the native data above those masks within its own
+     * absolute layer. Do not reorder flex or grid items. */
+    private static function lift(array &$layout,string $path): void
+    {
+        $parts=explode('.',$path);
+        $index=array_pop($parts);
+        if (array_pop($parts)!=='elements') return;
+        $parent=&$layout;
+        foreach ($parts as $key) $parent=&$parent[$key];
+        $items=&$parent['elements'];
+        $frame=$items[$index];
+        if (!isset($frame['position'])) return;
+        $keep=[];
+        foreach ($items as $i=>$item) {
+            if ((string)$i===$index) continue;
+            if (($item['type'] ?? '')==='text' && preg_match('/^table_(?:row|header)_/i',$item['name'] ?? '')
+                && isset($item['position'],$item['size'])) {
+                $x=$item['position']['x']-$frame['position']['x'];
+                $y=$item['position']['y']-$frame['position']['y'];
+                if ($x>=0 && $y>=0 && $x+$item['size']['width']<=$frame['size']['width']
+                    && $y+$item['size']['height']<=$frame['size']['height']) continue;
+            }
+            $keep[]=$item;
+        }
+        $items=[...$keep,$frame];
     }
 
     public static function bind(array $layout,array $pair): array
@@ -134,8 +170,13 @@ final class PptSourceExhibits
         if (!$pair) return $layout;
         $slots=self::slots($layout,$pair);
         if (!isset($slots['chart'],$slots['table']) && isset($slots['split'])) {
-            $layout=PptCatalogSlide::mapLayout($layout,static fn(array $node,string $id): array =>
-                $id===$slots['split'] ? self::expand($node,$pair['table']) : $node);
+            $lift='';
+            $layout=PptCatalogSlide::mapLayout($layout,static function(array $node,string $id,string $path) use ($slots,$pair,&$lift): array {
+                if ($id!==$slots['split']) return $node;
+                if ($node['type']==='table') $lift=$path;
+                return self::expand($node,$pair['table']);
+            });
+            if ($lift!=='') self::lift($layout,$lift);
             $slots=self::slots($layout,$pair);
         }
         $chart=$pair['chart'];
@@ -157,7 +198,16 @@ final class PptSourceExhibits
             if ($node['type']==='chart') array_push($palette,...($node['colors'] ?? []));
             return $node;
         });
-        $palette=array_values(array_unique([...$palette,'#3674B5','#AF5720','#604491','#0C7772','#94566F']));
+        $colors=[];
+        foreach (array_unique([...$palette,'#3674B5','#AF5720','#604491','#0C7772','#94566F','#4A8126','#9147B2']) as $color) {
+            if (!is_string($color) || !preg_match('/^#?([0-9a-f]{6})$/iD',$color,$hex)) continue;
+            $rgb=array_map('hexdec',str_split($hex[1],2));
+            foreach ($colors as $other) {
+                if (array_sum(array_map(static fn($v,$w)=>abs($v-$w),$rgb,$other))<108) continue 2;
+            }
+            $colors['#'.$hex[1]]=$rgb;
+        }
+        $palette=array_keys($colors);
         return PptCatalogSlide::mapLayout($layout,static function(array $node,string $id) use ($slots,$pair,$palette,$captions): array {
             if ($node['type']==='text' && empty($node['decorative']) && isset($captions[$node['name'] ?? ''])
                 && trim(implode('',array_column($node['runs'] ?? [],'text')))==='') {

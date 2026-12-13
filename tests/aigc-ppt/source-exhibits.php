@@ -52,6 +52,12 @@ foreach ([[520,320,'chart'],[1050,210,'table']] as [$w,$h,$kind]) {
     $check($c['size']['width']<=$t['position']['x'] || $c['size']['height']<=$t['position']['y']);
     $check(PptSourceExhibits::bind($split,$pair)===$split);
 }
+$layered=['components'=>[['elements'=>[
+    $frame,['type'=>'vector'],['type'=>'text','name'=>'table_header_first','position'=>['x'=>62,'y'=>56],'size'=>['width'=>50,'height'=>20]],
+    ['type'=>'text','name'=>'outside','position'=>['x'=>62,'y'=>8]],
+]]]];
+$ordered=PptSourceExhibits::bind($layered,$pair);
+$check(array_column($ordered['components'][0]['elements'],'type')===['vector','text','group']);
 $final=PptSourceExhibits::bind($layoutB,$pair);
 $check($final['elements'][0]===$layoutB['elements'][0]);
 $check($final['elements'][1]['series'][1]['values']==[58,94]);
