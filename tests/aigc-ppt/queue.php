@@ -96,7 +96,7 @@ class NoCharge {
 foreach(['ai\AiTaskJobService','point\PointService','app\AppAccessService','power\MarketTextModelRuntimeService','power\MarketImageModelRuntimeService'] as $type){
 if(!class_alias(NoCharge::class,'app\\common\\service\\'.$type))throw new Exception('unable to use mocks');
 }
-$ddl=file_get_contents('app/apps/aigc_ppt/migrations/studio_2_0.sql');
+$ddl=file_get_contents('app/apps/aigc_ppt/migrations/studio_2_0.sql').file_get_contents('app/apps/aigc_ppt/migrations/studio_memory.sql');
 foreach(explode(';',trim($ddl)) as $sql) if(trim($sql)) Db::execute(str_replace('CREATE TABLE IF NOT EXISTS','CREATE TEMPORARY TABLE',$sql));
 $t=(int)1; $u=999997;
 $tenant=(int)1;
@@ -388,6 +388,26 @@ $flow=\app\common\service\app\aigc_ppt\Collaboration::step($book,$context,static
 });
 expectTurn($flow==='proposal'&&!array_diff(array_column($context['proposal']['operations'],'field'),['fontSize','color']),
     'produce a real preview for the chosen slide without changing content or layout');
+
+// Persisted preferences are deliberate user choices, never copied from generated text.
+$other=Projects::create($t,$u,['request_key'=>Deck::id(),'document'=>$v['document']]);
+$initial=$v['revision'];
+$v=sendCommand($t,$u,$v,'memory',['scope'=>'personal','note'=>'简明表达','memory_version'=>0]);
+$v=sendCommand($t,$u,$v,'memory',['scope'=>'project','note'=>'现场主管','memory_version'=>0]);
+$read=Projects::detail($t,$u,$other['id']);
+expectTurn($v['revision']===$initial&&$read['memory']['personal']['note']==='简明表达'&&$read['memory']['project']['note']==='',
+    'personal preferences persist across books and project notes stay private');
+foreach ([[$t,$u+1],[$t+1,$u]] as [$tt,$uu]) {
+    expectTurn(!\app\common\service\app\aigc_ppt\PptMemory::notes(Projects::owner($tt,$uu)+['id'=>$v['id']]),'scope preferences by both tenant and user');
+}
+NoCharge::$decisions=[['tool'=>'answer','message'=>'给主管简明汇报。']];
+sendCommand($t,$u,$v,'collaborate',$payload+['read_only'=>true],true);
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+expectTurn(end(NoCharge::$inputs)['preferences']===['personal'=>'简明表达','project'=>'现场主管'],'inject saved preferences independently of chat truncation');
+$v=sendCommand($t,$u,$v,'memory',['scope'=>'project','note'=>'','memory_version'=>1]);
+$v=sendCommand($t,$u,$v,'memory',['scope'=>'personal','note'=>'','memory_version'=>1]);
+try {sendCommand($t,$u,$other,'memory',['scope'=>'personal','note'=>'过期','memory_version'=>1]);throw new Exception('stale preference');}
+catch(InvalidArgumentException $e){expectTurn(!\app\common\service\app\aigc_ppt\PptMemory::notes(Projects::book($t,$u,$v['id'])),'forget preferences and reject stale writes');}
 NoCharge::$denied=true;
 try{sendCommand($t,$u,$v,'collaborate',$payload,true);throw new Exception('missing balance check');}
 catch(InvalidArgumentException $e){expectTurn($e->getMessage()==='insufficient'&&!NoCharge::$jobs,'insufficient balance creates no run');}

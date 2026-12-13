@@ -13,6 +13,6 @@ final class RunController extends StudioEndpoint
 
     public function command()
     {
-        return $this->handle('POST',fn($t,$u,$p,$id)=>Projects::command($t,$u,$p,['layout_check','steer','collaborate','outline','answer','approve_plan','cancel','assist','redesign','review','edit_image','retry']));
+        return $this->handle('POST',fn($t,$u,$p,$id)=>Projects::command($t,$u,$p,['layout_check','memory','steer','collaborate','outline','answer','approve_plan','cancel','assist','redesign','review','edit_image','retry']));
     }
 }

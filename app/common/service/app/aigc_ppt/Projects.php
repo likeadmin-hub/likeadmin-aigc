@@ -50,7 +50,7 @@ final class Projects
         if (($r['state']??'')==='assist'&&!empty($r['policy']['collaboration'])) {
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
-        return ['focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
+        return ['memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
             'activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
             'pending'=>$pending,'suggestion'=>($b['revision']==($r['base_revision']??-1)?($c['suggestion']??null):null),
@@ -331,8 +331,11 @@ final class Projects
             $state=$r['state']??'done';
             $ctx=$r['context']??[];
             $active=in_array($state,self::ACTIVE,true);
-            if ($action==='rename'||$action==='delete') {
+            if ($action==='memory') {
+                PptMemory::save($b,$p);
+            } elseif ($action==='rename'||$action==='delete') {
                 if ($active&&$action==='delete') throw new InvalidArgumentException('请先停止当前任务');
+                if ($action==='delete') Db::name(PptMemory::TABLE)->where(self::owner($t,$u)+['project_id'=>$id])->delete();
                 $delta=$action==='rename'?['title'=>Deck::text($p['title']??'',120,true)]:['delete_time'=>time()];
                 Db::name(self::BOOK)->where('id',$id)->update($delta+['update_time'=>time()]);
             } elseif (in_array($action,['patch','restore','apply_proposal'],true)) {
