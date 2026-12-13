@@ -32,8 +32,21 @@ final class PptCatalogFit
                 foreach ($lines as $length) $count += max(1, (int)ceil($length / $columns));
                 return $count * $size * $lineHeight <= $height + 1;
             };
-            if ($fits($largest)) return $node;
-            for ($size=(int)floor($largest); $size>14 && !$fits($size); --$size) {}
+            $size = $largest;
+            if (!$fits($size)) {
+                for ($size=(int)floor($largest); $size>14 && !$fits($size); --$size) {}
+            }
+            // Avoid a short second line on compact Han titles. Keep the authored
+            // breaks, generous two-line titles and mixed-script headings intact.
+            if ($size >= 36 && count($lines) === 1 && preg_match('/^\p{Han}+$/uD', $text)) {
+                $capacity = floor($width / ($size + $spacing));
+                $length = $lines[0];
+                if ($length > $capacity && $length <= 1.5 * $capacity) {
+                    $single = floor(0.98 * $width / $length - $spacing);
+                    if ($single >= max(24, $size * 2 / 3)) $size = $single;
+                }
+            }
+            if ($size === $largest) return $node;
             $ratio = $size / $largest;
             $scale = static function(array &$font) use ($ratio): void {
                 if (isset($font['size'])) $font['size'] = floor($font['size'] * $ratio * 100) / 100;
