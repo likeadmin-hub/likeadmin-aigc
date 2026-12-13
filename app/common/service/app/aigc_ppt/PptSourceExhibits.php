@@ -51,12 +51,18 @@ final class PptSourceExhibits
     public static function choose(int $choice, array $layouts, callable $load, array $pair): int
     {
         if (!$pair) return $choice;
+        $best=$choice;
+        $score=0;
         foreach (array_unique([$choice,...array_keys($layouts)]) as $i) {
             $layout=$load($layouts[$i]['id']);
             $slots=self::slots($layout,$pair);
             if (isset($slots['chart'],$slots['table'])) return $i;
+            if (isset($slots['split']) && ($i===$choice || $slots['score']>$score)) {
+                $score=$i===$choice ? INF : $slots['score'];
+                $best=$i;
+            }
         }
-        return $choice;
+        return $best;
     }
 
     private static function slots(array $layout, array $pair): array
@@ -67,6 +73,11 @@ final class PptSourceExhibits
             if (!empty($node['decorative']) || !in_array($type,['chart','table'],true)) return $node;
             $w=$node['size']['width'] ?? 0;
             $h=$node['size']['height'] ?? 0;
+            $split=self::partition($node,$pair['table']);
+            if ($split && $w*$h>($slots['score'] ?? 0)) {
+                $slots['split']=$id;
+                $slots['score']=$w*$h;
+            }
             if ($type==='chart' && (!in_array($node['chart_type'] ?? 'bar',['bar','line','area','horizontal_bar'],true)
                 || $w<250 || $h<150)) return $node;
             if ($type==='table' && ($w<70*count($pair['table'][0]) || $h<26*count($pair['table']))) return $node;
@@ -79,10 +90,54 @@ final class PptSourceExhibits
         return $slots;
     }
 
+    /** Fit two editable children inside a template's existing data frame. */
+    private static function partition(array $node,array $rows): array
+    {
+        $w=(int)($node['size']['width'] ?? 0);
+        $h=(int)($node['size']['height'] ?? 0);
+        $columns=count($rows[0]);
+        $lines=count($rows);
+        $longest=max(array_map('mb_strwidth',array_merge(...$rows)));
+        $minWidth=max(74,7*$longest+16)*$columns;
+        $minHeight=$lines*30;
+        if ($w>=$minWidth+286 && $h>=max(170,$minHeight)) {
+            $width=max($minWidth,(int)floor($w*.44));
+            return [$w-$width-16,$h,$w-$width,0,$width,$h];
+        }
+        if ($w>=max($minWidth,290) && $h>=$minHeight+180) {
+            $height=max($minHeight,(int)floor($h*.31));
+            return [$w,$h-$height-12,0,$h-$height,$w,$height];
+        }
+        return [];
+    }
+
+    private static function expand(array $frame,array $rows): array
+    {
+        [$cw,$ch,$x,$y,$tw,$th]=self::partition($frame,$rows);
+        $group=array_intersect_key($frame,array_flip(['name','position','size','rotation','id','margin']));
+        $chart=$frame['type']==='chart' ? $frame : ['type'=>'chart'];
+        $table=$frame['type']==='table' ? $frame : ['type'=>'table'];
+        unset($chart['id'],$table['id'],$chart['rotation'],$table['rotation']);
+        if (!in_array($chart['chart_type'] ?? '',['line','bar','horizontal_bar','area'],true)) $chart['chart_type']='bar';
+        $chart['position']=['x'=>0,'y'=>0];
+        $chart['size']=['width'=>$cw,'height'=>$ch];
+        $chart['name']='chart';
+        $table['position']=compact('x','y');
+        $table['size']=['width'=>$tw,'height'=>$th];
+        $table['name']='table';
+        $table['font']=['size'=>min(18,(int)floor($th/count($rows)*.48))]+($table['font'] ?? ['family'=>'Arial','color'=>'#172033']);
+        return $group+['type'=>'group','children'=>[$chart,$table]];
+    }
+
     public static function bind(array $layout,array $pair): array
     {
         if (!$pair) return $layout;
         $slots=self::slots($layout,$pair);
+        if (!isset($slots['chart'],$slots['table']) && isset($slots['split'])) {
+            $layout=PptCatalogSlide::mapLayout($layout,static fn(array $node,string $id): array =>
+                $id===$slots['split'] ? self::expand($node,$pair['table']) : $node);
+            $slots=self::slots($layout,$pair);
+        }
         $chart=$pair['chart'];
         $last=array_key_last($chart['categories']);
         $labels=array_column($chart['series'],'name');
@@ -130,6 +185,12 @@ final class PptSourceExhibits
         if (!self::requested($instructions)) return $layout;
         $table=PptStandardEvidence::catalogTable('', $source, 12, 9);
         if (!$table) return $layout;
+        $alreadyBound=false;
+        PptCatalogSlide::mapLayout($layout,static function (array $node) use (&$alreadyBound): array {
+            if ($node['type']==='table' && !empty($node['rows'])) $alreadyBound=true;
+            return $node;
+        });
+        if ($alreadyBound) return $layout;
         $visit=static function (array &$node) use (&$visit,$table,$source): void {
             foreach (['elements','components','children'] as $list) {
                 if (!isset($node[$list])) continue;

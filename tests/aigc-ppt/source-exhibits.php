@@ -41,6 +41,17 @@ $check(!PptSourceExhibits::pair($outline,$source,'仅需要图表，不要数据
 $check(!PptSourceExhibits::pair($outline,$source."\n\n".$source,$instructions));
 $check(!PptSourceExhibits::pair($outline+['layout'=>'cover'],$source,$instructions));
 $check(!PptSourceExhibits::pair($outline,str_replace('94','95',$source),$instructions));
+foreach ([[520,320,'chart'],[1050,210,'table']] as [$w,$h,$kind]) {
+    $frame=['position'=>['x'=>60,'y'=>52],'size'=>['width'=>$w,'height'=>$h],'type'=>$kind];
+    $split=PptSourceExhibits::bind(['elements'=>[$frame]],$pair);
+    $box=$split['elements'][0];
+    $check($box['size']===$frame['size'] && $box['position']===$frame['position']);
+    [$c,$t]=$box['children'];
+    $check(count($c['series'])===2 && count($t['rows'])===2);
+    $check($t['position']['x']+$t['size']['width']<=$w && $t['position']['y']+$t['size']['height']<=$h);
+    $check($c['size']['width']<=$t['position']['x'] || $c['size']['height']<=$t['position']['y']);
+    $check(PptSourceExhibits::bind($split,$pair)===$split);
+}
 $final=PptSourceExhibits::bind($layoutB,$pair);
 $check($final['elements'][0]===$layoutB['elements'][0]);
 $check($final['elements'][1]['series'][1]['values']==[58,94]);
