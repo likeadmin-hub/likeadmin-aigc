@@ -344,7 +344,7 @@ final class StudioWorker
         $next=count($queue)>1?'reflow':($c['after_reflow']??'done');
         $finish=static function()use(&$c,$next) {
             array_shift($c['reflow']);
-            unset($c['candidates'],$c['comparison_revision'],$c['art_feedback'],$c['art_attempted'],$c['invalid_designs']);
+            unset($c['candidates'],$c['comparison_revision'],$c['art_feedback'],$c['art_attempted'],$c['invalid_designs'],$c['supplement']);
             return $next;
         };
         if (!$manual&&time()-$c['proof_started']>=($r['policy']['review_seconds']??300)) {
@@ -388,6 +388,7 @@ final class StudioWorker
             }
             $reasons=[];
             $drafts=Composition::drafts($original,$out,$reasons);
+            foreach ($drafts as $j=>$candidate) $drafts[$j]['designer']=$art?'agent':'layout';
             if (!$art) {
                 $c['invalid_designs']=$reasons;
                 if (!$drafts&&!empty($r['policy']['creative_retry'])) {
@@ -395,11 +396,20 @@ final class StudioWorker
                     $c['comparison_revision']=$b['revision'];
                     return 'reflow';
                 }
+                if ($drafts&&!empty($r['policy']['creative_retry'])&&
+                    (($manual&&count($drafts)<2)||!empty($drafts[0]['risks'])||!empty($drafts[1]['risks']))) {
+                    $c['art_feedback']='独立提出更有表现力的构图。'.implode('、',array_unique(array_merge(...array_column($drafts,'risks'))));
+                    $c['supplement']=true;
+                    $c['candidates']=$drafts;
+                    $c['comparison_revision']=$b['revision'];
+                    return 'reflow';
+                }
             } elseif (!empty($c['candidates'])) {
-                // A previous jury preferred the original. Compare only genuinely new work.
+                // Compare only genuinely different arrangements across the two designers.
                 $prior=$c['candidates'];
                 $drafts=array_values(array_filter($drafts,static fn($d)=>!array_filter($prior,
                     static fn($p)=>Composition::distance($p['slide'],$d['slide'])<.09)));
+                if (!$drafts&&!empty($c['supplement'])) return 'jury';
                 if (!$drafts) {
                     $finish();
                     if (!$manual) return $next;
@@ -408,7 +418,7 @@ final class StudioWorker
                     $c['chat'][]=['role'=>'assistant','text'=>end($c['audits'])['note']];
                     return 'proposal';
                 }
-                $drafts=array_slice(array_merge($drafts,$prior),0,2);
+                $drafts=[$drafts[0],$prior[0]];
             }
             if (!$drafts) {
                 $c['warnings'][]='第'.($i+1).'页重设计未通过完整性和排版检查，已保留原稿';
@@ -437,6 +447,14 @@ final class StudioWorker
         }
         $c['audits'][]=['pages'=>[$i+1],'stage'=>'jury','note'=>$note,'choice'=>$choice,
             'options'=>count($drafts),'visual'=>$vision,'applied'=>0];
+        if ($choice>0&&array_intersect($drafts[$choice-1]['risks'],['多个近似等大的文字卡片','过大的箭头可能干扰整页'])&&
+            in_array('主次文字都偏小',$drafts[$choice-1]['risks'],true)) {
+            $choice=0;
+            $note='候选稿存在图形干扰和字号过小的问题，建议保留原稿。';
+            $last=array_key_last($c['audits']);
+            $c['audits'][$last]['choice']=0;
+            $c['audits'][$last]['note']=$note;
+        }
         if ($vision&&$choice===0&&empty($c['art_attempted'])&&!empty($r['policy']['creative_retry'])) {
             $c['art_feedback']=$note;
             return 'reflow';
@@ -510,7 +528,8 @@ final class StudioWorker
                 $targets=array_filter((array)($out['rebuild']??[]),'is_numeric');
                 $queue=[];
                 foreach ($slides as $i=>$s) {
-                    if (in_array($numbers[$i],$targets)||in_array('多个近似等大的文字卡片',Composition::signals($s),true)) {
+                    $signals=Composition::signals($s);
+                    if (in_array($numbers[$i],$targets)||count($signals)>=2||in_array('多个近似等大的文字卡片',$signals,true)) {
                         $queue[]=$s['slide_id'];
                     }
                 }

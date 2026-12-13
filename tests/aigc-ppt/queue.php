@@ -33,8 +33,8 @@ class NoCharge {
         if ($params['action_code']==='ppt_layout'&&isset($data['old'])) {
             $a=$b=[];
             foreach (array_keys($data['copy']) as $i=>$key) {
-                $a[]=[$key,670,180+125*$i,531,100,40,'#192233',700,'right'];
-                $b[]=[$key,60,330+105*$i,810,97,48,'#192233',400,'left'];
+                $a[]=[$key,670,180+125*$i,531,100,$i===0?64:30,'#192233',700,'right'];
+                $b[]=[$key,60,330+105*$i,810,97,$i===0?65:30,'#192233',400,'left'];
             }
             return ['content'=>json_encode(['candidates'=>[['objects'=>$a],['objects'=>$b]]])];
         }

@@ -10,17 +10,17 @@ final class Composition
     public const RULES=<<<'TEXT'
 你是一位同时擅长字体、信息可视化和艺术指导的演示设计师。独立设计两种可以交付的整页构图。先看内容的关系，再决定视觉重心、阅读路径、比例和留白。两稿要有不同的空间逻辑和视觉主角。结合受众、风格与相邻页，避免仅改色、对调左右、复制上页。不要照抄原画面。
 以一个强焦点带动整页，可让核心文案、主图、数据或有意义的几何图解成为主角。通过标题与细节的尺度反差、对齐与疏密组织信息。允许非对称、出血、反白和张力。留白要服务焦点，避免整片无主空区。不要为每条文案套底框、序号圆点、色条或图标，避免等分卡片墙、空容器、通用页眉、信息无关的装饰和假数据。不要复制同一种仪表盘。用原生图形表达内容关系，拒绝用无含义的矩形拼图。
-输出紧凑 JSON {"candidates":[{"label":"这稿的具体创意短名","background":"#RRGGBB","objects":[...]},{"label":"另一个创意短名","background":"#RRGGBB","objects":[...]}]}。不输出分析。每稿最多26个对象。每个对象用一行紧凑数组，按从底到顶的图层顺序排列。1280×720，x,y为左上角，w,h为宽高，均为正尺寸像素。不要越界。各类对象格式如下：
+输出紧凑 JSON {"candidates":[{"label":"这稿的具体创意短名","background":"#RRGGBB","objects":[...]},{"label":"另一个创意短名","background":"#RRGGBB","objects":[...]}]}。不输出分析。每稿最多26个对象。颜色必须6位hex。每个对象用一行紧凑数组，按从底到顶的图层顺序排列。1280×720，x,y为左上角，w,h为宽高，均为正尺寸像素。不要越界。各类对象格式如下：
 ["文案键",x,y,w,h,字号,"#颜色",字重,"left或center或right","serif或sans或mono"]，字重为400或700。字从框顶端开始，中文每个字宽约字号，容器高留每行1.35倍字号，避免孤字折行。建立两到三级字阶，主视觉文字可用68–150，正文宜24–36。为每条 copy 精确放置一次，键不能合并。禁止输出自由文案。
 ["shape",x,y,w,h,"#填充色","rect或ellipse或triangle或rtTriangle或diamond或parallelogram或hexagon或chevron",圆角半径]。还可用 ["path",x,y,w,h,"#填充色",[x1,y1,x2,y2,...]] 画原创闭合轮廓，顶点是框内0至100的百分数，3至32个点。避免同一坐标反复叠画，不用一堆箭头、同心色块假装图解。把图形和文字编排成有意义的整体。细线可用长宽比大的矩形，几何背景先画，不能压住文字。
 ["图片键",x,y,w,h]，使用已有素材，不以文字遮盖图片。["数据键",x,y,w,h,"bar或pie或line或table","#主色",字号]，指标名称、刻度与图例需要空间，不用形状代替图表。每个 media 键各一次。无素材时不要预留图片。背景、几何与文字均为可编辑原生图层。
 TEXT;
 
     public const CRITIQUE=<<<'TEXT'
-你是独立艺术指导。上一轮排版没有说服评审。阅读 correction，避开 previous 中的失败思路，自主设计一个更有说服力、可直接使用的原创版本。用内容解决视觉中心和阅读顺序，不要沿用失败的骨架。发挥字体、色彩、负空间、独特轮廓与图文关系的表现力。保留所有文案和数据，给每个文案键单独留足两行或一行高度，不允许挤压、越界、叠字和框住每条文字。交付一个 candidate，放进 candidates 数组中。紧凑输出，最多20个对象，不解释。
+你是独立艺术指导。阅读 correction，避开 previous 的构图，自主设计一个更有说服力、可直接使用的原创版本。用内容解决视觉中心和阅读顺序，不要沿用失败的骨架。挑出最有表现力的事实、意象或动作，让它决定原创版面。图解要准确，每个形状都与要表达的内容相呼应，不能用一块大色块、一个箭头承载所有文字。若是过程，呈现过程中的变化；若是比较，表现差异；只有短句也能做有冲击力的海报。不必把标题永远放在左上角。可用一组 path 或形状合成独特主视觉，克制使用装饰。发挥字体、色彩、负空间、独特轮廓与图文关系的表现力。保留所有文案和数据，给每个文案键单独留足两行或一行高度，不允许挤压、越界、叠字和框住每条文字。交付一个 candidate，放进 candidates 数组中。紧凑输出，最多20个对象，不解释。
 TEXT;
     public const JUDGE=<<<'TEXT'
-作为创意总监对照原稿和候选稿。所附图片按 frames 顺序，编号0是原稿。逐稿比较画面是否有明确主角、阅读层次、内容特有的视觉想法、构图张力和节奏。尤其检查重复卡片、无意义的空框、贴边、对比度、遮挡、过小的字和无关装饰。核对每份的结构风险和用户要求，渲染图文字或刻度与编辑器可能略有差别。不要因为候选稿是新稿就优先选择。两稿都不及原稿时选0。只输出 {"choice":数字编号,"note":"面向用户简洁指出取舍依据及不足"}，不声称已修改。
+作为创意总监对照原稿和候选稿。所附图片按 frames 顺序，编号0是原稿。逐稿比较画面是否有明确主角、阅读层次、内容特有的视觉想法、构图张力和节奏。尤其检查重复卡片、无意义的空框、贴边、对比度、遮挡、过小的字和无关装饰。核对每份的结构风险和用户要求，渲染图文字或刻度与编辑器可能略有差别。不要因为候选稿是新稿就优先选择。每稿必须有一眼可辨的视觉中心。警惕空洞图形、图解含义错误、标题与正文同大和大箭头包围全部文字。原稿有明确问题且有合格替代时选解决问题最好的版本，候选都不如原稿时选0。只输出 {"choice":数字编号,"note":"面向用户简洁指出取舍依据及不足"}，不声称已修改。
 TEXT;
 
     public static function unpack(array $candidate): array
@@ -54,10 +54,11 @@ TEXT;
     /** Independent of the subject. Detect repeated enclosures around different pieces of copy. */
     public static function signals(array $slide): array
     {
-        $shapes=[];$sizes=[];$anchors=[];$enclosures=[];$small=0;
+        $shapes=[];$sizes=[];$anchors=[];$enclosures=[];$small=0;$anchorGraphic=false;
         foreach ($slide['objects'] as $o) {
             [$x,$y,$w,$h]=$o['box'];
             if ($o['kind']==='shape') {
+                if (($o['geometry']??'')==='chevron'&&$w*$h>180000) $anchorGraphic=true;
                 if (!isset($o['geometry'])&&!isset($o['points'])&&$w>=120&&$h>=55&&$w*$h<320000&&($o['radius']??0)<min($w,$h)*.4) $shapes[]=$o['box'];
                 continue;
             }
@@ -77,9 +78,11 @@ TEXT;
                 abs($shapes[$j][2]-$w)<=$w*.16&&abs($shapes[$j][3]-$h)<=$h*.22)));
         }
         if ($similar>=3) $risk[]='多个近似等大的文字卡片';
+        if ($anchorGraphic) $risk[]='过大的箭头可能干扰整页';
+        if (count($sizes)>=3&&max($sizes)<38) $risk[]='主次文字都偏小';
         if ($small>=2) $risk[]='多处正文过小';
-        if (count($sizes)>=3&&max($sizes)<min($sizes)*1.45) $risk[]='文字层级接近';
-        if (count($anchors)>=3&&max(array_column($anchors,1))<320) $risk[]='内容全部集中在上半页';
+        if (count($sizes)>=3&&max($sizes)<min($sizes)*1.65) $risk[]='文字层级接近';
+        if (count($anchors)>=3&&max(array_column($anchors,1))<365) $risk[]='内容全部集中在上半页';
         return $risk;
     }
 
@@ -128,7 +131,7 @@ TEXT;
         $s=self::source($slide);
         $old=[];
         foreach ($s['bindings'] as $key=>$o) $old[$key]=$o['box'];
-        return ['copy'=>$s['copy'],'media'=>$s['media'],'old'=>$old,'fixed'=>array_column($s['fixed'],'box'),
+        return ['copy'=>$s['copy'],'media'=>$s['media'],'old'=>$old,'original_background'=>$slide['background'],'fixed'=>array_column($s['fixed'],'box'),
             'requirement'=>'每个键各用一次。固定对象原位保留，避开 fixed 区域。重建原稿的信息层级、焦点与阅读路径，大幅改变关键对象位置和尺度。原装饰将被替换。'];
     }
 
@@ -203,7 +206,7 @@ TEXT;
         $options=[];
         foreach ($drafts as $draft) {
             $doc['slides'][$index]=$draft['slide'];
-            $options[]=['slide'=>$draft['slide'],'label'=>$draft['label'],'digest'=>hash('sha256',Deck::encode($doc))];
+            $options[]=['designer'=>$draft['designer']??'layout','risks'=>$draft['risks'],'slide'=>$draft['slide'],'label'=>$draft['label'],'digest'=>hash('sha256',Deck::encode($doc))];
         }
         $selected=$options[$choice-1]??$options[0];
         $doc['slides'][$index]=$selected['slide'];
