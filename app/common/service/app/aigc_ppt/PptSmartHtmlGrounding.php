@@ -91,6 +91,7 @@ REGEX;
             $root->setAttribute('data-slide-title', $safeTitle);
         }
         $xpath = new DOMXPath($document);
+        $anchors = [];
         $charts = iterator_to_array($xpath->query('.//script', $root));
         foreach ($charts as $script) {
             if (self::chartIsSourced($script->textContent, $evidence)) continue;
@@ -98,6 +99,7 @@ REGEX;
                 $id = $canvas->getAttribute('id');
                 if ($id !== '' && str_contains($script->textContent, $id) && $canvas->parentNode instanceof DOMElement) {
                     $affectedParents[] = $canvas->parentNode;
+                    $anchors['chart'][] = [$canvas->parentNode, $canvas->nextSibling];
                     $canvas->parentNode->removeChild($canvas);
                 }
             }
@@ -108,6 +110,7 @@ REGEX;
             if (!$table->parentNode instanceof DOMElement || !PptStandardCopy::numbers($table->textContent)
                 || self::tableIsSourced($table, $evidence)) continue;
             $affectedParents[] = $table->parentNode;
+            $anchors['table'][] = [$table->parentNode, $table->nextSibling];
             $table->parentNode->removeChild($table);
             $changed = true;
         }
@@ -116,7 +119,7 @@ REGEX;
         $source = $instructions !== '' && str_ends_with($evidence, "\n".$instructions)
             ? substr($evidence,0,-strlen($instructions)-1) : $evidence;
         if (self::trimUnsupportedCopy($root,$xpath,$source,$instructions)) $changed = true;
-        if (PptSourceExhibits::smart($root,$source,$instructions,$index)) $changed = true;
+        if (PptSourceExhibits::smart($root,$source,$instructions,$index,$anchors)) $changed = true;
         if (PptSmartGroundedLayout::compact($root, $affectedParents)) $changed = true;
         $visible = '';
         foreach ($xpath->query('.//text()[not(ancestor::script or ancestor::style)]', $root) as $text) {
@@ -186,8 +189,9 @@ REGEX;
             $line = trim($node->textContent);
             if (str_contains($facts,self::canonical($line))) continue;
             $meta = preg_match('~^(?:(?:数据)?来源|出处|状态|汇报人|内部资料|请勿外传|保密级别|仅供内部|prepared (?:for|by)|confidential|source\s*:)~iu',$line);
+            $meta = $meta || ($strict && preg_match('/(?:^|[|·，。；]\s*)(?:内部资料|保密|仅供内部|数据来源[：:]|注[：:])/u',$line));
             $foreign = $chinese && preg_match('/^[a-z]+(?:[\s-]+[a-z]+)+$/iuD',$line);
-            $extra = $strict && (preg_match('/(?:以应对|从而|以便|旨在|预计|计划中|待执行|将(?:在|根据|于)|针对.{1,30}需求|下(?:月|周|季度).{0,16}(?:反馈|实施|发布))/u',$line)
+            $extra = $strict && (preg_match('/(?:以应对|从而|以便|旨在|预计|(?:提升|提高|改善|增强|优化|降低|减少).{1,22}(?:体验|效率|成本|质量|水平|准确性|风险)|计划中|待执行|将(?:在|根据|于)|针对.{1,30}需求|下(?:月|周|季度).{0,16}(?:反馈|实施|发布))/u',$line)
                 || (mb_strlen($line)>22 && preg_match('/[。！？]$/uD',$line)));
             if (!$meta && !$foreign && !$extra) continue;
             if ($meta && preg_match('/[:：]\s*$/u',$line)) {

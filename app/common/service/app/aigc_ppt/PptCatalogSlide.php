@@ -234,15 +234,7 @@ PROMPT,
                 $element['series'] = $data['series'];
             } elseif ($type === 'table') {
                 $rows = $exhibits['table'] ?: self::table($value, $evidence);
-                $element['columns'] = self::cells($element['columns'] ?? [], $rows[0] ?? []);
-                $styles = $element['rows'] ?? [];
-                $element['rows'] = [];
-                foreach (array_slice($rows, 1) as $i=>$row) {
-                    $sourceStyle = $styles[$i] ?? end($styles) ?: [];
-                    $rowStyles = $sourceStyle['cells'] ?? $sourceStyle;
-                    $cells = self::cells($rowStyles, $row);
-                    $element['rows'][] = isset($sourceStyle['cells']) ? array_replace($sourceStyle, ['cells'=>$cells]) : $cells;
-                }
+                $element = self::fillTable($element, $rows);
             } elseif ($type === 'infographic') {
                 $element['data'] = self::infographic($element['data'], $value, $evidence, $passages);
             }
@@ -362,6 +354,20 @@ PROMPT,
             if ($valid && PptStandardEvidence::issue(['rows'=>$value], 'table', $evidence) === '') return $value;
         }
         return [];
+    }
+
+    public static function fillTable(array $element, array $rows): array
+    {
+        $element['columns'] = self::cells($element['columns'] ?? [], $rows[0] ?? []);
+        $styles = $element['rows'] ?? [];
+        $element['rows'] = [];
+        foreach (array_slice($rows, 1) as $i=>$row) {
+            $sourceStyle = $styles[$i] ?? end($styles) ?: [];
+            $rowStyles = $sourceStyle['cells'] ?? $sourceStyle;
+            $cells = self::cells($rowStyles, $row);
+            $element['rows'][] = isset($sourceStyle['cells']) ? array_replace($sourceStyle, ['cells'=>$cells]) : $cells;
+        }
+        return $element;
     }
 
     private static function cells(array $sample, array $row): array

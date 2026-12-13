@@ -1351,16 +1351,25 @@ final class PptStudio
                 array_splice($indices, $offset, 0, array_fill(0,$tocCount,$toc));
             }
             $layoutIds = [];
+            $pairs = [];
             foreach ($indices as $page=>$index) {
+                if ($page >= $offset + $tocCount) {
+                    $pair = PptSourceExhibits::pair($outline[$page], $source, $options['instructions'] ?? '');
+                    if ($pair) {
+                        $pairs[$page] = $pair;
+                        $index = PptSourceExhibits::choose($index, $layouts, $getLayout, $pair);
+                    }
+                }
                 $layoutId = $layouts[$index]['id'];
                 $layoutIds[] = $layoutId;
                 $profile = PptCatalogSlide::profile($getLayout($layoutId));
                 $outline[$page]['layout'] = $profile['layout'];
             }
-            return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage, $fallbacks): bool {
+            return !Db::transaction(static function () use ($id, $attempt, $layoutIds, $outline, $usage, $fallbacks, $pairs): bool {
                 if (!self::update($id, $attempt, ['outline'=>self::json($outline), 'phase'=>'std_next'])) return false;
                 $settings = PptWorkflow::get($id);
                 $settings['standard_run']['catalog_layouts'] = $layoutIds;
+                $settings['standard_run']['data_pairs'] = $pairs;
                 $settings['standard_run']['fallback_indices'] = $fallbacks;
                 self::addUsage($settings, $usage);
                 PptWorkflow::put($id, $settings);
@@ -1408,6 +1417,7 @@ final class PptStudio
         }
         $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages, $reviewedText);
         if ($figures) array_push($slide['figures'], ...$figures);
+        $slide['presenton_layout'] = PptSourceExhibits::bind($slide['presenton_layout'], $run['data_pairs'][$page] ?? []);
         $slide['presenton_layout'] = PptCatalogNarrative::finish($slide['presenton_layout'], $outline[$page], $evidence, $sourcePassages);
         $slide['presenton_layout'] = PptSourceExhibits::standard($slide['presenton_layout'], $source, $options['instructions'] ?? '');
         $slide['layout_id'] = $layout['id'];

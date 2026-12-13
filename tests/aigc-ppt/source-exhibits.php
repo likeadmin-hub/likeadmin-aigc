@@ -24,4 +24,35 @@ $page=['presenton_layout'=>$layout,'figures'=>[]];
 \app\common\service\app\aigc_ppt\PptCanvasLayout::apply($page,json_encode($layout),json_encode($result),null);
 $targets=PptCatalogEditAgent::target(['presenton_layout'=>$layout],'catalog-scope:elements.1');
 $check(array_keys($targets)===['elements.1.runs.0.text']);
+// A dual layout may contain a second decorative or small supporting chart.
+$layoutA=['id'=>'one','elements'=>[['type'=>'chart','size'=>['width'=>500,'height'=>300]]]];
+$layoutB=['id'=>'both','elements'=>[
+    ['type'=>'chart','chart_type'=>'horizontal_bar','size'=>['width'=>220,'height'=>94]],
+    ['type'=>'chart','chart_type'=>'line','size'=>['width'=>415,'height'=>300]],
+    ['type'=>'table','size'=>['width'=>400,'height'=>260]],
+]];
+$layouts=[$layoutA,$layoutB];
+$get=static fn($key)=>$key==='one' ? $layoutA : $layoutB;
+$outline=['title'=>'库存变化','summary'=>"|分类|春季|秋季|\n|---|---|---|\n|入库（件）|73|106|\n|出库（件）|58|94|"];
+$pair=PptSourceExhibits::pair($outline,$source,$instructions);
+$check(PptSourceExhibits::choose(0,$layouts,$get,$pair)===1);
+$check(PptSourceExhibits::choose(1,$layouts,$get,$pair)===1);
+$check(!PptSourceExhibits::pair($outline,$source,'仅需要图表，不要数据表'));
+$check(!PptSourceExhibits::pair($outline,$source."\n\n".$source,$instructions));
+$check(!PptSourceExhibits::pair($outline+['layout'=>'cover'],$source,$instructions));
+$check(!PptSourceExhibits::pair($outline,str_replace('94','95',$source),$instructions));
+$final=PptSourceExhibits::bind($layoutB,$pair);
+$check($final['elements'][0]===$layoutB['elements'][0]);
+$check($final['elements'][1]['series'][1]['values']==[58,94]);
+$check($final['elements'][2]['rows'][0][2]['runs'][0]['text']==='106');
+$check(PptSourceExhibits::bind($final,$pair)===$final);
+
+$removed='<section data-slide-type="content"><h2>数据比较</h2><div><canvas id="bad"></canvas><b>春季</b></div>'
+    .'<div><p>秋季</p><table><tr><th>不正确的项目</th><th>错误</th></tr><tr><td>假</td><td>4849</td></tr></table></div>'
+    .'<script>new Chart(document.getElementById("bad"),{data:{labels:["x"],datasets:[{data:[9999]}]}});</script></section>';
+$resolved=PptSmartHtmlGrounding::apply($removed,$source,1,$instructions);
+$check(!str_contains($resolved,'4849') && !str_contains($resolved,'9999'));
+$check(substr_count($resolved,'<canvas')===1 && substr_count($resolved,'<table')===1 && str_contains($resolved,'[58,94]'));
+$check(PptSmartHtmlGrounding::apply($resolved,$source,1,$instructions)===$resolved);
+$check(!str_contains(PptSmartHtmlGrounding::apply($removed,$source."\n\n".$source,1,$instructions),'<canvas'));
 echo "Source exhibits and element scopes passed\n";

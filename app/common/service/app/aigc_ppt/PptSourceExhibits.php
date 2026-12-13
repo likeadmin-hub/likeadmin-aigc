@@ -9,11 +9,89 @@ use DOMXPath;
 /** Materialize a requested numeric exhibit from a single source matrix, never model literals. */
 final class PptSourceExhibits
 {
-    private static function requested(string $instructions): bool
+    public static function requested(string $instructions): bool
     {
         return (bool)preg_match('/(?:图表|柱状图|折线图|条形图|\bchart\b)/iu',$instructions)
             && (bool)preg_match('/(?:表格|原表|数据表|\btable\b)/iu',$instructions)
             && !preg_match('/(?:不(?:要|用|需|生成)|避免|禁止|without|no\s+)[^，。;\n]{0,6}(?:图表|表格|数据表|原表|chart|table)/iu',$instructions);
+    }
+
+    /** Resolve the whole matrix, including sources whose metrics run across rows. */
+    private static function series(array $rows, string $source): array
+    {
+        if (count($rows)<2 || count($rows[0])<2) return [];
+        $headers=array_slice($rows[0],1);
+        $names=array_column(array_slice($rows,1),0);
+        $units=static fn(array $labels)=>array_filter($labels,static fn(string $s)=>preg_match('/[(（][^()（）]+[)）]$/u',$s));
+        // Never turn incompatible units into categories to bypass the shared-axis check.
+        if ($units($names)) return PptStandardEvidence::sourceSeries($names,$headers,$source);
+        if ($units($headers)) return PptStandardEvidence::sourceSeries($headers,$names,$source);
+        $periods=static fn(array $labels)=>count(array_filter($labels,static fn(string $s)=>
+            preg_match('/^(?:[上本下去今明前当一二三四五六七八九十0-9]+[年月季周期度]+|Q[1-4]|[12]\d{3}|[春夏秋冬]季)$/iu',$s)))===count($labels);
+        if ($periods($headers) && !$periods($names)) return PptStandardEvidence::sourceSeries($names,$headers,$source);
+        return PptStandardEvidence::sourceSeries($headers,$names,$source) ?: PptStandardEvidence::sourceSeries($names,$headers,$source);
+    }
+
+    public static function pair(array $page, string $source, string $instructions): array
+    {
+        if (!self::requested($instructions) || in_array($page['layout'] ?? '',['cover','toc','closing'],true)) return [];
+        $rows=PptStandardEvidence::catalogTable('', $source, 7, 5);
+        if (!$rows) return [];
+        $tables=PptStandardEvidence::tables($page['summary'] ?? '');
+        if ($tables) {
+            if ($tables!==[$rows] && $tables!==[array_map(null,...$rows)]) return [];
+        } elseif (!in_array($page['layout'] ?? '',['chart','table'],true)
+            || PptStandardEvidence::exhibits($page,$source)['table']!==$rows) return [];
+        $chart=self::series($rows,$source);
+        return $chart && count($chart['series'])<=5 ? ['chart'=>$chart,'table'=>$rows] : [];
+    }
+
+    /** Prefer the model's original choice. If it loses a requested object, use a
+     * compatible layout from the same template before generating any slot text. */
+    public static function choose(int $choice, array $layouts, callable $load, array $pair): int
+    {
+        if (!$pair) return $choice;
+        foreach (array_unique([$choice,...array_keys($layouts)]) as $i) {
+            $layout=$load($layouts[$i]['id']);
+            $slots=self::slots($layout,$pair);
+            if (isset($slots['chart'],$slots['table'])) return $i;
+        }
+        return $choice;
+    }
+
+    private static function slots(array $layout, array $pair): array
+    {
+        $slots=$areas=[];
+        PptCatalogSlide::mapLayout($layout,static function (array $node,string $id) use (&$slots,&$areas,$pair): array {
+            $type=$node['type'];
+            if (!empty($node['decorative']) || !in_array($type,['chart','table'],true)) return $node;
+            $w=$node['size']['width'] ?? 0;
+            $h=$node['size']['height'] ?? 0;
+            if ($type==='chart' && (!in_array($node['chart_type'] ?? 'bar',['bar','line','area','horizontal_bar'],true)
+                || $w<250 || $h<150)) return $node;
+            if ($type==='table' && ($w<70*count($pair['table'][0]) || $h<26*count($pair['table']))) return $node;
+            if ($w*$h>($areas[$type] ?? 0)) {
+                $slots[$type]=$id;
+                $areas[$type]=$w*$h;
+            }
+            return $node;
+        });
+        return $slots;
+    }
+
+    public static function bind(array $layout,array $pair): array
+    {
+        if (!$pair) return $layout;
+        $slots=self::slots($layout,$pair);
+        return PptCatalogSlide::mapLayout($layout,static function(array $node,string $id) use ($slots,$pair): array {
+            if ($id===($slots['chart'] ?? null)) {
+                $node['series']=$pair['chart']['series'];
+                $node['categories']=$pair['chart']['categories'];
+                $node['title']=$pair['chart']['label'];
+            }
+            if ($id===($slots['table'] ?? null)) $node=PptCatalogSlide::fillTable($node,$pair['table']);
+            return $node;
+        });
     }
 
     // Replace a duplicate numeric caption only when the source row, chart labels
@@ -69,11 +147,54 @@ final class PptSourceExhibits
 
     // Refill empty visual containers only. Never replace prose, media, a valid
     // exhibit, or choose between multiple plausible matrices.
-    public static function smart(DOMElement $root, string $source, string $instructions, int $index): bool
+    public static function smart(DOMElement $root, string $source, string $instructions, int $index, array $anchors = []): bool
     {
         if (!self::requested($instructions) || $root->getAttribute('data-slide-type')!=='content') return false;
         $doc=$root->ownerDocument;
         $xpath=new DOMXPath($doc);
+        $hasChart=$xpath->query('.//canvas',$root)->length;
+        $hasTable=$xpath->query('.//table',$root)->length;
+        if (($hasChart && $hasTable) || $hasChart>1 || $hasTable>1) return false;
+        $rows=PptStandardEvidence::catalogTable('', $source, 7, 5);
+        if (!$rows) return false;
+        $chart=self::series($rows,$source);
+        if (!$chart || count($chart['series'])>5) return false;
+        $context=$root->getAttribute('data-slide-title').' '.$root->textContent;
+        $labels=array_unique([...array_slice($rows[0],1),...array_column(array_slice($rows,1),0)]);
+        $matched=array_filter($labels,static function(string $label) use ($context): bool {
+            $label=trim((string)preg_replace('/[(（][^()（）]+[)）]$/u','',$label));
+            return $label!=='' && str_contains($context,$label);
+        });
+        $bothRemoved=isset($anchors['chart'],$anchors['table']);
+        if (!$bothRemoved && (count($matched)<2 || !preg_match('/图表|统计|对比|趋势|数据|chart|comparison|trend/iu',$context))) return false;
+        $slots=[];
+        // Use the position of the discarded object even inside a non-empty frame.
+        // Only use an unambiguous visual placeholder when there is no anchor.
+        foreach ($xpath->query('.//div[not(*) and not(normalize-space()) and not(@aria-hidden) and not(@data-decorative)]',$root) as $node) {
+            $class=$node->getAttribute('class');
+            if (preg_match('/(?:^|\s)(?:absolute|fixed|hidden|invisible)(?:\s|$)/',$class)) continue;
+            if (preg_match('/\b(?:flex-1|grow|h-\[|min-h-|h-full|aspect-)/',$class)) $slots['chart'][]=[$node,null];
+            elseif (preg_match('/\b(?:overflow-hidden|overflow-auto|border|rounded-|shadow-)/',$class)) $slots['table'][]=[$node,null];
+        }
+        if (empty($slots['table']) && empty($anchors['table'])) {
+            foreach ($xpath->query('.//div[not(*) and not(normalize-space()) and contains(concat(" ",@class," ")," mt-auto ")]',$root) as $node) {
+                if (!preg_match('/hidden|absolute|invisible/',$node->getAttribute('class'))) $slots['table'][]=[$node,null];
+            }
+        }
+        $slots=$anchors+$slots;
+        foreach (['chart'=>!$hasChart,'table'=>!$hasTable] as $kind=>$needed) {
+            if (!$needed) continue;
+            if (count($slots[$kind] ?? [])!==1) return false;
+            [$parent]=$slots[$kind][0];
+            if (!$parent instanceof DOMElement || !$xpath->query('ancestor-or-self::section',$parent)->length) return false;
+        }
+        if (!$hasChart && !$hasTable && $slots['chart'][0][0]===$slots['table'][0][0]) return false;
+        if (!$hasChart) {
+            [$chartSlot,$next]=$slots['chart'][0];
+            self::insertChart($root,$chartSlot,$next,$rows,$chart,$index);
+        }
+        if ($hasTable) return true;
+        [$tableSlot,$next]=$slots['table'][0];
         if ($xpath->query('.//table|.//canvas',$root)->length) return false;
         $rows=PptStandardEvidence::catalogTable('', $source, 7, 5);
         if (!$rows || count($rows)<3 || count($rows[0])<2) return false;
@@ -96,22 +217,6 @@ final class PptSourceExhibits
         if (!$chart || count($chart['series'])>5) return false;
         $chartSlot=$slots['chart'][0];
         $tableSlot=$slots['table'][0];
-        $id='chart-'.substr(hash('sha256', $index.json_encode($rows,JSON_THROW_ON_ERROR)),0,12);
-        $canvas=$doc->createElement('canvas');
-        $canvas->setAttribute('id',$id);
-        $chartSlot->appendChild($canvas);
-        $palette=['#059669','#2563eb','#d97706','#7c3aed','#dc2626'];
-        $datasets=[];
-        foreach ($chart['series'] as $i=>$series) {
-            $datasets[]=['label'=>$series['name'],'data'=>$series['values'],'backgroundColor'=>$palette[$i]];
-        }
-        $config=['type'=>'bar','data'=>['labels'=>$chart['categories'],'datasets'=>$datasets],
-            'options'=>['responsive'=>true,'maintainAspectRatio'=>false,'animation'=>false,
-                'scales'=>['y'=>['beginAtZero'=>true]],'plugins'=>['legend'=>['position'=>'bottom']]]];
-        $json=json_encode($config,JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_THROW_ON_ERROR);
-        $script=$doc->createElement('script');
-        $script->appendChild($doc->createTextNode('new Chart(document.getElementById("'.$id.'"),'.$json.');'));
-        $root->appendChild($script);
         $table=$doc->createElement('table');
         $table->setAttribute('class','w-full text-center text-base text-slate-800 bg-white');
         foreach ($rows as $i=>$row) {
@@ -125,7 +230,7 @@ final class PptSourceExhibits
             $table->appendChild($tr);
         }
         $tableSlot->setAttribute('class',trim((string)preg_replace('/(?:^|\s)overflow-hidden(?=\s|$)/',' ',$tableSlot->getAttribute('class'))));
-        $tableSlot->appendChild($table);
+        $tableSlot->insertBefore($table,$next?->parentNode===$tableSlot ? $next : null);
         // A heading without any remaining body is an empty card after filtering.
         foreach ($xpath->query('./following-sibling::div',$tableSlot) as $card) {
             $head=$xpath->query('./h3|./h4',$card);
@@ -135,5 +240,26 @@ final class PptSourceExhibits
             $tableSlot->parentNode->setAttribute('class',$tableSlot->parentNode->getAttribute('class').' justify-center');
         }
         return true;
+    }
+
+    private static function insertChart(DOMElement $root, DOMElement $chartSlot, ?\DOMNode $next, array $rows, array $chart, int $index): void
+    {
+        $doc=$root->ownerDocument;
+        $id='chart-'.substr(hash('sha256', $index.json_encode($rows,JSON_THROW_ON_ERROR)),0,12);
+        $canvas=$doc->createElement('canvas');
+        $canvas->setAttribute('id',$id);
+        $chartSlot->insertBefore($canvas,$next?->parentNode===$chartSlot ? $next : null);
+        $palette=['#059669','#2563eb','#d97706','#7c3aed','#dc2626'];
+        $datasets=[];
+        foreach ($chart['series'] as $i=>$series) {
+            $datasets[]=['label'=>$series['name'],'data'=>$series['values'],'backgroundColor'=>$palette[$i]];
+        }
+        $config=['type'=>'bar','data'=>['labels'=>$chart['categories'],'datasets'=>$datasets],
+            'options'=>['responsive'=>true,'maintainAspectRatio'=>false,'animation'=>false,
+                'scales'=>['y'=>['beginAtZero'=>true]],'plugins'=>['legend'=>['position'=>'bottom']]]];
+        $json=json_encode($config,JSON_UNESCAPED_UNICODE|JSON_HEX_TAG|JSON_HEX_AMP|JSON_THROW_ON_ERROR);
+        $script=$doc->createElement('script');
+        $script->appendChild($doc->createTextNode('new Chart(document.getElementById("'.$id.'"),'.$json.');'));
+        $root->appendChild($script);
     }
 }
