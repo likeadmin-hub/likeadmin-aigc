@@ -75,12 +75,12 @@ final class PptImportedTemplate
         return array_column(json_decode($json,true,512,JSON_THROW_ON_ERROR),null,'id');
     }
 
-    public static function preview(int $tenant, int $user, int $id): array
+    public static function preview(int $tenant, int $user, int $id, int $index=0): array
     {
         $template = self::selection($tenant,$user,['id'=>$id]);
         if (empty($template['native_pack'])) return [];
         $pages = self::pages($template,$tenant);
-        $page = reset($pages);
+        $page = array_values($pages)[$index] ?? throw new \InvalidArgumentException('模板版式不存在');
         $figures = $page['figures'];
         unset($page['figures']);
         foreach ($figures as &$figure) {

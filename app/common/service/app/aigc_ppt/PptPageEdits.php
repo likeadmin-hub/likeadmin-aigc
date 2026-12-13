@@ -32,7 +32,7 @@ final class PptPageEdits
 
     private static function key(mixed $id): string
     {
-        self::check(is_string($id) && (bool)preg_match('/^[a-zA-Z0-9_-]{1,80}$/D', $id));
+        self::check(is_string($id) && (bool)preg_match('/^[a-zA-Z0-9_.:-]{1,128}$/D', $id));
         return $id;
     }
 
@@ -91,9 +91,15 @@ final class PptPageEdits
                 } else {
                     self::check(!$smart);
                     $layoutId = self::key($op['layout'] ?? null);
-                    $layout = $layoutId==='__blank_slide__' ? self::blank() :
-                        PptTemplateCatalog::layout($options['template']['catalog_key'] ?? '',$layoutId);
-                    $byId[$id] = self::newPage($layout);
+                    $template=$options['template'] ?? [];
+                    if ($layoutId==='__blank_slide__') $layout=self::blank();
+                    elseif (!empty($template['native_pack'])) {
+                        $layout=PptImportedTemplate::pages($template,(int)$project['tenant_id'])[$layoutId] ??
+                            throw new InvalidArgumentException('模板版式不存在');
+                    } else $layout=PptTemplateCatalog::layout($template['catalog_key'] ?? '',$layoutId);
+                    $figures=$layout['figures'] ?? [];
+                    unset($layout['figures']);
+                    $byId[$id] = self::newPage($layout) + ['figures'=>$figures];
                     $outline[$id] = PptDeck::outlinePage($byId[$id]);
                 }
                 $byId[$id]['slide_id']=$id;

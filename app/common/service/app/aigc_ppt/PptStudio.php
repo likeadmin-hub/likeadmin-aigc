@@ -40,6 +40,7 @@ final class PptStudio
 
     public static function create(int $tenant, int $user, array $input): array
     {
+        if (in_array($input['action'] ?? '', ['blank','duplicate'],true)) return self::manualDraft($tenant,$user,$input);
         // Match Presenton's single prompt composer with optional attachments.
         // The presence of source files selects the internal document path.
         $mode = !empty($input['files']) ? 'file' : 'prompt';
@@ -114,6 +115,55 @@ final class PptStudio
                 PptWorkflow::put((int)$project['id'], $options);
                 if (!$chooseTemplate) self::enqueue((int)$project['id'], 1);
             }
+            return self::view($project);
+        });
+    }
+
+    /** A manual draft does not submit a provider request or inherit a billing receipt. */
+    private static function manualDraft(int $tenant, int $user, array $input): array
+    {
+        $key = (string)($input['request_key'] ?? '');
+        if (!preg_match('/^[a-zA-Z0-9_-]{16,88}$/D',$key)) throw new InvalidArgumentException('创建编号无效');
+        if (AppAccessService::assertTenantCanUse($tenant,self::CODE,$user)) throw new InvalidArgumentException('当前应用不可用');
+        $policy = PptPolicy::detail($tenant);
+        return Db::transaction(function () use ($tenant,$user,$input,$key,$policy) {
+            $where=['tenant_id'=>$tenant,'user_id'=>$user,'request_key'=>$key];
+            $existing=Db::name(self::TABLE)->where($where)->find();
+            if ($existing) return self::view(self::owned($tenant,$user,(int)$existing['id']));
+            $draft=['mode'=>'prompt','source'=>'','theme'=>'business','cover'=>'{}','file_id'=>'','file_name'=>'','image_model'=>'',
+                'title'=>'未命名演示文稿','model'=>(string)(MarketTextModelRuntimeService::textOptions($tenant)[0]['id'] ?? '')];
+            if ($input['action']==='duplicate') {
+                $source=self::owned($tenant,$user,(int)($input['source_id'] ?? 0),true);
+                if ($source['stage']!=='render' || $source['status']!=='success') throw new InvalidArgumentException('请选择已完成的演示文稿');
+                $options=array_intersect_key(PptWorkflow::get((int)$source['id']),array_flip([
+                    'workflow','language','template','page_format','design','standard_schema','include_title','include_toc',
+                    'tone','verbosity','instructions','original_prompt','documents','auto_pages','toc_count',
+                ]));
+                $draft=array_replace($draft,array_intersect_key($source,$draft));
+                $draft['title']=PptDeck::text($source['title'],86).' 副本';
+                $draft['outline']=$source['outline'];
+                $pages=self::decode($source['slides']);
+                foreach ($pages as &$page) unset($page['slide_id'],$page['asset_slots']);
+                unset($page);
+            } else {
+                $options=['workflow'=>'standard','page_format'=>'presenton-v2','language'=>'Chinese (Simplified - 中文, 汉语)'];
+                if (!empty($input['template'])) {
+                    $template=PptImportedTemplate::selection($tenant,$user,$input['template']);
+                    if (empty($template['catalog_key']) && empty($template['native_pack'])) throw new InvalidArgumentException('请选择支持的模板');
+                    $options['template']=$template;
+                }
+                $pages=[PptPageEdits::newPage(PptPageEdits::blank())];
+                $draft['outline']=self::json(PptDeck::outline($pages));
+            }
+            if (!in_array($options['workflow'] ?? 'standard',$policy['modes'],true)) throw new InvalidArgumentException('当前创作模式未开放');
+            if (!$pages || count($pages)>$policy['max_pages']) throw new InvalidArgumentException('演示文稿页数不符合要求');
+            $created=Db::name(self::TABLE)->extra('IGNORE')->insert($where+$draft+[
+                'page_count'=>count($pages),'slides'=>self::json($pages),'result'=>'{}','attempt'=>1,
+                'status'=>'success','stage'=>'render','phase'=>'edited','create_time'=>time(),'update_time'=>time(),
+            ]);
+            $project=Db::name(self::TABLE)->where($where)->lock(true)->find();
+            if (!$project || (int)$project['delete_time']!==0) throw new InvalidArgumentException('无法创建演示文稿');
+            if ($created) PptWorkflow::put((int)$project['id'],$options);
             return self::view($project);
         });
     }
@@ -749,19 +799,19 @@ final class PptStudio
         });
     }
 
-    public static function lists(int $tenant, int $user, int $page, bool $recent = false): array
+    public static function lists(int $tenant, int $user, int $page, bool $recent = false, bool $dashboard = false): array
     {
         $where = ['tenant_id' => $tenant, 'user_id' => $user, 'delete_time' => 0];
         $query = Db::name(self::TABLE)->where($where)->order('update_time', 'desc')->order('id', 'desc');
         $count = Db::name(self::TABLE)->where($where)->count();
-        if (!$recent) {
+        if (!$recent && !$dashboard) {
             $rows = $query->field(self::SUMMARY_FIELDS)->page(max(1, min($page, 1000)), 20)->select()->toArray();
             foreach ($rows as &$row) if (($row['stage'] ?? '') === 'design') $row['stage'] = 'template';
             unset($row);
             return ['lists' => $rows, 'count' => $count];
         }
 
-        $rows = $query->field(array_merge(self::SUMMARY_FIELDS, ['slides', 'cover']))->limit(6)->select()->toArray();
+        $rows = $query->field(array_merge(self::SUMMARY_FIELDS, ['slides', 'cover']))->page($dashboard ? max(1,min($page,1000)) : 1, $dashboard ? 20 : 6)->select()->toArray();
         $options = $rows ? Db::name(PptWorkflow::TABLE)->whereIn('project_id', array_column($rows, 'id'))
             ->column('options', 'project_id') : [];
         $cards = [];

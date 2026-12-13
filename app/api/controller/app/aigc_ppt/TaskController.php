@@ -98,7 +98,7 @@ final class TaskController extends BaseApiController
             return $this->call(fn($tenant,$user) => PptCommunity::gallery($tenant, $user, (int)$this->request->get('page', 1), (string)$this->request->get('sort', 'priority'), $this->request->get()));
         }
         if ($this->request->get('preview_id')) return $this->call(fn($tenant,$user) =>
-            PptImportedTemplate::preview($tenant,$user,(int)$this->request->get('preview_id')));
+            PptImportedTemplate::preview($tenant,$user,(int)$this->request->get('preview_id'),(int)$this->request->get('layout_index',0)));
         return $this->call(fn($tenant,$user) => PptWorkflow::library($tenant,$user));
     }
 
@@ -120,7 +120,7 @@ final class TaskController extends BaseApiController
     public function lists()
     {
         return $this->call(fn($tenant, $user) => PptStudio::lists(
-            $tenant, $user, (int)$this->request->get('page_no', 1), $this->request->get('view') === 'recent'
+            $tenant, $user, (int)$this->request->get('page_no', 1), $this->request->get('view') === 'recent', $this->request->get('view') === 'dashboard'
         ));
     }
 
