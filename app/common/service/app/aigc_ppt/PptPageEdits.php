@@ -118,7 +118,7 @@ final class PptPageEdits
             if ($type==='layout') {
                 self::check(!$smart && is_array($op['value'] ?? null));
                 PptCanvasLayout::apply($page,json_encode($page['presenton_layout'],JSON_THROW_ON_ERROR),
-                    json_encode($op['value'],JSON_THROW_ON_ERROR),$lookup);
+                    json_encode($op['value'],JSON_THROW_ON_ERROR),$lookup,$options['template'] ?? []);
             } elseif ($type==='notes') {
                 self::check(is_string($op['value'] ?? null) && mb_strlen($op['value'])<=960, '备注最多 960 字');
                 $page['notes'] = PptDeck::text($op['value'],960);

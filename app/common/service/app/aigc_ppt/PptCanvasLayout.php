@@ -23,7 +23,7 @@ final class PptCanvasLayout
         if (!$condition) throw new InvalidArgumentException('当前版式包含无法保存的元素，请检查画布修改');
     }
 
-    public static function apply(array &$slide, string $previous, string $text, ?callable $receipt): void
+    public static function apply(array &$slide, string $previous, string $text, ?callable $receipt, array $selection = []): void
     {
         $base = $slide['presenton_layout'] ?? [];
         self::require(!empty($base) && empty($slide['object_edits']) && max(strlen($previous),strlen($text)) <= 800000);
@@ -39,6 +39,16 @@ final class PptCanvasLayout
             return $node;
         });
         $remaining = 18000;
+        // Do not load the component library for ordinary text/geometry edits.
+        if ($selection && str_contains($text, 'template_catalog')) {
+            $needsAssets = false;
+            PptCatalogSlide::mapLayout($next, static function (array $node) use (&$needsAssets, $known): array {
+                $url = $node['data'] ?? null;
+                if ($node['type']==='image' && is_string($url) && !isset($known[$url]) && str_contains($url, 'template_catalog')) $needsAssets = true;
+                return $node;
+            });
+            if ($needsAssets) $known += PptTemplateCatalog::componentAssets($selection);
+        }
         foreach (array_intersect_key($next,$frozen) as $key=>$value) self::field($key,$value,$before[$key] ?? null,$known,$remaining);
         self::require(isset($next['components']) || isset($next['elements']));
         $figures = array_column($slide['figures'] ?? [],null,'id');

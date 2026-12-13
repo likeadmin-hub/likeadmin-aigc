@@ -36,16 +36,35 @@ final class PptTemplateCatalog
         return $items;
     }
 
-    public static function detail(string $key, bool $admin = false): array
+    public static function detail(string $key, bool $admin = false, bool $includeComponents = false): array
     {
         $template = self::template($key);
         $summary = self::summary($key, self::settings($key)[$key] ?? []);
         if (!$admin && $summary['status'] !== 1) throw new InvalidArgumentException('当前模板不可用');
+        if ($includeComponents) $summary['merged_components'] = self::components($key);
         return $summary + ['layouts'=>array_map(static fn(array $layout): array => [
             'id'=>(string)$layout['id'],
             'name'=>(string)($layout['name'] ?? $layout['id']),
             'description'=>(string)($layout['description'] ?? ''),
         ], self::layouts($template))];
+    }
+
+    private static function components(string $key): array
+    {
+        return self::rewriteAssets(self::template($key)['merged_components'] ?? [], $key);
+    }
+
+    /** Allow only local image assets shipped in this project's selected version. */
+    public static function componentAssets(array $selection): array
+    {
+        $key = $selection['catalog_key'] ?? null;
+        if (!is_string($key) || !isset(self::CATEGORIES[$key]) || ($selection['catalog_version'] ?? null) !== self::VERSION) return [];
+        $assets = [];
+        $components = self::components($key);
+        array_walk_recursive($components, static function ($value, $name) use (&$assets): void {
+            if ($name === 'data' && is_string($value) && str_starts_with($value, self::ASSET_ROUTE.'?')) $assets[$value] = true;
+        });
+        return $assets;
     }
 
     public static function layout(string $key, string $id, bool $admin = false): array

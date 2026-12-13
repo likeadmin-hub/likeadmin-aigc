@@ -18,7 +18,9 @@ final class TemplateCatalogController extends BaseApiController
 
     public function detail()
     {
-        return $this->catalogue(fn(): array => PptTemplateCatalog::detail($this->request->get('key/s', '')));
+        return $this->catalogue(fn(): array => PptTemplateCatalog::detail(
+            $this->request->get('key/s', ''), false, $this->request->get('include_components/d', 0) === 1
+        ));
     }
 
     public function layout()
