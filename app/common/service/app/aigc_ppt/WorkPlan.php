@@ -62,7 +62,7 @@ final class WorkPlan
             $notes[]=$note;
             if ($task['intent']==='evidence'||preg_match('/不要|禁止|避免|[别別]|不用|without|avoid/iu',$note)) continue;
             if (preg_match('/[对對]比|[对對]照|compare|comparison/iu',$note)) $task['intent']='comparison';
-            elseif (preg_match('/[步流]骤|流程|[时時][间間][轴軸]|sequence|timeline/iu',$note)) $task['intent']='sequence';
+            elseif (preg_match('/步[骤驟]|流程|[时時][间間][轴軸]|sequence|timeline/iu',$note)) $task['intent']='sequence';
             elseif (preg_match('/行动清单|行動清單|行动项|checklist/iu',$note)) $task['intent']='action';
             elseif (preg_match('/大字|结论先行|結論先行|headline/iu',$note)) $task['intent']='statement';
         }
@@ -81,7 +81,6 @@ final class WorkPlan
         };
         $running=in_array($state,Projects::ACTIVE,true);
         if (!empty($r['policy']['collaboration'])) {
-            $last=$c['kernel']['last']??[];
             $observed=!empty($c['observations']);
             $add('inspect',$observed||$state==='done'||$state==='proposal'?'done':($running?'active':'stopped'));
             if (!empty($c['kernel']['rejections'])) $add('rethink',$running?'active':($state==='done'||$state==='proposal'?'done':'stopped'));

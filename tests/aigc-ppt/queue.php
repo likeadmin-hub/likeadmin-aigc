@@ -141,6 +141,8 @@ $approve=sendCommand($t,$u,$v,'approve_plan',['plan'=>$changed]);
 if($approve['plan'][0]['blocks']!==['修改后的正文']) throw new Exception('outline lost');
 $v=runNext($t,$u,$b['id']);
 $v=runNext($t,$u,$b['id']);
+expectTurn(in_array('repair',array_column($v['work_plan'],'key'),true)&&$v['guide_from']===2,'insert a repair task when the designer omits the approved extra block');
+$v=runNext($t,$u,$b['id']);
 expectTurn($v['state']==='compose'&&$v['guide_from']===2&&array_column($v['work_plan'],'status')===['done','done','done','active','next'],
     'show the next editable page from the committed cursor');
 try {sendCommand($t,$u,$v,'guide',['instruction'=>'重做第一页','from_page'=>1]);throw new Exception('stale guide');}
@@ -149,8 +151,8 @@ $v=sendCommand($t,$u,$v,'guide',['from_page'=>2,'instruction'=>'用对比构图�
 expectTurn($v['state']==='compose'&&count(NoCharge::$jobs)===1&&$v['work_plan'][3]['intent']==='comparison',
     'adapt future tasks without a new run or a pause');
 while(NoCharge::$jobs)$v=runNext($t,$u,$b['id']);
-expectTurn(!isset(NoCharge::$layouts[0]['layout_updates'])&&NoCharge::$layouts[1]['intent']==='comparison'&&
-    !empty(NoCharge::$layouts[1]['layout_updates'])&&end($v['work_plan'])['status']==='done','only unstarted pages receive guidance and checks finish');
+expectTurn(!isset(NoCharge::$layouts[0]['layout_updates'])&&end(NoCharge::$layouts)['intent']==='comparison'&&
+    !empty(end(NoCharge::$layouts)['layout_updates'])&&end($v['work_plan'])['status']==='done','only unstarted pages receive guidance and checks finish');
 if (NoCharge::$count!==1||$v['state']!=='done'||count($v['document']['slides'])!==2)throw new Exception('generation');
 expectTurn(count($v['quality']['slides'])===2&&!$v['quality']['measured'],'automatic native check also runs without paid vision');
 $target=$v['document']['slides'][0]['objects'][0];
