@@ -250,3 +250,34 @@ expectCatalogEvidence(array_column($done['components'],'id') === ['footer_band',
 $resolved = \app\common\service\app\aigc_ppt\PptCatalogStructure::normalize([0,2,-1,'3'],5,4,
     static fn(int $page): int => $page === 2 ? 3 : 1);
 if ($resolved !== [0,2,3,1,1]) throw new RuntimeException('Invalid choices must use the deterministic profile lookup');
+
+
+// Independent examples, separate from the marketplace comparison material.
+$actions = '本周任务：整理索引，核对页码。';
+$actionOutline = ['title'=>'本周任务', 'summary'=>$actions];
+$actionLayout = ['elements'=>[
+    $node('intro_description',$actions),
+    $node('step_heading',''), $node('step_description','本周任务：整理索引。'),
+    $node('step_heading',''), $node('step_description','本周任务：核对页码。'),
+]];
+$compact = $finish($actionLayout, $actionOutline, $actions);
+expectCatalogEvidence(array_map(static fn($n)=>$n['runs'][0]['text'], $compact['elements']) === ['', '整理索引', '', '核对页码', '']
+    && $finish($compact, $actionOutline, $actions)===$compact, 'Action labels should appear once without losing editable objects.');
+$draft = ['presenton_layout'=>$actionLayout, 'notes'=>''];
+$settings = ['page_format'=>PptCatalogSlide::FORMAT];
+$review = static fn($page,$row,$source)=>\app\common\service\app\aigc_ppt\PptDraftReview::apply([$page], $source, $settings, [$row])[0];
+$ready = $review($draft,$actionOutline,$actions);
+expectCatalogEvidence($ready['presenton_layout']===$compact && $ready['notes']===$actions && $review($ready,$actionOutline,$actions)===$ready,
+    'A draft returned by an older worker must match the new pipeline, without mutating user edits.');
+$explicit = ['object_edits'=>[['op'=>'layout']]]+$draft;
+expectCatalogEvidence($review($explicit,$actionOutline,$actions)===$explicit, 'Skip edited slots.');
+$source = "车站\t周一\t周二\n东站\t0\t13\n西站\t7\t9";
+$summary = "| 车站 | 周一 | 周二 |\n| --- | --- | --- |\n| 东站 | 0 | 13 |\n| 西站 | 7 | 9 |";
+$dataPage = ['title'=>'客流', 'summary'=>$summary];
+$ready = $review($draft,$dataPage,$source);
+expectCatalogEvidence($ready['notes']==="东站 — 周一 0 · 周二 13\n西站 — 周一 7 · 周二 9", 'Exact row and column bindings are required in the note.');
+expectCatalogEvidence($review($draft,$dataPage,str_replace('13','45',$source))['notes']==='', 'Reject a stale matrix.');
+expectCatalogEvidence($review(['notes'=>'保留已有备注']+$draft,$dataPage,$source)['notes']==='保留已有备注', 'Preserve validated notes.');
+$contract = PptCatalogSlide::contentPrompt(['type'=>'object','properties'=>[]], [], $actionOutline, 1, $actions, 0, [$actions])['schema'];
+expectCatalogEvidence(in_array('__speaker_note__',$contract['required'],true) && $contract['properties']['__speaker_note__']['maxLength']===500
+    && !$contract['properties']['__speaker_note__']['minLength'], 'Allow short factual speaker notes.');

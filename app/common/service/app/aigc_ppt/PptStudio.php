@@ -1462,6 +1462,7 @@ final class PptStudio
         $slide['presenton_layout'] = PptSourceExhibits::bind($slide['presenton_layout'], $run['data_pairs'][$page] ?? []);
         $slide['presenton_layout'] = PptCatalogNarrative::finish($slide['presenton_layout'], $outline[$page], $evidence, $sourcePassages);
         $slide['presenton_layout'] = PptSourceExhibits::standard($slide['presenton_layout'], $source, $options['instructions'] ?? '');
+        $slide = PptCatalogNarrative::completePage($slide, $outline[$page], $source, $sourcePassages);
         $slide['layout_id'] = $layout['id'];
         $slide['layout'] = $outline[$page]['layout'];
 
@@ -1958,7 +1959,7 @@ final class PptStudio
             $options=PptWorkflow::get($id);
             if (PptDraftReview::pending($project,$options)) {
                 $before=self::decode($project['slides']);
-                $slides=PptDraftReview::apply($before,$project['source'],$options);
+                $slides=PptDraftReview::apply($before,$project['source'],$options,self::decode($project['outline']));
                 if ($slides!==$before) {
                     $project['slides']=self::json($slides);
                     // GET stays read-only. A mutation may enqueue a follow-up job

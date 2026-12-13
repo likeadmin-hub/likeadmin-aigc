@@ -104,7 +104,13 @@ PROMPT,
             $steps = PptCatalogFit::steps($outline, $passages);
             $schema = PptCatalogFit::fitStepCount($schema, count($steps));
         }
-        $schema['properties']['__speaker_note__'] = ['type'=>'string','description'=>'Speaker notes for the current slide'];
+        // Presenton adds a speaker note to the page contract. A short source takes
+        // precedence over the usual minimum length. Never pad it with new claims.
+        $schema['properties']['__speaker_note__'] = [
+            'type'=>'string', 'minLength'=>$passages ? 0 : 100, 'maxLength'=>500,
+            'description'=>'Speaker note for this slide only. Use the supplied facts. Leave empty if unsupported.',
+        ];
+        if (!in_array('__speaker_note__', $schema['required'] ?? [], true)) $schema['required'][] = '__speaker_note__';
         $language = $options['language'] ?? 'auto';
         if (in_array(strtolower($language), ['','auto','auto-detect','auto (english)'], true)) $language = 'auto-detect from the slide content and use the same language as the slide content';
         $system = PptStandardPrompts::upstream('slide', [

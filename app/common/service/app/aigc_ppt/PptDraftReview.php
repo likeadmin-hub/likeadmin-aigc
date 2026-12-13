@@ -14,15 +14,17 @@ final class PptDraftReview
             && !empty($project['source']) && empty($options['agent_turns']) && empty($options['edit_receipts']);
     }
 
-    public static function apply(array $slides,string $source,array $options): array
+    public static function apply(array $slides,string $source,array $options,array $outline=[]): array
     {
         $instructions=$options['instructions'] ?? '';
         $format=$options['page_format'] ?? '';
         if ($format===PptCatalogSlide::FORMAT) {
-            if (!PptSourceExhibits::requested($instructions)) return $slides;
-            foreach ($slides as &$page) {
+            $exhibits = PptSourceExhibits::requested($instructions);
+            $passages = $outline ? PptSourcePassages::collect($options, $source) : [];
+            foreach ($slides as $i=>&$page) {
                 if (empty($page['presenton_layout']) || !empty($page['object_edits'])) continue;
-                $page['presenton_layout']=PptSourceExhibits::standard($page['presenton_layout'],$source,$instructions);
+                if ($passages) $page = PptCatalogNarrative::completePage($page, $outline[$i] ?? [], $source, $passages, true);
+                if ($exhibits) $page['presenton_layout']=PptSourceExhibits::standard($page['presenton_layout'],$source,$instructions);
             }
         } elseif ($format===PptSmartHtml::FORMAT) {
             $evidence=trim($source."\n".$instructions);

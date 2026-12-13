@@ -7,6 +7,42 @@ namespace app\common\service\app\aigc_ppt;
 /** Bind explanatory text to the data or numbered action in the same authored component. */
 final class PptCatalogNarrative
 {
+    /** A rejected or empty note may use the page's own source, never an unrelated row or example. */
+    public static function completePage(array $page, array $outline, string $source, array $passages, bool $legacy = false): array
+    {
+        if (!$passages || !$outline || empty($page['presenton_layout']) || !empty($page['object_edits'])) return $page;
+        $summary = trim($outline['summary'] ?? '');
+        $title = trim($outline['title'] ?? '');
+        if ($legacy && ($steps = PptCatalogFit::steps($outline, $passages))) {
+            self::bindSteps($page['presenton_layout'], $outline, $passages, $steps);
+        }
+        if (trim($page['notes'] ?? '') !== '' || $summary === '') return $page;
+        $lines = [];
+        // Only read a table when this specific page contains its full header and
+        // rows. Do not select an arbitrary table from the rest of the document.
+        if (str_contains($summary, '|') || str_contains($summary, "\t")) {
+            $local = PptStandardEvidence::tables($summary);
+            if (count($local) !== 1 || !in_array($local[0], PptStandardEvidence::tables($source), true)) return $page;
+            $rows = $local[0];
+            $header = array_shift($rows);
+            foreach ($rows as $row) {
+                $facts = [];
+                foreach (array_slice($row, 1, null, true) as $i=>$value) {
+                    if ($value !== '' && ($header[$i] ?? '') !== '') $facts[] = $header[$i].' '.$value;
+                }
+                if ($facts && $row[0] !== '') $lines[] = $row[0].' — '.implode(' · ', $facts);
+            }
+        } else {
+            foreach (preg_split('/\R/u', $summary) as $line) {
+                $line = trim(preg_replace('/^\s*[-*+]\s+/u', '', $line));
+                if ($line !== '' && $line !== $title && in_array($line, $passages, true)) $lines[] = $line;
+            }
+        }
+        $note = implode("\n", array_unique($lines));
+        if ($note !== '' && mb_strlen($note) <= 500) $page['notes'] = $note;
+        return $page;
+    }
+
     public static function finish(array $layout, array $outline, string $source, array $passages): array
     {
         $layout = self::orderSurfaces($layout);
@@ -26,27 +62,11 @@ final class PptCatalogNarrative
         });
         self::restoreBoundMeasures($layout, $outline, $source);
         $steps = PptCatalogFit::steps($outline, $passages);
+        if ($steps) self::bindSteps($layout, $outline, $passages, $steps);
         $charts = [];
-        $roles = ['heading'=>0,'description'=>0];
-        $inspect = static function (array &$node) use (&$charts, &$roles): void {
+        self::walk($layout, static function (array &$node) use (&$charts): void {
             if (($node['type'] ?? '') === 'chart' && !empty($node['series'])) $charts[] = $node;
-            if (($node['type'] ?? '') === 'text' && preg_match('/^(?:step|stage)_(heading|description)$/i', $node['name'] ?? '', $m)) ++$roles[$m[1]];
-        };
-        self::walk($layout, $inspect);
-        if ($steps && count($steps) === $roles['heading'] && count($steps) === $roles['description']) {
-            $actions = self::actionCopy($steps, $passages, $outline);
-            $index = ['heading'=>0,'description'=>0];
-            self::walk($layout, static function (array &$node) use (&$index, $actions): void {
-                $name = $node['name'] ?? '';
-                if (($node['type'] ?? '') !== 'text') return;
-                if (preg_match('/^(?:step|stage)_(heading|description)$/i', $name, $m)) {
-                    $role = $m[1];
-                    self::write($node, $actions[$index[$role]++][$role]);
-                } elseif (preg_match('/^(?:intro_description|introduction)$/i', $name)) {
-                    self::write($node, $actions[0]['source']);
-                }
-            });
-        }
+        });
         if (!$charts) return $layout;
         $captions = [];
         foreach ($charts as $chart) {
@@ -166,6 +186,35 @@ final class PptCatalogNarrative
         return $captions;
     }
 
+    private static function bindSteps(array &$layout, array $outline, array $passages, array $steps): void
+    {
+        $roles = ['heading'=>0, 'description'=>0];
+        self::walk($layout, static function (array &$node) use (&$roles): void {
+            if (($node['type'] ?? '') !== 'text' || !empty($node['decorative'])) return;
+            if (preg_match('/^(?:step|stage)_(heading|description)$/i', $node['name'] ?? '', $m)) ++$roles[strtolower($m[1])];
+        });
+        if (count($steps) !== $roles['heading'] || ($roles['description'] && $roles['description'] !== $roles['heading'])) return;
+        $actions = self::actionCopy($steps, $passages, $outline);
+        if (!$actions) return;
+        $index = ['heading'=>0, 'description'=>0];
+        self::walk($layout, static function (array &$node) use (&$index, $actions): void {
+            if (($node['type'] ?? '') !== 'text' || !empty($node['decorative'])) return;
+            $name = $node['name'] ?? '';
+            if (preg_match('/^(?:step|stage)_(heading|description)$/i', $name, $m)) {
+                $role = strtolower($m[1]);
+                $value = $actions[$index[$role]++][$role];
+            } elseif (preg_match('/^(?:intro_description|introduction)$/i', $name)) {
+                $value = $actions[0]['source'];
+            } else return;
+            if ($value === '') {
+                // Keep the template's editable text object and styling.
+                if (!isset($node['runs'])) return;
+                foreach ($node['runs'] as &$run) $run['text'] = '';
+                unset($run);
+            } else self::write($node, $value);
+        });
+    }
+
     private static function actionCopy(array $steps, array $passages, array $outline): array
     {
         $list = '';
@@ -175,12 +224,15 @@ final class PptCatalogNarrative
                 break;
             }
         }
+        if ($list === '') return [];
         $prefix = preg_split('/[：:]/u', $list, 2)[0];
         $prefix = preg_replace('/[一二三四五六七八九十两\d]+(?:项|項|个|個)(?=工作|任务|举措|事项)/u', '的', $prefix);
+        $label = trim($outline['title'] ?? '');
+        $compact = $label !== '' && $label === trim($prefix);
         $used = [];
         $result = [];
         foreach ($steps as $step) {
-            $detail = $prefix.(preg_match('/\p{Han}/u', $prefix) ? '：'.$step.'。' : ': '.$step.'.');
+            $detail = $compact ? '' : $prefix.(preg_match('/\p{Han}/u', $prefix) ? '：'.$step.'。' : ': '.$step.'.');
             // Keep a directly related historical condition when the material supplies one.
             $best = 0;
             foreach ($passages as $p) {
@@ -192,7 +244,7 @@ final class PptCatalogNarrative
                 if ($hits > $best) { $detail = $p; $best = $hits; }
             }
             $used[$detail] = true;
-            $result[] = ['heading'=>$step,'description'=>$detail,'source'=>$list];
+            $result[] = ['heading'=>$step,'description'=>$detail,'source'=>$compact ? '' : $list];
         }
         return $result;
     }
