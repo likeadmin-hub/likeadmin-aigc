@@ -77,6 +77,15 @@ final class PptPolicy
         });
     }
 
+    public static function recordStatus(string $stage, string $status): string
+    {
+        if ($status !== 'success') return $status;
+        foreach (self::SUCCESS_STAGES as $label => $stages) {
+            if (in_array($stage, $stages, true)) return $label;
+        }
+        return $status;
+    }
+
     public static function records(int $tenant, array $input): array
     {
         $query = Db::name(PptStudio::TABLE)->where('delete_time', 0);
@@ -98,16 +107,16 @@ final class PptPolicy
         $count = (clone $query)->count();
         $rows = $query->field('id,tenant_id,user_id,title,page_count,stage,status,update_time,error,attempt')->order('id','desc')->page($page,$size)->select()->toArray();
         $usage = self::settledUsage($rows);
+        // Only read the mode of projects already filtered by owner and pagination.
+        // Avoid returning or decoding source files, chats and layouts in management.
+        $modes = $rows ? array_column(Db::name(PptWorkflow::TABLE)
+            ->whereIn('project_id', array_column($rows, 'id'))
+            ->fieldRaw("project_id, JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(`options`), `options`, '{}'), '$.workflow')) AS workflow")
+            ->select()->toArray(), 'workflow', 'project_id') : [];
         foreach ($rows as &$row) {
             $row['usage'] = $usage[(int)$row['id']] ?? ['breakdown'=>[], 'models'=>[], 'calls'=>0, 'settled'=>0, 'pending'=>0, 'user_points'=>0, 'tenant_points'=>0];
-            $row['record_status'] = $row['status'];
-            if ($row['status'] !== 'success') continue;
-            foreach (self::SUCCESS_STAGES as $recordStatus => $stages) {
-                if (in_array($row['stage'], $stages, true)) {
-                    $row['record_status'] = $recordStatus;
-                    break;
-                }
-            }
+            $row['record_status'] = self::recordStatus($row['stage'], $row['status']);
+            $row['workflow'] = PptWorkflow::displayMode($row['stage'], $modes[$row['id']] ?? null);
         }
         unset($row);
         return ['lists' => $rows, 'count' => $count];

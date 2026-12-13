@@ -16,6 +16,12 @@ final class PptWorkflow
         'story' => ['name' => '叙事提案', 'frame' => 'rail', 'theme' => 'minimal', 'layouts' => ['list','timeline','compare']],
         'insight' => ['name' => '数据简报', 'frame' => 'band', 'theme' => 'technology', 'layouts' => ['chart','table','compare','list']],
     ];
+    // Legacy design projects return to the standard template picker.
+    public static function displayMode(string $stage, mixed $workflow): string
+    {
+        return $stage !== 'design' && $workflow === 'smart' ? 'smart' : 'standard';
+    }
+
     public static function options(array $input, array $allowed): array
     {
         $flow = $input['workflow'] ?? 'standard';

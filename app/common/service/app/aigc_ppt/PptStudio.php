@@ -908,7 +908,8 @@ final class PptStudio
         foreach ($rows as $row) {
             $settings = self::decode($options[$row['id']] ?? '{}');
             $card = self::view($row, false);
-            $card['workflow'] = ($row['stage'] ?? '') === 'design' ? 'standard' : ($settings['workflow'] ?? 'standard');
+            $card['workflow'] = PptWorkflow::displayMode($row['stage'], $settings['workflow'] ?? null);
+            $card['record_status'] = PptPolicy::recordStatus($row['stage'], $row['status']);
             $slide = self::decode($row['slides'])[0] ?? null;
             if ($slide && $row['stage'] === 'render') {
                 $slide = self::slideForDisplay($slide, $tenant);
@@ -2020,7 +2021,7 @@ final class PptStudio
             }
             if (!empty($options['image_warning_count'])) $response['image_warning_count'] = (int)$options['image_warning_count'];
             $response['design'] = isset($options['design']) ? self::legacyDesignPalette($options['design']) : null;
-            $response['workflow'] = $project['stage'] === 'design' ? 'standard' : ($options['workflow'] ?? 'standard');
+            $response['workflow'] = PptWorkflow::displayMode($project['stage'], $options['workflow'] ?? null);
             if (!empty($options['page_format'])) $response['page_format'] = $options['page_format'];
             $response['template'] = isset($options['template']) ? PptImportedTemplate::summary($options['template']) : null;
             if ($project['stage'] === 'outline') {
