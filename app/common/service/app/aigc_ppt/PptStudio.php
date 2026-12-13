@@ -40,6 +40,7 @@ final class PptStudio
 
     public static function create(int $tenant, int $user, array $input): array
     {
+        if (($input['action'] ?? '') === 'regenerate') return self::regenerate($tenant,$user,$input);
         if (in_array($input['action'] ?? '', ['blank','duplicate'],true)) return self::manualDraft($tenant,$user,$input);
         // Match Presenton's single prompt composer with optional attachments.
         // The presence of source files selects the internal document path.
@@ -165,6 +166,54 @@ final class PptStudio
             if (!$project || (int)$project['delete_time']!==0) throw new InvalidArgumentException('无法创建演示文稿');
             if ($created) PptWorkflow::put((int)$project['id'],$options);
             return self::view($project);
+        });
+    }
+
+    /** A confirmed regeneration has its own job, receipts and project. Keep the edited original available. */
+    private static function regenerate(int $tenant, int $user, array $input): array
+    {
+        $id = (int)($input['source_id'] ?? 0);
+        $revision = (int)($input['revision'] ?? 0);
+        $key = $input['request_key'] ?? null;
+        if (!is_string($key) || !preg_match('/^[a-zA-Z0-9_-]{16,88}$/D',$key)) throw new InvalidArgumentException('创建编号无效');
+        if (AppAccessService::assertTenantCanUse($tenant,self::CODE,$user)) throw new InvalidArgumentException('当前应用不可用');
+        $where = ['tenant_id'=>$tenant,'user_id'=>$user,'request_key'=>'regen-'.hash('sha256',"$id:$revision:$key")];
+        return Db::transaction(static function () use ($tenant,$user,$id,$revision,$where) {
+            $source = self::owned($tenant,$user,$id,true);
+            $existing = Db::name(self::TABLE)->where($where)->lock(true)->value('id');
+            if ($existing) return self::view(self::owned($tenant,$user,(int)$existing));
+            if ($revision !== (int)$source['attempt']) throw new InvalidArgumentException('项目已更新，请重新打开后编辑');
+            $prior = PptWorkflow::get($id);
+            if (!PptWorkflow::canRegenerate($source,$prior)) throw new InvalidArgumentException('只能重新生成已完成的 AI 演示稿');
+            $policy = PptPolicy::detail($tenant);
+            $count = (int)$source['page_count'];
+            if ($count < 1 || $count > $policy['max_pages']) throw new InvalidArgumentException('演示文稿页数不符合要求');
+            $options = PptWorkflow::generationSnapshot($prior,$policy['modes']);
+            PptWorkflow::validateSubmission($options,$count,$source['mode']==='file');
+            $smart = $options['workflow']==='smart';
+            if (!$smart) {
+                $template = $options['template'];
+                if (isset($template['catalog_key'])) {
+                    $live = PptTemplateCatalog::detail($template['catalog_key']);
+                    if ($live['version'] !== $template['catalog_version']) throw new InvalidArgumentException('模板已更新，请重新选择');
+                } else {
+                    PptImportedTemplate::pages($template,$tenant);
+                }
+                $outline = PptDeck::outline(self::decode($source['outline']),$count);
+                if (($options['toc_count'] ?? 0) >= $count) throw new InvalidArgumentException('请检查目录及正文页数');
+            }
+            $model = self::precheck($tenant,$user,'');
+            $draft = array_intersect_key($source,array_flip(['mode','theme','page_count','source','file_name']));
+            $copy = (int)Db::name(self::TABLE)->insertGetId($where + $draft + [
+                'title'=>PptDeck::text($source['title'],84).' 重新生成','model'=>(string)$model['id'],
+                'file_id'=>'','image_model'=>'','cover'=>'{}','slides'=>'[]','result'=>'{}',
+                'outline'=>$smart?'[]':self::json($outline),'attempt'=>1,
+                'status'=>$smart?'pending':'success','stage'=>$smart?'render':'outline','create_time'=>time(),'update_time'=>time(),
+            ]);
+            PptWorkflow::put($copy,$options);
+            if (!$smart) return self::render($tenant,$user,$copy,1,$outline);
+            self::enqueue($copy,1);
+            return self::view(self::owned($tenant,$user,$copy));
         });
     }
 
@@ -1939,6 +1988,7 @@ final class PptStudio
                     }
                 }
             }
+            $response['can_regenerate'] = PptWorkflow::canRegenerate($project,$options);
             $response['edit_version'] = 2;
             $response['slides'] = PptPageEdits::identify((int)$project['id'], $response['slides']);
             $response['slides'] = array_map(static fn(array $slide): array =>

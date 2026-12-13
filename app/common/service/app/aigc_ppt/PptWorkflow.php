@@ -29,6 +29,27 @@ final class PptWorkflow
         ];
     }
 
+    public static function canRegenerate(array $project, array $options): bool
+    {
+        if ($project['stage'] !== 'render' || $project['status'] !== 'success'
+            || !array_key_exists('creation_intent',$options)
+            || (trim((string)$project['source']) === '' && empty($options['community_reference']))) return false;
+        if (($options['workflow'] ?? '') === 'smart') return ($options['page_format'] ?? '') === PptSmartHtml::FORMAT;
+        return ($options['page_format'] ?? '') === PptCatalogSlide::FORMAT
+            && (isset($options['template']['catalog_key']) || isset($options['template']['native_pack']));
+    }
+
+    /** Reuse the reviewed outline (already includes the TOC), never the old execution or billing state. */
+    public static function generationSnapshot(array $previous, array $allowed): array
+    {
+        $settings = self::options($previous,$allowed);
+        $settings['auto_pages'] = false;
+        $fields = $settings['workflow'] === 'smart'
+            ? ['community_reference','smart_generation']
+            : ['template','generated_outline','toc_count'];
+        return $settings + array_intersect_key($previous,array_flip([...$fields,'original_prompt','creation_intent','page_format']));
+    }
+
     public static function validateSubmission(array $options, int $pages, bool $hasDocuments): void
     {
         if ($hasDocuments && in_array(strtolower(trim($options['language'] ?? '')), ['', 'auto', 'auto (english)', 'auto-detect'], true)) {
