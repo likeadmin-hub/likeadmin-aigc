@@ -32,9 +32,32 @@ final class PptSourceExhibits
         return PptStandardEvidence::sourceSeries($headers,$names,$source) ?: PptStandardEvidence::sourceSeries($names,$headers,$source);
     }
 
+    /** Scope identical axes to the matrix selected by the approved page.
+     * Order in the input remains authoritative even when the outline transposes it.
+     * Never infer the sheet from a title, a subset of values or its position.
+     */
+    private static function pageSource(array $page, string $source): string
+    {
+        $tables = PptStandardEvidence::tables($source);
+        if (count($tables) < 2) return $source;
+        $selected = PptStandardEvidence::tables($page['summary'] ?? '');
+        if (count($selected) !== 1) return '';
+        $match = null;
+        $transposed = array_map(null, ...$selected[0]);
+        foreach ($tables as $matrix) {
+            if ($matrix !== $selected[0] && $matrix !== $transposed) continue;
+            if ($match !== null) return '';
+            $match = $matrix;
+        }
+        if (!$match) return '';
+        $scoped = implode("\n", array_map(static fn(array $row): string => implode("\t", $row), $match));
+        return PptStandardEvidence::tables($scoped) === [$match] ? $scoped : '';
+    }
+
     public static function pair(array $page, string $source, string $instructions): array
     {
         if (!self::requested($instructions) || in_array($page['layout'] ?? '',['cover','toc','closing'],true)) return [];
+        $source = self::pageSource($page, $source);
         $rows=PptStandardEvidence::catalogTable('', $source, 7, 5);
         if (!$rows) return [];
         $tables=PptStandardEvidence::tables($page['summary'] ?? '');
@@ -249,9 +272,10 @@ final class PptSourceExhibits
 
     // Replace a duplicate numeric caption only when the source row, chart labels
     // and every value agree. Keep the template's geometry and editable chart.
-    public static function standard(array $layout, string $source, string $instructions): array
+    public static function standard(array $layout, string $source, string $instructions, array $page = []): array
     {
         if (!self::requested($instructions)) return $layout;
+        $source = self::pageSource($page, $source);
         $table=PptStandardEvidence::catalogTable('', $source, 12, 9);
         if (!$table) return $layout;
         $alreadyBound=false;

@@ -100,3 +100,25 @@ $check(substr_count($resolved,'<canvas')===1 && substr_count($resolved,'<table')
 $check(PptSmartHtmlGrounding::apply($resolved,$source,1,$instructions)===$resolved);
 $check(!str_contains(PptSmartHtmlGrounding::apply($removed,$source."\n\n".$source,1,$instructions),'<canvas'));
 echo "Source exhibits and element scopes passed\n";
+
+// Multiple source tables can have identical axes. Match one complete matrix, including zeros.
+$first="区间\t清晨\t傍晚\n进场（人）\t0\t18\n离场（人）\t2\t11";
+$second=str_replace("\t18","\t35",$first);
+$many="东馆\n".$first."\n\n西馆\n".$second;
+$approved=['layout'=>'chart','summary'=>"|区间|清晨|傍晚|\n|---|---|---|\n|进场（人）|0|35|\n|离场（人）|2|11|"];
+$one=PptSourceExhibits::pair(['layout'=>'table','summary'=>$second],$second,$instructions);
+$check($one!==[] && PptSourceExhibits::pair($approved,$many,$instructions)===$one);
+$transposed=['summary'=>"区间\t进场（人）\t离场（人）\n清晨\t0\t2\n傍晚\t35\t11"];
+$check(PptSourceExhibits::pair($transposed,$many,$instructions)===$one);
+foreach ([$first."\n\n".$second."\n\n".$second,$first."\n\n".str_replace('35','36',$second)] as $unclear) {
+    $check(!PptSourceExhibits::pair($approved,$unclear,$instructions));
+}
+foreach (['进场（人）',$second."\n\n".$first,str_replace('（人）','（车）',$second)] as $partial) {
+    $check(!PptSourceExhibits::pair(['layout'=>'chart','summary'=>$partial],$many,$instructions));
+}
+$originalChart=['elements'=>[['type'=>'chart','size'=>['width'=>750,'height'=>420]]+$one['chart']]];
+$check(PptSourceExhibits::standard($originalChart,$many,$instructions)===$originalChart);
+$check(PptSourceExhibits::standard($originalChart,$many,$instructions,['summary'=>$first])===$originalChart);
+$bound=PptSourceExhibits::standard($originalChart,$many,$instructions,$approved);
+$check(array_column($bound['elements'][0]['children'] ?? [],'type')===['chart','table']);
+$check(PptSourceExhibits::standard($bound,$many,$instructions,$approved)===$bound);
