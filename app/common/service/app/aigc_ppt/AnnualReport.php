@@ -27,7 +27,7 @@ final class AnnualReport
 各类型字段约定如下。
 cover 标题写为年份加年度，再加四到六字的报告主题。summary 是一行8–16字的核心议题，不重复标题或年份，不列目录。items 两项，label 对应汇报单位和汇报人，detail 放原文或具名占位。
 metrics 四个各有意义的指标（经营场景优先营业收入、净利润、毛利率和经营现金流），label 名称，value 数值和单位，detail 为分析口径或需关注的关系。insights 是两个角度各一句32–44字的业务解读，说明两项指标出现背离时如何判断原因。
-market 标题不超过20字，选两项可以量化的具体业务信号，items 写指标、值与含义，禁止用客户质量、结构等抽象维度代替可计算的指标。仅有可核对的真实季度数据时 rows 写表头和各季度数值，否则 []。insights 第一项是能按季度填写的指标名称和单位，不超10字。
+market 标题不超过20字，选两项可以量化的具体业务信号，items 写指标、值与含义，禁止用客户质量、结构等抽象维度代替可计算的指标。仅有可核对的真实季度数据时 rows 写表头和各季度数值，否则 []。首列为季度 Q1 到 Q4，数值单位放在列名中，百分比按原文数值填写，缺季留空字符串，零值写 0。insights 第一项是能按季度填写的指标名称和单位，不超10字。
 timeline 标题9–12字，items 对应四个季度，分别写短标题、举措或关键复盘问题、核验凭据名称。不编造已发生的事件。季度名由版面添加。
 compare 两组对照，insights 是两个组名，items 每组各两条，按组排列。每条 label 为具体风险，value 填自然完整的触发信号（如“续约率下降”，不加“触发”前缀），detail 用22–34字说明若发生该风险应如何应对。
 action 标题含下一年和具体行动方向，items 四项优先行动，包括可执行的动作、交付物或验收标准，value 为负责人角色建议。focus 适合其他议题，items 两到四项。
@@ -61,9 +61,42 @@ TEXT;
         return $result;
     }
 
+    /** Quarter labels identify positions, never evidence for numbers in the series. */
+    private static function quarterly(array $rows,string $facts): array
+    {
+        $header=$rows[0]??null;
+        if (!is_array($header)||!array_is_list($header)||count($header)<2||count($header)>7||count($rows)>5) return [];
+        foreach ($header as $label) {
+            if (!is_string($label)||mb_strlen($label)>100||!ArtDirection::supported($label,$facts)) return [];
+        }
+        $source=preg_replace('/Q[1-4](?!\d)|第?[1-4]季度|(?:19|20)\d{2}年/iu',' ',str_replace('％','%',$facts));
+        $seen=$data=[];
+        for ($q=1;$q<=4;++$q) $data[$q]=['Q'.$q,...array_fill(0,count($header)-1,'')];
+        foreach (array_slice($rows,1) as $row) {
+            if (!is_array($row)||!array_is_list($row)||count($row)!==count($header)||!is_string($row[0])) return [];
+            if (!preg_match('/^(?:Q([1-4])|第?([一二三四1-4])季度)$/iu',trim($row[0]),$m)) return [];
+            $q=(int)strtr($m[1]?:$m[2],['一'=>'1','二'=>'2','三'=>'3','四'=>'4']);
+            if (isset($seen[$q])) return [];
+            $seen[$q]=true;
+            for ($i=1;$i<count($header);++$i) {
+                if (!is_string($row[$i])&&!is_numeric($row[$i])) continue;
+                $value=trim(str_replace('％','%',(string)$row[$i]));
+                $percent=preg_match('/[%％]/u',$header[$i]);
+                if ($percent) $value=preg_replace('/%$/','',$value);
+                if (!preg_match('/^[+-]?\d+(?:\.\d+)?$/D',$value)||strlen($value)>32) continue;
+                if (ArtDirection::supported($value.($percent?'%':''),$source)) $data[$q][$i]=$value;
+            }
+        }
+        return [$header,...array_values($data)];
+    }
+
     public static function plan(array $raw,string $facts,int $count,int $year): array
     {
-        $pages=ArtDirection::evidence($raw,$facts,$count,$year);
+        $copy=$raw;
+        foreach ($copy as $i=>$page) {
+            if (($page['type']??'')==='market') $copy[$i]['rows']=[];
+        }
+        $pages=ArtDirection::evidence($copy,$facts,$count,$year);
         foreach ($pages as $i=>&$p) {
             $data=$raw[$i];
             $type=$data['type']??'';
@@ -83,7 +116,13 @@ TEXT;
                 $p['items'][]=['label'=>$safe($item['label']??'',48),'detail'=>$safe($item['detail']??'',160),'value'=>$safe($item['value']??'',40)];
             }
             foreach (array_slice((array)($data['insights']??[]),0,2) as $line) $p['insights'][]=$safe($line,150);
-            if ($p['rows']) {
+            if ($type==='market') {
+                $p['rows']=self::quarterly((array)($data['rows']??[]),$facts);
+                if (!$p['rows']) $p['missing']=true;
+                foreach (array_slice($p['rows'],1) as $row) {
+                    if (in_array('',$row,true)) $p['missing']=true;
+                }
+            } elseif ($p['rows']) {
                 if (count($p['rows'])<2) $p['rows']=[];
                 foreach (array_slice($p['rows'],1) as $row) {
                     foreach (array_slice($row,1) as $cell) {
@@ -91,7 +130,9 @@ TEXT;
                     }
                 }
             }
-            if (preg_match('/\[XX|待填|待补/i',Deck::encode($p['items']))) $p['missing']=true;
+            foreach ($p['items'] as $item) {
+                if (preg_match('/\[[^]]+\]|待填|待补/u',implode("\n",$item))) $p['missing']=true;
+            }
         }
         unset($p);
         return $pages;

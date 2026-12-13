@@ -124,7 +124,7 @@ final class ReportCanvas
             $x=67+($w+24)*$i;
             $this->rule($x,292,$w,2,$i?$this->muted:$this->accent);
             $this->text($item['label'],$x,315,$w,36,21,$this->muted);
-            $this->value($item['value']?:'[XX]',$x,364,$w,!$i,64);
+            $this->value($item['value']===''?'[XX]':$item['value'],$x,364,$w,!$i,64);
             $this->text($item['detail'],$x,457,$w,78,19,$this->muted);
         }
         $this->rule(67,543,1146);
@@ -154,7 +154,7 @@ final class ReportCanvas
             $x=67+(int)(($w+24)/2)*$i;
             $cw=(int)(($w-24)/2);
             $this->text($item['label'],$x,540,$cw,30,18,$this->muted);
-            $this->text($item['value']?:'[XX]',$x,575,$cw,46,33,$i?$this->accent:$this->ink,'',true);
+            $this->text($item['value']===''?'[XX]':$item['value'],$x,575,$cw,46,33,$i?$this->accent:$this->ink,'',true);
             $this->text($item['detail'],$x,626,$cw,60,16,$this->muted);
         }
     }
@@ -216,7 +216,7 @@ final class ReportCanvas
             $y=312+$i*92;
             $this->rule(67,$y,$w,$i?1:2,$i?$this->line:$this->accent);
             $this->text($item['label'],67,$y+12,$w-228,33,22,'','',true);
-            $this->text($item['value']?:'0'.($i+1),67+$w-214,$y+15,214,27,16,$this->accent,'',false,'right');
+            $this->text($item['value']===''?'0'.($i+1):$item['value'],67+$w-214,$y+15,214,27,16,$this->accent,'',false,'right');
             $this->text($item['detail'],67,$y+51,$w,37,18,$this->muted);
         }
         if ($p['type']==='action') $this->text('FY '.($this->year+1).'   /   01 — 12',67,677,$w,22,15,$this->accent,self::MONO);

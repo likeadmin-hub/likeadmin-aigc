@@ -37,6 +37,19 @@ foreach ($pages as $i=>$page) {
 }
 $pages[2]['rows']=[['季度','成交数'],['Q1','8'],['Q2','4']];
 check(in_array('chart',array_column(ReportCanvas::compose($pages[2],2028,true)['slide']['objects'],'kind'),true),'real figures yield native charts');
+$mixed=['type'=>'market','title'=>'客户续约情况','items'=>[['label'=>'未续约','value'=>0]],
+    'rows'=>[['季度','续约率（%）'],['第三季度',0],['Q1','18%'],['Q4','99']]];
+$fromBrief=AnnualReport::plan([$mixed],'未续约为0，续约率 Q1 18%，Q3 0％。',1,2028)[0];
+check(array_column(array_slice($fromBrief['rows'],1),1)===['18','','0',''] && $fromBrief['missing'],
+    'preserve zero, gaps and unsorted quarters while dropping unsupported points');
+foreach (['market','metrics','focus'] as $type) {
+    $fromBrief['type']=$type;
+    $view=ReportCanvas::compose($fromBrief,2028,true);
+    check(in_array('0',array_column($view['slide']['objects'],'text'),true),'zero is a valid '.$type.' value');
+}
+$mixed['rows']=[['季度','新增数'],['Q1','1'],['Q2',3]];
+$fromBrief=AnnualReport::plan([$mixed],'Q1 到 Q4 新增数，Q2 3',1,2028)[0];
+check(array_column(array_slice($fromBrief['rows'],1),1)===['','3','',''],'axis labels are never values');
 $m=['id'=>'42','sku'=>['id'=>3,'quality'=>'1K','ratios'=>['auto','16:9','1:1','3:4','2:3']]];
 foreach ([[400,602,'2:3'],[520,543,'1:1'],[453,573,'3:4']] as [$w,$h,$ratio]) {
     check(ModelPolicy::imageSelection($m,$w/$h)['ratio']===$ratio,'nearest supported '.$ratio);
