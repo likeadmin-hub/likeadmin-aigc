@@ -1360,6 +1360,7 @@ final class PptStudio
         $slide = PptCatalogSlide::fill($layout, $profile, $outline[$page], $raw, $evidence, $remaining, $passages, $reviewedText);
         if ($figures) array_push($slide['figures'], ...$figures);
         $slide['presenton_layout'] = PptCatalogNarrative::finish($slide['presenton_layout'], $outline[$page], $evidence, $sourcePassages);
+        $slide['presenton_layout'] = PptSourceExhibits::standard($slide['presenton_layout'], $source, $options['instructions'] ?? '');
         $slide['layout_id'] = $layout['id'];
         $slide['layout'] = $outline[$page]['layout'];
 

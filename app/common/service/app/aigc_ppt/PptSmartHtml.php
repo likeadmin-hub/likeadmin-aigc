@@ -252,7 +252,7 @@ PROMPT;
         self::validatePosition($type, $index, $options);
         $title = trim(self::attribute($root[1], 'data-slide-title'));
         if ($evidence !== null) {
-            $html = PptSmartHtmlGrounding::apply($html, $evidence, $index);
+            $html = PptSmartHtmlGrounding::apply($html, $evidence, $index, (string)($options['instructions'] ?? ''));
             $title = PptSmartHtmlGrounding::deckTitle($title, $evidence);
         }
         try {

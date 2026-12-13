@@ -76,7 +76,7 @@ REGEX;
         return self::text($title, $evidence, 92);
     }
 
-    public static function apply(string $html, string $evidence, int $index): string
+    public static function apply(string $html, string $evidence, int $index, string $instructions = ''): string
     {
         $document = new DOMDocument();
         @$document->loadHTML('<?xml encoding="UTF-8">'.$html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
@@ -113,6 +113,10 @@ REGEX;
         }
         if (self::labelSiblingMeasures($root, $xpath, $evidence)) $changed = true;
         self::clean($root, $evidence, $index, $changed, $affectedParents);
+        $source = $instructions !== '' && str_ends_with($evidence, "\n".$instructions)
+            ? substr($evidence,0,-strlen($instructions)-1) : $evidence;
+        if (self::trimUnsupportedCopy($root,$xpath,$source,$instructions)) $changed = true;
+        if (PptSourceExhibits::smart($root,$source,$instructions,$index)) $changed = true;
         if (PptSmartGroundedLayout::compact($root, $affectedParents)) $changed = true;
         $visible = '';
         foreach ($xpath->query('.//text()[not(ancestor::script or ancestor::style)]', $root) as $text) {
@@ -170,6 +174,27 @@ REGEX;
                 $child->textContent = $safe;
             }
         }
+    }
+
+    private static function trimUnsupportedCopy(DOMElement $root, DOMXPath $xpath, string $source, string $instructions): bool
+    {
+        $strict = preg_match('/(?:只|仅)(?:能|可)?(?:使用|依据|根据|保留|限于)|不得(?:扩写|补充|添加)|不要添加|use only/iu',$instructions);
+        $chinese = preg_match('/中文|汉语/u',$instructions) && !preg_match('/双语|中英/u',$instructions);
+        $changed = false;
+        $facts = self::canonical($source);
+        foreach (iterator_to_array($xpath->query('.//text()[normalize-space(.) and not(ancestor::script or ancestor::style or ancestor::table)]',$root)) as $node) {
+            $line = trim($node->textContent);
+            if (str_contains($facts,self::canonical($line))) continue;
+            $meta = preg_match('~^(?:(?:数据)?来源|出处|状态|汇报人|内部资料|请勿外传|保密级别|仅供内部|prepared (?:for|by)|confidential|source\s*:)~iu',$line);
+            $foreign = $chinese && preg_match('/^[a-z]+(?:[\s-]+[a-z]+)+$/iuD',$line);
+            $extra = $strict && (preg_match('/(?:以应对|从而|以便|旨在|预计|计划中|待执行|将(?:在|根据|于)|针对.{1,30}需求|下(?:月|周|季度).{0,16}(?:反馈|实施|发布))/u',$line)
+                || (mb_strlen($line)>22 && preg_match('/[。！？]$/uD',$line)));
+            if (!$meta && !$foreign && !$extra) continue;
+            if ($meta && preg_match('/[:：]\s*$/u',$line) && $node->parentNode->childNodes->length>1) continue;
+            $node->parentNode->removeChild($node);
+            $changed=true;
+        }
+        return $changed;
     }
 
     private static function text(string $value, string $evidence, int $max, int $index = -1, bool $allowPageNumber = false): string
