@@ -20,6 +20,7 @@ checkStandardRequest(!str_contains($page['system'], '{user_instructions}'));
 $plan = PptCatalogStructure::messages([['id'=>'list','description'=>'Details']], [['title'=>"It's ready",'summary'=>"a\nb"]], '', '');
 checkStandardRequest(str_contains($plan['content'], 'content="## It\'s ready\\n\\na\\nb"'));
 checkStandardRequest(!str_contains($plan['system'], '{sp}'));
+checkStandardRequest(str_ends_with($plan['content'], "\" \n"));
 $outline = PptStandardPrompts::outline(['original_prompt'=>'主题', 'include_title'=>true, 'include_toc'=>true], 4, false, '主题', []);
 checkStandardRequest(str_contains($outline['content'], "Language: auto-detect\n") && str_contains($outline['content'], "Include Table Of Contents: true\n"));
 checkStandardRequest(!str_contains($outline['system'], 'otherwise add a small relevant dataset'));
@@ -44,4 +45,40 @@ checkStandardRequest(!array_diff_key($selected,$refs));
 checkStandardRequest(in_array('甲 · 晚 0', $selected, true) && in_array('甲：早为10，晚为0。', $selected, true));
 checkStandardRequest(!in_array('甲 · 早 99', $selected, true));
 checkStandardRequest(!in_array('甲 · 晚 0', $forPage(str_replace('10','12',$body)), true));
+$reading = '甲：早为10，晚为0。';
+$field = ['draft'=>$reading,'max'=>60,'name'=>'comparison'];
+$review = ['refs'=>[array_search('甲',$selected,true)], 'text'=>'甲'];
+$readings = PptCatalogCopyReview::readings($source);
+checkStandardRequest(PptCatalogCopyReview::checked($review,$field,$selected,$readings)===$reading);
+$field['draft'] = '甲：早为99，晚为95。';
+checkStandardRequest(PptCatalogCopyReview::checked($review,$field,$selected,$readings)==='甲');
+
+// Exercise the actual bounded correction loop, with no transport or credentials.
+final class StandardRequestRecorder
+{
+    public static array $calls = [];
+
+    public static function resolveModel(int $tenant, string $model): array { return []; }
+
+    public static function generate(int $tenant, int $user, array $params, callable $event): array
+    {
+        self::$calls[] = $params;
+        $result = count(self::$calls) === 3 ? ['name'=>'短','size'=>0] : ['name'=>'超出字段长度'];
+        return ['content'=>json_encode($result), 'usage'=>['provider_reported'=>true,
+            'token_fields'=>['valid'=>true,'input'=>true,'output'=>true], 'prompt_tokens'=>30, 'completion_tokens'=>12]];
+    }
+}
+
+checkStandardRequest(class_alias(StandardRequestRecorder::class, \app\common\service\power\MarketTextModelRuntimeService::class));
+$usage = [];
+$project = ['tenant_id'=>1, 'user_id'=>2, 'id'=>3, 'model'=>'test'];
+$generate = new ReflectionMethod(\app\common\service\app\aigc_ppt\PptStudio::class, 'catalogResponse');
+$result = $generate->invokeArgs(null, [$project, $page, static function () {}, &$usage]);
+checkStandardRequest($result === ['name'=>'短','size'=>0] && $usage === ['input'=>90,'output'=>36]);
+checkStandardRequest(count(StandardRequestRecorder::$calls) === 3);
+foreach (StandardRequestRecorder::$calls as $i=>$record) {
+    checkStandardRequest($record['action_code']==='ppt_content' && $record['_disable_transient_retry'] && $record['_disable_model_fallback']);
+    checkStandardRequest(count($record['messages']) === $i + 1 && $record['content'] === $record['messages'][$i]['content']);
+    checkStandardRequest(substr_count(implode('', array_column($record['messages'], 'content')), 'Return JSON with this schema:') === 1);
+}
 echo "Standard model requests and page citations passed.\n";

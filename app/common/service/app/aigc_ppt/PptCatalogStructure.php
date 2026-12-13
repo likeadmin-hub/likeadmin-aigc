@@ -33,7 +33,7 @@ final class PptCatalogStructure
         $count = count($outline);
         return ['system'=>PptStandardPrompts::upstream('structure', ['{n_slides}'=>(string)$count,
             '{user_instruction_header}'=>implode("\n\n",$intent)])."\n",
-            'content'=>$catalog."\n\n--------------------------------------\n\n".$brief."\n",
+            'content'=>$catalog."\n\n--------------------------------------\n\n".$brief,
             'schema'=>['properties'=>['slides'=>[
                 'description'=>'List of slide layouts','items'=>['type'=>'integer'],'maxItems'=>$count,'minItems'=>$count,
                 'title'=>'Slides','type'=>'array']], 'required'=>['slides'],'title'=>'PresentationStructureModelWithNSlides','type'=>'object']];

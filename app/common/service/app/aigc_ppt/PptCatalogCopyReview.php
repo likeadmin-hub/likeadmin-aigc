@@ -115,7 +115,14 @@ TEXT,
         if (!$refs) return '';
         $max = $field['max'];
         $literal = PptSourcePassages::resolve($text, $refs, $max);
-        if ($literal !== '') return $literal;
+        if ($literal !== '') {
+            // A review consisting exclusively of axis labels loses a verified comparison.
+            // Keep the authored reading only when it is present verbatim on this page.
+            $draft = is_string($field['draft'] ?? null) ? trim($field['draft']) : '';
+            if (isset($readings[$draft]) && mb_strlen($draft) <= $max && in_array($draft, $passages, true)
+                && !array_diff(explode("\n", $literal), $readings[$draft][1])) return $draft;
+            return $literal;
+        }
         $source = implode("\n", $refs);
         if (preg_match('/@\d+/u', $text)) return '';
         if (PptStandardCopy::numbers($text)) {
