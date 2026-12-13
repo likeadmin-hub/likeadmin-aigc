@@ -259,7 +259,7 @@ final class Projects
                     if ($action==='retry') {
                         if (!in_array($state,['failed','canceled'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||$policy['images']!=$r['policy']['images']) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
-                        $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens']));
+                        $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','year','art']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
                         if ($stage==='await_answer') $stage='brief';
                         if ($stage==='await_plan') $stage='plan';

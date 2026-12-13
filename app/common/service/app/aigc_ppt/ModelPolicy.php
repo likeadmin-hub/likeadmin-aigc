@@ -157,10 +157,18 @@ final class ModelPolicy
         });
     }
 
-    public static function imageSelection(array $m): array
+    public static function imageSelection(array $m,?float $aspect=null): array
     {
         $sku=$m['sku'];
         $ratio=in_array('16:9',$sku['ratios'],true)?'16:9':($sku['ratios'][0]??'');
+        if ($aspect!==null && $aspect>0) {
+            $best=INF;
+            foreach ($sku['ratios'] as $option) {
+                if (!preg_match('/^([1-9]\d*):([1-9]\d*)$/D',(string)$option,$parts)) continue;
+                $distance=abs(log(($parts[1]/$parts[2])/$aspect));
+                if ($distance<$best) { $best=$distance;$ratio=$option; }
+            }
+        }
         return array_filter(['market_product_id'=>(int)$m['id'],'market_sku_id'=>(int)$sku['id'],'quality'=>$sku['quality'],'ratio'=>$ratio]);
     }
 

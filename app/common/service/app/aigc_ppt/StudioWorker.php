@@ -95,6 +95,13 @@ final class StudioWorker
                     $c['warnings'][]='生成期间文稿发生变化，请重新审稿';
                     $next='done';
                 }
+                if ($next==='done' && in_array($r['state'],['illustrate','compose'],true) && empty($c['instruction']) && !empty($c['year'])) {
+                    $pages=$b['document']['slides'];
+                    $missing=array_keys(array_filter($c['plan'],static fn($p)=>!empty($p['missing'])));
+                    $message='已完成 '.count($pages).' 页。'.implode('、',array_slice(array_column($c['plan'],'title'),0,6)).'。';
+                    if ($missing) $message.='第 '.implode('、',array_map(static fn($v)=>$v+1,$missing)).' 页留有待核实内容，可双击填写或补充真实资料后再修改。';
+                    $c['chat'][]=['role'=>'assistant','text'=>$message];
+                }
                 Projects::advance($b,$r,$next,$c);
                 return true;
             });
@@ -196,7 +203,7 @@ final class StudioWorker
                 foreach (['clarify'=>'仅缺少关键决策时提出一个问题与三项选择','plan'=>'资料足够或用户要求直接生成时开始编排'] as $name=>$description) {
                     $tools[]=['type'=>'function','function'=>compact('name','description')+['parameters'=>$schema]];
                 }
-                $result=self::ask($r,'agent','判断受众、行动目标与证据。调用 clarify 或 plan。message 面向用户说明你的设计建议，direction 定义整稿纸色、墨色、强调色（#RRGGBB）、图像母题和字形风格。只问影响故事走向的问题，不重复用户已给的信息。',
+                $result=self::ask($r,'agent','判断受众、行动目标与证据。调用 clarify 或 plan。message 面向用户说明你的设计建议，direction 定义整稿纸色、墨色、强调色（#RRGGBB）、图像母题和字形风格。只问影响故事走向的问题，不重复用户已给的信息。年终、年度总结未说明汇报主体时，优先问给谁看、讲什么，选项要区别公司/团队年度经营汇报、个人年度述职、项目年度复盘。用户已说明主体或要求直接做则开始编排。提问时用一句话说明选择将怎样影响内容，不提前确定风格。',
                     ['brief'=>$brief,'material'=>$c['facts'],'pages'=>$count],1300,[],$tools);
                 $c['direction']=is_array($result['direction']??null)?$result['direction']:[];
                 $c['chat'][]=['role'=>'assistant','text'=>Deck::text($result['message']??'',2000)];
@@ -207,9 +214,18 @@ final class StudioWorker
                 return 'plan';
             case 'plan':
                 $facts=$c['facts']."\n".($c['answer']??'');
-                $out=self::ask($r,'writing','输出 {"plan":[{"title":"结论式标题","summary":"核心文案","notes":"演讲备注","visual":"画面构图和主体细节","evidence":"资料逐字短摘","rows":[]}]}。严格按指定页数，建立前后逻辑。首屏聚焦主题，结尾是具体行动。数据页 rows 第一行放表头，首列为类别。无证据则留空并说明缺什么。每页最多一个核心命题，正文不超过120字。',
-                    ['brief'=>$brief,'pages'=>$count,'material'=>$facts,'direction'=>$c['direction']],min(24000,500*$count+1000));
-                $c['plan']=ArtDirection::evidence($out['plan']??[],$facts,$count);
+                $year=AnnualReport::year($brief,$c['answer']??'',(int)date('Y'));
+                if ($year!==null) {
+                    $out=self::ask($r,'writing',AnnualReport::WRITE,[
+                        'brief'=>$brief,'pages'=>$count,'year'=>$year,'material'=>$facts,'answer'=>$c['answer']??'',
+                    ],min(24000,640*$count+900));
+                    $c['year']=$year;
+                    $c['plan']=AnnualReport::plan(array_values($out['plan']??[]),$facts,$count,$year);
+                } else {
+                    $out=self::ask($r,'writing','输出 {"plan":[{"title":"结论式标题","summary":"核心文案","notes":"演讲备注","visual":"独立摄影素材的真实主体、场景与镜头，禁止写页面、文字、图形或图表的设计指令","evidence":"资料逐字短摘","rows":[]}]}。严格按指定页数，建立前后逻辑。首屏聚焦主题，结尾是具体行动。数据页 rows 第一行放表头，首列为类别。无证据则留空并说明缺什么。结合用户补充重新决定视觉主题，同一主体按远、中、近景变化。每页最多一个核心命题，正文不超过120字。',
+                        ['brief'=>$brief,'pages'=>$count,'material'=>$facts,'direction'=>$c['direction'],'answer'=>$c['answer']??'']],min(24000,500*$count+1000));
+                    $c['plan']=ArtDirection::evidence($out['plan']??[],$facts,$count);
+                }
                 foreach ($c['plan'] as $i=>$page) if (!empty($page['missing'])) $c['warnings'][]='第'.($i+1).'页缺少原始数据';
                 $c['cursor']=0;$c['slots']=[];
                 return $brief['review_plan']?'await_plan':'compose';
@@ -217,17 +233,42 @@ final class StudioWorker
                 $i=(int)$c['cursor'];
                 $page=$c['plan'][$i]??null;
                 if (!$page) return !empty($c['slots'])?'illustrate':'done';
-                $image=$c['images'][$i]??0;
-                $photo=empty($p['no_art'])&&empty($page['rows'])&&($image||count($c['slots'])<$p['images']);
-                $out=self::ask($r,'layout',ArtDirection::RULES,['index'=>$i+1,'page'=>$page,'need_photo'=>$photo,'direction'=>$c['direction'],
-                    'language'=>$brief['language'],'style'=>$brief['style'],'previous'=>$c['previous']??[]],3500);
-                $layout=ArtDirection::compose($out['candidates']??[],$page,$i,$c['direction'],$photo,$image);
+                if (isset($c['year'])) {
+                    if (!isset($c['art'])) {
+                        $frames=AnnualReport::photos($c['plan'],$p['no_art']?0:count($c['images'])+$p['images']);
+                        $story=[];
+                        foreach ($c['plan'] as $n=>$part) {
+                            $story[]=['type'=>$part['type'],'title'=>$part['title'],'photo'=>in_array($n,$frames,true)];
+                        }
+                        $art=self::ask($r,'layout',AnnualReport::ART,[
+                            'story'=>$story,'brief'=>$brief,'decision'=>$c['answer']??'','year'=>$c['year']
+                        ],min(10000,300*$count+550));
+                        $c['art']=['frames'=>$frames,'motif'=>Deck::text($art['motif']??'',800),'pages'=>array_values((array)($art['pages']??[]))];
+                        $c['chat'][]=['role'=>'assistant','text'=>'我会用月份标记串起各章，保留可单独修改的文字和数据。'.($frames?'配图采用同一主题的不同视角。':'')];
+                    }
+                    $art=$c['art'];
+                    $photo=in_array($i,$art['frames'],true);
+                    $which=count(array_filter($art['frames'],static fn($n)=>$n<$i));
+                    $image=$photo?($c['images'][$which]??0):0;
+                    $design=is_array($art['pages'][$i]??null)?$art['pages'][$i]:[];
+                    $layout=ReportCanvas::compose($page,$c['year'],$design,$photo,$image);
+                    $subject=$art['motif']."\n".Deck::text($design['scene']??'',800);
+                } else {
+                    $image=$c['images'][$i]??0;
+                    $photo=empty($p['no_art'])&&empty($page['rows'])&&($image||count($c['slots'])<$p['images']);
+                    $out=self::ask($r,'layout',ArtDirection::RULES,['index'=>$i+1,'page'=>$page,'need_photo'=>$photo,'direction'=>$c['direction'],
+                        'language'=>$brief['language'],'style'=>$brief['style'],'previous'=>$c['previous']??[]],3500);
+                    $layout=ArtDirection::compose($out['candidates']??[],$page,$i,$c['direction'],$photo,$image);
+                    $subject=$page['visual']."\n".Deck::encode($c['direction']);
+                }
                 $c['append']=$layout['slide'];
                 $c['previous']=array_column($c['append']['objects'],'box');
                 foreach ($layout['warnings'] as $warning) $c['warnings'][]='第'.($i+1).'页'.$warning;
                 if ($layout['photoId']&&!$image) {
-                    $c['slots'][]=['object_id'=>$layout['photoId'],'slide_id'=>$c['append']['slide_id'],
-                        'prompt'=>$page['visual']."\n".Deck::encode($c['direction'])."\n".$brief['style']."\n制作独立视觉素材，主体居中，画面无文字、无标志、无水印。不要绘制幻灯片。",
+                    $objects=array_column($c['append']['objects'],null,'object_id');
+                    $box=$objects[$layout['photoId']]['box'];
+                    $c['slots'][]=['aspect'=>$box[2]/$box[3],'object_id'=>$layout['photoId'],'slide_id'=>$c['append']['slide_id'],
+                        'prompt'=>$subject."\n".$brief['style']."\n制作一张独立的满幅视觉素材，主体居中。禁止图解、图表、幻灯片、边框、拼贴、符号、文字、标志、水印。",
                         'role'=>!$i&&isset($p['models']['cover'])?'cover':'image'];
                 }
                 return ++$c['cursor']<count($c['plan'])?'compose':($c['slots']?'illustrate':'done');
@@ -257,12 +298,12 @@ final class StudioWorker
             $request=['prompt'=>$slot['prompt'],'quantity'=>1,'idempotency_key'=>$key];
             if ($role==='edit') $request['reference_images']=[Assets::image($t,$u,$slot['asset_id'],true)];
             // A backup may be used only at local quotation, before any reservation or submission.
-            $selection=ModelPolicy::imageSelection($m);
+            $selection=ModelPolicy::imageSelection($m,$slot['aspect']??null);
             try { $quote=Image::quote($t,$selection+$request,1,[],false,'aigc_ppt'); }
             catch (\Exception $error) {
                 if (empty($m['backup'])) throw $error;
                 $m=$m['backup'];
-                $selection=ModelPolicy::imageSelection($m);
+                $selection=ModelPolicy::imageSelection($m,$slot['aspect']??null);
                 $quote=Image::quote($t,$selection+$request,1,[],false,'aigc_ppt');
                 $c['warnings'][]='图片主规格试算失败，已使用预先配置的备用模型';
             }

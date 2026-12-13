@@ -12,10 +12,10 @@ final class ArtDirection
 提供两套不同构图，按重要度建立视觉层级。画布 1280×720，文字距边至少 48，正文 22–34，标题 48–104。
 采用杂志式网格、非对称留白和有意义的对齐，深浅页交替要有叙事目的。不要把所有页面做成卡片。
 每个对象有 kind、box:[x,y,width,height]，按从底到顶排序。文本 kind=text, text,fontSize,color,bold,align(left|center|right)，顶部对齐，行高1.2。形状 kind=shape,fill,radius。颜色只用 #RRGGBB。
-必须逐字保留标题，表达摘要，信息不可虚构。若需要图像，必须预留 kind=photo 的矩形，不能压字。若有数据表，使用一个 kind=data 并设置 chart 为 bar/line/pie/table，预留至少 460×260。不要重复上一页构图。
+必须逐字保留标题，表达摘要，信息不可虚构。标题以外必须保留摘要的实质内容，不画空卡片。若需要图像，必须预留 kind=photo 的矩形，不能压字。若有数据表，使用一个 kind=data 并设置 chart 为 bar/line/pie/table，预留至少 460×260。不要重复上一页构图。
 PROMPT;
 
-    public static function evidence(array $plan,string $facts,int $count): array
+    public static function evidence(array $plan,string $facts,int $count,?int $year=null): array
     {
         if (count($plan)!==$count) throw new InvalidArgumentException('大纲页数不符，请重试');
         $pages=[];
@@ -30,10 +30,12 @@ PROMPT;
                 if (!is_array($row)||count($row)!==count($rows[0])||count($row)>7||count($row)<2) { $rows=[]; break; }
                 foreach ($row as $cell) if (!is_scalar($cell)||!self::supported((string)$cell,$facts)) { $rows=[]; break 2; }
             }
-            if (!self::supported($page['title'].$page['summary'].$page['notes'],$facts)) {
-                $page['title']=self::supported($page['title'],$facts)?$page['title']:'待核实的数据';
-                $page['summary']='请补充可核实的数据及来源';
-                $page['notes']=''; $page['missing']=true;
+            // One unsupported figure in notes must not erase valid headings or copy.
+            foreach (['title','summary','notes'] as $field) {
+                if (self::supported($page[$field],$facts,$year)) continue;
+                $page[$field]=preg_replace_callback('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*%?(?:年度|年)?/u',
+                    static fn($m)=>self::supported($m[0],$facts,$year)?$m[0]:'[XX]',$page[$field]);
+                $page['missing']=true;
             }
             if (!empty($p['rows'])&&!$rows) $page['missing']=true;
             if (!str_contains($facts,$page['evidence'])) $page['evidence']='';
@@ -41,8 +43,12 @@ PROMPT;
         }
         return $pages;
     }
-    private static function supported(string $value,string $facts): bool
+    public static function supported(string $value,string $facts,?int $year=null): bool
     {
+        if ($year!==null) {
+            // Calendar labels are navigation, not evidence for a KPI of the same magnitude.
+            $value=preg_replace('/(?<!\d)(?:'.$year.'|'.($year+1).')(?=年度|年)/u','',$value);
+        }
         preg_match_all('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*%?/u',$value,$a);
         preg_match_all('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*%?/u',$facts,$b);
         return !array_diff($a[0],$b[0]);
@@ -147,6 +153,8 @@ PROMPT;
                 $objects[]=$o;
             }
             if (!$words||!str_contains($words,$p['title'])||($p['rows']&&!$data)||($photo&&!$photoId&&!$data)) continue;
+            if ($n<count($candidates)-1 && !$data && mb_strlen(trim($p['summary']))>=10 &&
+                mb_strlen(str_replace($p['title'],'',$words))<min(14,mb_strlen($p['summary'])/2)) continue;
             $notes=trim(($p['notes']?:$p['summary'])."\n".$p['evidence']);
             $slide=['slide_id'=>Deck::id(),'background'=>$candidate['background']??'#ffffff','notes'=>$notes,'objects'=>$objects];
             try {
