@@ -26,6 +26,21 @@ $layout=['elements'=>[
 $check(PptSourceExhibits::standard($layout,$source,'')===$layout);
 $result=PptSourceExhibits::standard($layout,$source,$instructions);
 $check($result['elements'][1]['rows'][0][2]['runs'][0]['text']==='106');
+
+$matrixChart = ['type'=>'chart','chart_type'=>'bar','size'=>['width'=>460,'height'=>375],
+    'categories'=>['入库（件）','出库（件）'],
+    'series'=>[['name'=>'春季','values'=>[73,58]],['name'=>'秋季','values'=>[106,94]]]];
+$only = ['elements'=>[['type'=>'group','children'=>[$matrixChart]]]];
+$complete = PptSourceExhibits::standard($only,$source,$instructions);
+$children = $complete['elements'][0]['children'][0]['children'] ?? [];
+$check(array_column($children,'type')===['chart','table']);
+$check($children[0]['categories']===$matrixChart['categories'] && array_column($children[0]['series'],'values')===[[73,58],[106,94]]);
+$check($children[1]['rows'][1][2]['runs'][0]['text']==='94');
+$check(PptSourceExhibits::standard($complete,$source,$instructions)===$complete);
+$check(PptSourceExhibits::standard($only,str_replace('106','105',$source),$instructions)===$only);
+$check(PptSourceExhibits::standard($only,$source,'只要图表，不要数据表')===$only);
+$check(PptSourceExhibits::standard($only,$source."\n\n".$source,$instructions)===$only);
+
 $page=['presenton_layout'=>$layout,'figures'=>[]];
 \app\common\service\app\aigc_ppt\PptCanvasLayout::apply($page,json_encode($layout),json_encode($result),null);
 $targets=PptCatalogEditAgent::target(['presenton_layout'=>$layout],'catalog-scope:elements.1');

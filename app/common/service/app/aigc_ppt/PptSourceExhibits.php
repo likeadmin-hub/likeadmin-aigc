@@ -255,11 +255,30 @@ final class PptSourceExhibits
         $table=PptStandardEvidence::catalogTable('', $source, 12, 9);
         if (!$table) return $layout;
         $alreadyBound=false;
-        PptCatalogSlide::mapLayout($layout,static function (array $node) use (&$alreadyBound): array {
+        $charts=[];
+        PptCatalogSlide::mapLayout($layout,static function (array $node) use (&$alreadyBound,&$charts): array {
             if ($node['type']==='table' && !empty($node['rows'])) $alreadyBound=true;
+            if ($node['type']==='chart' && empty($node['decorative'])) $charts[]=$node;
             return $node;
         });
         if ($alreadyBound) return $layout;
+        // Older workers can finish with a single chart and no table slot.
+        // Split that frame only if its plotted axes and all values exactly
+        // cover the source matrix. Keep the chart's original orientation.
+        if (count($charts)===1 && self::partition($charts[0],$table)) {
+            $chart=$charts[0];
+            $series=$chart['series'] ?? [];
+            $labels=array_column($series,'name');
+            $categories=$chart['categories'] ?? [];
+            if ($labels && $categories && count($labels)===count($series)) {
+                foreach ([$table,array_map(null,...$table)] as $matrix) {
+                    if (array_slice($matrix[0],1)!==$categories || array_slice(array_column($matrix,0),1)!==$labels) continue;
+                    $match=PptStandardEvidence::sourceSeries($labels,$categories,$source);
+                    if (!$match || array_column($match['series'],'values')!=array_column($series,'values')) continue;
+                    return self::bind($layout,['chart'=>$match,'table'=>$table]);
+                }
+            }
+        }
         $visit=static function (array &$node) use (&$visit,$table,$source): void {
             foreach (['elements','components','children'] as $list) {
                 if (!isset($node[$list])) continue;

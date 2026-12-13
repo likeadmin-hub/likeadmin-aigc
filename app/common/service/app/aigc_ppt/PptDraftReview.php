@@ -23,7 +23,7 @@ final class PptDraftReview
             $passages = $outline ? PptSourcePassages::collect($options, $source) : [];
             foreach ($slides as $i=>&$page) {
                 if (empty($page['presenton_layout']) || !empty($page['object_edits'])) continue;
-                if ($passages) $page = PptCatalogNarrative::completePage($page, $outline[$i] ?? [], $source, $passages, true);
+                if ($outline) $page = PptCatalogNarrative::completePage($page, $outline[$i] ?? [], $source, $passages, true);
                 if ($exhibits) $page['presenton_layout']=PptSourceExhibits::standard($page['presenton_layout'],$source,$instructions);
             }
         } elseif ($format===PptSmartHtml::FORMAT) {

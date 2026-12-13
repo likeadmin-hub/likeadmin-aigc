@@ -281,3 +281,17 @@ expectCatalogEvidence($review(['notes'=>'保留已有备注']+$draft,$dataPage,$
 $contract = PptCatalogSlide::contentPrompt(['type'=>'object','properties'=>[]], [], $actionOutline, 1, $actions, 0, [$actions])['schema'];
 expectCatalogEvidence(in_array('__speaker_note__',$contract['required'],true) && $contract['properties']['__speaker_note__']['maxLength']===500
     && !$contract['properties']['__speaker_note__']['minLength'], 'Allow short factual speaker notes.');
+
+$labels = $review(['notes'=>"东站\n西站"]+$draft, $dataPage, $source);
+expectCatalogEvidence($labels['notes']===$ready['notes'], 'Do not keep empty row labels as the entire speaker note.');
+$fit = static fn($element)=>\app\common\service\app\aigc_ppt\PptCatalogFit::fitHeadings(['elements'=>[$element]])['elements'][0];
+$long = $node('main_title', '季度仓库物资流转与各地区库存变更情况');
+$long['size']=['width'=>462,'height'=>144];
+$long['font']=$long['runs'][0]['font']=['size'=>72,'line_height'=>1,'letter_spacing'=>-3,'color'=>'#001122'];
+$scaled=$fit($long);
+expectCatalogEvidence($scaled['font']['size']<72 && $scaled['font']===$scaled['runs'][0]['font']
+    && $scaled['size']===$long['size'] && $scaled['runs'][0]['text']===$long['runs'][0]['text']
+    && $fit($scaled)===$scaled, 'Fit long CJK headings without truncating content or changing the frame.');
+$short=$long;
+$short['runs'][0]['text']='季度简报';
+expectCatalogEvidence($fit($short)===$short, 'Respect the template when the title already fits.');

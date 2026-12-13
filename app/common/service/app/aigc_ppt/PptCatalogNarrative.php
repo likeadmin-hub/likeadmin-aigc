@@ -10,13 +10,16 @@ final class PptCatalogNarrative
     /** A rejected or empty note may use the page's own source, never an unrelated row or example. */
     public static function completePage(array $page, array $outline, string $source, array $passages, bool $legacy = false): array
     {
-        if (!$passages || !$outline || empty($page['presenton_layout']) || !empty($page['object_edits'])) return $page;
+        if (empty($page['presenton_layout']) || !empty($page['object_edits'])) return $page;
+        $page['presenton_layout'] = PptCatalogFit::fitHeadings($page['presenton_layout']);
+        if (!$passages || !$outline) return $page;
         $summary = trim($outline['summary'] ?? '');
         $title = trim($outline['title'] ?? '');
         if ($legacy && ($steps = PptCatalogFit::steps($outline, $passages))) {
             self::bindSteps($page['presenton_layout'], $outline, $passages, $steps);
         }
-        if (trim($page['notes'] ?? '') !== '' || $summary === '') return $page;
+        if ($summary === '') return $page;
+        $existing = trim($page['notes'] ?? '');
         $lines = [];
         // Only read a table when this specific page contains its full header and
         // rows. Do not select an arbitrary table from the rest of the document.
@@ -25,6 +28,8 @@ final class PptCatalogNarrative
             if (count($local) !== 1 || !in_array($local[0], PptStandardEvidence::tables($source), true)) return $page;
             $rows = $local[0];
             $header = array_shift($rows);
+            // A bare list of row labels is not a usable data-page note.
+            if ($existing !== '' && $existing !== implode("\n", array_column($rows, 0))) return $page;
             foreach ($rows as $row) {
                 $facts = [];
                 foreach (array_slice($row, 1, null, true) as $i=>$value) {
@@ -33,6 +38,7 @@ final class PptCatalogNarrative
                 if ($facts && $row[0] !== '') $lines[] = $row[0].' — '.implode(' · ', $facts);
             }
         } else {
+            if ($existing !== '') return $page;
             foreach (preg_split('/\R/u', $summary) as $line) {
                 $line = trim(preg_replace('/^\s*[-*+]\s+/u', '', $line));
                 if ($line !== '' && $line !== $title && in_array($line, $passages, true)) $lines[] = $line;
