@@ -26,6 +26,14 @@ class NoCharge {
         if (!empty($params['tools']) && empty($params['_agent_tool_history'])) throw new RuntimeException('Missing native tool continuation request');
         $data=json_decode($params['content'],true);
         echo 'model '.$params['action_code']."\n";
+        if ($params['action_code']==='ppt_layout'&&isset($data['old'])) {
+            $a=$b=[];
+            foreach (array_keys($data['copy']) as $i=>$key) {
+                $a[]=[$key,670,180+125*$i,531,100,40,'#192233',700,'right'];
+                $b[]=[$key,60,330+105*$i,810,97,48,'#192233',400,'left'];
+            }
+            return ['content'=>json_encode(['candidates'=>[['objects'=>$a],['objects'=>$b]]])];
+        }
         $value=match($params['action_code']){
           'ppt_agent'=>isset($data['instruction'])?['message'=>'优化','changes'=>[['object_id'=>$data['slides'][0]['objects'][1]['object_id'],'set'=>['color'=>'#cc3300']]]]:['tool'=>'clarify','message'=>'请确认','question'=>'受众？','choices'=>['管理层'],'direction'=>[]],
           'ppt_writing'=>['plan'=>[['title'=>'复盘','summary'=>'汇报','visual'=>'建筑'],['title'=>'计划','summary'=>'总结']]],
@@ -38,9 +46,14 @@ class NoCharge {
         };
         return ['content'=>json_encode($value)];
     }
-    static $reviews=0,$accept=true;
+    static $reviews=0,$accept=true,$rebuild=false;
     static function inspect($args,$data){
         if(!str_starts_with($args['reference_images'][0]??'','data:image/jpeg;base64,'))throw new Exception('empty slide proof');
+        if (isset($data['frames'])) {
+            if (count($args['reference_images'])!==3) throw new Exception('need 3 images');
+            return ['choice'=>2,'note'=>'留白更集中'];
+        }
+        if (self::$rebuild) return ['rebuild'=>[1,98],'note'=>'重新组织层次','changes'=>[]];
         self::$reviews++;
         if(isset($data['prior']))return ['accept'=>self::$accept,'note'=>'已复查'];
         return ['note'=>'调整字重','changes'=>[['object_id'=>$data['pages'][0]['objects'][1]['object_id'],'set'=>['bold'=>true,'text'=>'覆盖原文']]]];
@@ -110,7 +123,17 @@ sendCommand($t,$u,$other,'cancel',[]);
 $stale=runNext($t,$u,$b['id']);
 if ($stale['revision']!==$before||$stale['state']!=='canceled') throw new Exception('late queue result');
 if (\app\common\service\app\aigc_ppt\SlideProof::available()) {
-    foreach([true,false] as $accept){
+    $v=$stale;
+    $source=$v['document'];
+    sendCommand($t,$u,$v,'redesign',['pages'=>1,'instruction'=>'重新设计当前页面','slide_id'=>$source['slides'][0]['slide_id']],true);
+    while(NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+    if ($v['state']!=='proposal'||$v['proposal']['choice']!==2||$v['document']!==$source) throw new Exception('unapproved redesign');
+    $option=$v['proposal']['variants'][0];
+    $v=sendCommand($t,$u,$v,'apply_proposal',['digest'=>$option['digest']]);
+    if ($v['document']['slides'][0]!==$option['slide']||$v['document']['slides'][1]!==$source['slides'][1]) throw new Exception('wrong candidate applied');
+    echo "PASS compare three rendered frames, preserve original, apply alternative only on target page\n";
+    foreach([true,false,'rebuild'] as $accept){
+        NoCharge::$rebuild=$accept==='rebuild';
         NoCharge::$accept=$accept;
         $request=['prompt'=>'无图','request_key'=>Deck::id(),'pages'=>5,'images'=>0,'auto_pages'=>true,'auto_review'=>true];
         $offer=Projects::quote($t,$u,$request);
@@ -119,6 +142,11 @@ if (\app\common\service\app\aigc_ppt\SlideProof::available()) {
         $v=runNext($t,$u,$v['id']);
         sendCommand($t,$u,$v,'answer',['answer'=>'内部']);
         while(NoCharge::$jobs)$v=runNext($t,$u,$v['id']);
+        if (NoCharge::$rebuild) {
+            if ($v['state']!=='done'||end($v['audits'])['applied']!==1||$v['document']['slides'][0]['objects'][0]['box'][0]!=60) throw new Exception('rebuild not applied');
+            echo "PASS automatic full composition after proof\n";
+            continue;
+        }
         $object=$v['document']['slides'][0]['objects'][1];
         if($v['state']!=='done'||count($v['audits'])!==2||$v['planned_pages']!==2||!empty($object['bold'])!==$accept||$object['text']!=='汇报')throw new Exception('review safety');
     }

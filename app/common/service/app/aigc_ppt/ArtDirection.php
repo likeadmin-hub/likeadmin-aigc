@@ -116,13 +116,22 @@ final class ArtDirection
         return $rgb[0]*.2126+$rgb[1]*.7152+$rgb[2]*.0722;
     }
 
+    public static function ink(string $background): string
+    {
+        return self::luminance($background)>.32?'#16242a':'#f5f6fa';
+    }
+
     public static function inspect(array $page): array
     {
         $warnings=[]; $occupied=[];
         foreach ($page['objects'] as $i=>$o) {
             if ($o['kind']==='shape'&&($o['name']??'')!=='配图') {
                 [$x,$y,$w,$h]=$o['box'];
-                if ($w*$h>120000&&$w*$h<700000&&min($w,$h)>180&&($o['radius']??0)<min($w,$h)/3) {
+                foreach ($occupied as [$a,$b,$c,$d]) {
+                    $cover=max(0,min($x+$w,$a+$c)-max($x,$a))*max(0,min($y+$h,$b+$d)-max($y,$b));
+                    if ($cover>$c*$d*.07&&($o['opacity']??100)>30) $warnings[]='前景图形可能遮挡文字';
+                }
+                if (!isset($o['geometry'])&&$w*$h>120000&&$w*$h<700000&&min($w,$h)>180&&($o['radius']??0)<min($w,$h)/3) {
                     $hasContent=false;
                     foreach ($page['objects'] as $inner) {
                         if ($inner['kind']==='shape'&&($inner['name']??'')!=='配图') continue;
@@ -175,13 +184,14 @@ final class ArtDirection
         $best=null;$score=PHP_INT_MAX;
         foreach (array_slice($candidates,0,2) as $candidate) {
             if (!is_array($candidate['objects']??null)) continue;
+            $candidate=Composition::unpack($candidate);
             $pending=CreativeDirection::copy($p);
             $photoId=null;$data=false;$objects=[];
             $background=Deck::color($candidate['background']??null,'#ffffff');
             $ink=self::luminance($background)>.32?'#16242a':'#f5f6fa';
             foreach (array_slice($candidate['objects'],0,48) as $item) {
                 if (!is_array($item)) continue;
-                $o=array_intersect_key($item,array_flip(['kind','box','fill','color','font','fontSize','bold','italic','align','radius']));
+                $o=array_intersect_key($item,array_flip(['kind','geometry','box','fill','color','font','fontSize','bold','italic','align','radius']));
                 $box=$o['box']??null;
                 if (!is_array($box)||!array_is_list($box)||count($box)!==4||count(array_filter($box,'is_numeric'))!==4) continue;
                 [$x,$y,$w,$h]=array_map('floatval',$box);
@@ -223,8 +233,9 @@ final class ArtDirection
                 $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,[$image])['slides'][0];
             } catch (\Throwable) { continue; }
             $warnings=self::inspect($slide);
-            if (count($warnings)<$score) {
-                $score=count($warnings);
+            $cost=Composition::score($slide,$warnings);
+            if ($cost<$score) {
+                $score=$cost;
                 $best=compact('slide','photoId','warnings');
             }
         }

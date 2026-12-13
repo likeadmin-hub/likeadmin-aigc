@@ -103,7 +103,7 @@ final class StudioWorker
                         $doc=$b['document'];
                         foreach ($doc['slides'] as $i=>$slide) $doc['slides'][$i]=$revised[$slide['slide_id']]??$slide;
                         $doc=Deck::check($doc,$r['policy']['max_pages'],Assets::imageIds($t,$u,$doc),$b['document']);
-                        Projects::write($b,$doc,'visual_revision');
+                        Projects::write($b,$doc,$patch['action']??'visual_revision');
                         $c['audits'][array_key_last($c['audits'])]['applied']=$patch['count'];
                     } else $c['warnings'][]='审稿期间文稿已变化，已保留最新编辑';
                 }
@@ -266,32 +266,39 @@ final class StudioWorker
                 $image=$scene['asset']??0;
                 $layoutInput=['page'=>$i+1,'total'=>count($c['plan']),'direction'=>$c['direction']??[],
                     'composition'=>$c['design']['frames'][$i+1]??$page['visual']??'','scene'=>$scene['scene']??'',
+                    'media'=>($scene?['photo'=>$scene['scene']]:[])+($page['rows']?['data'=>$page['rows']]:[]),
                     'copy'=>CreativeDirection::copy($page),'rows'=>$page['rows'],'style'=>$brief['style'],
                     'previous'=>$c['previous']??[],'correction'=>$c['correction']??''];
                 try {
-                    $out=self::ask($r,'layout',CreativeDirection::LAYOUT,$layoutInput,4800);
+                    $out=self::ask($r,'layout',Composition::RULES,$layoutInput,4800);
                 } catch (InvalidArgumentException $e) {
-                    if (isset($c['correction'])||$e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
-                    $c['correction']='上次返回的 JSON 不完整。仅输出一份设计，最多 14 个对象，禁止冗余字段或多余装饰。';
-                    $c['warnings'][]='第'.($i+1).'页格式不完整，已请求精简设计';
-                    return 'compose';
+                    if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
+                    $out=[];
                 }
                 try {
                     $candidates=$out['candidates']??(isset($out['objects'])?[$out]:[]);
                     $layout=ArtDirection::compose((array)$candidates,$page,(bool)$scene,$image);
                 } catch (InvalidArgumentException $e) {
-                    if (isset($c['correction'])) throw $e;
-                    $c['correction']=$e->getMessage().'。只给一份完整设计，逐个检查所有 ref 和图位，坐标必须在画布内。';
-                    $c['warnings'][]='第'.($i+1).'页首次排版不完整，已请求重新设计';
-                    return 'compose';
+                    if (!isset($c['correction'])) {
+                        $c['correction']=$e->getMessage().'。只给一份完整设计，逐个检查所有键和图位，坐标必须在画布内。';
+                        $c['warnings'][]='第'.($i+1).'页首次排版不完整，已请求重新设计';
+                        return 'compose';
+                    }
+                    if (!isset($c['first_layout'])) throw $e;
+                    $layout=$c['first_layout'];
                 }
-                $issues=array_intersect($layout['warnings'],['大面积色块缺少内容','前景图形可能遮挡文字','文字可能溢出','内容可能重叠']);
+                $issues=array_intersect($layout['warnings'],['大面积色块缺少内容','前景图形可能遮挡文字','文字可能溢出','内容可能重叠','文字对比度不足']);
+                if (in_array('多个近似等大的文字卡片',Composition::signals($layout['slide']),true)) $issues[]='多个近似等大的文字卡片';
                 if ($issues&&!isset($c['correction'])) {
-                    $c['correction']='上一轮设计检查发现'.implode('、',$issues).'。请重新组织构图，检查每个文字框和图层，清除未使用的容器。';
+                    $c['first_layout']=$layout;
+                    $c['correction']='上一轮设计检查发现'.implode('、',$issues).'。请重新组织构图，检查文字框和图层，移除空容器。只交付一稿。';
                     $c['warnings'][]='第'.($i+1).'页首稿存在排版风险，已请求重新设计';
                     return 'compose';
                 }
-                unset($c['correction']);
+                if ($first=$c['first_layout']??null) {
+                    if (Composition::score($first['slide'],$first['warnings'])<Composition::score($layout['slide'],$layout['warnings'])) $layout=$first;
+                }
+                unset($c['first_layout'],$c['correction']);
                 $c['append']=$layout['slide'];
                 $c['previous']=array_map(static fn($o)=>[$o['kind'],$o['box']],$c['append']['objects']);
                 foreach ($layout['warnings'] as $warning) $c['warnings'][]='第'.($i+1).'页'.$warning;
@@ -305,6 +312,9 @@ final class StudioWorker
                 return ++$c['cursor']<count($c['plan'])?'compose':($c['slots']?'illustrate':'done');
             case 'illustrate':
                 return self::illustrate($r,$c);
+            case 'reflow':
+            case 'jury':
+                return self::reflow($b,$r,$c);
             case 'proof':
             case 'verify':
                 return self::proof($b,$r,$c);
@@ -321,6 +331,96 @@ final class StudioWorker
                 return 'proposal';
         }
         throw new InvalidArgumentException('无法识别的生成阶段');
+    }
+
+    /** One paid provider turn per queue transition. Keep original slides until a verdict. */
+    private static function reflow(array $b,array $r,array &$c): string
+    {
+        $manual=!empty($c['redesign']);
+        $queue=$c['reflow'];
+        $sid=$queue[0];
+        $slides=$b['document']['slides'];
+        $i=array_search($sid,array_column($slides,'slide_id'),true);
+        $next=count($queue)>1?'reflow':($c['after_reflow']??'done');
+        $finish=static function()use(&$c,$next) {
+            array_shift($c['reflow']);
+            unset($c['candidates'],$c['comparison_revision'],$c['reflow_correction']);
+            return $next;
+        };
+        if (!$manual&&time()-$c['proof_started']>=($r['policy']['review_seconds']??300)) {
+            unset($c['candidates'],$c['reflow']);
+            $c['warnings'][]='已达到审稿时长上限，保留当前版本';
+            return 'done';
+        }
+        $original=$i===false?null:$slides[$i];
+        if ($i===false||($manual&&$r['base_revision']!=$b['revision'])||
+            (!$manual&&array_filter($original['objects'],static fn($o)=>!empty($o['manual_fields'])||!empty($o['locked'])))||
+            (isset($c['comparison_revision'])&&$c['comparison_revision']!=$b['revision'])) {
+            $c['warnings'][]='文稿已变化，跳过本次重设计';
+            return $finish();
+        }
+        if ($r['state']==='reflow') {
+            try { $input=Composition::input($original); }
+            catch (InvalidArgumentException $e) {
+                $c['warnings'][]=$e->getMessage();return $finish();
+            }
+            $input+=['page'=>$i+1,'total'=>count($slides),'direction'=>$c['design']['direction']??[],
+                'instruction'=>$manual?$c['instruction']:$c['reflow_note'],'style'=>$b['brief']['style']??'',
+                'language'=>$b['brief']['language'],'risks'=>Composition::signals($original),
+                'correction'=>$c['reflow_correction']??''];
+            foreach ([$i-1,$i+1] as $j) {
+                if (isset($slides[$j])) $input['adjacent'][]=['background'=>$slides[$j]['background'],
+                    'boxes'=>array_slice(array_column($slides[$j]['objects'],'box'),0,14)];
+            }
+            try { $out=self::ask($r,'layout',Composition::RULES,$input,4600); }
+            catch (InvalidArgumentException $e) {
+                if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
+                $out=[];
+            }
+            $drafts=Composition::drafts($original,$out);
+            if (!$drafts&&!isset($c['reflow_correction'])) {
+                $c['reflow_correction']='候选稿未通过排版检查。必须精确包含所有键，每个键一次。为文字留足行高，移开重叠对象，保证前景和背景的对比度。不要照搬原稿位置。只输出紧凑数组。';
+                return 'reflow';
+            }
+            if (!$drafts) {
+                $c['warnings'][]='第'.($i+1).'页重设计未通过完整性和排版检查，已保留原稿';
+                return $finish();
+            }
+            $c['candidates']=$drafts;
+            $c['comparison_revision']=$b['revision'];
+            return 'jury';
+        }
+        $drafts=$c['candidates'];
+        $choice=0;$note='已检查结构、文字和数据，未调用视觉评审。';
+        $vision=!$manual||!empty($r['policy']['compare_visual']);
+        if ($vision) {
+            $frames=$proofs=[];
+            foreach ([$original,...array_column($drafts,'slide')] as $n=>$frame) {
+                $frames[]=['index'=>$n,'risks'=>array_merge(Composition::signals($frame),ArtDirection::inspect($frame))];
+                $proofs[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$frame);
+            }
+            $verdict=self::ask($r,'vision',Composition::JUDGE,[
+                'frames'=>$frames,'instruction'=>$manual?$c['instruction']:$c['reflow_note'],
+                'direction'=>$c['design']['direction']??[],'language'=>$b['brief']['language']
+            ],900,[],[],$proofs);
+            $selected=filter_var($verdict['choice']??null,FILTER_VALIDATE_INT);
+            if ($selected!==false&&isset($drafts[$selected-1])) $choice=$selected;
+            $note=trim(Deck::text($verdict['note']??'',1200))?:'未给出明确评审意见';
+        }
+        $c['audits'][]=['pages'=>[$i+1],'stage'=>'jury','note'=>$note,'choice'=>$choice,
+            'options'=>count($drafts),'visual'=>$vision,'applied'=>0];
+        $finish();
+        if ($manual) {
+            $c['proposal']=Composition::proposal($b['document'],$i,$drafts,$choice);
+            $c['proposal']['visual']=$vision;
+            $c['chat'][]=['role'=>'assistant','text'=>$note];
+            return 'proposal';
+        }
+        if ($choice>0) {
+            $selected=$drafts[$choice-1]['slide'];
+            $c['accepted']=['revision'=>$b['revision'],'slides'=>[$selected],'count'=>1,'action'=>'redesign'];
+        }
+        return $next;
     }
 
     private static function proof(array $b,array $r,array &$c): string
@@ -355,7 +455,10 @@ final class StudioWorker
             $slides[]=$index[$id];$numbers[]=$offset+$i+1;
         }
         if (!$slides) return $next;
-        if ($verify) $slides=$draft['slides'];
+        if ($verify) {
+            $slides=$draft['slides'];
+            if (!empty($c['reflow'])) $next='reflow';
+        }
         $input=['language'=>$b['brief']['language'],'direction'=>$c['direction'],'story'=>array_column($c['plan'],'title'),
             'numbers'=>$numbers,'pages'=>VisualCheck::pages($slides)];
         if ($feedback!=='') $input['previous_rejection']=$feedback;
@@ -364,12 +467,34 @@ final class StudioWorker
         foreach ($slides as $slide) $screens[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$slide);
         $out=self::ask($r,'vision',$verify?VisualCheck::VERIFY:VisualCheck::CHECK,$input,1800,[],[],$screens);
         $note=trim(Deck::text($out['note']??'',800));
+        if (is_array($out['rebuild']??null)) $out['changes']??=[];
         if ($note===''||($verify?!is_bool($out['accept']??null):!is_array($out['changes']??null))) {
             $c['warnings'][]='审稿意见格式无效，未改动文稿';
             return $next;
         }
         $c['audits'][]=['pages'=>$numbers,'round'=>$round,'note'=>$note,'stage'=>$r['state'],'applied'=>0];
         if (!$verify) {
+            if (!empty($r['policy']['allow_reflow'])) {
+                $targets=array_filter((array)($out['rebuild']??[]),'is_numeric');
+                $queue=[];
+                foreach ($slides as $i=>$s) {
+                    if (in_array($numbers[$i],$targets)||in_array('多个近似等大的文字卡片',Composition::signals($s),true)) {
+                        $queue[]=$s['slide_id'];
+                    }
+                }
+                if ($queue) {
+                    $c['reflow']=$queue;
+                    $c['reflow_note']=$note;
+                    $c['after_reflow']=$next;
+                    $next='reflow';
+                    // Small repairs on other pages are still subject to a fresh visual check.
+                    $skip=[];
+                    foreach ($slides as $s) if (in_array($s['slide_id'],$queue,true)) {
+                        $skip=array_merge($skip,array_column($s['objects'],'object_id'));
+                    }
+                    $out['changes']=array_filter($out['changes'],static fn($op)=>!in_array($op['object_id']??null,$skip,true));
+                }
+            }
             if (!$out['changes']) return $next;
             $revised=VisualCheck::revise($slides,$out['changes']);
             if (!$revised) {
@@ -383,7 +508,7 @@ final class StudioWorker
         }
         if ($out['accept']) {
             $c['accepted']=['revision'=>$b['revision'],'slides'=>$slides,'count'=>count($draft['changes'])];
-        } elseif ($round<($r['policy']['review_rounds']??1)) {
+        } elseif (empty($c['reflow'])&&$round<($r['policy']['review_rounds']??1)) {
             $c['round']=$round+1;
             $c['proof_offset']=$offset;
             $c['feedback']=$note;

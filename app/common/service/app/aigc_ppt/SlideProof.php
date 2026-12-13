@@ -120,6 +120,23 @@ final class SlideProof
                     break;
                 case 'shape':
                     $fill=self::color($o['fill']??'#dddddd');$r=(int)min($o['radius']??0,$w/2,$h/2);
+                    if (isset($o['geometry'])) {
+                        if ($o['geometry']==='ellipse') {
+                            imagefilledellipse($im,$x+intdiv($w,2),$y+intdiv($h,2),$w,$h,$fill);
+                            break;
+                        }
+                        $a=$x+$w;$b=$y+$h;$u=$x+$w/2;$v=$y+$h/2;$d=min($w,$h)/4;
+                        $points=match ($o['geometry']) {
+                            'triangle'=>[$x,$b,$u,$y,$a,$b],
+                            'rtTriangle'=>[$x,$y,$x,$b,$a,$b],
+                            'diamond'=>[$x,$v,$u,$y,$a,$v,$u,$b],
+                            'parallelogram'=>[$x+$d,$y,$a,$y,$a-$d,$b,$x,$b],
+                            'hexagon'=>[$x+$d,$y,$a-$d,$y,$a,$v,$a-$d,$b,$x+$d,$b,$x,$v],
+                            'chevron'=>[$x,$y,$a-2*$d,$y,$a,$v,$a-2*$d,$b,$x,$b,$x+2*$d,$v],
+                        };
+                        imagefilledpolygon($im,array_map('intval',$points),$fill);
+                        break;
+                    }
                     if (!$r) imagefilledrectangle($im,$x,$y,$x+$w-1,$y+$h-1,$fill);
                     else {
                         if ($w>2*$r) imagefilledrectangle($im,$x+$r,$y,$x+$w-$r-1,$y+$h-1,$fill);

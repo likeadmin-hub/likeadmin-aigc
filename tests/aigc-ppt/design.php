@@ -48,3 +48,29 @@ check(in_array('大面积色块缺少内容',ArtDirection::inspect(['background'
     ['kind'=>'shape','box'=>[400,10,310,520],'fill'=>'#202428']
 ]]),true),'empty visual panels are reported to the designer');
 check(!ArtDirection::supported('10万元','差10个百分点')&&!ArtDirection::supported('10个百分点','10%'),'distinguish percentage points and standalone amounts');
+
+use app\common\service\app\aigc_ppt\Composition;
+$base=Deck::check(['schema_version'=>'deck.v2','slides'=>[['slide_id'=>'p','notes'=>'讲者备注','objects'=>[
+    ['kind'=>'text','object_id'=>'a','box'=>[20,30,420,80],'text'=>'复调'],
+    ['kind'=>'shape','object_id'=>'d','box'=>[230,510,400,128],'fill'=>'#123456'],
+    ['kind'=>'chart','object_id'=>'z','box'=>[10,270,660,200],'rows'=>[['部','时长'],['弦','13']]],
+    ['kind'=>'text','object_id'=>'f','box'=>[1110,646,126,50],'text'=>'保留','locked'=>true],
+]]]],1,[]);
+$orig=$base['slides'][0];
+$one=['label'=>'对位','objects'=>[['shape',80,55,80,80,'#eeeeff','ellipse'],['data1',650,210,560,310,'bar','#883311',24],['t1',165,196,320,166,76,'#122334',700]]];
+$two=['label'=>'齐奏','objects'=>[['t1',400,40,480,150,94,'#151515',700,'center'],['data1',160,230,920,370]]];
+$drafts=Composition::drafts($orig,['candidates'=>[$one,$two]]);
+check(count($drafts)===2&&$drafts[0]['slide']['objects'][0]['geometry']==='ellipse','distinct compact editable compositions');
+$prop=Composition::proposal($base,0,$drafts,2);
+$choice=Composition::apply($prop,$prop['variants'][0]['digest'])['slides'][0];
+$map=array_column($choice['objects'],null,'object_id');
+check(!isset($map['d'])&&$map['a']['text']==='复调'&&$map['z']['rows']===$orig['objects'][2]['rows']&&$map['f']===$orig['objects'][3]&&$choice['notes']==='讲者备注','preserve bound content and locked layers while replacing decoration');
+rejects(fn()=>Composition::apply($prop,'bad'),'reject forged selection digest');
+check(!Composition::drafts($orig,['objects'=>[['t1',700,300,280,80,35,'#231212']]]),'cannot omit chart data');
+check(!Composition::drafts($orig,['objects'=>[['t1',20,30,420,80,35,'#221122'],['data1',10,270,660,200]]]),'cosmetic changes alone are not a redesign');
+$wall=[];
+foreach ([20,420,820] as $x) {
+    $wall[]=['kind'=>'shape','box'=>[$x,85,350,230]];
+    $wall[]=['kind'=>'text','box'=>[$x+20,110,310,120]];
+}
+check(in_array('多个近似等大的文字卡片',Composition::signals(['objects'=>$wall]),true),'detect repetitive enclosures across topics');

@@ -10,7 +10,7 @@ use think\facade\{Db,Cache};
 final class Projects
 {
     public const BOOK='aigc_ppt_book', RUN='aigc_ppt_run', CHANGE='aigc_ppt_change', JOB='ppt_design_v2';
-    public const ACTIVE=['queued','brief','plan','direct','compose','illustrate','proof','verify','review','assist'];
+    public const ACTIVE=['queued','brief','plan','direct','compose','illustrate','proof','verify','reflow','jury','review','assist'];
     public static function owner(int $t,int $u): array { return ['tenant_id'=>$t,'user_id'=>$u]; }
     public static function book(int $t,int $u,int $id,bool $lock=false): array
     {
@@ -96,9 +96,9 @@ final class Projects
         $p['pages']=$pages; $p['images']=$images;
         $action=$input['action']??'create';
         if ($action!=='create'&&isset($input['prompt'])) throw new InvalidArgumentException('请求用途无效');
-        if (!in_array($action,['assist','edit_image','review','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
+        if (!in_array($action,['assist','redesign','edit_image','review','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
         if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
-        if (in_array($action,['assist','review','edit_image','retry'],true)) {
+        if (in_array($action,['assist','redesign','review','edit_image','retry'],true)) {
             $book=self::book($t,$u,(int)($input['project_id']??0));
             if ($action==='retry') $p['no_art']=!empty(self::run($book)['policy']['no_art']);
             if ((int)$book['revision']!==(int)($input['base_revision']??-1)) throw new InvalidArgumentException('版本冲突，请刷新');
@@ -108,7 +108,12 @@ final class Projects
         $base=$action==='retry'?self::run($book)['policy']:[];
         $p['auto_pages']=$action==='retry'?($base['auto_pages']??false):($action==='create'&&!empty($input['auto_pages']));
         $p['auto_review']=$action==='retry'?($base['auto_review']??false):($action==='create'&&!empty($input['auto_review']));
-        if ($p['auto_review']&&(!$p['review_rounds']||!isset($p['models']['vision'])||!SlideProof::available())) throw new InvalidArgumentException('自动审稿暂不可用，请取消自动审稿或检查模型与渲染环境');
+        $p['redesign']=$action==='redesign'||!empty($base['redesign']);
+        $p['allow_reflow']=$action==='retry'?($base['allow_reflow']??false):$p['auto_review'];
+        $p['compare_visual']=$action==='retry'?($base['compare_visual']??false):
+            ($p['redesign']&&$p['review_rounds']>0&&isset($p['models']['vision'])&&SlideProof::available());
+        if ($p['redesign']&&($pages!==1||$images!==0||!empty($input['selected']))) throw new InvalidArgumentException('整页重设计仅限一页，使用现有素材');
+        if (($p['auto_review']||$p['compare_visual'])&&(!$p['review_rounds']||!isset($p['models']['vision'])||!SlideProof::available())) throw new InvalidArgumentException('自动审稿暂不可用，请取消自动审稿或检查模型与渲染环境');
         $ids=$book['brief']['asset_ids']??($input['asset_ids']??[]);
         if (!is_array($ids)||count($ids)>8) throw new InvalidArgumentException('最多上传八份资料');
         $p['read_images']=in_array('image',array_column(Assets::owned($t,$u,$ids),'kind'),true);
@@ -123,7 +128,7 @@ final class Projects
         }
         $key=bin2hex(random_bytes(16));
         Cache::set('ppt_quote_'.$key,$digest,300);
-        return ['quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
+        return ['quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
     }
 
     public static function create(int $t,int $u,array $p): array
@@ -206,7 +211,7 @@ final class Projects
         $cmd=self::key($p['command_id']??null);
         $hash=self::fingerprint($p);
         $where=self::owner($t,$u)+['project_id'=>$id,'command_id'=>$cmd];
-        $paid=in_array($action,['assist','review','retry','edit_image'],true);
+        $paid=in_array($action,['assist','redesign','review','retry','edit_image'],true);
         $policy=$paid&&!Db::name(self::CHANGE)->where($where)->find()?self::quote($t,$u,$p,true):[];
         Db::transaction(static function() use($t,$u,$id,$where,$cmd,$hash,$p,$action,$policy) {
             $b=self::book($t,$u,$id,true);
@@ -227,8 +232,8 @@ final class Projects
                 $doc=$p['document']??[];
                 if ($action==='apply_proposal') {
                     $proposal=$ctx['proposal']??[];
-                    if ($state!=='proposal'||($p['digest']??null)!==($proposal['digest']??'')||(int)$r['base_revision']!==(int)$b['revision']) throw new InvalidArgumentException('提案已过期，请重新生成');
-                    $doc=$proposal['document'];
+                    if ($state!=='proposal'||empty($proposal['digest'])||(int)$r['base_revision']!==(int)$b['revision']) throw new InvalidArgumentException('提案已过期，请重新生成');
+                    $doc=Composition::apply($proposal,(string)($p['digest']??''));
                     unset($ctx['proposal']);
                     self::advance($b,$r,'done',$ctx);
                 } elseif ($action==='restore') {
@@ -272,7 +277,8 @@ final class Projects
                     if ($action==='retry') {
                         if (!in_array($state,['failed','canceled'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||$policy['images']!=$r['policy']['images']) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
-                        $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','round','feedback']));
+                        $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
                         if ($stage==='await_answer') $stage='brief';
                         if ($stage==='await_plan') $stage='plan';
@@ -297,7 +303,13 @@ final class Projects
                         if ($next['selected']&&!in_array($page,$scope,true)) throw new InvalidArgumentException('选区与指令页码不一致，请重新选择');
                         $next['scope']=array_map(static fn($i)=>$slides[$i]['slide_id'],$scope);
                         $stage='assist';
-                        if ($action==='review') {
+                        if ($action==='redesign') {
+                            if (count($scope)!==1||$next['selected']) throw new InvalidArgumentException('请指定一页进行整页重设计');
+                            Composition::source($slides[reset($scope)]);
+                            $next['redesign']=true;
+                            $next['reflow']=$next['scope'];
+                            $stage='reflow';
+                        } elseif ($action==='review') {
                             if (!isset($policy['models']['vision'])) throw new InvalidArgumentException('未启用视觉审稿');
                             $next['screens']=array_slice(array_map('intval',(array)($p['screens']??[])),0,4);
                             if (!$next['screens']) throw new InvalidArgumentException('请提供审稿画面');

@@ -8,7 +8,8 @@ use InvalidArgumentException;
 final class Deck
 {
     public const EMPTY=['schema_version'=>'deck.v2','slides'=>[]];
-    private const FIELDS=['box','text','color','fill','fontSize','font','bold','italic','align','rotation','radius','asset_id','crop','fit','rows','chart','group','locked','name','opacity','source'];
+    public const SHAPES=['ellipse','triangle','rtTriangle','diamond','parallelogram','hexagon','chevron'];
+    private const FIELDS=['geometry','box','text','color','fill','fontSize','font','bold','italic','align','rotation','radius','asset_id','crop','fit','rows','chart','group','locked','name','opacity','source'];
     public static function id(): string { return 'o'.bin2hex(random_bytes(9)); }
     public static function encode(mixed $value): string { return json_encode($value,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR); }
     public static function text(mixed $v,int $limit,bool $required=false): string
@@ -60,6 +61,7 @@ final class Deck
                 if (isset($o['fill'])) $v['fill']=self::color($o['fill'],'#dddddd');
                 if (in_array($o['align']??'',['left','center','right'],true)) $v['align']=$o['align'];
                 if (isset($o['font'])&&preg_match('/^[\p{L}\p{N} -]{1,60}$/uD',$o['font'])) $v['font']=$o['font'];
+                if ($kind==='shape'&&in_array($o['geometry']??null,self::SHAPES,true)) $v['geometry']=$o['geometry'];
                 if ($kind==='image') {
                     $asset=(int)($o['asset_id']??0);
                     if (!$asset||!in_array($asset,$assets,true)) throw new InvalidArgumentException('图片素材不可用');
@@ -119,7 +121,7 @@ final class Deck
             $old=$doc['slides'][$i]['objects'][$j];
             $protected=$old['manual_fields']??[];
             if (in_array('created',$protected,true)) continue;
-            $allowed=array_diff(self::FIELDS,$protected,['asset_id','locked','group','rows','source','name']);
+            $allowed=array_diff(self::FIELDS,$protected,['asset_id','locked','group','rows','source','name','geometry']);
             foreach ((array)($change['set']??[]) as $field=>$value) {
                 if (!in_array($field,$allowed,true)||($old[$field]??null)===$value) continue;
                 if ($field==='text'&&preg_match_all('/\d+(?:\.\d+)?%?/u',(string)($old['text']??''),$a)!==false) {
