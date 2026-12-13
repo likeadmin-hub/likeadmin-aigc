@@ -119,6 +119,11 @@ final class PptSourceExhibits
         $table=$frame['type']==='table' ? $frame : ['type'=>'table'];
         unset($chart['id'],$table['id'],$chart['rotation'],$table['rotation']);
         if (!in_array($chart['chart_type'] ?? '',['line','bar','horizontal_bar','area'],true)) $chart['chart_type']='bar';
+        if (($chart['x_axis'] ?? true)===false && ($chart['y_axis'] ?? true)===false) {
+            // Compact charts without axes need labels when used for a whole matrix.
+            $chart['x_axis']=true;
+            if (!empty($chart['axis_color'])) $chart['text_color']=$chart['axis_color'];
+        }
         $chart['position']=['x'=>0,'y'=>0];
         $chart['size']=['width'=>$cw,'height'=>$ch];
         $chart['name']='chart';
@@ -136,6 +141,17 @@ final class PptSourceExhibits
             $body=['fill'=>['color'=>'#FFFFFF'],'runs'=>[['text'=>'']]];
             $table['columns']=array_fill(0,count($rows[0]),$header);
             $table['rows']=[array_fill(0,count($rows[0]),$body)];
+        }
+        // A separate header stripe cannot follow a resized table. Keep the
+        // original ink and give translucent header cells an opaque backing.
+        foreach ($table['columns'] ?? [] as $i=>$cell) {
+            $background=$cell['color'] ?? $cell['fill'] ?? null;
+            if (!is_array($background) || ($background['opacity'] ?? 1)>=0.5) continue;
+            $ink=$cell['runs'][0]['font']['color'] ?? $cell['font']['color'] ?? '';
+            if (!preg_match('/^#?([a-f0-9]{6})$/iD',$ink,$match)) continue;
+            if (min(array_map('hexdec',str_split($match[1],2)))<190) continue;
+            $key=isset($cell['color']) ? 'color' : 'fill';
+            $table['columns'][$i][$key]=['color'=>'#29394E','opacity'=>1];
         }
         return $group+['type'=>'group','children'=>[$chart,$table]];
     }
