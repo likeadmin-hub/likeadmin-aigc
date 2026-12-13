@@ -179,12 +179,13 @@ final class ModelPolicy
     public static function estimate(array $policy,int $pages,int $images,string $action='create'): array
     {
         if (!empty($policy['redesign'])) $action='redesign';
+        if (!empty($policy['collaboration'])) $action='collaborate';
         $n=min($images,$pages,$policy['max_new_images']);
         $cost=$sale=0; $items=[];
         foreach ($policy['models'] as $role=>$m) {
             $roles=match($action) {
                 'redesign'=>['layout',!empty($policy['creative_retry'])?'agent':'',!empty($policy['compare_visual'])?'vision':''],
-                'assist'=>['agent'],'review'=>['vision'],'edit_image'=>['edit'],
+                'assist','collaborate'=>['agent'],'review'=>['vision'],'edit_image'=>['edit'],
                 default=>['agent','writing','document','layout','image','cover',!empty($policy['auto_review'])?'vision':'']
             };
             if (!in_array($role,$roles,true)||($role==='document'&&empty($policy['read_images']))) continue;
@@ -214,6 +215,10 @@ final class ModelPolicy
                     if ($role==='vision') { $i+=7500*$comparisons;$o+=900*$comparisons; }
                 }
                 if ($role==='vision') { $i+=7500*$comparisons;$o+=900*$comparisons; }
+                if ($action==='collaborate') {
+                    $i=Collaboration::TURNS*16000;
+                    $o=Collaboration::TURNS*3000;
+                }
                 $count=$i+$o; $unit='Token';
                 $rate=static fn($m,$key)=>$i*$m['input'][$key]/max(1,$m['input']['usage_unit_size'])+$o*$m['output'][$key]/max(1,$m['output']['usage_unit_size']);
                 $c=$rate($m,'platform_price');$p=$rate($m,'tenant_price');

@@ -121,26 +121,44 @@ final class Deck
                 $index[$o['object_id']]=[$i,$j];
             }
         }
-        $next=$doc; $summary=[];
+        $next=$doc; $summary=[]; $skipped=[];
+        $skip=static function(string $reason)use(&$skipped){
+            $skipped[$reason]=($skipped[$reason]??0)+1;
+        };
         foreach (array_slice($changes,0,400) as $change) {
             $id=$change['object_id']??'';
-            if (!isset($index[$id])) continue;
+            if (!is_string($id)||!isset($index[$id])) { $skip('scope');continue; }
             [$i,$j]=$index[$id];
             $old=$doc['slides'][$i]['objects'][$j];
             $protected=$old['manual_fields']??[];
-            if (in_array('created',$protected,true)) continue;
+            if (in_array('created',$protected,true)) { $skip('protected');continue; }
             $allowed=array_diff(self::FIELDS,$protected,['asset_id','locked','group','rows','source','name','geometry','points']);
             foreach ((array)($change['set']??[]) as $field=>$value) {
-                if (!in_array($field,$allowed,true)||($old[$field]??null)===$value) continue;
+                if (!in_array($field,$allowed,true)) { $skip('protected');continue; }
+                if ($field==='text'&&$old['kind']!=='text'
+                    || $field==='chart'&&$old['kind']!=='chart'
+                    || in_array($field,['crop','fit'],true)&&$old['kind']!=='image'
+                    || ($field==='text'&&!is_string($value))
+                    || ($field==='box'&&!is_array($value))
+                    || ($field!=='box'&&$field!=='crop'&&!is_scalar($value))
+                    || (in_array($field,['color','fill'],true)&&!self::color($value,''))) { $skip('invalid');continue; }
                 if ($field==='text'&&preg_match_all('/\d+(?:\.\d+)?%?/u',(string)($old['text']??''),$a)!==false) {
                     preg_match_all('/\d+(?:\.\d+)?%?/u',(string)$value,$b);
-                    if ($a[0]!==$b[0]) continue;
+                    if ($a[0]!==$b[0]) { $skip('numbers');continue; }
                 }
                 $next['slides'][$i]['objects'][$j][$field]=$value;
-                $summary[]=['slide_id'=>$doc['slides'][$i]['slide_id'],'object_id'=>$id,'field'=>$field,'before'=>$old[$field]??null,'after'=>$value];
             }
         }
         $next=self::check($next,50,$assets,$doc);
-        return ['document'=>$next,'operations'=>$summary,'digest'=>hash('sha256',self::encode($next))];
+        // Report only canonical changes, including normalization and repeated fields.
+        foreach ($index as $id=>[$i,$j]) {
+            $old=$doc['slides'][$i]['objects'][$j];
+            foreach ($next['slides'][$i]['objects'][$j] as $field=>$after) {
+                if (self::encode($old[$field]??null)===self::encode($after)) continue;
+                $summary[]=['slide_id'=>$doc['slides'][$i]['slide_id'],'object_id'=>$id,'field'=>$field,
+                    'before'=>$old[$field]??null,'after'=>$after];
+            }
+        }
+        return ['document'=>$next,'operations'=>$summary,'skipped'=>$skipped,'digest'=>hash('sha256',self::encode($next))];
     }
 }

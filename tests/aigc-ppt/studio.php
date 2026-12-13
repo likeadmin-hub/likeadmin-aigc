@@ -54,3 +54,12 @@ foreach ($schema['apis'] as $endpoint) {
     if (!str_contains($src,"function $name(")) throw new RuntimeException($endpoint['api_path']);
 }
 check(true,'all registered controller actions exist');
+require_once "$root/app/common/service/app/aigc_ppt/Collaboration.php";
+use app\common\service\app\aigc_ppt\Collaboration;
+check(Collaboration::scope($slides,'参考第二页，只改第三页',0)===[2],'read scope cannot expand edit scope');
+check(Collaboration::scope($slides,'重排第3页，不要改数字',0)===[2],'negative constraint preserves edit scope');
+check(Collaboration::scope($slides,'Only edit slide 3 based on slide 2',0)===[2],'English page reference stays read-only');
+$normalized=Deck::propose($doc,[['object_id'=>'a','set'=>['fontSize'=>400,'color'=>'not-a-color']],
+    ['object_id'=>'a','set'=>['fontSize'=>500,'text'=>'增长13%']]],['page'],[],[5]);
+check(count($normalized['operations'])===1&&$normalized['operations'][0]['after']==240
+    &&isset($normalized['skipped']['numbers'],$normalized['skipped']['invalid']),'diff reflects normalized fields only once');

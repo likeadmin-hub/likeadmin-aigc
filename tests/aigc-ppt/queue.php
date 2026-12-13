@@ -11,7 +11,8 @@ require 'runtime-loader.php';
 if (!in_array(Db::connect()->getConfig('hostname'),['localhost','127.0.0.1','::1'],true)||Db::connect()->getConfig('prefix')!=='la_') throw new RuntimeException('local la_ database required');
 
 class NoCharge {
-    static function assertCanConsumeAmounts(...$args) {}
+    static $decisions=[],$inputs=[],$interrupt=null,$denied=false;
+    static function assertCanConsumeAmounts(...$args) {if(self::$denied)throw new InvalidArgumentException('insufficient');}
     static function assertTenantCanUse(...$args){return null;}
     static function enqueue(...$args){self::$jobs[]=$args[3];return count(self::$jobs);}
     static $jobs=[];
@@ -26,6 +27,12 @@ class NoCharge {
         if (!empty($params['tools']) && empty($params['_agent_tool_history'])) throw new RuntimeException('Missing native tool continuation request');
         $data=json_decode($params['content'],true);
         echo 'model '.$params['action_code']."\n";
+        if (isset($data['remaining_calls'])) {
+            self::$inputs[]=$data;
+            if (self::$interrupt) { $call=self::$interrupt;self::$interrupt=null;$call(); }
+            if (!self::$decisions) throw new Exception('unexpected extra generation');
+            return ['content'=>json_encode(array_shift(self::$decisions))];
+        }
         if ($params['action_code']==='ppt_agent'&&isset($data['old'])) {
             if (empty($data['correction'])) throw new Exception('missing feedback');
             return ['content'=>json_encode(['objects'=>[['t1',420,140,560,144,72,'#16131c'],['t2',420,350,528,80,35,'#16131c']]])];
@@ -190,3 +197,60 @@ try{Projects::command($t,$u,$arg,['patch']);throw new Exception('revision');}cat
 $arg['base_revision']=2;$arg['action']='restore';$arg['target']=1; $v=Projects::command($t,$u,$arg,['restore']);echo "restore v".$v['revision']." ".$v['document']['slides'][0]['objects'][0]['text']."\n";
 if (count(Projects::history($t,$u,$b['id']))!==3) throw new Exception('revision count');
 echo "PASS history and restore\n";
+
+// Agent turns use the same queues, pricing and ownership checks as real edits.
+function expectTurn(bool $valid,string $message): void{
+    if (!$valid) throw new RuntimeException($message);
+    echo "PASS $message\n";
+}
+$asset=\app\common\service\app\aigc_ppt\Assets::add($t,$u,'document','门店记录',['text'=>'南店到店180人，成交27人']);
+$request=['prompt'=>'先讨论，不生成','pages'=>1,'images'=>0,'discuss'=>true,'request_key'=>Deck::id(),'asset_ids'=>[$asset['id']]];
+$q=Projects::quote($t,$u,$request);
+NoCharge::$decisions=[['tool'=>'read_source','asset'=>$asset['id']],['tool'=>'answer','message'=>'南店成交率为15%。']];
+$v=Projects::create($t,$u,$request+['quote_id'=>$q['quote_id']]);
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+expectTurn($q['conversation_turns']===4&&!$v['document']['slides']&&$v['turns']===2&&
+    end(NoCharge::$inputs)['observations'][0]['text']==='南店到店180人，成交27人'&&end($v['chat'])['kind']==='readonly','source tool returns evidence without writing a slide');
+sendCommand($t,$u,$v,'outline',['pages'=>2,'images'=>0,'instruction'=>'给店长讲两页'],true);
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+expectTurn($v['state']==='await_plan'&&count($v['plan'])===2,'move from discussion to a reviewable outline');
+sendCommand($t,$u,$v,'approve_plan',['plan'=>$v['plan']]);
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+$source=$v['document'];
+$first=$source['slides'][0];$second=$source['slides'][1];
+$payload=['pages'=>1,'images'=>0,'instruction'=>'参考第一页，只改第二页','slide_id'=>$first['slide_id']];
+$patch=['tool'=>'propose','message'=>'已保存到正式版本','changes'=>[
+    ['object_id'=>$first['objects'][0]['object_id'],'set'=>['color'=>'#cc3300']],
+    ['object_id'=>$second['objects'][0]['object_id'],'set'=>['color'=>'#cc3300']]]];
+NoCharge::$decisions=[['tool'=>'read_pages','pages'=>[2]],['tool'=>'inspect','page'=>2],$patch];
+sendCommand($t,$u,$v,'collaborate',$payload,true);
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+expectTurn($v['state']==='proposal'&&$v['document']===$source&&count($v['proposal']['operations'])===1&&
+    $v['proposal']['operations'][0]['slide_id']===$second['slide_id']&&end(NoCharge::$inputs)['writable']===[2]&&
+    !str_contains(json_encode($v['chat'],JSON_UNESCAPED_UNICODE),'已保存到正式版本'),'read reference, inspect and propose only on allowed page');
+$v=sendCommand($t,$u,$v,'apply_proposal',['digest'=>$v['proposal']['digest']]);
+expectTurn(end($v['chat'])['revision']===$v['revision']&&$v['document']['slides'][0]===$first,'only persisted change gets applied receipt');
+$before=$v['revision'];
+NoCharge::$decisions=[$patch];
+sendCommand($t,$u,$v,'collaborate',$payload+['read_only'=>true],true);
+$v=runNext($t,$u,$v['id']);
+expectTurn(!$v['proposal']&&$v['revision']===$before&&end($v['chat'])['kind']==='unchanged'&&
+    end(NoCharge::$inputs)['decisions'][0]['revision']===$before,'read-only discussion, remember accepted decision');
+NoCharge::$decisions=[['tool'=>'read_source','asset'=>9999999],['tool'=>'read_source','asset'=>9999999]];
+sendCommand($t,$u,$v,'collaborate',$payload,true);
+while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
+expectTurn(end($v['chat'])['kind']==='stalled'&&$v['turns']===2,'reject unavailable source and stop repeated calls');
+NoCharge::$decisions=[['tool'=>'answer','message'=>'stale reply']];
+$active=sendCommand($t,$u,$v,'collaborate',$payload,true);
+NoCharge::$interrupt=static function()use($t,$u,$active){
+    sendCommand($t,$u,$active,'steer',['instruction'=>'改为只分析']);
+};
+$v=runNext($t,$u,$v['id']);
+expectTurn($v['state']==='paused'&&$v['revision']===$before&&!str_contains(json_encode($v['chat']),'stale reply')&&!NoCharge::$jobs,'steering fences late output');
+NoCharge::$decisions=[['tool'=>'answer','message'=>'只分析']];
+sendCommand($t,$u,$v,'retry',['pages'=>1,'images'=>0],true);
+$v=runNext($t,$u,$v['id']);
+expectTurn(end(NoCharge::$inputs)['latest_user_update']==='改为只分析'&&$v['revision']===$before,'resume honors correction');
+NoCharge::$denied=true;
+try{sendCommand($t,$u,$v,'collaborate',$payload,true);throw new Exception('missing balance check');}
+catch(InvalidArgumentException $e){expectTurn($e->getMessage()==='insufficient'&&!NoCharge::$jobs,'insufficient balance creates no run');}

@@ -8,7 +8,7 @@ use InvalidArgumentException;
 final class CreativeDirection
 {
     public const BRIEF=<<<'TEXT'
-根据用户的真实需求判断听众、用途、表达重点、硬性约束和已有依据。调用 clarify 或 plan。
+根据用户的真实需求判断听众、用途、表达重点、硬性约束和已有依据。如果只希望讨论、点评或明确暂不生成，调用 answer 给出具体建议并停止。其他请求调用 clarify 或 plan。
 只有缺少一个会显著改变内容或设计的决策时才追问一次。问题口语、简短，给出三个有实质差异的选项。不要重复用户已经提供的条件。用户明确要求直接做时进入 plan。
 message 使用用户语言，简要说明理解或建议，不预告已执行操作，不重复问题。direction 可写初步建议，后续可按补充推翻。
 TEXT;
