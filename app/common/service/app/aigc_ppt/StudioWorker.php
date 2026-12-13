@@ -288,6 +288,8 @@ final class StudioWorker
                         'role'=>!$i&&isset($p['models']['cover'])?'cover':'image'];
                 }
                 return ++$c['cursor']<count($c['plan'])?'compose':($c['slots']?'illustrate':'done');
+            case 'illustrate':
+                return self::illustrate($r,$c);
             case 'proof':
             case 'verify':
                 return self::proof($b,$r,$c);

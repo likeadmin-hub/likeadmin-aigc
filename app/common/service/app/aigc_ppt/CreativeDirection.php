@@ -75,4 +75,3 @@ TEXT;
         return array_filter($copy,static fn($s)=>trim($s)!=='');
     }
 }
-
