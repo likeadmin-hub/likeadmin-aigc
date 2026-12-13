@@ -198,7 +198,13 @@ REGEX;
                 $value=trim(mb_substr(trim($node->parentNode->textContent),mb_strlen($line)));
                 if ($value!=='' && str_contains($facts,self::canonical($value))) continue;
             }
-            $node->parentNode->removeChild($node);
+            $parent=$node->parentNode;
+            $parent->removeChild($node);
+            if ($parent instanceof DOMElement && !$parent->childElementCount && trim($parent->textContent)===''
+                && $parent->parentNode instanceof DOMElement && ($parent->tagName==='p'
+                    || ($parent->tagName==='div' && preg_match('/(?:^|\s)(?:text-xs|text-2xs)(?:\s|$)/',$parent->getAttribute('class'))))) {
+                $parent->parentNode->removeChild($parent);
+            }
             $changed=true;
         }
         return $changed;

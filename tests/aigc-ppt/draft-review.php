@@ -14,10 +14,11 @@ foreach ([['attempt'=>5],['status'=>'running'],['phase'=>'edited'],['source'=>''
 }
 $check(!PptDraftReview::pending($project,[]));
 $check(!PptDraftReview::pending($project,['edit_receipts'=>['saved']]+$options));
-$html='<section data-slide-type="content" data-slide-title="月度对比" class="relative h-[720px] w-[1280px] overflow-hidden"><h2>一月二月库存、销量对比</h2><div class="relative flex-1"></div><div class="flex-1 border rounded-lg overflow-hidden"></div><p>需求明显增长。</p></section>';
+$html='<section data-slide-type="content" data-slide-title="月度对比" class="relative h-[720px] w-[1280px] overflow-hidden"><h2>一月二月库存、销量对比</h2><div><div><div><span class="bg-blue"></span><span>库存</span></div><div><span class="bg-green"></span><span>销量</span></div></div></div><div class="relative flex-1"></div><div class="border-t text-xs">数据来源：未提供的文件</div><div class="flex-1 border rounded-lg overflow-hidden"></div><p>需求明显增长。</p></section>';
 $slides=[['html'=>$html,'title'=>'月度对比','notes'=>'保留备注']];
 $next=PptDraftReview::apply($slides,$project['source'],$options);
 $check(substr_count($next[0]['html'],'<table')===1 && str_contains($next[0]['html'],'[114,128]'));
+$check(!str_contains($next[0]['html'],'bg-blue') && !str_contains($next[0]['html'],'未提供的文件'));
 $check(!str_contains($next[0]['html'],'明显增长') && $next[0]['notes']==='保留备注');
 $check(PptDraftReview::apply($next,$project['source'],$options)===$next);
 $check(PptDraftReview::apply($slides,$project['source'],['page_format'=>PptCatalogSlide::FORMAT]+$options)===$slides);

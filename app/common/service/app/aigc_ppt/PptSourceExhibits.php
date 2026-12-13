@@ -333,7 +333,7 @@ final class PptSourceExhibits
         // Only use an unambiguous visual placeholder when there is no anchor.
         foreach ($xpath->query('.//div[not(*) and not(normalize-space()) and not(@aria-hidden) and not(@data-decorative)]',$root) as $node) {
             $class=$node->getAttribute('class');
-            if (preg_match('/(?:^|\s)(?:absolute|fixed|hidden|invisible)(?:\s|$)/',$class)) continue;
+            if (preg_match('/(?:^|\s)(?:absolute|fixed|hidden|invisible|text-xs|text-2xs)(?:\s|$)/',$class)) continue;
             if (preg_match('/\b(?:flex-1|grow|h-\[|min-h-|h-full|aspect-)/',$class)) $slots['chart'][]=[$node,null];
             elseif (preg_match('/\b(?:overflow-hidden|overflow-auto|border|rounded-|shadow-)/',$class)) $slots['table'][]=[$node,null];
         }
@@ -416,6 +416,17 @@ final class PptSourceExhibits
         $canvas=$doc->createElement('canvas');
         $canvas->setAttribute('id',$id);
         $chartSlot->insertBefore($canvas,$next?->parentNode===$chartSlot ? $next : null);
+        // Chart.js supplies its own series key. Remove an exact, duplicate
+        // colour key from the chart header, never arbitrary sibling labels.
+        $names=array_map(static fn($name)=>trim((string)preg_replace('/[(（][^()（）]+[)）]$/u','',$name)),array_column($chart['series'],'name'));
+        if (count($names)>1) {
+            $xpath=new DOMXPath($doc);
+            foreach ($xpath->query('./preceding-sibling::div/div[div and not(*[not(self::div)])]',$chartSlot) as $key) {
+                $items=iterator_to_array($xpath->query('./div[span[not(*) and not(normalize-space()) and contains(@class,"bg-")]]',$key));
+                if (count($items)!==$key->childElementCount || $xpath->query('.//img|.//svg|.//canvas|.//table',$key)->length) continue;
+                if (array_map(static fn($node)=>trim($node->textContent),$items)===$names) $key->parentNode->removeChild($key);
+            }
+        }
         $palette=['#059669','#2563eb','#d97706','#7c3aed','#dc2626'];
         $datasets=[];
         foreach ($chart['series'] as $i=>$series) {
