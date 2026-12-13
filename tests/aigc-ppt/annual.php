@@ -23,13 +23,23 @@ check(AnnualReport::photos($pages,3)===[0,5,2] && AnnualReport::photos(array_rev
     AnnualReport::photos($pages,0)===[],'semantic image allocation and no-art budget');
 foreach ($pages as $i=>$page) {
     $photo=in_array($i,AnnualReport::photos($pages,4),true);
-    $built=ReportCanvas::compose($page,2028,[],$photo);
+    $built=ReportCanvas::compose($page,2028,$photo);
     check($built['warnings']===[] && $photo===!!$built['photoId'] && count($built['slide']['objects'])>18,'editable '.$page['type'].' '.implode(',',$built['warnings']));
-    check(!in_array('chart',array_column($built['slide']['objects'],'kind'),true),'no fabricated chart '.$i);
+    foreach ($built['slide']['objects'] as $o) {
+        if ($o['kind']==='chart') {
+            check(array_column(array_slice($o['rows'],1),1)===['','','',''],'unknown quarterly data remain gaps');
+            $o['rows'][1][1]='fake';
+            $invalid=$built['slide'];
+            $invalid['objects']=[$o];
+            rejects(fn()=>\app\common\service\app\aigc_ppt\Deck::check(['schema_version'=>'deck.v2','slides'=>[$invalid]],1,[]),'chart rejects non-numeric observations');
+        }
+    }
 }
 $pages[2]['rows']=[['季度','成交数'],['Q1','8'],['Q2','4']];
-check(in_array('chart',array_column(ReportCanvas::compose($pages[2],2028,[],true)['slide']['objects'],'kind'),true),'real figures yield native charts');
+check(in_array('chart',array_column(ReportCanvas::compose($pages[2],2028,true)['slide']['objects'],'kind'),true),'real figures yield native charts');
 $m=['id'=>'42','sku'=>['id'=>3,'quality'=>'1K','ratios'=>['auto','16:9','1:1','3:4','2:3']]];
 foreach ([[400,602,'2:3'],[520,543,'1:1'],[453,573,'3:4']] as [$w,$h,$ratio]) {
     check(ModelPolicy::imageSelection($m,$w/$h)['ratio']===$ratio,'nearest supported '.$ratio);
 }
+$shots=AnnualReport::shots(['shots'=>[['page'=>6,'scene'=>'入口'],['page'=>1,'scene'=>'外观'],['page'=>2,'scene'=>'错误图位']]], [['page'=>1],['page'=>3],['page'=>6]]);
+check($shots===[6=>'入口',1=>'外观']&&!isset($shots[3]),'bind camera angles by original page, never by a sparse array offset');

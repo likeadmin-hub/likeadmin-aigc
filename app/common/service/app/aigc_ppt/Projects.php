@@ -276,7 +276,7 @@ final class Projects
                         $outline=[];
                         foreach ($slides as $s) {
                             $titles=array_values(array_filter($s['objects'],static fn($o)=>$o['kind']==='text'));
-                            usort($titles,static fn($a,$b)=>($b['fontSize']??0)<=>($a['fontSize']??0));
+                            usort($titles,static fn($a,$b)=>[($b['name']??'')==='heading',$b['fontSize']??0]<=>[($a['name']??'')==='heading',$a['fontSize']??0]);
                             $outline[]=['title'=>$titles[0]['text']??''];
                         }
                         $scope=PptEditScope::requestedPages($outline,$instruction,$page);

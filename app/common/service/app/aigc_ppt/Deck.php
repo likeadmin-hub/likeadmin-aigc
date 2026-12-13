@@ -77,7 +77,7 @@ final class Deck
                         if (!is_array($row)||!array_is_list($row)||$columns<1||$columns>24||count($row)!==$columns) throw new InvalidArgumentException('列数不一致');
                         foreach (array_values($row) as $j=>$cell) {
                             if (!is_scalar($cell)) throw new InvalidArgumentException('单元格内容无效');
-                            if ($kind==='chart' && $i && $j && (!is_numeric($cell)||!is_finite((float)$cell))) throw new InvalidArgumentException('图表数值无效');
+                            if ($kind==='chart' && $i && $j && $cell!=='' && (!is_numeric($cell)||!is_finite((float)$cell))) throw new InvalidArgumentException('图表数值无效');
                             $v['rows'][$i][] = self::text((string)$cell,1000);
                         }
                     }

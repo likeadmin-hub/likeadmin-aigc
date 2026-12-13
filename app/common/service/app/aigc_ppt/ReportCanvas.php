@@ -51,24 +51,25 @@ final class ReportCanvas
             ($this->asset?['kind'=>'image','asset_id'=>$this->asset,'fit'=>'cover']:['kind'=>'shape','fill'=>$this->line]);
     }
 
-    private function masthead(array $art): void
+    private function masthead(): void
     {
         $type=$this->page['type'];
         $w=$type==='cover'&&$this->photo?693:1146;
         $default=match($type) {
             'cover'=>range(1,12),'timeline'=>[4,5,6,10,11,12],'market'=>[6],'action'=>[12],default=>[10,11,12]
         };
-        $months=array_intersect(range(1,12),array_filter((array)($art['months']??[]),'is_int'));
-        if (!$months || $type==='cover') $months=$default;
+        $months=$default;
         for ($i=1;$i<=12;++$i) {
             $x=67+($i-1)*36;
             $active=in_array($i,$months,true);
             $this->text(sprintf('%02d',$i),$x,56,30,23,15,$active?$this->ink:$this->muted,self::MONO);
             if ($active) $this->rule($x,81,18,2,$this->accent);
         }
-        $caption=is_string($art['caption']??null)?trim($art['caption']):'';
-        if (preg_match('/[\d%]|增长|下滑|突破|达成|完成|领先|审计/u',$caption)) $caption='';
-        $label=$type==='cover'?'FULL YEAR  '.$this->year:'FY '.($type==='action'?$this->year+1:$this->year).'    '.mb_substr($caption,0,12);
+        $caption=match($type) {
+            'metrics'=>'KEY INDICATORS', 'market'=>'BUSINESS REVIEW', 'action'=>'PRIORITIES',
+            'timeline'=>'MILESTONES', 'compare'=>'RISK REVIEW', default=>'ANNUAL REVIEW'
+        };
+        $label=$type==='cover'?'FULL YEAR  '.$this->year:'FY '.($type==='action'?$this->year+1:$this->year).'    '.$caption;
         $this->text($label,67+$w-260,56,260,24,15,$this->accent,self::MONO,false,'right');
         $this->rule(67,96,$w);
     }
@@ -76,6 +77,7 @@ final class ReportCanvas
     private function headline(int $x,int $y,int $w,int $h,int $size=43): void
     {
         $this->text($this->page['title'],$x,$y,$w,$h,$size,'',$this->heading,true);
+        $this->objects[array_key_last($this->objects)]['name']='heading';
     }
 
     private function cover(): void
@@ -86,7 +88,12 @@ final class ReportCanvas
         $this->text('A N N U A L    R E V I E W',67,137,$w,25,16,$this->accent,self::MONO);
         $title=preg_replace('/^((?:19|20)\d{2}\s*年(?:度)?)\s*[·｜|：:]?\s*/u',"$1\n",$p['title']);
         $this->text($title,65,173,$w,202,79,'',$this->heading,true);
-        $this->text($p['summary'],67,395,$w,94,28);
+        $this->objects[array_key_last($this->objects)]['name']='heading';
+        $subtitle=preg_replace('/。$/u','',trim($p['summary']));
+        // Keep short subtitles on a single line even with wider fallback fonts.
+        $width=max(1,mb_strwidth($subtitle));
+        $size=min(28,(int)floor($w/($width*.56)));
+        $this->text($subtitle,67,395,$w,94,$size>=19?$size:24);
         $this->rule(67,559,$w);
         foreach (['ENTITY','PRESENTER'] as $i=>$tag) {
             $x=67+$i*(int)($w*.52);
@@ -118,7 +125,7 @@ final class ReportCanvas
             $this->rule($x,292,$w,2,$i?$this->muted:$this->accent);
             $this->text($item['label'],$x,315,$w,36,21,$this->muted);
             $this->value($item['value']?:'[XX]',$x,364,$w,!$i,64);
-            $this->text($item['detail'],$x,453,$w,72,18);
+            $this->text($item['detail'],$x,457,$w,78,19,$this->muted);
         }
         $this->rule(67,543,1146);
         foreach ($p['insights'] as $i=>$s) {
@@ -136,21 +143,12 @@ final class ReportCanvas
         $this->headline(67,126,$w,108);
         $this->text($p['summary'],67,248,$w,64,21,$this->muted);
         $this->rule(67,322,$w);
-        if ($p['rows']) {
-            $this->objects[]=['object_id'=>Deck::id(),'kind'=>'chart','chart'=>'line','rows'=>$p['rows'],'source'=>$p['evidence'],
-                'box'=>[67,330,$w,182],'fill'=>$this->accent,'color'=>$this->ink,'fontSize'=>16];
-        } else {
-            $this->text($p['insights'][0]??'季度观察',67,343,$w-180,32,18);
-            $this->text('季度数据待补',67+$w-170,343,170,32,16,$this->muted,'',false,'right');
-            // No invented upward curve. These are independent editable quarter values.
-            $cw=(int)($w/4);
-            foreach (range(0,3) as $j) {
-                $x=67+$cw*$j;
-                $this->text('[XX]',$x,390,$cw-10,46,30,$j===3?$this->accent:$this->ink,'Arial',true);
-                $this->rule($x,443,$cw-10,2,$j===3?$this->accent:$this->line);
-                $this->text('Q'.($j+1),$x,460,$cw-10,25,16,$this->muted,self::MONO);
-            }
+        $rows=$p['rows'];
+        if (!$rows) {
+            $rows=[['季度',($p['insights'][0]??'')?:'季度指标'],['Q1',''],['Q2',''],['Q3',''],['Q4','']];
         }
+        $this->objects[]=['object_id'=>Deck::id(),'kind'=>'chart','chart'=>'line','rows'=>$rows,'source'=>$p['evidence'],
+            'box'=>[67,330,$w,182],'fill'=>$this->accent,'color'=>$this->ink,'fontSize'=>16];
         $this->rule(67,521,$w);
         foreach (array_slice($p['items'],0,2) as $i=>$item) {
             $x=67+(int)(($w+24)/2)*$i;
@@ -224,10 +222,10 @@ final class ReportCanvas
         if ($p['type']==='action') $this->text('FY '.($this->year+1).'   /   01 — 12',67,677,$w,22,15,$this->accent,self::MONO);
     }
 
-    public static function compose(array $page,int $year,array $art,bool $photo,int $asset=0): array
+    public static function compose(array $page,int $year,bool $photo,int $asset=0): array
     {
         $grid=new self($page,$year,$photo,$asset);
-        $grid->masthead($art);
+        $grid->masthead();
         match ($page['type']) {
             'cover'=>$grid->cover(), 'metrics'=>$grid->metrics(), 'timeline'=>$grid->timeline(),
             'market'=>$grid->market(), 'compare'=>$grid->compare(), default=>$grid->action()

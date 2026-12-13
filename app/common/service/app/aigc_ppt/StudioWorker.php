@@ -226,7 +226,7 @@ final class StudioWorker
                         ['brief'=>$brief,'pages'=>$count,'material'=>$facts,'direction'=>$c['direction'],'answer'=>$c['answer']??''],min(24000,500*$count+1000));
                     $c['plan']=ArtDirection::evidence($out['plan']??[],$facts,$count);
                 }
-                foreach ($c['plan'] as $i=>$page) if (!empty($page['missing'])) $c['warnings'][]='第'.($i+1).'页缺少原始数据';
+                foreach ($c['plan'] as $i=>$page) if (!$year && !empty($page['missing'])) $c['warnings'][]='第'.($i+1).'页缺少原始数据';
                 $c['cursor']=0;$c['slots']=[];
                 return $brief['review_plan']?'await_plan':'compose';
             case 'compose':
@@ -236,23 +236,22 @@ final class StudioWorker
                 if (isset($c['year'])) {
                     if (!isset($c['art'])) {
                         $frames=AnnualReport::photos($c['plan'],$p['no_art']?0:count($c['images'])+$p['images']);
-                        $story=[];
+                        $shots=[];
                         foreach ($c['plan'] as $n=>$part) {
-                            $story[]=['type'=>$part['type'],'title'=>$part['title'],'photo'=>in_array($n,$frames,true)];
+                            if (in_array($n,$frames,true)) $shots[]=['page'=>$n+1,'title'=>$part['title'],'angle'=>AnnualReport::shot($part['type'])];
                         }
-                        $art=self::ask($r,'layout',AnnualReport::ART,[
-                            'story'=>$story,'brief'=>$brief,'decision'=>$c['answer']??'','year'=>$c['year']
-                        ],min(10000,300*$count+550));
-                        $c['art']=['frames'=>$frames,'motif'=>Deck::text($art['motif']??'',800),'pages'=>array_values((array)($art['pages']??[]))];
+                        $art=$shots?self::ask($r,'layout',AnnualReport::ART,[
+                            'frames'=>$shots,'brief'=>$brief,'decision'=>$c['answer']??'','year'=>$c['year']
+                        ],min(10000,320*count($shots)+650)):[];
+                        $c['art']=['frames'=>$frames,'motif'=>Deck::text($art['motif']??'',800),'shots'=>AnnualReport::shots($art,$shots)];
                         $c['chat'][]=['role'=>'assistant','text'=>'我会用月份标记串起各章，保留可单独修改的文字和数据。'.($frames?'配图采用同一主题的不同视角。':'')];
                     }
                     $art=$c['art'];
                     $photo=in_array($i,$art['frames'],true);
                     $which=count(array_filter($art['frames'],static fn($n)=>$n<$i));
                     $image=$photo?($c['images'][$which]??0):0;
-                    $design=is_array($art['pages'][$i]??null)?$art['pages'][$i]:[];
-                    $layout=ReportCanvas::compose($page,$c['year'],$design,$photo,$image);
-                    $subject=$art['motif']."\n".Deck::text($design['scene']??'',800);
+                    $layout=ReportCanvas::compose($page,$c['year'],$photo,$image);
+                    $subject=($art['motif']?:'自然光照下的现代建筑摄影')."\n".($art['shots'][$i+1]??'')."\n".AnnualReport::shot($page['type']);
                 } else {
                     $image=$c['images'][$i]??0;
                     $photo=empty($p['no_art'])&&empty($page['rows'])&&($image||count($c['slots'])<$p['images']);
