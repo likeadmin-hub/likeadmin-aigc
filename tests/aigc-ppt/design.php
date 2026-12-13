@@ -128,3 +128,13 @@ check(CreativeDirection::direct($go,[]),'explicit complete brief skips a billabl
 check(!CreativeDirection::direct($go,['collaboration'=>true])&&!CreativeDirection::direct(['review_plan'=>true]+$go,[])
     &&!CreativeDirection::direct(['prompt'=>'如果我同意，直接做'],[])&&!CreativeDirection::direct(['prompt'=>'只讨论这份报告，直接做'],[])
     &&!CreativeDirection::direct(['prompt'=>'不要直接做'],[]),'ambiguous requests, conditions and review mode still use routing');
+
+$report[1]['title']='北站跟进';
+$report[1]['blocks']=['北站到站比东站多40人','登记却比东站少10人'];
+$report[1]['notes']='北站到站160人，对比东站120人，多40人；北站登记50人，对比东站60人，少10人。';
+$fixed=ArtDirection::evidence($report,$input,2)[1];
+check($fixed['blocks']===$report[1]['blocks']&&$fixed['notes']===$report[1]['notes']&&$fixed['verified_differences']===4&&!isset($fixed['missing']),'restore only source-bound differences in paragraphs and speaker notes');
+$report[1]['title']='北站与东站';
+$report[1]['blocks']=['登记却比东站少10人','北站到站比东站少40人','北站成本比东站多40人','北站到站比东站多40万元'];
+$fixed=ArtDirection::evidence($report,$input,2)[1];
+check(substr_count(implode('',$fixed['blocks']),'[XX]')===4,'ambiguous labels, reversed directions, unsupported measures and units remain flagged');

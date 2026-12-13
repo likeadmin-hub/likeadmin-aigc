@@ -47,14 +47,16 @@ final class ArtDirection
             foreach (['title'=>120,'summary'=>600,'notes'=>2400,'visual'=>800,'evidence'=>500] as $k=>$limit) {
                 $page[$k]=Deck::text($p[$k]??'',$limit,$k==='title');
             }
+            $fixed=0;
             $page['blocks']=[];
             foreach (array_slice((array)($p['blocks']??[]),0,6) as $line) {
                 $line=trim(Deck::text($line,300));
                 if ($line==='') continue;
                 if (!self::supported($line,$facts,$year)) {
-                    $page['missing']=true;
                     $line=self::redact($line,$facts,$year);
                 }
+                $line=EvidenceMath::fillCounts($line,$page['title'],$comparisons,$fixed);
+                if (str_contains($line,'[XX]')) $page['missing']=true;
                 $page['blocks'][]=$line;
             }
             $rows=$p['rows']??[];
@@ -82,13 +84,16 @@ final class ArtDirection
             foreach (array_slice($rows,1) as $row) if (in_array('',$row,true)) $page['missing']=true;
             // One unsupported figure in notes must not erase valid headings or copy.
             foreach (['title','summary','notes'] as $field) {
-                if (self::supported(EvidenceMath::verifyComparisons($page[$field],$comparisons),$facts,$year)) continue;
-                $page[$field]=self::redact($page[$field],$facts,$year);
-                $page['missing']=true;
+                if (!self::supported(EvidenceMath::verifyComparisons($page[$field],$comparisons),$facts,$year)) {
+                    $page[$field]=self::redact($page[$field],$facts,$year);
+                }
+                $page[$field]=EvidenceMath::fillCounts($page[$field],$page['title'],$comparisons,$fixed);
+                if (str_contains($page[$field],'[XX]')) $page['missing']=true;
             }
             if (!empty($p['rows'])&&!$rows) $page['missing']=true;
             if (!str_contains($original,$page['evidence'])) $page['evidence']='';
             if (preg_match('/\[[^\]]+\]|待填|待补/u',implode("\n",CreativeDirection::copy($page)))) $page['missing']=true;
+            if ($fixed) $page['verified_differences']=$fixed;
             $pages[]=$page+['rows'=>$rows];
         }
         return $pages;

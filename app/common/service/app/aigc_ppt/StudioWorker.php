@@ -348,6 +348,7 @@ final class StudioWorker
                 if (!is_array($raw)||!$raw||count($raw)>$count) throw new InvalidArgumentException('请检查生成的大纲页数');
                 $c['plan']=ArtDirection::evidence($raw,$facts,$auto?count($raw):$count,(int)date('Y'));
                 foreach ($c['plan'] as $index=>$page) {
+                    if (!empty($page['verified_differences'])) Collaboration::record($c,'verified_counts',['pages'=>[$index+1],'count'=>$page['verified_differences']]);
                     if (!empty($page['missing'])) $c['warnings'][]='第'.($index+1).'页有数字缺少可核对的来源，请检查表格、正文与备注。';
                 }
                 if (!empty($c['replan'])&&is_string($out['change_note']??null)&&trim($out['change_note'])!=='') {

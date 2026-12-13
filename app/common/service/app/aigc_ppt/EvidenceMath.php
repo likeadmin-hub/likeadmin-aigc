@@ -29,6 +29,48 @@ final class EvidenceMath
         },$text);
     }
 
+    /** Recover a missing count only when both labels, metric, unit and direction match verified source cells. */
+    public static function fillCounts(string $text,string $title,array $pairs,int &$fixed): string
+    {
+        if (!$pairs||!str_contains($text,'[XX]人')) return $text;
+        $counts=[];$labels=[];
+        foreach ($pairs as $entries) foreach ($entries as [$metric,$word,$gap,$from,$to,$a,$b,$left,$right]) {
+            $labels[$from]=$labels[$to]=true;
+            if (!ctype_digit($a)||!ctype_digit($b)||!ctype_digit($gap)) continue;
+            $metric=preg_replace('/(?<=客流)量$/u','',$metric);
+            if (mb_strlen($metric)<2) continue;
+            $names=in_array($metric,['到店','客流','进店'],true)?['客流','到店','进店']:[$metric];
+            foreach ([$left,$right] as $index=>$part) {
+                $number=$index?$b:$a;
+                $pattern=implode('|',array_map(static fn($v)=>preg_quote($v,'/'),$names));
+                if (!preg_match('/(?:'.$pattern.')(?:人数|量)?\s*[：:]?\s*'.$number.'\s*人(?!次)/u',$part)) continue 2;
+            }
+            $counts[]=[$from,$to,$names,$word,$gap,$a,$b];
+        }
+        $subjects=array_filter(array_keys($labels),static fn($label)=>str_contains($title,(string)$label));
+        $subject=count($subjects)===1?(string)reset($subjects):null;
+        return preg_replace_callback('/[^。！？；\n]+/u',static function($match)use($counts,$subject,&$fixed){
+            $line=trim($match[0]);
+            if (substr_count($line,'[XX]')!==1) return $match[0];
+            $possible=[];
+            foreach ($counts as [$from,$to,$aliases,$word,$gap,$a,$b]) {
+                $heads=[$from];
+                if ($from===$subject) $heads[]='';
+                foreach ($aliases as $metric) foreach ($heads as $head) {
+                    $stem=preg_quote($head.$metric,'/');
+                    $name=preg_quote($to,'/');
+                    if (preg_match('/^'.$stem.'(?:人数)?(?:却|反而)?(?:比|较)'.$name.'(?:'.preg_quote($metric,'/').')?'.$word.'(?:了)?\s*\[XX\]人$/u',$line)
+                        ||($head!==''&&preg_match('/^'.$stem.$a.'人[，,](?:对比|相比)'.$name.$b.'人[，,]'.$word.'\[XX\]人$/u',$line))) {
+                        $possible[$gap]=true;
+                    }
+                }
+            }
+            if (count($possible)!==1) return $match[0];
+            ++$fixed;
+            return str_replace('[XX]',(string)array_key_first($possible),$match[0]);
+        },$text);
+    }
+
     public static function verified(array $plan,string $facts,array &$comparisons=[]): array
     {
         $verified=[];
@@ -40,7 +82,7 @@ final class EvidenceMath
             $columns=[];
             for ($j=1;$j<count($rows[0]);++$j) {
                 if (!is_string($rows[0][$j]??null)||preg_match('/%|％|编号|序号|ID/i',$rows[0][$j])) continue;
-                $series=[];$labels=[];
+                $series=[];$labels=[];$sources=[];
                 foreach (array_slice($rows,1) as $row) {
                     $label=$row[0]??null;$cell=$row[$j]??null;
                     if (!is_string($label)||$label===''||isset($labels[$label])||!is_numeric($cell)||abs((float)$cell)>1e12) continue 2;
@@ -51,6 +93,7 @@ final class EvidenceMath
                         if (is_string($other[0]??null)&&$other[0]!==''&&$other[0]!==$label) $part=explode($other[0],$part,2)[0];
                     }
                     if (!ArtDirection::supported((string)$cell,$part)) continue 2;
+                    $sources[]=$part;
                     $labels[$label]=true;
                     $series[]=(float)$cell;
                 }
@@ -62,7 +105,8 @@ final class EvidenceMath
                 $names=array_keys($labels);
                 foreach ($series as $i=>$v) foreach ($series as $k=>$other) {
                     if ($i===$k||$v===$other) continue;
-                    $comparisons[$names[$i].'比'.$names[$k]][]=[$metric,$v>$other?'多':'少',(string)round(abs($v-$other),6)];
+                    $comparisons[$names[$i].'比'.$names[$k]][]=[$metric,$v>$other?'多':'少',(string)round(abs($v-$other),6),
+                        (string)$names[$i],(string)$names[$k],(string)$v,(string)$other,$sources[$i],$sources[$k]];
                 }
             }
             $rate=static function($n,$d)use(&$verified) {
