@@ -133,3 +133,11 @@ foreach (['data','held','media','correction'] as $why) {
 $log=['id'=>34,'event_type'=>'task.command','create_time'=>55,'payload'=>['key'=>'replace-1','action'=>'replace','revision'=>1,'from_page'=>2]];
 expectTask(!isset(TaskJournal::project(1,[$log])['commands'][0]['applied'])&&
     TaskJournal::project(1,[$log],['replace-1'])['commands'][0]['applied'],'differentiate accepted and applied changes');
+
+require_once $src.'app/aigc_ppt/PptMemory.php';
+use app\common\service\app\aigc_ppt\PptMemory;
+expectTask(PptMemory::requested('参考项目约定，先不提交')&&!PptMemory::requested('不要沿用个人偏好')&&
+    !PptMemory::requested('只读上次项目的第二页'),'read style memory only for explicit reuse');
+expectTask(PptMemory::forReference(['personal'=>['note'=>'提示'],'project'=>['note'=>'近期约定']])===
+    ['project'=>'近期约定','personal'=>'提示'],'project before personal, both below current request');
+expectTask(PptMemory::forReference(['personal'=>['note'=>''],'project'=>['note'=>'']])===[],'exclude revoked notes from model input');

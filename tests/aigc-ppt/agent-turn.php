@@ -88,6 +88,8 @@ invalid(fn()=>AgentPresentation::referencePages('使用第12页',4),'never subst
 $candidates=[['key'=>'a','title'=>'夜读'],['key'=>'b','title'=>'夜读'],['key'=>'c','title'=>'咖啡']];
 invalid(fn()=>AgentPresentation::sourceKey($candidates,'读取《夜读》文稿第2页'),'same title is ambiguous');
 verify(AgentPresentation::sourceKey($candidates,'根据《咖啡》文稿做一张海报')==='c','select named older project');
+invalid(fn()=>AgentPresentation::sourceKey([$candidates[0]],'根据旧版本做海报'),'current saved version is not a requested historical version');
+invalid(fn()=>AgentPresentation::sourceKey($candidates,'根据《夜读》做封面'),'duplicate quoted titles without a type');
 verify(AgentPresentation::sourceKey($candidates,'根据最新文稿做海报')==='a','latest refers to topic order');
 
 $limits=['max_pages'=>30,'max_new_images'=>5];

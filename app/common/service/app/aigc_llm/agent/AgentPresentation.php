@@ -5,7 +5,8 @@ namespace app\common\service\app\aigc_llm\agent;
 use app\common\service\app\AppAccessService;
 use app\common\service\app\aigc_ppt\Projects;
 use app\common\service\app\aigc_ppt\Assets;
-use app\common\service\agent\{AgentTask,TaskCharges,TaskJournal};
+use app\common\service\agent\{AgentTask,AgentPilot,TaskCharges,TaskJournal};
+use app\common\service\app\aigc_ppt\PptMemory;
 use app\common\service\app\aigc_ppt\PresentationProgress;
 use InvalidArgumentException;
 use think\facade\Db;
@@ -102,14 +103,14 @@ final class AgentPresentation
     public static function sourceKey(array $candidates,string $text): ?string
     {
         if (!$candidates) return null;
-        if (!preg_match('/文稿|幻灯片|PPT|投影片|演示稿|第.{1,4}页|旧稿/iu',$text)) return $candidates[0]['key'];
+        if (preg_match('/之前那份|上一版|旧版|旧稿|前一份|同名.{0,5}(?:那份|该份)/u',$text))
+            throw new InvalidArgumentException('请指明要引用的文稿标题和版本，或提供所需的历史版本');
         if (preg_match('/(?:根据|基于|读取|参考|用|这份|那份|沿用|打开|读一下)\h*《([^》]+)》/u',$text,$m)) {
             $matches=array_filter($candidates,static fn($p)=>$p['title']===$m[1]);
             if (count($matches)!==1) throw new InvalidArgumentException('请打开要引用的文稿后再试，或指明最近一份文稿');
             return reset($matches)['key'];
         }
-        if (count($candidates)>1&&preg_match('/之前那份|上一版|旧版|旧稿|前一份/u',$text))
-            throw new InvalidArgumentException('请指明要引用的文稿标题和版本');
+        if (count($candidates)>1&&preg_match('/那份|同名/u',$text)) throw new InvalidArgumentException('请指明要引用的文稿标题和版本');
         return $candidates[0]['key'];
     }
 
@@ -134,31 +135,102 @@ final class AgentPresentation
 
     public static function assertSource(array $run): void
     {
-        $event=AgentStore::owner('event',(int)$run['tenant_id'],(int)$run['user_id'])
-            ->where(['run_id'=>$run['id'],'event_type'=>'presentation.read'])->order('id','desc')->value('payload');
-        $pin=AgentStore::json($event);
-        if (empty($pin['project_id'])) return;
-        $key=self::previous($run);
-        if (!$key) throw new InvalidArgumentException('引用的文稿不可用');
-        $book=self::saved($run,$key);
-        if ((int)$book['id']!==$pin['project_id']||(int)$book['revision']!==$pin['revision'])
-            throw new InvalidArgumentException('引用的文稿已更新，请重新读取后再确认方案');
+        $pin=self::pin($run);
+        if (!$pin) return;
+        foreach (self::sources($run) as $source) {
+            if ($source['project_id']!==$pin['project_id']) continue;
+            if ($source['revision']!==$pin['revision'])
+                throw new InvalidArgumentException('引用的文稿已更新，请重新读取后再确认方案');
+            if (isset($pin['memory'])) {
+                $book=self::saved($run,$source['key']);
+                $versions=array_map(static fn($n)=>$n['version'],PptMemory::read($book));
+                if ($versions!==$pin['memory']) throw new InvalidArgumentException('创作偏好已更新，请重新确认方案');
+            }
+            return;
+        }
+        throw new InvalidArgumentException('引用的文稿不可用');
     }
 
-    /** Resolve inside the current topic. No model-supplied project IDs. */
-    public static function previous(array $run): ?string
+    /** Resolve links through owned, saved projects in the original topic, including live titles. */
+    private static function sources(array $run): array
     {
         $ids=array_diff(AgentTopicService::runIds($run)??[],[(int)$run['id']]);
-        if (!$ids) return null;
-        $rows=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
-            ->where(['session_id'=>$run['session_id'],'status'=>'success'])->whereIn('id',array_values($ids))
-            ->field('preferences')->order('id','desc')->limit(32)->select()->toArray();
-        $plans=[];
+        if (!$ids) return [];
+        $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+        $rows=AgentStore::owner('run',$t,$u)->where(['session_id'=>$run['session_id'],'status'=>'success'])
+            ->whereIn('id',array_values($ids))->field('id,preferences')->order('id','desc')->select();
+        $keys=[];
         foreach ($rows as $row) {
-            $plan=AgentStore::json($row['preferences'])[self::KEY]??null;
-            if (!empty($plan['key'])) $plans[]=$plan;
+            $key=AgentStore::json($row['preferences'])[self::KEY]['key']??'';
+            if ($key!=='') $keys[$key]=(int)$row['id'];
         }
-        return self::sourceKey($plans,$run['content']??'');
+        if (!$keys) return [];
+        self::access($t,$u);
+        $rows=Db::name(Projects::BOOK)->where(Projects::owner($t,$u)+['delete_time'=>0])
+            ->whereIn('request_key',array_keys($keys))->where('page_count','>',0)
+            ->field('id,title,request_key,revision')->select();
+        $out=[];
+        foreach ($rows as $book) {
+            $key=$book['request_key'];$root=$keys[$key];
+            $out[$root]=['key'=>$key,'title'=>$book['title'],'root_id'=>$root,'project_id'=>(int)$book['id'],'revision'=>(int)$book['revision']];
+        }
+        krsort($out);
+        return array_values($out);
+    }
+
+    public static function previous(array $run): ?string
+    {
+        try { $sources=self::sources($run); }
+        catch (InvalidArgumentException $e) {
+            if (preg_match('/文稿|PPT|第.{1,4}页|幻灯片|旧版/iu',$run['content']??'')) throw $e;
+            return null;
+        }
+        return self::sourceKey($sources,$run['content']??'');
+    }
+
+    private static function pin(array $run): array
+    {
+        $reads=AgentStore::owner('event',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where(['run_id'=>$run['id'],'event_type'=>'presentation.read'])->order('id')->column('payload');
+        $pin=[];
+        foreach ($reads as $read) {
+            $data=AgentStore::json($read);
+            if (!$pin) $pin=$data;
+            if ($data['project_id']!==$pin['project_id']||$data['revision']!==$pin['revision']||
+                ($data['memory']??[])!==($pin['memory']??[]))
+                throw new InvalidArgumentException('本轮引用的文稿或偏好已经变化，请重新读取后再继续');
+            $pin['pages']=array_values(array_unique(array_merge($pin['pages']??[], $data['pages']??[$data['page']??1])));
+        }
+        return $pin;
+    }
+
+    /** Never expose the private request key, slide text, preference text or an out-of-scope run id. */
+    public static function reference(array $run): ?array
+    {
+        $pin=self::pin($run);
+        if (!$pin) return null;
+        foreach (self::sources($run) as $source) {
+            if ($source['project_id']!==$pin['project_id']) continue;
+            return ['root_id'=>$source['root_id'],'project_id'=>$source['project_id'],
+                'revision'=>(int)$pin['revision'],'pages'=>$pin['pages'],'stale'=>$source['revision']!==$pin['revision']];
+        }
+        return null;
+    }
+
+    private static function recordRead(array $run,array $book,array $data): array
+    {
+        $pin=['project_id'=>(int)$book['id'],'revision'=>(int)$book['revision'],'pages'=>array_column($data['pages'],'page')];
+        if (AgentPilot::active(AgentStore::json($run['preferences']))&&PptMemory::requested($run['content']??'')) {
+            $notes=PptMemory::read($book);
+            $pin['memory']=array_map(static fn($n)=>$n['version'],$notes);
+            $data['style_preferences']=PptMemory::forReference($notes);
+        }
+        $prior=self::pin($run);
+        if ($prior&&($prior['project_id']!==$pin['project_id']||$prior['revision']!==$pin['revision']||
+            ($prior['memory']??[])!==($pin['memory']??[])))
+            throw new InvalidArgumentException('来源版本已变化，请重新读取文稿');
+        AgentStore::event($run,'presentation.read',$pin);
+        return $data;
     }
 
     private static function saved(array $run,string $key): array
@@ -181,8 +253,7 @@ final class AgentPresentation
             foreach (self::referencePages($run['content']??'',$total) as $page) {
                 $pages[]=self::excerpt($book,$page)['pages'][0];
             }
-            AgentStore::event($run,'presentation.read',['project_id'=>(int)$book['id'],'revision'=>(int)$book['revision'],'pages'=>array_column($pages,'page')]);
-            return ['title'=>$book['title'],'revision'=>$book['revision'],'total'=>$total,'pages'=>$pages];
+            return self::recordRead($run,$book,['title'=>$book['title'],'revision'=>$book['revision'],'total'=>$total,'pages'=>$pages]);
         } catch (InvalidArgumentException $e) {
             if (preg_match('/(?:文稿|幻灯片|PPT|第.{1,4}页)/iu',$run['content']??'')) throw $e;
             // Unconfirmed, removed or inaccessible projects cannot supply reference text.
@@ -202,8 +273,7 @@ final class AgentPresentation
                 if (isset($args['revision']) && $args['revision']!==(int)$saved['revision'])
                     throw new InvalidArgumentException('文稿已更新，请从第一页重新读取');
                 $data=self::excerpt($saved,(int)($args['page']??1));
-                AgentStore::event($run,'presentation.read',['project_id'=>(int)$saved['id'],'revision'=>$data['revision'],'page'=>$args['page']??1,'pages'=>array_column($data['pages'],'page')]);
-                return $data;
+                return self::recordRead($run,$saved,$data);
             },12);
     }
 

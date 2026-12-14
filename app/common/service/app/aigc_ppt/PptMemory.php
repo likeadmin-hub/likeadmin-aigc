@@ -37,6 +37,23 @@ final class PptMemory
         if (!$ok) throw new InvalidArgumentException('记忆已更新，请刷新后重试');
     }
 
+    public static function requested(string $text): bool
+    {
+        if (preg_match('/(?:不(?:用|要|再|沿用|参考|读取)|忽略|忘掉|取消|撤销|撤銷)[^，。；,]{0,12}(?:偏好|记忆|项目约定|专案约定)/u',$text)) return false;
+        return (bool)preg_match('/(?:沿用|按照|参考|使用|保留|应用).{0,14}(?:偏好|记忆|项目约定|专案约定)/u',$text);
+    }
+
+    /** Project style takes precedence. Data belongs in the referenced work, not in persistent preferences. */
+    public static function forReference(array $memory): array
+    {
+        $result=[];
+        foreach (['project','personal'] as $scope) {
+            $note=trim($memory[$scope]['note']??'');
+            if ($note!=='') $result[$scope]=$note;
+        }
+        return $result;
+    }
+
     public static function notes(array $book): array
     {
         $memory=self::read($book);
