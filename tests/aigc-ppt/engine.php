@@ -97,6 +97,11 @@ expectTask(AgentTask::snapshot($root,$adapter('failed'))['verified_revision']===
 $observed=PresentationProgress::describe($book,$native,['audits'=>[['stage'=>'proof','pages'=>[1,1,17]],['stage'=>'jury','pages'=>[2]]]]+
     $ctx,['auto_review'=>true,'pages'=>2],[]);
 expectTask($observed['state']==='attention'&&$observed['quality']['review_pages']===[1]&&$observed['quality']['unreviewed']===[2],'coverage needs actual proof pages');
+$observed=$adapter('done',['agenda'=>['deferred'=>[2,17,2,1]]]);
+expectTask($observed['state']==='attention'&&$observed['quality']['deferred_pages']===[1,2]&&$observed['quality']['unreviewed']===[],
+    'completed proof with deferred reflow remains actionable');
+$observed=$adapter('done',['audits'=>[['stage'=>'proof','pages'=>[1,1]]],'agenda'=>['deferred'=>[2,1]]]);
+expectTask($observed['quality']['deferred_pages']===[1]&&$observed['quality']['unreviewed']===[2],'do not mix unreviewed and deferred pages');
 $observed=$adapter('done',['plan'=>[[],['missing'=>true]]]);
 expectTask($observed['state']==='attention'&&$observed['quality']['unfinished']===[2],'an empty redacted cell cannot be approved');
 
