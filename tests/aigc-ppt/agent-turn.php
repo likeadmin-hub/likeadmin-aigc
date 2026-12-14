@@ -36,6 +36,12 @@ verify(AgentComposerSettings::parameters(['_turn'=>$image],'aigc_image')===['qua
 verify(AgentComposerSettings::parameters(['_turn'=>$image,'generation'=>['mode'=>'custom','image'=>['quantity'=>4,'ratio'=>'1:1']]],'aigc_image')===['quantity'=>2,'ratio'=>'1:1'],'turn overrides saved preference');
 verify(AgentComposerSettings::parameters([], 'aigc_image')===[],'legacy auto');
 invalid(fn()=>AgentTurn::parameters($image,'aigc_video'),'wrong media');
+foreach (['image'=>'aigc_image','video'=>'aigc_video','music'=>'aigc_music','slides'=>'presentation','document'=>'document','chat'=>'text'] as $id=>$allowed) {
+    $mode=$turn($id);
+    $available=array_filter(['aigc_image','aigc_video','aigc_music','speech_synthesis','aigc_fitting','presentation','document','text','unknown'],
+        static fn($code)=>AgentTurn::allows($mode,$code));
+    verify(array_values($available)===[$allowed],"only the selected output is writable: $id");
+}
 verify(AgentTurn::parameters($turn('video',['duration'=>8]),'aigc_video')===['duration'=>8],'duration');
 verify(AgentTurn::parameters($turn('music',['direction'=>'纯音乐','style'=>'爵士']),'aigc_music')===['instrumental'=>true,'genre'=>'爵士'],'instrumental');
 foreach (['plan','chat','slides','document','image'] as $id) {

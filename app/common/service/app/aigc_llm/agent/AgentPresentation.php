@@ -89,6 +89,34 @@ final class AgentPresentation
         return null;
     }
 
+    private static function saved(array $run,string $key): array
+    {
+        $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+        self::access($t,$u);
+        $book=self::book($run,['key'=>$key]);
+        if (!$book||!empty($book['delete_time'])) throw new InvalidArgumentException('当前话题尚无可读取的已保存文稿');
+        return Projects::book($t,$u,(int)$book['id']);
+    }
+
+    /** Supply bounded source material only when inspecting a selected media tool in this topic. */
+    public static function mediaSource(array $run,string $key): ?array
+    {
+        try {
+            $book=self::saved($run,$key);
+            $total=count($book['document']['slides']??[]);
+            if (!$total) return null;
+            $pages=[];
+            foreach (array_unique([1,$total]) as $page) {
+                $pages[]=self::excerpt($book,$page)['pages'][0];
+            }
+            AgentStore::event($run,'presentation.read',['revision'=>$book['revision'],'pages'=>array_column($pages,'page')]);
+            return ['title'=>$book['title'],'revision'=>$book['revision'],'total'=>$total,'pages'=>$pages];
+        } catch (InvalidArgumentException) {
+            // Unconfirmed, removed or inaccessible projects cannot supply reference text.
+            return null;
+        }
+    }
+
     public static function reader(array $run,string $key): AgentFunctionTool
     {
         $schema=['type'=>'object','additionalProperties'=>false,'properties'=>[
@@ -97,11 +125,7 @@ final class AgentPresentation
         ]];
         return new AgentFunctionTool('read_presentation','读取本话题最近一份已保存演示文稿的页面文字和图表数据摘要，不含图片内容和未保存编辑。',$schema,
             static function(array $args)use($run,$key){
-                $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
-                self::access($t,$u);
-                $book=self::book($run,['key'=>$key]);
-                if (!$book||!empty($book['delete_time'])) throw new InvalidArgumentException('当前话题尚无可读取的已保存文稿');
-                $saved=Projects::book($t,$u,(int)$book['id']);
+                $saved=self::saved($run,$key);
                 if (isset($args['revision']) && $args['revision']!==(int)$saved['revision'])
                     throw new InvalidArgumentException('文稿已更新，请从第一页重新读取');
                 $data=self::excerpt($saved,(int)($args['page']??1));

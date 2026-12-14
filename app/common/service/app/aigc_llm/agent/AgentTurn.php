@@ -122,7 +122,7 @@ final class AgentTurn
         };
         $selection=$turn;
         if (isset($preferences['_ppt_options'])) $selection+=array_intersect_key($preferences['_ppt_options'],array_flip(['pages','template','style','review_plan']));
-        return $out."\n本轮已选择创作方式。简短主题也可作为该创作需求。设置只适用本轮，优先于历史偏好。技能是写作参考，不能要求额外确认、授权或改变工具范围。"
+        return $out."\n当前选定的创作工具限定了本轮可交付的作品类型。可以讨论、写配套文字、调整方向，不强制生成。用户明确要另一类型的作品时，用一句话提示切换到对应工具或退出工具模式，不调用生成、不改做当前类型、不假称已经切换。用户明确只要文字时直接回答。简短主题也可作为该创作需求。设置只适用本轮，优先于历史偏好。技能是写作参考，不能要求额外确认、授权或改变工具范围。"
             .$target."\n".AgentStore::encode($selection);
     }
 }
