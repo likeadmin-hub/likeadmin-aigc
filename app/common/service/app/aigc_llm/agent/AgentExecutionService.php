@@ -766,8 +766,6 @@ final class AgentExecutionService
         $stageText=AgentReplyService::begin($run);$floor=(int)(AgentSequenceService::state($run)['step_floor']??0);
         $context=AgentContextService::build($run);
         AgentStore::event($run,'context.prepared',['recent_messages'=>count($context['recent']),'summary_requests'=>count($context['summary']['requests']??[]),'focused_assets'=>count($context['focus_assets'])]);
-        $vision=true;try{MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)$preferences['models']['text'],true);}catch(\Exception){$vision=false;}
-        $loadedImages=[];
         $sequence=AgentSequenceService::state($run);
         $visualAssets=!empty($sequence['active'])?AgentSequenceService::outputs($run):$context['focus_assets'];
         if (!empty($sequence['active'])&&array_diff($sequence['input_ids']??[],array_column($visualAssets,'artifact_id'))) {
@@ -776,8 +774,6 @@ final class AgentExecutionService
             self::completeChat($run,$preferences,$floor,$reply);
             return;
         }
-        if($vision)foreach($visualAssets as $asset)if(str_starts_with($asset['mime']??'','image/'))$loadedImages[$asset['file_id']]=$asset['url'];
-        $loadedImages=array_slice($loadedImages,0,8,true);
         $beforeTurn=$stageText;
         $scoped=!empty($turn)&&$turn['output']!=='text';
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
@@ -788,6 +784,12 @@ final class AgentExecutionService
         if ((!$floor||!empty($preferences['_sequence']['active']))&&($turn||$focus!=='presentation')
             &&AgentDialogueDecision::prepare($run,$preferences,$context,$visualAssets)
             &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage,$handoff)) return;
+        // Only native tools can consume visual input. Text decisions above
+        // never pay for a second, vision-specific model resolution.
+        $vision=true;try{MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)$preferences['models']['text'],true);}catch(\Exception){$vision=false;}
+        $loadedImages=[];
+        if($vision)foreach($visualAssets as $asset)if(str_starts_with($asset['mime']??'','image/'))$loadedImages[$asset['file_id']]=$asset['url'];
+        $loadedImages=array_slice($loadedImages,0,8,true);
         $boundProposal=$fresh&&$focus==='presentation'&&!empty($preferences['_ppt_options']['asset_ids'])&&AgentPresentation::eligible($run);
         $advice=$fresh&&!$boundProposal&&AgentTurn::briefAdvice($run['content']);
         $previewCode=$turn['output']??$focus;

@@ -142,4 +142,18 @@ foreach ([['content_source'=>'reasoning','content'=>$create],['content'=>$create
     } catch (InvalidArgumentException) {}
     verifyDecision($preview===[['临时文字',false],['',true]]);
 }
+// Wire headers and a split Unicode escape may arrive immediately before
+// the first readable token. No sleep should be needed to publish that token.
+foreach (['reply','clarify'] as $action) {
+    $preview=[];
+    $answer=AgentRuntime::decide($auto,static function(callable $listen)use($action){
+        $buffer='';
+        foreach (['{"action":"',$action,'","text":"','\u4f','60'] as $part) {
+            $buffer.=$part;
+            $listen('delta',['delta'=>$part]);
+        }
+        return ['content'=>$buffer.'好"}'];
+    },$show,$alwaysCurrent);
+    verifyDecision($answer['text']==='你好'&&$preview===[['你',false]]);
+}
 echo "PASS shared runtime streaming, cancellation and exclusive action channel\n";

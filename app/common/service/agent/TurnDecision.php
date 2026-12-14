@@ -31,7 +31,7 @@ final class TurnDecision
     }
 
     /**
-     * Preview only the open text string of a direct answer. The JSON decoder
+     * Preview only the open text string of an answer or clarification. The JSON decoder
      * handles escaping, split Unicode and control characters. A preview cannot
      * supply a tool, parameter, handoff or even a final decision.
      */
@@ -39,7 +39,7 @@ final class TurnDecision
     {
         $prefix=json_decode($buffer.'"}',true,4);
         if (!is_array($prefix)||array_keys($prefix)!==['action','text']
-            ||$prefix['action']!=='reply'||!is_string($prefix['text'])) return null;
+            ||!in_array($prefix['action'],['reply','clarify'],true)||!is_string($prefix['text'])) return null;
         return $prefix['text'];
     }
 

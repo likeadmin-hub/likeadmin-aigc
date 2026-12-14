@@ -31,9 +31,11 @@ final class AgentRuntime
             if ($event!=='delta') return;
             $buffer.=(string)($data['delta']??'');
             if (microtime(true)-$last<0.15) return;
-            $last=microtime(true);
             $text=TurnDecision::replyPrefix($buffer);
             if ($text===null||$text===$visible||!str_starts_with($text,$visible)) return;
+            // JSON framing, split escapes and partial code points must not
+            // consume the first visible update's throttle window.
+            $last=microtime(true);
             $preview($text,false);
             $visible=$text;
         });
@@ -48,7 +50,7 @@ final class AgentRuntime
             if ($visible!=='') $preview('',true);
             throw $error;
         }
-        if ($visible!==''&&($choice['action']!=='reply'||!str_starts_with($choice['text'],$visible))) {
+        if ($visible!==''&&(!in_array($choice['action'],['reply','clarify'],true)||!str_starts_with($choice['text'],$visible))) {
             $preview('',false);
         }
         if ($choice['action']!=='handoff'&&$superseded(true)) return null;
