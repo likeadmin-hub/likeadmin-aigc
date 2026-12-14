@@ -150,6 +150,9 @@ try {
         }
         $checks=AgentAcceptance::grade($spec,$obs);
         $key=hash('sha256',Store::encode([$tool,preg_replace('/\s+/u','',$run['content']),$prefs['_ppt_options']??[]]));
+        if (($spec['schema']??1)===2&&!empty($spec['clear'])) {
+            $key=hash('sha256',preg_replace('/\s+/u','',$spec['expected_input']));
+        }
         $scenarioKeys[$key]??=count($scenarioKeys)+1;
         $cases[$name]=(($spec['schema']??1)===2?['expected_tool'=>$spec['tool']??$tool]:[])+['scenario'=>$scenarioKeys[$key],'clear'=>($spec['clear']??false)===true,'tool'=>$tool,
             'status'=>$run['status'],'events'=>array_column($timeline,'event'),'timeline'=>$timeline,'receipts'=>$receipts,
@@ -159,8 +162,9 @@ try {
     if (($in['schema']??1)===2) {
         foreach ($in['cases'] as $case) if (($case['schema']??1)!==2) throw new InvalidArgumentException('mixed versions');
         $report=AgentEvidence::report($cases);
+        $report['paired']=AgentEvidence::paired($cases,$sessions);
         echo Store::encode(['schema'=>2,'utc'=>gmdate('c'),'structural'=>$report,'cases'=>$cases]),"\n";
-        exit(array_filter(array_column($cases,'failed'))||$report['auto']['gate']!==true||$report['selected']['gate']!==true?1:0);
+        exit(array_filter(array_column($cases,'failed'))||$report['auto']['gate']!==true||$report['selected']['gate']!==true||!$report['paired']['comparable']?1:0);
     }
     $summary=AgentAcceptance::summary($cases);
     echo Store::encode(['schema'=>1,'utc'=>gmdate('c'),'summary'=>$summary,'cases'=>$cases]),"\n";

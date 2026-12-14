@@ -70,6 +70,28 @@ final class AgentEvidence
         return $checks;
     }
 
+    /** Compare the same frozen request in independent sessions. Different UI
+     * settings and retries never manufacture an additional test subject. */
+    public static function paired(array $cases,array $sessions): array
+    {
+        $buckets=$seen=[];
+        $reused=$duplicates=0;
+        foreach ($cases as $name=>$case) {
+            if (!$case['clear']) continue;
+            $mode=$case['expected_tool']==='auto'?'auto':'selected';
+            $key=$case['scenario'];
+            $session=(int)($sessions[$name]??0);
+            if (!$session||isset($seen[$session])) ++$reused;
+            $seen[$session]=true;
+            if (isset($buckets[$key][$mode])) ++$duplicates;
+            $buckets[$key][$mode]=true;
+        }
+        $matched=count(array_filter($buckets,static fn($row)=>count($row)===2));
+        $missing=count($buckets)-$matched;
+        return ['matched'=>$matched,'incomplete'=>$missing,'repeated_arms'=>$duplicates,'session_reuse'=>$reused,
+            'comparable'=>$matched>=20&&!$missing&&!$reused&&!$duplicates];
+    }
+
     /** Compare entry modes separately. Never replace the original observation with its retry. */
     public static function report(array $cases): array
     {

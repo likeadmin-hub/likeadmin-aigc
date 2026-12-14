@@ -92,3 +92,17 @@
 旧 pilot-v1 保留历史口径。新实验在只读 acceptance.php 输入及每条 case 指定 schema 为 2。clear 题需提供 expected_input、subjects（产物主题至少命中一项）、tool（自动组 auto，指定组实际技能）及 params。每组至少 20 个不同需求，固定同一组文字和限制，输入不匹配、重复追问、错主题或参数错误均不放行。两组分别看 structural，不能替代语义盲评。保留初次报告。需要检查文档正文时，observations[run_id].document 提供 file_id 与从真实文件复开的 reopened_body。
 
 有交付时分开核对首稿、子阶段、页数与图数，auto_review 为真时同一版本须有完整审稿证据。可用 reference、changed_copy、export、submissions、visible_events 声明外部验证目标。observations 仅接收独立采集的版本引用、修改后的原文、文件复开和编辑结果、每次实际提交的逻辑动作键、界面可见事件序列。未采集不计通过，严禁把期望值回填为观测。N01 至 N10 及正常对照由 acceptance-test.php 覆盖。使用隔离的合成测试资料，按未见题、旧题回归、故障演练和实际交付分列。
+
+### 成对测试与独立评审
+
+schema 2 用同一份 expected_input 比较自动入口与指定工具。每个入口使用独立会话。两组各自的 19/20 达标线和能否组成 20 对有效对照分开记录。缺一边、复用会话、把重试混入首轮，都会导致该批失去可比性。另存复测报告，保留首次失败。结构通过不能单独作为开放依据。
+
+评审清单保存在仓库外面，内容为 8 个对象组成的 JSON 数组。每个对象包含样本名 name、相对清单的目录 directory、确认版本 revision。每个样本包含 before.pptx、reopen.json 及从 1 开始的 preview-1.png 等预览。十页以上的页码补齐两位。复开记录包含 sha256、slides、images、revision、reopened_office。出包前确认预览来自同一导出件，且素材与内容已获得评审授权并去标识。原始资料、对照表和输出均不入库。
+
+```sh
+python3 tests/aigc-ppt/test-blind-review.py
+python3 tests/aigc-ppt/blind-review.py prepare /path/to/manifest.json /new/packets
+python3 tests/aigc-ppt/blind-review.py score /new/packets/private-key.json /path/to/a.json /path/to/b.json
+```
+
+每人只使用一份离线 HTML。评审者独立给出分数、页码和理由。缺项、错批次、重复包或重复评审代号无法通过。程序无法验证评审者身份和独立性。任一项分差至少 2 分需复核，每项均分至少 3 且综合至少 4 才能通过视觉评审。无评审记录标待评。事实、可编辑性、计费和权限仍需单独核验。

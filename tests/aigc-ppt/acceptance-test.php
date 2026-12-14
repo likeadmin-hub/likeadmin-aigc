@@ -98,3 +98,15 @@ check(!AgentAcceptance::grade($strict,array_replace_recursive($valid,['project'=
 check(!AgentAcceptance::grade(['delivery'=>false]+$strict,$valid)['plan_only'],'a paid child must fail a proposal-only case');
 $labelled=AgentEvidence::report([['expected_tool'=>'auto','tool'=>'slides','clear'=>true,'scenario'=>1,'checks'=>['route'=>false]]]);
 check($labelled['auto']['total']===1&&$labelled['selected']['total']===0,'a routing mistake stays in its intended cohort');
+
+$trials=$owners=[];
+foreach (range(1,20) as $i) foreach (['auto','slides'] as $arm) {
+    $row=$i.'_'.$arm;
+    $trials[$row]=['clear'=>true,'scenario'=>$i,'expected_tool'=>$arm];
+    $owners[$row]=count($owners)+1;
+}
+check(AgentEvidence::paired($trials,$owners)['comparable'],'20 frozen pairs with unique sessions');
+$swap=$trials;$swap['1_slides']['scenario']=21;
+check(!AgentEvidence::paired($swap,$owners)['comparable'],'unrelated arms cannot masquerade as a paired comparison');
+check(!AgentEvidence::paired($trials,['2_auto'=>1]+$owners)['comparable'],'same-session carryover disqualifies paired evidence');
+check(!AgentEvidence::paired($trials+['repeat'=>$trials['1_auto']],$owners+['repeat'=>100])['comparable'],'a retry belongs in a separate trial');
