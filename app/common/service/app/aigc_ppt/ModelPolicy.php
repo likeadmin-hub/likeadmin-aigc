@@ -204,6 +204,10 @@ final class ModelPolicy
             } else {
                 $i=$role==='layout'?2500+$pages*2200:2000+$pages*300;
                 $o=match($role){'layout'=>1000+$pages*1850,'writing'=>$pages*500,default=>1200};
+                if ($role==='writing'&&!empty($policy['page_batches'])) {
+                    $segments=(int)ceil($pages/WritingBatch::SIZE);
+                    $i+=$segments*(2000+40*$pages);$o+=60*$pages;
+                }
                 if ($role==='vision'&&!empty($policy['auto_review'])) {
                     $rounds=2*($policy['review_rounds']??1)*(int)ceil($pages/VisualCheck::BATCH);
                     $i=$rounds*7500;$o=$rounds*1200;

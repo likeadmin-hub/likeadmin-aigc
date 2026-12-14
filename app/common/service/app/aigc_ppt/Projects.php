@@ -186,6 +186,9 @@ final class Projects
         $p['read_images']=in_array('image',array_column(Assets::owned($t,$u,$ids),'kind'),true);
         if ($action==='outline'&&$book['document']['slides']) throw new InvalidArgumentException('已有文稿请直接提出修改建议');
         $estimateAction=$action;
+        if ($pages>=13&&empty($p['auto_pages'])&&in_array($action,['create','retry'],true)&&
+            (!empty($base['page_batches'])||isset($base['agent_allowance'])||isset($input['creation_limit'])||
+                (!empty($input['agent_engine'])&&\app\common\service\agent\AgentPilot::mode($t)==='pilot'))) $p['page_batches']=true;
         if ($action==='retry'&&$images&&($resume['slots'][0]['role']??'')==='edit') {
             if (!isset($p['models']['edit'])) throw new InvalidArgumentException('改图不可用');
             $estimateAction='edit_image';
@@ -402,6 +405,7 @@ final class Projects
         $events=$run['events'];
         $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time(),
             'finished'=>$run['state'],'pages'=>count($context['generated']??[]),'remaining_images'=>count($context['slots']??[])];
+        if (isset($context['writing'])) $events[array_key_last($events)]['planned']=count($context['writing']['pages']);
         if ($executed) $events[array_key_last($events)]['agent']=PptAgent::runtime($run['policy'])->owner($run['state']);
         Db::name(self::RUN)->where('id',$run['id'])->update(['state'=>$state,'step'=>$step,'events'=>Deck::encode($events),
             'context'=>Deck::encode($context),'error'=>$error,'update_time'=>time()]);
@@ -573,8 +577,13 @@ final class Projects
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt','writing','writing_receipts']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
+                        if ($stage==='plan'&&isset($next['writing'])) {
+                            // A newly authorized retry may fill exhausted holes, never rewrite accepted pages.
+                            foreach ($next['writing']['attempts'] as $n=>$attempts)
+                                if ($attempts>=2&&!isset($next['writing']['pages'][$n])) $next['writing']['attempts'][$n]=0;
+                        }
                         if (isset($next['proof_started'])) {
                             // Preserve spent review time, excluding the period waiting for user input.
                             $next['proof_started']=time()-max(0,(int)$r['update_time']-(int)$next['proof_started']);

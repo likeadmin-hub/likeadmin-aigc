@@ -760,3 +760,27 @@ $full=ModelPolicy::estimate($testPolicy,30,0);
 $review=ModelPolicy::estimate($testPolicy,30,0,'resume_review');
 check($review['total_user_price']>0&&$review['total_user_price']<$full['total_user_price']&&
     count($review['items'])===3,'exclude initial writing and first layout from a resumed proof quote');
+
+use app\common\service\app\aigc_ppt\WritingBatch;
+require_once "$root/app/common/service/app/aigc_ppt/WritingBatch.php";
+$outline=array_map(static fn($n)=>'演示第'.$n.'节',range(1,30));
+$makeRows=static fn($pages)=>array_map(static fn($n)=>['page'=>$n,'title'=>'第'.$n.'节','blocks'=>['观察','练习'],'invalid_field'=>42],$pages);
+rejects(static fn()=>WritingBatch::outline(['outline'=>$outline],29),'reject surplus outline titles');
+$batch=WritingBatch::outline(['outline'=>$outline],30);
+check(WritingBatch::next($batch)===range(1,8),'start with a bounded writing batch');
+WritingBatch::absorb($batch,['plan'=>$makeRows([8,7,6,5,3,3,2,1,10])]);
+check(WritingBatch::next($batch)===[3,4]&&count($batch['pages'])===6,'retry only conflicting or missing page numbers');
+check(array_keys(WritingBatch::previous($batch))===[7,8],'pass just two previous rows to the writer');
+$broken=$batch;
+WritingBatch::absorb($broken,['plan'=>[]]);
+rejects(static fn()=>WritingBatch::next($broken),'stop after two responses missing the same page');
+WritingBatch::absorb($batch,['plan'=>array_merge([['page'=>1,'title'=>'覆盖']],$makeRows([4,3]))]);
+check($batch['pages'][1]['title']==='第1节'&&!isset($batch['pages'][1]['invalid_field']),'no overwrites or undeclared fields');
+foreach ([range(9,16),range(17,24),range(25,30)] as $part) {
+    $batch=json_decode(Deck::encode($batch),true,64,JSON_THROW_ON_ERROR);
+    check(WritingBatch::next($batch)===$part,'checkpoint preserves absolute page ordering');
+    WritingBatch::absorb($batch,['plan'=>$makeRows(array_reverse($part))]);
+}
+check(WritingBatch::next($batch)===[]&&array_keys($batch['pages'])===range(1,30)&&count($batch['receipts'])===5,'complete all 30 pages once');
+rejects(static function() use($batch){ WritingBatch::absorb($batch,[]); },'do not accept stale writes after completion');
+check(ModelPolicy::estimate($testPolicy+['page_batches'=>true],30,0)['total_user_price']>$full['total_user_price'],'include outline and repeated input in long deck estimate');

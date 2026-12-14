@@ -16,7 +16,7 @@ final class PptAgent
         return new AgentRuntime([
             'queued'=>$step('coordinator','prepare',['document'],['brief','plan','direct','await_plan']),
             'brief'=>$step('coordinator','brief',['agent'],['await_answer','plan','done']),
-            'plan'=>$step('writer','write',['writing'],['await_plan','direct']),
+            'plan'=>$step('writer','write',['writing'],['plan','await_plan','direct']),
             'direct'=>$step('designer','direct',['layout'],['compose']),
             'compose'=>$step('designer','compose',['layout'],['compose','illustrate','done']),
             'illustrate'=>$step('illustrator','images',['image','cover','edit'],['wait','illustrate','proposal','done']),

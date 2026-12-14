@@ -531,6 +531,7 @@ final class AgentPresentation
                 'request_key'=>$plan['key'],'pages'=>$plan['pages'],'images'=>$plan['images'],'review_plan'=>$plan['review_plan']];
             if (isset($plan['auto_review'])) $payload['auto_review']=$plan['auto_review'];
             $prefs=AgentStore::json($current['preferences']);
+            if (AgentPilot::active($prefs)) $payload['agent_engine']=true;
             if (isset($prefs['_pilot_limit'])) {
                 $ledger=\app\common\service\agent\TaskCharges::read($t,$u,['aigc_llm_agent_run'=>[(int)$id]]);
                 $payload['creation_limit']=\app\common\service\agent\TaskCharges::remaining($ledger,(float)$prefs['_pilot_limit']);
