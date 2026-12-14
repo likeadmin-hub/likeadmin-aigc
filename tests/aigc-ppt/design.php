@@ -573,3 +573,15 @@ foreach ([['kind'=>'shape','name'=>'配图'],['kind'=>'image'],['kind'=>'shape',
     $trial=$short;$trial['objects'][]=$o+['box'=>[600,450,120,120]];
     check(!DesignDirector::rescueCopy($trial,$approved,['intent'=>'comparison']),'local reading alternative preserves protected material');
 }
+
+$axis=['background'=>'#ffffff','objects'=>[
+    ['kind'=>'text','name'=>'heading','text'=>'行动','fontSize'=>48,'box'=>[80,80,420,64]],
+    ['kind'=>'shape','box'=>[180,300,920,100],'points'=>[0,10,100,10,100,20,0,20],'fill'=>'#dccfc0'],
+]];
+foreach ([200,600,1000] as $x) $axis['objects'][]=['kind'=>'text','box'=>[$x,400,80,32],'align'=>'center','fontSize'=>19,'text'=>'试验'];
+$trial=$axis;
+check(DesignDirector::rescueCopy($trial,$approved,['intent'=>'statement'])===3&&
+    $trial['objects'][1]===$axis['objects'][1]&&$trial['objects'][2]['fontSize']>=26&&
+    $trial['objects'][2]['box'][0]+$trial['objects'][2]['box'][2]/2==240,'enlarge sparse captions on their original axes without redrawing the diagram');
+$axis['objects'][2]['locked']=true;
+check(!DesignDirector::rescueCopy($axis,$approved,['intent'=>'statement']),'never expand a protected label');

@@ -347,6 +347,47 @@ final class DesignDirector
         return $changed;
     }
 
+    /** Keep axis markers, paths and labels in register when captions are too small. */
+    private static function enlargeCaptions(array &$slide,array $rules): int
+    {
+        $bottom=0;$centers=[];$row=null;$small=0;
+        foreach ($slide['objects'] as $i=>$o) {
+            foreach (['locked','manual_fields','source','rotation','group'] as $key) if (!empty($o[$key])) return 0;
+            [$x,$y,$w,$h]=$o['box'];
+            if ($o['kind']==='shape') {
+                if (($o['name']??'')==='配图') return 0;
+                $bottom=max($bottom,$y+$h);continue;
+            }
+            if ($o['kind']!=='text') return 0;
+            if ($y+$h<=240) continue;
+            if (($o['align']??'')!=='center'||($o['name']??'')==='heading'||$w>340||$y<300||
+                abs($y-($row??$y))>10||mb_strwidth($o['text'])>28) return 0;
+            $row??=$y;
+            $centers[$i]=(int)round($x+$w/2);
+            if (($o['fontSize']??28)<23) ++$small;
+        }
+        if ($small<2||count($centers)>5||$bottom<240||abs($bottom-$row)>75) return 0;
+        asort($centers,SORT_NUMERIC);
+        $xs=array_values($centers);
+        $top=max($bottom+20,$row);
+        if ($top>574) return 0;
+        $trial=$slide;
+        foreach (array_keys($centers) as $k=>$i) {
+            $center=$xs[$k];
+            $half=(int)min(176,$center-44,1236-$center,($center-($xs[$k-1]??-500))/2-14,(($xs[$k+1]??1780)-$center)/2-14);
+            $o=$slide['objects'][$i];
+            if (2*$half<$o['box'][2]||$o['box'][3]>100) return 0;
+            $o['box']=[$center-$half,$top,2*$half,100];
+            $o['fontSize']=max(32,$o['fontSize']??28);
+            ArtDirection::fitText($o);
+            if ($o['fontSize']<max(26,$slide['objects'][$i]['fontSize']??28)) return 0;
+            $trial['objects'][$i]=$o;
+        }
+        if (DesignReview::signals($trial,$rules)||DesignReview::rank([$slide,$trial],$rules,0)!==1) return 0;
+        $slide=$trial;
+        return count($centers);
+    }
+
     /** Last-resort reading layout for generated text and simple decoration only.
      * Keep the approved order, text object identities, notes, palette and heading. */
     public static function rescueCopy(array &$slide,array $page,array $rules): int
@@ -355,6 +396,7 @@ final class DesignDirector
             !empty($rules['requested_style'])||!in_array($rules['intent']??'', ['statement','comparison','action'],true)) return 0;
         $signals=DesignReview::signals($slide,$rules);
         if (!array_intersect($signals,['多处正文过小','主要信息占用空间过小','内容全部集中在上半页','大面积色块缺少内容'])) return 0;
+        if ($n=self::enlargeCaptions($slide,$rules)) return $n;
         $pending=CreativeDirection::copy($page);
         $items=[];$marks=0;
         foreach ($slide['objects'] as $o) {
