@@ -124,6 +124,15 @@ check(\app\common\service\app\aigc_ppt\StudioCheck::repair($inkTest)===1&&$inkTe
     array_slice($inkTest['objects'],1)===array_slice($copy['objects'],1),'repair contrast without touching manual and locked text');
 check(\app\common\service\app\aigc_ppt\StudioCheck::repair($inkTest)===0,'native repair converges');
 
+$discussion=['title'=>'分工','blocks'=>['提问：准备3—5个开放问题','建议列出8条观点','分享2个例子']];
+$draft=ArtDirection::evidence([$discussion],'3 页读书会，分享2个例子',1)[0];
+check($draft['blocks']===['提问：准备开放问题','建议列出观点','分享2个例子']&&empty($draft['missing']),
+    'omit unsupported optional counts as a unit without losing the discussion task or supplied quantities');
+$discussion['blocks']=['提问：准备3—5个开放问题','访谈中提出了8个问题','必须准备9个案例','到场75人'];
+$draft=ArtDirection::evidence([$discussion],'准备3—5个开放问题',1)[0];
+check($draft['blocks']===['提问：准备3—5个开放问题','访谈中提出了[XX]个问题','必须准备[XX]个案例','到场[XX]人']&&!empty($draft['missing']),
+    'supplied ranges remain intact while unsupported observations, requirements and measurements stay flagged');
+
 $go=['prompt'=>'给门店经理讲三分钟，做三页，数据如上，不要图片，直接做'];
 check(CreativeDirection::direct($go,[]),'explicit complete brief skips a billable routing call');
 check(!CreativeDirection::direct($go,['collaboration'=>true])&&!CreativeDirection::direct(['review_plan'=>true]+$go,[])

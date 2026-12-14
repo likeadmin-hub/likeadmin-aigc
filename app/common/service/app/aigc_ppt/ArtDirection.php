@@ -113,6 +113,14 @@ final class ArtDirection
     }
     private static function redact(string $text,string $facts,?int $year): string
     {
+        // An optional discussion prompt can be expressed without a quantity.
+        // Drop a whole unsupported range, never one endpoint. Exclude findings,
+        // requirements, KPIs, tables and verbatim instructions from this rewrite.
+        $text=preg_replace_callback('/((?:^|[：:，。；]\h*)(?:建议|可以|可)?(?:准备|提出|列出|分享|选择|设计|討論|準備|選擇|設計))(\h*\d+(?:\h*[—–\-~～至到]\h*\d+)?\h*[个個条條道项項])\h*((?:开放式?|開放式?|讨论|討論|引导性|引導性|互动|互動)?(?:问题|問題|话题|話題|观点|觀點|例子|案例|想法|练习|練習))(?=$|[，。；、！？\s])/u',
+            static function($m)use($facts,$year) {
+                if (str_contains($facts,trim($m[2]).$m[3])||self::supported($m[2],$facts,$year)) return $m[0];
+                return $m[1].$m[3];
+            },$text);
         return preg_replace_callback('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*(?:\h*(?:个百分点|個百分點|[%％])|\h+percentage points?)?(?:年度|年)?/u',
             static fn($m)=>self::supported($m[0],$facts,$year)?$m[0]:'[XX]',$text);
     }
