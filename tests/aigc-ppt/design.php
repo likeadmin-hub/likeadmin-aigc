@@ -669,3 +669,13 @@ $page=ArtDirection::evidence([$relative],$source,1)[0];
 check($page['blocks']===['未成交[XX]人','投诉[XX]人'],'no reuse of complement for unrelated facts');
 $relative['rows'][2][2]='119';
 check(ArtDirection::evidence([$relative],$source,1)[0]['rows'][2][3]==='','reject inconsistent first-stage count');
+$named=$funnel;
+$named['rows']=[['指标','人数（人）','进店总人数（人）','占进店比例'],['进店',120,120,'100%'],['成交',36,120,'30%']];
+$verified=ArtDirection::evidence([$named,['title'=>'其他','summary'=>'156人，30%成交']],$source,2);
+check(empty($verified[0]['missing'])&&$verified[0]['rows']===$named['rows']&&$verified[1]['summary']==='[XX]人，[XX]成交',
+    'named base and share identify a cohort without a specific first-column label');
+foreach ([[0,2,'其他进店总人数'],[0,3,'占未进店比例'],[2,2,119]] as [$i,$j,$value]) {
+    $invalid=$named;
+    $invalid['rows'][$i][$j]=$value;
+    check(ArtDirection::evidence([$invalid],$source,1)[0]['rows'][2][3]==='','require exact cohort denominator '.$i.'/'.$j);
+}

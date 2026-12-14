@@ -186,21 +186,24 @@ final class EvidenceMath
         // Compact funnel tables declare the common denominator in the share heading.
         // Treat their headcounts as overlapping even when the source cannot be verified.
         $compact=count($header)===3&&is_string($header[2]??null)&&preg_match('/^[占佔](?!比|总比|總比)/u',trim($header[2]));
-        if (!$stage&&!$compact) return null;
+        // A table can call its first column "指标". The base and share columns,
+        // not that display label, determine whether its rows may be added.
+        $withBase=count($header)===4&&is_string($header[2]??null)&&is_string($header[3]??null)
+            &&preg_match('/总|總|基数|基數/u',$header[2])&&preg_match('/^[占佔]/u',trim($header[3]));
+        if (!$stage&&!$compact&&!$withBase) return null;
         if (!is_string($first)||$first===''||!array_is_list($rows)) return $result;
         // “First stage” names the first row only when every denominator equals its verified count.
-        if ($stage&&count($header)===4&&is_string($header[2]??null)&&is_string($header[3]??null)
+        if ($withBase
             &&preg_match('/^(?:首|第一)(?:阶段|階段)(?:总|總)(?:人数|人數)(?:[（(]人[）)])?$/u',$header[2])
             &&preg_match('/^[占佔](?:首|第一)(?:阶段|階段)(?:人数|人數)?(?:比例|比率)?(?:[（(]?[%％][）)]?)?$/u',$header[3])) {
             $header[2]=$first.'总人数';
             $header[3]='占'.$first.'比例';
         }
-        if ($compact) {
-            if (!preg_match('/^[占佔]'.preg_quote($first,'/').'(?:总|總)?(?:人数|人數|用户数|用戶數)?(?:比例|比率|比)?(?:[（(]?[%％][)）]?)?$/u',
-                preg_replace('/\s+/u','',$header[2]))) return $result;
-        } elseif (count($header)!==4||!is_string($header[2]??null)||!is_string($header[3]??null)||
-            !str_contains($header[2],$first)||!preg_match('/总|總|基数|基數/u',$header[2])||
-            !str_contains($header[3],$first)||!preg_match('/占|佔/u',$header[3])) return $result;
+        $base=preg_quote($first,'/');
+        if (!$compact&&(!$withBase||!preg_match('/^'.$base.'(?:总|總|基数|基數)(?:人数|人數|用户数|用戶數)?(?:[（(]人[）)])?$/u',
+            preg_replace('/\s+/u','',$header[2])))) return $result;
+        if (!preg_match('/^[占佔]'.$base.'(?:总|總)?(?:人数|人數|用户数|用戶數)?(?:比例|比率|比)?(?:[（(]?[%％][)）]?)?$/u',
+            preg_replace('/\s+/u','',$header[$compact?2:3]))) return $result;
         $limit=$total=null;$rates=[];$labels=[];
         foreach (array_slice($rows,1) as $k=>$row) {
             if (!is_array($row)||!array_is_list($row)||count($row)!==count($header)||!is_string($row[0])||$row[0]===''||
