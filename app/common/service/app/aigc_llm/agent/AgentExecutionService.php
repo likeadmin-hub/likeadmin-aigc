@@ -180,6 +180,7 @@ final class AgentExecutionService
         if(array_filter($steps,static fn($step)=>!empty(AgentStore::json($step['result'])['_agent_artifact_ids'])))
             foreach(AgentArtifactService::forSteps($run,$steps) as $artifact)$linked[(int)$artifact['step_id']][]=(int)$artifact['id'];
         $out['steps']=array_map(static function($step)use($run,$linked){$prepared=AgentStore::json($step['prepared']);return ['id'=>$step['id'],'title'=>$step['title'],'tool_code'=>$step['tool_code'],'status'=>$step['status'],'task_id'=>$step['task_id'],'artifact_ids'=>$linked[(int)$step['id']]??[],'error'=>$step['error'],'params'=>OpenPolicy::publicData($prepared['params']??[]),'constraints'=>$prepared['constraints']??AgentExtendedTools::constraints($step['tool_code']),'billing_details'=>$prepared['quote']['snapshot']['quote']['billing_details']??null,'estimated_points'=>!empty($prepared['_superseded_by'])||!empty($prepared['_removed'])?0:($prepared['quote']['user']??0),'superseded'=>!empty($prepared['_superseded_by']),'removed'=>!empty($prepared['_removed'])]+AgentPlanService::actions($run,$step);},$steps);
+        $out+=AgentDeliveryService::view($run,$steps);
         $out['estimated_points']=array_sum(array_column($out['steps'],'estimated_points'));
         $out['pending_points']=array_sum(array_column(array_filter($out['steps'],static fn($s)=>$s['status']==='proposed'),'estimated_points'));
         $out['sequence']=AgentSequenceService::view($run);
@@ -208,7 +209,17 @@ final class AgentExecutionService
             // A read of a source is not authorization to include its bills in this turn.
             $charges=AgentPilot::active($preferences)&&!$adapter
                 ?TaskCharges::read($tenant,$user,['aigc_llm_agent_run'=>[$id]]):null;
-            $out['task']=TaskCoordinator::observe($run,$preferences['_turn']['id']??'auto',null,[],$charges,$source);
+            $child=null;
+            if (isset($out['delivery'])) {
+                $checks=$out['delivery']['checks'];
+                $revision=count($checks);
+                $run['plan_version']+=max(0,count($steps)-1);
+                if ($out['delivery']['phase']==='passed'&&$revision) {
+                    $child=['state'=>'delivered','artifact_id'=>end($checks)['artifact'],
+                        'revision'=>$revision,'verified_revision'=>$revision,'phase'=>'verified'];
+                }
+            }
+            $out['task']=TaskCoordinator::observe($run,$preferences['_turn']['id']??'auto',$child,[],$charges,$source);
             if ($source) $out['task']['reference']=$source;
             // A text receipt under review is not an uncertain submission of a work.
             // Leave the original state, partial reply and ledger intact on historical reads.
@@ -285,10 +296,10 @@ final class AgentExecutionService
         }
         return $out;
     }
-    public static function confirm(int $tenant,int $user,int $id,string $hash): array
+    public static function confirm(int $tenant,int $user,int $id,string $hash,string $reviewToken='',int $repairs=0): array
     {
         AgentStore::access($tenant,$user);
-        Db::transaction(function()use($tenant,$user,$id,$hash){
+        Db::transaction(function()use($tenant,$user,$id,$hash,$reviewToken,$repairs){
             $snapshot=AgentStore::run($tenant,$user,$id);
             if(!AgentWorkspaceScope::activeRunWorkspace($snapshot,true))throw new \InvalidArgumentException('项目或页面已删除');
             if(!AigcLlmSession::where(['id'=>$snapshot['session_id'],'tenant_id'=>$tenant,'user_id'=>$user,'delete_time'=>0])->lock(true)->find())throw new \InvalidArgumentException('会话不存在');
@@ -298,7 +309,13 @@ final class AgentExecutionService
             if($run['phase']==='tools'&&in_array($run['status'],['queued','running','waiting_tasks','success','partial_success'],true))return;
             if($run['status']!=='awaiting_confirmation')throw new \InvalidArgumentException('此方案不能执行');
             AgentPresentation::assertSource($run);
-            AgentStore::update($run,['phase'=>'tools','status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
+            $prefs=AgentStore::json($run['preferences']);
+            unset($prefs['_delivery']);
+            if ($reviewToken!=='') {
+                $prefs['_delivery']=AgentDeliveryService::authorize($run,$reviewToken,$repairs);
+                AgentStore::event($run,'delivery.authorized',['repairs'=>$repairs]);
+            } elseif ($repairs) throw new \InvalidArgumentException('请重新确认验收报价');
+            AgentStore::update($run,['preferences'=>AgentStore::encode($prefs),'phase'=>'tools','status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
             AgentStore::event($run,'plan.confirmed',[]);
             AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$tenant,'user_id'=>$user])->update(['status'=>'streaming']);
         });
@@ -1065,6 +1082,12 @@ final class AgentExecutionService
         }
         if($waiting){AgentStore::update($run,['status'=>'waiting_tasks','next_run_time'=>time()+5,'lease_token'=>'','lease_until'=>0]);return;}
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
+        if (!$review&&!$failed&&!(int)$current['cancel_requested']&&isset(AgentStore::json($current['preferences'])['_delivery'])) {
+            $outcome=AgentDeliveryService::advance($current);
+            if ($outcome==='queued') return;
+            $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
+            if ($outcome!=='passed') $failed=true;
+        }
         if(!$review&&!$failed&&!(int)$current['cancel_requested']&&AgentTranscriptionTool::resume($run))return;
         if(!$review&&!$failed&&!(int)$current['cancel_requested']&&AgentSequenceService::advance($run))return;
         self::finish($run,$review?'needs_review':((int)$current['cancel_requested']?'canceled':($failed?($success?'partial_success':'failed'):'success')),$review?'部分提交结果待核对；已知任务结果已保留':'');
@@ -1145,7 +1168,9 @@ final class AgentExecutionService
                 foreach(['_attempts','_retry_of','_retry_source_version'] as $key)if(isset($prepared[$key]))$fresh[$key]=$prepared[$key];
                 $query->update(['prepared'=>AgentStore::encode($fresh),'update_time'=>time()]);
                 $all=AgentStore::table('step')->where('run_id',$run['id'])->order('id')->column('prepared');
-                AgentStore::update($run,['status'=>'awaiting_confirmation','phase'=>'chat','approval_hash'=>hash('sha256',AgentStore::encode($all)),'lease_token'=>'','lease_until'=>0]);
+                $prefs=AgentStore::json($current['preferences']);
+                unset($prefs['_delivery']);
+                AgentStore::update($run,['preferences'=>AgentStore::encode($prefs),'status'=>'awaiting_confirmation','phase'=>'chat','approval_hash'=>hash('sha256',AgentStore::encode($all)),'lease_token'=>'','lease_until'=>0]);
                 self::finishMessage($run,'done');
                 AgentStore::event($run,'plan.changed',['reason'=>'模型契约或报价变化，请重新确认剩余步骤']);return 'changed';
             }

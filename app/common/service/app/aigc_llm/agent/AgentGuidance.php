@@ -40,6 +40,7 @@ final class AgentGuidance
             }
             return $applied;
         }
+        if (AgentDeliveryService::acceptsChange($run)) return $applied+['can_guide'=>true];
         if (!self::active($run)) return $applied;
         $event=self::events($run)->find();
         if (!$event||$event['event_type']==='guide.applied') return $applied+['can_guide'=>true];
@@ -68,11 +69,31 @@ final class AgentGuidance
                 if ($old['text']===$text) return;
                 throw new InvalidArgumentException('请求标识重复');
             }
-            if (($event&&$event['event_type']!=='guide.applied')||!self::active($run)) throw new InvalidArgumentException('已过本次调整时机，请作为下一条消息发送');
+            $duringDelivery=AgentDeliveryService::acceptsChange($run);
+            if (!$duringDelivery&&(($event&&$event['event_type']!=='guide.applied')||!self::active($run))) throw new InvalidArgumentException('已过本次调整时机，请作为下一条消息发送');
             if (mb_strlen(self::combined($run,$text))>(isset(AgentStore::json($run['preferences'])['_ppt_options'])?6000:10000))
                 throw new InvalidArgumentException('合并后的内容过长，请精简补充要求');
             AgentStore::event($run,'guide.requested',['key'=>$key,'text'=>$text]);
+            if ($duringDelivery) {
+                // The provider already owns the original. Revise its evaluation goal only.
+                $prefs=AgentStore::json($run['preferences']);
+                $prefs['_guided']=true;
+                $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);
+                $content=self::combined($run,$text);
+                self::replaceRequest($run,$content);
+                AgentStore::update($run,['preferences'=>AgentStore::encode($prefs),'content'=>$content]);
+                AgentStore::event($run,'guide.applied',['version'=>$prefs['_guide_version'],'scope'=>'delivery']);
+            }
         });
+    }
+
+    private static function replaceRequest(array $run,string $content): void
+    {
+        $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+        $owner=['tenant_id'=>$t,'user_id'=>$u,'session_id'=>$run['session_id'],'delete_time'=>0];
+        $parent=Db::name('aigc_llm_message')->where($owner+['id'=>$run['message_id'],'role'=>'assistant'])->value('parent_user_message_id');
+        if (!$parent||!Db::name('aigc_llm_message')->where($owner+['id'=>$parent,'role'=>'user'])->update(['content'=>$content,'update_time'=>time()]))
+            throw new InvalidArgumentException('原始消息不可用');
     }
 
     private static function combined(array $run,string $text): string
@@ -102,10 +123,7 @@ final class AgentGuidance
             $prefs['_guided']=true;
             $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);
             unset($prefs['_reply_stages']);
-            $owner=['tenant_id'=>$t,'user_id'=>$u,'session_id'=>$current['session_id'],'delete_time'=>0];
-            $parent=Db::name('aigc_llm_message')->where($owner+['id'=>$current['message_id'],'role'=>'assistant'])->value('parent_user_message_id');
-            if (!$parent||!Db::name('aigc_llm_message')->where($owner+['id'=>$parent,'role'=>'user'])->update(['content'=>$content,'update_time'=>time()]))
-                throw new InvalidArgumentException('原始消息不可用');
+            self::replaceRequest($current,$content);
             AgentStore::update($current,['preferences'=>AgentStore::encode($prefs),'content'=>$content,'reply'=>'',
                 'status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
             AgentStore::event($current,'guide.applied',['request_event'=>(int)$event['id'],'version'=>$prefs['_guide_version']]);
