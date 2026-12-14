@@ -514,13 +514,14 @@ final class AgentExecutionService
         $scoped=!empty($turn)&&$turn['output']!=='text';
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
         $focus=$fresh?AgentTurn::focus($preferences,$run['content']):'';
-        $advice=$fresh&&AgentTurn::briefAdvice($run['content']);
+        $boundProposal=$fresh&&$focus==='presentation'&&!empty($preferences['_ppt_options']['asset_ids'])&&AgentPresentation::eligible($run);
+        $advice=$fresh&&!$boundProposal&&AgentTurn::briefAdvice($run['content']);
         $previewCode=$turn['output']??$focus;
         $preview=!$advice&&!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
             &&(AgentTopicService::state($run)['decision']??'')!=='clarify'
             &&(in_array($focus,['aigc_image','aigc_video'],true)||AgentTurn::directPreview($preferences,$run['content']));
         $readOnly=!$floor&&!$visualAssets&&!$preview&&(AgentTopicService::state($run)['reader']??'')==='read_presentation';
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$focus,$advice,$readOnly){
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$focus,$advice,$readOnly,$boundProposal){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
             // Constrained proposals and short, stand-alone advice can use the short path. Reasoning
@@ -528,6 +529,10 @@ final class AgentExecutionService
             if ($readOnly||$advice||$focus!=='') $params['enable_thinking']=false;
             if (($readOnly||$advice||$focus!==''||$preview)&&\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) {
                 $params['_short_agent_proposal']=true;
+            }
+            if ($boundProposal) {
+                $lastMessage=end($params['messages']);
+                if (($lastMessage['role']??'')==='user') $params['tool_choice']='required';
             }
             if ($preview) {
                 // This turn constructs a single short, reviewable prompt, never a rendered asset.

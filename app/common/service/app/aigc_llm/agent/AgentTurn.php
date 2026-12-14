@@ -211,17 +211,27 @@ final class AgentTurn
         return $images;
     }
 
-    /** A first, unambiguous turn has no prior files, tool receipts or history to search. */
+    public static function boundProposal(array $prefs,string $text): bool
+    {
+        // Studio uploads belong to this request and are not chat attachments.
+        // Never use their presence as a reason to turn a lookup into a new deck.
+        return !empty($prefs['_ppt_options']['asset_ids'])&&!empty($prefs['_ppt_client'])
+            &&($prefs['_turn']['id']??'')==='slides'&&self::focus($prefs,$text)==='presentation'
+            &&!preg_match('/原稿|修改|改写|编辑|重写|旧稿|之前|刚才|上次|先.{0,6}(?:读|看资料|核对|检查|总结|确认内容|不要|不做)|别做|只读|先问|先不|能不能|想知道/u',$text);
+    }
+
+    /** The first turn may already have explicitly bound inputs, but no previous conversation. */
     public static function fresh(array $run,array $context): bool
     {
         $prefs=AgentStore::json($run['preferences']);
         $topic=$prefs['_topic']??[];
         if (($prefs['_task_mode']??'')!=='pilot'||($prefs['mode']??'ask')!=='ask'
             ||!empty($prefs['_workspace'])||!empty($prefs['_sequence'])||!empty($prefs['_guided'])
-            ||!empty($prefs['_ppt_options']['asset_ids'])||AgentStore::json($run['attachments']??[])
+            ||AgentStore::json($run['attachments']??[])
             ||!empty($context['focus_assets'])||!empty($context['artifacts'])||!empty($context['summary']['requests'])
             ||count($context['recent']??[])>1||($topic['decision']??'')==='clarify'
             ||(int)($topic['root_run_id']??0)!==(int)$run['id']) return false;
+        if (!empty($prefs['_ppt_options']['asset_ids'])) return self::boundProposal($prefs,$run['content']);
         return !preg_match('/已上传|参考之前|先前|刚才|上一份|上次|继续|旧版|附件|(?<!\w)attached\b/iu',$run['content']);
     }
 
@@ -275,6 +285,8 @@ final class AgentTurn
 图片、视频等先核对可用工具与其参数，再用 plan_creation 保存可确认方案。每种产物遵循用户指定数量、时长、模型与价格限制，不拆单，不自动替换。需要依赖未生成的结果时先登记 plan_creation_followups。
 没有工具回执不得声称已创建。文字不代表确认，不播报过程，不泄露内部标识，不猜测费用。超出可用范围只解释限制和下一步。
 TEXT;
+        $sources=count($preferences['_ppt_options']['asset_ids']??[]);
+        if ($sources) $prompt.="\n已经核验并绑定本轮的 {$sources} 份制稿资料。制作时由工作室读取，聊天历史不含正文。直接用 prepare_presentation 准备方案，无需查找聊天附件或让用户重传。标题与思路只根据本轮请求，不假装已读正文，不补编资料细节。";
         return $prompt."\n租户创作要求：".$tenant."\n可用服务：".AgentStore::encode($available)
             ."\n生成偏好：".AgentStore::encode($generation)."\n媒体和幻灯片只准备待确认方案。";
     }

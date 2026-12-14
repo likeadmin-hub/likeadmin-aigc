@@ -377,6 +377,7 @@ final class AgentPresentation
         if (!$config['ai_ready']) throw new InvalidArgumentException('暂时无法创建演示文稿');
         $title=trim((string)($args['title']??''));
         $options=AgentStore::json($run['preferences'])['_ppt_options']??[];
+        if (!empty($options['asset_ids'])) Assets::owned($t,$u,$options['asset_ids']);
         $pages=($options['pages']??0) ?: (int)($args['pages']??0);
         $images=(int)($args['images']??0);
         $images=AgentTurn::deckLimits($run['content'],$pages,$images);

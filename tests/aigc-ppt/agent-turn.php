@@ -183,3 +183,15 @@ foreach (['读取PPT v4第1页','读取《产品 V3》文稿第4页','读一下�
     PresentationSelection::assertRevision($request,4);
     verify(true,'honour current revision and ignore product version labels');
 }
+
+$bound=['_ppt_options'=>['asset_ids'=>[19,20]],'_ppt_client'=>true,'_turn'=>$turn('slides'),'mode'=>'ask']+$fresh['preferences'];
+$fromFile=static fn($text,$prefs=[],$ctx=[])=>AgentTurn::fresh(['content'=>$text,'preferences'=>$prefs+$bound]+$fresh,$ctx);
+$create='把本次已上传的附件做成8页PPT，不配图，直接制作。';
+verify($fromFile($create),'bound inputs belong to a new creation request, not the chat history');
+verify($fromFile('请基于这份资料做个5页幻灯片。'),'direct handoff of a scoped source');
+verify(str_contains(AgentTurn::initialPrompt($bound,'',[]),'2 份制稿资料'),'disclose source count, never the storage id');
+foreach (['请先读取附件，再做PPT','如何用上传资料做PPT？','只读这份清单，不要做PPT','按上次的资料做PPT','只讨论，做不做PPT','修改原稿，做成PPT'] as $text)
+    verify(!$fromFile($text),'reading and follow-ups keep normal discovery');
+foreach ([['_task_mode'=>'observe'],['mode'=>'auto'],['_turn'=>$turn('chat')],['_turn'=>$image],['_guided'=>true],['_workspace'=>['page_id'=>2]]] as $options)
+    verify(!$fromFile($create,$options),'no source shortcut beyond the selected scope');
+verify(!$fromFile($create,[],['recent'=>[[],[]]]),'do not discard prior discussion');
