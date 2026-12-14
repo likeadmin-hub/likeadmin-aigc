@@ -1,0 +1,103 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_llm\agent;
+
+use InvalidArgumentException;
+
+/** Project the selected channel's actual options onto a single, reviewable proposal. */
+final class AgentMediaOptions
+{
+    private const LABELS=['quality'=>'分辨率','resolution'=>'分辨率','ratio'=>'比例','quantity'=>'数量','duration'=>'时长（秒）'];
+
+    private static function values(array $items,bool $numbers=false): array
+    {
+        $out=[];
+        foreach ($items as $item) {
+            $value=is_array($item)?($item['value']??null):$item;
+            if (!is_scalar($value)||is_bool($value)||trim((string)$value)==='') continue;
+            if ($numbers&&(!ctype_digit((string)$value)||(int)$value<1)) continue;
+            $out[]=$numbers?(int)$value:(string)$value;
+        }
+        return array_values(array_unique($out));
+    }
+
+    public static function schema(array $native): array
+    {
+        $schema=$native['schema'];
+        $model=$native['selected_model'];
+        if (($model['available']??true)===false) throw new InvalidArgumentException('所选模型暂不可用，请更换模型后再试。');
+        $ratios=self::values($model['ratio_options']??[]);
+        $qualities=$model['qualities']??[];
+        if (!$ratios) {
+            foreach ($qualities as $q) $ratios=array_merge($ratios,self::values($q['ratios']??[]));
+        }
+        $choices=['quality'=>self::values($qualities),'ratio'=>array_values(array_unique($ratios)),
+            'resolution'=>self::values($model['resolution_options']??[]),
+            'quantity'=>self::values($model['quantity_options']??[],true),
+            'duration'=>self::values($model['duration_options']??[],true)];
+        foreach ($choices as $key=>$options) {
+            if (!$options||!isset($schema['properties'][$key])) continue;
+            $prop=$schema['properties'][$key];
+            if (($prop['type']??'')==='integer') {
+                $options=array_values(array_filter($options,static fn($v)=>$v>=($prop['minimum']??1)&&$v<=($prop['maximum']??PHP_INT_MAX)));
+                if (!$options) throw new InvalidArgumentException('当前模型不支持此工具的'.self::LABELS[$key].'范围。');
+            }
+            $schema['properties'][$key]['enum']=$options;
+        }
+        return $schema;
+    }
+
+    /** Only pin an unambiguous output spec. Multi-step and reference-based prompts use normal planning. */
+    public static function fixed(array $native,array $schema,string $text): array
+    {
+        $fixed=$native['generation_preferences']??[];
+        $image=$native['code']==='aigc_image';
+        $patterns=$image?['quality'=>'/(?<![\d.])(\d{1,2}k)(?![a-z0-9])/iu','quantity'=>'/(\d+|[一二两三四五六七八九十])\s*张/u']
+            :['resolution'=>'/(?<![\d.])(\d{3,4}p)(?![a-z0-9])/iu','duration'=>'/(?<![\d.])(\d+)\s*秒/u'];
+        // "9:30" may be a time. Only bind explicitly named aspect ratios.
+        if (preg_match('/(?:比例|画幅)\s*(?:为|是|用|设为|[:：])?\s*\d+\s*[:：]\s*\d+/u',$text))
+            $patterns['ratio']='/([0-9]{1,3}\s*[:：]\s*[0-9]{1,3})/u';
+        if (!preg_match('/参考图|底图|原图|素材|已有|分别|或者|任选|不要用|不用|不需要|不想|避免|不要\s*[一二两三四五六七八九十\d]|[一二三四五六七八九十]十|十[一二三四五六七八九]|不要.{0,6}秒|[0-9]\s*[-~至到]\s*[0-9]/u',$text)) {
+            foreach ($patterns as $key=>$pattern) {
+                if (preg_match_all($pattern,$text,$values)!==1) continue;
+                $v=$values[1][0];
+                if ($key==='ratio') $v=str_replace('：',':',preg_replace('/\s/u','',$v));
+                if (in_array($key,['quantity','duration'],true))
+                    $v=(int)strtr($v,['一'=>'1','二'=>'2','两'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9','十'=>'10']);
+                if (isset($fixed[$key])&&strcasecmp((string)$v,(string)$fixed[$key])!==0)
+                    throw new InvalidArgumentException('文字要求与所选'.self::LABELS[$key].'不一致，请统一后再试。');
+                $fixed[$key]=$v;
+            }
+        }
+        return self::validate($native,$schema,$fixed);
+    }
+
+    public static function validate(array $native,array $schema,array $values): array
+    {
+        foreach (self::LABELS as $field=>$label) {
+            if (!isset($values[$field])) continue;
+            $v=$values[$field]; $rule=$schema['properties'][$field]??[];
+            $options=$rule['enum']??[];
+            if ($options) {
+                foreach ($options as $option) {
+                    if (is_scalar($v)&&strcasecmp((string)$v,(string)$option)===0) {
+                        $values[$field]=$option;
+                        continue 2;
+                    }
+                }
+                throw new InvalidArgumentException("当前模型支持的{$label}为 ".implode('、',$options).'，请调整后再试。');
+            }
+            if (isset($rule['maximum'])&&($v>$rule['maximum']||$v<($rule['minimum']??1)))
+                throw new InvalidArgumentException("指定的{$label}超出工具范围，请调整后再试。");
+        }
+        if (!empty($values['quality'])&&!empty($values['ratio'])) {
+            foreach ($native['selected_model']['qualities']??[] as $q) {
+                if (($q['value']??'')!==$values['quality']) continue;
+                $ratios=self::values($q['ratios']??[]);
+                if ($ratios&&!in_array($values['ratio'],$ratios,true))
+                    throw new InvalidArgumentException('该分辨率仅支持 '.implode('、',$ratios).' 比例，请调整后再试。');
+            }
+        }
+        return $values;
+    }
+}

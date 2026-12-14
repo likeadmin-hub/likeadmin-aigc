@@ -1,10 +1,10 @@
 <?php
 declare(strict_types=1);
 // Local contract checks. No model, database or provider access.
-use app\common\service\app\aigc_llm\agent\{AgentTurn,AgentPresentation,AgentComposerSettings,PresentationSelection};
+use app\common\service\app\aigc_llm\agent\{AgentTurn,AgentPresentation,AgentComposerSettings,PresentationSelection,AgentMediaOptions};
 $root=dirname(__DIR__,2);
 require "$root/app/common/service/agent/AgentRuntime.php";
-foreach (['AgentStore','AgentSpeechTool','AgentCapabilityCatalog','AgentSkillConfigService','AgentComposerSettings','AgentPresentation','PresentationSelection','AgentTurn'] as $class)
+foreach (['AgentStore','AgentSpeechTool','AgentCapabilityCatalog','AgentSkillConfigService','AgentComposerSettings','AgentPresentation','PresentationSelection','AgentTurn','AgentMediaOptions'] as $class)
     require "$root/app/common/service/app/aigc_llm/agent/$class.php";
 
 function verify(bool $ok,string $name): void {
@@ -217,3 +217,27 @@ verify(str_contains($video,'"duration":5')&&str_contains($video,'custom')&&str_c
 verify(str_contains(AgentTurn::focusedPrompt('document',[],'租户要求'),'create_document'),'Word requires an artifact');
 verify(str_contains(AgentTurn::focusedPrompt('advice',[],'语言要求'),'语言要求'),'brief advice retains tenant instructions');
 invalid(fn()=>AgentTurn::focusedPrompt('unverified',[],''),'unknown focused target');
+
+$native=['code'=>'aigc_image','selected_model'=>['quantity_options'=>[1],
+    'qualities'=>[['value'=>'1k','ratios'=>['1:1','9:16']],['value'=>'2k','ratios'=>['16:9']]]],
+    'schema'=>['properties'=>['quantity'=>['type'=>'integer','minimum'=>1,'maximum'=>4],
+        'quality'=>['type'=>'string'],'ratio'=>['type'=>'string']]]];
+$schema=AgentMediaOptions::schema($native);
+verify($schema['properties']['quality']['enum']===['1k','2k'],'only sellable quality values, not guesses');
+verify($schema['properties']['quantity']['enum']===[1],'fixed quantity choices');
+verify($schema['properties']['ratio']['enum']===['1:1','9:16','16:9'],'deduplicated supported aspect ratios');
+$spec=AgentMediaOptions::fixed($native,$schema,'准备一张产品海报，1K，画幅 9：16。先给方案。');
+verify($spec===['quality'=>'1k','quantity'=>1,'ratio'=>'9:16'],'normalize a supported explicit spec');
+invalid(fn()=>AgentMediaOptions::fixed($native,$schema,'准备两张海报，先给方案'),'never split an unsupported quantity');
+invalid(fn()=>AgentMediaOptions::fixed($native,$schema,'准备一张4K宣传图'),'unsupported explicit quality');
+invalid(fn()=>AgentMediaOptions::fixed($native,$schema,'准备一张1K宣传图，比例 16:9'),'exclude invalid quality / ratio combinations');
+invalid(fn()=>AgentMediaOptions::fixed(['generation_preferences'=>['quality'=>'2k']]+$native,$schema,'准备一张1K商品海报'),'conflicting custom resolution is not silently overwritten');
+verify(AgentMediaOptions::fixed($native,$schema,'不要用2K，只出方案')===[],'negation is not an instruction to generate');
+verify(AgentMediaOptions::fixed($native,$schema,'画面里写 9:30 开门')===[],'a clock is not a ratio');
+invalid(fn()=>AgentMediaOptions::schema(['selected_model'=>['available'=>false]]+$native),'unavailable model does not switch silently');
+$vmodel=['code'=>'aigc_video','selected_model'=>['duration_options'=>[4,5,6],'resolution_options'=>[['value'=>'1080p']]],
+    'schema'=>['properties'=>['duration'=>['type'=>'integer','minimum'=>1,'maximum'=>60],'resolution'=>['type'=>'string']]]];
+$voptions=AgentMediaOptions::schema($vmodel);
+verify(AgentMediaOptions::fixed($vmodel,$voptions,'做一个5秒 1080P 视频')['duration']===5,'bind video duration');
+invalid(fn()=>AgentMediaOptions::fixed($vmodel,$voptions,'做一个10秒视频'),'do not silently reduce duration');
+invalid(fn()=>AgentMediaOptions::fixed(['generation_preferences'=>['duration'=>6]]+$vmodel,$voptions,'做一个5秒视频'),'surface a conflicting selected duration');

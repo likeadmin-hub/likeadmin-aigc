@@ -760,11 +760,33 @@ final class AgentExecutionService
             // The selected native adapter is known. Validate its real parameters and quote through
             // propose(), retaining the same ownership, content checks and manual approval boundary.
             $code=$previewCode;
-            $native=AgentCapabilityCatalog::describe($run,$code);
-            $instructions.="\n用户要求先看可确认的方案。已读取原生参数，直接用 plan_creation 准备一份预览，绝不提交。只写创作提示词和短标题，遵守本轮风格和数量，不复述旧回复。原稿事实优先于历史助手的猜测。";
+            try {
+                $native=AgentCapabilityCatalog::describe($run,$code);
+                $schema=$native['schema'];
+                $fixed=[];
+                if (AgentPilot::active($preferences)) {
+                    $schema=AgentMediaOptions::schema($native);
+                    $fixed=AgentMediaOptions::fixed($native,$schema,$run['content']);
+                    if ($fresh) unset($schema['properties']['reference_images']);
+                }
+            } catch (\InvalidArgumentException $e) {
+                if (!AgentPilot::active($preferences)) throw $e;
+                if (AgentGuidance::handoff($run,true)) return;
+                AgentStore::event($run,'plan.unsupported',['parameter'=>'media']);
+                AgentReplyService::publish($run,$e->getMessage(),true);
+                self::finish($run,'success');
+                return;
+            }
+            $instructions.="\n直接用 plan_creation 准备一份可确认方案，绝不提交。只写简短的具体创作提示词和标题，未指定的技术参数可省略。严格遵守可选规格，不能擅自降低或改动用户要求。原稿事实优先于历史助手的猜测。";
+            if ($fixed) $instructions.="\n已确定规格：".AgentStore::encode($fixed);
             $tools=[new AgentFunctionTool('plan_creation','仅校验并保存待确认的创作方案，不执行生成。',
-                $object(['title'=>$string('简短的方案标题'),'parameters'=>$native['schema']],['title','parameters']),
-                fn(array $p)=>self::propose($run,['tool_code'=>$code]+$p),2)];
+                $object(['title'=>$string('简短的方案标题'),'parameters'=>$schema],['title','parameters']),
+                static function(array $p)use($run,$native,$schema,$code,$fixed,$preferences){
+                    if (AgentPilot::active($preferences)) {
+                        $p['parameters']=AgentMediaOptions::validate($native,$schema,$fixed+(array)$p['parameters']);
+                    }
+                    return self::propose($run,['tool_code'=>$code]+$p);
+                },2)];
         }
         if (!empty($preferences['_ppt_client'])&&AgentTurn::inquiry($run['content'])) {
             $tools=array_values(array_filter($tools,static fn($tool)=>in_array($tool->getName(),['read_session_context','read_presentation','find_creation_tools','describe_creation_tool'],true)));

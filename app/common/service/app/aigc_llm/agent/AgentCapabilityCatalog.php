@@ -136,7 +136,13 @@ final class AgentCapabilityCatalog
         elseif($code==='aigc_image'){
             $conflict=AgentTurn::quantityConflict(self::describe($run,$code)['selected_model'],isset($params['quantity'])?(int)$params['quantity']:null);
             if ($conflict!==null) throw new \InvalidArgumentException($conflict);
-            $quote=OpenImagePricing::applicationBudget($tenant,$user,$params);
+            try {
+                $quote=OpenImagePricing::applicationBudget($tenant,$user,$params);
+            } catch (\Exception $e) {
+                // Only known, safe validation messages may be sent to the planner for correction.
+                if (!in_array($e->getMessage(),['当前分辨率不支持所选比例','当前通道不支持所选分辨率','生图通道不可用'],true)) throw $e;
+                throw new \InvalidArgumentException($e->getMessage(),0,$e);
+            }
         }
         else{
             $capture=AigcVideoService::openPlatformAdmission($tenant,$params,$user);
