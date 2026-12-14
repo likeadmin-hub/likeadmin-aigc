@@ -55,7 +55,7 @@ final class ArtDirection
             foreach (array_slice((array)($p['blocks']??[]),0,6) as $line) {
                 $line=trim(Deck::text($line,300));
                 if ($line==='') continue;
-                if (!self::supported($line,$facts,$year)) {
+                if (!self::supported($line,$facts,$year)&&!($rates&&EvidenceMath::remainder($line,$p['rows'],$rates))) {
                     $line=self::redact($line,$facts,$year);
                 }
                 $line=EvidenceMath::fillCounts($line,$page['title'],$comparisons,$fixed,$pageIndex,$rowCount);

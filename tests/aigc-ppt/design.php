@@ -658,3 +658,14 @@ foreach ([[0,2,'占其他人数比例（%）'],[1,1,'0'],[2,1,'35'],[2,2,'100']]
     $page=ArtDirection::evidence([$bad],$source,1)[0];
     check(!empty($page['missing'])&&($page['rows'][2][2]??'')==='','compact funnel rejects invalid cell '.$row.'/'.$column);
 }
+
+$relative=$funnel;
+$relative['rows']=[['阶段','人数','首阶段总人数','占首阶段比例'],['进店','120','120','100%'],['成交','36','120','30%']];
+$relative['blocks']=['成交率：30%','未成交84人'];
+$page=ArtDirection::evidence([$relative],$source,1)[0];
+check(empty($page['missing'])&&$page['blocks']===$relative['blocks'],'explicit first-stage heading and verified complement');
+$relative['blocks']=['未成交85人','投诉84人'];
+$page=ArtDirection::evidence([$relative],$source,1)[0];
+check($page['blocks']===['未成交[XX]人','投诉[XX]人'],'no reuse of complement for unrelated facts');
+$relative['rows'][2][2]='119';
+check(ArtDirection::evidence([$relative],$source,1)[0]['rows'][2][3]==='','reject inconsistent first-stage count');

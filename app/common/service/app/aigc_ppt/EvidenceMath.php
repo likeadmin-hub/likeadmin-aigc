@@ -188,6 +188,13 @@ final class EvidenceMath
         $compact=count($header)===3&&is_string($header[2]??null)&&preg_match('/^[占佔](?!比|总比|總比)/u',trim($header[2]));
         if (!$stage&&!$compact) return null;
         if (!is_string($first)||$first===''||!array_is_list($rows)) return $result;
+        // “First stage” names the first row only when every denominator equals its verified count.
+        if ($stage&&count($header)===4&&is_string($header[2]??null)&&is_string($header[3]??null)
+            &&preg_match('/^(?:首|第一)(?:阶段|階段)(?:总|總)(?:人数|人數)(?:[（(]人[）)])?$/u',$header[2])
+            &&preg_match('/^[占佔](?:首|第一)(?:阶段|階段)(?:人数|人數)?(?:比例|比率)?(?:[（(]?[%％][）)]?)?$/u',$header[3])) {
+            $header[2]=$first.'总人数';
+            $header[3]='占'.$first.'比例';
+        }
         if ($compact) {
             if (!preg_match('/^[占佔]'.preg_quote($first,'/').'(?:总|總)?(?:人数|人數|用户数|用戶數)?(?:比例|比率|比)?(?:[（(]?[%％][)）]?)?$/u',
                 preg_replace('/\s+/u','',$header[2]))) return $result;
@@ -212,6 +219,14 @@ final class EvidenceMath
             }
         }
         return ['rates'=>$rates];
+    }
+
+    /** Keep complements bound to the exact last stage, never add them to the global facts. */
+    public static function remainder(string $line,array $rows,array $rates): bool
+    {
+        if (count($rows)!==3||!isset($rates[1],$rates[2])) return false;
+        $count=(int)$rows[1][1]-(int)$rows[2][1];
+        return (bool)preg_match('/^未'.preg_quote($rows[2][0],'/').'\s*[:：]?\s*'.$count.'\s*人[。.]?$/u',$line);
     }
 
     public static function verified(array $plan,string $facts,array &$comparisons=[],array &$cohorts=[]): array
