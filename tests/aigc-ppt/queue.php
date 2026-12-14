@@ -514,7 +514,7 @@ expectTurn(!\app\common\service\app\aigc_ppt\PaperRevision::propose($book,$conte
 // Provider and ledger isolation. Only these connection-local tables receive test receipts.
 NoCharge::$denied=false;
 Db::execute('CREATE TEMPORARY TABLE la_ai_app_task(id INT, tenant_id INT, user_id INT,app_code VARCHAR(40),business_table VARCHAR(80),business_id INT)');
-Db::execute('CREATE TEMPORARY TABLE la_ai_consumption_log(id INT,app_task_id INT,tenant_id INT,user_id INT,app_code VARCHAR(40),action_code VARCHAR(40),run_status VARCHAR(40),billing_status VARCHAR(40),actual_user_price DECIMAL(12,6),error_code VARCHAR(80))');
+Db::execute('CREATE TEMPORARY TABLE la_ai_consumption_log(create_time INT DEFAULT 0,id INT,app_task_id INT,tenant_id INT,user_id INT,app_code VARCHAR(40),action_code VARCHAR(40),run_status VARCHAR(40),billing_status VARCHAR(40),actual_user_price DECIMAL(12,6),error_code VARCHAR(80))');
 foreach (['late','partial','foreign','refunded','timeout'] as $n=>$mode) {
     $ask=['request_key'=>Deck::id(),'pages'=>1,'images'=>0,'prompt'=>'只讨论','discuss'=>true];
     $v=Projects::create($t,$u,$ask+['quote_id'=>Projects::quote($t,$u,$ask)['quote_id']]);
@@ -548,3 +548,13 @@ foreach (['late','partial','foreign','refunded','timeout'] as $n=>$mode) {
     };
     expectTurn($ok&&NoCharge::$textCalls===$calls+1&&!NoCharge::$jobs,'reconcile without replaying submission '.$mode);
 }
+
+$receiptRun=['id'=>97001,'tenant_id'=>$t,'user_id'=>$u,'context'=>['working'=>900]];
+Db::name('ai_app_task')->insert($owner+['id'=>210,'business_table'=>Projects::RUN,'business_id'=>97001]);
+$entry=$owner+['app_task_id'=>210,'action_code'=>'ppt_writing','run_status'=>'failed','billing_status'=>'refunded','actual_user_price'=>0,'error_code'=>'provider_error'];
+Db::name('ai_consumption_log')->insert($entry+['id'=>211,'create_time'=>899]);
+expectTurn(!\app\common\service\app\aigc_ppt\StudioReceipt::released($receiptRun),'older refund is unrelated');
+Db::name('ai_consumption_log')->insert($entry+['id'=>212,'create_time'=>901]);
+expectTurn(\app\common\service\app\aigc_ppt\StudioReceipt::released($receiptRun),'report release only on current scoped step');
+Db::name('ai_consumption_log')->insert($entry+['id'=>213,'create_time'=>901]);
+expectTurn(!\app\common\service\app\aigc_ppt\StudioReceipt::released($receiptRun),'ambiguous ledger does not authorize replay');

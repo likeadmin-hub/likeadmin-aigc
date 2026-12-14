@@ -18,6 +18,19 @@ final class StudioReceipt
             ->field('l.run_status,l.billing_status,l.error_code,l.action_code')->find()?:null;
     }
 
+    /** A local release alone does not prove the provider rejected the request. */
+    public static function released(array $run): bool
+    {
+        $since=(int)($run['context']['working']??0);
+        if (!$since) return false;
+        $rows=Db::name('ai_app_task')->alias('a')->join('ai_consumption_log l',
+            'a.id=l.app_task_id AND a.tenant_id=l.tenant_id AND a.user_id=l.user_id AND a.app_code=l.app_code')
+            ->where(['a.tenant_id'=>$run['tenant_id'],'a.user_id'=>$run['user_id'],'a.app_code'=>'aigc_ppt',
+                'a.business_table'=>Projects::RUN,'a.business_id'=>$run['id']])
+            ->where('l.create_time','>=',$since)->field('l.billing_status,l.run_status')->limit(2)->select()->toArray();
+        return count($rows)===1&&$rows[0]['billing_status']==='refunded'&&$rows[0]['run_status']==='failed';
+    }
+
     public static function capture(array $book,array $run,TextSettlementPending $e): array
     {
         $row=self::find($run,$e->consumptionId);

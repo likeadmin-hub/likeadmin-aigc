@@ -239,6 +239,10 @@ final class StudioWorker
                 unset($c['working'],$c['append'],$c['result']);
                 $c['resume']=$r['state'];
                 $c['uncertain']=$e instanceof TextSettlementPending||($e instanceof MarketTextModelProviderException&&!$e->requestNotSent())||isset($c['receipt']);
+                if ($e instanceof MarketTextModelProviderException&&!isset($c['receipt'])&&StudioReceipt::released($r)) {
+                    if ($e->gatewayRefunded) $c['uncertain']=false;
+                    $c['recovery']=['state'=>$c['uncertain']?'released':'refunded','checks'=>1];
+                }
                 if (!$c['uncertain']&&Projects::inbox($b,$r)) {
                     Projects::pause($b,$r,$c);
                     return true;
