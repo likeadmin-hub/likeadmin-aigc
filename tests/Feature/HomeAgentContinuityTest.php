@@ -97,6 +97,56 @@ try {
     foreach (E::events(1,1,(int)$run['id'],0) as $event) {
         if (str_starts_with($event['event'],'checkpoint.')) ensureGoal(!$event['data'],'private checkpoint payload');
     }
+    // A replayed decision with a new lease must not keep granting itself
+    // takeovers. Only the journal entry for durable progress opens the next.
+    foreach (['reading.progress','sequence.continuing'] as $boundary) {
+        $work=$claim($submit('验证分段接管 '.$boundary));
+        AgentReplyService::begin($work);
+        $save=static function(array $row): array {
+            AgentRecovery::mark($row,'choice',['choice'=>['action'=>'reply','text'=>'继续']]);
+            S::update($row,['lease_until'=>time()-1]);
+            return S::run(1,1,(int)$row['id']);
+        };
+        $work=$save($work);
+        ensureGoal(AgentRecovery::requeue($work),'first takeover refused');
+        $queued=S::run(1,1,(int)$work['id']);
+        ensureGoal(AgentRecovery::claim($queued)['kind']==='choice'&&AgentRecovery::claim($queued)===null,'duplicate claim');
+        $work=$claim($queued);
+        S::event($work,'guide.applied',['version'=>1]);
+        S::event($work,'message.snapshot',['content'=>'草稿']);
+        $work=$save($work);
+        ensureGoal(!AgentRecovery::requeue($work),'same stage resumed twice');
+        S::event($work,$boundary,[]);
+        ensureGoal(!AgentRecovery::requeue($work),'old point revived by later progress');
+        $work=$save($claim($work));
+        ensureGoal(AgentRecovery::requeue($work),'new stage could not recover');
+        ensureGoal(AgentRecovery::claim(S::run(1,1,(int)$work['id']))['kind']==='choice','new point lost');
+        $work=$save($claim(S::run(1,1,(int)$work['id'])));
+        ensureGoal(!AgentRecovery::requeue($work),'second stage resumed twice');
+    }
+    // A blocked continuation is a request for input, not a running task.
+    // Preserve the dependency and never let an expired worker post twice.
+    $blocked=$claim($submit('资料已保存，后续要竖屏方案'));
+    AgentReplyService::begin($blocked);
+    $prefs=S::json(S::run(1,1,(int)$blocked['id'])['preferences']);
+    $prefs['_sequence']=['state'=>'continuing','first'=>'document','input_ids'=>[71],
+        'active'=>['title'=>'视频方案','tool_code'=>'aigc_video'],'pending'=>[],'completed'=>[],
+        'artifact_floor'=>71,'step_floor'=>0,'replies'=>[]];
+    S::update($blocked,['preferences'=>S::encode($prefs)]);
+    $finish=new ReflectionMethod(E::class,'finishBlocked');
+    $finish->invoke(null,$blocked,['parameter'=>'media'],'请确认比例。');
+    try {
+        $finish->invoke(null,$blocked,['parameter'=>'media'],'重复提示');
+        throw new LogicException('stale worker wrote a second receipt');
+    } catch (RuntimeException $e) {
+        ensureGoal(str_contains($e->getMessage(),'租约'),'unexpected worker rejection');
+    }
+    $saved=S::run(1,1,(int)$blocked['id']);
+    $sequence=S::json($saved['preferences'])['_sequence'];
+    ensureGoal($saved['status']==='success'&&$saved['reply']==='请确认比例。'
+        &&$sequence['state']==='needs_input'&&$sequence['input_ids']===[71],'lost blocked plan');
+    ensureGoal(S::owner('event',1,1)->where(['run_id'=>$blocked['id'],'event_type'=>'plan.unsupported'])->count()===1,
+        'duplicate conflict receipt');
     $missing=$submit('丢失的恢复点');
     S::event($missing,'checkpoint.queued',['point'=>0]);
     ensureGoal($tick($missing)['status']==='needs_review','missing checkpoint replay');

@@ -10,7 +10,7 @@ use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
 
-use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter};
+use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter,TaskPlanner};
 
 final class AgentExecutionService
 {
@@ -615,13 +615,32 @@ final class AgentExecutionService
         return '已保存 Word 文件「'.$receipt['title'].'」。';
     }
 
+    /** A rejected proposal has no output to advance the sequence. Commit the
+     * pause, explanation and receipt together so recovery cannot repeat one
+     * while losing the others. No provider work is done under this lock. */
+    private static function finishBlocked(array $run,array $issue,string $reply): void
+    {
+        Db::transaction(static function()use($run,$issue,$reply){
+            $current=self::checkpoint($run);
+            $preferences=AgentStore::json($current['preferences']);
+            if (!empty($preferences['_sequence'])) {
+                $preferences['_sequence']=TaskPlanner::advance($preferences['_sequence'],[]);
+                AgentStore::update($current,['preferences'=>AgentStore::encode($preferences)]);
+            }
+            AgentStore::event($current,'plan.unsupported',$issue);
+            AgentReplyService::publish($current,$reply,true);
+            self::finish($current,'success');
+        });
+    }
+
     /** A sealed decision can finish locally without another model call. */
     private static function applyDecision(array $run,array $choice): bool
     {
         $preferences=AgentStore::json($run['preferences']);
         $floor=(int)($preferences['_sequence']['step_floor']??0);
         if ($choice['action']==='redirect') {
-            AgentStore::event($run,'plan.unsupported',['tool'=>$choice['target'],'reason'=>'tool_scope']);
+            self::finishBlocked($run,['tool'=>$choice['target'],'reason'=>'tool_scope'],$choice['text']);
+            return true;
         }
         if ($choice['action']==='document') {
             $run=self::checkpoint($run);
@@ -653,10 +672,7 @@ final class AgentExecutionService
                 $payload=AgentDialogueDecision::proposal($run,$choice);
                 $receipt=self::propose($run,$payload,$choice['then']??[]);
             } catch (\InvalidArgumentException|OpenException $e) {
-                self::checkpoint($run);
-                AgentStore::event($run,'plan.unsupported',['parameter'=>'media']);
-                AgentReplyService::publish($run,$e->getMessage(),true);
-                self::finish($run,'success');
+                self::finishBlocked($run,['parameter'=>'media'],$e->getMessage());
                 return true;
             }
             if (empty($receipt['planned'])||($choice['action']==='draft'&&empty($receipt['requires_confirmation']))) {
@@ -723,9 +739,7 @@ final class AgentExecutionService
             if ($block) {
                 if (AgentGuidance::handoff($run,true)) return;
                 AgentReplyService::begin($run);
-                AgentStore::event($run,'plan.unsupported',array_diff_key($block,['reply'=>1]));
-                AgentReplyService::publish($run,$block['reply'],true);
-                self::finish($run,'success');
+                self::finishBlocked($run,array_diff_key($block,['reply'=>1]),$block['reply']);
                 return;
             }
         }
@@ -735,9 +749,7 @@ final class AgentExecutionService
             if ($conflict!==null) {
                 if (AgentGuidance::handoff($run,true)) return;
                 AgentReplyService::begin($run);
-                AgentStore::event($run,'plan.unsupported',['parameter'=>'quantity']);
-                AgentReplyService::publish($run,$conflict,true);
-                self::finish($run,'success');
+                self::finishBlocked($run,['parameter'=>'quantity'],$conflict);
                 return;
             }
         }
@@ -1105,9 +1117,7 @@ final class AgentExecutionService
             } catch (\InvalidArgumentException $e) {
                 if (!AgentPilot::active($preferences)) throw $e;
                 if (AgentGuidance::handoff($run,true)) return;
-                AgentStore::event($run,'plan.unsupported',['parameter'=>'media']);
-                AgentReplyService::publish($run,$e->getMessage(),true);
-                self::finish($run,'success');
+                self::finishBlocked($run,['parameter'=>'media'],$e->getMessage());
                 return;
             }
             if (!$explicitPreview) {

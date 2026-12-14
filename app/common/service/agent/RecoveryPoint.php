@@ -25,6 +25,14 @@ final class RecoveryPoint
         };
     }
 
+    /** A new worker, fresh lease or repeated snapshot is not progress.
+     * Allow another takeover only beyond a committed stage or read segment.
+     * This bounds retries by the actual work, with no reset on user edits. */
+    public static function advanced(int $point,int $lastResume,int $lastProgress): bool
+    {
+        return $point>0 && ($lastResume===0 || ($lastResume<$lastProgress && $lastProgress<$point));
+    }
+
     public static function scope(array $run): string
     {
         $prefs=json_decode($run['preferences'],true);
