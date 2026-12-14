@@ -78,36 +78,51 @@ final class AgentTopicService
         return self::freeze($run,$decision,$directReader,$plain);
     }
 
-    /** Only one recent, text-only thread can continue locally. No prior task,
-     * work product, attachment or cross-topic permission may hitch a ride. */
+    /** A single ordinary conversation needs no paid routing pass. Tool
+     * selection changes the permissions for this turn, not the user's words.
+     * Only unsubmitted, superseded drafts are allowed to travel as context. */
     private static function plainConversation(array $run,array $history): bool
     {
         $prefs=AgentStore::json($run['preferences']);
-        if (($prefs['_task_mode']??'')!=='pilot'||empty($prefs['_ppt_client'])||count($history)>10) return false;
-        $ids=[];$length=0;$topics=[];
+        if (!AgentDialogueDecision::supports($prefs)) return false;
+        $ids=[];$drafts=[];$roots=[];$substantive=[];$switched=false;
         foreach ($history as $row) {
             $p=AgentStore::json($row['preferences']);
-            if (($p['_task_mode']??'')!=='pilot'||!empty($p['_workspace'])||!empty($p['_sequence'])||
-                !empty($p['_presentation_v1'])||!empty($p['_guided'])||!empty($p['_ppt_options']['asset_ids'])||
-                !empty($p['_topic_focus']['file_ids'])||!empty(AgentStore::json($row['attachments']))||
-                ($p['_turn']['id']??'')!==($prefs['_turn']['id']??'')||($p['_topic']['decision']??'')==='clarify') return false;
+            if (!AgentDialogueDecision::supports($p)||!empty(AgentStore::json($row['attachments']))
+                ||($p['_topic']['decision']??'')==='clarify') return false;
             if ((int)$row['id']===(int)$run['id']) continue;
-            if ($row['phase']!=='chat'||empty($p['_topic'])) return false;
-            $help=AgentCapabilityQuery::target($row)!==null;
-            if ($row['status']!=='success'&& !($help&&$row['status']==='needs_review'&&$row['reply']==='')) return false;
-            // Old catalogue questions sometimes started independent topics. They carry no
-            // creative data. Do not pay to choose between them, or merge distinct real goals.
-            if (!$help&&!preg_match('/^(?:你好|您好|嗨|哈喽|hi|hello)[!！。.\s]*$/iu',trim($row['content']))) $topics[(int)$p['_topic']['root_run_id']]=true;
-            if (count($topics)>1) return false;
-            $length+=mb_strlen($row['content'])+mb_strlen($row['reply']);
-            if ($length>6000) return false;
-            $ids[]=(int)$row['id'];
+            if ($row['phase']!=='chat'||empty($p['_topic']['root_run_id'])) return false;
+            $switched=$switched||($p['_turn']['id']??'')!==($prefs['_turn']['id']??'');
+            $id=(int)$row['id'];
+            $root=(int)$p['_topic']['root_run_id'];
+            $roots[$root]=true;
+            if ($row['status']==='canceled') $drafts[$id]=false;
+            elseif ($row['status']!=='success'
+                && !($row['status']==='needs_review'&&$row['reply']===''&&AgentCapabilityQuery::target($row)!==null)) return false;
+            $ids[]=$id;
+            if (count($roots)>1&&$switched) return false;
         }
         if (!$ids) return false;
-        foreach (['step','artifact'] as $kind) {
-            if (AgentStore::owner($kind,(int)$run['tenant_id'],(int)$run['user_id'])->whereIn('run_id',$ids)->value('id')) return false;
+        // Legacy, purely informational threads can have independent roots. Do
+        // not join real topics; a tool switch never guesses across roots.
+        if (count($roots)>1) {
+            foreach ($history as $row) {
+                if ((int)$row['id']===(int)$run['id']||AgentCapabilityQuery::target($row)!==null) continue;
+                $substantive[self::state($row)['root_run_id']]=true;
+                if (count($substantive)>1) return false;
+            }
         }
-        return true;
+        $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+        if (AgentStore::owner('artifact',$t,$u)->whereIn('run_id',$ids)->value('id')) return false;
+        foreach (AgentStore::owner('step',$t,$u)->whereIn('run_id',$ids)->field('run_id,status,task_id,tool_code,prepared')->select() as $step) {
+            $id=(int)$step['run_id'];
+            if (!isset($drafts[$id])||$step['status']!=='proposed'||(int)$step['task_id']!==0
+                ||!AgentDialogueDecision::isMedia($step['tool_code'])) return false;
+            $saved=AgentStore::json($step['prepared']);
+            if (!empty($saved['inputs']['reference_images'])) return false;
+            $drafts[$id]=true;
+        }
+        return !in_array(false,$drafts,true);
     }
 
     public static function information(array $run): array

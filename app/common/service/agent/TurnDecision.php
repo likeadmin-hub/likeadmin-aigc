@@ -1,0 +1,61 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\agent;
+
+use InvalidArgumentException;
+use JsonException;
+
+/**
+ * A single decision made from the current conversation and a server-owned menu.
+ * This contract has no "execute" verb. A draft still goes through its domain
+ * validator and a separate confirmation. A handoff grants no new privileges.
+ */
+final class TurnDecision
+{
+    public function __construct(private array $offers, private array $handoffs = []) {}
+
+    public function menu(): array
+    {
+        return ['drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs)];
+    }
+
+    /** Use the entire final object only. Never interpret free text, a stream
+     * fragment, an assistant example or an assistant-supplied tool definition. */
+    public function decode(string $content): array
+    {
+        try {
+            $value=json_decode(trim($content),false,32,JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw new InvalidArgumentException('回复格式不完整，未提交任何任务。请重新发送这条消息。',0,$e);
+        }
+        if (!$value instanceof \stdClass) throw self::invalid();
+        $object=(array)$value;
+        $action=$object['action']??null;
+        $keys=match ($action) {
+            'reply','clarify'=>['action','text'],
+            'draft'=>['action','tool','title','parameters'],
+            'handoff'=>['action','target'],
+            default=>throw self::invalid()
+        };
+        if (count($object)!==count($keys)||array_diff($keys,array_keys($object))) throw self::invalid();
+        foreach ($keys as $key) {
+            if ($key==='parameters') continue;
+            if (!is_string($object[$key])||trim($object[$key])==='') throw self::invalid();
+        }
+        if ($action==='handoff'&&!in_array($object['target'],$this->handoffs,true)) throw self::invalid();
+        if ($action==='draft') {
+            if (!isset($this->offers[$object['tool']])||!($object['parameters'] instanceof \stdClass)
+                ||mb_strlen($object['title'])>120) throw self::invalid();
+            $params=(array)$object['parameters'];
+            if (!$params||array_diff_key($params,$this->offers[$object['tool']]['fields'])) throw self::invalid();
+            foreach ($params as $param) if (!is_scalar($param)) throw self::invalid();
+            $object['parameters']=$params;
+        }
+        return $object;
+    }
+
+    private static function invalid(): InvalidArgumentException
+    {
+        return new InvalidArgumentException('无法核实这次回复或操作范围，未创建也未提交任务。');
+    }
+}

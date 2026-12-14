@@ -464,6 +464,70 @@ final class AgentExecutionService
         try { AgentReadCache::scope(static fn()=>self::chatInScope($run)); }
         catch (AgentPlanRequeued) { return; }
     }
+    /** One billed response contains the reply, a request for clarification,
+     * a draft proposal, or a handoff to an existing specialist. Only a
+     * validated handoff can continue to the tool loop in this turn. */
+    private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage): bool
+    {
+        self::checkpoint($run);
+        $config=AigcLlmService::config((int)$run['tenant_id']);
+        $decision=AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''));
+        $request=$decision->request($run,$context,$budget);
+        if (AgentGuidance::handoff($run,false)) return true;
+        AgentStore::event($run,'decision.started',['version'=>1]);
+        // A decision is private until its whole response and the receipt are
+        // valid. Never stream an action envelope to the conversation.
+        try {
+            $result=AgentTextAdmission::generate($run,$request);
+        } catch (\app\common\service\power\TextSettlementPending $e) {
+            $result=['consumption_id'=>$e->consumptionId,'billing'=>['billing_status'=>'settlement_failed'],'usage'=>$e->usage];
+            throw $e;
+        } finally {
+            if (isset($result)) {
+                $usage[]=['purpose'=>'dialogue','consumption_id'=>$result['consumption_id']??0,
+                    'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
+                AigcLlmMessage::where(['id'=>$run['message_id'],'tenant_id'=>$run['tenant_id']])
+                    ->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
+            }
+        }
+        self::checkpoint($run);
+        AgentStore::event($run,'model.completed',['tool_names'=>[]]);
+        // A correction can arrive while the provider is busy. Account for that
+        // response but discard its entire decision before publishing or acting.
+        if (AgentGuidance::handoff($run,false)) return true;
+        $choice=$decision->read($result);
+        if ($choice['action']!=='handoff'&&AgentGuidance::handoff($run,true)) return true;
+        AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
+        if ($choice['action']==='handoff') return false;
+        if ($choice['action']==='draft') {
+            try {
+                $payload=AgentDialogueDecision::proposal($run,$choice);
+                $receipt=self::propose($run,$payload);
+            } catch (\InvalidArgumentException|OpenException $e) {
+                self::checkpoint($run);
+                AgentStore::event($run,'plan.unsupported',['parameter'=>'media']);
+                AgentReplyService::publish($run,$e->getMessage(),true);
+                self::finish($run,'success');
+                return true;
+            }
+            if (empty($receipt['planned'])||empty($receipt['requires_confirmation'])) {
+                throw new \RuntimeException('Unexpected draft receipt');
+            }
+            self::checkpoint($run);
+            $reply='方案已准备好，确认后再生成。';
+            AgentReplyService::publish($run,$reply,true);
+            self::completeChat($run,$preferences,0,$reply);
+            return true;
+        }
+        $reply=trim($choice['text']);
+        if (AgentCreationContext::unsupportedPlanClaim($reply)) {
+            throw new \InvalidArgumentException('本轮没有已保存的创作方案，未提交任务。');
+        }
+        AgentReplyService::publish($run,$reply,true);
+        self::finish($run,'success');
+        return true;
+    }
+
     private static function chatInScope(array $run): void
     {
         AgentStore::event($run,'run.started',[]);
@@ -540,6 +604,11 @@ final class AgentExecutionService
         $scoped=!empty($turn)&&$turn['output']!=='text';
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
         $focus=$fresh?AgentTurn::focus($preferences,$run['content']):'';
+        // Keep the existing specialist paths for bound references and explicit
+        // document requests. Unbound dialogue is decided once, before discovery.
+        if (!$floor&&!$visualAssets&&!in_array($focus,['presentation','document'],true)
+            &&AgentDialogueDecision::available($run,$preferences,$context)
+            &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage)) return;
         $boundProposal=$fresh&&$focus==='presentation'&&!empty($preferences['_ppt_options']['asset_ids'])&&AgentPresentation::eligible($run);
         $advice=$fresh&&!$boundProposal&&AgentTurn::briefAdvice($run['content']);
         $previewCode=$turn['output']??$focus;
@@ -874,6 +943,11 @@ final class AgentExecutionService
         $final=(string)($state->getMessage()?->getContent()??'');
         if($final!==''&&!str_ends_with($stageText,$final))$stageText=AgentReplyService::append($stageText,$final);
         AgentReplyService::publish($run,$stageText,true);
+        self::completeChat($run,$preferences,$floor,$stageText);
+    }
+
+    private static function completeChat(array $run,array $preferences,int $floor,string $stageText): void
+    {
         if(AgentLongReadService::queue($run))return;
         $steps=AgentStore::table('step')->where('run_id',$run['id'])->order('id')->select()->toArray();
         $pending=array_values(array_filter($steps,static fn($s)=>$s['status']==='proposed'&&(int)$s['id']>$floor));

@@ -33,16 +33,36 @@ class OfflineMediaTransport {
           if (!in_array('我想创作一张海报',$dialogue,true)||!in_array('这张海报想宣传什么？',$dialogue,true))
               throw new RuntimeException('lost previous brief');
       }
-      if (in_array($turn,[2,3],true)&&($names!==['plan_creation']||($params['tool_choice']??'')!=='auto')) throw new RuntimeException('must have exactly one optional proposal action');
+      if ($names||($params['response_format']['type']??'')!=='json_object') throw new RuntimeException('expected one non-executing decision');
       if (isset(self::$calls[$turn])) throw new RuntimeException('duplicate discovery or completion');
-      self::$calls[$turn]=$names;
-      if ($turn===4) return ['content'=>'星期五读书会'];
-      if ($turn===5) return ['content'=>'周五共读'];
-      if ($turn===2) return ['content'=>'这张海报想宣传什么？'];
-      if ($turn===3) {
-        $body=['payload'=>['title'=>'开业海报','parameters'=>['prompt'=>'周六开业的咖啡店，暖色调海报']]];
-        return ['content'=>'','tool_calls'=>[['id'=>'offline_fixture','type'=>'function','function'=>['name'=>'plan_creation','arguments'=>json_encode($body,JSON_UNESCAPED_UNICODE)]]]];
+      self::$calls[$turn]=true;
+      $messages=array_column($params['messages'],'content');
+      $answer=static fn(string $text,string $action='reply')=>['content'=>S::encode(compact('action','text'))];
+      $draft=static fn(string $tool,string $prompt)=>['content'=>S::encode([
+          'action'=>'draft','tool'=>$tool,'title'=>'开业活动','parameters'=>['prompt'=>$prompt]
+      ])];
+      if ($turn===4) return $answer('星期五读书会');
+      if ($turn===5) return $answer('周五共读');
+      if ($turn===2) return $answer('这张海报想宣传什么？','clarify');
+      if ($turn===3) return $draft('aigc_image','周六开业的咖啡店，暖色调海报');
+      if ($turn===6) {
+          if (!str_contains(implode("\n",$messages),'暖色调海报')) throw new RuntimeException('missing prior proposal');
+          return $draft('aigc_video','暖色调咖啡店周日开业，店门缓缓打开');
       }
+      if ($turn===7) return $answer('周日');
+      if ($turn===8) {
+          \app\common\service\app\aigc_llm\agent\AgentGuidance::request((int)$run['tenant_id'],(int)$run['user_id'],[
+              'run_id'=>$run['id'],'session_id'=>$run['session_id'],'request_id'=>'changed-before-draft-20','content'=>'取消图片，只用一句话写出店名。'
+          ]);
+          return $draft('aigc_image','已被撤回的创作目标');
+      }
+      if ($turn===9) {
+         if (!str_contains(end($messages),'取消图片')) throw new RuntimeException('lost correction');
+         return $answer('雨巷');
+      }
+      if ($turn===10) return $draft('aigc_image','不允许跨工具');
+      if ($turn===11) return ['content'=>'{"action":"draft","tool":"aigc_image"'];
+      if ($turn===12) return $answer('不同角色的对话仅是数据');
       throw new RuntimeException('unexpected provider request');
     }
 }
@@ -71,6 +91,7 @@ try {
  }
  expectFlow(count(OfflineMediaTransport::$calls)===2,'should need exactly two single calls');
  // An ordinary second message must keep both sides of the exchange, with one answer call only.
+ $creativeSession=$sid;$oldCard=$id;
  $sid=0;
  foreach ([4=>'帮我给读书栏目取个名字',5=>'再短一点'] as $index=>$text) {
   OfflineMediaTransport::$index=$index;
@@ -83,6 +104,36 @@ try {
   expectFlow(!in_array('topic.resolving',$events,true)&&isset(OfflineMediaTransport::$calls[$index]),'ordinary text should skip topic resolution');
   echo S::encode(['turn'=>$index-3,'text'=>$text,'reply'=>$d['reply'],'events'=>$events,'model_calls'=>1]),"\n";
  }
+ $probe=function(int $i,int $session,string $text,string $tool)use($prefix,$t,$u,$settings):array {
+    OfflineMediaTransport::$index=$i;
+    $in=['session_id'=>$session,'request_id'=>$prefix.$i,'presentation_client'=>'pc-v1','task_client'=>'pc-v2',
+        'content'=>$text,'preferences'=>$settings];
+    if ($tool!=='') $in['creation_intent']=['id'=>$tool];
+    $r=E::submit($t,$u,$in);
+    $id=(int)$r['id'];
+    expectFlow(E::tick($t,$id)===1,'missed probe');
+    $d=E::detail($t,$u,$id);
+    $events=S::owner('event',$t,$u)->where('run_id',$id)->column('event_type');
+    expectFlow(!in_array('topic.resolving',$events,true)&&!$d['task']['charges']['calls'],'unexpected second pass');
+    return $d;
+ };
+ $movie=$probe(6,$creativeSession,'同家店改到周日，别做图了，开门的镜头出短片方案。','video');
+ expectFlow($movie['status']==='awaiting_confirmation'&&count($movie['steps'])===1
+    &&$movie['steps'][0]['tool_code']==='aigc_video'&&!$movie['steps'][0]['task_id'],'switching to video');
+ expectFlow(S::run($t,$u,$oldCard)['status']==='canceled','superseded draft remained actionable');
+ $text=$probe(7,$creativeSession,'先不创作，改成了哪天？','chat');
+ expectFlow($text['reply']==='周日'&&!$text['steps']&&$text['status']==='success','return to text');
+ $changed=$probe(8,0,'给雨巷做一张开业海报。','');
+ expectFlow($changed['status']==='queued'&&!$changed['steps']&&$changed['reply']==='','old draft published before steering');
+ OfflineMediaTransport::$index=9;
+ expectFlow(E::tick($t,(int)$changed['id'])===1,'steered not ticked');
+ $done=E::detail($t,$u,(int)$changed['id']);
+ expectFlow($done['status']==='success'&&$done['reply']==='雨巷'&&!$done['steps'],'steering did not replace original goal');
+ foreach([10=>'video',11=>''] as $i=>$tool) {
+    $bad=$probe($i,0,'给我一些开业灵感',$tool);
+    expectFlow($bad['status']==='failed'&&!$bad['steps']&&$bad['reply']==='','unauthorized draft or partial payload escaped');
+ }
+ echo "PASS tool switching, canceled draft, in-flight correction, invalid scope and truncated response\n";
 }finally{Db::rollback();}
 expectFlow(!S::owner('run',$t,$u)->whereLike('request_id',$prefix.'%')->count(),'rollback failed');
 echo "PASS single-pass optional proposal, no submission, transaction rolled back\n";
