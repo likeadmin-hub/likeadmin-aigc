@@ -43,7 +43,7 @@ final class AgentDecisionFunctions
             $fields = [];
             foreach ($offer['fields'] as $key=>$spec) {
                 $fields[$key] = is_array($spec)
-                    ? ['type'=>gettype(reset($spec)), 'enum'=>array_values($spec)]
+                    ? ['type'=>is_float(reset($spec))?'number':gettype(reset($spec)), 'enum'=>array_values($spec)]
                     : ['type'=>$spec];
                 if ($key==='prompt') $fields[$key]['description']='给创作模型的完整指令，不含答复、说明或参数表。';
                 if ($key==='ratio') $fields[$key]['description']='有画幅要求时必须填，如方形 1:1。';
@@ -57,8 +57,8 @@ final class AgentDecisionFunctions
                 DecisionTools::object(['summary'=>$text]+$common, ['title','parameters']),
                 ['action'=>'draft','tool'=>$code]);
             if (in_array('create',$menu['actions'],true)) {
-                $tools->register('create_'.$code, '仅当用户明确授权现在直接制作'.$title.'时提交。'.$hint,
-                    DecisionTools::object($common,['title','parameters']), ['action'=>'create','tool'=>$code]);
+                $tools->register('create_'.$code, '仅当用户明确授权现在直接制作'.$title.'时提交。authorization 逐字引用本轮用户要求立即执行的完整分句，不能截掉否定或条件。'.$hint,
+                    DecisionTools::object(['authorization'=>$text]+$common,['title','parameters']), ['action'=>'create','tool'=>$code]);
             }
         }
         if ($menu['suggest_only']) {

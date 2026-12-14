@@ -80,7 +80,14 @@ final class DecisionTools
             throw self::invalid();
         }
         self::validate($args, $this->functions[$name]['parameters']);
-        return $menu->accept((object)($this->bindings[$name] + (array)$args));
+        $decision=$this->bindings[$name] + (array)$args;
+        if ($decision['action']==='create') {
+            // An incomplete or unsupported authorization can still yield an
+            // editable proposal. Never pass a citation to a media provider.
+            if (!$menu->citesRequest($decision['authorization']??'')) $decision['action']='draft';
+            unset($decision['authorization']);
+        }
+        return $menu->accept((object)$decision);
     }
 
     /** Strict subset used by our native functions. No coercion from model

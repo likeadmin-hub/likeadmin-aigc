@@ -17,6 +17,22 @@ final class TurnDecision
         private array $followups = [], private bool $document = false, private bool $continuity = false,
         private string $revising = '', private ?string $userRequest = null) {}
 
+    /**
+     * Supporting evidence for an automatic action, never a grant on its own.
+     * A substring taken out of a negative clause must not pass as a citation.
+     * Only the current human turn can supply it, never an asset or a past turn.
+     */
+    public function citesRequest(string $quote): bool
+    {
+        $quote=trim($quote);
+        if (!$this->automatic || $quote==='' || $this->userRequest===null) return false;
+        $boundary='[\r\n。！？；，,;!?]';
+        $clause=preg_replace('/'.$boundary.'+\z/u','',$quote);
+        if ($clause==='' || $clause===null || !str_contains($this->userRequest,$clause)) return false;
+        return preg_match('/(?:\A|'.$boundary.')\h*'.preg_quote($clause,'/').'\h*(?:\z|'.$boundary.')/u',
+            $this->userRequest)===1;
+    }
+
     public function menu(): array
     {
         $actions=['reply','clarify'];

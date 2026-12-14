@@ -142,7 +142,7 @@ final class AgentDialogueDecision
         $then=$general||$changes!==''?array_keys($offers):[];
         if ($document&&($general||$changes!=='')) $then[]='document';
         $menu=new TurnDecision($offers,$handoffs,$redirects,($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active,
-            $then,$document,true,$changes!==''?$active['tool_code']:'',$run['content']);
+            $then,$document,true,$changes!==''?$active['tool_code']:'',$latest);
         if ($native) {
             $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']));
             $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='');

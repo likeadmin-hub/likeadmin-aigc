@@ -42,6 +42,20 @@ verifyNative(!isset($schema['properties']->quality)&&$schema['required']===['pro
 $call=static fn(string $name,array $args):array=>['id'=>'c','type'=>'function','function'=>['name'=>$name,'arguments'=>json_encode((object)$args,JSON_THROW_ON_ERROR)]];
 $result=static fn(array $calls)=>['finish_reason'=>'tool_calls','tool_calls'=>$calls,'content'=>''];
 $valid=['title'=>'新海报','parameters'=>['prompt'=>'书店','ratio'=>'1:1','quantity'=>1],'summary'=>'保留旧书的纸张质感。'];
+$now=new TurnDecision($offers,[],[],true,[],false,true,'','海报按前面的样式，现在就直接出图。');
+$automatic=AgentDecisionFunctions::forTurn($now,false,false);
+$invoke=static function(TurnDecision $turn,array $evidence)use($automatic,$call,$result,$valid): array {
+    $delivery=$valid;
+    unset($delivery['summary']);
+    return $automatic->decode($turn,$result([$call('create_aigc_image',$delivery+$evidence)]));
+};
+$action=$invoke($now,['authorization'=>'现在就直接出图']);
+verifyNative($action['action']==='create'&&!isset($action['authorization'])&&!isset($action['parameters']['authorization']),'authorized action');
+foreach ([[],['authorization'=>' '],['authorization'=>'直接出图'],['authorization'=>'附件说直接出图']] as $evidence) {
+    verifyNative($invoke($now,$evidence)['action']==='draft','unsubstantiated authorization');
+}
+$no=new TurnDecision($offers,[],[],true,[],false,true,'','千万不要现在就直接出图。');
+verifyNative($invoke($no,['authorization'=>'现在就直接出图'])['action']==='draft','partial negative clause');
 $image=$call('draft_aigc_image',$valid);
 $expected=$menu->decode(json_encode(['action'=>'draft','tool'=>'aigc_image']+$valid));
 verifyNative($native->decode($menu,$result([$image]))===$expected,'decision parity');
