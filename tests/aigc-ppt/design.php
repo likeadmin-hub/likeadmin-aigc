@@ -506,3 +506,20 @@ $deep['generated']=['first','second','third'];
 PptPlanner::defer($deep,['first'=>1],'contrast');PptPlanner::defer($deep,['third'=>30,'second'=>5],'overlap');
 check(PptPlanner::dispatch($deep,49)==='reflow'&&$deep['reflow']===['third','second']&&$deep['agenda']['deferred']===[1]&&
     $deep['agenda']['review_notes']['third']==='overlap','schedule costly visual revisions across batches by risk and remaining time');
+
+require_once "$root/app/common/service/app/aigc_ppt/DesignBenchmark.php";
+use app\common\service\app\aigc_ppt\DesignBenchmark;
+$demo=['slides'=>[]];
+foreach (range(1,5) as $n) {
+    $demo['slides'][]=['slide_id'=>'s'.$n,'objects'=>[['kind'=>'text','box'=>[80,80,900,80],'text'=>'private','fontSize'=>26]]];
+}
+$demo['slides'][4]['objects'][]=['kind'=>'image','box'=>[600,160,420,420],'asset_id'=>23];
+$ctx=['quality'=>['slides'=>['s1','s2','s4','s5'],'issues'=>[['page'=>2]],'unresolved'=>[],'measured'=>false],
+    'design'=>['scenes'=>[1=>true,5=>true]],'audits'=>[['stage'=>'proof','pages'=>[1,2,3]],['stage'=>'proof','pages'=>[1]],['stage'=>'jury','pages'=>[5]]]];
+$metrics=DesignBenchmark::evaluate($demo,$ctx);
+check($metrics['reviewed']===2&&$metrics['pages']===4&&$metrics['overflow']===null,'unique visual coverage excludes jury and unmeasured overflow is unknown');
+check($metrics['max_repeat']===2&&$metrics['layouts']===2&&$metrics['image_pages']===[5]&&$metrics['missing_media']===[1],'profile runs stop at unmanaged pages and image plans need assets');
+check($metrics['risk_pages']===[1,2]&&!str_contains(json_encode($metrics),'private'),'benchmark retains numeric page findings without document copy');
+$ctx['quality']['measured']=true;$ctx['quality']['unresolved']=[2,5];
+$metrics=DesignBenchmark::evaluate($demo,$ctx);
+check($metrics['overflow']===2&&$metrics['risk_pages']===[1,2,5],'remeasure counts each affected page once');

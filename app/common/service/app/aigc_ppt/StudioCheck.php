@@ -104,6 +104,7 @@ final class StudioCheck
         if ($changed) self::save($book,$doc);
         $c['quality']=['revision'=>(int)$book['revision'],'slides'=>$pages,'repaired'=>array_sum($counts),
             'issues'=>self::issues($doc,$pages,$c['constraints']??[],$c['page_constraints']??[]),'measured'=>false,'fitted'=>0,'unresolved'=>[]];
+        $c['quality']['benchmark']=DesignBenchmark::evaluate($doc,$c);
     }
 
     private static function save(array &$book,array $doc): void
@@ -153,5 +154,6 @@ final class StudioCheck
         $q['revision']=(int)$book['revision'];
         $q['measured']=true;
         $ctx['quality']=$q;
+        $ctx['quality']['benchmark']=DesignBenchmark::evaluate($book['document'],$ctx);
     }
 }
