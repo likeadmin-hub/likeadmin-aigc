@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\app\aigc_ppt\{DesignBenchmark,Projects};
+use app\common\service\app\aigc_ppt\{DesignBenchmark,Projects,StudioCheck};
 use think\facade\Db;
 
 // Trusted local operator only. STDIN carries ownership and project ids. STDOUT contains metrics only.
@@ -48,6 +48,8 @@ try {
             throw new InvalidArgumentException();
         }
         $current=($r['state']??'')==='done'&&($q['revision']??-1)==$b['revision']&&count($b['document']['slides'])===$pages;
+        // Re-evaluate current structural rules in memory, keeping recorded review and browser results.
+        if ($current) $c['quality']['issues']=StudioCheck::issues($b['document'],$q['slides'],$c['constraints']??[],$c['page_constraints']??[]);
         $metrics=$current?DesignBenchmark::evaluate($b['document'],$c):null;
         $failures=$metrics?DesignBenchmark::regressions($metrics,$old,$pages,$images,$review):['not_current'];
         $report['cases'][$name]=['target'=>$target,'metrics'=>$metrics,'failures'=>$failures];

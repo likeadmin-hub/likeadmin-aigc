@@ -585,3 +585,19 @@ check(DesignDirector::rescueCopy($trial,$approved,['intent'=>'statement'])===3&&
     $trial['objects'][2]['box'][0]+$trial['objects'][2]['box'][2]/2==240,'enlarge sparse captions on their original axes without redrawing the diagram');
 $axis['objects'][2]['locked']=true;
 check(!DesignDirector::rescueCopy($axis,$approved,['intent'=>'statement']),'never expand a protected label');
+
+$closing=['title'=>'离开前','summary'=>'写下交接要点'];
+$baseClosing=['background'=>'#ffffff','objects'=>[
+    ['kind'=>'text','name'=>'heading','box'=>[64,48,1120,90],'fontSize'=>56,'text'=>$closing['title']],
+    ['kind'=>'text','box'=>[64,648,1120,72],'fontSize'=>36,'text'=>$closing['summary']],
+    ['kind'=>'shape','box'=>[120,160,4,480]],
+]];
+foreach ([160,320,480] as $y) $baseClosing['objects'][]=['kind'=>'shape','geometry'=>'ellipse','box'=>[114,$y,16,16]];
+$alt=$baseClosing;
+check(in_array('时间轴节点缺少对应内容',DesignReview::signals($alt),true)&&
+    DesignDirector::rescueCopy($alt,$closing,['intent'=>'action'])===5&&count($alt['objects'])===2&&
+    array_column($alt['objects'],'text')===array_values($closing),'identify an empty timeline and emphasize the approved closing action');
+$alt=$baseClosing;$alt['objects'][2]['manual_fields']=['fill'];
+check(!DesignDirector::rescueCopy($alt,$closing,['intent'=>'action']),'leave manually edited step graphics alone');
+$alt=$baseClosing;$alt['objects'][1]['box'][1]=300;
+check(!DesignDirector::emptySteps($alt),'keep labels inside the diagram band');

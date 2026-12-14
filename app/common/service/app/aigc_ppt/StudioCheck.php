@@ -71,7 +71,7 @@ final class StudioCheck
         return $count;
     }
 
-    private static function issues(array $doc,array $pages,array $constraints,array $perPage=[]): array
+    public static function issues(array $doc,array $pages,array $constraints,array $perPage=[]): array
     {
         $issues=[];
         foreach ($doc['slides'] as $i=>$s) {

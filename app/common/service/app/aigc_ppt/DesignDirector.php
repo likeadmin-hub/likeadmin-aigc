@@ -347,6 +347,34 @@ final class DesignDirector
         return $changed;
     }
 
+    /** A retained step graphic on a two-line slide must not suggest missing content.
+     * Only match an isolated spine and aligned markers between two text bands. */
+    public static function emptySteps(array $slide): array
+    {
+        $nodes=$dots=$text=[];
+        $line=null;
+        foreach ($slide['objects'] as $i=>$o) {
+            [$x,$y,$w,$h]=$o['box'];
+            if ($o['kind']==='text') { $text[]=$o;continue; }
+            if ($o['kind']!=='shape'||isset($o['points'])||!empty($o['name'])||!empty($o['source'])||!empty($o['rotation'])) return [];
+            if (($o['geometry']??'')==='ellipse'&&$w<=32&&$h<=32) {
+                $dots[]=[$x+$w/2,$y+$h/2];
+            } elseif (($o['geometry']??'rect')==='rect') {
+                if ($w>=900&&$y>=560) continue;
+                if ($line||$w>8||$h<250) return [];
+                $line=[$x+$w/2,$y,$y+$h];
+            } else return [];
+            $nodes[]=$i;
+        }
+        if (!$line||count($dots)<3||count($text)!==2||max(array_column($dots,1))-min(array_column($dots,1))<160) return [];
+        foreach ($dots as [$x,$y]) if (abs($x-$line[0])>5||$y<$line[1]-16||$y>$line[2]+16) return [];
+        foreach ($text as $o) {
+            [, $y,,$h]=$o['box'];
+            if (($o['name']??'')==='heading'?$y+$h>$line[1]:$y<$line[2]) return [];
+        }
+        return $nodes;
+    }
+
     /** Keep axis markers, paths and labels in register when captions are too small. */
     private static function enlargeCaptions(array &$slide,array $rules): int
     {
@@ -395,6 +423,25 @@ final class DesignDirector
     {
         if (!isset($page['title'],$page['summary'])||!empty($page['rows'])||!empty($rules['fixed_size'])||!empty($rules['fixed_column'])||
             !empty($rules['requested_style'])||!in_array($rules['intent']??'', ['statement','comparison','action'],true)) return 0;
+        if (empty($page['blocks'])&&($rules['intent']??'')==='action'&&($steps=self::emptySteps($slide))) {
+            $trial=$slide;
+            foreach ($slide['objects'] as $i=>$o) {
+                if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['rotation'])||!empty($o['group'])||!empty($o['source'])) return 0;
+                if (in_array($i,$steps,true)) unset($trial['objects'][$i]);
+                if ($o['kind']!=='text') continue;
+                if (($o['name']??'')==='heading') {
+                    if ($o['text']!==$page['title']||$o['box'][1]+$o['box'][3]>200) return 0;
+                    $o['box']=[72,236,1136,200];$o['align']='center';$o['fontSize']=88;
+                    ArtDirection::fitText($o);
+                    if ($o['fontSize']<56) return 0;
+                    $trial['objects'][$i]=$o;
+                } elseif ($o['text']!==$page['summary']||$o['box'][1]<480) return 0;
+            }
+            $trial['objects']=array_values($trial['objects']);
+            if (DesignReview::signals($trial,$rules)||DesignReview::rank([$slide,$trial],$rules,0)!==1) return 0;
+            $slide=$trial;
+            return count($steps)+1;
+        }
         $signals=DesignReview::signals($slide,$rules);
         if (!array_intersect($signals,['多处正文过小','主要信息占用空间过小','内容全部集中在上半页','大面积色块缺少内容'])) return 0;
         if ($n=self::enlargeCaptions($slide,$rules)) return $n;
