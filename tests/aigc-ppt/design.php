@@ -558,3 +558,18 @@ check(ModelPolicy::estimate(['design_advice'=>true]+$calc,1,0)['total_user_price
 $demo['slides'][1]['objects'][0]['box']=[100,500,900,80];
 check(DesignBenchmark::evaluate($demo,$ctx)['max_repeat']===1,'distinguish similar copy counts in separate layout bands');
 check(DesignBenchmark::regressions(['review_interrupted'=>true]+$pass,$pass,4,0,false)===['review_interrupted'],'catch an interrupted review even after full initial coverage');
+
+$approved=['title'=>'标题','summary'=>'结论','blocks'=>['观察','猜想']];
+$short=['background'=>'#ffffff','objects'=>[]];
+foreach (CreativeDirection::copy($approved) as $key=>$text) {
+    $short['objects'][]=['object_id'=>$key,'kind'=>'text','name'=>$key==='title'?'heading':'','box'=>[60,40+55*count($short['objects']),200,44],'fontSize'=>18,'text'=>$text];
+}
+$copy=$short;
+check(DesignDirector::rescueCopy($copy,$approved,['intent'=>'comparison'])===4&&
+    array_column($short['objects'],'object_id')===array_column($copy['objects'],'object_id')&&
+    array_column($short['objects'],'text')===array_column($copy['objects'],'text')&&
+    !DesignDirector::rescueCopy($copy,$approved,['intent'=>'comparison']),'recover sparse text exactly once without changing copy or identity');
+foreach ([['kind'=>'shape','name'=>'配图'],['kind'=>'image'],['kind'=>'shape','manual_fields'=>['box']],['kind'=>'shape','name'=>'数据'],['kind'=>'shape','geometry'=>'ellipse'],['kind'=>'text','locked'=>true,'text'=>'观察']] as $o) {
+    $trial=$short;$trial['objects'][]=$o+['box'=>[600,450,120,120]];
+    check(!DesignDirector::rescueCopy($trial,$approved,['intent'=>'comparison']),'local reading alternative preserves protected material');
+}

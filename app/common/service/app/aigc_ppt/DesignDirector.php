@@ -347,6 +347,56 @@ final class DesignDirector
         return $changed;
     }
 
+    /** Last-resort reading layout for generated text and simple decoration only.
+     * Keep the approved order, text object identities, notes, palette and heading. */
+    public static function rescueCopy(array &$slide,array $page,array $rules): int
+    {
+        if (!isset($page['title'],$page['summary'])||!empty($page['rows'])||!empty($rules['fixed_size'])||!empty($rules['fixed_column'])||
+            !empty($rules['requested_style'])||!in_array($rules['intent']??'', ['statement','comparison','action'],true)) return 0;
+        $signals=DesignReview::signals($slide,$rules);
+        if (!array_intersect($signals,['多处正文过小','主要信息占用空间过小','内容全部集中在上半页','大面积色块缺少内容'])) return 0;
+        $pending=CreativeDirection::copy($page);
+        $items=[];$marks=0;
+        foreach ($slide['objects'] as $o) {
+            foreach (['locked','manual_fields','source','points','rotation','group'] as $key) if (!empty($o[$key])) return 0;
+            if ($o['kind']==='shape'&&empty($o['name'])&&empty($o['text'])) {
+                if (++$marks>6) return 0;
+                [,,$w,$h]=$o['box'];
+                // Retain diagrams, large backgrounds and non-uniform bars.
+                if (($o['geometry']??'rect')==='rect'&&min($w,$h)>12&&($w<420||$w*$h>1280*720*.4)) return 0;
+                if (!in_array($o['geometry']??'rect',['rect','ellipse'],true)) return 0;
+                if (($o['geometry']??'')==='ellipse'&&(max($w,$h)>40||$w!==$h)) return 0;
+                continue;
+            }
+            if ($o['kind']!=='text') return 0;
+            $key=array_search($o['text'],$pending,true);
+            if ($key===false) return 0;
+            $items[$key]=$o;
+            unset($pending[$key]);
+        }
+        $n=count($items)-2;
+        if ($pending||$n<2||$n>5||!isset($items['title'],$items['summary'])||($items['title']['name']??'')!=='heading') return 0;
+        $trial=$slide;$trial['objects']=[];
+        $step=(int)floor(462/$n);
+        foreach (array_keys(CreativeDirection::copy($page)) as $i=>$key) {
+            $o=$items[$key];
+            $o['align']='left';
+            $o['box']=match($i) {
+                0=>[72,62,1136,106],1=>[74,224,422,340],default=>[564,202+($i-2)*$step,636,$step-20]
+            };
+            if ($n===2&&$i) $o['box']=$i===1?[74,212,1110,118]:[74+($i-2)*578,380,528,240];
+            $o['fontSize']=match($i) {0=>64,1=>42,default=>34};
+            if ($i<2) $o['bold']=true;
+            ArtDirection::fitText($o);
+            if ($o['fontSize']<($i===0?46:26)) return 0;
+            $trial['objects'][]=$o;
+        }
+        StudioCheck::repair($trial,$rules);
+        if (DesignReview::signals($trial,$rules)||DesignReview::rank([$slide,$trial],$rules,0)!==1) return 0;
+        $slide=$trial;
+        return count($items);
+    }
+
     public static function profile(array $s): array
     {
         $title=0;$body=[];$columns=[];$media=[];$right=$bottom=0;$left=1280;$top=720;

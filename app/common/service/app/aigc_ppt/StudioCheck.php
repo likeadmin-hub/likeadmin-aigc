@@ -130,7 +130,12 @@ final class StudioCheck
             if (!in_array($id,$c['generated'],true)) continue;
             $pages[]=$id;
             $rules=$c['page_constraints'][$id]??$c['constraints']??[];
-            if ($n=DesignReview::style($s,$rules)+self::repair($s,$rules)) {
+            $n=DesignReview::style($s,$rules)+self::repair($s,$rules);
+            $index=array_search($id,$c['generated'],true);
+            if ($index!==false&&empty(WorkPlan::task($c,$index+1)['layout_updates'])) {
+                $n+=DesignDirector::rescueCopy($s,$c['plan'][$index]??[],$rules);
+            }
+            if ($n) {
                 $counts[$id]=($counts[$id]??0)+$n;
                 $doc['slides'][$i]=$s;
                 $changed=true;
