@@ -89,3 +89,18 @@ $candidates=[['key'=>'a','title'=>'夜读'],['key'=>'b','title'=>'夜读'],['key
 invalid(fn()=>AgentPresentation::sourceKey($candidates,'读取《夜读》文稿第2页'),'same title is ambiguous');
 verify(AgentPresentation::sourceKey($candidates,'根据《咖啡》文稿做一张海报')==='c','select named older project');
 verify(AgentPresentation::sourceKey($candidates,'根据最新文稿做海报')==='a','latest refers to topic order');
+
+$limits=['max_pages'=>30,'max_new_images'=>5];
+verify(AgentTurn::specification('用32页制作一份活动课件。',$limits)['reason']==='page_limit','check live page maximum before planning');
+verify(AgentTurn::specification('为10页活动演示新生成8张配图。',$limits)['reason']==='image_limit','bound the number of newly generated illustrations');
+verify(AgentTurn::specification('做一份3页PPT。第 32 页是参考资料，使用8张上传图片。',$limits)===null,'a source page or upload is not a new order');
+verify(AgentTurn::specification('只讨论如何压缩到32页',$limits)===null,'questions are not page orders');
+verify(AgentTurn::specification('做一份5页演示',$limits,6)['reason']==='different_pages','prevent conflicting explicit counts');
+verify(AgentTurn::mismatch(['id'=>'slides'],'生成一首歌曲。')['tool']==='music','switch target never guesses billing availability');
+verify(AgentTurn::mismatch(['id'=>'image'],'请做一段开场视频。')['tool']==='video','suggest scope change for a video');
+foreach (['做视频封面图','做个关于视频的PPT','比较视频和图片','做一个短片脚本','生成图片前不做视频'] as $q)
+    verify(!AgentTurn::mismatch(['id'=>'image'],$q),'do not redirect compound or ambiguous requests');
+$fresh=['id'=>88,'attachments'=>[],'content'=>'请做5页汇报','preferences'=>['_task_mode'=>'pilot','_topic'=>['root_run_id'=>88]]];
+verify(AgentTurn::fresh($fresh,[]),'empty first topic needs no tools to read history');
+verify(!AgentTurn::fresh($fresh,['recent'=>[[],[]]])&&!AgentTurn::fresh(['content'=>'用上次的资料继续']+$fresh,[]),'do not lose follow-up history');
+verify(str_contains(AgentTurn::initialPrompt([],'规定语气',[]),'规定语气'),'tenant instructions survive initial prompt');

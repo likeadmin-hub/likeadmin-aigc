@@ -58,6 +58,20 @@ final class AgentPresentation
             && empty(AgentStore::json($run['attachments'])) && mb_strlen($run['content']) <= 6000;
     }
 
+    public static function preflight(array $run,array $prefs): ?array
+    {
+        $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+        if (AgentTurn::inquiry($run['content'])) return null;
+        try {
+            self::access($t,$u);
+            $config=Projects::config($t);
+        } catch (InvalidArgumentException) {
+            return ['reason'=>'unavailable','reply'=>'当前账号暂时无法制作演示文稿。可以先整理文字提纲。'];
+        }
+        if (empty($config['ai_ready'])) return ['reason'=>'unavailable','reply'=>'演示文稿服务还没有配置好，暂时不能制稿。'];
+        return AgentTurn::specification($run['content'],$config,(int)($prefs['_ppt_options']['pages']??0));
+    }
+
     public static function tool(array $run): AgentFunctionTool
     {
         $schema = ['type'=>'object', 'additionalProperties'=>false, 'required'=>['title','pages','images','approach'], 'properties'=>[
@@ -69,6 +83,11 @@ final class AgentPresentation
             'context'=>['type'=>'string','description'=>'仅在接续同一话题时补充前文已确认的资料和要求，不重复本轮原话','maxLength'=>1200],
         ]];
         $count=AgentStore::json($run['preferences'])['_ppt_options']['pages']??0;
+        if (\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) {
+            $limits=Projects::config((int)$run['tenant_id']);
+            $schema['properties']['pages']['maximum']=(int)$limits['max_pages'];
+            $schema['properties']['images']['maximum']=(int)$limits['max_new_images'];
+        }
         if ($count>0) {
             $schema['properties']['pages']['enum']=[(int)$count];
             $schema['properties']['pages']['description']="本轮固定共 {$count} 页，包含封面。";
@@ -349,6 +368,7 @@ final class AgentPresentation
             $run=AgentStore::owner('run',$t,$u)->where('id',$id)->lock(true)->find();
             if (!$run||!self::eligible($run)||!self::prepared($run)||$run['status']!=='success'||
                 (int)$run['session_id']!==(int)($data['session_id']??0)) throw new InvalidArgumentException('会话不匹配');
+            if (!\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) throw new InvalidArgumentException('当前任务请在工作室中操作');
             $link=self::book($run,self::plan($run));
             if (!$link||!empty($link['delete_time'])) throw new InvalidArgumentException('项目不存在或无权访问');
             $book=Projects::book($t,$u,(int)$link['id'],true);

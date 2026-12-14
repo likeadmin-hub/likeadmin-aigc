@@ -57,3 +57,20 @@ $plan=ArtDirection::evidence([['title'=>'夜读','summary'=>'19:00 到场','note
     'rows'=>[['活动','时间'],['夜读','19:00'],['讨论','19:30']]]],$facts,1)[0];
 expectTask($plan['blocks']===['周五 19:00','[XX]']&&str_contains($plan['notes'],'19:00')&&str_contains($plan['notes'],'[XX]'),'keep sourced time during partial redaction');
 expectTask($plan['rows'][1][1]==='19:00'&&$plan['rows'][2][1]===''&&!empty($plan['missing']),'validate table times with the same evidence');
+
+require_once $src.'agent/AgentPilot.php';
+use app\common\service\agent\AgentPilot;
+$config=['pilot'=>'1, 10','observe'=>'12,13'];
+foreach ([1=>'pilot',10=>'pilot',11=>'off',12=>'observe',0=>'off'] as $tenant=>$mode)
+    expectTask(AgentPilot::mode($tenant,$config)===$mode,'tenant scope '.$tenant);
+$session=['_ppt_client'=>true];
+$legacy=$session;$other=$session;
+AgentPilot::enroll(1,'pc-v1',$legacy,$config);
+AgentPilot::enroll(11,'pc-v2',$other,$config);
+expectTask($legacy===$session&&$other===$session,'legacy client and out-of-scope tenant unchanged');
+AgentPilot::enroll(1,'pc-v2',$session,$config);
+$stopped=['_ppt_client'=>true];
+AgentPilot::enroll(1,'pc-v2',$stopped,[]);
+expectTask(AgentPilot::active($session)&&!AgentPilot::active($stopped),'stop new enrollments without losing running task receipts');
+AgentPilot::enroll(1,'pc-v2',$stopped,$config);
+expectTask(AgentPilot::active($stopped),'resume enrollment');
