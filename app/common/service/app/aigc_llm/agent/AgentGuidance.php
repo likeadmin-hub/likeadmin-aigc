@@ -8,40 +8,42 @@ use app\common\model\app\aigc_llm\AigcLlmSensitiveWord;
 
 final class AgentPlanRequeued extends \RuntimeException {}
 
-/** One correction before the first tool decision. The worker and user serialize on the same run. */
+/** Corrections serialize with the worker until the first tool decision. */
 final class AgentGuidance
 {
     private static function active(array $run): bool
     {
         $prefs=AgentStore::json($run['preferences']);
-        return !empty($prefs['_allow_guide'])&&empty($prefs['_workspace'])&&empty($prefs['_guided'])
+        return !empty($prefs['_allow_guide'])&&empty($prefs['_workspace'])&&(empty($prefs['_guided'])||!empty($prefs['_guide_v2']))
             &&$run['phase']==='chat'&&in_array($run['status'],['queued','running'],true)&&empty($run['cancel_requested']);
     }
 
     private static function events(array $run)
     {
         return AgentStore::owner('event',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])
-            ->whereIn('event_type',['guide.requested','guide.sealed'])->order('id','desc');
+            ->whereIn('event_type',['guide.requested','guide.sealed','guide.applied'])->order('id','desc');
     }
 
     public static function view(array $run): array
     {
         $prefs=AgentStore::json($run['preferences']);
-        if (!empty($prefs['_guided'])) return ['guided_content'=>$run['content']];
+        $applied=!empty($prefs['_guided'])?['guided_content'=>$run['content']]:[];
+        if (empty($prefs['_guide_v2'])&&$applied) return $applied;
+        if (!empty($prefs['_guide_v2'])) $applied['guide_version']=(int)($prefs['_guide_version']??0);
         // Never replay a provider call with an unknown outcome. Keep an accepted
         // change available to its owner even if the worker died before handoff.
         if (!empty($prefs['_allow_guide'])&&empty($prefs['_workspace'])
             &&in_array($run['status'],['failed','needs_review','canceled'],true)) {
             $event=self::events($run)->find();
             if ($event&&$event['event_type']==='guide.requested') {
-                return ['unapplied_guide'=>AgentStore::json($event['payload'])['text']];
+                return $applied+['unapplied_guide'=>AgentStore::json($event['payload'])['text']];
             }
-            return [];
+            return $applied;
         }
-        if (!self::active($run)) return [];
+        if (!self::active($run)) return $applied;
         $event=self::events($run)->find();
-        if (!$event) return ['can_guide'=>true];
-        return $event['event_type']==='guide.requested'?['guide_pending'=>true]:[];
+        if (!$event||$event['event_type']==='guide.applied') return $applied+['can_guide'=>true];
+        return $event['event_type']==='guide.requested'?$applied+['guide_pending'=>true]:$applied;
     }
 
     public static function request(int $tenant,int $user,array $input): void
@@ -58,12 +60,15 @@ final class AgentGuidance
         Db::transaction(static function()use($tenant,$user,$id,$input,$key,$text){
             $run=AgentStore::owner('run',$tenant,$user)->where('id',$id)->lock(true)->find();
             if (!$run||(int)$run['session_id']!==(int)($input['session_id']??0)) throw new InvalidArgumentException('会话不匹配');
+            // A delayed retry can refer to an earlier revision, even after a later stop.
             $event=self::events($run)->find();
-            if ($event&&$event['event_type']==='guide.requested') {
-                $old=AgentStore::json($event['payload']);
-                if ($old['key']===$key&&$old['text']===$text) return;
+            foreach (AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$id,'event_type'=>'guide.requested'])->column('payload') as $json) {
+                $old=AgentStore::json($json);
+                if ($old['key']!==$key) continue;
+                if ($old['text']===$text) return;
+                throw new InvalidArgumentException('请求标识重复');
             }
-            if ($event||!self::active($run)) throw new InvalidArgumentException('已过本次调整时机，请作为下一条消息发送');
+            if (($event&&$event['event_type']!=='guide.applied')||!self::active($run)) throw new InvalidArgumentException('已过本次调整时机，请作为下一条消息发送');
             if (mb_strlen(self::combined($run,$text))>(isset(AgentStore::json($run['preferences'])['_ppt_options'])?6000:10000))
                 throw new InvalidArgumentException('合并后的内容过长，请精简补充要求');
             AgentStore::event($run,'guide.requested',['key'=>$key,'text'=>$text]);
@@ -85,7 +90,7 @@ final class AgentGuidance
             if (!$current||$current['lease_token']!==$run['lease_token']||!self::active($current))
                 throw new InvalidArgumentException('执行状态已变化');
             $event=self::events($current)->find();
-            if (!$event) {
+            if (!$event||$event['event_type']==='guide.applied') {
                 if ($seal) AgentStore::event($current,'guide.sealed',[]);
                 return false;
             }
@@ -95,6 +100,7 @@ final class AgentGuidance
             // No earlier tools, quotes or side effects can exist before the first sealed decision.
             $prefs['mode']='ask';
             $prefs['_guided']=true;
+            $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);
             unset($prefs['_reply_stages']);
             $owner=['tenant_id'=>$t,'user_id'=>$u,'session_id'=>$current['session_id'],'delete_time'=>0];
             $parent=Db::name('aigc_llm_message')->where($owner+['id'=>$current['message_id'],'role'=>'assistant'])->value('parent_user_message_id');
@@ -102,7 +108,7 @@ final class AgentGuidance
                 throw new InvalidArgumentException('原始消息不可用');
             AgentStore::update($current,['preferences'=>AgentStore::encode($prefs),'content'=>$content,'reply'=>'',
                 'status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
-            AgentStore::event($current,'guide.applied',['request_event'=>(int)$event['id']]);
+            AgentStore::event($current,'guide.applied',['request_event'=>(int)$event['id'],'version'=>$prefs['_guide_version']]);
             return true;
         });
     }

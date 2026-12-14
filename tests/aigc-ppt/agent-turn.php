@@ -75,3 +75,17 @@ verify($first['next_page']===7&&count($first['pages'])===6&&str_contains($first[
 verify(AgentPresentation::excerpt($book,7)['next_page']===null,'last page');
 invalid(fn()=>AgentPresentation::excerpt($book,8),'out of range');
 verify(AgentTurn::activity('running','presentation.read')==='deck_read'&&AgentTurn::activity('failed','tool.started')==='','event progress');
+
+verify(AgentTurn::previewOnly('只给一份海报方案')&&AgentTurn::previewOnly('暂时不要提交'),'automatic entry also respects preview');
+verify(!AgentTurn::directPreview($preview,'只讨论怎么制作海报，先出方案')&&AgentTurn::inquiry('只回答问题'),'consultation cannot opt into creation');
+invalid(fn()=>AgentTurn::deckLimits('共12页，不配图',12,1),'forbid paid images');
+invalid(fn()=>AgentTurn::deckLimits('做一份4页演示，第3页有表格',3,0),'do not silently change pages');
+invalid(fn()=>AgentTurn::deckLimits('生成2张配图',5,1),'do not silently change image count');
+AgentTurn::deckLimits('用第3页的素材，做一份5页演示。',5,0);
+verify(AgentPresentation::referencePages('按第3页和第十二页做海报',16)===[3,12],'bind explicit middle pages in order');
+verify(AgentPresentation::referencePages('读尾页',16)===[16]&&AgentPresentation::referencePages('读文稿',1)===[1],'deduplicate and resolve last slide');
+invalid(fn()=>AgentPresentation::referencePages('使用第12页',4),'never substitute for unavailable page');
+$candidates=[['key'=>'a','title'=>'夜读'],['key'=>'b','title'=>'夜读'],['key'=>'c','title'=>'咖啡']];
+invalid(fn()=>AgentPresentation::sourceKey($candidates,'读取《夜读》文稿第2页'),'same title is ambiguous');
+verify(AgentPresentation::sourceKey($candidates,'根据《咖啡》文稿做一张海报')==='c','select named older project');
+verify(AgentPresentation::sourceKey($candidates,'根据最新文稿做海报')==='a','latest refers to topic order');

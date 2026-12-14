@@ -123,18 +123,39 @@ final class AgentTurn
         return '当前图片模型单次支持 '.implode('、',$allowed).' 张，无法一次生成 '.$quantity.' 张。请调整数量或更换模型。';
     }
 
+    public static function inquiry(string $text): bool
+    {
+        return (bool)preg_match('/(?:纯咨询|只咨询|仅咨询|只讨论|仅讨论|只比较|只回答|仅回答|只解释|只提建议|不要创建任务|不调用工具|只要文字|仅文字回复|只写文案|仅问一下|只答文字|不要做文件|(?:比较|区别|差别).{0,45}不出图)/u',$text);
+    }
+
+    public static function previewOnly(string $text): bool
+    {
+        return (bool)preg_match('/(?:先.{0,12}方案|只(?:要|出|做|看|给).{0,10}方案|方案.{0,10}(?:确认|再决定)|(?:暂|先|请勿|不要|别).{0,4}提交|确认后.{0,5}(?:生成|制作)|preview (?:the )?plan|before (?:you )?(?:render|submit))/iu',$text);
+    }
+
+    public static function deckLimits(string $text,int $pages,int $images): void
+    {
+        if (preg_match('/(?:不配图|无配图|无需配图|不要配图|不需要配图|无图|纯文字|不要图片|不生成图片|只用文字和色块)/u',$text)&&$images!==0)
+            throw new InvalidArgumentException('用户要求不配图，请把配图数量设为 0');
+        preg_match_all('/(?:共|总共|合计|为|制作|做|一份|一套|^|[，,。])\h*(\d{1,3})\h*[页頁](?!码)/u',$text,$p);
+        $counts=array_unique($p[1]);
+        if (count($counts)===1&&(int)$counts[0]!==$pages)
+            throw new InvalidArgumentException('请保持用户指定的页数，或说明配置冲突');
+        if (preg_match('/(?:配图|插图|生成|配)\h*(\d+)\h*张(?:配图|插图|图片|图)?/u',$text,$m)&&(int)$m[1]!==$images)
+            throw new InvalidArgumentException('请保持用户指定的配图数量');
+    }
+
     /** A request to see the proposed work is never permission to render it. */
     public static function reviewFirst(array $turn,string $text): bool
     {
-        return self::usesSlideReference($turn)&&
-            preg_match('/(?:先.{0,12}方案|方案.{0,10}(?:确认|再决定)|(?:暂|先|请勿|不要|别).{0,4}提交|确认后.{0,5}(?:生成|制作)|preview (?:the )?plan|before (?:you )?(?:render|submit))/iu',$text);
+        return self::usesSlideReference($turn)&&self::previewOnly($text);
     }
 
     /** Only narrow, explicitly requested proposals can skip discovery. Never escalate a question. */
     public static function directPreview(array $prefs,string $text): bool
     {
         $turn=$prefs['_turn']??[];
-        if (($prefs['mode']??'')!=='ask'||!empty($prefs['_guided'])||!self::reviewFirst($turn,$text)
+        if (self::inquiry($text)||($prefs['mode']??'')!=='ask'||!empty($prefs['_guided'])||!self::reviewFirst($turn,$text)
             ||!preg_match('/方案/u',$text)||preg_match('/[?？]|如何|怎么|怎样|只写|只要文字|仅讨论|只比较|不(?:要|用|需)?(?:做|生成|制作|出图)|取消|暂缓|能否|可以吗|提示词/u',$text))
             return false;
         $visual=$turn['output']==='aigc_image'?'图片|插画|海报|封面|照片|明信片|配图|张图':'视频|短片|动画|镜头';

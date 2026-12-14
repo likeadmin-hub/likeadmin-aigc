@@ -77,7 +77,54 @@ final class AgentPresentation
             static fn(array $args)=>self::prepare($run,$args),2);
     }
 
-    /** Resolve only the latest proposal in the current topic. No model-supplied project IDs. */
+    /** A quoted title must identify one current-topic artifact, never just the newest homonym. */
+    public static function sourceKey(array $candidates,string $text): ?string
+    {
+        if (!$candidates) return null;
+        if (!preg_match('/文稿|幻灯片|PPT|投影片|演示稿|第.{1,4}页|旧稿/iu',$text)) return $candidates[0]['key'];
+        if (preg_match('/(?:根据|基于|读取|参考|用|这份|那份|沿用|打开|读一下)\h*《([^》]+)》/u',$text,$m)) {
+            $matches=array_filter($candidates,static fn($p)=>$p['title']===$m[1]);
+            if (count($matches)!==1) throw new InvalidArgumentException('请打开要引用的文稿后再试，或指明最近一份文稿');
+            return reset($matches)['key'];
+        }
+        if (count($candidates)>1&&preg_match('/之前那份|上一版|旧版|旧稿|前一份/u',$text))
+            throw new InvalidArgumentException('请指明要引用的文稿标题和版本');
+        return $candidates[0]['key'];
+    }
+
+    public static function referencePages(string $text,int $total): array
+    {
+        $out=[];
+        preg_match_all('/第\s*(\d+|[一二三四五六七八九十]+)\s*[页頁]|(?:slide|page)\s*(\d+)|(?:最后一|末|尾|封底)[页頁]/iu',$text,$matches,PREG_SET_ORDER);
+        foreach ($matches as $m) {
+            $v=$m[2]??$m[1]??(string)$total;
+            if (!ctype_digit($v)) {
+                if (!preg_match('/^(?:[一二三四五六七八九]?十)?[一二三四五六七八九]?$/u',$v)) throw new InvalidArgumentException('请用数字指定页码');
+                $digits=strtr($v,['一'=>'1','二'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9']);
+                $pair=explode('十',$digits);
+                $v=count($pair)===2?10*(int)($pair[0]?:1)+(int)$pair[1]:(int)$digits;
+            }
+            if ($v<1||$v>$total) throw new InvalidArgumentException('引用页尚未保存或页码超出范围');
+            $out[(int)$v]=(int)$v;
+        }
+        if (count($out)>6) throw new InvalidArgumentException('一次最多引用六页，请缩小范围');
+        return array_values($out?:array_unique([1,$total]));
+    }
+
+    public static function assertSource(array $run): void
+    {
+        $event=AgentStore::owner('event',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where(['run_id'=>$run['id'],'event_type'=>'presentation.read'])->order('id','desc')->value('payload');
+        $pin=AgentStore::json($event);
+        if (empty($pin['project_id'])) return;
+        $key=self::previous($run);
+        if (!$key) throw new InvalidArgumentException('引用的文稿不可用');
+        $book=self::saved($run,$key);
+        if ((int)$book['id']!==$pin['project_id']||(int)$book['revision']!==$pin['revision'])
+            throw new InvalidArgumentException('引用的文稿已更新，请重新读取后再确认方案');
+    }
+
+    /** Resolve inside the current topic. No model-supplied project IDs. */
     public static function previous(array $run): ?string
     {
         $ids=array_diff(AgentTopicService::runIds($run)??[],[(int)$run['id']]);
@@ -85,11 +132,12 @@ final class AgentPresentation
         $rows=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
             ->where(['session_id'=>$run['session_id'],'status'=>'success'])->whereIn('id',array_values($ids))
             ->field('preferences')->order('id','desc')->limit(32)->select()->toArray();
+        $plans=[];
         foreach ($rows as $row) {
             $plan=AgentStore::json($row['preferences'])[self::KEY]??null;
-            if ($plan) return $plan['key']??null;
+            if (!empty($plan['key'])) $plans[]=$plan;
         }
-        return null;
+        return self::sourceKey($plans,$run['content']??'');
     }
 
     private static function saved(array $run,string $key): array
@@ -109,12 +157,13 @@ final class AgentPresentation
             $total=count($book['document']['slides']??[]);
             if (!$total) return null;
             $pages=[];
-            foreach (array_unique([1,$total]) as $page) {
+            foreach (self::referencePages($run['content']??'',$total) as $page) {
                 $pages[]=self::excerpt($book,$page)['pages'][0];
             }
-            AgentStore::event($run,'presentation.read',['revision'=>$book['revision'],'pages'=>array_column($pages,'page')]);
+            AgentStore::event($run,'presentation.read',['project_id'=>(int)$book['id'],'revision'=>(int)$book['revision'],'pages'=>array_column($pages,'page')]);
             return ['title'=>$book['title'],'revision'=>$book['revision'],'total'=>$total,'pages'=>$pages];
-        } catch (InvalidArgumentException) {
+        } catch (InvalidArgumentException $e) {
+            if (preg_match('/(?:文稿|幻灯片|PPT|第.{1,4}页)/iu',$run['content']??'')) throw $e;
             // Unconfirmed, removed or inaccessible projects cannot supply reference text.
             return null;
         }
@@ -132,7 +181,7 @@ final class AgentPresentation
                 if (isset($args['revision']) && $args['revision']!==(int)$saved['revision'])
                     throw new InvalidArgumentException('文稿已更新，请从第一页重新读取');
                 $data=self::excerpt($saved,(int)($args['page']??1));
-                AgentStore::event($run,'presentation.read',['revision'=>$data['revision'],'page'=>$args['page']??1]);
+                AgentStore::event($run,'presentation.read',['project_id'=>(int)$saved['id'],'revision'=>$data['revision'],'page'=>$args['page']??1,'pages'=>array_column($data['pages'],'page')]);
                 return $data;
             },12);
     }
@@ -180,6 +229,7 @@ final class AgentPresentation
         $options=AgentStore::json($run['preferences'])['_ppt_options']??[];
         $pages=($options['pages']??0) ?: (int)($args['pages']??0);
         $images=(int)($args['images']??0);
+        AgentTurn::deckLimits($run['content'],$pages,$images);
         if ($title===''||mb_strlen($title)>48||$pages<1||$pages>$config['max_pages']||$images<0||
             $images>min($pages,$config['max_new_images'])) throw new InvalidArgumentException('请检查标题、页数或配图数量，不可擅自减少用户指定页数');
         $context=trim((string)($args['context']??''));
