@@ -60,14 +60,17 @@ final class ArtDirection
             foreach (['title'=>120,'summary'=>600,'notes'=>2400,'visual'=>800,'evidence'=>500] as $k=>$limit) {
                 $page[$k]=Deck::text($p[$k]??'',$limit,$k==='title');
             }
+            $pairs=ConversionEvidence::from($page['evidence'],$original);
+            $context=implode("\n",[$page['title'],$page['summary'],...array_filter((array)($p['blocks']??[]),'is_string')]);
             $rowCount=is_array($p['rows']??null)?count($p['rows'])-1:0;
             $fixed=0;
             $page['blocks']=[];
             foreach (array_slice((array)($p['blocks']??[]),0,6) as $line) {
                 $line=trim(Deck::text($line,300));
                 if ($line==='') continue;
-                if (!self::supported($rates?EvidenceMath::verifyStages($line,$p['rows']??[],$rates):$line,$facts,$year)) {
-                    $line=self::redact($line,$facts,$year);
+                $local=$facts."\n".ConversionEvidence::literal($line,$context,$pairs);
+                if (!self::supported($rates?EvidenceMath::verifyStages($line,$p['rows']??[],$rates):$line,$local,$year)) {
+                    $line=self::redact($line,$local,$year);
                 }
                 $line=EvidenceMath::fillCounts($line,$page['title'],$comparisons,$fixed,$pageIndex,$rowCount);
                 if (str_contains($line,'[XX]')) $page['missing']=true;
@@ -75,6 +78,7 @@ final class ArtDirection
             }
             $rows=$p['rows']??[];
             if (!is_array($rows)||!array_is_list($rows)||count($rows)>14||!is_array($rows[0]??null)) $rows=[];
+            $rowRates=ConversionEvidence::rates($rows,$pairs)?:$rates;
             if ($rows&&is_string($rows[1][0]??null)&&preg_match('/^(?:Q[1-4]|第?[一二三四1-4]季度)$/iu',trim($rows[1][0]))) {
                 $rows=self::quarterly($rows,$facts);
             } else foreach ($rows as $i=>$row) {
@@ -89,9 +93,9 @@ final class ArtDirection
                         $n=rtrim($n,'%').'%';
                         $rows[$i][$j]=rtrim($n,'%');
                     }
-                    if ($rates&&$i&&count($row)>2&&$j===count($row)-1) {
+                    if ($rowRates&&$i&&count($row)>2&&$j===count($row)-1) {
                         $share=rtrim(trim($n),'%').'%';
-                        if (in_array($share,$rates[$i]??[],true)) {
+                        if (in_array($share,$rowRates[$i]??[],true)) {
                             $rows[$i][$j]=$percent?rtrim($share,'%'):$share;
                             continue;
                         }
@@ -111,8 +115,9 @@ final class ArtDirection
             // One unsupported figure in notes must not erase valid headings or copy.
             foreach (['title','summary','notes'] as $field) {
                 $comparison=EvidenceMath::verifyComparisons($page[$field],$comparisons);
-                if (!self::supported($rates?EvidenceMath::verifyStages($comparison,$p['rows']??[],$rates):$comparison,$facts,$year)) {
-                    $page[$field]=self::redact($page[$field],$facts,$year);
+                $local=$facts."\n".ConversionEvidence::literal($page[$field],$context,$pairs);
+                if (!self::supported($rates?EvidenceMath::verifyStages($comparison,$p['rows']??[],$rates):$comparison,$local,$year)) {
+                    $page[$field]=self::redact($page[$field],$local,$year);
                 }
                 $page[$field]=EvidenceMath::fillCounts($page[$field],$page['title'],$comparisons,$fixed,$pageIndex,$rowCount);
                 if (str_contains($page[$field],'[XX]')) $page['missing']=true;

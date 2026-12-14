@@ -226,7 +226,7 @@ final class EvidenceMath
 
     /** Extract one adjacent, named pair only. Neither the order of magnitudes
      * nor model formatting can decide which people form the denominator. */
-    private static function sourcePair(string $source): ?array
+    public static function sourcePair(string $source): ?array
     {
         $base='(?:进店|到店|到访|访问)';
         $part='(?:成交|下单|购买|付款)';
@@ -244,7 +244,7 @@ final class EvidenceMath
         return $numbers;
     }
 
-    private static function percentages(int $part,int $base): array
+    public static function percentages(int $part,int $base): array
     {
         $rates=[];
         foreach ([0,1,2] as $digits) {
@@ -353,6 +353,8 @@ final class EvidenceMath
                 if ($one=self::conversionRow($rows,$source)) $cohorts[$page]=$one['rates'];
                 continue;
             }
+            // Multi-population conversions are proven cell by cell, never pooled.
+            if (ConversionEvidence::table($rows)) continue;
             $labels=self::stageLabels($rows);
             $cohort=self::countTable($labels,$source,$facts)??self::cohort($labels,$source);
             if ($cohort!==null) {

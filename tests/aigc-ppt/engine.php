@@ -48,7 +48,7 @@ foreach(['running','failed','canceled','delivered'] as $stage) {
 }
 
 use app\common\service\app\aigc_ppt\ArtDirection;
-foreach (['ArtDirection','Deck','EvidenceMath','CreativeDirection'] as $class) require_once $src.'app/aigc_ppt/'.$class.'.php';
+foreach (['ArtDirection','Deck','EvidenceMath','ConversionEvidence','CreativeDirection'] as $class) require_once $src.'app/aigc_ppt/'.$class.'.php';
 $facts='周五19点在二楼阅览室，限30人。';
 foreach (['周五 19:00','19：00','19点整','19时'] as $time) expectTask(ArtDirection::supported($time,$facts),'equivalent clock '.$time);
 foreach (['19:30','19点半','19:00 赚取99元','19:00 00人','19:30 30人'] as $copy) expectTask(!ArtDirection::supported($copy,$facts),'no invented minute or additional claim');

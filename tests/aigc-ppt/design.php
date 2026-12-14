@@ -875,3 +875,29 @@ check(VisualCheck::retryOpinion($again,[7,8,9],3,1)&&!VisualCheck::retryOpinion(
 check(VisualCheck::access(['objects'=>[['locked'=>true,'manual_fields'=>['locked']],[]]])==='read','inspect a lock without authorizing changes');
 check(VisualCheck::access(['objects'=>[['locked'=>true,'manual_fields'=>['text']]]])==='skip','never upload newly edited copy');
 check(VisualCheck::access(['objects'=>[[]]])==='revise','unlocked draft stays eligible');
+
+$stores='上周东店120人进店36人成交，南店180人进店27人成交。两店成交率用各自进店人数作分母。';
+$byStore=['title'=>'两店成交率','summary'=>'同一口径下，成交率相差15个百分点','evidence'=>$stores,
+    'blocks'=>['东店：36÷120＝30%','南店：15%','东店成交率高15个百分点','第三步：成交人数÷进店人数×100%'],
+    'rows'=>[['门店','进店人数','成交人数','成交率'],['东店','120人','36人','30%'],['南店','180人','27人','15%']]];
+$verified=ArtDirection::evidence([$byStore,['title'=>'投诉率30%','evidence'=>$stores]],$stores,2);
+check(empty($verified[0]['missing'])&&$verified[0]['rows']===$byStore['rows']&&$verified[0]['blocks']===$byStore['blocks']
+    &&$verified[1]['title']==='投诉率[XX]','row-specific rates, exact division, formula and point gap with no cross-page grant');
+$single=['title'=>'答案：南店成交率','summary'=>'27 ÷ 180 = 15%','blocks'=>['南店成交率：15%'],'evidence'=>mb_substr($stores,mb_strpos($stores,'南店'))];
+check(empty(ArtDirection::evidence([$single],$stores,1)[0]['missing']),'a literal subset retains its own answer and denominator');
+$bad=$byStore;
+$bad['blocks']=['南店成交率30%','东店比南店低15个百分点','西店：30%','南店：36÷120＝30%','客流增加15个百分点','本月目标100%'];
+$bad['summary']='两店相差15%';
+$bad['rows'][2][1]='120人';
+$result=ArtDirection::evidence([$bad],$stores,1)[0];
+check($result['rows'][2][3]===''&&str_contains($result['summary'],'[XX]')&&
+    count(array_filter($result['blocks'],static fn($s)=>str_contains($s,'[XX]')))===6,'fail closed on swapped denominators, direction, unrelated percentages and wrong units');
+foreach (['','预计东店120人进店36人成交，南店180人进店27人成交。',$stores.'东店150人进店45人成交。',
+    '上周东店120人进店36人未成交，南店180人进店27人成交。','上周东店0人进店0人成交，南店180人进店27人成交。'] as $given) {
+    $bad=$byStore;
+    $bad['evidence']=$given;
+    check(ArtDirection::evidence([$bad],$given,1)[0]['rows'][1][3]==='','no rates on missing, projected, repeated, negated or zero-base quotes');
+}
+$swapped=['title'=>'转化率','evidence'=>'甲组到访50人，下单5人；乙组到访40人，下单0人。',
+    'rows'=>[['组别','下单人数','到访人数','转化率（%）'],['甲组','5','50','10'],['乙组','0','40','0']]];
+check(empty(ArtDirection::evidence([$swapped],$swapped['evidence'],1)[0]['missing']),'alternate terms and column order with zero purchasers');
