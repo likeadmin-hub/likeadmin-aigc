@@ -73,7 +73,11 @@ final class TurnDecision
             if (!$params||array_diff_key($params,$offer['fields'])) throw self::invalid();
             foreach ($params as $param) if (!is_scalar($param)) throw self::invalid();
             $object=array_diff_key($object,$fields);
-            $object['parameters']=$params;
+            // Stable key order keeps the same proposal identical across wire formats.
+            $object['parameters']=[];
+            foreach ($offer['fields'] as $key=>$_) {
+                if (array_key_exists($key,$params)) $object['parameters'][$key]=$params[$key];
+            }
         }
         if (count($object)!==count($keys)||array_diff($keys,array_keys($object))) throw self::invalid();
         foreach ($keys as $key) {
