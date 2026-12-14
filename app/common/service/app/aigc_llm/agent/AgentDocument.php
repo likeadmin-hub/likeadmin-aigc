@@ -37,9 +37,10 @@ final class AgentDocument
             },$text);
         // Only a complete, optional contact placeholder on its own line. A template,
         // a real contact, or an incomplete required fact must survive unchanged.
-        if (is_string($clean)&&!preg_match('/联系|咨询|电话|邮箱|占位|模板|留空|待填|待补|待定|填空/u',$sources)) {
+        if (is_string($clean)&&!preg_match('/联系|咨询|电话|邮箱|占位|模板/u',$sources)
+            &&!preg_match('/留空|待填|待补|待定|填空/u',$request)) {
             $clean=preg_replace('/^\h*(?:如(?:有|对[^，。！？\r\n]{1,16})(?:其他)?(?:疑问|问题)[，,]\h*)?'
-                .'(?:相关)?(?:联系|咨询)(?:方式|电话|邮箱)[：:\h]*(?:待补充|待定|待填写|待提供)[。！]?\h*(?:\r?\n|\z)/mu','',$clean);
+                .'(?:相关)?(?:联系|咨询)(?:方式|电话|邮箱)[：:\h]*(?:待补充|待定|待填写|待提供)[。！]?\h*(?:\r?\n(?:\h*\r?\n)?|\z)/mu','',$clean);
         }
         if (!is_string($clean)||trim($clean)==='') throw new \InvalidArgumentException('请依据用户提供的报名信息撰写，不要自行添加名额限制。');
         return $clean;

@@ -268,6 +268,7 @@ verify(str_contains($xml,'&amp;')&&str_contains($xml,'&lt;a&gt;')&&str_contains(
 $notice['preferences']['_turn']=['guide'=>'优先整理素材，使用精简语言。'];
 verify(AgentDocument::body($notice,$body,'参考案例时保留标题')==="周六到场报名！\n欢迎大家！",'generic style guides do not supply registration terms');
 
+$notice['preferences']['_turn']['guide']='结构化整理资料，缺失事实明确留空，交付可编辑 Word。';
 $emptyContact="周日到校报名。\n如对招新有其他疑问，相关咨询方式待补充。\n欢迎大家！";
 verify(AgentDocument::body($notice,$emptyContact,'')==="周日到校报名。\n欢迎大家！",'skip an unrequested contact placeholder between facts');
 verify(AgentDocument::body($notice,"报名。\r\n联系电话：待提供\r\n地点待补充。",'')==="报名。\r\n地点待补充。",'keep missing required fields');
