@@ -526,6 +526,8 @@ final class AgentExecutionService
             return (string)($result['content']??'');
         });
         if (AgentGuidance::handoff($run,false)) return;
+        // Topic selection freezes a new routing context on this run.
+        $preferences=AgentStore::json($run['preferences']);
         $stageText=AgentReplyService::begin($run);$floor=(int)(AgentSequenceService::state($run)['step_floor']??0);
         $context=AgentContextService::build($run);
         AgentStore::event($run,'context.prepared',['recent_messages'=>count($context['recent']),'summary_requests'=>count($context['summary']['requests']??[]),'focused_assets'=>count($context['focus_assets'])]);
