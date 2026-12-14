@@ -73,6 +73,7 @@ final class AgentTopicService
                 if ((AgentStore::json($run['preferences'])['_task_mode']??'')==='pilot') throw $e;
                 $decision=['action'=>'clarify','topic_id'=>0];
             }
+            catch(AgentPlanRequeued|AgentRequestNotSent $e){throw $e;}
             catch(\Throwable){$decision=['action'=>'clarify','topic_id'=>0];}
         }
         // Choosing the right historical topic and deciding what to do in it
@@ -90,7 +91,7 @@ final class AgentTopicService
 
     /** A single ordinary conversation needs no paid routing pass. Tool
      * selection changes the permissions for this turn, not the user's words.
-     * Only unsubmitted drafts are allowed to travel as context. */
+     * Only text, one saved document and unsubmitted drafts travel as context. */
     private static function plainConversation(array $run,array $history): bool
     {
         $prefs=AgentStore::json($run['preferences']);
@@ -137,7 +138,11 @@ final class AgentTopicService
             }
         }
         $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
-        if (AgentStore::owner('artifact',$t,$u)->whereIn('run_id',$ids)->value('id')) return false;
+        $artifacts=AgentStore::owner('artifact',$t,$u)->whereIn('run_id',$ids)->field('kind,run_id')->limit(2)->select()->toArray();
+        // A single document in one topic is still a text conversation. The
+        // materializer must re-authorize and read it in full before use.
+        if ($artifacts&&(($prefs['_decision_channel']??'')!=='native'||count($roots)!==1
+            ||count($artifacts)!==1||$artifacts[0]['kind']!=='document')) return false;
         foreach (AgentStore::owner('step',$t,$u)->whereIn('run_id',$ids)->field('run_id,status,task_id,tool_code,prepared')->select() as $step) {
             $id=(int)$step['run_id'];
             if (!isset($drafts[$id])||$step['status']!=='proposed'||(int)$step['task_id']!==0

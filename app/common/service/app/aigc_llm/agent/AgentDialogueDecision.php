@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{DecisionTools,PlanRevision,TurnDecision};
+use app\common\service\agent\{DecisionTools,PlanRevision,TurnDecision,TurnInput};
 use app\common\service\open_platform\OpenSchema;
 use app\common\service\power\MarketCatalogReadScope;
 use InvalidArgumentException;
@@ -17,7 +17,7 @@ final class AgentDialogueDecision
     private const MEDIA=['aigc_image'=>'图片','aigc_video'=>'视频','aigc_music'=>'音乐'];
 
     private function __construct(public readonly TurnDecision $menu, private string $instructions,
-        public readonly ?DecisionTools $functions = null) {}
+        public readonly ?DecisionTools $functions = null, private ?TurnInput $input = null) {}
 
     public static function isMedia(string $code): bool
     {
@@ -31,8 +31,15 @@ final class AgentDialogueDecision
             &&empty($prefs['_workspace'])
             &&empty($prefs['_sequence'])&&empty($prefs['_ppt_options'])&&empty($prefs['_presentation_v1'])
             &&empty($prefs['_long_reads'])
-            &&(empty($prefs['_topic_focus']['file_ids'])||($prefs['_topic_focus']['source']??'')==='current_attachments')
+            &&(self::savedText($prefs)||empty($prefs['_topic_focus']['file_ids'])||($prefs['_topic_focus']['source']??'')==='current_attachments')
             &&(!$turn||isset(self::MEDIA[$turn['output']??''])||in_array($turn['id']??'',['chat','plan','script','document'],true));
+    }
+
+    private static function savedText(array $prefs): bool
+    {
+        $focus=$prefs['_topic_focus']??[];
+        return ($prefs['_decision_channel']??'')==='native'
+            &&($focus['source']??'')==='generated_artifact'&&count($focus['file_ids']??[])===1;
     }
 
     /** A document receipt can supply text to the next stage, never a file
@@ -42,7 +49,8 @@ final class AgentDialogueDecision
         $sequence=$prefs['_sequence']??[];
         return ($prefs['_task_mode']??'')==='pilot'&&empty($prefs['_workspace'])&&empty($prefs['_turn'])
             &&!empty($sequence['input_ids'])&&$sequence['state']==='continuing'
-            &&isset(self::MEDIA[$sequence['active']['tool_code']])&&empty($prefs['_long_reads']);
+            &&empty($prefs['_long_reads'])&&(isset(self::MEDIA[$sequence['active']['tool_code']])
+                ||(($prefs['_decision_channel']??'')==='native'&&$sequence['active']['tool_code']==='document'));
     }
 
     /** Materialize only complete, live, topic-authorized texts. All other
@@ -50,17 +58,32 @@ final class AgentDialogueDecision
     public static function prepare(array $run,array $prefs,array &$context,array $assets): bool
     {
         $topic=$prefs['_topic']??[];
-        if (self::continuation($prefs)) {
-            if (!$assets||array_diff($prefs['_sequence']['input_ids'],array_column($assets,'artifact_id'))) return false;
+        $saved=self::continuation($prefs);
+        if ($saved) {
+            $ids=$prefs['_sequence']['input_ids'];
+            if (!$assets||count($ids)!==count($assets)||array_diff($ids,array_column($assets,'artifact_id'))) return false;
             foreach ($assets as $asset) if ($asset['kind']!=='document') return false;
         } else {
-            if (!self::supports($prefs)||!empty($context['artifacts'])||!empty($context['page_assets'])
+            if (!self::supports($prefs)||!empty($context['page_assets'])
                 ||!empty($topic['reader'])||(($topic['decision']??'')!=='new'&&empty($topic['recent_text']))) return false;
-            if (count(AgentStore::json($run['attachments']))>count($assets)) return false;
-            if (!$assets) return true;
-            if (($context['focus']['source']??'')!=='current_attachments') return false;
+            // A previous delivery can be read like a short upload only when
+            // the live topic and the single, unambiguous focus agree.
+            $focus=$context['focus']??[];
+            $uploads=AgentStore::json($run['attachments']);
+            if (!empty($context['artifacts'])||($focus['source']??'')==='generated_artifact') {
+                $item=$context['artifacts'][0]??[];
+                if ($uploads||count($context['artifacts']??[])!==1||count($assets)!==1
+                    ||!self::savedText(['_topic_focus'=>$focus]+$prefs)||($item['kind']??'')!=='document'
+                    ||empty($item['readable_text'])||$item['file_id']!==$assets[0]['file_id']
+                    ||$focus['file_ids']!==[$item['file_id']]) return false;
+                $saved=true;
+            } else {
+                if (count($uploads)>count($assets)) return false;
+                if (!$assets) return ($focus['source']??'')!=='current_attachments';
+                if (($focus['source']??'')!=='current_attachments') return false;
+            }
         }
-        $materials=AgentContextService::dialogueSources($run,$context,$assets,self::continuation($prefs));
+        $materials=AgentContextService::dialogueSources($run,$context,$assets,$saved);
         if ($materials===null) return false;
         $context['materials']=$materials;
         return true;
@@ -103,7 +126,10 @@ final class AgentDialogueDecision
         $turn=$prefs['_turn']??[];
         $active=self::continuation($prefs)?$prefs['_sequence']['active']:null;
         $changes=$active?PlanRevision::changes($prefs['_sequence'],$run['content']):'';
-        $readOnly=!$active&&(AgentTurn::inquiry($run['content'])||AgentTurn::briefAdvice($run['content']));
+        $native=($prefs['_decision_channel']??'')==='native';
+        $input=$native?AgentGuidance::accepted($run):null;
+        $latest=$input?->current()??$run['content'];
+        $readOnly=!$active&&(AgentTurn::inquiry($latest)||AgentTurn::briefAdvice($latest));
         $offers=$readOnly?[]:MarketCatalogReadScope::run(static fn()=>self::offers($run,$turn,$active,$changes));
         $handoffs=$partialHistory&&!$active?['history']:[];
         $general=!$turn&&!$readOnly&&!$active;
@@ -111,14 +137,16 @@ final class AgentDialogueDecision
         $entries=['image','video','music'];
         if (!empty($prefs['_ppt_client'])) $entries[]='slides';
         $redirects=$turn&&!$readOnly?array_diff($entries,[$turn['id']]):[];
-        $document=$general||(!$readOnly&&($turn['output']??'')==='document');
-        $then=$general?[...array_keys($offers),'document']:($changes!==''?array_keys($offers):[]);
+        $document=$general||(!$readOnly&&($turn['output']??'')==='document')
+            ||($native&&$active&&($changes!==''||$active['tool_code']==='document'));
+        $then=$general||$changes!==''?array_keys($offers):[];
+        if ($document&&($general||$changes!=='')) $then[]='document';
         $menu=new TurnDecision($offers,$handoffs,$redirects,($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active,
             $then,$document,true,$changes!==''?$active['tool_code']:'',$run['content']);
-        if (($prefs['_decision_channel']??'')==='native') {
+        if ($native) {
             $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']));
             $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='');
-            return new self($menu,$prompt,$functions);
+            return new self($menu,$prompt,$functions,$input);
         }
         // Compatibility channel for existing runs and text-only models.
         $instructions=<<<'TEXT'
@@ -167,9 +195,19 @@ EDIT;
 
     /** Supply original dialogue in order, with only the active topic's older
      * user excerpts and unsubmitted drafts. Never promote chat data to system text. */
-    public static function messages(array $context): array
+    public static function messages(array $context,?TurnInput $input=null): array
     {
-        $rows=AgentCreationContext::dialogue($context['recent']);
+        $recent=$context['recent'];
+        if ($edits=$input?->messages()) {
+            $last=array_key_last($recent);
+            if (($recent[$last]['role']??null)!=='user'
+                ||$recent[$last]['content']!==($context['current_request']['text']??null)) {
+                throw new InvalidArgumentException('本轮消息已更改，未继续执行。');
+            }
+            $recent[$last]['content']="本轮用户原话。initial 是原请求，changes 是随后按顺序收到的更改，stage 表示当时所处的阶段。保留未更改的内容，冲突以最新要求为准。\n"
+                .AgentStore::encode($edits);
+        }
+        $rows=AgentCreationContext::dialogue($recent);
         if (!$rows) throw new InvalidArgumentException('没有可用的本轮对话。');
         $notes=$context['continuity']??[];
         foreach ($context['summary']['requests']??[] as $row) {
@@ -205,9 +243,10 @@ EDIT;
             $state=$prefs['_sequence'];
             $context['continuity']['stage']=$state['active'];
             $context['continuity']['remaining']=$state['pending'];
-            $context['continuity']['changes']=PlanRevision::changes($state,$run['content']);
+            $context['continuity']['changes']=$this->input
+                ?$this->input->changes(count($state['completed'])+2):PlanRevision::changes($state,$run['content']);
         }
-        $messages=self::messages($context);
+        $messages=self::messages($context,$this->input);
         $schemas=$this->functions?->schemas()??[];
         MarketNeuronProvider::fitContext($messages,$this->instructions,$schemas,$budget);
         $wire=$this->functions ? ['tools'=>$schemas,'tool_choice'=>'auto']

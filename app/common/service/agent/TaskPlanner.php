@@ -47,6 +47,17 @@ final class TaskPlanner
         return $state;
     }
 
+    /** The first deliverable is not part of the follow-up list. Count
+     * completed stages only when the executor has recorded an actual output. */
+    public static function progress(array $state): array
+    {
+        $done = empty($state['input_ids']) ? 0 : count($state['completed']) + 1;
+        $ended = in_array($state['state'], ['completed','stopped'], true);
+        $current = $ended ? null : $done + 1;
+        return ['completed'=>$done, 'current'=>$current,
+            'total'=>$ended ? $done : $current + count($state['pending'])];
+    }
+
     public static function ready(array $nodes,array $finished): array
     {
         $done=array_fill_keys($finished,true);

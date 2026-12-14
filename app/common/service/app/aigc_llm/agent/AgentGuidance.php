@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
+use app\common\service\agent\TurnInput;
 use InvalidArgumentException;
 use think\facade\Db;
 use app\common\model\app\aigc_llm\AigcLlmSensitiveWord;
@@ -11,6 +12,7 @@ final class AgentPlanRequeued extends \RuntimeException {}
 /** Corrections serialize with the worker until the first tool decision. */
 final class AgentGuidance
 {
+    private const SEPARATOR="\n\n补充要求\n";
     private static function active(array $run): bool
     {
         $prefs=AgentStore::json($run['preferences']);
@@ -33,7 +35,7 @@ final class AgentGuidance
         $count=(int)($data['count']??1);
         if ($count<=1) return $data['text'];
         $items=self::events($run)->where('id','<=',$last['id'])->limit($count)->column('payload');
-        return implode("\n\n补充要求\n",array_map(static fn($raw)=>AgentStore::json($raw)['text'],array_reverse($items)));
+        return implode(self::SEPARATOR,array_map(static fn($raw)=>AgentStore::json($raw)['text'],array_reverse($items)));
     }
 
     public static function view(array $run): array
@@ -89,6 +91,19 @@ final class AgentGuidance
         return ['initial'=>substr($run['content'],0,strlen($run['content'])-strlen($suffix)),'items'=>$items];
     }
 
+    public static function accepted(array $run): TurnInput
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        $timeline=null;
+        if (!empty($prefs['_guide_v2'])&&!empty($prefs['_guided'])) {
+            // A second update may already be pending. Include only batches
+            // atomically applied to this run and leave the rest for handoff.
+            $timeline=self::timeline($run,['guided_content'=>$run['content'],'guide_version'=>(int)$prefs['_guide_version']]);
+            if (!$timeline) throw new InvalidArgumentException('无法核实补充内容，未执行旧要求。');
+        }
+        return TurnInput::fromEvents($run['content'],$timeline,self::SEPARATOR);
+    }
+
     public static function request(int $tenant,int $user,array $input): void
     {
         $id=(int)($input['run_id']??0);
@@ -128,7 +143,7 @@ final class AgentGuidance
 
     private static function combined(array $run,string $text): string
     {
-        return $run['content']."\n\n补充要求\n".$text;
+        return $run['content'].self::SEPARATOR.$text;
     }
 
     /** If true the old worker must return without passing its response to any tool. */

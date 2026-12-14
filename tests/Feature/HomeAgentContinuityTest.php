@@ -13,7 +13,8 @@ require dirname(__DIR__).'/Support/HomeAgentFixture.php';
 function ensureGoal(bool $ok,string $message): void { if (!$ok) throw new RuntimeException($message); }
 $db=config('database.connections.mysql');
 ensureGoal(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
-\think\facade\Config::set(['pilot'=>'1','observe'=>''],'agent_engine');
+// This fixture emulates a JSON-only model. Native transport is covered separately.
+\think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>''],'agent_engine');
 request()->tenantId=1;
 request()->userId=1;
 request()->userInfo=['tenant_id'=>1,'user_id'=>1];

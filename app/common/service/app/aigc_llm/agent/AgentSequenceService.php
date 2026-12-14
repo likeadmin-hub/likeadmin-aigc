@@ -49,7 +49,9 @@ final class AgentSequenceService
             return [$run,$choice];
         }
         return Db::transaction(static function()use($run,$choice,$menu){
-            $current=self::reviseLocked($run,$choice,array_keys((array)$menu['drafts']));
+            $allowed=array_keys((array)$menu['drafts']);
+            if (in_array('document',$menu['actions']??[],true)) $allowed[]='document';
+            $current=self::reviseLocked($run,$choice,$allowed);
             unset($choice['then'],$choice['replace']);
             AgentRecovery::mark($current,'choice',['choice'=>$choice]);
             return [$current,$choice];
@@ -82,6 +84,12 @@ final class AgentSequenceService
             if (AgentStore::owner($kind,(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])
                 ->where('id','>',(int)$state[$kind.'_floor'])->count()) {
                 throw new \InvalidArgumentException('这一步已保存，请在下一条消息中调整。');
+            }
+        }
+        if (($prefs['_decision_channel']??'')==='native') {
+            $changes=AgentGuidance::accepted($current)->changes(count($state['completed'])+2);
+            if (!array_filter($changes,static fn($text)=>str_contains($text,trim($choice['replace'])))) {
+                throw new \InvalidArgumentException('未找到本阶段的调整依据，已保留之前的作品。');
             }
         }
         $next=PlanRevision::apply($state,$current['content'],$choice,$allowed);
@@ -150,7 +158,7 @@ final class AgentSequenceService
     {
         return Db::transaction(static function()use($run){
             $current=self::lock($run);$preferences=AgentStore::json($current['preferences']);$state=self::state($current);
-            if(!$state||$state['state']==='stopped')return false;
+            if(!$state||in_array($state['state'],['stopped','completed'],true))return false;
             $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->where('id','>',(int)$state['step_floor'])->select()->toArray();
             $steps=array_values(array_filter($steps,static fn($step)=>empty(AgentStore::json($step['prepared'])['_superseded_by'])&&empty(AgentStore::json($step['prepared'])['_removed'])));
             foreach($steps as $step)if($step['status']!=='success'||(AgentStore::json($step['result'])['status']??'')==='partial_success')return false;
@@ -190,6 +198,6 @@ final class AgentSequenceService
                 ->where('id','>',(int)$state['step_floor'])->order('id','desc')->value('title');
             if ($saved) $active=$saved;
         }
-        return ['state'=>$state['state'],'active'=>$active,'pending'=>array_column($state['pending'],'title'),'completed'=>array_column($state['completed'],'title')];
+        return ['state'=>$state['state'],'active'=>$active,'progress'=>TaskPlanner::progress($state),'pending'=>array_column($state['pending'],'title'),'completed'=>array_column($state['completed'],'title')];
     }
 }

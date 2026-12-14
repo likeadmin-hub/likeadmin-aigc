@@ -30,9 +30,9 @@ final class PlanRevision
             $state['active']=null;
             $state['pending']=[];
             $state['state']='stopped';
-        } elseif ($choice['action']==='draft') {
+        } elseif (in_array($choice['action'],['draft','document'],true)) {
             $stage=TaskPlanner::continuations([[
-                'tool_code'=>$choice['tool'],'title'=>$choice['title'],'instruction'=>$quote
+                'tool_code'=>$choice['action']==='document'?'document':$choice['tool'],'title'=>$choice['title'],'instruction'=>$quote
             ]],$allowed)[0];
             // Unmentioned future work stays in place, even when its tool
             // isn't in this stage's menu. Only new instructions need admission.
@@ -46,7 +46,7 @@ final class PlanRevision
             $state['active']=$stage;
             $state['pending']=$next;
         } else {
-            throw new InvalidArgumentException('变更计划时只能准备待确认方案或停止后续工作。');
+            throw new InvalidArgumentException('变更计划时只能准备待确认方案、保存文档或停止后续工作。');
         }
         if ($state['state']==='continuing') $state['spec_from']=$state['revision_from'];
         unset($state['revision_from']);

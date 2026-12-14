@@ -1,0 +1,159 @@
+<?php
+declare(strict_types=1);
+
+use app\common\service\agent\{TaskPlanner,TurnInput};
+use app\common\service\app\aigc_llm\agent\{
+    AgentExecutionService as E,AgentStore as S,AgentGuidance as G,AgentTextAdmission,
+    AgentDocumentReader,AgentDialogueDecision,AgentContinuity
+};
+use app\common\service\storage\Driver;
+use think\facade\Db;
+
+require dirname(__DIR__,2).'/vendor/autoload.php';
+(new think\App())->initialize();
+require dirname(__DIR__).'/Support/HomeAgentFixture.php';
+set_exception_handler(static function(Throwable $error){
+    fwrite(STDERR,$error->getMessage().' at line '.$error->getLine().PHP_EOL);
+    exit(1);
+});
+function demand(bool $value,string $message): void { if (!$value) throw new RuntimeException($message); }
+$db=config('database.connections.mysql');
+demand(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
+\think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages'],'agent_engine');
+request()->tenantId=1;
+request()->userId=1;
+request()->userInfo=['tenant_id'=>1,'user_id'=>1];
+
+// Serialize and reopen actual DOCX files but never write to configured object storage.
+final class WordSink
+{
+    public static array $texts=[];
+    private string $path;
+    public function setUploadFileByReal(string $path): void { $this->path=$path; }
+    public function upload(string $dir): bool
+    {
+        self::$texts[]=AgentDocumentReader::extract($this->path,'result.docx');
+        return true;
+    }
+    public function getFileName(): string { return bin2hex(random_bytes(12)).'.docx'; }
+}
+final class ScriptedTurn
+{
+    public static array $calls=[];
+    public static array $next=[];
+    public static function generate(array $run,array $params,...$tail): array
+    {
+        self::$calls[]=$params;
+        $result=array_shift(self::$next);
+        if (is_callable($result)) $result=$result($run,$params,$tail[0]??null);
+        if (!$result) throw new InvalidArgumentException('Unexpected additional model call');
+        return $result;
+    }
+}
+foreach ([AgentTextAdmission::class=>ScriptedTurn::class,Driver::class=>WordSink::class] as $actual=>$mock) {
+    demand(!class_exists($actual,false)&&class_alias($mock,$actual),'Could not isolate '.$actual);
+}
+function callTurn(string $name,array $payload): array
+{
+    return ['content'=>'','finish_reason'=>'tool_calls','tool_calls'=>[
+        ['id'=>bin2hex(random_bytes(5)),'type'=>'function','function'=>['name'=>$name,'arguments'=>S::encode($payload)]]
+    ]];
+}
+function submitTurn(string $text,int $session=0,array $extra=[]): int
+{
+    static $prefs;
+    $prefs??=HomeAgentFixture::preferences();
+    return (int)E::submit(1,1,$extra+['task_client'=>'pc-v2','session_id'=>$session,'preferences'=>$prefs,
+        'request_id'=>'v2-native-'.bin2hex(random_bytes(12)),'content'=>$text])['id'];
+}
+function guideTurn(array $run,string $text): void
+{
+    G::request(1,1,['run_id'=>$run['id'],'session_id'=>$run['session_id'],'content'=>$text,
+        'request_id'=>'v2-change-'.md5($text)]);
+}
+function workTurn(int $id,string $expected): array
+{
+    demand(E::tick(1,$id)===1,'run not claimed');
+    $row=E::detail(1,1,$id);
+    demand($row['status']===$expected,'expected '.$expected.', got '.$row['status'].' '.$row['error']);
+    demand($row['task']['charges']['calls']===0,'unexpected external call');
+    return $row;
+}
+function nativeNames(array $params): array
+{
+    return array_column(array_column($params['tools']??[],'function'),'name');
+}
+
+$separator="\n\n补充要求\n";
+$literal='第一行'.$separator.'这些是原文';
+$edit=['stage'=>1,'id'=>42,'text'=>'保留原文'];
+$input=TurnInput::fromEvents($literal.$separator.'保留原文',['initial'=>$literal,'items'=>[$edit]],$separator);
+demand($input->current()==='保留原文'&&$input->changes(1)===['保留原文']&&$input->changes(2)===[],'split a literal separator');
+foreach ([[$edit,$edit],[['stage'=>0]+$edit],[['text'=>'伪造']+$edit]] as $bad) {
+    try {
+        TurnInput::fromEvents($literal.$separator.'保留原文',['initial'=>$literal,'items'=>$bad],$separator);
+        throw new RuntimeException('accepted unverified history');
+    } catch (InvalidArgumentException) {}
+}
+$stage=['tool_code'=>'aigc_image','title'=>'海报','instruction'=>'根据通知准备海报'];
+$later=['tool_code'=>'aigc_video','title'=>'片头','instruction'=>'以第二件作品为准准备片头'];
+$first=['title'=>'内部安排','text'=>'原始排班表。周五在南门。'];
+$replacement=['title'=>'对外通知','text'=>'周日在西门集合。','replace'=>'第二步换成 Word 通知'];
+$video=callTurn('draft_aigc_video',['title'=>'片头','parameters'=>['prompt'=>'周日西门开场，暖色','ratio'=>'16:9']]);
+Db::startTrans();
+try {
+    $id=submitTurn('先导出一份周五南门的内部排班 Word，然后制作海报，最后用第二件作品做视频。');
+    ScriptedTurn::$next[] = callTurn('save_document',$first+['then'=>[$stage,$later]]);
+    $initial=workTurn($id,'queued');
+    demand($initial['sequence']['progress']===['completed'=>1,'current'=>2,'total'=>3],'first receipt count');
+    demand(count(WordSink::$texts)===1&&str_contains(WordSink::$texts[0],'周五在南门'),'document 1 not readable');
+    ScriptedTurn::$next[]=static function($run)use($stage){
+        foreach (['第二步换成 Word 通知，改到周六','改到周日西门，第三步照旧','改到周日西门，第三步照旧'] as $text) guideTurn($run,$text);
+        return callTurn('draft_aigc_image',['title'=>$stage['title'],'parameters'=>['prompt'=>'过期的海报']]);
+    };
+    $merged=workTurn($id,'queued');
+    demand(!$merged['steps']&&$merged['guide_version']===1,'superseded proposal persisted');
+    demand(count($merged['guide_thread']['items'])===2,'lost or duplicated edits');
+    ScriptedTurn::$next[]=callTurn('save_document',$replacement);
+    $changed=workTurn($id,'queued');
+    $request=end(ScriptedTurn::$calls);
+    $words=implode("\n",array_column($request['messages'],'content'));
+    demand(in_array('save_document',nativeNames($request),true)&&str_contains($words,'"stage":2')
+        &&str_contains($words,'原始排班表')&&str_contains($words,'改到周日西门，第三步照旧'),'no editable stage evidence');
+    demand($changed['sequence']['progress']===['completed'=>2,'current'=>3,'total'=>3]
+        &&$changed['sequence']['completed']===['对外通知']&&$changed['sequence']['active']==='片头','replaced wrong part of plan');
+    demand(count(WordSink::$texts)===2&&str_contains(WordSink::$texts[1],'周日在西门集合'),'document 2 not readable');
+    ScriptedTurn::$next[]=$video;
+    $review=workTurn($id,'awaiting_confirmation');
+    $request=end(ScriptedTurn::$calls);
+    $words=implode("\n",array_column($request['messages'],'content'));
+    demand(!in_array('save_document',nativeNames($request),true)&&!in_array('draft_aigc_image',nativeNames($request),true)
+        &&str_contains($words,'周日在西门集合')&&!str_contains($words,'原始排班表'),'stage reused old document or inherited authority');
+    demand(count($review['steps'])===1&&$review['steps'][0]['tool_code']==='aigc_video'&&!(int)$review['steps'][0]['task_id'],'unapproved generation');
+    demand(count($review['stages'])===3&&count(ScriptedTurn::$calls)===4,'stage replay');
+    $id=submitTurn('导出一个值班日期的 Word 文件');
+    ScriptedTurn::$next[]=callTurn('save_document',$first);
+    $word=workTurn($id,'success');
+    $sid=(int)$word['session_id'];
+    $id=submitTurn('那份文件里是什么时间？',$sid);
+    $n=count(ScriptedTurn::$calls);
+    ScriptedTurn::$next[]=['finish_reason'=>'stop','content'=>'周五。'];
+    $answer=workTurn($id,'success');
+    $request=end(ScriptedTurn::$calls);
+    demand(count(ScriptedTurn::$calls)===$n+1&&$answer['reply']==='周五。'
+        &&str_contains(S::encode($request['messages']),'原始排班表'),'single saved Word forced routing or lost body');
+    $newId=submitTurn('换个话题，解释一下什么是留白。',$sid);
+    ScriptedTurn::$next[]=['finish_reason'=>'stop','content'=>'留白让主体更清晰。'];
+    workTurn($newId,'success');
+    demand(!str_contains(S::encode(end(ScriptedTurn::$calls)['messages']),'原始排班表'),'new topic saw previous file');
+    $id=submitTurn('先把通知保存为 Word，再把摘要导出成第二份 Word。');
+    ScriptedTurn::$next[]=callTurn('save_document',$first+['then'=>[['tool_code'=>'document','title'=>'摘要','instruction'=>'把第一份压缩成摘要']]]);
+    workTurn($id,'queued');
+    ScriptedTurn::$next[]=callTurn('save_document',['title'=>'摘要','text'=>'周五南门']);
+    $done=workTurn($id,'success');
+    demand($done['sequence']['state']==='completed'&&$done['sequence']['progress']===['completed'=>2,'current'=>null,'total'=>2],'document continuation');
+    demand(count(WordSink::$texts)===5,'duplicate write');
+    echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
+} finally {
+    Db::rollback();
+}

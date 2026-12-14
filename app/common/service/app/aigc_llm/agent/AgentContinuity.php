@@ -55,8 +55,25 @@ final class AgentContinuity
             $steps=AgentStore::owner('step',$t,$u)->where(['run_id'=>$prior,'status'=>'proposed','task_id'=>0])->order('id')->select();
             foreach ($steps as $step) {
                 $saved=AgentStore::json($step['prepared']);
-                $data['pending'][]=['tool'=>$step['tool_code'],'title'=>$step['title'],
-                    'prompt'=>mb_substr((string)($saved['params']['prompt']??$saved['inputs']['prompt']??''),0,1500)];
+                if (!empty($saved['_removed'])||!empty($saved['_superseded_by'])) continue;
+                $params=($saved['params']??[])+($saved['inputs']??[]);
+                $prompt=(string)($params['prompt']??'');
+                $item=['tool'=>$step['tool_code'],'title'=>$step['title'],'prompt'=>mb_substr($prompt,0,1500)];
+                if (($prefs['_decision_channel']??'')==='native') {
+                    $fields=match ($step['tool_code']) {
+                        'aigc_image'=>['ratio','quality','quantity'],
+                        'aigc_video'=>['ratio','resolution','duration'],
+                        default=>[]
+                    };
+                    // Never pass file IDs, quotes, settings for another medium,
+                    // channel selection, approval hashes or private inputs.
+                    foreach ($fields as $field) {
+                        $value=$params[$field]??null;
+                        if (is_scalar($value)&&strlen((string)$value)<=64) $item['settings'][$field]=$value;
+                    }
+                    if (mb_strlen($prompt)>1500) $item['partial']=true;
+                }
+                $data['pending'][]=$item;
             }
         }
         return array_filter($data);

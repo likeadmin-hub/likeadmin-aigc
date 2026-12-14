@@ -24,7 +24,7 @@ final class TurnDecision
         if ($this->automatic&&$this->offers&&!$this->revising) $actions[]='create';
         if ($this->handoffs) $actions[]='handoff';
         if ($this->redirects) $actions[]='redirect';
-        if ($this->document&&!$this->revising) $actions[]='document';
+        if ($this->document) $actions[]='document';
         return ['actions'=>$actions,'drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs),
             'suggest_only'=>array_values($this->redirects),'automatic'=>$this->automatic]
             +($this->followups?['then'=>$this->followups]:[])+($this->document?['document'=>true]:[]);
@@ -113,10 +113,11 @@ final class TurnDecision
         $notes=[];
         if ($this->revising!=='') {
             if (array_key_exists('replace',$object)) {
-                if (!in_array($action,['reply','draft'],true)||!is_string($object['replace'])||trim($object['replace'])==='') throw self::invalid();
+                if (!in_array($action,['reply','draft','document'],true)||!is_string($object['replace'])||trim($object['replace'])==='') throw self::invalid();
                 $notes['replace']=trim($object['replace']);
                 unset($object['replace']);
-            } elseif (($action==='draft'&&($object['tool']??'')!==$this->revising)||isset($object['then'])) {
+            } elseif (($action==='draft'&&($object['tool']??'')!==$this->revising)
+                ||($action==='document'&&$this->revising!=='document')||isset($object['then'])) {
                 throw self::invalid();
             }
         }
