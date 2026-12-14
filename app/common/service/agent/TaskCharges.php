@@ -8,24 +8,44 @@ final class TaskCharges
 {
     public static function read(int $tenant,int $user,array $links): array
     {
-        $paid=0;$pending=0;$calls=0;$breakdown=[];
+        $owner=['tenant_id'=>$tenant,'user_id'=>$user];
+        $tasks=[];
         foreach ($links as $table=>$ids) {
-            $ids=array_unique(array_filter(array_map('intval',$ids)));
+            $ids=array_values(array_unique(array_filter(array_map('intval',$ids))));
             if (!$ids) continue;
-            $rows=Db::name('ai_app_task')->where(['tenant_id'=>$tenant,'user_id'=>$user,'business_table'=>$table])
-                ->whereIn('business_id',$ids)->field('status,actual_user_price,action_code')->select();
-            foreach ($rows as $row) {
-                $calls++;
-                if ($row['actual_user_price']===null||!in_array($row['status'],['success','failed','canceled'],true)) {
-                    $pending++;continue;
-                }
-                $value=(int)round((float)$row['actual_user_price']*1000000);
-                $paid+=$value;
-                $key=$row['action_code'];
-                $breakdown[$key]=($breakdown[$key]??0)+$value;
+            $rows=Db::name('ai_app_task')->where($owner+['business_table'=>$table])
+                ->whereIn('business_id',$ids)->field('id,status,actual_user_price,action_code')->select();
+            foreach ($rows as $row) $tasks[(int)$row['id']]=$row;
+        }
+        $reservations=[];
+        if ($tasks) {
+            $balances=Db::name('ai_consumption_log')->where($owner)->whereIn('app_task_id',array_keys($tasks))
+                ->whereNotIn('billing_status',['settled','refunded'])->field('app_task_id,reserved_user_price')->select();
+            foreach ($balances as $balance) {
+                $id=(int)$balance['app_task_id'];
+                $reservations[$id]=($reservations[$id]??0)+(int)round((float)$balance['reserved_user_price']*1000000);
             }
         }
-        return ['points'=>$paid/1000000,'pending'=>$pending,'calls'=>$calls,
+        return self::summarize($tasks,$reservations);
+    }
+
+    /** Unsettled prices are in millionths. Never present the proposal price as a hold. */
+    public static function summarize(array $tasks,array $reservations=[]): array
+    {
+        $paid=0;$pending=0;$reserved=0;$breakdown=[];
+        foreach ($tasks as $id=>$row) {
+            if (isset($reservations[$id])||$row['actual_user_price']===null||
+                !in_array($row['status'],['success','failed','canceled'],true)) {
+                $reserved+=$reservations[$id]??0;
+                ++$pending;
+                continue;
+            }
+            $value=(int)round((float)$row['actual_user_price']*1000000);
+            $paid+=$value;
+            $key=$row['action_code'];
+            $breakdown[$key]=($breakdown[$key]??0)+$value;
+        }
+        return ['points'=>$paid/1000000,'reserved'=>$reserved/1000000,'pending'=>$pending,'calls'=>count($tasks),
             'actions'=>array_map(static fn($v)=>$v/1000000,$breakdown)];
     }
 

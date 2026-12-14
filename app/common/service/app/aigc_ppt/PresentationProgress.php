@@ -26,10 +26,24 @@ final class PresentationProgress
         $total=(int)($policy['pages']??0);
         $written=(int)$b['page_count'];
         $audit=!empty($policy['auto_review']);
-        $reviewed=(int)($metrics['reviewed']??0);
+        $proof=[];
+        foreach ($ctx['audits']??[] as $auditRow) {
+            if (($auditRow['stage']??'')!=='proof') continue;
+            foreach ($auditRow['pages']??[] as $page) {
+                if (is_int($page)&&$page>0&&$page<=$written) $proof[$page]=$page;
+            }
+        }
+        ksort($proof);
+        $reviewed=count($proof);
+        $unreviewed=$audit&&$total>0?array_values(array_diff(range(1,$total),$proof)):[];
         $missed=!empty($q['review_interrupted'])||!empty($metrics['review_interrupted'])||!empty($metrics['deferred']);
-        $incomplete=$audit&&($missed||$reviewed!==$written);
-        $issues=!empty($q['unresolved'])||!empty($q['issues'])||!empty($metrics['unfinished_copy'])
+        $incomplete=$audit&&($missed||$unreviewed||($metrics['reviewed']??-1)!==$written);
+        $unfinished=$metrics['unfinished_copy']??[];
+        foreach ($ctx['plan']??[] as $index=>$page) {
+            if (!empty($page['missing'])&&$index<$written) $unfinished[]=$index+1;
+        }
+        $unfinished=array_values(array_unique($unfinished));
+        $issues=!empty($q['unresolved'])||!empty($q['issues'])||$unfinished
             ||!empty($metrics['missing_media'])||!empty($metrics['overflow']);
         $verified=$written>0&&$total===$written&&!empty($q['measured'])&&($metrics['pages']??-1)===$written
             &&array_key_exists('overflow',$metrics)&&$metrics['overflow']===0&&!$issues&&!$incomplete;
@@ -48,10 +62,12 @@ final class PresentationProgress
         }
         return ['state'=>$state,'phase'=>$phase,'run_id'=>(int)$row['id'],'seq'=>(int)$row['step'],
             'artifact_id'=>(int)$b['id'],'revision'=>$rev,'verified_revision'=>$verified?$rev:null,
+            'estimate'=>(float)($policy['estimate_points']??0),'limit'=>(float)($policy['max_user_points']??0),
             'total'=>$total,'completed'=>$written,'timeline'=>$timeline,'uncertain'=>!empty($ctx['uncertain'])||!empty($ctx['reconcile']['pending']),
             'guide_from'=>WorkPlan::fromPage(['state'=>$phase,'policy'=>$policy,'context'=>$ctx]),
             'quality'=>['measured'=>!empty($q['measured']),'auto_review'=>$audit,'reviewed'=>$reviewed,
-                'interrupted'=>$missed,'unfinished'=>array_values($metrics['unfinished_copy']??[]),
+                'review_pages'=>array_values($proof),'unreviewed'=>$unreviewed,
+                'interrupted'=>$missed,'unfinished'=>$unfinished,
                 'missing_media'=>array_values($metrics['missing_media']??[]),'overflow'=>$metrics['overflow']??null,
                 'repairs'=>(int)($q['repaired']??0)]];
     }

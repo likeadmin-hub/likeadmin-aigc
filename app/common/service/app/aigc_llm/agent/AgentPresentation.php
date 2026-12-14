@@ -5,6 +5,8 @@ namespace app\common\service\app\aigc_llm\agent;
 use app\common\service\app\AppAccessService;
 use app\common\service\app\aigc_ppt\Projects;
 use app\common\service\app\aigc_ppt\Assets;
+use app\common\service\agent\{AgentTask,TaskCharges,TaskJournal};
+use app\common\service\app\aigc_ppt\PresentationProgress;
 use InvalidArgumentException;
 use think\facade\Db;
 
@@ -380,16 +382,25 @@ final class AgentPresentation
                 if (!hash_equals($receipt['digest'],$identity['digest'])) throw new InvalidArgumentException('请求标识重复');
                 return;
             }
-            if ((int)($data['plan_version']??0)!==1+count($commands)||(int)($data['revision']??-1)!==(int)$book['revision']
-                ||(int)($data['child_id']??0)!==(int)$book['active_run']||empty($native))
+            $version=self::journal($run)['plan_version'];
+            TaskJournal::guard($data,$version,(int)$book['revision'],(int)$book['active_run']);
+            if (empty($native))
                 throw new InvalidArgumentException('文稿版本已变化，请刷新后重试');
             $payload=['action'=>$action,'command_id'=>$identity['key'],'project_id'=>$book['id'],'run_id'=>$book['active_run'],
                 'base_revision'=>$book['revision'],'expected_state'=>$native['state'],'instruction'=>$instruction,'from_page'=>(int)($data['from_page']??0)];
             Projects::command($t,$u,$payload,[$action]);
             AgentStore::event($run,'task.command',$identity+['action'=>$action,'child_id'=>(int)$native['id'],
-                'version'=>2+count($commands),'revision'=>(int)$book['revision']]);
+                'version'=>$version+1,'revision'=>(int)$book['revision'],'from_page'=>$payload['from_page']]);
         });
         return AgentExecutionService::detail($t,$u,$id);
+    }
+
+    private static function journal(array $run): array
+    {
+        $events=AgentStore::owner('event',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where('run_id',$run['id'])->whereIn('event_type',['task.linked','task.command','guide.applied'])
+            ->field('id,event_type,payload,create_time')->order('id')->select()->toArray();
+        return TaskJournal::project(1+(int)(AgentStore::json($run['preferences'])['_guide_version']??0),$events);
     }
 
     public static function snapshot(array $run,array $card): array
@@ -398,15 +409,20 @@ final class AgentPresentation
         $project=(int)$card['project_id'];
         $child=['state'=>'confirmation','total'=>$card['pages']];
         $links=['aigc_llm_agent_run'=>[(int)$run['id']]];
+        $journal=self::journal($run);
+        $run['plan_version']=$journal['plan_version'];
         if ($project) {
             $book=self::book($run,self::plan($run));
-            if (!$book||!empty($book['delete_time'])) return ['state'=>'unavailable'];
-            $child=\app\common\service\app\aigc_ppt\PresentationProgress::observe($t,$u,$book);
+            if (!$book||!empty($book['delete_time'])||(int)$book['id']!==$project)
+                return AgentTask::snapshot($run,['state'=>'unavailable']);
+            $child=PresentationProgress::observe($t,$u,$book);
             $links[Projects::RUN]=Db::name(Projects::RUN)->where(Projects::owner($t,$u)+['project_id'=>$project])->column('id');
-            $run['plan_version']=1+AgentStore::owner('event',$t,$u)->where(['run_id'=>$run['id'],'event_type'=>'task.command'])->count();
         }
-        $out=\app\common\service\agent\AgentTask::snapshot($run,$child);
-        $out['charges']=\app\common\service\agent\TaskCharges::read($t,$u,$links);
+        $out=AgentTask::snapshot($run,$child)+$journal;
+        $out['charges']=TaskCharges::read($t,$u,$links);
+        if ($out['charges']['pending']&&in_array($out['state'],['delivered','draft','failed','attention'],true))
+            $out['state']='reconcile';
+        $out+=array_intersect_key($child,['estimate'=>true,'limit'=>true,'first_revision'=>true]);
         $out['quality']=$child['quality']??null;
         $out['guide_from']=$child['guide_from']??0;
         return $out;
@@ -449,7 +465,7 @@ final class AgentPresentation
             $result=Projects::create($t,$u,$payload+['quote_id'=>$input['quote_id']]);
             Db::name(Projects::BOOK)->where(Projects::owner($t,$u)+['id'=>$result['id'],'request_key'=>$plan['key']])->update(['title'=>$plan['title']]);
             AgentStore::event($current,'task.linked',['kind'=>'presentation','artifact_id'=>(int)$result['id'],
-                'child_id'=>(int)$result['run_id'],'plan_version'=>1]);
+                'child_id'=>(int)$result['run_id'],'plan_version'=>1+(int)($prefs['_guide_version']??0)]);
             $result['title']=$plan['title'];
             return $result;
         });

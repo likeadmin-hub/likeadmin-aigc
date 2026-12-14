@@ -16,7 +16,7 @@ expectTask(AgentTask::snapshot($root)['state']==='answered','a reply does not im
 expectTask(AgentTask::snapshot($root,['state'=>'confirmation'])['state']==='confirmation','child needs confirmation');
 $native=['id'=>9,'step'=>4,'state'=>'done'];
 $book=['id'=>6,'revision'=>2,'page_count'=>2];
-$ctx=['quality'=>['revision'=>2,'measured'=>true,'benchmark'=>['pages'=>2,'overflow'=>0,'reviewed'=>2]]];
+$ctx=['audits'=>[['stage'=>'proof','pages'=>[1,2]]],'quality'=>['revision'=>2,'measured'=>true,'benchmark'=>['pages'=>2,'overflow'=>0,'reviewed'=>2]]];
 $adapter=static fn($state,$patch=[])=>PresentationProgress::describe($book,['state'=>$state]+$native,
     array_replace_recursive($ctx,$patch),['auto_review'=>true,'pages'=>2],[['seq'=>4,'stage'=>$state,'time'=>10,'secret'=>'hidden']]);
 foreach(['queued'=>'running','proof'=>'checking','await_plan'=>'waiting','paused'=>'paused','canceled'=>'canceled',
@@ -74,3 +74,29 @@ AgentPilot::enroll(1,'pc-v2',$stopped,[]);
 expectTask(AgentPilot::active($session)&&!AgentPilot::active($stopped),'stop new enrollments without losing running task receipts');
 AgentPilot::enroll(1,'pc-v2',$stopped,$config);
 expectTask(AgentPilot::active($stopped),'resume enrollment');
+
+require_once $src.'agent/TaskJournal.php';
+use app\common\service\agent\TaskJournal;
+$events=[['id'=>4,'event_type'=>'task.linked','payload'=>'{}','create_time'=>100],
+    ['id'=>8,'event_type'=>'task.command','payload'=>['key'=>'private','action'=>'guide','revision'=>2,'from_page'=>3],'create_time'=>110],
+    ['id'=>9,'event_type'=>'task.command','payload'=>['action'=>'cancel','revision'=>3],'create_time'=>111]];
+$folded=TaskJournal::project(3,array_merge($events,[$events[1]]));
+expectTask($folded['plan_version']===5&&$folded['cursor']===9&&count($folded['commands'])===2,'continue plan version after two earlier amendments');
+expectTask($folded['commands'][0]===['action'=>'guide','version'=>4,'revision'=>2,'time'=>110,'from_page'=>3],'safe command history');
+$input=['plan_version'=>5,'revision'=>3,'child_id'=>13];
+TaskJournal::guard($input,5,3,13);
+foreach (['revision'=>4,'plan_version'=>6,'child_id'=>'13junk'] as $key=>$value) {
+    try {TaskJournal::guard([$key=>$value]+$input,5,3,13);throw new RuntimeException('unexpected admission');}
+    catch (InvalidArgumentException) {expectTask(true,'reject stale or invalid '.$key);}
+}
+$charge=TaskCharges::summarize([10=>['action_code'=>'a','actual_user_price'=>0.125001,'status'=>'success'],
+    20=>['action_code'=>'b','actual_user_price'=>0,'status'=>'failed'],22=>['action_code'=>'b','actual_user_price'=>null,'status'=>'running']],[20=>0,22=>2550000]);
+expectTask($charge['pending']===2&&$charge['reserved']===2.55&&$charge['points']===0.125001&&count($charge['actions'])===1,'settlement, unresolved receipt and actual reservation stay separate');
+expectTask(AgentTask::snapshot($root,$adapter('done'))['verified_revision']===2,'only export the checked revision');
+expectTask(AgentTask::snapshot($root,$adapter('failed'))['verified_revision']===null,'failed run never authorizes export');
+$observed=PresentationProgress::describe($book,$native,['audits'=>[['stage'=>'proof','pages'=>[1,1,17]],['stage'=>'jury','pages'=>[2]]]]+
+    $ctx,['auto_review'=>true,'pages'=>2],[]);
+expectTask($observed['state']==='attention'&&$observed['quality']['review_pages']===[1]&&$observed['quality']['unreviewed']===[2],'coverage needs actual proof pages');
+$observed=$adapter('done',['plan'=>[[],['missing'=>true]]]);
+expectTask($observed['state']==='attention'&&$observed['quality']['unfinished']===[2],'an empty redacted cell cannot be approved');
+

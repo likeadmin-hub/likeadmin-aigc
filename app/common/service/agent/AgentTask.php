@@ -29,6 +29,7 @@ final class AgentTask
         $task['state']=$state;
         foreach (['artifact_id','revision','run_id','seq','completed','total'] as $key)
             $task[$key]=max(0,(int)($child[$key]??0));
+        $task['verified_revision']=$state==='delivered'?$task['revision']:null;
         $task['phase']=$child['phase']??'';
         $task['timeline']=$child['timeline']??[];
         return $task;

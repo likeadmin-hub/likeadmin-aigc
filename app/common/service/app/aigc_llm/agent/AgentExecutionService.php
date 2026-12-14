@@ -148,7 +148,8 @@ final class AgentExecutionService
         $out['estimated_points']=array_sum(array_column($out['steps'],'estimated_points'));
         $out['pending_points']=array_sum(array_column(array_filter($out['steps'],static fn($s)=>$s['status']==='proposed'),'estimated_points'));
         $out['sequence']=AgentSequenceService::view($run);
-        if (!$steps && ($presentation=AgentPresentation::view($run))) $out['presentation']=$presentation;
+        if (!$steps&&!AgentPilot::active(AgentStore::json($run['preferences']))&&($presentation=AgentPresentation::view($run)))
+            $out['presentation']=$presentation;
         $out['readings']=AgentLongReadService::view($run);
         $out['stages']=AgentReplyService::view($run,$steps);
         $preferences=AgentStore::json($run['preferences']);
@@ -165,8 +166,16 @@ final class AgentExecutionService
                 $redirect=AgentStore::json($issue)['tool']??'';
                 if ($redirect!=='') $out['suggested_tool']=$redirect;
             }
-            if (isset($out['presentation'])) {
-                try { $out['task']=AgentPresentation::snapshot($run,$out['presentation']); }
+            if (AgentPilot::active($preferences)&&!$steps&&$run['status']==='success'&&AgentPresentation::prepared($run)) {
+                try {
+                    // Read card, domain progress and receipts from one consistent transaction.
+                    Db::transaction(static function()use(&$out,$run){
+                        $card=AgentPresentation::view($run);
+                        if (!$card) { $out['task']['state']='unavailable';return; }
+                        $out['presentation']=$card;
+                        $out['task']=AgentPresentation::snapshot($run,$card);
+                    });
+                }
                 catch (\Throwable $e) {
                     \think\facade\Log::warning('Task observation unavailable for '.(int)$id.' '.get_class($e));
                     $out['task']['state']='unavailable';
