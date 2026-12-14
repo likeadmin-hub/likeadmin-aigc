@@ -244,14 +244,17 @@ final class EvidenceMath
     }
 
     /** Keep equivalent ratios and complements bound to the verified stages. */
-    public static function stageStatement(string $line,array $rows,array $rates): bool
+    public static function verifyStages(string $line,array $rows,array $rates): string
     {
-        if (count($rows)!==3||!isset($rates[1],$rates[2])) return false;
-        if (preg_match('/^每\s*([1-9]\d{0,3})\s*[位人]'.preg_quote($rows[1][0],'/').'(?:顾客|用户)?[，,]?约?\s*(\d{1,4})\s*[位人]'.preg_quote($rows[2][0],'/').'[。.]?$/u',$line,$m)) {
-            return (int)$m[1]*(int)$rows[2][1]===(int)$m[2]*(int)$rows[1][1];
+        if (count($rows)!==3||!isset($rates[1],$rates[2])) return $line;
+        $start=preg_quote($rows[1][0],'/');$end=preg_quote($rows[2][0],'/');
+        if (preg_match('/^每\s*([1-9]\d{0,3})\s*[位人]'.$start.'(?:顾客|用户)?[，,]?约?\s*(\d{1,4})\s*[位人]'.$end.'[。.]?$/u',$line,$m)) {
+            return (int)$m[1]*(int)$rows[2][1]===(int)$m[2]*(int)$rows[1][1]?'#':$line;
         }
         $count=(int)$rows[1][1]-(int)$rows[2][1];
-        return (bool)preg_match('/^未'.preg_quote($rows[2][0],'/').'\s*[:：]?\s*'.$count.'\s*人[。.]?$/u',$line);
+        $amount=$count.'\s*人';
+        $formula=$amount.'为'.$start.'人数减'.$end.'人数';
+        return preg_replace('/(^|[。；\n])(?:未'.$end.'\s*[:：]?\s*'.$amount.'|'.$amount.'未'.$end.'|'.$formula.')(?=[。，；.\n]|$)/u','$1#',$line);
     }
 
     public static function verified(array $plan,string $facts,array &$comparisons=[],array &$cohorts=[]): array

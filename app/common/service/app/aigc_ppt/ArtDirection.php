@@ -55,7 +55,7 @@ final class ArtDirection
             foreach (array_slice((array)($p['blocks']??[]),0,6) as $line) {
                 $line=trim(Deck::text($line,300));
                 if ($line==='') continue;
-                if (!self::supported($line,$facts,$year)&&!($rates&&EvidenceMath::stageStatement($line,$p['rows'],$rates))) {
+                if (!self::supported($rates?EvidenceMath::verifyStages($line,$p['rows'],$rates):$line,$facts,$year)) {
                     $line=self::redact($line,$facts,$year);
                 }
                 $line=EvidenceMath::fillCounts($line,$page['title'],$comparisons,$fixed,$pageIndex,$rowCount);
@@ -96,7 +96,8 @@ final class ArtDirection
             foreach (array_slice($rows,1) as $row) if (in_array('',$row,true)) $page['missing']=true;
             // One unsupported figure in notes must not erase valid headings or copy.
             foreach (['title','summary','notes'] as $field) {
-                if (!self::supported(EvidenceMath::verifyComparisons($page[$field],$comparisons),$facts,$year)) {
+                $comparison=EvidenceMath::verifyComparisons($page[$field],$comparisons);
+                if (!self::supported($rates?EvidenceMath::verifyStages($comparison,$p['rows'],$rates):$comparison,$facts,$year)) {
                     $page[$field]=self::redact($page[$field],$facts,$year);
                 }
                 $page[$field]=EvidenceMath::fillCounts($page[$field],$page['title'],$comparisons,$fixed,$pageIndex,$rowCount);

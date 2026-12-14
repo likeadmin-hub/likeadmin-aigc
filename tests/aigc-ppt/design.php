@@ -664,6 +664,13 @@ $relative['rows']=[['阶段','人数','首阶段总人数','占首阶段比例']
 $relative['blocks']=['成交率：30%','未成交84人'];
 $page=ArtDirection::evidence([$relative],$source,1)[0];
 check(empty($page['missing'])&&$page['blocks']===$relative['blocks'],'explicit first-stage heading and verified complement');
+$reverse=$relative;
+$reverse['blocks']=['84人未成交','83人未成交','84人未到店'];
+$reverse['notes']='成交转化率按36÷120计算。84人为进店人数减成交人数，仅用于说明当前转化空间。';
+$page=ArtDirection::evidence([$reverse],$source,1)[0];
+check($page['blocks']===['84人未成交','[XX]人未成交','[XX]人未到店']&&$page['notes']===$reverse['notes'],'validate reverse complement and explicit subtraction');
+$reverse['notes'].='新增收入99元。';
+check(str_contains(ArtDirection::evidence([$reverse],$source,1)[0]['notes'],'[XX]元'),'verified subtraction never grants an unrelated claim');
 $relative['blocks']=['未成交85人','投诉84人'];
 $page=ArtDirection::evidence([$relative],$source,1)[0];
 check($page['blocks']===['未成交[XX]人','投诉[XX]人'],'no reuse of complement for unrelated facts');
