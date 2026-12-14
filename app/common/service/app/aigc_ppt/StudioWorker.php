@@ -5,7 +5,7 @@ namespace app\common\service\app\aigc_ppt;
 use app\common\service\app\AppAccessService;
 use app\common\service\power\{MarketTextModelRuntimeService as Text,MarketImageModelRuntimeService as Image,MarketTextModelProviderException,TextSettlementPending};
 use think\facade\{Db,Log};
-use app\common\service\agent\AgentKernel;
+use app\common\service\agent\{AgentKernel,AgentRuntime};
 use InvalidArgumentException;
 
 final class StudioWorker
@@ -209,10 +209,10 @@ final class StudioWorker
                         $remaining=array_column($c['quality']['issues'],'page');
                         AgentKernel::record($c['kernel'],'check',$remaining?'attention':'checked',$remaining,count($c['generated']));
                         if ($missing) $message.='第 '.implode('、',array_map(static fn($v)=>$v+1,$missing)).' 页有待核实内容。';
-                        $c['chat'][]=['role'=>'assistant','text'=>$message];
+                        $c['chat'][]=['role'=>'assistant','channel'=>'delivery','text'=>$message];
                     }
                 }
-                Projects::advance($b,$r,$next,$c);
+                Projects::advance($b,$r,$next,$c,'',true);
                 return true;
             });
         } catch (\Throwable $e) {
@@ -273,6 +273,7 @@ final class StudioWorker
 
     private static function ask(array $r,string $role,string $system,array $data,int $limit,array $images=[],array $tools=[],array $proofs=[]): array
     {
+        $r['runtime']->authorize($r['state'],$role);
         $m=$r['policy']['models'][$role]??null;
         if (!$m) throw new InvalidArgumentException('该环节未配置模型');
         $t=(int)$r['tenant_id'];$u=(int)$r['user_id'];
@@ -345,16 +346,17 @@ final class StudioWorker
         $c['kernel']??=[];
         $t=(int)$b['tenant_id'];$u=(int)$b['user_id'];$p=$r['policy'];$brief=$b['brief'];
         $r['preferences']=PptMemory::notes($b);
+        $r['runtime']=PptAgent::runtime($p);
         $c['guides']=WorkPlan::guides($b,$r);
         $brief=array_intersect_key($brief,array_flip(['prompt','style','language','review_plan','asset_ids']));
         if (!empty($c['replan'])) {
             $brief['review_plan']=true;
-            $brief['discussion']=array_slice(array_values(array_filter($c['chat'],static fn($m)=>!empty($m['text']))),-10);
+            $brief['discussion']=array_slice(AgentRuntime::dialogue($c['chat']),-10);
             $brief['previous_outline']=$c['outline_input']??[];
         }
         $count=(int)$p['pages'];
-        switch ($r['state']) {
-            case 'queued':
+        return $r['runtime']->dispatch($r['state'],[
+            'prepare'=>static function() use($brief,$count,$p,$r,$t,$u,&$c): string {
                 $c['constraints']=DesignReview::constraints($brief['style']??'');
                 $c['facts']=$brief['prompt'];$c['images']=[];
                 foreach (Assets::owned($t,$u,$brief['asset_ids']) as $a) {
@@ -371,7 +373,7 @@ final class StudioWorker
                     $c['plan']=ArtDirection::evidence($copy,$c['facts'],$count,(int)date('Y'));
                     $c['page_tasks']=WorkPlan::tasks($c['plan']);
                     $c['cursor']=0;$c['slots']=[];
-                    $c['chat'][]=['role'=>'assistant','text'=>'我会沿用你给的逐页文案，按原有顺序安排版式。'];
+                    $c['chat'][]=['role'=>'assistant','channel'=>'work','text'=>'我会沿用你给的逐页文案，按原有顺序安排版式。'];
                     return $brief['review_plan']?'await_plan':'direct';
                 }
                 if (empty($c['replan'])&&empty($c['active_update'])&&CreativeDirection::direct($brief,$p)) {
@@ -379,7 +381,8 @@ final class StudioWorker
                     return 'plan';
                 }
                 return !empty($c['replan'])?'plan':'brief';
-            case 'brief':
+            },
+            'brief'=>static function() use($brief,$count,$r,&$c): string {
                 $str=['type'=>'string'];
                 $schema=['type'=>'object','properties'=>['message'=>$str,'question'=>$str,'choices'=>['type'=>'array','items'=>$str],
                     'direction'=>['type'=>'object','properties'=>array_fill_keys(['paper','ink','accent','motif','typography'],$str)]],'required'=>['message','direction']];
@@ -390,7 +393,7 @@ final class StudioWorker
                 $result=self::ask($r,'agent',CreativeDirection::BRIEF,
                     ['brief'=>$brief,'material'=>$c['facts'],'pages'=>$count],1300,[],$tools);
                 $c['direction']=is_array($result['direction']??null)?$result['direction']:[];
-                $c['chat'][]=['role'=>'assistant','text'=>Deck::text($result['message']??'',2000)];
+                $c['chat'][]=['role'=>'assistant','channel'=>($result['tool']??'')==='answer'?'dialogue':'work','text'=>Deck::text($result['message']??'',2000)];
                 if (($result['tool']??'')==='answer') {
                     Collaboration::record($c,'readonly');
                     return 'done';
@@ -400,7 +403,8 @@ final class StudioWorker
                     return 'await_answer';
                 }
                 return 'plan';
-            case 'plan':
+            },
+            'write'=>static function() use($brief,$count,$p,$r,&$c): string {
                 $facts=$c['facts']."\n".($c['answer']??'');
                 if (!empty($c['replan'])) foreach ($brief['discussion'] as $m) {
                     if ($m['role']==='user') $facts.="\n".$m['text'];
@@ -426,11 +430,12 @@ final class StudioWorker
                     $c['chat'][]=['role'=>'assistant','text'=>mb_substr($out['change_note'],0,300)];
                 }
                 $message=Collaboration::progressMessage($out,$facts);
-                if ($message!==''&&empty($c['replan'])) $c['chat'][]=['role'=>'assistant','text'=>$message];
+                if ($message!==''&&empty($c['replan'])) $c['chat'][]=['role'=>'assistant','channel'=>'work','text'=>$message];
                 $c['cursor']=0;
                 $c['slots']=[];
                 return $brief['review_plan']?'await_plan':'direct';
-            case 'direct':
+            },
+            'direct'=>static function() use($brief,$p,$r,&$c): string {
                 $story=[];
                 foreach ($c['plan'] as $i=>$page) {
                     $story[]=WorkPlan::task($c,$i+1)+['page'=>$i+1,'title'=>$page['title'],'summary'=>$page['summary'],'visual'=>$page['visual'],
@@ -447,9 +452,10 @@ final class StudioWorker
                 PptPlanner::init($c,$out);
                 $c['director']=DesignDirector::map($c,$out);
                 $message=Collaboration::progressMessage(['message'=>$c['direction']['reason']],$c['facts']??'');
-                if ($message!==''&&mb_strlen($message)>8) $c['chat'][]=['role'=>'assistant','text'=>$message];
+                if ($message!==''&&mb_strlen($message)>8) $c['chat'][]=['role'=>'assistant','channel'=>'work','text'=>$message];
                 return 'compose';
-            case 'compose':
+            },
+            'compose'=>static function() use($brief,$p,$r,&$c): string {
                 $i=PptPlanner::page($c)-1;
                 $page=$c['plan'][$i]??null;
                 if (!$page) return !empty($c['slots'])?'illustrate':'done';
@@ -567,7 +573,8 @@ final class StudioWorker
                 }
                 PptPlanner::complete($c);
                 return $c['cursor']<count($c['plan'])?'compose':($c['slots']?'illustrate':'done');
-            case 'illustrate':
+            },
+            'images'=>static function() use($b,$r,&$c): string {
                 if (!empty($c['skip_images'])&&empty($c['receipt'])) {
                     foreach ($c['slots']??[] as $slot) $c['skipped_slots'][]=array_intersect_key($slot,array_flip(['object_id','slide_id']));
                     $c['slots']=[];
@@ -576,15 +583,15 @@ final class StudioWorker
                     return 'done';
                 }
                 return self::illustrate($r,$c);
-            case 'reflow':
-            case 'jury':
+            },
+            'revise'=>static function() use($b,$r,&$c): string {
                 return self::reflow($b,$r,$c);
-            case 'proof':
-            case 'verify':
+            },
+            'check'=>static function() use($b,$p,$r,&$c): string {
                 $next=self::proof($b,$r,$c);
                 return $next==='done'?PptPlanner::dispatch($c,($p['review_seconds']??300)-(time()-$c['proof_started'])):$next;
-            case 'review':
-            case 'assist':
+            },
+            'discuss'=>static function() use($b,$p,$r,&$c): string {
                 if (!empty($p['collaboration'])) {
                     $designer=!empty($p['aside'])&&!empty($p['design_advice']);
                     $briefing=$designer?"\n这是只读设计咨询。根据提问时可见的对象、配图和文字给出具体版式建议。尚未渲染的页面仅可讨论构想，不能声称见过。":'';
@@ -593,12 +600,12 @@ final class StudioWorker
                 $vision=$r['state']==='review';
                 $slides=array_values(array_filter($b['document']['slides'],static fn($s)=>in_array($s['slide_id'],$c['scope'],true)));
                 $out=self::ask($r,$vision?'vision':'agent',($vision?'结合实际渲染画面检查层次、对齐、对比度与遮挡。':'你是演示文稿编辑。').'只描述观察和建议，不宣称修改已执行。只在用户指定范围内操作，不许改变数值或锁定元素。若只需建议或分析请留空 changes。返回 {"message":"说明主要问题及建议","changes":[{"object_id":"原标识","set":{"text":"修改后的完整文本","box":[x,y,w,h]}}]}。允许修改颜色、字号、位置和文案。画布1280×720。',
-                    ['instruction'=>$c['instruction'],'history'=>array_slice($c['chat'],-8),'slides'=>$slides,'selection'=>$c['selected']],4800,$c['screens']??[]);
+                    ['instruction'=>$c['instruction'],'history'=>array_slice(AgentRuntime::dialogue($c['chat']),-8),'slides'=>$slides,'selection'=>$c['selected']],4800,$c['screens']??[]);
                 if (empty($out['changes'])) $c['chat'][]=['role'=>'assistant','text'=>Deck::text($out['message']??'',5000)];
                 if (empty($out['changes'])) { Collaboration::record($c,'readonly');return 'done'; }
                 return Collaboration::proposal($b,$c,$c['scope'],$out['changes']);
-        }
-        throw new InvalidArgumentException('无法识别的生成阶段');
+            },
+        ]);
     }
 
     /** One paid provider turn per queue transition. Keep original slides until a verdict. */
@@ -904,7 +911,8 @@ final class StudioWorker
 
     private static function illustrate(array $r,array &$c): string
     {
-        $slot=$c['slots'][0];$role=$slot['role'];$t=(int)$r['tenant_id'];$u=(int)$r['user_id'];
+        $slot=$c['slots'][0];$role=$slot['role'];
+        $r['runtime']->authorize($r['state'],$role);$t=(int)$r['tenant_id'];$u=(int)$r['user_id'];
         if (empty($c['receipt'])) {
             $m=$r['policy']['models'][$role];
             $key='ppt2-'.$r['id'].'-'.$slot['object_id'];

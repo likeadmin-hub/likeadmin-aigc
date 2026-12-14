@@ -205,6 +205,8 @@ check(!\app\common\service\app\aigc_ppt\Composition::dataFits($fake)&&
     'reject duplicate decorative bars and tables smaller than their readable minimum');
 
 require_once "$root/app/common/service/agent/AgentKernel.php";
+require_once "$root/app/common/service/agent/AgentRuntime.php";
+require_once "$root/app/common/service/app/aigc_ppt/PptAgent.php";
 require_once "$root/app/common/service/app/aigc_ppt/DesignReview.php";
 use app\common\service\agent\AgentKernel;
 use app\common\service\app\aigc_ppt\DesignReview;
@@ -614,3 +616,24 @@ $before['objects'][0]['box'][1]=379;
 check(!DesignDirector::clearRules($before),'preserve intentional underline at the edge of the text box');
 $before['objects'][0]['box'][1]=360;$before['objects'][0]['locked']=true;
 check(!DesignDirector::clearRules($before),'preserve locked horizontal rules');
+
+use app\common\service\agent\AgentRuntime;
+use app\common\service\app\aigc_ppt\PptAgent;
+$runtime=PptAgent::runtime([]);
+$runtime->authorize('plan','writing');
+check($runtime->dispatch('plan',['write'=>fn()=>'await_plan'])==='await_plan','delegate by trusted stage and return to the user');
+rejects(fn()=>$runtime->authorize('plan','image'),'writer cannot call the image provider');
+rejects(fn()=>PptAgent::runtime(['aside'=>1,'design_advice'=>true])->authorize('assist','agent'),'priced advice cannot borrow another provider');
+foreach (['unknown','plan'] as $stage) {
+    try {$runtime->dispatch($stage,['write'=>fn()=>'illustrate']);throw new RuntimeException('invalid handoff allowed');}
+    catch (LogicException $e) {check(true,'reject unsupported delegation');}
+}
+$notes=[['role'=>'user','text'=>'我的问题'],['role'=>'assistant','kind'=>'read_pages','text'=>''],
+    ['role'=>'assistant','channel'=>'work','text'=>'方案说明'],['role'=>'assistant','text'=>'一条实际答复']];
+check(array_column(AgentRuntime::dialogue($notes),'text')===['我的问题','一条实际答复'],'keep work notes out of user and model dialogue');
+$view=PptAgent::present(['state'=>'compose','context'=>['chat'=>$notes],'events'=>[
+    ['finished'=>'plan','agent'=>'writer'],['finished'=>'await_plan'],['finished'=>'direct','agent'=>'designer'],
+    ['finished'=>'compose','agent'=>'designer'],['finished'=>'illustrate','agent'=>'writer']]],null);
+check($view['work']===[1,2]&&$view['active']==='designer'&&array_column($view['history'],'steps')===[1,2]&&!$view['artifact'],'summarize committed steps and preserve real answers');
+$delivered=['context'=>['generated'=>['a'],'chat'=>[['role'=>'assistant','channel'=>'delivery','text'=>'稿件已生成']]],'state'=>'done'];
+check(PptAgent::present($delivered,null)['work']===[]&&PptAgent::present($delivered,['slides'=>['a'],'revision'=>3])['artifact']['revision']===3,'only current artifacts replace completion messages');

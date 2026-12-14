@@ -598,6 +598,7 @@ try { sendCommand($t,$u,$stale,'finish_review',[]);throw new RuntimeException('s
 catch (InvalidArgumentException) {expectTurn(true,'stale review finish cannot touch a newer revision');}
 $count=NoCharge::$textCalls;
 $v=sendCommand($t,$u,$v,'finish_review',[]);
+expectTurn($v['agent']['artifact']['interrupted']&&$v['agent']['artifact']['revision']===$v['revision'],'report an interrupted artifact without claiming full review');
 expectTurn($v['state']==='done'&&$v['quality']['review_interrupted']&&$v['quality']['benchmark']['deferred']===2&&
     $v['recovery']['state']==='released'&&!NoCharge::$jobs&&$count===NoCharge::$textCalls,'finish locally with deferred list and original receipt');
 

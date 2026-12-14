@@ -116,7 +116,7 @@ final class StudioCheck
         self::finish($book,$c);
         $c['quality']['review_interrupted']=true;
         $c['quality']['benchmark']['review_interrupted']=true;
-        $c['chat'][]=['role'=>'assistant','text'=>'自动审稿中断。已保留完成的页面和配图，未采用未确认的候选稿。'];
+        $c['chat'][]=['role'=>'assistant','channel'=>'delivery','text'=>'自动审稿中断。已保留完成的页面和配图，未采用未确认的候选稿。'];
     }
 
     /** Final pass also covers changes made by visual review. No manual edits may be rewritten. */

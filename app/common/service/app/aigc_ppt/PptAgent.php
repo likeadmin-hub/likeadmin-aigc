@@ -1,0 +1,63 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_ppt;
+
+use app\common\service\agent\AgentRuntime;
+
+/** Trusted PPT registration. Keep model identities, cost policy and document writes in the app. */
+final class PptAgent
+{
+    public static function runtime(array $policy): AgentRuntime
+    {
+        $step=static fn(string $agent,string $handler,array $tools,array $next)=>compact('agent','handler','tools','next');
+        $advice=!empty($policy['aside'])&&!empty($policy['design_advice']);
+        $review=['proof','verify','reflow','done'];
+        $compare=['jury','reflow','proof','proposal','done'];
+        return new AgentRuntime([
+            'queued'=>$step('coordinator','prepare',['document'],['brief','plan','direct','await_plan']),
+            'brief'=>$step('coordinator','brief',['agent'],['await_answer','plan','done']),
+            'plan'=>$step('writer','write',['writing'],['await_plan','direct']),
+            'direct'=>$step('designer','direct',['layout'],['compose']),
+            'compose'=>$step('designer','compose',['layout'],['compose','illustrate','done']),
+            'illustrate'=>$step('illustrator','images',['image','cover','edit'],['wait','illustrate','proposal','done']),
+            'proof'=>$step('reviewer','check',['vision'],$review),
+            'verify'=>$step('reviewer','check',['vision'],$review),
+            'reflow'=>$step('designer','revise',['agent','layout'],$compare),
+            'jury'=>$step('reviewer','revise',['vision'],$compare),
+            'review'=>$step('reviewer','discuss',['vision'],['proposal','done']),
+            'assist'=>$step($advice?'designer':'coordinator','discuss',[$advice?'layout':'agent'],
+                !empty($policy['aside'])?['assist','done']:['assist','proposal','done']),
+        ]);
+    }
+
+    /** Preserve the original transcript for existing clients. Only classify known receipts. */
+    public static function present(array $run,?array $quality): array
+    {
+        $ctx=$run['context']??[];
+        $state=$run['state']??'done';
+        $view=self::runtime($run['policy']??[])->activity('aigc_ppt',$state,$run['events']??[]);
+        $view['work']=[];
+        foreach ($ctx['chat']??[] as $index=>$line) {
+            if (($line['role']??'')!=='assistant') continue;
+            $kind=$line['kind']??'';
+            if (!empty($line['transient'])||($line['channel']??'')==='work'||
+                in_array($kind,['direct_plan','read_source','read_pages','inspect','scan_deck','readonly','reconsider','verified_counts','clarify_target','redesign'],true)) {
+                $view['work'][]=$index;
+            }
+        }
+        $view['artifact']=null;
+        if ($state==='done'&&$quality&&!empty($quality['slides'])&&$quality['slides']===($ctx['generated']??[])) {
+            $view['artifact']=['revision'=>$quality['revision'],'pages'=>count($quality['slides']),
+                'interrupted'=>!empty($quality['review_interrupted']),'unverified'=>array_map(static fn($i)=>$i+1,
+                    array_keys(array_filter($ctx['plan']??[],static fn($page)=>!empty($page['missing']))))];
+        }
+        // Replace only the completion of this revision. Older outcomes belong to the conversation.
+        $last=array_key_last($ctx['chat']??[]);
+        $line=$ctx['chat'][$last]??[];
+        if ($view['artifact']&&($line['role']??'')==='assistant'&&(
+            ($line['channel']??'')==='delivery'||($line['text']??'')==='已生成 '.$view['artifact']['pages'].' 页。'||
+            ($line['text']??'')==='自动审稿中断。已保留完成的页面和配图，未采用未确认的候选稿。'
+        )) $view['work'][]=$last;
+        return $view;
+    }
+}

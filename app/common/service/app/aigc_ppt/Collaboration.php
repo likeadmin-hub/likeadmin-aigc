@@ -28,7 +28,7 @@ final class Collaboration
 {"tool":"preview_readability","page":2,"message":"简述这页的具体问题和调整理由"}。若有 readability_options，可选一页按其列出的字号和对比度修复方式生成实际预览。用户明确要可预览方案时优先用此工具或 propose，不能只用文字模拟预览。禁止说已经应用。allowed_fields 非空时只允许修改所列字段。
 {"tool":"propose","message":"用一句话解释为什么建议这样改，避免宣称已经完成","changes":[{"object_id":"已有ID","set":{"text":"完整新文案","box":[0,0,300,90]}}]}。仅修改用户要求的对象和字段。允许 text、box、fontSize、bold、align、color、fill。不得改变数字、锁定项或手改字段。坐标在1280×720内。无需更改请用 answer。
 {"tool":"redesign","page":3,"message":"提出具体构图建议"}。仅在用户明确要求整页重新设计且无选区时建议使用，另行报价执行。不能声称已执行。
-读过的内容见 slides、observations。选择能推进任务的最短路径。请勿重复动作。剩余一次调用时必须答复或提出修改。过程说明只写面向用户的发现或下一步，不虚构进度。
+读过的内容见 slides、observations。选择能推进任务的最短路径。请勿重复动作。剩余一次调用时必须答复或提出修改。工具调用由界面展示，过程 message 可以留空。答复先给直接结论，默认只补充一条与当前稿件有关的依据或影响。用户要详细分析、逐项核对或指定格式时按其要求。不要复述需求、播报步骤、罗列工具，也不要例行邀请追问。
 TEXT;
 
     public static function record(array &$c,string $kind,array $values=[]): void
@@ -330,7 +330,7 @@ TEXT;
         foreach ($c['observations']??[] as $obs) foreach ($obs['pages']??[] as $s) $seen[]=$s['slide_id'];
         $left=self::TURNS-($c['turns']??0);
         if ($left<=0) throw new InvalidArgumentException('本轮已结束，请缩小范围后继续');
-        $history=array_values(array_filter($c['chat'],static fn($m)=>!empty($m['text'])&&empty($m['transient'])));
+        $history=\app\common\service\agent\AgentRuntime::dialogue($c['chat']);
         $input=['instruction'=>$c['instruction'],'remaining_calls'=>$left,'revision'=>$b['revision'],
             'brief'=>array_intersect_key($brief,array_flip(['prompt','style','language'])),
             'audience_answer'=>$c['answer']??'','direction'=>$c['design']['direction']??[],

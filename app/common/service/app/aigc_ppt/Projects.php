@@ -50,7 +50,7 @@ final class Projects
         if (($r['state']??'')==='assist'&&!empty($r['policy']['collaboration'])) {
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
-        return ['can_finish_review'=>($r['state']??'')==='failed'&&StudioCheck::canFinishReview($b,$r,$c),'layout_families'=>$c['director']??[],'schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
+        return ['agent'=>PptAgent::present($r,$quality),'can_finish_review'=>($r['state']??'')==='failed'&&StudioCheck::canFinishReview($b,$r,$c),'layout_families'=>$c['director']??[],'schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
             'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
             'live_reply'=>LiveReply::read($b,$r),'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
@@ -350,7 +350,7 @@ final class Projects
     {
         AiTaskJobService::enqueue(self::JOB,0,0,self::owner($b['tenant_id'],$b['user_id'])+['project_id'=>$b['id'],'run_id'=>$run,'step'=>$step],$aside?1:0,false,"ppt:v2:$run:$step");
     }
-    public static function advance(array $b,array $run,string $state,array $context,string $error=''): void
+    public static function advance(array $b,array $run,string $state,array $context,string $error='',bool $executed=false): void
     {
         // A question about an unaccepted proposal must never consume or replace that proposal.
         if (isset($context['held'])&&in_array($state,['done','failed','canceled'],true)) {
@@ -372,6 +372,7 @@ final class Projects
         $events=$run['events'];
         $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time(),
             'finished'=>$run['state'],'pages'=>count($context['generated']??[]),'remaining_images'=>count($context['slots']??[])];
+        if ($executed) $events[array_key_last($events)]['agent']=PptAgent::runtime($run['policy'])->owner($run['state']);
         Db::name(self::RUN)->where('id',$run['id'])->update(['state'=>$state,'step'=>$step,'events'=>Deck::encode($events),
             'context'=>Deck::encode($context),'error'=>$error,'update_time'=>time()]);
         if (!empty($run['policy']['aside'])&&!in_array($state,self::ACTIVE,true)) self::finishLive($b,$run,$context,$state);
@@ -516,6 +517,7 @@ final class Projects
                     self::advance($b,$r,'canceled',$ctx);
                 } elseif ($action==='answer'&&$state==='await_answer') {
                     $ctx['answer']=Deck::text($p['answer']??'',2000,true);
+                    if (!empty($ctx['question']['text'])) $ctx['chat'][]=['role'=>'assistant','text'=>$ctx['question']['text']];
                     $ctx['chat'][]=['role'=>'user','text'=>$ctx['answer']];
                     unset($ctx['question']);
                     self::advance($b,$r,'plan',$ctx);
