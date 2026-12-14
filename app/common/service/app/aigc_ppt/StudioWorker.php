@@ -355,6 +355,14 @@ final class StudioWorker
                     $read=self::ask($r,'document','按顺序识别画面可见文字和品牌风格。返回 {"facts":"可核对内容"}。',[],2500,$c['images']);
                     $c['facts'].="\n".Deck::text($read['facts']??'',5000);
                 }
+                if (empty($p['auto_pages'])&&empty($c['replan'])&&empty($c['active_update'])&&
+                    ($copy=WorkPlan::supplied($brief['prompt'],$count))!==null) {
+                    $c['plan']=ArtDirection::evidence($copy,$c['facts'],$count,(int)date('Y'));
+                    $c['page_tasks']=WorkPlan::tasks($c['plan']);
+                    $c['cursor']=0;$c['slots']=[];
+                    $c['chat'][]=['role'=>'assistant','text'=>'我会沿用你给的逐页文案，按原有顺序安排版式。'];
+                    return $brief['review_plan']?'await_plan':'direct';
+                }
                 if (empty($c['replan'])&&empty($c['active_update'])&&CreativeDirection::direct($brief,$p)) {
                     Collaboration::record($c,'direct_plan');
                     return 'plan';

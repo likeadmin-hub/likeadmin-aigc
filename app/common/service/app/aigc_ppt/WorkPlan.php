@@ -41,6 +41,24 @@ final class WorkPlan
         $book['brief']['guidance']=['run'=>(int)$r['id'],'entries'=>$entries];
     }
 
+    /** Explicit final copy is content, never a command to rewrite it or to change budgets. */
+    public static function supplied(string $text,int $count): ?array
+    {
+        $lines=preg_split('/\R/u',trim($text));
+        if (!in_array(trim(array_shift($lines)),['按逐页定稿排版','按逐頁定稿排版','Layout approved slides'],true)) return null;
+        $plan=[];
+        foreach ($lines as $line) {
+            if (trim($line)==='') continue;
+            $parts=array_map('trim',preg_split('/[|｜]/u',$line));
+            if (count($parts)<2||count($parts)>8||in_array('',$parts,true)) {
+                throw new \InvalidArgumentException('请每页写一行，用竖线分隔标题、摘要和最多六个要点');
+            }
+            $plan[]=['title'=>array_shift($parts),'summary'=>array_shift($parts),'blocks'=>$parts];
+        }
+        if (count($plan)!==$count) throw new \InvalidArgumentException('逐页定稿行数与指定页数不一致');
+        return $plan;
+    }
+
     public static function tasks(array $plan,array $raw=[]): array
     {
         $tasks=[];

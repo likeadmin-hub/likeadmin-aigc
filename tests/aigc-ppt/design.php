@@ -523,3 +523,7 @@ check($metrics['risk_pages']===[1,2]&&!str_contains(json_encode($metrics),'priva
 $ctx['quality']['measured']=true;$ctx['quality']['unresolved']=[2,5];
 $metrics=DesignBenchmark::evaluate($demo,$ctx);
 check($metrics['overflow']===2&&$metrics['risk_pages']===[1,2,5],'remeasure counts each affected page once');
+
+check(\app\common\service\app\aigc_ppt\WorkPlan::supplied("讨论是否按逐页定稿排版\n甲|乙",1)===null,'only explicit copy mode can bypass writing');
+rejects(fn()=>\app\common\service\app\aigc_ppt\WorkPlan::supplied("按逐页定稿排版\n甲|乙",2),'supplied page count must match');
+rejects(fn()=>\app\common\service\app\aigc_ppt\WorkPlan::supplied("按逐页定稿排版\n甲|乙||丙",1),'do not silently omit empty fields');
