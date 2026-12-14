@@ -43,8 +43,17 @@ try {
                 $timeline[]=['event'=>$record['event_type'],'seconds'=>max(0,$record['create_time']-$run['create_time'])];
         }
         $steps=Store::owner('step',$t,$u)->where('run_id',$id)->order('id')->select()->toArray();
-        $tasks=array_filter(array_column($steps,'task_id'));
-        $project=null;$actual=[];$projects=0;$billKeys=[];$pairs=['aigc_llm_agent_run'=>$id];
+        $tasks=$media=[];
+        foreach (AgentAcceptance::mediaTasks($steps) as $task) {
+            $table=$task['table'];$taskId=$task['id'];
+            $tasks[]=$table.':'.$taskId;
+            if (isset($media[$table.':'.$taskId])) continue;
+            $appTask=(int)Db::name($table)->where($owner+['id'=>$taskId])->value('app_task_id');
+            if (!$appTask) throw new InvalidArgumentException('missing media billing link');
+            $media[$table.':'.$taskId]=['business_table'=>$table,'id'=>$appTask];
+        }
+        $project=null;$actual=[];$projects=0;$billKeys=[];
+        $pairs=[['business_table'=>'aigc_llm_agent_run','business_id'=>$id]];
         if (!empty($plan['key'])) {
             $actual=array_intersect_key($plan,array_flip(['pages','review_plan','images']));
             $actual['template']=$prefs['_ppt_options']['template']??'';
@@ -53,7 +62,7 @@ try {
             if ($b) {
                 $r=Db::name(Projects::RUN)->where($owner+['project_id'=>$b['id']])->order('id')->find();
                 if (!$r) throw new InvalidArgumentException('missing project run');
-                $pairs[Projects::RUN]=(int)$r['id'];
+                $pairs[]=['business_table'=>Projects::RUN,'business_id'=>(int)$r['id']];
                 $slides=Store::json($b['document'])['slides']??[];
                 $images=0;$missing=false;
                 foreach ($slides as $page) {
@@ -77,11 +86,16 @@ try {
             $actual=Store::json($steps[0]['prepared'])['params']??[];
         }
         $calls=$unsettled=0;$points=0.;$receipts=[];
-        foreach ($pairs as $table=>$business) {
-            $bills=Db::name('ai_app_task')->where($owner+['business_table'=>$table,'business_id'=>$business])
+        $seenReceipts=[];
+        foreach (array_merge($pairs,array_values($media)) as $link) {
+            $bills=Db::name('ai_app_task')->where($owner+$link)
                 ->field('status,action_code,actual_user_price,idempotency_key,create_time,update_time')->order('id')->select()->toArray();
+            if (isset($link['id'])) {
+                if (!$bills||isset($seenReceipts[$link['id']])) throw new InvalidArgumentException('unverified media receipt');
+                $seenReceipts[$link['id']]=true;
+            }
             foreach ($bills as $bill) {
-                $receipts[]=['action'=>$bill['action_code'],'status'=>$bill['status'],'points'=>(float)$bill['actual_user_price'],
+                $receipts[]=['source'=>$link['business_table'],'action'=>$bill['action_code'],'status'=>$bill['status'],'points'=>(float)$bill['actual_user_price'],
                     'seconds'=>max(0,$bill['update_time']-$bill['create_time'])];
                 $billKeys[]=(string)$bill['idempotency_key'];
                 $calls++;$points+=(float)$bill['actual_user_price'];

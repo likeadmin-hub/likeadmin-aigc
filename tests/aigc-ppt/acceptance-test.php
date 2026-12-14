@@ -12,6 +12,12 @@ check(!in_array(false,$grade([]),true),'clean consultation');
 foreach (['plan'=>[1],'steps'=>[1],'artifacts'=>1,'project'=>[1]] as $key=>$bad)
     check(!$grade([$key=>$bad])['no_generation'],"consultation rejects $key");
 check(!$grade(['tasks'=>[2,2]])['single_execution']&&!$grade(['requests'=>2])['single_run'],'reject duplicate tasks or request records');
+$image=['tool_code'=>'aigc_image','task_id'=>3];
+$video=['tool_code'=>'aigc_video','task_id'=>3];
+$tasks=AgentAcceptance::mediaTasks([['task_id'=>0],$image,$video,$image]);
+check(count($tasks)===3&&$tasks[0]===$tasks[2]&&$tasks[0]!==$tasks[1],'distinguish tool identities, preserve repeated steps and exclude unsubmitted proposals');
+try { AgentAcceptance::mediaTasks([['tool_code'=>'unknown','task_id'=>3]]); throw new RuntimeException('unmapped task accepted'); }
+catch (InvalidArgumentException) { check(true,'unknown paid task type cannot silently disappear'); }
 check(!$grade(['events'=>['run.started']])['progress_trace'],'reject incomplete trace');
 check(!$grade(['model_calls'=>0])['metered'],'unmetered sample is not proof');
 $done=['stage'=>'done','time'=>130,'revision'=>2,'pages'=>2];

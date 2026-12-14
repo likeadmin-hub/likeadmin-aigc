@@ -60,6 +60,8 @@
 
 ## Agent 会话验收
 
+记录方案时先保存待确认快照，再按需单独保存结算快照。确认后重读会按实际任务状态检查，不能覆盖原快照。新记录中的 plan.confirmed 只表示服务端接受了有效的方案确认，重复提交同一确认不会重复记录。图片和视频按同一租户、用户、业务任务和 app_task_id 核对账单。报告中的 model_calls 统计计费回执条数，包含后续出图或视频任务，明细用 source 区分来源。未支持的任务类型或缺失的关联会使统计失败。
+
 本地 develop 下执行 `php tests/aigc-ppt/acceptance-test.php` 自测判分器。将同一测试用户的记录按对话顺序写入仓库外的 JSON，交给 `php tests/aigc-ppt/acceptance.php --local-read-only < cases.json > report.json`。只读取已有记录，不创建请求。测试租户、用户和运行编号必须来自同一次实验，样本名用不含用户信息的代号。
 
 ```json

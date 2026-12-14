@@ -197,6 +197,7 @@ final class AgentExecutionService
             if($run['phase']==='tools'&&in_array($run['status'],['queued','running','waiting_tasks','success','partial_success'],true))return;
             if($run['status']!=='awaiting_confirmation')throw new \InvalidArgumentException('此方案不能执行');
             AgentStore::update($run,['phase'=>'tools','status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
+            AgentStore::event($run,'plan.confirmed',[]);
             AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$tenant,'user_id'=>$user])->update(['status'=>'streaming']);
         });
         return self::detail($tenant,$user,(int)$id);

@@ -19,7 +19,10 @@ Db::startTrans();try{
  P::within($quote,static function()use($quote,$prefs){$image=P::image(1,1);verify($image['selection']['channel']['code']===$prefs['models']['image'],'selected model changed');try{P::image(1,2);throw new RuntimeException('foreign price snapshot readable');}catch(RuntimeException $e){verify($e->getMessage()!=='foreign price snapshot readable','snapshot leaked');}return [];});verify(P::image(1,1)===null,'context leaked');
  S::table('run')->where('id',$one['id'])->update(['status'=>'awaiting_confirmation','approval_hash'=>'v1']);
  try{E::confirm(1,1,(int)$one['id'],'old');throw new RuntimeException('stale confirmation accepted');}catch(InvalidArgumentException){}
+ $confirmedEvents=fn()=>S::owner('event',1,1)->where(['run_id'=>$one['id'],'event_type'=>'plan.confirmed'])->count();
+ verify($confirmedEvents()===0,'stale confirmation produced a receipt');
  $confirmed=E::confirm(1,1,(int)$one['id'],'v1');verify($confirmed['status']==='queued'&&$confirmed['phase']==='tools','confirmed run must expose generation queue');verify(E::confirm(1,1,(int)$one['id'],'v1')['status']==='queued','confirmation replay failed');
+ verify($confirmedEvents()===1,'expected exactly one confirmation receipt after replay');
  verify(E::stop(1,1,(int)$one['id'])['status']==='canceled','queued stop not terminal');
  verify($balances()===$before,'Planning or confirmation charged a wallet');
  echo "Home Agent database contracts passed; no provider called\n";

@@ -6,6 +6,23 @@ final class AgentAcceptance
 {
     private const GOALS=['consult','answer','slides','image','video','read','switch','decline'];
 
+    /** Task ids are local to each tool. Never count a repeated step twice in the budget. */
+    public static function mediaTasks(array $steps): array
+    {
+        $tasks=[];
+        foreach ($steps as $step) {
+            $id=(int)$step['task_id'];
+            if ($id<=0) continue;
+            $table=match ($step['tool_code']) {
+                'aigc_image'=>'aigc_image_task',
+                'aigc_video'=>'aigc_video_task',
+                default=>throw new InvalidArgumentException('unmapped receipt source')
+            };
+            $tasks[]=['table'=>$table,'id'=>$id];
+        }
+        return $tasks;
+    }
+
     /** Measuring the canvas or editing later must not extend the user's wait for the first draft. */
     public static function firstDelivery(array $events,int $start): ?array
     {
