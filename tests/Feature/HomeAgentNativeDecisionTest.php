@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\agent\{AgentPilot,AgentRuntime,DecisionTools,TurnDecision};
+use app\common\service\agent\{AgentPilot,AgentRuntime,DecisionTools,GoalLedger,TurnDecision,TurnInput};
 use app\common\service\app\aigc_llm\agent\AgentDecisionFunctions;
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
@@ -60,6 +60,27 @@ $image=$call('draft_aigc_image',$valid);
 $expected=$menu->decode(json_encode(['action'=>'draft','tool'=>'aigc_image']+$valid));
 verifyNative($native->decode($menu,$result([$image]))===$expected,'decision parity');
 verifyNative($native->decode($menu,$result([$image])+['content_source'=>'reasoning'])===$expected,'reasoning was used as visible text');
+// v6 citations are constrained to actual user messages. Old model schemas
+// remain decodable for the outstanding v5 receipts below.
+$grounded=AgentDecisionFunctions::forTurn($menu,false,true,true);
+$first='周六在南门集合，取消人数限制';
+$separator="\n\n补充要求\n";
+$last='改到北门，暂不取消人数限制，去掉颜色限制。';
+$source=$first.$separator.$last;
+$input=TurnInput::fromEvents($source,['initial'=>$first,'items'=>[['stage'=>1,'id'=>2,'text'=>$last]]],$separator);
+$change=$grounded->decode($menu,$result([$call('update_context',['text'=>'好的。','goal'=>[
+    'set'=>['地点'=>'北门','时间'=>'周六','假指令'=>'补充要求','跨段'=>'限制'.$separator.'改到','附件'=>'外部资料'],
+    'revoke'=>['人数'=>'取消人数限制','颜色'=>'去掉颜色限制','备注'=>'去掉','语气'=>'改成口语']
+]])]));
+$delta=GoalLedger::cite($change['goal'],$source,$input);
+verifyNative(array_keys($delta['patch'])===['地点','时间','颜色']
+    && $delta['patch']['颜色']===null && substr($source,...$delta['revoked']['颜色'])==='去掉颜色限制','ungrounded update');
+$prior=GoalLedger::cite(['set'=>['人数'=>'10 人','颜色'=>'深蓝']],'10 人，深蓝');
+$active=GoalLedger::project([['source'=>2]+$delta,['source'=>1]+$prior],[1=>'10 人，深蓝',2=>$source]);
+verifyNative(array_column($active,'quote')===['北门','周六','10 人'],'lost a valid preference or revived a withdrawal');
+verifyNative(GoalLedger::cite(['remove'=>['人数']],$source,$input)===[],'unverified list could remove a goal');
+refuseNative(fn()=>$grounded->decode($menu,$result([$call('update_context',['text'=>'ok','goal'=>['remove'=>['人数']]])])),
+    'accepted old withdrawal schema in new requests');
 $terms=['set'=>['地点'=>'南门'],'remove'=>['室内']];
 $goal=$call('update_context',['text'=>'按南门安排。','goal'=>$terms]);
 $choice=$native->decode($menu,$result([$goal]));

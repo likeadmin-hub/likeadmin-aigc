@@ -24,13 +24,8 @@ final class TurnDecision
      */
     public function citesRequest(string $quote): bool
     {
-        $quote=trim($quote);
-        if (!$this->automatic || $quote==='' || $this->userRequest===null) return false;
-        $boundary='[\r\n。！？；，,;!?]';
-        $clause=preg_replace('/'.$boundary.'+\z/u','',$quote);
-        if ($clause==='' || $clause===null || !str_contains($this->userRequest,$clause)) return false;
-        return preg_match('/(?:\A|'.$boundary.')\h*'.preg_quote($clause,'/').'\h*(?:\z|'.$boundary.')/u',
-            $this->userRequest)===1;
+        return $this->automatic && $this->userRequest!==null
+            && TurnInput::containsClause($this->userRequest,$quote);
     }
 
     public function menu(): array

@@ -17,7 +17,7 @@ final class AgentDialogueDecision
     private const MEDIA=['aigc_image'=>'图片','aigc_video'=>'视频','aigc_music'=>'音乐'];
 
     private function __construct(public readonly TurnDecision $menu, private string $instructions,
-        public readonly ?DecisionTools $functions = null, private ?TurnInput $input = null) {}
+        public readonly ?DecisionTools $functions = null, public readonly ?TurnInput $input = null) {}
 
     public static function isMedia(string $code): bool
     {
@@ -144,8 +144,9 @@ final class AgentDialogueDecision
         $menu=new TurnDecision($offers,$handoffs,$redirects,($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active,
             $then,$document,true,$changes!==''?$active['tool_code']:'',$latest);
         if ($native) {
-            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']));
-            $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='');
+            $cited=($prefs['_decision_version']??5)>=6;
+            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']),$cited);
+            $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='',$cited);
             return new self($menu,$prompt,$functions,$input);
         }
         // Compatibility channel for existing runs and text-only models.

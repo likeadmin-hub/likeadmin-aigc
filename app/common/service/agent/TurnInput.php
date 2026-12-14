@@ -12,7 +12,7 @@ use InvalidArgumentException;
  */
 final class TurnInput
 {
-    private function __construct(private string $initial, private array $edits) {}
+    private function __construct(private string $initial, private array $edits, private string $separator='') {}
 
     public static function fromEvents(string $source, ?array $timeline, string $separator): self
     {
@@ -34,12 +34,38 @@ final class TurnInput
             $assembled.=$separator.$row['text'];
         }
         if ($assembled!==$source) throw self::invalid();
-        return new self($initial,$edits);
+        return new self($initial,$edits,$separator);
     }
 
     public function current(): string
     {
         return $this->edits ? $this->edits[array_key_last($this->edits)]['text'] : $this->initial;
+    }
+
+    /** Byte coordinates in the stored message, excluding engine separators.
+     * Prefer the last occurrence in an actual user utterance. */
+    public function locate(string $quote): ?array
+    {
+        if (trim($quote)==='') return null;
+        $offset = 0;
+        $range = null;
+        foreach ([$this->initial,...array_column($this->edits,'text')] as $text) {
+            $at = strrpos($text,$quote);
+            if ($at!==false) $range = [$offset+$at,strlen($quote)];
+            $offset += strlen($text)+strlen($this->separator);
+        }
+        return $range;
+    }
+
+    public static function containsClause(string $request, string $quote): bool
+    {
+        $quote=trim($quote);
+        if ($quote==='') return false;
+        $boundary='[\r\n。！？；，,;!?]';
+        $clause=preg_replace('/'.$boundary.'+\z/u','',$quote);
+        if ($clause==='' || $clause===null || !str_contains($request,$clause)) return false;
+        return preg_match('/(?:\A|'.$boundary.')\h*'.preg_quote($clause,'/').'\h*(?:\z|'.$boundary.')/u',
+            $request)===1;
     }
 
     public function changes(int $stage): array

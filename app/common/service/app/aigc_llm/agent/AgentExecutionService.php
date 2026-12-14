@@ -103,7 +103,11 @@ final class AgentExecutionService
         );
         $textModel = MarketTextModelRuntimeService::resolveAgentModel($tenant, $preferences['models']['text'], $vision);
         MarketTextModelRuntimeService::assertCanStartTextGeneration($tenant, $user, $textModel);
-        if (AgentPilot::native($preferences,$textModel)) $preferences['_decision_channel']='native';
+        if (AgentPilot::native($preferences,$textModel)) {
+            $preferences['_decision_channel']='native';
+            // Freeze the model schema so a settled call can be replayed across upgrades.
+            $preferences['_decision_version']=6;
+        }
         if(($preferences['generation']['mode']??'')==='auto'){
             $catalog=AgentCapabilityCatalog::models($tenant);
             foreach(['image','video'] as $type)$preferences['models'][$type]=(string)($catalog[$type]['defaults']['channel']??$catalog[$type]['defaults']['model']??'');
@@ -586,7 +590,7 @@ final class AgentExecutionService
             $channel['_authored_reply']=true;
             AgentStore::update($run,['preferences'=>AgentStore::encode($channel)]);
             if ($decision->functions) $request=AgentDecisionReceipt::start($current,$request);
-            AgentStore::event($run,'decision.started',['version'=>$decision->functions?5:4,'sources'=>count($context['materials']??[])]);
+            AgentStore::event($run,'decision.started',['version'=>$decision->functions?($channel['_decision_version']??5):4,'sources'=>count($context['materials']??[])]);
             $generate=static function(callable $listen)use($run,$request,&$usage): array {
                 return self::generateDecision($run,$request,$listen,$usage);
             };
@@ -620,13 +624,17 @@ final class AgentExecutionService
         if ($recovery!==null&&$choice['action']==='create') $choice['action']='draft';
         if (isset($choice['withdraw'])) {
             $quote=trim($choice['withdraw']);
-            if ($quote===''||!str_contains($run['content'],$quote)||empty($context['continuity']['pending'])) unset($choice['withdraw']);
+            if ($decision->input && !\app\common\service\agent\TurnInput::containsClause($decision->input->current(),$quote)) {
+                $choice=['action'=>'reply','text'=>'没有确认到撤回要求，原方案已保留。'];
+            } elseif ($quote===''||!str_contains($run['content'],$quote)||empty($context['continuity']['pending'])) {
+                unset($choice['withdraw']);
+            }
         }
         // The decision, citations, plan change and next local checkpoint
         // are a single commit. A crash cannot duplicate a goal change.
         [$run,$choice]=Db::transaction(static function()use($run,$choice,$decision){
             AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
-            AgentContinuity::record($run,$choice['goal']??[]);
+            AgentContinuity::record($run,$choice['goal']??[],$decision->input);
             unset($choice['goal']);
             return AgentSequenceService::sealChoice($run,$choice,$decision->menu->menu());
         });
@@ -829,7 +837,7 @@ final class AgentExecutionService
             self::checkpoint($run);
             AgentStore::event($run,'topic.resolving',['candidates'=>count($candidates)]);
             $topicContent=AgentStore::encode(['current_request'=>$run['content'],'has_new_attachments'=>!empty(AgentStore::json($run['attachments'])),'topics'=>$candidates]);
-            $routing=AgentTopicService::instructions().(AgentPilot::active($preferences)?\app\common\service\agent\GoalLedger::instructions():'');
+            $routing=AgentTopicService::instructions().(AgentPilot::active($preferences)?\app\common\service\agent\GoalLedger::instructions(($preferences['_decision_version']??5)>=6):'');
             MarketNeuronProvider::fitContext([['role'=>'user','content'=>$topicContent]],$routing,[],$inputBudget);
             $result=AgentTextAdmission::generate($run,[
                 'content'=>$topicContent,

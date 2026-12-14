@@ -2,18 +2,19 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{AgentPilot,GoalLedger};
+use app\common\service\agent\{AgentPilot,GoalLedger,TurnInput};
 use think\facade\Db;
 
 /** Adapter between the session's owned records and the engine's goal journal. */
 final class AgentContinuity
 {
-    public static function record(array $run,array $change): void
+    public static function record(array $run,array $change,?TurnInput $input=null): void
     {
         $prefs=AgentStore::json($run['preferences']);
         if (!$change||!AgentPilot::active($prefs)||empty($prefs['_topic']['root_run_id'])
             ||$prefs['_topic']['decision']==='clarify') return;
-        $citation=GoalLedger::cite($change,$run['content']);
+        $cited=($prefs['_decision_version']??5)>=6;
+        $citation=GoalLedger::cite($change,$run['content'],$cited?($input??AgentGuidance::accepted($run)):null);
         if (!$citation) return;
         $version=(int)($prefs['_guide_version']??0);
         AgentStore::event($run,'goal.delta',$citation+['version'=>$version]);
