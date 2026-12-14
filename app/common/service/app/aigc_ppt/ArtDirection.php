@@ -271,6 +271,16 @@ final class ArtDirection
         return $lines;
     }
 
+    /** Centre a top-anchored editable label on its existing axis, using the fit calculation. */
+    public static function centerLabel(array &$o): void
+    {
+        $size=$o['fontSize']??28;
+        $height=$o['box'][3];
+        $fitted=min($height,(int)ceil(self::lines(self::runs($o['text']),$o['box'][2]/$size)*$size*1.32)+4);
+        $o['box'][1]+=intdiv($height-$fitted,2);
+        $o['box'][3]=$fitted;
+    }
+
     public static function fitText(array &$o): void
     {
         [,,$width,$height]=$o['box'];

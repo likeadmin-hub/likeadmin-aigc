@@ -737,6 +737,8 @@ foreach ([3,5,7,9] as $k=>$slot) {
 $steps['objects'][0]['fontSize']=32;
 check(DesignDirector::rescueCopy($steps,$flowPage,['intent'=>'action'])>0&&!DesignReview::signals($steps),'restore hierarchy on a small action list');
 
+$label=$steps['objects'][4]['box'];$mark=$steps['objects'][3]['box'];
+check(abs($label[1]+$label[3]/2-$mark[1]-$mark[3]/2)<=1,'top-anchored native text aligns with action markers');
 $relative=$funnel;
 $relative['rows']=[['阶段','人数','首阶段总人数','占首阶段比例'],['进店','120','120','100%'],['成交','36','120','30%']];
 $relative['blocks']=['成交率：30%','未成交84人'];

@@ -476,7 +476,7 @@ final class DesignDirector
             $items[$i]['box']=$sequence?[70,323,1140,2]:
                 (count($lines)===$blocks?[582,84+($k+1)*$pitch,624,1]:[72,($k?600:112),380,2]);
         }
-        $items[$slots['title']]['box']=$sequence?[70,58,1140,112]:[72,132,410,250];
+        $items[$slots['title']]['box']=$sequence?[70,58,1140,112]:[72,126,438,272];
         $items[$slots['summary']]['box']=$sequence?[72,184,1136,84]:[74,408,404,172];
         foreach ($slots as $key=>$i) {
             $o=$items[$i];
@@ -494,6 +494,7 @@ final class DesignDirector
             }
             ArtDirection::fitText($o);
             if ($o['fontSize']<($key==='title'?42:25)) return 0;
+            if (!$sequence&&str_starts_with($key,'b')) ArtDirection::centerLabel($o);
             $items[$i]=$o;
         }
         unset($items);
