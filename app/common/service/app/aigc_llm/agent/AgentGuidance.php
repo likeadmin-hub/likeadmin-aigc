@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\TurnInput;
+use app\common\service\agent\{TaskPlanner,TurnInput};
 use InvalidArgumentException;
 use think\facade\Db;
 use app\common\model\app\aigc_llm\AigcLlmSensitiveWord;
@@ -75,7 +75,7 @@ final class AgentGuidance
             if ($event['event_type']==='sequence.continuing') {++$stage;continue;}
             $data=AgentStore::json($event['payload']);
             if ($event['event_type']==='guide.requested') {
-                if (!is_string($data['text']??null)) return null;
+                if (!is_string($data['text']??null)||($data['stage']??$stage)!==$stage) return null;
                 $batch[]=['id'=>(int)$event['id'],'stage'=>$stage,'text'=>$data['text']];
                 continue;
             }
@@ -126,6 +126,19 @@ final class AgentGuidance
                 if ($old['text']===$text) return;
                 throw new InvalidArgumentException('请求标识重复');
             }
+            // A retry of an accepted edit above stays idempotent even after
+            // the next artifact has been saved. A new edit from an old view
+            // must never silently target the following stage.
+            $target=[];
+            if (array_key_exists('guide_stage',$input)) {
+                $state=AgentSequenceService::state($run);
+                $stage=$state ? TaskPlanner::progress($state)['current'] : 1;
+                if ($stage===null || (!is_string($input['guide_stage'])&&!is_int($input['guide_stage']))
+                    || (string)$input['guide_stage']!==(string)$stage) {
+                    throw new InvalidArgumentException('已过本次调整时机，请作为下一条消息发送');
+                }
+                $target['stage']=$stage;
+            }
             $count=1;$base=$run;
             if (!self::active($run)||($event['event_type']??'')==='guide.sealed')
                 throw new InvalidArgumentException('已过本次调整时机，请作为下一条消息发送');
@@ -137,7 +150,7 @@ final class AgentGuidance
             }
             if (mb_strlen(self::combined($base,$text))>(isset(AgentStore::json($run['preferences'])['_ppt_options'])?6000:10000))
                 throw new InvalidArgumentException('合并后的内容过长，请精简补充要求');
-            AgentStore::event($run,'guide.requested',['key'=>$key,'text'=>$text,'count'=>$count]);
+            AgentStore::event($run,'guide.requested',['key'=>$key,'text'=>$text,'count'=>$count]+$target);
         });
     }
 
@@ -173,6 +186,7 @@ final class AgentGuidance
             $prefs['mode']='ask';
             $prefs['_guided']=true;
             $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);
+            AgentReplyService::advance($prefs);
             $prior=AgentSequenceService::prefix($current);
             $stages=$prefs['_reply_stages']??[];
             if ($prior===''||!$stages) unset($prefs['_reply_stages']);

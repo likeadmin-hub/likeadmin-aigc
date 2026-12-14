@@ -38,12 +38,22 @@ final class AgentReplyService
         if($text==='')return $before;
         return $before===''?$text:rtrim($before)."\n\n".$text;
     }
+    /** The leased writer persists the revision together with the exact text.
+     * A tool decision may retract a previously streamed preamble, including
+     * replacing it with an empty string. Text length is not an ordering key. */
+    public static function advance(array &$preferences): void
+    {
+        if (!empty($preferences['_guide_v2'])) {
+            $preferences['_reply_version']=1+(int)($preferences['_reply_version']??0);
+        }
+    }
     public static function publish(array $run,string $text,bool $complete=false): void
     {
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
         $preferences=AgentStore::json($current['preferences']);$rows=$preferences['_reply_stages'];
         $index=count($rows)-1;$rows[$index]['reply']=$text;$rows[$index]['streaming']=!$complete;
         $preferences['_reply_stages']=$rows;
+        self::advance($preferences);
         $reply=implode("\n\n",array_filter(array_column($rows,'reply'),static fn($s)=>$s!==''));
         AgentStore::update($run,['reply'=>$reply,'preferences'=>AgentStore::encode($preferences)]);
         AgentStore::event($run,'message.snapshot',['content'=>$reply]);

@@ -204,6 +204,7 @@ final class AgentExecutionService
         $thread=AgentGuidance::timeline($run,$out);
         if ($thread) $out['guide_thread']=$thread;
         $preferences=AgentStore::json($run['preferences']);
+        if (!empty($preferences['_guide_v2'])) $out['reply_version']=(int)($preferences['_reply_version']??0);
         if (!empty($preferences['_authored_reply'])) {
             // Show only the authored summary of this exact pending quote.
             // The client still suppresses the generic confirmation boilerplate.

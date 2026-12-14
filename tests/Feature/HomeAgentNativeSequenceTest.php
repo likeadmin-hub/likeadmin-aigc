@@ -66,10 +66,10 @@ function submitTurn(string $text,int $session=0,array $extra=[]): int
     return (int)E::submit(1,1,$extra+['task_client'=>'pc-v2','session_id'=>$session,'preferences'=>$prefs,
         'request_id'=>'v2-native-'.bin2hex(random_bytes(12)),'content'=>$text])['id'];
 }
-function guideTurn(array $run,string $text): void
+function guideTurn(array $run,string $text,int $stage=2): void
 {
     G::request(1,1,['run_id'=>$run['id'],'session_id'=>$run['session_id'],'content'=>$text,
-        'request_id'=>'v2-change-'.md5($text)]);
+        'request_id'=>'v2-change-'.md5($text),'guide_stage'=>$stage]);
 }
 function workTurn(int $id,string $expected): array
 {
@@ -107,12 +107,20 @@ try {
     $initial=workTurn($id,'queued');
     demand($initial['sequence']['progress']===['completed'=>1,'current'=>2,'total'=>3],'first receipt count');
     demand(count(WordSink::$texts)===1&&str_contains(WordSink::$texts[0],'周五在南门'),'document 1 not readable');
+    demand($initial['reply_version']>0,'missing reply revision');
+    try {
+        guideTurn($initial,'这条来自过期页面',1);
+        demand(false,'accepted stale stage');
+    } catch (InvalidArgumentException $e) {
+        demand(str_contains($e->getMessage(),'已过本次调整时机'),'unexpected stage rejection');
+    }
     ScriptedTurn::$next[]=static function($run)use($stage){
         foreach (['第二步换成 Word 通知，改到周六','改到周日西门，第三步照旧','改到周日西门，第三步照旧'] as $text) guideTurn($run,$text);
         return callTurn('draft_aigc_image',['title'=>$stage['title'],'parameters'=>['prompt'=>'过期的海报']]);
     };
     $merged=workTurn($id,'queued');
     demand(!$merged['steps']&&$merged['guide_version']===1,'superseded proposal persisted');
+    demand($merged['reply_version']>$initial['reply_version'],'stale reset');
     demand(count($merged['guide_thread']['items'])===2,'lost or duplicated edits');
     ScriptedTurn::$next[]=callTurn('save_document',$replacement);
     $changed=workTurn($id,'queued');
@@ -123,6 +131,9 @@ try {
     demand($changed['sequence']['progress']===['completed'=>2,'current'=>3,'total'=>3]
         &&$changed['sequence']['completed']===['对外通知']&&$changed['sequence']['active']==='片头','replaced wrong part of plan');
     demand(count(WordSink::$texts)===2&&str_contains(WordSink::$texts[1],'周日在西门集合'),'document 2 not readable');
+    demand($changed['reply_version']>$merged['reply_version'],'stale replacement');
+    guideTurn($changed,'改到周日西门，第三步照旧',2);
+    demand(empty(E::detail(1,1,$id)['guide_pending']),'retry moved an accepted edit to the next stage');
     ScriptedTurn::$next[]=$video;
     $review=workTurn($id,'awaiting_confirmation');
     $request=end(ScriptedTurn::$calls);
