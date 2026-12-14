@@ -3,8 +3,10 @@ declare(strict_types=1);
 
 namespace app\common\service\agent;
 
+use app\common\service\power\ModelToolObserver;
+
 /** Incremental presentation is deliberately separate from final authorization. */
-final class DecisionStream
+final class DecisionStream implements ModelToolObserver
 {
     private string $buffer = '';
     private string $visible = '';
@@ -18,6 +20,14 @@ final class DecisionStream
         private \Closure $preview,
         private ?\Closure $activity
     ) {}
+
+    public function observeTool(string $name): void
+    {
+        if (!$this->native) return;
+        $this->action = 'tool';
+        $this->clear(false);
+        $this->announce($this->native->activity($name));
+    }
 
     public function __invoke(string $event, array $data): void
     {

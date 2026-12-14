@@ -96,7 +96,25 @@ final class ResponsesMessagesAdapter
         if($type==='response.function_call_arguments.delta')$state['native_function_delta_count']=(int)($state['native_function_delta_count']??0)+1;
         $index = (int)($json['output_index'] ?? 0);
         if (in_array($type, ['response.output_item.added', 'response.output_item.done'], true)) {
-            $state['responses_items'][$index] = (array)($json['item'] ?? []);
+            $item = (array)($json['item'] ?? []);
+            $state['responses_items'][$index] = $item;
+            // Responses can spend most of the request streaming function
+            // arguments. Only opted-in listeners receive the start signal.
+            // Never expose partial arguments or alter completion evidence.
+            if ($emit instanceof ModelToolObserver && ($item['type']??'')==='function_call'
+                && is_string($item['name']??null) && $item['name']!=='') {
+                $first = $state['responses_tool_starts'][$index]??null;
+                $name = $item['name'];
+                $id = is_string($item['call_id']??null)?$item['call_id']:'';
+                if ($first===null) {
+                    $state['responses_tool_starts'][$index] = [$name,$id];
+                    $emit->observeTool($name);
+                } elseif ($first[0]!==$name || ($first[1]!=='' && $id!=='' && $first[1]!==$id)) {
+                    $state['responses_tool_conflict'] = true;
+                } elseif ($id!=='') {
+                    $state['responses_tool_starts'][$index][1] = $id;
+                }
+            }
             $state['native_output_item_count']=max((int)($state['native_output_item_count']??0),count($state['responses_items']));
         } elseif ($type === 'response.function_call_arguments.delta') {
             $state['responses_items'][$index]['arguments'] = ($state['responses_items'][$index]['arguments'] ?? '') . (string)($json['delta'] ?? '');
@@ -131,6 +149,17 @@ final class ResponsesMessagesAdapter
             // Completion is authoritative; never concatenate full arguments to deltas.
             $items = array_key_exists('output', $response) ? (array)$response['output'] : (array)($state['responses_items'] ?? []);
             ksort($items);
+            // Reject a substituted or disappearing action before persisting
+            // the response. Crash recovery must see the same verdict.
+            foreach ($state['responses_tool_starts']??[] as $at=>[$name,$id]) {
+                $item=$items[$at]??[];
+                if (!empty($state['responses_tool_conflict']) || ($item['type']??'')!=='function_call'
+                    || ($item['name']??'')!==$name || ($id!=='' && ($item['call_id']??'')!==$id)) {
+                    $state['native_error_code'] = 'responses_tool_mismatch';
+                    $state['error'] = '模型返回的操作与开始时不一致，未执行本轮工具。';
+                    return;
+                }
+            }
             $continuation = [];
             $calls = [];
             $finalText = '';

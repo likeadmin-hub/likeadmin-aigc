@@ -53,6 +53,49 @@ namespace {
     F::$rawBody = "\xEF\xBB\xBFdata: " . json_encode(complete([message('完成的正文')]), JSON_UNESCAPED_UNICODE) . "\r\n\r\n";
     check(wire([], $chunks, true)['content'] === '完成的正文', 'A split transport parser must accept the initial UTF-8 BOM');
     F::$rawBody = '';
+    // PC decision pilot uses the real SSE decoder with an opt-in observer.
+    // A progress cue can precede arguments. It cannot authorize an effect.
+    $menu=new \app\common\service\agent\TurnDecision(['aigc_image'=>['fields'=>['prompt'=>'string'],
+        'label'=>'图片','required'=>['prompt']]],[],[],false,[],true,true);
+    $tools=\app\common\service\app\aigc_llm\agent\AgentDecisionFunctions::forTurn($menu,false,false,true);
+    $fixture=function(array $events,array &$timeline)use($menu,$tools){
+        F::$events=$events;
+        $timeline=[];
+        return \app\common\service\agent\AgentRuntime::decide($menu,
+            static function($listen)use(&$timeline){
+                $result=invoke('curl','https://fixture.invalid','fixture-only',[],$listen,true,10,true,true);
+                $timeline[]='complete';
+                return $result;
+            },static function($text)use(&$timeline){$timeline[]=$text;},
+            static function(bool $seal)use(&$timeline){if ($seal) $timeline[]='sealed';return false;},
+            static function($kind)use(&$timeline){$timeline[]=$kind;},$tools);
+    };
+    foreach (['save_document'=>['document',['title'=>'简报','text'=>'周六下午']],
+        'draft_aigc_image'=>['proposal',['title'=>'插图','parameters'=>['prompt'=>'蓝色']]]] as $name=>[$kind,$args]) {
+        $item=['type'=>'function_call','id'=>'fc_1','call_id'=>'stable','name'=>$name,'status'=>'completed','arguments'=>json_encode($args)];
+        $start=[created(),['type'=>'response.output_item.added','output_index'=>0,
+            'item'=>['status'=>'in_progress','arguments'=>'']+$item]];
+        $timeline=[];
+        $choice=$fixture(array_merge($start,[
+            ['type'=>'response.function_call_arguments.delta','output_index'=>0,'delta'=>'{"title":'],
+            ['type'=>'response.output_item.done','output_index'=>0,'item'=>$item],
+            complete([$item])
+        ]),$timeline);
+        check($timeline===[$kind,'complete','sealed'] && $choice['action']===($kind==='document'?'document':'draft'),
+            'Wrong pilot signal, duplicate activity or early execution');
+        foreach ([$start,[...$start,complete([message('丢失调用')])],
+                  [...$start,complete([['call_id'=>'other']+$item])],
+                  [...$start,complete([['name'=>'different']+$item])]] as $invalid) {
+            try { $fixture($invalid,$timeline); throw new \LogicException('Accepted a mismatched action'); }
+            catch (MarketTextModelProviderException $e) {
+                check($timeline===[$kind],'Observed a commit or parameter leak during a failed response');
+            }
+        }
+    }
+    $prose='{"name":"save_document","text":"这是一个示例"}';
+    $choice=$fixture([created(),complete([message($prose)])],$timeline);
+    check($choice===['action'=>'reply','text'=>$prose] && $timeline===[$prose,'complete','sealed'],
+        'Ordinary model text was interpreted as a command');
     $gatewayFailure = ['type' => 'response.failed', 'gateway_billing_status' => 'refunded',
         'response' => ['status' => 'failed', 'error' => ['code' => 'provider_stream_incomplete']]];
     foreach ([false,true] as $partial) {
