@@ -15,7 +15,7 @@ final class AgentDialogueDecision
 {
     private const MEDIA=['aigc_image'=>'图片','aigc_video'=>'视频','aigc_music'=>'音乐'];
 
-    private function __construct(private TurnDecision $menu, private string $instructions) {}
+    private function __construct(public readonly TurnDecision $menu, private string $instructions) {}
 
     public static function isMedia(string $code): bool
     {
@@ -25,7 +25,7 @@ final class AgentDialogueDecision
     public static function supports(array $prefs): bool
     {
         $turn=$prefs['_turn']??[];
-        return ($prefs['_task_mode']??'')==='pilot'&&!empty($prefs['_ppt_client'])
+        return ($prefs['_task_mode']??'')==='pilot'
             &&empty($prefs['_workspace'])
             &&empty($prefs['_sequence'])&&empty($prefs['_ppt_options'])&&empty($prefs['_presentation_v1'])
             &&empty($prefs['_topic_focus']['file_ids'])
@@ -74,7 +74,9 @@ final class AgentDialogueDecision
         }
         $handoffs=$partialHistory?['history']:[];
         if (!$turn&&!$readOnly) $handoffs[]='specialist';
-        $redirects=$turn&&!$readOnly?array_diff(['image','video','music','slides'],[$turn['id']]):[];
+        $entries=['image','video','music'];
+        if (!empty($prefs['_ppt_client'])) $entries[]='slides';
+        $redirects=$turn&&!$readOnly?array_diff($entries,[$turn['id']]):[];
         $menu=new TurnDecision($offers,$handoffs,$redirects,($prefs['mode']??'ask')==='auto'&&!$readOnly);
         $instructions=<<<'TEXT'
 你在同一条对话中协作。只决定本轮下一步，并一次给出结果。只输出一个 JSON 对象，按下列契约的字段顺序选择一个动作。
@@ -133,13 +135,6 @@ TEXT;
             '_agent_tool_history'=>true,
             '_require_final_content'=>true,'_disable_model_fallback'=>true,'_disable_transient_retry'=>true,
         ];
-    }
-
-    public function read(array $result): array
-    {
-        $result=MarketNeuronProvider::visibleResult($result);
-        if (!empty($result['tool_calls'])) throw new InvalidArgumentException('本轮决策中出现未授权动作，没有执行创作。');
-        return $this->menu->decode((string)($result['content']??''));
     }
 
     /** Recheck scope, availability and fixed parameters against the live

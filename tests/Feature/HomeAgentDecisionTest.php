@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\agent\TurnDecision;
+use app\common\service\agent\{AgentRuntime,TurnDecision};
 use app\common\service\app\aigc_llm\agent\{AgentDialogueDecision,AgentTurn,AgentImageResult};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
@@ -110,3 +110,36 @@ verifyDecision($auto->decode($redirect)['target']==='video');
 foreach (['请先点击“确认”，再继续下一步。','{"城市":"贵阳","活动":"开业"}'] as $message) {
     verifyDecision($auto->decode(json_encode(['action'=>'reply','text'=>$message]))['text']===$message);
 }
+
+// A synthetic skill exercises the shared runtime without a provider or an app.
+$alwaysCurrent=static fn(bool $seal)=>false;
+$preview=[];
+$show=static function(string $text,bool $final)use(&$preview){$preview[]=[$text,$final];};
+$generate=static function(callable $listen)use($create):array{
+    $listen('delta',['delta'=>substr($create,0,-2)]);
+    return ['content'=>$create];
+};
+verifyDecision(AgentRuntime::decide($auto,$generate,$show,$alwaysCurrent)['action']==='create');
+verifyDecision(!$preview);
+foreach ([true,false] as $editedAtSeal) {
+    $checks=[];
+    $changed=static function(bool $seal)use(&$checks,$editedAtSeal){
+        $checks[]=$seal;
+        return $seal===$editedAtSeal;
+    };
+    verifyDecision(AgentRuntime::decide($auto,$generate,$show,$changed)===null);
+    verifyDecision($checks===($editedAtSeal?[false,true]:[false]));
+}
+foreach ([['content_source'=>'reasoning','content'=>$create],['content'=>$create,'tool_calls'=>[['id'=>'extra']]],
+    ['content'=>substr($create,0,-2)],['content'=>['action'=>'create']]] as $bad) {
+    $preview=[];
+    try {
+        AgentRuntime::decide($auto,static function(callable $listen)use($bad){
+            $listen('delta',['delta'=>'{"action":"reply","text":"临时文字']);
+            return $bad;
+        },$show,$alwaysCurrent);
+        throw new RuntimeException('Invalid model response reached execution');
+    } catch (InvalidArgumentException) {}
+    verifyDecision($preview===[['临时文字',false],['',true]]);
+}
+echo "PASS shared runtime streaming, cancellation and exclusive action channel\n";

@@ -13,6 +13,48 @@ final class AgentRuntime
 {
     public function __construct(private array $routes) {}
 
+    /**
+     * Resolve one bounded dialogue decision. The adapter accounts for the model
+     * call before returning its output, even when that output is superseded.
+     * Only prose can stream. Only a complete, current decision can reach a tool.
+     *
+     * @param callable(callable):array $generate
+     * @param callable(string,bool):void $preview
+     * @param callable(bool):bool $superseded Atomically check for edits, sealing
+     *        the turn before an effect. A handoff leaves the next step editable.
+     * @return array|null Null means the adapter has already queued the new goal.
+     */
+    public static function decide(TurnDecision $menu,callable $generate,callable $preview,callable $superseded): ?array
+    {
+        $buffer='';$visible='';$last=0.0;
+        $result=$generate(static function(string $event,array $data)use(&$buffer,&$visible,&$last,$preview): void {
+            if ($event!=='delta') return;
+            $buffer.=(string)($data['delta']??'');
+            if (microtime(true)-$last<0.15) return;
+            $last=microtime(true);
+            $text=TurnDecision::replyPrefix($buffer);
+            if ($text===null||$text===$visible||!str_starts_with($text,$visible)) return;
+            $preview($text,false);
+            $visible=$text;
+        });
+        if ($superseded(false)) return null;
+        try {
+            if (!empty($result['tool_calls'])||($result['content_source']??'content')==='reasoning'
+                ||!is_string($result['content']??null)) {
+                throw new InvalidArgumentException('未收到有效的正式回复，没有执行操作。');
+            }
+            $choice=$menu->decode($result['content']);
+        } catch (InvalidArgumentException $error) {
+            if ($visible!=='') $preview('',true);
+            throw $error;
+        }
+        if ($visible!==''&&($choice['action']!=='reply'||!str_starts_with($choice['text'],$visible))) {
+            $preview('',false);
+        }
+        if ($choice['action']!=='handoff'&&$superseded(true)) return null;
+        return $choice;
+    }
+
     public function owner(string $stage): ?string
     {
         return $this->routes[$stage]['agent']??null;

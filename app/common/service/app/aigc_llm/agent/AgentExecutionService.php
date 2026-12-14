@@ -10,7 +10,7 @@ use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
 
-use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter,TurnDecision};
+use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter};
 
 final class AgentExecutionService
 {
@@ -25,12 +25,14 @@ final class AgentExecutionService
         $preferences=isset($params['preferences'])?AgentStore::validatePreferences((array)$params['preferences']):AgentStore::preferences($tenant,$user);
 
         $preferences['_workspace']=AgentWorkspaceScope::current();
-        // Only clients which can render and confirm native PPT cards opt in.
-        if (!$preferences['_workspace'] && ($params['presentation_client']??null)==='pc-v1') {
-            $preferences['_ppt_client']=true;
-            $preferences['_allow_guide']=true;
+        // Task clients and slide cards negotiate independent capabilities.
+        if (!$preferences['_workspace']&&AgentWorkspaceScope::app()==='aigc_llm') {
+            if (($params['presentation_client']??null)==='pc-v1') $preferences['_ppt_client']=true;
             if (($params['task_client']??'')==='pc-v2') AgentPilot::enroll($tenant,'pc-v2',$preferences);
-            if (AgentTurn::previewOnly($content)||AgentTurn::inquiry($content)) $preferences['mode']='ask';
+            if (!empty($preferences['_ppt_client'])||AgentPilot::active($preferences)) {
+                $preferences['_allow_guide']=true;
+                if (AgentTurn::previewOnly($content)||AgentTurn::inquiry($content)) $preferences['mode']='ask';
+            }
         }
         $preferences['_request_origin']=AgentRequestOrigin::normalize(request()->domain(true));
         $attachments=array_values(array_unique(array_map('strval',(array)($params['attachments']??[]))));
@@ -45,7 +47,7 @@ final class AgentExecutionService
             $preferences['_ppt_options']=AgentPresentation::options($tenant,$user,$params['presentation_options']);
         }
         if (array_key_exists('creation_intent',$params)) {
-            if (empty($preferences['_ppt_client'])||AgentWorkspaceScope::app()!=='aigc_llm')
+            if ((empty($preferences['_ppt_client'])&&!AgentPilot::active($preferences))||AgentWorkspaceScope::app()!=='aigc_llm')
                 throw new \InvalidArgumentException('请从 Agent 对话选择工具');
             $turn=AgentTurn::normalize($params['creation_intent'],isset($preferences['_ppt_options']));
         }
@@ -58,7 +60,7 @@ final class AgentExecutionService
         if(isset($turn))$identity[]=['creation_intent'=>$turn];
         if($projectReferences)$identity[]=['project_references'=>$projectReferences];
         if (array_key_exists('pilot_limit',$params)) {
-            if (!AgentPilot::active($preferences)||empty($preferences['_ppt_client'])||$attachments||$subjectIds||$projectReferences||
+            if (!AgentPilot::active($preferences)||$attachments||$subjectIds||$projectReferences||
                 ($preferences['mode']??'ask')!=='ask'||!is_int($params['pilot_limit'])||$params['pilot_limit']<1||$params['pilot_limit']>10000)
                 throw new \InvalidArgumentException('限额试点仅支持先确认模式的文字请求');
             $preferences['_pilot_limit']=$params['pilot_limit'];
@@ -189,7 +191,7 @@ final class AgentExecutionService
         $out['stages']=AgentReplyService::view($run,$steps);
         $preferences=AgentStore::json($run['preferences']);
         if (isset($preferences['_turn'])) $out['creation_intent']=array_diff_key($preferences['_turn'],['guide'=>true,'output'=>true]);
-        if (!empty($preferences['_ppt_client'])&&in_array($run['status'],['queued','running','waiting_tasks'],true)) {
+        if ((!empty($preferences['_ppt_client'])||AgentPilot::active($preferences))&&in_array($run['status'],['queued','running','waiting_tasks'],true)) {
             $event=AgentStore::owner('event',$tenant,$user)->where('run_id',$id)->order('id','desc')->value('event_type');
             $out['activity']=AgentTurn::activity($run['status'],(string)$event);
         }
@@ -490,49 +492,19 @@ final class AgentExecutionService
         $channel['_authored_reply']=true;
         AgentStore::update($run,['preferences'=>AgentStore::encode($channel)]);
         AgentStore::event($run,'decision.started',['version'=>2]);
-        // Only the text of a direct answer may stream. Actions remain private
-        // until the provider has completed and the whole object validates.
-        $buffer='';$visible='';$last=0.0;
-        $listen=static function(string $event,array $data) use ($run,&$buffer,&$visible,&$last): void {
-            if ($event!=='delta') return;
-            $buffer.=(string)($data['delta']??'');
-            if (microtime(true)-$last<0.15) return;
-            $last=microtime(true);
-            $text=TurnDecision::replyPrefix($buffer);
-            if ($text===null||$text===$visible||!str_starts_with($text,$visible)) return;
-            self::checkpoint($run);
-            if (AgentGuidance::view($run)['guide_pending']??false) return;
-            AgentReplyService::publish($run,$text);
-            $visible=$text;
-        };
-        try {
-            $result=AgentTextAdmission::generate($run,$request,$listen);
-        } catch (\app\common\service\power\TextSettlementPending $e) {
-            $result=['consumption_id'=>$e->consumptionId,'billing'=>['billing_status'=>'settlement_failed'],'usage'=>$e->usage];
-            throw $e;
-        } finally {
-            if (isset($result)) {
-                $usage[]=['purpose'=>'dialogue','consumption_id'=>$result['consumption_id']??0,
-                    'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
-                AigcLlmMessage::where(['id'=>$run['message_id'],'tenant_id'=>$run['tenant_id']])
-                    ->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
-            }
-        }
-        self::checkpoint($run);
-        AgentStore::event($run,'model.completed',['tool_names'=>[]]);
-        // A correction can arrive while the provider is busy. Account for that
-        // response but discard the draft and reset any streamed text on handoff.
-        if (AgentGuidance::handoff($run,false)) return true;
-        try {
-            $choice=$decision->read($result);
-            if ($visible!==''&&($choice['action']!=='reply'||!str_starts_with($choice['text'],$visible))) {
-                AgentReplyService::publish($run,'');
-            }
-        } catch (\InvalidArgumentException $error) {
-            if ($visible!=='') AgentReplyService::publish($run,'',true);
-            throw $error;
-        }
-        if ($choice['action']!=='handoff'&&AgentGuidance::handoff($run,true)) return true;
+        $choice=AgentRuntime::decide(
+            $decision->menu,
+            static function(callable $listen)use($run,$request,&$usage): array {
+                return self::generateDecision($run,$request,$listen,$usage);
+            },
+            static function(string $text,bool $final)use($run): void {
+                self::checkpoint($run);
+                if (AgentGuidance::view($run)['guide_pending']??false) return;
+                AgentReplyService::publish($run,$text,$final);
+            },
+            static fn(bool $seal)=>AgentGuidance::handoff($run,$seal)
+        );
+        if ($choice===null) return true;
         AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
         if ($choice['action']==='handoff') {
             $handoff=$choice['target'];
@@ -576,6 +548,26 @@ final class AgentExecutionService
         AgentReplyService::publish($run,$reply,true);
         self::finish($run,'success');
         return true;
+    }
+
+    private static function generateDecision(array $run,array $request,callable $listen,array &$usage): array
+    {
+        try {
+            $result=AgentTextAdmission::generate($run,$request,$listen);
+        } catch (\app\common\service\power\TextSettlementPending $e) {
+            $result=['consumption_id'=>$e->consumptionId,'billing'=>['billing_status'=>'settlement_failed'],'usage'=>$e->usage];
+            throw $e;
+        } finally {
+            if (isset($result)) {
+                $usage[]=['purpose'=>'dialogue','consumption_id'=>$result['consumption_id']??0,
+                    'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
+                AigcLlmMessage::where(['id'=>$run['message_id'],'tenant_id'=>$run['tenant_id']])
+                    ->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
+            }
+        }
+        self::checkpoint($run);
+        AgentStore::event($run,'model.completed',['tool_names'=>[]]);
+        return $result;
     }
 
     private static function chatInScope(array $run): void
@@ -886,7 +878,7 @@ final class AgentExecutionService
             if (!empty($options['asset_ids'])) $instructions.="\n用户已提交文稿资料，确认后由文稿工作室读取。不要声称已读资料，不要要求再次上传。用 prepare_presentation 准备方案。";
             $instructions.="\n制作可编辑投屏汇报、PPT、幻灯片或 slide deck 时使用专用 prepare_presentation。这个工具独立于 plan_creation，必须单独使用。用户明确要做稿且方向够用就直接调用，不先复述、不逐页写出大纲、不播报工具动作。不确定要什么交付物或方向时只问影响最大的一个问题。纯讨论、比较、只给建议、明确不要生成、已有文稿的修改不得新建。涉及已有文稿请提示从原作品卡进入继续修改。缺数据保留待填项，禁止虚构。已指定页数和禁止配图必须遵守。制作要等用户在会话卡确认，任何时候不要把方案说成已提交或已生成。";
         }
-        if (!empty($preferences['_ppt_client'])) {
+        if (!empty($preferences['_ppt_client'])||AgentPilot::active($preferences)) {
             $instructions.=AgentTurn::instructions($preferences);
             if (!empty($preferences['_guided'])) $instructions.="\n用户在执行中提交了补充要求。保留未冲突的目标，按最新补充更新本次方案并直接完成。遵循已选择的工具和结构化参数，确有冲突时说明如何调整，不能提交旧方案。";
             if ($deckKey) {
@@ -954,7 +946,7 @@ final class AgentExecutionService
                     return self::propose($run,['tool_code'=>$code]+$p);
                 },2)];
         }
-        if (!empty($preferences['_ppt_client'])&&AgentTurn::inquiry($run['content'])) {
+        if ((!empty($preferences['_ppt_client'])||AgentPilot::active($preferences))&&AgentTurn::inquiry($run['content'])) {
             $tools=array_values(array_filter($tools,static fn($tool)=>in_array($tool->getName(),['read_session_context','read_presentation','find_creation_tools','describe_creation_tool'],true)));
             $instructions.="\n本轮仅回答咨询，不创建作品或提交方案。";
         }
