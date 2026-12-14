@@ -99,4 +99,3 @@ $observed=PresentationProgress::describe($book,$native,['audits'=>[['stage'=>'pr
 expectTask($observed['state']==='attention'&&$observed['quality']['review_pages']===[1]&&$observed['quality']['unreviewed']===[2],'coverage needs actual proof pages');
 $observed=$adapter('done',['plan'=>[[],['missing'=>true]]]);
 expectTask($observed['state']==='attention'&&$observed['quality']['unfinished']===[2],'an empty redacted cell cannot be approved');
-

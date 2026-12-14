@@ -717,3 +717,29 @@ check($verified[0]['title']===$counts['title']&&$verified[0]['rows']===$counts['
 check($verified[0]['blocks']===['30%','每10位进店顾客，约3位成交','每[XX]位进店顾客，约[XX]位成交'],'only exact equivalent ratios');
 $counts['rows'][2][1]=35;
 check(str_contains(ArtDirection::evidence([$counts],$sample,1)[0]['title'],'[XX]'),'mismatched count does not unlock conversion');
+
+$sheet=['title'=>'植物观察卡','summary'=>'区分事实和推测','blocks'=>['特征','推测'],'rows'=>[['特征','推测'],['',''],['','']]];
+$worksheet=ArtDirection::evidence([$sheet],'提供可填写的观察卡。',1);
+check(!empty($worksheet[0]['worksheet'])&&empty($worksheet[0]['missing']),'intentionally blank handwritten worksheet is not a missing figure');
+CreativeDirection::checkDraft($worksheet,'提供可填写的观察卡。');
+check($worksheet[0]['blocks']===[]&&$worksheet[0]['rows']===$sheet['rows'],'keep native worksheet cells, drop only identical generated column labels');
+$frame=ArtDirection::compose([],$worksheet[0],false,0,[],['intent'=>'evidence']);
+$grids=array_values(array_filter($frame['slide']['objects'],static fn($o)=>$o['kind']==='table'));
+check(count($grids)===1&&$grids[0]['box'][2]>1000&&$grids[0]['rows']===$sheet['rows'],'worksheet gets the full writing surface');
+$badform=$sheet;$badform['rows'][1][1]='99%';
+$unsafe=ArtDirection::evidence([$badform],'提供可填写的观察卡。',1)[0];
+check(!empty($unsafe['missing'])&&empty($unsafe['worksheet'])&&$unsafe['rows'][1][1]==='','do not confuse a redacted invented value with an intentional blank');
+check(!empty(ArtDirection::evidence([$sheet],'一份销售表。',1)[0]['missing']),'model cannot declare a worksheet without user evidence');
+$seqPage=['title'=>'先收集线索','summary'=>'看清变化再判断','blocks'=>['更深了吗？','表面是干还是湿？','附近有动物吗？']];
+$series=['background'=>'#f7f2e9','objects'=>[]];
+foreach (CreativeDirection::copy($seqPage) as $key=>$v) {
+    $n=count($series['objects']);
+    $series['objects'][]=['object_id'=>$key,'kind'=>'text','name'=>$key==='title'?'heading':'','text'=>$v,
+        'box'=>$n<2?[100,80+70*$n,1000,60]:[100+350*($n-2),340,300,40],'fontSize'=>$n?21:39,'color'=>'#452818'];
+}
+foreach ([100,450,800] as $i=>$x) array_unshift($series['objects'],['object_id'=>'disk'.$i,'kind'=>'shape','geometry'=>'ellipse','fill'=>'#FFFFFF','box'=>[$x,220,300,300]]);
+$locked=$series;$locked['objects'][0]['locked']=true;$original=$locked;
+check(!DesignDirector::rescueCopy($locked,$seqPage,['intent'=>'sequence'])&&$locked===$original,'no sequence change when one decoration is locked');
+$original=$series;
+check(DesignDirector::rescueCopy($series,$seqPage,['intent'=>'sequence'])>0&&!DesignReview::signals($series,['intent'=>'sequence']),'reflow a short series only if the candidate is better');
+check(array_column($original['objects'],'text','object_id')==array_column($series['objects'],'text','object_id')&&!DesignDirector::rescueCopy($series,$seqPage,['intent'=>'sequence']),'keep copy and stabilize the second pass');

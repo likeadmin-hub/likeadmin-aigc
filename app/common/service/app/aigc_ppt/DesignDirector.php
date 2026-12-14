@@ -422,12 +422,76 @@ final class DesignDirector
         return count($centers);
     }
 
+    /** A short, ordered series can use a full-width reading band. Keep meaningful diagrams and every user edit. */
+    private static function sequenceBand(array &$slide,array $page,array $rules): int
+    {
+        if (count($page['blocks']??[])!==3||empty($page['summary'])) return 0;
+        $risks=DesignReview::signals($slide,$rules);
+        if (!array_intersect($risks,['多处正文过小','主要信息占用空间过小','内容全部集中在上半页'])) return 0;
+        $pending=CreativeDirection::copy($page);
+        $marks=$lines=[];
+        foreach ($slide['objects'] as $o) {
+            foreach (['locked','manual_fields','source','points','rotation','group'] as $key) if (!empty($o[$key])) return 0;
+            if ($o['kind']==='shape'&&empty($o['name'])&&empty($o['text'])) {
+                $marks[]=$o;
+                continue;
+            }
+            if ($o['kind']!=='text'||($key=array_search($o['text'],$pending,true))===false) return 0;
+            $lines[$key]=$o;
+            unset($pending[$key]);
+        }
+        if ($pending||($lines['title']['name']??'')!=='heading'||count($marks)>3) return 0;
+        $tiles=count($marks)===3;
+        if ($tiles) {
+            // Each disk must enclose exactly the corresponding caption. A Venn diagram is not decoration.
+            usort($marks,static fn($a,$b)=>$a['box'][0]<=>$b['box'][0]);
+            $right=0;
+            foreach ($marks as $i=>$shape) {
+                [$x,$y,$w,$h]=$shape['box'];
+                [$l,$t,$u,$v]=$lines['b'.($i+1)]['box'];
+                if (($shape['geometry']??'')!=='ellipse'||abs($w-$h)>1||$w<140||$x<$right||
+                    abs($x+$w/2-$l-$u/2)>$w*.15||abs($y+$h/2-$t-$v/2)>$h*.18) return 0;
+                $right=$x+$w;
+                $marks[$i]['box']=[70+$i*390,250,360,360];
+            }
+        } else {
+            foreach ($marks as $i=>$shape) {
+                [$x,$y,$w,$h]=$shape['box'];
+                if (($shape['geometry']??'rect')==='ellipse'&&max($w,$h)<=56&&$y<180) {
+                    $marks[$i]['box']=[72,78,24,24];
+                } elseif (($shape['geometry']??'rect')==='rect'&&$w<=112&&$h>=180&&$x>=450) {
+                    $marks[$i]['box']=[72,224,1136,3];
+                } else return 0;
+            }
+            if (count($marks)>1&&($marks[0]['geometry']??'rect')===($marks[1]['geometry']??'rect')) return 0;
+        }
+        $trial=$slide;
+        $trial['objects']=$marks;
+        foreach (array_keys(CreativeDirection::copy($page)) as $i=>$key) {
+            $o=$lines[$key];
+            $o['align']=$tiles?'center':'left';
+            $o['box']=match ($i) {
+                0=>[124,48,1032,86],1=>[126,148,1028,64],
+                default=>$tiles?[108+390*($i-2),348,284,164]:[124,256+128*($i-2),1032,104]
+            };
+            $o['fontSize']=match ($i) {0=>56,1=>31,default=>$tiles?31:40};
+            ArtDirection::fitText($o);
+            if ($o['fontSize']<($i===0?42:27)) return 0;
+            $trial['objects'][]=$o;
+        }
+        StudioCheck::repair($trial,$rules);
+        if (DesignReview::signals($trial,$rules)||DesignReview::rank([$slide,$trial],$rules,0)!==1) return 0;
+        $slide=$trial;
+        return count($trial['objects']);
+    }
+
     /** Last-resort reading layout for generated text and simple decoration only.
      * Keep the approved order, text object identities, notes, palette and heading. */
     public static function rescueCopy(array &$slide,array $page,array $rules): int
     {
         if (!isset($page['title'],$page['summary'])||!empty($page['rows'])||!empty($rules['fixed_size'])||!empty($rules['fixed_column'])||
-            !empty($rules['requested_style'])||!in_array($rules['intent']??'', ['statement','comparison','action'],true)) return 0;
+            !empty($rules['requested_style'])||!in_array($rules['intent']??'', ['statement','comparison','action','sequence'],true)) return 0;
+        if ($rules['intent']==='sequence') return self::sequenceBand($slide,$page,$rules);
         if (empty($page['blocks'])&&($rules['intent']??'')==='action'&&($steps=self::emptySteps($slide))) {
             $trial=$slide;
             foreach ($slide['objects'] as $i=>$o) {

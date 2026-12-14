@@ -175,6 +175,8 @@ final class Projects
         $p['redesign']=$action==='redesign'||!empty($base['redesign']);
         $p['allow_reflow']=$action==='retry'?($base['allow_reflow']??false):$p['auto_review'];
         $p['creative_retry']=$action==='retry'?($base['creative_retry']??false):($p['redesign']||$p['allow_reflow']);
+        // Apply the same upper bound to quotation, persisted policy and the worker, including resumes.
+        $p['review_rounds']=min(2,$p['review_rounds']??1);
         $p['compare_visual']=$action==='retry'?($base['compare_visual']??false):
             ($p['redesign']&&$p['review_rounds']>0&&isset($p['models']['vision'])&&SlideProof::available());
         if ($p['redesign']&&($pages!==1||$images!==0||!empty($input['selected']))) throw new InvalidArgumentException('整页重设计仅限一页，使用现有素材');

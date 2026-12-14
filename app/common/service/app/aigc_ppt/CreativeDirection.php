@@ -118,6 +118,10 @@ TEXT;
         if (preg_match('/模板|範本|占位|佔位|待填|留空|填空|\[XX\]|\btemplate\b/iu',$facts)||Deck::hasUnfilledSlot($facts)) return [];
         $changes=[];
         foreach ($plan as $i=>&$page) {
+            if (!empty($page['worksheet'])&&$page['blocks']===$page['rows'][0]) {
+                $page['blocks']=[];
+                $changes[$i+1][]='保留可填写的表格，合并重复表头';
+            }
             if (!empty($page['missing'])) $page['notes']=self::generatedNotes($page['notes']);
             // An invitation to make time for something cannot establish its duration.
             // Do not modify event times, schedules, numeric requirements or quoted titles.

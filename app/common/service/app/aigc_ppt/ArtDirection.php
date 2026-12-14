@@ -36,6 +36,17 @@ final class ArtDirection
         return [$header,...array_values($data)];
     }
 
+    /** Only raw, deliberately blank worksheets qualify. Never exempt a cell erased by fact checking. */
+    private static function worksheet(array $rows,array $page,string $source): bool
+    {
+        if (count($rows)<2||count($rows)>9||count($rows[0])>5) return false;
+        $marker='/观察卡|记录卡|记录单|练习表|练习单|填写|填空|留空|空白表|worksheet|blank form/iu';
+        if (!preg_match($marker,$source)||!preg_match($marker,$page['title']."\n".$page['summary']."\n".$page['visual']."\n".$page['evidence'])) return false;
+        foreach ($rows[0] as $label) if (!is_string($label)||trim($label)===''||mb_strlen($label)>24) return false;
+        foreach (array_slice($rows,1) as $row) foreach ($row as $cell) if ($cell!=='') return false;
+        return true;
+    }
+
     public static function evidence(array $plan,string $facts,int $count,?int $year=null): array
     {
         if (count($plan)!==$count) throw new InvalidArgumentException('大纲页数不符，请重试');
@@ -93,7 +104,10 @@ final class ArtDirection
                     }
                 }
             }
-            foreach (array_slice($rows,1) as $row) if (in_array('',$row,true)) $page['missing']=true;
+            if ($rows&&$rows===($p['rows']??null)&&self::worksheet($rows,$page,$original)) {
+                $page['worksheet']=true;
+                $page['native_chart']='table';
+            } else foreach (array_slice($rows,1) as $row) if (in_array('',$row,true)) $page['missing']=true;
             // One unsupported figure in notes must not erase valid headings or copy.
             foreach (['title','summary','notes'] as $field) {
                 $comparison=EvidenceMath::verifyComparisons($page[$field],$comparisons);
@@ -300,6 +314,16 @@ final class ArtDirection
     /** Resolve references to the approved copy. Invalid geometry is returned to the designer. */
     public static function compose(array $candidates,array $p,bool $photo,int $image=0,array $refs=[],?array $constraints=null,array &$reasons=[]): array
     {
+        // A writing surface occupies the body of a form. Do not put the entire grid under a single heading.
+        if (!empty($p['worksheet'])&&!empty($p['rows'])&&!$photo&&empty($p['blocks'])&&
+            empty($constraints['fixed_size'])&&empty($constraints['fixed_column'])&&empty($constraints['requested_style'])) {
+            $paper=Deck::color($candidates[0]['background']??null,'#ffffff');
+            $ink=self::ink($paper);
+            $form=[['title',68,42,1144,90,54,$ink,700,'left']];
+            if (trim($p['summary']??'')!=='') $form[]=['summary',70,136,1140,66,30,$ink,400,'left'];
+            $form[]=['data',68,224,1144,436,'table',self::luminance($paper)>.32?'#314154':'#536479',22];
+            $candidates=[['background'=>$paper,'objects'=>$form],...array_slice($candidates,0,1)];
+        }
         $best=null;$score=PHP_INT_MAX;$valid=[];
         foreach (array_slice($candidates,0,2) as $candidate) {
             if (!is_array($candidate['objects']??null)) continue;
