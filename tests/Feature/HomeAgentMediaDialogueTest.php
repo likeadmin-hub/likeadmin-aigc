@@ -42,7 +42,7 @@ class OfflineMediaTransport {
       $messages=array_column($params['messages'],'content');
       $answer=static fn(string $text,string $action='reply')=>['content'=>S::encode(compact('action','text'))];
       $draft=static fn(string $tool,string $prompt)=>['content'=>S::encode([
-          'action'=>'draft','tool'=>$tool,'title'=>'开业活动','parameters'=>['prompt'=>$prompt]
+          'action'=>'draft','tool'=>$tool,'title'=>'开业活动','prompt'=>$prompt
       ])];
       if ($turn===4) {
           $tail[0]('delta',['delta'=>'{"action":"reply","text":"星期五']);

@@ -60,20 +60,28 @@ final class TurnDecision
             'handoff'=>['action','target'],
             default=>throw self::invalid()
         };
+        if ($action==='draft') {
+            $offer=is_string($object['tool']??null)?($this->offers[$object['tool']]??null):null;
+            if (!$offer) throw self::invalid();
+            // The model contract is flat. Normalize to the existing nested
+            // service contract by schema, accepting older nested responses too.
+            // No unknown property, duplicate location or implicit precedence.
+            $fields=array_diff_key($object,array_flip($keys));
+            $nested=array_key_exists('parameters',$object)?$object['parameters']:(object)[];
+            if (!$nested instanceof \stdClass||array_intersect_key($fields,(array)$nested)) throw self::invalid();
+            $params=$fields+(array)$nested;
+            if (!$params||array_diff_key($params,$offer['fields'])) throw self::invalid();
+            foreach ($params as $param) if (!is_scalar($param)) throw self::invalid();
+            $object=array_diff_key($object,$fields);
+            $object['parameters']=$params;
+        }
         if (count($object)!==count($keys)||array_diff($keys,array_keys($object))) throw self::invalid();
         foreach ($keys as $key) {
             if ($key==='parameters') continue;
             if (!is_string($object[$key])||trim($object[$key])==='') throw self::invalid();
         }
         if ($action==='handoff'&&!in_array($object['target'],$this->handoffs,true)) throw self::invalid();
-        if ($action==='draft') {
-            if (!isset($this->offers[$object['tool']])||!($object['parameters'] instanceof \stdClass)
-                ||mb_strlen($object['title'])>120) throw self::invalid();
-            $params=(array)$object['parameters'];
-            if (!$params||array_diff_key($params,$this->offers[$object['tool']]['fields'])) throw self::invalid();
-            foreach ($params as $param) if (!is_scalar($param)) throw self::invalid();
-            $object['parameters']=$params;
-        }
+        if ($action==='draft'&&mb_strlen($object['title'])>120) throw self::invalid();
         return $object;
     }
 

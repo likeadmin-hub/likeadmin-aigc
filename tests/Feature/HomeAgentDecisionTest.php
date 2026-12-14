@@ -23,6 +23,12 @@ $draft=['action'=>'draft','tool'=>'sample_tool','title'=>'Sample','parameters'=>
 $json=json_encode($draft,JSON_THROW_ON_ERROR);
 verifyDecision($decision->decode($json)===$draft);
 verifyDecision($decision->decode($json.'}')===$draft);
+$top=$draft;
+unset($top['parameters']);
+$flat=$top+$draft['parameters'];
+verifyDecision($decision->decode(json_encode($flat))===$draft);
+$mixed=$top+['parameters'=>(object)['prompt'=>$flat['prompt']],'duration'=>5];
+verifyDecision($decision->decode(json_encode($mixed).'}')===$draft);
 verifyDecision($decision->decode('{"action":"handoff","target":"history"}')['target']==='history');
 foreach (['reply','clarify'] as $action) {
     $text=['action'=>$action,'text'=>$json];
@@ -40,6 +46,8 @@ foreach (['{"action":"reply","text":"\\u4f','{"action":"handoff","target":"histo
 $reject=[
     '', 'null', '[]', substr($json,0,-1), $json.$json, 'prefix'.$json, $json.'}suffix',
     '{"action":"execute"}', '{"action":"handoff","target":"specialist"}',
+    json_encode($draft+['duration'=>3]),json_encode($flat+['task_id'=>12]),
+    json_encode($flat+['parameters'=>null]),json_encode($top+['prompt'=>['command'=>'x']]),
     json_encode($draft+['task_id'=>52]),json_encode(array_replace($draft,['tool'=>'foreign_tool'])),
     json_encode(array_replace($draft,['parameters'=>['prompt'=>['cmd'=>'submit']]])),
     json_encode(array_replace($draft,['parameters'=>['prompt'=>'text','reference_images'=>'1']])),
