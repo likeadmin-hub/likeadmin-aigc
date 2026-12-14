@@ -99,3 +99,37 @@ $observed=PresentationProgress::describe($book,$native,['audits'=>[['stage'=>'pr
 expectTask($observed['state']==='attention'&&$observed['quality']['review_pages']===[1]&&$observed['quality']['unreviewed']===[2],'coverage needs actual proof pages');
 $observed=$adapter('done',['plan'=>[[],['missing'=>true]]]);
 expectTask($observed['state']==='attention'&&$observed['quality']['unfinished']===[2],'an empty redacted cell cannot be approved');
+
+use app\common\service\app\aigc_ppt\WorkPlan;
+$before=['title'=>'保留','summary'=>'此前摘要','blocks'=>['第一项','第二项'],'rows'=>[]];
+$book=['brief'=>[]];
+$next=['id'=>37,'state'=>'compose','policy'=>[],'context'=>['cursor'=>0,'working'=>1,'plan'=>[$before,$before]]];
+foreach (['末页只留一条，记录顾客未成交的主要原因','第2页只写一句：先听顾客说完'] as $k=>$line) {
+    $request=['command_id'=>'replace-'.$k,'instruction'=>$line,'from_page'=>2];
+    expectTask(WorkPlan::replace($book,$next,$request)===2,'amend an unstarted page '.$k);
+}
+$ctx=$next['context'];$ctx['guides']=WorkPlan::guides($book,$next);
+WorkPlan::applyReplacement($ctx,1);
+WorkPlan::applyReplacement($ctx,2);
+$saved=$ctx;
+WorkPlan::applyReplacement($ctx,2);
+expectTask($saved===$ctx&&$ctx['plan'][0]===$before&&$ctx['plan'][1]['summary']==='先听顾客说完'&&
+    !$ctx['plan'][1]['blocks']&&$ctx['applied_copy']===['replace-1'=>2],'newest copy wins once and preceding pages survive');
+expectTask(empty(WorkPlan::task($ctx,2)['layout_updates']),'no content instructions in layout-only guidance');
+foreach (['第1页只留一句：新标题','末页只留一条，先打电话。再发短信','第3页正文改为：新增一页','末页只写一句：取消执行'] as $i=>$line) {
+    try {WorkPlan::replace($book,$next,['instruction'=>$line]+$request);throw new RuntimeException('unexpected replacement');}
+    catch (InvalidArgumentException) {expectTask(true,'preserve scope '.$i);}
+}
+foreach (['data','held','media','correction'] as $why) {
+    $trial=$next;$context=&$trial['context'];
+    if ($why==='data') $context['plan'][1]['rows']=[['时间','地点']];
+    if ($why==='media') $context['design']['scenes'][2]=['scene'=>'a'];
+    if ($why==='held') $context['agenda']['held'][2]=$before;
+    if ($why==='correction') $context['agenda']['target']=2;
+    unset($context);
+    try {WorkPlan::replace($book,$trial,$request);throw new RuntimeException('unexpected overwrite '.$why);}
+    catch (InvalidArgumentException) {expectTask(true,'cannot overwrite '.$why);}
+}
+$log=['id'=>34,'event_type'=>'task.command','create_time'=>55,'payload'=>['key'=>'replace-1','action'=>'replace','revision'=>1,'from_page'=>2]];
+expectTask(!isset(TaskJournal::project(1,[$log])['commands'][0]['applied'])&&
+    TaskJournal::project(1,[$log],['replace-1'])['commands'][0]['applied'],'differentiate accepted and applied changes');

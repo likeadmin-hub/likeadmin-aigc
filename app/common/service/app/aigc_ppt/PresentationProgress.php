@@ -64,6 +64,7 @@ final class PresentationProgress
             'artifact_id'=>(int)$b['id'],'revision'=>$rev,'verified_revision'=>$verified?$rev:null,
             'estimate'=>(float)($policy['estimate_points']??0),'limit'=>(float)($policy['max_user_points']??0),
             'total'=>$total,'completed'=>$written,'timeline'=>$timeline,'uncertain'=>!empty($ctx['uncertain'])||!empty($ctx['reconcile']['pending']),
+            'applied_commands'=>array_keys(array_filter($ctx['applied_copy']??[],static fn($page)=>$page<=$written)),
             'guide_from'=>WorkPlan::fromPage(['state'=>$phase,'policy'=>$policy,'context'=>$ctx]),
             'quality'=>['measured'=>!empty($q['measured']),'auto_review'=>$audit,'reviewed'=>$reviewed,
                 'review_pages'=>array_values($proof),'unreviewed'=>$unreviewed,

@@ -41,6 +41,58 @@ final class WorkPlan
         $book['brief']['guidance']=['run'=>(int)$r['id'],'entries'=>$entries];
     }
 
+    /** A single, explicit replacement of pending body copy. No added work, images or change in scope. */
+    public static function replacement(string $instruction,int $pages): ?array
+    {
+        if (!preg_match('/^(?:请|把)?\h*(?:(?:末页|最后一页)|第\h*(\d{1,2})\h*页)\h*(?:正文)?\h*(?:只(?:保留|留|写)(?:一条|一句)|正文改为|正文换成)\h*[,，:：]\h*([^\r\n]{1,180})$/u',trim($instruction),$m)) return null;
+        $copy=trim($m[2]);$page=$m[1]===''?$pages:(int)$m[1];
+        if ($page<1||$page>$pages||$copy===''||preg_match('/^[-*•]|[。！？!?；;].+|第\s*\d+\s*页|暂停|停止|取消|配图|生成图片|新建|删除页面/u',$copy)) return null;
+        return compact('copy','page');
+    }
+
+    public static function replace(array &$book,array $r,array $input): int
+    {
+        $c=$r['context'];$plan=$c['plan']??[];
+        $from=self::fromPage($r);
+        $change=self::replacement($input['instruction'],count($plan));
+        $target=$change['page']??0;
+        if ($r['state']!=='compose'||!$from||$from!==(int)($input['from_page']??0)||$target<$from||
+            isset($c['agenda']['held'][$target])||!empty($c['design']['scenes'][$target])||
+            !empty($plan[$target-1]['rows'])||!empty($plan[$target-1]['missing'])||!empty($c['redesign'])||!empty($c['instruction'])||!empty($c['reconcile'])||!empty($c['receipt'])||
+            (!empty($c['working'])||isset($c['correction']))&&$target===PptPlanner::page($c)) {
+            throw new InvalidArgumentException('该页已进入排版、含数据或素材，或内容要求不明确。请刷新进度，必要时暂停调整。');
+        }
+        $entries=self::guides($book,$r);
+        if (count($entries)>=6) throw new InvalidArgumentException('本轮补充要求已满，请暂停后继续');
+        $entries[]=$change+['from'=>$target,'instruction'=>$input['instruction'],'command'=>$input['command_id']];
+        $book['brief']['guidance']=['run'=>(int)$r['id'],'entries'=>$entries];
+        return $target;
+    }
+
+    /** Resolve repeated edits in receipt order before the first layout request for this page. */
+    public static function applyReplacement(array &$c,int $page): void
+    {
+        $latest=null;
+        foreach ($c['guides']??[] as $entry) {
+            if (isset($entry['copy'])&&$entry['page']===$page) $latest=$entry;
+        }
+        if (!$latest||isset($c['applied_copy'][$latest['command']])) return;
+        $i=$page-1;
+        $p=$c['plan'][$i]??[];
+        if (!$p||!empty($p['rows'])||isset($c['agenda']['held'][$page])||$page<=($c['cursor']??0)||
+            !empty($c['design']['scenes'][$page])||!empty($c['correction']))
+            throw new InvalidArgumentException('页面已发生变化，请暂停后核对补充要求');
+        // Preserve the heading and its evidence, never reuse previous notes to contradict the user.
+        $p['summary']=$latest['copy'];
+        $p['blocks']=[];$p['notes']='';$p['evidence']='';$p['visual']='';
+        unset($p['verified_differences']);
+        $c['plan'][$i]=$p;
+        $c['page_tasks'][$i]=['page'=>$page,'intent'=>'statement'];
+        $c['director'][$page]='statement';
+        $c['facts']=($c['facts']??'')."\n".$latest['copy'];
+        $c['applied_copy'][$latest['command']]=$page;
+    }
+
     /** Explicit final copy is content, never a command to rewrite it or to change budgets. */
     public static function supplied(string $text,int $count): ?array
     {
@@ -89,7 +141,7 @@ final class WorkPlan
         $task=$c['page_tasks'][$page-1]??['page'=>$page,'intent'=>'statement'];
         $notes=[];
         foreach ($c['guides']??[] as $entry) {
-            if ($entry['from']>$page||in_array($page,$entry['except']??[],true)) continue;
+            if (isset($entry['copy'])||$entry['from']>$page||in_array($page,$entry['except']??[],true)) continue;
             $note=$entry['instruction'];
             $applicable=[];
             $applies=true;

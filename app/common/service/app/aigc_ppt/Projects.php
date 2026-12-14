@@ -486,8 +486,9 @@ final class Projects
                 }
                 return;
             } else {
-                if ($action==='guide'&&$active&&(int)($p['run_id']??-1)===(int)$b['active_run']) {
-                    WorkPlan::guide($b,$r,$p);
+                if (in_array($action,['guide','replace'],true)&&$active&&(int)($p['run_id']??-1)===(int)$b['active_run']) {
+                    if ($action==='replace') WorkPlan::replace($b,$r,$p);
+                    else WorkPlan::guide($b,$r,$p);
                     self::saveBrief($b);
                     if ($state==='compose'&&!isset($ctx['working'])&&!empty($ctx['agenda'])) {
                         $ctx['guides']=WorkPlan::guides($b,$r);

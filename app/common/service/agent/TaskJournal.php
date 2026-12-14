@@ -5,7 +5,7 @@ namespace app\common\service\agent;
 /** A projection of the owning run's append-only journal. The domain cursor stays independent. */
 final class TaskJournal
 {
-    public static function project(int $rootVersion,array $events): array
+    public static function project(int $rootVersion,array $events,array $applied=[]): array
     {
         $version=max(1,$rootVersion);
         $cursor=0;$commands=[];
@@ -21,6 +21,7 @@ final class TaskJournal
             $commands[]=['action'=>$v['action'],'version'=>$version,
                 'revision'=>(int)$v['revision'],'time'=>(int)$event['create_time']]
                 +array_intersect_key($v,['from_page'=>true]);
+            if (isset($v['key'])&&in_array($v['key'],$applied,true)) $commands[array_key_last($commands)]['applied']=true;
         }
         return ['plan_version'=>$version,'cursor'=>$cursor,'commands'=>$commands];
     }

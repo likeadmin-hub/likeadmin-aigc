@@ -355,7 +355,7 @@ final class AgentPresentation
         $id=(int)($data['run_id']??0);
         AgentWorkspaceScope::assertRun($t,$u,$id);
         $action=$data['action']??'';
-        if (!in_array($action,['guide','steer','cancel'],true)||!is_string($data['instruction']??''))
+        if (!in_array($action,['guide','replace','steer','cancel'],true)||!is_string($data['instruction']??''))
             throw new InvalidArgumentException('操作无效');
         $instruction=trim($data['instruction']??'');
         if ($action!=='cancel'&&($instruction===''||mb_strlen($instruction)>500)) throw new InvalidArgumentException('补充要求需为 1 到 500 字');
@@ -388,19 +388,23 @@ final class AgentPresentation
                 throw new InvalidArgumentException('文稿版本已变化，请刷新后重试');
             $payload=['action'=>$action,'command_id'=>$identity['key'],'project_id'=>$book['id'],'run_id'=>$book['active_run'],
                 'base_revision'=>$book['revision'],'expected_state'=>$native['state'],'instruction'=>$instruction,'from_page'=>(int)($data['from_page']??0)];
+            if ($action==='replace') {
+                $change=\app\common\service\app\aigc_ppt\WorkPlan::replacement($instruction,count($native['context']['plan']??[]));
+                if (!$change) throw new InvalidArgumentException('请指明待修改的页码和一句正文');
+            }
             Projects::command($t,$u,$payload,[$action]);
             AgentStore::event($run,'task.command',$identity+['action'=>$action,'child_id'=>(int)$native['id'],
-                'version'=>$version+1,'revision'=>(int)$book['revision'],'from_page'=>$payload['from_page']]);
+                'version'=>$version+1,'revision'=>(int)$book['revision'],'from_page'=>$change['page']??$payload['from_page']]);
         });
         return AgentExecutionService::detail($t,$u,$id);
     }
 
-    private static function journal(array $run): array
+    private static function journal(array $run,array $applied=[]): array
     {
         $events=AgentStore::owner('event',(int)$run['tenant_id'],(int)$run['user_id'])
             ->where('run_id',$run['id'])->whereIn('event_type',['task.linked','task.command','guide.applied'])
             ->field('id,event_type,payload,create_time')->order('id')->select()->toArray();
-        return TaskJournal::project(1+(int)(AgentStore::json($run['preferences'])['_guide_version']??0),$events);
+        return TaskJournal::project(1+(int)(AgentStore::json($run['preferences'])['_guide_version']??0),$events,$applied);
     }
 
     public static function snapshot(array $run,array $card): array
@@ -409,8 +413,6 @@ final class AgentPresentation
         $project=(int)$card['project_id'];
         $child=['state'=>'confirmation','total'=>$card['pages']];
         $links=['aigc_llm_agent_run'=>[(int)$run['id']]];
-        $journal=self::journal($run);
-        $run['plan_version']=$journal['plan_version'];
         if ($project) {
             $book=self::book($run,self::plan($run));
             if (!$book||!empty($book['delete_time'])||(int)$book['id']!==$project)
@@ -418,6 +420,8 @@ final class AgentPresentation
             $child=PresentationProgress::observe($t,$u,$book);
             $links[Projects::RUN]=Db::name(Projects::RUN)->where(Projects::owner($t,$u)+['project_id'=>$project])->column('id');
         }
+        $journal=self::journal($run,$child['applied_commands']??[]);
+        $run['plan_version']=$journal['plan_version'];
         $out=AgentTask::snapshot($run,$child)+$journal;
         $out['charges']=TaskCharges::read($t,$u,$links);
         if ($out['charges']['pending']&&in_array($out['state'],['delivered','draft','failed','attention'],true))

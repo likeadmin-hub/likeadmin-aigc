@@ -431,7 +431,8 @@ final class DesignDirector
         $pending=CreativeDirection::copy($page);
         $marks=$lines=[];
         foreach ($slide['objects'] as $o) {
-            foreach (['locked','manual_fields','source','points','rotation','group'] as $key) if (!empty($o[$key])) return 0;
+            foreach (['locked','manual_fields','source','rotation','group'] as $key) if (!empty($o[$key])) return 0;
+            if (!empty($o['points'])&&$o['points']!==[0,0,100,0,100,100,0,100]) return 0;
             if ($o['kind']==='shape'&&empty($o['name'])&&empty($o['text'])) {
                 $marks[]=$o;
                 continue;

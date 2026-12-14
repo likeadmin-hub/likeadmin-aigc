@@ -462,6 +462,7 @@ final class StudioWorker
             },
             'compose'=>static function() use($brief,$p,$r,&$c): string {
                 $i=PptPlanner::page($c)-1;
+                WorkPlan::applyReplacement($c,$i+1);
                 $page=$c['plan'][$i]??null;
                 if (!$page) return !empty($c['slots'])?'illustrate':'done';
                 // Pending pre-upgrade jobs keep their paid image budget and approved outline.
@@ -827,7 +828,7 @@ final class StudioWorker
         $input=['language'=>$b['brief']['language'],'direction'=>$c['direction'],'story'=>array_column($c['plan'],'title'),
             'numbers'=>$numbers,'pages'=>$pages,
             'deck_profiles'=>$c['rhythm']??[],'families'=>$c['director']??[],
-            'page_guidance'=>$c['guides']??[],'user_style'=>$b['brief']['style']??'','design_checks'=>array_map(static fn($s)=>DesignReview::signals($s,$c['page_constraints'][$s['slide_id']]??$c['constraints']??[]),$slides)];
+            'page_guidance'=>array_map(static fn($g)=>array_diff_key($g,['command'=>1]),$c['guides']??[]),'user_style'=>$b['brief']['style']??'','design_checks'=>array_map(static fn($s)=>DesignReview::signals($s,$c['page_constraints'][$s['slide_id']]??$c['constraints']??[]),$slides)];
         if ($feedback!=='') $input['previous_rejection']=$feedback;
         if ($verify) $input+=['prior'=>$draft['note'],'changes'=>$draft['changes']];
         $screens=[];
