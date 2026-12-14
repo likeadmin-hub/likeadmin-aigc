@@ -12,8 +12,15 @@ final class SlideProof
 
     public static function available(): bool
     {
-        return function_exists('imagettftext')&&function_exists('imagejpeg')&&function_exists('imagecreatefromstring')
-            && is_readable(self::FONTS.'NotoSansCJK-Regular.ttc');
+        if (!function_exists('imagettftext') || !function_exists('imagettfbbox') || !function_exists('imagejpeg')
+            || !function_exists('imagecreatefromstring') || !function_exists('imagecreatetruecolor')) return false;
+        // The web and worker SAPIs may have different open_basedir restrictions.
+        // A denied optional font must never disable the rest of the studio.
+        try {
+            return @is_readable(self::FONTS.'NotoSansCJK-Regular.ttc');
+        } catch (\ErrorException) {
+            return false;
+        }
     }
 
     private static function color(string $hex): int { return (int)hexdec(substr($hex,1)); }

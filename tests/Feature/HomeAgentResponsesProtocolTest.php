@@ -36,6 +36,17 @@ namespace {
         F::$events=$events; $visible=[];
         return invoke('curl','https://fixture.invalid','fixture-only',[],static function($type,$data) use (&$visible) { if($type==='delta')$visible[]=$data['delta']; },true,10,$requireNativeResponses);
     }
+    $brief=[['role'=>'user','content'=>'年终汇报']];
+    $options=['response_format'=>['type'=>'json_object']];
+    $payload=invoke('requestPayload','openai_responses',['model_code'=>'fixture'],$brief,'只输出 JSON',null,$options);
+    check($payload['input'][0]['role']==='developer' && str_contains($payload['input'][0]['content'],'JSON')
+        && array_slice($payload['input'],1)===$brief && $payload['instructions']==='只输出 JSON','JSON mode needs an explicit input instruction without rewriting the brief');
+    check(A::input($brief)===$brief && A::input($brief,['type'=>'json_schema'])===$brief,'Other formats unchanged');
+    $parts=[['role'=>'user','content'=>[['type'=>'text','text'=>'Use jSoN']]]];
+    check(A::input($parts,['type'=>'json_object'])===A::input($parts),'No duplicate instruction for typed text');
+    $chain=array_merge($brief,[['role'=>'assistant','_responses_output'=>[['type'=>'function_call','call_id'=>'c','arguments'=>'{}']]],
+        ['role'=>'tool','tool_call_id'=>'c','content'=>'json']]);
+    check(array_slice(A::input($chain,['type'=>'json_object']),1)===A::input($chain),'Tool results cannot supply the JSON instruction or break continuation pairs');
     function created(): array { return ['type'=>'response.created','response'=>['id'=>'resp_fixture','status'=>'in_progress']]; }
     function complete(array $items): array { return ['type'=>'response.completed','response'=>['id'=>'resp_fixture','status'=>'completed','output'=>$items,'usage'=>['input_tokens'=>123,'output_tokens'=>17,'total_tokens'=>140]]]; }
     function message(string $text): array { return ['type'=>'message','id'=>'msg_fixture','role'=>'assistant','status'=>'completed','content'=>[['type'=>'output_text','text'=>$text,'annotations'=>[]]]]; }
@@ -44,6 +55,16 @@ namespace {
     F::$rawBody = '';
     $gatewayFailure = ['type' => 'response.failed', 'gateway_billing_status' => 'refunded',
         'response' => ['status' => 'failed', 'error' => ['code' => 'provider_stream_incomplete']]];
+    foreach ([false,true] as $partial) {
+        $events=[created()];
+        if ($partial) $events[]=['type'=>'response.output_text.delta','delta'=>'x'];
+        $events[]=['type'=>'response.failed','response'=>['status'=>'failed','error'=>['code'=>'server_error']]];
+        try { wire($events,$chunks,true); throw new \LogicException('A failed event cannot complete'); }
+        catch (MarketTextModelProviderException $e) {
+            check(\app\common\service\app\aigc_ppt\StudioReceipt::failedBeforeOutput($e->partialResult)===!$partial,'Distinguish partial output from an explicit failure with no output');
+            check(!\app\common\service\power\MarketTextFailurePolicy::preGenerationRejection($e->partialResult),'No new refund authorisation');
+        }
+    }
     foreach ([true, false] as $refunded) {
         $failure = $gatewayFailure;
         if (!$refunded) unset($failure['gateway_billing_status']);

@@ -38,6 +38,7 @@ final class StudioReceipt
             &&($e->usage['usage_complete']??true)!==false;
         $saved=['id'=>$e->consumptionId,'pending'=>true,'start'=>time(),'checks'=>0,'step'=>(int)$run['step'],
             'revision'=>(int)$book['revision'],'role'=>$row['action_code']??'','partial'=>$row&&$row['error_code']==='provider_stream_incomplete'];
+        if ($saved['partial'] && self::failedBeforeOutput($e->result)) $saved['no_output_failure']=true;
         if ($complete) {
             $fn=$e->result['tool_calls'][0]['function']??[];
             $result=['content'=>(string)($e->result['content']??'')];
@@ -45,6 +46,20 @@ final class StudioReceipt
             if (strlen(Deck::encode($result))<=256000) $saved['response']=$result;
         }
         return $saved;
+    }
+
+    /** Presentation only. A failed terminal is not a zero-usage or refund receipt. */
+    public static function failedBeforeOutput(array $result): bool
+    {
+        $proof=$result['protocol_evidence']??[];
+        $diagnostic=$result['protocol_diagnostic']??[];
+        if (($proof['branch']??'')!=='native_responses'||($proof['terminal_seen']??false)!==true
+            ||($proof['terminal_status']??'')!=='failed'||($proof['legacy_output_event_count']??0)!==0
+            ||($diagnostic['last_event']??'')!=='response.failed'||($diagnostic['response_status']??'')!=='failed'
+            ||!empty($result['tool_calls'])||($result['content']??'')!=='') return false;
+        foreach (['output_items','visible_chars','reasoning_chars','delta_count','reasoning_delta_count','function_delta_count'] as $key)
+            if (($diagnostic[$key]??null)!==0) return false;
+        return true;
     }
 
     public static function status(array $run,array $saved): string

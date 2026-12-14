@@ -5,7 +5,7 @@ namespace app\common\service\power;
 /** Stateless Responses wire contract. Native continuation items never become reply text. */
 final class ResponsesMessagesAdapter
 {
-    public static function input(array $messages): array
+    public static function input(array $messages, array $format = []): array
     {
         $input = [];
         foreach ($messages as $message) {
@@ -31,7 +31,26 @@ final class ResponsesMessagesAdapter
                 $input[] = ['type' => 'function_call', 'call_id' => $call['id'], 'name' => $call['function']['name'], 'arguments' => $call['function']['arguments']];
             }
         }
+        // Some Responses gateways validate input separately from instructions.
+        // Keep user text, native continuation items and tool pairs intact.
+        if (($format['type'] ?? '') === 'json_object' && !self::mentionsJson($input)) {
+            array_unshift($input, ['role' => 'developer', 'content' => 'Return a valid JSON object.']);
+        }
         return $input;
+    }
+
+    private static function mentionsJson(array $input): bool
+    {
+        foreach ($input as $item) {
+            if (!in_array($item['role'] ?? '', ['developer', 'system', 'user'], true)) continue;
+            $content = $item['content'] ?? '';
+            if (is_string($content) && stripos($content, 'json') !== false) return true;
+            if (!is_array($content)) continue;
+            foreach ($content as $part) {
+                if (($part['type'] ?? '') === 'input_text' && stripos((string)($part['text'] ?? ''), 'json') !== false) return true;
+            }
+        }
+        return false;
     }
 
     public static function params(array $params): array

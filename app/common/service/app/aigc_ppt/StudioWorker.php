@@ -41,6 +41,7 @@ final class StudioWorker
                 $saved=$c['reconcile'];
                 $status=StudioReceipt::status($r,$saved);
                 $c['recovery']=['state'=>$status,'checks'=>++$c['reconcile']['checks']];
+                if ($status==='partial'&&!empty($saved['no_output_failure'])) $c['recovery']['state']='failed_before_output';
                 unset($c['working']);
                 if ($status==='waiting') {
                     self::saveContext($r,$c);

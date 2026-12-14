@@ -942,7 +942,7 @@ class MarketTextModelRuntimeService
             return array_merge([
                 'model' => $model['model_code'],
                 'instructions' => $system,
-                'input' => ResponsesMessagesAdapter::input($messages),
+                'input' => ResponsesMessagesAdapter::input($messages, (array)($options['text']['format'] ?? [])),
             ], $outputLimit, $options);
         }
         if ($protocol === 'anthropic_messages') {
