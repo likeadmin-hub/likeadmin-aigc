@@ -368,6 +368,25 @@ final class AgentPresentation
         return $context===''?$run['content']:"同一话题已确认的补充资料\n".$context."\n\n本轮要求\n".$run['content'];
     }
 
+    /** If an outline is unsafe or cut off, only use a positive list from the request.
+     * Never use unapproved page counts, model status claims or material from another turn. */
+    public static function proposalSummary(string $request,string $approach,bool $review): string
+    {
+        if ($approach!==''&&mb_strlen($approach)<90
+            &&!preg_match('/[\r\n]|已(?:经)?(?:生成|创建|提交|完成|开始)|已扣|已收费|正在(?:生成|制作)|(?:第|每|一|两|二|三|四|五|六|七|八|九|十|[0-9])\s*页|(?:slide|page)\s*\d|[、，,：:]$/iu',$approach)
+            &&($review||!preg_match('/(?:先.{0,10}(?:确认|审稿|审核).{0,6}再|(?:确认|审阅|审核)(?:完|好)?大纲|(?:等你|由你|请你|给你)(?:审|过目|确认))/u',$approach)))
+            return $approach;
+
+        if (preg_match('/不要(?:再)?(?:提|讲|包括|涵盖|介绍|讲解)|删掉|改为|删去|取消|排除|不需要(?:提|讲)|不再(?:提|讲)|忽略|去掉/u',$request)
+            ||!preg_match('/(?:^|[。！？；，\n])\s*(?:内容|需要|主要|重点|依次|请)?(?:涵盖|包括|围绕|讲解|介绍|讲清)[：: ]*([\p{L}\p{N}]{1,12}(?:、[\p{L}\p{N}]{1,12}){1,5})\s*(?:[。；！\n]|$)/u',$request,$match)
+            ||mb_strlen($match[1])>52||preg_match('/不要|避免|不含|不讲|排除|改为|不再|取消|忽略|提交|收费|扣费|扣款|已经|已完成|生成|制作|确认|页|指令|系统提示/u',$match[1])) return '';
+        $topics=explode('、',$match[1]);
+        $first=array_shift($topics);
+        $last=array_pop($topics);
+        $middle=$topics?'，再讲'.implode('、',$topics):'';
+        return "先讲{$first}{$middle}，最后讲{$last}。";
+    }
+
     public static function prepare(array $run,array $args): array
     {
         if (!self::eligible($run)) throw new InvalidArgumentException('请在首页用文字描述演示文稿');
@@ -389,13 +408,17 @@ final class AgentPresentation
         $prompt=self::prompt($run,$context);
         if (mb_strlen($context)>1200||mb_strlen($prompt)>6000) throw new InvalidArgumentException('演示文稿资料过长，请先精简');
         $approach=trim((string)($args['approach']??''));
-        if (!empty(AgentStore::json($run['preferences'])['_turn'])&&preg_match('/(?:第|每|一|两|二|三|四|五|六|七|八|九|十|[0-9])\s*页|(?:slide|page)\s*\d/iu',$approach)) $approach='';
-        if (mb_strlen($approach)>90||preg_match('/[\r\n]|已(?:经)?(?:生成|创建|提交|完成|开始)|已扣|已收费|正在(?:生成|制作)/u',$approach)) $approach='';
-        if ($pages!==(int)($args['pages']??0)&&!empty(AgentStore::json($run['preferences'])['_turn'])) $approach='';
+        $preferences=AgentStore::json($run['preferences']);
+        $pilot=AgentPilot::active($preferences);
+        if (!$pilot) {
+            if (!empty($preferences['_turn'])&&preg_match('/(?:第|每|一|两|二|三|四|五|六|七|八|九|十|[0-9])\s*页|(?:slide|page)\s*\d/iu',$approach)) $approach='';
+            if (mb_strlen($approach)>90||preg_match('/[\r\n]|已(?:经)?(?:生成|创建|提交|完成|开始)|已扣|已收费|正在(?:生成|制作)/u',$approach)) $approach='';
+            if ($pages!==(int)($args['pages']??0)&&!empty($preferences['_turn'])) $approach='';
+        }
         $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($options['review_plan'])||!empty($args['outline_first']),'approach'=>$approach];
-        if (AgentPilot::active(AgentStore::json($run['preferences']))) {
+        if ($pilot) {
             $data['review_plan']=AgentTurn::outlineApproval($run['content'],!empty($options['review_plan']),!empty($args['outline_first']));
-            if (!$data['review_plan']&&preg_match('/(?:先.{0,10}(?:确认|审稿|审核).{0,6}再|(?:确认|审阅|审核)(?:完|好)?大纲|(?:等你|由你|请你|给你)(?:审|过目|确认))/u',$approach)) $data['approach']='';
+            $data['approach']=self::proposalSummary($run['content'],$pages===(int)($args['pages']??0)?$approach:'',$data['review_plan']);
             $review=AgentTurn::reviewRequest($run['content']);
             if ($review===true&&empty($config['auto_review_ready'])) throw new InvalidArgumentException('未启用视觉审稿');
             if ($review!==null) $data['auto_review']=$review;

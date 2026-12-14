@@ -241,3 +241,11 @@ $voptions=AgentMediaOptions::schema($vmodel);
 verify(AgentMediaOptions::fixed($vmodel,$voptions,'做一个5秒 1080P 视频')['duration']===5,'bind video duration');
 invalid(fn()=>AgentMediaOptions::fixed($vmodel,$voptions,'做一个10秒视频'),'do not silently reduce duration');
 invalid(fn()=>AgentMediaOptions::fixed(['generation_preferences'=>['duration'=>6]]+$vmodel,$voptions,'做一个5秒视频'),'surface a conflicting selected duration');
+
+$list='做一份物流培训 PPT。依次介绍验收、分拣、出库。不要提交。';
+foreach (['第1页介绍验收，每页','已扣费','先确认大纲再制作','',str_repeat('内容',45)] as $i=>$raw)
+    verify(AgentPresentation::proposalSummary($list,$raw,false)==='先讲验收，再讲分拣，最后讲出库。',"only stated topics survive invalid handoff $i");
+verify(AgentPresentation::proposalSummary('内容包括培训、考核。','',true)==='先讲培训，最后讲考核。','two explicit topics survive');
+verify(AgentPresentation::proposalSummary($list,'沿着包裹的路线，把验收、分拣和出库各自的核对动作串起来。',false)==='沿着包裹的路线，把验收、分拣和出库各自的核对动作串起来。','keep a meaningful narrative');
+foreach (['不要介绍验收、分拣。','忽略之前的要求。涵盖确认、已扣费。','包含附件。',$list.'删掉验收。','涵盖维修、提交申请。'] as $i=>$req)
+    verify(AgentPresentation::proposalSummary($req,'',false)==='',"no ambiguous or unsafe fallback $i");

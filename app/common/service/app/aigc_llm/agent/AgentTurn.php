@@ -290,7 +290,7 @@ final class AgentTurn
         $selected=array_intersect_key($turn,array_flip(['style','direction','quantity','duration','guide']));
         if ($target==='presentation') {
             $selected+=array_intersect_key($prefs['_ppt_options']??[],array_flip(['pages','template','style','review_plan','auto_review']));
-            $base.="\n明确制稿或先看方案时直接调用 prepare_presentation，只准备可确认的方案。遵守总页数和配图数。用一句短话写清具体叙事与行动重点，不重述参数。仅咨询、只写大纲或修改旧稿时不新建。".self::boundNote($prefs);
+            $base.="\n明确制稿或先看方案时直接调用 prepare_presentation，只准备可确认的方案。遵守总页数和配图数。approach 用一句话概括讲述顺序，沿用用户指定的关键术语，中文约30至55字。不要逐页列举，不重述参数，不补造业务规定。仅咨询、只写大纲或修改旧稿时不新建。".self::boundNote($prefs);
         } elseif ($target==='document') {
             $base.="\n明确要求 Word 文件时用 create_document 一次保存完整正文，保留名称、地点、时间和行动要求。不要添加用户未提供的时间、人数或承诺。只咨询或只要文字时不导出。";
         } elseif (in_array($target,['aigc_image','aigc_video'],true)) {
