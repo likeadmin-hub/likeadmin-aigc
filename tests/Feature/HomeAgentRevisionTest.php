@@ -88,4 +88,11 @@ foreach ([['pending'=>[]],['input_ids'=>[22]]] as $change) {
     $changed=['preferences'=>json_encode(['_sequence'=>$change+$next])]+$run;
     checkRevision(!RecoveryPoint::eligible($changed,$point,[]),'changed plan resumed');
 }
+$wire=['_decision_channel'=>'native','_decision_version'=>6];
+$run['preferences']=json_encode($wire);
+$point=RecoveryPoint::make($run,'response',[]);
+checkRevision(RecoveryPoint::eligible($run,$point,[]),'native recovery lost');
+unset($wire['_decision_version']);
+$run['preferences']=json_encode($wire);
+checkRevision(!RecoveryPoint::eligible($run,$point,[]),'native schema changed during recovery');
 echo "Agent revision and tool receipt checks passed\n";

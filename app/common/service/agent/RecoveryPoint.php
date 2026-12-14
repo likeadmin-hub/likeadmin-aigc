@@ -47,6 +47,7 @@ final class RecoveryPoint
                 '_turn','_topic_focus','_pilot_limit','_ppt_client','_prior_plan'] as $key) {
                 $scope[]=$prefs[$key]??null;
             }
+            if (isset($prefs['_decision_version'])) $scope[]=$prefs['_decision_version'];
         }
         return hash('sha256',serialize($scope));
     }
