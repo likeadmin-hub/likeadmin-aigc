@@ -536,7 +536,7 @@ $frozen=$edge;$frozen['objects'][0]['locked']=true;
 check(DesignDirector::separateLabels($frozen,['intent'=>'action'])===0,'leave protected artwork intact');
 check(DesignDirector::separateLabels($edge,['intent'=>'action'])===1&&$edge['objects'][1]['box'][1]+160<200&&
     !DesignDirector::separateLabels($edge,['intent'=>'action']),'separate an oversized title from a mixed background once');
-check(DesignDirector::map(['plan'=>[[],[],[]]],['pages'=>[['page'=>2,'family'=>'illustration'],['page'=>3,'family'=>'evidence']]])===[1=>'focal',2=>'split',3=>'steps'],'no imaginary photo or chart in text-only families');
+check(DesignDirector::map(['plan'=>[[],[],[]],'page_tasks'=>\app\common\service\app\aigc_ppt\WorkPlan::tasks([[],[],[]])],['pages'=>[['page'=>2,'family'=>'illustration'],['page'=>3,'family'=>'evidence']]])===[1=>'focal',2=>'split',3=>'steps'],'no imaginary photo or chart in text-only families');
 $notes=[];
 try {
     ArtDirection::compose([['objects'=>[['t1',28,20,600,150,56]]]],['title'=>'标题','summary'=>'原文','rows'=>[]],true,0,['t1'=>'title','t2'=>'summary'],null,$notes);
