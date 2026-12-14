@@ -80,6 +80,10 @@ try {
                 $project=['state'=>$r['state'],'slides'=>count($slides),'images'=>$images,'revision'=>(int)$b['revision'],
                     'seconds'=>$delivery['seconds']??null,'timeline'=>$delivery['timeline']??[],
                     'original_revision'=>$delivery['revision']??null,'original_missing'=>$originalMissing,'missing'=>$missing];
+                $ctx=Store::json($r['context']);
+                $quality=$ctx['quality']??[];
+                $project+=array_intersect_key($quality['benchmark']??[],array_flip(['reviewed','review_interrupted','deferred']));
+                $project['quality_revision']=$quality['revision']??null;
                 $actual['pages']=count($slides);$actual['images']=$images;
             }
         } elseif ($steps) {
@@ -111,6 +115,16 @@ try {
             'guided'=>!empty($prefs['_guided']),'plan'=>$plan,'tasks'=>$tasks,'tool'=>$tool,'actual'=>$actual,
             'requests'=>Store::owner('run',$t,$u)->where('request_id',$run['request_id'])->count(),
             'same_session'=>$same,'model_calls'=>$calls,'unsettled'=>$unsettled];
+        if (($spec['schema']??1)===2) {
+            if (!empty($spec['clear'])&&empty($spec['expected_input'])) throw new InvalidArgumentException('missing frozen input');
+            $obs['evidence']=$in['observations'][$id]??[];
+            if ($spec['goal']==='document') {
+                $asset=Store::owner('artifact',$t,$u)->where(['run_id'=>$id,'kind'=>'document'])->value('data');
+                $file=Store::json($asset??'')['file_id']??null;
+                $doc=$obs['evidence']['document']??[];
+                $obs['document']=$file&&($doc['file_id']??null)===$file?($doc['reopened_body']??''):'';
+            }
+        }
         $checks=AgentAcceptance::grade($spec,$obs);
         $key=hash('sha256',Store::encode([$tool,preg_replace('/\s+/u','',$run['content']),$prefs['_ppt_options']??[]]));
         $scenarioKeys[$key]??=count($scenarioKeys)+1;
@@ -118,6 +132,12 @@ try {
             'status'=>$run['status'],'events'=>array_column($timeline,'event'),'timeline'=>$timeline,'receipts'=>$receipts,
             'seconds'=>max(0,$run['update_time']-$run['create_time']),'points'=>round($points,6),'model_calls'=>$calls,
             'project'=>$project,'checks'=>$checks,'failed'=>array_keys(array_filter($checks,static fn($ok)=>!$ok))];
+    }
+    if (($in['schema']??1)===2) {
+        foreach ($in['cases'] as $case) if (($case['schema']??1)!==2) throw new InvalidArgumentException('mixed versions');
+        $report=AgentEvidence::report($cases);
+        echo Store::encode(['schema'=>2,'utc'=>gmdate('c'),'structural'=>$report,'cases'=>$cases]),"\n";
+        exit(array_filter(array_column($cases,'failed'))||$report['auto']['gate']!==true||$report['selected']['gate']!==true?1:0);
     }
     $summary=AgentAcceptance::summary($cases);
     echo Store::encode(['schema'=>1,'utc'=>gmdate('c'),'summary'=>$summary,'cases'=>$cases]),"\n";

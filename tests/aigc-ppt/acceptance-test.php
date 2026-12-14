@@ -58,3 +58,38 @@ check(!$grade(['bill_keys'=>['']])['distinct_receipts'],'missing billing key fai
 check(!AgentAcceptance::grade(['goal'=>'slides','delivery'=>true],['projects'=>2]+$obs)['single_project'],'duplicate book fails');
 check(!AgentAcceptance::grade(['goal'=>'answer','expected_input'=>'new'],['input'=>'old']+$obs)['input_match'],'different input fails');
 check(!AgentAcceptance::grade(['goal'=>'answer','adjust'=>true],['guided'=>true,'events'=>['guide.applied','guide.requested']]+$obs)['applied'],'unexpected order cannot prove a correction');
+
+$strict=['schema'=>2,'clear'=>true,'tool'=>'slides','goal'=>'slides','subjects'=>['培训'],'expected_input'=>'培训手册',
+    'params'=>['images'=>0,'pages'=>2],'delivery'=>true,'auto_review'=>true,'reference'=>['id'=>7,'revision'=>2],
+    'changed_copy'=>'行动','export'=>true,'submissions'=>1,'visible_events'=>['run.started','compose','done']];
+$valid=['plan'=>['title'=>'培训手册','images'=>0,'pages'=>2,'key'=>'test'],'input'=>'培训手册','reply'=>'将按入职流程组织内容。',
+    'actual'=>['images'=>0,'pages'=>2],'tool'=>'slides','projects'=>1,'events'=>['run.started','compose','done','run.completed'],
+    'project'=>['images'=>0,'revision'=>3,'quality_revision'=>3,'state'=>'done','slides'=>2,'missing'=>false,'original_missing'=>false,
+        'timeline'=>[['stage'=>'compose'],['stage'=>'done']],'reviewed'=>2,'deferred'=>0,'review_interrupted'=>false],
+    'evidence'=>['reference'=>['id'=>7,'revision'=>2],'changed_copy'=>'下一步行动','export'=>['revision'=>3,'reopened'=>true,'editable'=>true],
+        'submissions'=>['action-1'],'visible_events'=>['run.started','compose','done']]]+$obs;
+foreach ([
+    'subject_match'=>['plan'=>['title'=>'旅行']],
+    'no_reask'=>['reply'=>'请问需要几页？'],
+    'visible_events'=>['evidence'=>['visible_events'=>['run.started','done']]],
+    'executed_images'=>['project'=>['images'=>1]],
+    'reference'=>['evidence'=>['reference'=>['revision'=>1]]],
+    'changed_copy'=>['evidence'=>['changed_copy'=>'旧稿']],
+    'first_clean'=>['project'=>['original_missing'=>true]],
+    'export'=>['evidence'=>['export'=>['reopened'=>false]]],
+    'submissions'=>['evidence'=>['submissions'=>['action-1','action-1']],'bill_keys'=>['bill-1','bill-2'],'model_calls'=>2],
+    'visual_coverage'=>['project'=>['reviewed'=>0]]
+] as $key=>$bad) {
+    check(!in_array(false,AgentAcceptance::grade($strict,$valid),true),"control $key");
+    check(AgentAcceptance::grade($strict,array_replace_recursive($valid,$bad))[$key]===false,"reject $key");
+}
+$both=[];
+foreach (['auto','slides'] as $tool) foreach (range(1,20) as $id) {
+    $both[]=['scenario'=>$id,'clear'=>true,'tool'=>$tool,'checks'=>AgentAcceptance::grade(['tool'=>$tool]+$strict,['tool'=>$tool]+$valid)];
+}
+$both[0]['checks']['param_pages']=false;
+$both[1]['checks']['subject_match']=false;
+$results=AgentEvidence::report($both);
+check(!$results['auto']['gate']&&$results['selected']['gate'],'do not pool automatic and explicitly selected samples');
+check(AgentEvidence::report([])['auto']['gate']===null,'no observations cannot pass');
+

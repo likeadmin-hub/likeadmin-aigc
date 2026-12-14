@@ -1,0 +1,87 @@
+<?php
+declare(strict_types=1);
+
+/** Only grade evidence from the requested stage. Missing observations never count as a pass. */
+final class AgentEvidence
+{
+    public static function checks(array $spec, array $obs): array
+    {
+        $checks=[];
+        if (!empty($spec['clear'])) {
+            $topics=$spec['subjects']??[];
+            if (!$topics || !is_array($topics)) throw new InvalidArgumentException('missing subject tests');
+            $plan=$obs['plan']??[];
+            $body=match ($spec['goal']) {
+                'slides'=>($plan['title']??'').' '.($plan['approach']??''),
+                'image','video'=>$obs['actual']['prompt']??'',
+                'document'=>$obs['document']??'',
+                default=>throw new InvalidArgumentException('unsupported clear goal')
+            };
+            $checks['subject_match']=false;
+            foreach ($topics as $token) {
+                if (!is_string($token)||trim($token)==='') throw new InvalidArgumentException('empty subject');
+                if (mb_stripos($body,$token)!==false) $checks['subject_match']=true;
+            }
+            $checks['no_reask']=!preg_match('/(?:请问|请(?:再|先)?(?:告知|提供|补充|问一下)|(?:几|多少)页|什么(?:风格|主题)|how many slides|could you (?:provide|specify)|[?？]\s*$)/iu',trim($obs['reply']??''));
+            $checks['route']=($obs['tool']??'')===($spec['tool']??'');
+            if ($spec['goal']==='slides') {
+                $checks['usable']=trim((string)($plan['title']??''))!=='' && ($plan['pages']??0)>0
+                    && isset($plan['images']) && $plan['images']>=0 && !empty($plan['key']);
+            }
+        }
+        if (!empty($spec['delivery'])) {
+            $p=$obs['project']??[];
+            $stages=array_column($p['timeline']??[],'stage');
+            $checks['child_progress']=in_array('compose',$stages,true)&&end($stages)==='done';
+            $checks['first_clean']=($p['original_missing']??null)===false;
+            foreach (['pages'=>'slides','images'=>'images'] as $key=>$field) {
+                if (isset($spec['params'][$key])) {
+                    $checks['executed_'.$key]=($p[$field]??null)===$spec['params'][$key];
+                }
+            }
+            if (!empty($spec['auto_review'])) {
+                $checks['visual_coverage']=!empty($p['slides'])&&($p['reviewed']??null)===$p['slides']
+                    &&($p['review_interrupted']??null)===false&&($p['deferred']??null)===0
+                    &&($p['quality_revision']??null)===($p['revision']??-1);
+            }
+        }
+        foreach (['reference','changed_copy','export','submissions','visible_events'] as $field) {
+            if (!isset($spec[$field])) continue;
+            $actual=$obs['evidence'][$field]??null;
+            $checks[$field]=match ($field) {
+                'changed_copy'=>is_string($actual)&&trim($spec[$field])!==''&&str_contains($actual,$spec[$field]),
+                'export'=>!empty($spec[$field])&&($actual['reopened']??null)===true&&($actual['editable']??null)===true
+                    &&($actual['revision']??null)===($obs['project']['revision']??-1),
+                'submissions'=>is_array($actual)&&$actual!==[]&&count($actual)===count(array_unique($actual))
+                    &&count($actual)===$spec[$field],
+                'visible_events'=>is_array($actual)&&count($actual)>=3&&$actual===array_values(array_unique($actual))
+                    &&!array_diff($spec[$field],$actual)&&!array_diff($actual,$obs['events']??[])
+                    &&array_values(array_intersect($obs['events']??[],$actual))===$actual,
+                default=>$actual===$spec[$field]
+            };
+        }
+        return $checks;
+    }
+
+    /** Compare entry modes separately. Never replace the original observation with its retry. */
+    public static function report(array $cases): array
+    {
+        $groups=[];
+        foreach ($cases as $c) {
+            if (!$c['clear']) continue;
+            $mode=$c['tool']==='auto'?'auto':'selected';
+            $id=$c['scenario'];
+            $ok=$c['checks'] && !in_array(false,$c['checks'],true)
+                &&!empty($c['checks']['subject_match'])&&!empty($c['checks']['no_reask'])
+                &&!empty($c['checks']['input_match'])&&!empty($c['checks']['route']);
+            $groups[$mode][$id]=($groups[$mode][$id]??true)&&$ok;
+        }
+        $result=[];
+        foreach (['auto','selected'] as $mode) {
+            $values=$groups[$mode]??[];
+            $n=count($values);$k=count(array_filter($values));
+            $result[$mode]=['total'=>$n,'passed'=>$k,'gate'=>$n>=20?$k*100>=95*$n:null];
+        }
+        return $result;
+    }
+}

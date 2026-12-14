@@ -87,3 +87,8 @@
 当前记录的完整性检查包括正文、讲者备注、原生表格里的待核实数字和具名占位。设计评测遇到 unfinished_copy 时不能建立通过基线。自动检查无法保证事实或因果关系正确，仍需对照原始需求与交付物。账单标识互异只证明未重复记录同一标识，不代表每一次调用都有必要。没有实际提交的任务不参与 single_execution 统计。
 
 费用明细 receipts 按调用列出用途、耗时、状态和实际扣费，timeline 为相对会话请求开始的事件秒数，不能把并行调用的耗时直接相加当作用户等待时间。prompt_contains 只核对真实媒体方案的参数，不采信助手自述。当前通道不支持某个固定数量时，原始方案用例仍记录为未得到方案。另以 goal 为 decline、preflight 为 true 并给出非空 contains 验证不计费的拦截。此检查要求存在 plan.unsupported、无模型调用和无生成动作，不能与明确方案的通过数混用。
+### 引擎试点 v2
+
+旧 pilot-v1 保留历史口径。新实验在只读 acceptance.php 输入及每条 case 指定 schema 为 2。clear 题需提供 expected_input、subjects（产物主题至少命中一项）、tool（自动组 auto，指定组实际技能）及 params。每组至少 20 个不同需求，固定同一组文字和限制，输入不匹配、重复追问、错主题或参数错误均不放行。两组分别看 structural，不能替代语义盲评。保留初次报告。需要检查文档正文时，observations[run_id].document 提供 file_id 与从真实文件复开的 reopened_body。
+
+有交付时分开核对首稿、子阶段、页数与图数，auto_review 为真时同一版本须有完整审稿证据。可用 reference、changed_copy、export、submissions、visible_events 声明外部验证目标。observations 仅接收独立采集的版本引用、修改后的原文、文件复开和编辑结果、每次实际提交的逻辑动作键、界面可见事件序列。未采集不计通过，严禁把期望值回填为观测。N01 至 N10 及正常对照由 acceptance-test.php 覆盖。使用隔离的合成测试资料，按未见题、旧题回归、故障演练和实际交付分列。

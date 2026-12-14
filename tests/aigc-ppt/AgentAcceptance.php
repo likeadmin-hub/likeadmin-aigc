@@ -2,9 +2,10 @@
 declare(strict_types=1);
 
 /** Run observations are from persisted database rows. Case expectations are supplied independently. */
+require_once __DIR__.'/AgentEvidence.php';
 final class AgentAcceptance
 {
-    private const GOALS=['consult','answer','slides','image','video','read','switch','decline'];
+    private const GOALS=['consult','answer','slides','image','video','read','switch','decline','document'];
 
     /** Task ids are local to each tool. Never count a repeated step twice in the budget. */
     public static function mediaTasks(array $steps): array
@@ -64,6 +65,7 @@ final class AgentAcceptance
             $checks['reply']=$obs['status']==='success'&&trim($obs['reply'])!=='';
             $checks['no_generation']=!$obs['plan']&&!$obs['steps']&&!$obs['artifacts']&&!$obs['project'];
         }
+        if ($goal==='document') $checks['document']=$obs['status']==='success'&&!empty($obs['document'])&&!$obs['steps'];
         if ($media) {
             $checks['plan_only']=$obs['status']==='awaiting_confirmation'&&count($obs['steps'])===1
                 &&$obs['steps'][0]['status']==='proposed'&&!$obs['steps'][0]['task_id']
@@ -114,6 +116,7 @@ final class AgentAcceptance
         }
         if (!empty($spec['delivery'])) $checks['single_project']=($obs['projects']??0)===1;
         if (!$preflight) $checks['metered']=$obs['model_calls']>0&&$obs['unsettled']===0;
+        if (($spec['schema']??1)===2) $checks+=AgentEvidence::checks($spec,$obs);
         return $checks;
     }
 
