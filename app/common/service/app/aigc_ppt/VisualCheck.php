@@ -71,14 +71,17 @@ TEXT;
     public static function interrupt(array &$c): void
     {
         self::pending($c,$c['draft_review']['numbers']??[]);
+        $pages=$c['agenda']['deferred']??[];
+        foreach (array_merge($c['reflow']??[],array_keys($c['agenda']['review_queue']??[])) as $id) {
+            $index=array_search($id,$c['generated']??[],true);
+            if ($index!==false) $pages[]=$index+1;
+        }
         if (isset($c['agenda'])) {
-            $pages=$c['agenda']['deferred']??[];
-            foreach (array_merge($c['reflow']??[],array_keys($c['agenda']['review_queue']??[])) as $id) {
-                $index=array_search($id,$c['generated'],true);
-                if ($index!==false) $pages[]=$index+1;
-            }
             $c['agenda']['deferred']=array_values(array_unique($pages));
             $c['agenda']['review_queue']=[];
+        } else {
+            // Older jobs may have an outstanding comparison without a planner agenda.
+            self::pending($c,$pages);
         }
         unset($c['draft_review'],$c['reflow'],$c['candidates'],$c['accepted'],$c['art_feedback']);
     }

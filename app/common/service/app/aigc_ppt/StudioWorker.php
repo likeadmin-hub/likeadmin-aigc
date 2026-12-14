@@ -686,6 +686,7 @@ final class StudioWorker
         if ($r['state']==='reflow') {
             try { $input=Composition::input($original); }
             catch (InvalidArgumentException $e) {
+                if (!$manual) VisualCheck::pending($c,[$i+1]);
                 $c['warnings'][]=$e->getMessage();return $finish();
             }
             $input+=['page'=>$i+1,'total'=>count($slides),'direction'=>$c['design']['direction']??[],
@@ -749,7 +750,10 @@ final class StudioWorker
             }
             if (!$drafts) {
                 $why=implode('、',array_unique($reasons))?:'没有可用的构图数据';
-                if (!$manual) AgentKernel::record($c['kernel'],'review','retained',[$i+1]);
+                if (!$manual) {
+                    VisualCheck::pending($c,[$i+1]);
+                    AgentKernel::record($c['kernel'],'review','retained',[$i+1]);
+                }
                 $c['warnings'][]='第'.($i+1).'页已保留原稿（'.$why.'）';
                 return $finish();
             }
@@ -842,6 +846,7 @@ final class StudioWorker
         unset($c['draft_review']);
         $verify=$r['state']==='verify';
         if ($verify&&(!$draft||$draft['revision']!=$b['revision'])) {
+            VisualCheck::pending($c,$draft['numbers']??$batch);
             $c['warnings'][]='复核期间文稿已变化，已保留最新编辑';
             return $next;
         }

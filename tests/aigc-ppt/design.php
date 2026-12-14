@@ -959,7 +959,7 @@ foreach (['。','，上月','，换一家店。'] as $boundary) {
 require_once "$root/app/common/service/app/aigc_ppt/StudioWorker.php";
 $step=static function(string $method,array $run,array &$state): string {
     $worker=new ReflectionMethod(\app\common\service\app\aigc_ppt\StudioWorker::class,$method);
-    return $worker->invokeArgs(null,[['document'=>['slides'=>[['slide_id'=>'front'],['slide_id'=>'back']]]],$run,&$state]);
+    return $worker->invokeArgs(null,[['revision'=>5,'document'=>['slides'=>[['slide_id'=>'front','objects'=>[]],['slide_id'=>'back','objects'=>[]]]]],$run,&$state]);
 };
 $sample=['agenda'=>['version'=>2,'review_notes'=>['front'=>'recheck']],'generated'=>['front','back'],'proof_started'=>time()-310];
 $policy=['policy'=>['review_seconds'=>300,'page_batches'=>true]];
@@ -968,3 +968,14 @@ check($step('proof',['state'=>'verify']+$policy,$verify)==='done'&&empty($verify
     array_values($verify['pending_verification'])===[1]&&$verify['agenda']['deferred']===[2],'actual verification timeout preserves the old draft and both reasons');
 $near=['proof_started'=>time()-285,'reflow'=>['front','back']]+$sample;
 check($step('reflow',['state'=>'reflow']+$policy,$near)==='done'&&$near['agenda']['deferred']===[1,2]&&!isset($near['accepted']),'do not buy an extra candidate with insufficient time to compare it');
+
+$legacyInterrupted=['generated'=>['first','second'],'reflow'=>['second','unknown']];
+VisualCheck::interrupt($legacyInterrupted);
+check(!isset($legacyInterrupted['agenda'])&&array_values($legacyInterrupted['pending_verification'])===[2],
+    'interrupted legacy comparisons remain visible without creating a planner');
+$unsupported=['proof_started'=>time(),'reflow'=>['front']]+$sample;
+check($step('reflow',['state'=>'reflow']+$policy,$unsupported)==='done'&&array_values($unsupported['pending_verification'])===[1]&&empty($unsupported['accepted']),
+    'a slide without eligible bindings cannot produce a successful comparison');
+$staleReview=['proof_started'=>time(),'draft_review'=>['numbers'=>[2],'revision'=>4]]+$sample;
+check($step('proof',['state'=>'verify']+$policy,$staleReview)==='done'&&array_values($staleReview['pending_verification'])===[2]&&empty($staleReview['accepted']),
+    'do not apply or sign off an obsolete visual comparison');

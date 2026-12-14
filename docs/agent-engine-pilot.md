@@ -33,6 +33,10 @@
 | charge_scope、charges | turn 只表示当前对话，task 汇总主轮和该作品所有关联执行。估算不作为实际扣费，不累加被引用作品的旧账 |
 | completed、planned、remaining_images、quality | 已存页、大纲进度、仍在处理的配图位置、独立审稿页和待处理问题。已审页可以仍需重排 |
 
+quality 的可选数组都用从 1 开始的页码。review_pages 是拿到初审回执的页，unreviewed 是缺少初审的页，deferred_pages 是还未重排的页，pending_verification 是缺少有效复核结果的页，issue_pages 是仍有内容或版面问题的页。初审计数达到总页数仍可能有待复核页。只有状态 delivered 且 verified_revision 等于当前版本才可展示已检查的交付入口。复核失败保留原稿，历史任务不会自动覆盖或补收费用。
+
+长稿试点复用现有报价和审稿时限。先分批写入和初审，再按页风险排序。每次重排前核对剩余时间，优先保留生成候选与比较所需时间，余量充足才尝试第二个设计。未处理的页单列显示。运行中的排程存于既有任务上下文，不增加数据库表。
+
 新增 POST taskCommand。请求包含 run_id（根任务）、session_id、command_id（16 至 96 位字母数字、下划线或连字符）、plan_version、revision、child_id、action。可按动作附 instruction、from_page。专业执行器决定动作是否合法，PPT 允许 guide、replace、steer、cancel。相同命令重试返回当前快照并保留原命令回执，不重做操作。异参复用同键、陈旧版本和跨会话请求被拒绝。付费制作仍需原有报价与确认。
 
 ## 接入另一个执行器
