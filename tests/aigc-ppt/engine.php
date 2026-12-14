@@ -113,6 +113,19 @@ foreach (['末页只留一条，记录顾客未成交的主要原因','第2页�
     $request=['command_id'=>'replace-'.$k,'instruction'=>$line,'from_page'=>2];
     expectTask(WorkPlan::replace($book,$next,$request)===2,'amend an unstarted page '.$k);
 }
+$race=['brief'=>[]];
+$inflight=['from_page'=>1]+$request;
+expectTask(WorkPlan::replace($race,$next,$inflight)===2,'worker claiming page one cannot invalidate an explicit edit to pending page two');
+foreach (['claimed','advanced','range'] as $why) {
+    $worker=$next;$edit=$inflight;
+    if ($why==='claimed') $edit['instruction']='第1页只留一条，不能覆盖已开始的页面';
+    if ($why==='advanced') {$worker['context']['cursor']=1;unset($worker['context']['working']);}
+    try {
+        if ($why==='range') WorkPlan::guide($race,$worker,$edit);
+        else WorkPlan::replace($race,$worker,$edit);
+        throw new RuntimeException('unexpected cursor widening');
+    } catch (InvalidArgumentException) {expectTask(true,'cursor race protects '.$why);}
+}
 $ctx=$next['context'];$ctx['guides']=WorkPlan::guides($book,$next);
 WorkPlan::applyReplacement($ctx,1);
 WorkPlan::applyReplacement($ctx,2);

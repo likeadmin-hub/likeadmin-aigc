@@ -56,7 +56,13 @@ final class WorkPlan
         $from=self::fromPage($r);
         $change=self::replacement($input['instruction'],count($plan));
         $target=$change['page']??0;
-        if ($r['state']!=='compose'||!$from||$from!==(int)($input['from_page']??0)||$target<$from||
+        // The worker can claim a different page after the card is displayed without
+        // committing a new revision. A named replacement still refers to the same
+        // unstarted page. Range-based layout guidance must continue using an exact cursor.
+        $seen=(int)($input['from_page']??0);
+        $justClaimed=$seen===(int)($c['cursor']??0)+1&&$seen<$from&&
+            (!empty($c['working'])||isset($c['correction']))&&PptPlanner::page($c)===$seen;
+        if ($r['state']!=='compose'||!$from||($from!==$seen&&!$justClaimed)||$target<$from||
             isset($c['agenda']['held'][$target])||!empty($c['design']['scenes'][$target])||
             !empty($plan[$target-1]['rows'])||!empty($plan[$target-1]['missing'])||!empty($c['redesign'])||!empty($c['instruction'])||!empty($c['reconcile'])||!empty($c['receipt'])||
             (!empty($c['working'])||isset($c['correction']))&&$target===PptPlanner::page($c)) {
