@@ -405,7 +405,9 @@ final class Projects
         $events=$run['events'];
         $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time(),
             'finished'=>$run['state'],'pages'=>count($context['generated']??[]),'remaining_images'=>count($context['slots']??[])];
-        if (isset($context['writing'])) $events[array_key_last($events)]['planned']=count($context['writing']['pages']);
+        $events[array_key_last($events)]['time_ms']=(int)round(microtime(true)*1000);
+        if (isset($context['writing'])||$run['state']==='plan')
+            $events[array_key_last($events)]['planned']=count($context['writing']['pages']??$context['plan']??[]);
         if ($executed) $events[array_key_last($events)]['agent']=PptAgent::runtime($run['policy'])->owner($run['state']);
         Db::name(self::RUN)->where('id',$run['id'])->update(['state'=>$state,'step'=>$step,'events'=>Deck::encode($events),
             'context'=>Deck::encode($context),'error'=>$error,'update_time'=>time()]);

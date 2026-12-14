@@ -27,7 +27,7 @@ final class AgentTask
             ($child['verified_revision']??-1)!==$child['revision'])) $state='draft';
         if (!empty($child['uncertain'])) $state='reconcile';
         $task['state']=$state;
-        foreach (['artifact_id','revision','run_id','seq','completed','total'] as $key)
+        foreach (['artifact_id','revision','run_id','seq','completed','planned','total'] as $key)
             $task[$key]=max(0,(int)($child[$key]??0));
         $task['verified_revision']=$state==='delivered'?$task['revision']:null;
         $task['phase']=$child['phase']??'';

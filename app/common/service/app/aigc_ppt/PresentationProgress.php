@@ -56,15 +56,19 @@ final class PresentationProgress
             default=>in_array($phase,Projects::ACTIVE,true)?'running':'attention'
         };
         $timeline=[];
-        foreach (array_slice($events,-40) as $e) {
+        // Keep early milestones visible on a long deck. Collapse only contiguous events
+        // for the same stage and always preserve the most recent progress tick.
+        foreach ($events as $e) {
+            $last=array_key_last($timeline);
+            if ($last!==null&&$timeline[$last]['phase']===($e['stage']??'')) array_pop($timeline);
             $timeline[]=['seq'=>(int)($e['seq']??0),'phase'=>(string)($e['stage']??''),'planned'=>(int)($e['planned']??0),
-                'time'=>(int)($e['time']??0),'completed'=>(int)($e['pages']??0),'revision'=>(int)($e['revision']??0)];
+                'time_ms'=>(int)($e['time_ms']??0),'time'=>(int)($e['time']??0),'completed'=>(int)($e['pages']??0),'revision'=>(int)($e['revision']??0)];
         }
         return ['state'=>$state,'phase'=>$phase,'run_id'=>(int)$row['id'],'seq'=>(int)$row['step'],
             'artifact_id'=>(int)$b['id'],'revision'=>$rev,'verified_revision'=>$verified?$rev:null,
             'estimate'=>(float)($policy['estimate_points']??0),'limit'=>(float)($policy['max_user_points']??0),
             'planned'=>isset($ctx['writing'])?count($ctx['writing']['pages']):count($ctx['plan']??[]),
-            'total'=>$total,'completed'=>$written,'timeline'=>$timeline,'uncertain'=>!empty($ctx['uncertain'])||!empty($ctx['reconcile']['pending']),
+            'total'=>$total,'completed'=>$written,'timeline'=>count($timeline)>64?array_merge(array_slice($timeline,0,8),array_slice($timeline,-56)):$timeline,'uncertain'=>!empty($ctx['uncertain'])||!empty($ctx['reconcile']['pending']),
             'applied_commands'=>array_keys(array_filter($ctx['applied_copy']??[],static fn($page)=>$page<=$written)),
             'guide_from'=>WorkPlan::fromPage(['state'=>$phase,'policy'=>$policy,'context'=>$ctx]),
             'quality'=>['measured'=>!empty($q['measured']),'auto_review'=>$audit,'reviewed'=>$reviewed,

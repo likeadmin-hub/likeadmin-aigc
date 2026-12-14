@@ -141,3 +141,9 @@ expectTask(PptMemory::requested('参考项目约定，先不提交')&&!PptMemory
 expectTask(PptMemory::forReference(['personal'=>['note'=>'提示'],'project'=>['note'=>'近期约定']])===
     ['project'=>'近期约定','personal'=>'提示'],'project before personal, both below current request');
 expectTask(PptMemory::forReference(['personal'=>['note'=>''],'project'=>['note'=>'']])===[],'exclude revoked notes from model input');
+
+$events=[['stage'=>'plan','seq'=>1],['stage'=>'direct','seq'=>2]];
+foreach(range(3,52) as $seq) $events[]=['stage'=>'compose','seq'=>$seq,'pages'=>$seq-2,'time'=>11,'time_ms'=>11512];
+$progress=PresentationProgress::describe(['id'=>6,'revision'=>2,'page_count'=>2],$native,['writing'=>['pages'=>[1=>[],2=>[]]]],['pages'=>50],$events);
+expectTask(AgentTask::snapshot($root,$progress)['planned']===2,'keep a separate durable outline count');
+expectTask(array_column($progress['timeline'],'phase')===['plan','direct','compose']&&$progress['timeline'][2]['time_ms']===11512&&$progress['timeline'][2]['completed']===50,'retain early phases and most recent wall time on long manuscripts');
