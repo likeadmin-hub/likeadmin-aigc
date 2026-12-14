@@ -208,3 +208,12 @@ foreach ([
     [['tool_calls'=>[['id'=>'a','function'=>['name'=>'another_tool']]]]+$one,$toolResult],
     [$one,$toolResult,['role'=>'user','content'=>'继续']]
 ] as $history) verify($receipt($history)===null,'only a standalone typed receipt can close the turn');
+
+$brief=AgentTurn::focusedPrompt('presentation',$bound,'租户要求');
+verify(str_contains($brief,'租户要求')&&str_contains($brief,'2 份制稿资料')&&str_contains($brief,'prepare_presentation'),'preserve tenant, tool and verified count');
+verify(!str_contains($brief,'asset_ids')&&!str_contains($brief,'create_document')&&!str_contains($brief,'plan_creation'),'no private identifiers or unrelated tools in a scoped turn');
+$video=AgentTurn::focusedPrompt('aigc_video',['_turn'=>$turn('video',['duration'=>5]),'generation'=>['mode'=>'custom']],'');
+verify(str_contains($video,'"duration":5')&&str_contains($video,'custom')&&str_contains($video,'不能执行生成'),'keep generation parameters and approval boundaries');
+verify(str_contains(AgentTurn::focusedPrompt('document',[],'租户要求'),'create_document'),'Word requires an artifact');
+verify(str_contains(AgentTurn::focusedPrompt('advice',[],'语言要求'),'语言要求'),'brief advice retains tenant instructions');
+invalid(fn()=>AgentTurn::focusedPrompt('unverified',[],''),'unknown focused target');

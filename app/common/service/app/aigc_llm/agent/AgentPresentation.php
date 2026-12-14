@@ -78,7 +78,7 @@ final class AgentPresentation
         return AgentTurn::specification($run['content'],$config,(int)($prefs['_ppt_options']['pages']??0));
     }
 
-    public static function tool(array $run): AgentFunctionTool
+    public static function tool(array $run,bool $first=false): AgentFunctionTool
     {
         $schema = ['type'=>'object', 'additionalProperties'=>false, 'required'=>['title','pages','images','approach'], 'properties'=>[
             'title'=>['type'=>'string','description'=>'简短的作品标题，不重复整段要求','maxLength'=>48],
@@ -88,6 +88,7 @@ final class AgentPresentation
             'outline_first'=>['type'=>'boolean','description'=>'仅在用户明确要求先审核大纲时填 true。视觉审稿、先看制作方案都不需要确认大纲。'],
             'context'=>['type'=>'string','description'=>'仅在接续同一话题时补充前文已确认的资料和要求，不重复本轮原话','maxLength'=>1200],
         ]];
+        if ($first) unset($schema['properties']['context']); // No prior conversation to carry over.
         $count=AgentStore::json($run['preferences'])['_ppt_options']['pages']??0;
         if (\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) {
             $limits=Projects::config((int)$run['tenant_id']);
