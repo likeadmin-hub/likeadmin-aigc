@@ -224,6 +224,46 @@ final class EvidenceMath
         return ['rates'=>$rates];
     }
 
+    /** Extract one adjacent, named pair only. Neither the order of magnitudes
+     * nor model formatting can decide which people form the denominator. */
+    private static function sourcePair(string $source): ?array
+    {
+        $base='(?:进店|到店|到访|访问)';
+        $part='(?:成交|下单|购买|付款)';
+        if (preg_match_all('/'.$base.'/u',$source)!==1||preg_match_all('/'.$part.'/u',$source)!==1||
+            preg_match('/(?:未|非|不|无|没|预计|目标|假设)(?:'.$base.'|'.$part.')|人次|(?:预计|目标|假设|假如|例如|可能)/u',$source)) return null;
+        $term=static fn($label)=>'('.$label.'(?:人数)?\s*[:：]?\s*\d{1,10}\s*人|(?<![\d.])\d{1,10}\s*人\s*'.$label.')';
+        if (!preg_match('/'.$term($base).'\s*[,，、]?\s*(?:其中)?\s*'.$term($part).'(?!次)/u',$source,$m)) return null;
+        $numbers=[];
+        foreach ([1,2] as $i) {
+            preg_match('/'.$base.'|'.$part.'/u',$m[$i],$key);
+            preg_match('/\d+/',$m[$i],$amount);
+            $numbers[$key[0]]=$amount[0];
+        }
+        if ((int)reset($numbers)<=0||(int)end($numbers)>(int)reset($numbers)) return null;
+        return $numbers;
+    }
+
+    private static function percentages(int $part,int $base): array
+    {
+        $rates=[];
+        foreach ([0,1,2] as $digits) {
+            $value=round(100*$part/$base,$digits);
+            if (($value==0&&$part>0)||($value==100&&$part!==$base)) continue;
+            $rates[]=$value.'%';
+        }
+        return array_values(array_unique($rates));
+    }
+
+    private static function stageLabels(array $rows): array
+    {
+        foreach ($rows as $k=>$row) {
+            if (!$k||!is_string($row[0]??null)) continue;
+            $rows[$k][0]=preg_replace('/^(进店|到店|到访|访问|成交|下单|购买|付款)(?:总)?人数(?:[（(]人[）)])?$/u','$1',trim($row[0]));
+        }
+        return $rows;
+    }
+
     /**
      * A single conversion can also be shown horizontally. Require both labelled
      * counts and one unambiguous source pair, regardless of column order. Keep
@@ -247,44 +287,46 @@ final class EvidenceMath
         if (count($values)!==2) return null;
         [$first,$base]=$values['base'];
         [$lastStage,$part]=$values['part'];
-        if ($base==='0'||(int)$part>(int)$base||substr_count($source,$first)!==1||substr_count($source,$lastStage)!==1||
-            preg_match('/(?:未|非|不|无|没)(?:'.$first.'|'.$lastStage.')|人次/u',$source)) return null;
-        $count=static fn($label,$n)=>'(?:'.$label.'(?:人数)?\s*[:：]?\s*'.$n.'\s*人|(?<![\d.])'.$n.'\s*人\s*'.$label.')';
-        if (!preg_match('/'.$count($first,$base).'\s*[,，、]?\s*'.$count($lastStage,$part).'(?!次)/u',$source)) return null;
+        if (self::sourcePair($source)!==[$first=>$base,$lastStage=>$part]) return null;
         if ($last===3&&(!is_string($row[0])||$row[0]===''||
             (!in_array($row[0],['总计','合计','整体','全店'],true)&&!str_contains($source,$row[0])))) return null;
-        $rates=[];
-        foreach ([0,1,2] as $digits) {
-            $value=round(100*(int)$part/(int)$base,$digits);
-            if (($value==0&&(int)$part>0)||($value==100&&$part!==$base)) continue;
-            $rates[]=$value.'%';
-        }
-        return ['rates'=>[1=>array_values(array_unique($rates))]];
+        return ['rates'=>[1=>self::percentages((int)$part,(int)$base)]];
     }
 
-    /** The same verified funnel may be drawn with counts alone. Derive the base from
-     * adjacent source stages, never from sorting counts or the model's proposed rate. */
+    /** When the two labels are rows rather than columns, retain the input cells.
+     * This applies to raw counts only, never to an already inconsistent rate column. */
     private static function countTable(array $rows,string $source,string $facts): ?array
     {
-        if (count($rows)!==3||count($rows[0])!==2||!str_contains($facts,'转化率')) return null;
+        if (count($rows)!==3||count($rows[0])!==2||!preg_match('/转化率|成交率/u',$facts)) return null;
         $first=$rows[1][0]??null;$last=$rows[2][0]??null;
         if (!in_array($first,['进店','到店','访问','到访'],true)||!in_array($last,['成交','下单','购买','付款'],true)) return null;
         $empty=['rates'=>[]];
-        if (!preg_match('/(?<!未)'.$first.'\s*[:：]?\s*(\d{1,12})\s*人\s*[,，、]\s*'.$last.'\s*[:：]?\s*(\d{1,12})\s*人(?!次)/u',$source,$m)
-            ||substr_count($source,$first)!==1||substr_count($source,$last)!==1) return $empty;
+        if (!is_string($rows[0][1]??null)||!preg_match('/^(?:人[数數]|人|数值|用户数)(?:[（(]人[）)])?$/u',trim($rows[0][1]))) return $empty;
+        $pair=self::sourcePair($source);
+        if (!$pair||array_keys($pair)!==[$first,$last]) return $empty;
         foreach ([1,2] as $i) {
-            if (!is_array($rows[$i])||count($rows[$i])!==2||!is_numeric($rows[$i][1]??null)||(string)$rows[$i][1]!==$m[$i]) return $empty;
+            if (count($rows[$i])!==2||!is_numeric($rows[$i][1]??null)||(string)$rows[$i][1]!==$pair[$rows[$i][0]]) return $empty;
         }
-        // Validate through the same path as a displayed share column; keep the original table intact.
-        $rows[0][]='占'.$first.'比例';
-        $rows[1][]=$rows[2][]='';
-        return self::cohort($rows,$source)??$empty;
+        return ['rates'=>[1=>['100%'],2=>self::percentages((int)$pair[$last],(int)$pair[$first])]];
     }
 
+    /** With no table, an isolated percentage needs a literal source and both
+     * displayed counts bound to exactly the same labelled population. */
+    private static function inlineRate(array $page,string $source): array
+    {
+        $pair=self::sourcePair($source);
+        if (!$pair||!is_string($page['title']??null)||!is_string($page['summary']??'')||!is_array($page['blocks']??[])) return [];
+        $visible=[$page['title'],$page['summary']??'',...array_values(array_filter($page['blocks']??[],'is_string'))];
+        if (!preg_match('/转化率|成交率/u',implode(' ',$visible))) return [];
+        foreach ($visible as $sentence) if (self::sourcePair($sentence)===$pair)
+            return [1=>self::percentages((int)end($pair),(int)reset($pair))];
+        return [];
+    }
     /** Keep equivalent ratios and complements bound to the verified stages. */
     public static function verifyStages(string $line,array $rows,array $rates): string
     {
         if (count($rows)!==3||!isset($rates[1],$rates[2])) return $line;
+        $rows=self::stageLabels($rows);
         $start=preg_quote($rows[1][0],'/');$end=preg_quote($rows[2][0],'/');
         if (preg_match('/^每\s*([1-9]\d{0,3})\s*[位人]'.$start.'(?:顾客|用户)?[，,]?约?\s*(\d{1,4})\s*[位人]'.$end.'[。.]?$/u',$line,$m)) {
             return (int)$m[1]*(int)$rows[2][1]===(int)$m[2]*(int)$rows[1][1]?'#':$line;
@@ -300,14 +342,19 @@ final class EvidenceMath
         $verified=[];
         foreach (array_values($plan) as $page=>$p) {
             $rows=$p['rows']??[];
-            if (!is_array($rows)||count($rows)<2||count($rows)>14||!is_array($rows[0]??null)||count($rows[0])>7) continue;
             $source=$p['evidence']??'';
             if (!is_string($source)||$source===''||!str_contains($facts,$source)) continue;
+            if ($rows===[]) {
+                if ($rates=self::inlineRate($p,$source)) $cohorts[$page]=$rates;
+                continue;
+            }
+            if (!is_array($rows)||count($rows)<2||count($rows)>14||!is_array($rows[0]??null)||count($rows[0])>7) continue;
             if (count($rows)===2) {
                 if ($one=self::conversionRow($rows,$source)) $cohorts[$page]=$one['rates'];
                 continue;
             }
-            $cohort=self::countTable($rows,$source,$facts)??self::cohort($rows,$source);
+            $labels=self::stageLabels($rows);
+            $cohort=self::countTable($labels,$source,$facts)??self::cohort($labels,$source);
             if ($cohort!==null) {
                 $cohorts[$page]=$cohort['rates'];
                 continue;

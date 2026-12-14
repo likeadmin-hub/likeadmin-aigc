@@ -163,7 +163,9 @@ TEXT;
             $page=$plan[$n-1];
             if (self::unresolvedDraft([$page],'')) throw new InvalidArgumentException('请先补充或删去第'.$n.'页待核实的内容');
             // Approval covers the editable text only. A redacted data cell or note remains a blocker.
-            if (empty($page['rows'])&&!str_contains($page['notes']??'','[XX]')) unset($plan[$n-1]['missing']);
+            $blank=false;
+            foreach ($page['rows']??[] as $row) if (in_array('',$row,true)||str_contains(implode('',$row),'[XX]')) $blank=true;
+            if (!$blank&&!str_contains($page['notes']??'','[XX]')) unset($plan[$n-1]['missing']);
         }
     }
 

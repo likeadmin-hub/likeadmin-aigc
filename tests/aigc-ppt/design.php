@@ -774,6 +774,25 @@ $verified=ArtDirection::evidence([$counts,['title'=>'其他','summary'=>'156人�
 check($verified[0]['title']===$counts['title']&&$verified[0]['rows']===$counts['rows']&&$verified[1]['summary']==='[XX]人，[XX]成交',
     'count-only table does not lose verified conversion or turn its counts into rates');
 check($verified[0]['blocks']===['30%','每10位进店顾客，约3位成交','每[XX]位进店顾客，约[XX]位成交'],'only exact equivalent ratios');
+
+$withUnit=$counts;
+$withUnit['rows']=[['指标','人数'],['进店人数','120'],['成交人数','36']];
+$withUnit['blocks']=['成交率：30%'];
+$verified=ArtDirection::evidence([$withUnit],$sample,1)[0];
+check(empty($verified['missing'])&&$verified['rows']===$withUnit['rows'],'keep native count labels with a person suffix');
+$withUnit['rows'][0][1]='金额';
+check(!empty(ArtDirection::evidence([$withUnit],$sample,1)[0]['missing']),'money cannot establish a headcount conversion');
+$inline=['title'=>'成交率 30%','summary'=>'120人进店，36人成交','evidence'=>$source];
+check(empty(ArtDirection::evidence([$inline],$sample,1)[0]['missing']),'support a numeric callout with the verified pair visible, without requiring a chart');
+foreach (['120人进店，35人成交','36人进店，120人成交','进店120人','另一个项目'] as $copy) {
+    $bad=['summary'=>$copy]+$inline;
+    check(str_contains(ArtDirection::evidence([$bad],$sample,1)[0]['title'],'[XX]'),'no share for missing, mismatched or reversed inputs');
+}
+foreach (['预计进店120人，成交36人','进店120人、未成交36人','进店120人，其中成交36人次','A店进店120人，B店成交36人'] as $badSource) {
+    $bad=['evidence'=>$badSource]+$inline;
+    check(!empty(ArtDirection::evidence([$bad],$badSource,1)[0]['missing']),'exclude hypothetical counts, visits and mixed populations');
+}
+
 $counts['rows'][2][1]=35;
 check(str_contains(ArtDirection::evidence([$counts],$sample,1)[0]['title'],'[XX]'),'mismatched count does not unlock conversion');
 
