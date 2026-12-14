@@ -212,9 +212,11 @@ final class AgentLongReadService
                 if((int)$current['cancel_requested'])AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id']])->update(['status'=>'idle']);
                 AgentStore::event($run,'reading.progress',['file_id'=>$file,'offset'=>$job['offset'],'total'=>$total]);
             });
+        }catch(AgentPlanRequeued){
+            return;
         }catch(\Throwable $e){
-            if($e instanceof \app\common\service\power\TextAdmissionRejected || $e instanceof AgentContextCapacityExceeded){
-                // This typed error is emitted only before consumption creation/provider I/O.
+            if($e instanceof \app\common\service\power\TextAdmissionRejected || $e instanceof AgentContextCapacityExceeded || $e instanceof AgentRequestNotSent){
+                // No provider submission. Previously completed segments remain usable.
                 AgentStore::update($run,['status'=>'failed','error'=>$e->getMessage().'；此前读取进度已保留，处理后可继续读取','lease_token'=>'','lease_until'=>0]);
                 AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id']])->update(['status'=>'idle']);
                 AgentStore::event($run,'reading.admission_rejected',[]);return;

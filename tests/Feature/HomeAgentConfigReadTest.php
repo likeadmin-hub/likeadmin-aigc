@@ -25,4 +25,11 @@ foreach([[],['app'=>'aigc_canvas','project_id'=>0,'page_id'=>'entry']] as $scope
         echo json_encode(['workspace'=>Workspace::app(),'before'=>$baseline,'after'=>$optimized],JSON_UNESCAPED_UNICODE).PHP_EOL;
     });
 }
+$catalogue=\app\common\service\power\MarketGenerationCatalogService::class;
+$full=$catalogue::options(1,'video');
+foreach ($full['models'] as $option) {
+    verify($catalogue::selectedVideoChannels(1,$option['id'])===[$option],'Changed selected video channel');
+}
+verify(!$catalogue::selectedVideoChannels(1,'market_video_model:999999999999'),'Unknown model fallback');
+verify($catalogue::selectedVideoChannels(1,'legacy-video')===$full['channels'],'Lost application channels');
 echo "Agent configuration read regression passed: identical response and fewer queries; no provider requests\n";

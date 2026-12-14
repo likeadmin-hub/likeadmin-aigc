@@ -103,6 +103,9 @@ final class AgentTurn
         return match ($event) {
             'topic.resolving'=>'context',
             'presentation.read'=>'deck_read',
+            'model.reconnecting'=>'reconnecting',
+            'composing.document'=>'writing_document',
+            'composing.proposal'=>'drafting',
             'plan.updated'=>'proposal',
             'tool.started','task.updated'=>'executing',
             'reading.started','reading.review'=>'reading',

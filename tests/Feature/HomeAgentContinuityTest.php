@@ -59,6 +59,16 @@ $claim=static function(array $run):array {
 };
 Db::startTrans();
 try {
+    $settings=HomeAgentFixture::preferences(1);
+    $settings['mode']='auto';
+    $request=['task_client'=>'pc-v2','presentation_client'=>'pc-v1','request_id'=>'test-pref-'.bin2hex(random_bytes(10)),
+        'content'=>'只咨询，不创建任务','preferences'=>$settings,'save_preferences'=>1];
+    $admitted=E::submit(1,1,$request);
+    $stored=S::preferences(1,1);
+    ensureGoal($stored['mode']==='auto'&&!isset($stored['_workspace'])&&!isset($stored['_allow_guide']),'saved per-turn overrides');
+    ensureGoal(S::json(S::run(1,1,(int)$admitted['id'])['preferences'])['mode']==='ask','lost preview guard');
+    S::preferences(1,1,['mode'=>'ask']+$settings);
+    ensureGoal(E::submit(1,1,$request)['id']===$admitted['id']&&S::preferences(1,1)['mode']==='ask','replay changed defaults');
     $card=$tick($submit($first),['action'=>'draft','tool'=>'aigc_image','title'=>'门店活动','prompt'=>'周五活动海报','summary'=>'这版主色用墨绿。',
         'goal'=>['set'=>['日期'=>'周五','配色'=>'墨绿']]]);
     ensureGoal($card['status']==='awaiting_confirmation','missing plan');
@@ -78,7 +88,17 @@ try {
     $guided=$submit('帮忙改一下');
     $cmd=['run_id'=>$guided['id'],'session_id'=>$guided['session_id']];
     foreach (['调整受众','改到周日','调整受众'] as $text) G::request(1,1,$cmd+['content'=>$text,'request_id'=>'guide-goal-'.md5($text)]);
+    $waiting=E::detail(1,1,(int)$guided['id']);
+    ensureGoal($waiting['guide_thread']['initial']==='帮忙改一下'
+        &&array_column($waiting['guide_thread']['items'],'text')===['调整受众','改到周日'],'pending turn order');
     $merged=$tick($guided);
+    ensureGoal($merged['guide_thread']===$waiting['guide_thread'],'transcript changed on handoff');
+    S::event($guided,'sequence.continuing',[]);
+    $literal="请保留原文\n\n补充要求\n这就是文案";
+    G::request(1,1,$cmd+['content'=>$literal,'request_id'=>'guide-literal-in-content']);
+    $second=$tick($guided);
+    ensureGoal(array_column($second['guide_thread']['items'],'stage')===[1,1,2]
+        &&$second['guide_thread']['items'][2]['text']===$literal,'lost stage or split user prose');
     ensureGoal($merged['status']==='queued'&&$merged['guide_version']===1&&$merged['guided_content']==="帮忙改一下\n\n补充要求\n调整受众\n\n补充要求\n改到周日",'batch order or identity');
     $tick($guided,['action'=>'reply','text'=>'收到']);
     $before=LocalDecisionFixture::$calls;

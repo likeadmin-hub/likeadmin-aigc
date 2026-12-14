@@ -24,12 +24,24 @@ final class AgentRuntime
      *        the turn before an effect. A handoff leaves the next step editable.
      * @return array|null Null means the adapter has already queued the new goal.
      */
-    public static function decide(TurnDecision $menu,callable $generate,callable $preview,callable $superseded): ?array
+    public static function decide(TurnDecision $menu,callable $generate,callable $preview,callable $superseded,?callable $activity=null): ?array
     {
-        $buffer='';$visible='';$last=0.0;
-        $result=$generate(static function(string $event,array $data)use(&$buffer,&$visible,&$last,$preview): void {
-            if ($event!=='delta') return;
+        $buffer='';$visible='';$last=0.0;$action=null;
+        $result=$generate(static function(string $event,array $data)use(&$buffer,&$visible,&$last,&$action,$menu,$preview,$activity): void {
+            if ($event!=='delta'||($action!==null&&!in_array($action,['reply','clarify'],true))) return;
             $buffer.=(string)($data['delta']??'');
+            if ($action===null) {
+                $action=$menu->streamAction($buffer);
+                if ($action===null) {
+                    if (strlen($buffer)>256) $action='unknown';
+                    return;
+                }
+                if (!in_array($action,['reply','clarify'],true)) {
+                    if ($activity&&in_array($action,['draft','create','document'],true)) $activity($action==='document'?'document':'proposal');
+                    $buffer='';
+                    return;
+                }
+            }
             if (microtime(true)-$last<0.15) return;
             $text=TurnDecision::replyPrefix($buffer);
             if ($text===null||$text===$visible||!str_starts_with($text,$visible)) return;

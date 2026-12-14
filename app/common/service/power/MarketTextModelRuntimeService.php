@@ -168,7 +168,7 @@ class MarketTextModelRuntimeService
      * @param array<string, mixed> $params content, system_prompt, model_selection, action_code
      * @return array<string, mixed>
      */
-    public static function generate(int $tenantId, int $userId, array $params, ?callable $onEvent = null, bool $tenantAdminConsumption = false, ?array $operatorCapabilityProbe = null, ?TextModelExecutionPolicy $executionPolicy = null): array
+    public static function generate(int $tenantId, int $userId, array $params, ?callable $onEvent = null, bool $tenantAdminConsumption = false, ?array $operatorCapabilityProbe = null, ?TextModelExecutionPolicy $executionPolicy = null, ?callable $beforeReconnect = null): array
     {
         // Server-only argument for tenant-admin authoring tools; never read from params.
         if ($tenantAdminConsumption && ($tenantId <= 0 || $userId !== 0)) throw new Exception('租户后台调用身份无效');
@@ -273,6 +273,8 @@ class MarketTextModelRuntimeService
             self::event((int)$context['consumption']['id'], 'submit', 'running', ['model_code' => $model['model_code']]);
             $compatibilityAttempts = 0;
             $transportOptions = self::initialTransportOptions($model,$params,$tenantAdminConsumption,$operatorCapabilityProbe!==null);
+            $ownsRecovery = $homeAgent && $beforeReconnect !== null && !$openTextCall && $executionPolicy === null;
+            if ($ownsRecovery) $transportOptions['protect_agent_dispatch'] = true;
             while (true) {
                 try {
                     $result = self::request($model, $messages, (string)($params['system_prompt'] ?? ''), $maxTokens, $generationParams, $onEvent, $requestTimeout, $transportOptions);
@@ -312,6 +314,16 @@ class MarketTextModelRuntimeService
                     break;
                 } catch (\Throwable $initialError) {
                     if ($initialError instanceof TextSettlementPending) throw $initialError;
+                    // Only the worker can opt in, and only before any request
+                    // bytes went out. Never leave this receipt or switch model.
+                    if ($ownsRecovery) {
+                        if ($result !== null || !MarketTextFailurePolicy::canReconnect($initialError, $compatibilityAttempts)) throw $initialError;
+                        usleep(250000);
+                        if (!$beforeReconnect()) throw $initialError;
+                        ++$compatibilityAttempts;
+                        self::event((int)$context['consumption']['id'], 'retry', 'running', ['reason'=>'transport_not_sent']);
+                        continue;
+                    }
                     if ($initialError instanceof MarketTextModelProviderException && ($initialError->partialResult !== null || $initialError->gatewayRefunded)) throw $initialError;
                     if ($openTextCall || !empty($params['_agent_tool_history']) || !empty($params['_disable_compatibility_retry'])) throw $initialError;
                     $retry = self::compatibleGenerationParams($initialError->getMessage(), $generationParams);
@@ -903,7 +915,9 @@ class MarketTextModelRuntimeService
             throw new Exception('请输入文本内容');
         }
         $payload=self::transportPayload($protocol,$model,$messages,$system,$maxTokens,$generationParams,$transportOptions);
-        return self::curl($base . $path, $key, $payload, $onEvent, $sslVerify, $requestTimeout, $protocol === 'openai_responses' && !empty($transportOptions['require_native_responses']));
+        return self::curl($base . $path, $key, $payload, $onEvent, $sslVerify, $requestTimeout,
+            $protocol === 'openai_responses' && !empty($transportOptions['require_native_responses']),
+            !empty($transportOptions['protect_agent_dispatch']));
     }
 
     private static function initialTransportOptions(array $model,array $params,bool $tenantAdminConsumption,bool $operatorCapabilityProbe=false): array
@@ -1424,7 +1438,7 @@ class MarketTextModelRuntimeService
         return true;
     }
 
-    private static function curl(string $url, string $key, array $payload, ?callable $onEvent, bool $sslVerify, int $requestTimeout, bool $requireNativeResponses = false): array
+    private static function curl(string $url, string $key, array $payload, ?callable $onEvent, bool $sslVerify, int $requestTimeout, bool $requireNativeResponses = false, bool $protectDispatch = false): array
     {
         // Upstream text generation is always SSE. Callers without a UI stream
         // still consume SSE here and receive the assembled result afterwards.
@@ -1511,6 +1525,9 @@ class MarketTextModelRuntimeService
 
         if ($errno) {
             $state['native_error_code'] = 'transport_errno_' . $errno;
+            // A gateway may accept the job and then disconnect before the
+            // first token. Retain its receipt even with no response body.
+            $state['acknowledged_dispatch'] = $protectDispatch && (!empty($state['upstream_task_id']) || !empty($state['request_id']));
             throw self::transportException($error, $state, $transportInfo);
         }
         if ($status >= 400) {
@@ -2006,7 +2023,7 @@ class MarketTextModelRuntimeService
         $hasNativePartial = (!empty($state['anthropic']) || !empty($state['responses'])) && !empty($state['request_id']);
         $hasExpectedPartial = !empty($state['responses_expected']) && ($hasOutput || !empty($state['usage']));
         // OpenAI-compatible deltas are evidence of acceptance too, even without a final usage frame.
-        $partial = $hasNativePartial || $hasExpectedPartial || $hasOutput || !empty($state['usage']) ? [
+        $partial = $hasNativePartial || $hasExpectedPartial || $hasOutput || !empty($state['usage']) || !empty($state['acknowledged_dispatch']) ? [
             'content' => (string)($state['content'] ?? ''),
             'content_source' => (string)($state['content_source']??'content'),
             'protocol_evidence' => self::protocolEvidence($state),

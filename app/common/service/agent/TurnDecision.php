@@ -15,7 +15,7 @@ final class TurnDecision
 {
     public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false,
         private array $followups = [], private bool $document = false, private bool $continuity = false,
-        private string $revising = '') {}
+        private string $revising = '', private ?string $userRequest = null) {}
 
     public function menu(): array
     {
@@ -28,6 +28,44 @@ final class TurnDecision
         return ['actions'=>$actions,'drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs),
             'suggest_only'=>array_values($this->redirects),'automatic'=>$this->automatic]
             +($this->followups?['then'=>$this->followups]:[])+($this->document?['document'=>true]:[]);
+    }
+
+    /** The executor, not the model, binds the selected channel's settings. */
+    public function modelMenu(): array
+    {
+        $menu=$this->menu();
+        $drafts=$this->offers;
+        foreach ($drafts as $key=>$offer) {
+            $fixed=$offer['selected']??[];
+            if (!$fixed) continue;
+            $drafts[$key]['fields']=array_diff_key($offer['fields'],$fixed);
+            $drafts[$key]['required']=array_values(array_diff($offer['required']??[],array_keys($fixed)));
+        }
+        $menu['drafts']=(object)$drafts;
+        return $menu;
+    }
+
+    /** A preview may echo a read-only enum from an unrelated offer. Only
+     * discard exact server-owned echoes absent from the user's instructions.
+     * Never relax the schema of an executable action or a shared field. */
+    private function isForeignSetting(string $tool,string $key,mixed $value): bool
+    {
+        if ($this->userRequest===null||$this->automatic||!is_scalar($value)||trim((string)$value)===''
+            ||mb_stripos($this->userRequest,(string)$value)!==false) return false;
+        foreach ($this->offers as $code=>$offer) {
+            if ($code===$tool||($offer['selected'][$key]??null)!==$value) continue;
+            $choices=$offer['fields'][$key]??null;
+            if (is_array($choices)&&in_array($value,$choices,true)) return true;
+        }
+        return false;
+    }
+
+    /** Recognise only a complete first action field from this turn's menu.
+     * The hint is transient. It never carries free text or tool arguments. */
+    public function streamAction(string $buffer): ?string
+    {
+        if (!preg_match('/^\s*\{\s*"action"\s*:\s*"([a-z]+)"\s*[,}]/D',substr($buffer,0,256),$match)) return null;
+        return in_array($match[1],$this->menu()['actions'],true)?$match[1]:null;
     }
 
     /**
@@ -104,14 +142,16 @@ final class TurnDecision
         if ($action==='draft'||$action==='create') {
             $offer=is_string($object['tool']??null)?($this->offers[$object['tool']]??null):null;
             if (!$offer) throw self::invalid();
-            // The model contract is flat. Normalize to the existing nested
-            // service contract by schema, accepting older nested responses too.
-            // No unknown property, duplicate location or implicit precedence.
+            // Normalize legacy flat responses without accepting duplicate locations.
             $fields=array_diff_key($object,array_flip($keys));
             $nested=array_key_exists('parameters',$object)?$object['parameters']:(object)[];
             if (!$nested instanceof \stdClass||array_intersect_key($fields,(array)$nested)) throw self::invalid();
             $params=$fields+(array)$nested;
-            if (!$params||array_diff_key($params,$offer['fields'])) throw self::invalid();
+            foreach (array_diff_key($params,$offer['fields']) as $key=>$value) {
+                if ($action!=='draft'||!is_string($key)||!$this->isForeignSetting($object['tool'],$key,$value)) throw self::invalid();
+                unset($params[$key]);
+            }
+            if (!$params) throw self::invalid();
             foreach ($params as $param) if (!is_scalar($param)) throw self::invalid();
             $object=array_diff_key($object,$fields);
             // Stable key order keeps the same proposal identical across wire formats.

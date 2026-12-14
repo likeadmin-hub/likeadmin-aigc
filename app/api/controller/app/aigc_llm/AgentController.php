@@ -66,7 +66,7 @@ class AgentController extends BaseApiController
     public function config(){return $this->handle(function($t,$u){
         $data=AgentCapabilityCatalog::configuration($t,$u);
         return $this->request->get('catalog_format','')==='channels'
-            ? AgentCapabilityCatalog::presentationConfiguration($data) : $data;
+            ? AgentCapabilityCatalog::presentationConfiguration($data)+['save_preferences_on_submit'=>true] : $data;
     });}
     public function subjects(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\agent\AgentSubjectReferences::lists($t,$u,$this->request->get()));}
     public function preferences(){return $this->handle(fn($t,$u)=>AgentStore::preferences($t,$u,$this->request->post()));}
@@ -75,8 +75,16 @@ class AgentController extends BaseApiController
     }
     public function guide(){
         return $this->handle(function($t,$u){
-            \app\common\service\app\aigc_llm\agent\AgentGuidance::request($t,$u,$this->request->post());
-            return ['accepted'=>true];
+            $input=$this->request->post();
+            \app\common\service\app\aigc_llm\agent\AgentGuidance::request($t,$u,$input);
+            $ack=['accepted'=>true];
+            if (in_array($input['return_snapshot']??null,[1,'1'],true)) {
+                // The edit is durable. A failed read must not turn an
+                // acknowledgement into an instruction to submit it again.
+                try { $ack['run']=AgentExecutionService::detail($t,$u,(int)$input['run_id']); }
+                catch (\Throwable $e) { \think\facade\Log::warning('Agent guidance snapshot unavailable: '.get_class($e)); }
+            }
+            return $ack;
         });
     }
     public function submit(){return $this->handle(fn($t,$u)=>AgentExecutionService::submit($t,$u,$this->request->post()));}

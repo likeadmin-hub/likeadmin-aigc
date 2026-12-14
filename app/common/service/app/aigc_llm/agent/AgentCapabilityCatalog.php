@@ -58,11 +58,14 @@ final class AgentCapabilityCatalog
         // Deliberate homepage allowlist: never import the studio or public API tool catalogue wholesale.
         if(!in_array($code,[AgentTranscriptionTool::CODE,AgentSpeechTool::CODE],true)&&!isset(self::SERVICES[$code]))throw new \InvalidArgumentException('首页 Agent 不支持此工具；工作室应用不在可调用范围内');
     }
-    private static function authorize(int $tenant,int $user,string $code): void
+    private static function authorize(int $tenant,int $user,string $code,string $selection=''): array
     {
         self::assertSupported($code);
         $denied=AppAccessService::assertTenantCanUse($tenant,$code,$user,true,false);
-        if($denied||(int)(self::creationConfig($tenant,$code)['status']??0)!==1)throw new \InvalidArgumentException('当前账号不可使用此工具');
+        if($denied)throw new \InvalidArgumentException('当前账号不可使用此工具');
+        $config=$code==='aigc_video'&&$selection!==''?AigcVideoService::creationConfig($tenant,$selection):self::creationConfig($tenant,$code);
+        if((int)($config['status']??0)!==1)throw new \InvalidArgumentException('当前账号不可使用此工具');
+        return $config;
     }
     public static function all(int $tenant,int $user): array
     {
@@ -104,11 +107,12 @@ final class AgentCapabilityCatalog
         if ($turn&&!AgentTurn::allows($turn,$code)) throw new \InvalidArgumentException('此操作与本轮选定的创作方式不符');
         if($code===AgentSpeechTool::CODE)return AgentSpeechTool::describe($run);
         if($code===AgentTranscriptionTool::CODE)return ['code'=>$code,'schema'=>AgentTranscriptionTool::schema(),'quote'=>AgentTranscriptionTool::quote((int)$run['tenant_id']),'instruction'=>'只支持本话题音频或视频中的语音识别，不识别音色身份或音乐音效。plan_creation 保存收费转写方案，完成后系统自动恢复当前回答；不要猜测未识别的内容。'];
-        self::authorize((int)$run['tenant_id'],(int)$run['user_id'],$code);
+        self::assertSupported($code);
         $type=self::TYPES[$code];
         $selection=self::selection($run,$type);
+        $config=self::authorize((int)$run['tenant_id'],(int)$run['user_id'],$code,$selection);
         return ['code'=>$code,'schema'=>self::schema($code),'constraints'=>AgentExtendedTools::constraints($code),'generation_preferences'=>AgentComposerSettings::parameters(AgentStore::json($run['preferences']),$code),'selected_model'=>AgentCreationContext::selectedModel(
-            self::creationConfig((int)$run['tenant_id'],$code)['option_config']??[],$selection),
+            $config['option_config']??[],$selection),
             'instruction'=>'generation_preferences 是用户指定的参数，必须遵守；未指定的参数按需求与模型能力规划。只能使用 selected_model；不自行替换。费用只能引用 plan_creation 成功返回的估价。素材字段仅传用户 file_id；试衣分别传 garment_images 服装图、model_images 模特图，不能猜测角色。音乐只支持歌曲或纯音乐，不支持配音/TTS；必须向用户说明 constraints 中的能力限制，不能承诺精确时长，也不能把计费规格说成输出时长保证。参数不兼容时解释具体原因，不能声称方案已经保存。'];
     }
     public static function prepare(array $run,string $code,array $params): array

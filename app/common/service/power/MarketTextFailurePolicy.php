@@ -4,6 +4,14 @@ namespace app\common\service\power;
 /** A native failed event can prove rejection; a disconnect or partial output cannot. */
 final class MarketTextFailurePolicy
 {
+    /** A transport reconnect belongs to the same open consumption. A remote
+     * failure event, even an empty one, is never proof of a local non-send. */
+    public static function canReconnect(\Throwable $error, int $attempts): bool
+    {
+        return $attempts === 0 && $error instanceof MarketTextModelProviderException
+            && !$error->gatewayRefunded && !$error->allowsModelFallback && $error->requestNotSent();
+    }
+
     public static function preGenerationRejection(array $result):bool
     {
         $p=$result['protocol_evidence']??[];$d=$result['protocol_diagnostic']??[];

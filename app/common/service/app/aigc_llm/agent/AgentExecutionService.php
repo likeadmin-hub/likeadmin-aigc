@@ -24,9 +24,16 @@ final class AgentExecutionService
         foreach(AigcLlmSensitiveWord::where(['tenant_id'=>$tenant,'status'=>1])->column('word') as $word)if($word!==''&&mb_stripos($content,$word)!==false)throw new \InvalidArgumentException('内容包含不允许的词语，请调整后重试');
         $preferences=isset($params['preferences'])?AgentStore::validatePreferences((array)$params['preferences']):AgentStore::preferences($tenant,$user);
 
+        // Persist only validated picker values, before per-turn overrides
+        // (ask-only previews, tool restrictions and server routing defaults).
+        $remember=null;
         $preferences['_workspace']=AgentWorkspaceScope::current();
         // Task clients and slide cards negotiate independent capabilities.
         if (!$preferences['_workspace']&&AgentWorkspaceScope::app()==='aigc_llm') {
+            if (($params['task_client']??'')==='pc-v2'&&isset($params['preferences'])
+                &&in_array($params['save_preferences']??null,[true,1,'1'],true)) {
+                $remember=array_diff_key($preferences,['_workspace'=>true]);
+            }
             if (($params['presentation_client']??null)==='pc-v1') $preferences['_ppt_client']=true;
             if (($params['task_client']??'')==='pc-v2') AgentPilot::enroll($tenant,'pc-v2',$preferences);
             if (!empty($preferences['_ppt_client'])||AgentPilot::active($preferences)) {
@@ -99,7 +106,7 @@ final class AgentExecutionService
         // Freeze server-owned audio routing for new runs; never rewrite an existing plan.
         $preferences=AgentCapabilityCatalog::withAudioDefaults($tenant,$preferences);
         $preferences['_submission_hash']=$submissionHash;
-        try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash){
+        try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember){
             if(!AgentWorkspaceScope::activeRunWorkspace(['tenant_id'=>$tenant,'user_id'=>$user,'preferences'=>$preferences],true))throw new \InvalidArgumentException('项目或页面已删除');
             if($sessionId){$session=AigcLlmSession::where(['tenant_id'=>$tenant,'user_id'=>$user,'id'=>$sessionId,'delete_time'=>0])->lock(true)->findOrEmpty();if($session->isEmpty())throw new \InvalidArgumentException('会话不存在');}
             else $session=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>mb_substr($content,0,30),'model_code'=>$preferences['models']['text'],'status'=>'idle','last_message_at'=>time(),'message_count'=>0,'create_time'=>time(),'update_time'=>time(),'delete_time'=>0]+AgentWorkspaceScope::filter('aigc_llm_session'));
@@ -126,6 +133,9 @@ final class AgentExecutionService
                 $root=['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'id'=>$taskId];
                 AgentStore::event($root,'task.opened',TaskCoordinator::opened($root,$preferences['_turn']['id']??'auto'));
             }
+            // Only the winning admission writes defaults. Replaying a
+            // receipt must never overwrite choices made since submission.
+            if ($remember!==null) AgentStore::preferences($tenant,$user,$remember);
             return $taskId;
         });}catch(\Throwable $e){
             $driver=$e instanceof \think\db\exception\PDOException?(int)($e->getData()['PDO Error Info']['Driver Error Code']??0):0;
@@ -186,6 +196,8 @@ final class AgentExecutionService
         $out=array_intersect_key($run,array_flip(['id','session_id','message_id','status','phase','reply','error','approval_hash','cancel_requested','create_time','update_time']));
         $out['user_message_id']=(int)AigcLlmMessage::where(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$run['session_id'],'id'=>$run['message_id'],'delete_time'=>0])->value('parent_user_message_id');
         $out+=AgentGuidance::view($run);
+        $thread=AgentGuidance::timeline($run,$out);
+        if ($thread) $out['guide_thread']=$thread;
         $preferences=AgentStore::json($run['preferences']);
         if (!empty($preferences['_authored_reply'])) {
             // Show only the authored summary of this exact pending quote.
@@ -564,7 +576,11 @@ final class AgentExecutionService
                 if (AgentGuidance::view($run)['guide_pending']??false) return;
                 AgentReplyService::publish($run,$text,$final);
             },
-            static fn(bool $seal)=>AgentGuidance::handoff($run,$seal)
+            static fn(bool $seal)=>AgentGuidance::handoff($run,$seal),
+            static function(string $kind)use($run): void {
+                $live=self::checkpoint($run);
+                if (empty(AgentGuidance::view($live)['guide_pending'])) AgentStore::event($live,'composing.'.$kind,[]);
+            }
         );
         if ($choice===null) return true;
         AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
@@ -871,6 +887,8 @@ final class AgentExecutionService
                 if(microtime(true)-$last<0.15)return;$last=microtime(true);
                 AgentReplyService::publish($run,AgentReplyService::append($stageText,$text));
             });
+            }catch(AgentPlanRequeued $e){
+                throw $e;
             }catch(\Throwable $e){
                 if($e instanceof \app\common\service\power\TextSettlementPending){
                     $body=($e->result['content_source']??'content')==='content'?(string)($e->result['content']??''):'';

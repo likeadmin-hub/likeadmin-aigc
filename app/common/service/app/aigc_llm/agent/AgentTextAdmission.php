@@ -2,18 +2,56 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\TaskCharges;
+use app\common\service\agent\{AgentPilot,TaskCharges};
+use app\common\service\power\MarketTextModelProviderException;
 use app\common\service\power\{MarketTextModelRuntimeService,MarketUsageSettlementService};
 use think\facade\Db;
+
+final class AgentRequestNotSent extends \InvalidArgumentException {}
 
 /** Optional, request-local pilot budget. Does not read or revive the retired user preference. */
 final class AgentTextAdmission
 {
+    private static function dispatch(array $run,array $params,?callable $listen): array
+    {
+        $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+        if (!AgentPilot::active(AgentStore::json($run['preferences']))) {
+            return MarketTextModelRuntimeService::generate($t,$u,$params,$listen);
+        }
+        // This path owns recovery. A second generic retry or model swap
+        // could repeat a request already accepted upstream.
+        $params['_disable_compatibility_retry']=true;
+        $params['_disable_model_fallback']=true;
+        $reconnect=static function()use($run,$t,$u): bool {
+            AgentStore::access($t,$u);
+            return Db::transaction(static function()use($run,$t,$u){
+                $current=AgentStore::owner('run',$t,$u)->where('id',$run['id'])->lock(true)->find();
+                if (!$current||!$run['lease_token']||$current['lease_token']!==$run['lease_token']
+                    ||$current['status']!=='running'||(int)$current['lease_until']<=time()||$current['cancel_requested']
+                    ||$current['content']!==$run['content']||!empty(AgentGuidance::view($current)['guide_pending'])) return false;
+                AgentStore::event($current,'model.reconnecting',[]);
+                return true;
+            });
+        };
+        try {
+            return MarketTextModelRuntimeService::generate($t,$u,$params,$listen,false,null,null,$reconnect);
+        } catch (MarketTextModelProviderException $e) {
+            if (!$e->requestNotSent()) throw $e;
+            // The gateway closed the unsent receipt before this handoff.
+            // A newer instruction takes precedence over repeating the old one.
+            $current=AgentStore::run($t,$u,(int)$run['id']);
+            if (!empty(AgentGuidance::view($current)['guide_pending'])&&AgentGuidance::handoff($run,false)) {
+                throw new AgentPlanRequeued();
+            }
+            throw new AgentRequestNotSent('暂时连不上模型，本次请求未发出。请稍后再试。',0,$e);
+        }
+    }
+
     public static function generate(array $run,array $params,?callable $listen=null): array
     {
         $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
         $prefs=AgentStore::json($run['preferences']);
-        if (!isset($prefs['_pilot_limit'])) return MarketTextModelRuntimeService::generate($t,$u,$params,$listen);
+        if (!isset($prefs['_pilot_limit'])) return self::dispatch($run,$params,$listen);
         if (!empty($params['requires_vision'])||!empty($params['reference_images'])) throw new \InvalidArgumentException('当前限额仅支持文字对话');
         $model=MarketTextModelRuntimeService::resolveAgentModel($t,$params['model_selection'],false);
         $count=0;
@@ -40,7 +78,7 @@ final class AgentTextAdmission
         $params['_strict_output_budget']=true;
         $params['_disable_model_fallback']=true;
         $params['_disable_transient_retry']=true;
-        $result=MarketTextModelRuntimeService::generate($t,$u,$params,$listen);
+        $result=self::dispatch($run,$params,$listen);
         $receipt=TaskCharges::read($t,$u,['aigc_llm_agent_run'=>[$run['id']]]);
         if ($receipt['calls']!==$count+1||$receipt['pending']||$receipt['points']>$prefs['_pilot_limit'])
             throw new \InvalidArgumentException('费用待核对或已达到任务上限，请检查账单');

@@ -7,12 +7,22 @@ namespace app\common\service\update {
  }
 }
 namespace app\common\service\power {
- final class BillingTransportFixture {public static int $calls=0;public static string $mode='success';public static $beforeResponse=null;}
+ final class BillingTransportFixture {
+  public static int $calls=0;
+  public static int $tokens=10000;
+  public static string $mode='success';
+  public static $beforeResponse=null;
+ }
  function curl_init(){return new \stdClass();}
  function curl_setopt_array($handle,array $options){$handle->options=$options;return true;}
  function curl_exec($handle){
   BillingTransportFixture::$calls++;
   if(BillingTransportFixture::$beforeResponse)(BillingTransportFixture::$beforeResponse)();
+  if (BillingTransportFixture::$mode==='offline'||
+     (BillingTransportFixture::$mode==='reconnect'&&BillingTransportFixture::$calls===1)) {
+   $handle->unsent=true;
+   return false;
+  }
   if (isset($handle->options[CURLOPT_HEADERFUNCTION])) {
    $headers = $handle->options[CURLOPT_HEADERFUNCTION];
    $headers($handle, "HTTP/1.1 200 OK\r\n");
@@ -26,15 +36,15 @@ namespace app\common\service\power {
    foreach([
     ['type'=>'response.created','response'=>['id'=>'fixture-responses-receipt','status'=>'in_progress']],
     ['type'=>'response.output_text.delta','output_index'=>0,'content_index'=>0,'delta'=>'已收到的正文'],
-    ['type'=>$done?'response.completed':'response.incomplete','response'=>['id'=>'fixture-responses-receipt','status'=>$done?'completed':'incomplete','output'=>[['type'=>'message','role'=>'assistant','content'=>[['type'=>'output_text','text'=>'已收到的正文']]]],'usage'=>['input_tokens'=>$done?10000:19,'output_tokens'=>$done?10000:1]]],
+    ['type'=>$done?'response.completed':'response.incomplete','response'=>['id'=>'fixture-responses-receipt','status'=>$done?'completed':'incomplete','output'=>[['type'=>'message','role'=>'assistant','content'=>[['type'=>'output_text','text'=>'已收到的正文']]]],'usage'=>['input_tokens'=>$done?BillingTransportFixture::$tokens:19,'output_tokens'=>$done?BillingTransportFixture::$tokens:1]]],
    ] as $event)$write($handle,'data: '.json_encode($event,JSON_UNESCAPED_UNICODE)."\n\n");
    return true;
   }
   if(BillingTransportFixture::$mode==='native_success'){
    foreach([
-    ['type'=>'message_start','message'=>['id'=>'fixture-native-complete','usage'=>['input_tokens'=>10000,'output_tokens'=>0]]],
+    ['type'=>'message_start','message'=>['id'=>'fixture-native-complete','usage'=>['input_tokens'=>BillingTransportFixture::$tokens,'output_tokens'=>0]]],
     ['type'=>'content_block_delta','index'=>0,'delta'=>['type'=>'text_delta','text'=>'可信正文，已保留。']],
-    ['type'=>'message_delta','delta'=>['stop_reason'=>'end_turn'],'usage'=>['output_tokens'=>10000]],
+    ['type'=>'message_delta','delta'=>['stop_reason'=>'end_turn'],'usage'=>['output_tokens'=>BillingTransportFixture::$tokens]],
     ['type'=>'message_stop'],
    ] as $event)$write($handle,'data: '.json_encode($event,JSON_UNESCAPED_UNICODE)."\n\n");
    return true;
@@ -49,14 +59,17 @@ namespace app\common\service\power {
    return true;
   }
   $chunks=[['id'=>'fixture-request','choices'=>[['delta'=>['content'=>'可信正文，已保留。']]]]];
-  if(!in_array(BillingTransportFixture::$mode,['no_usage','partial_usage'],true))$chunks[]=['choices'=>[],'usage'=>['prompt_tokens'=>10000,'completion_tokens'=>10000,'total_tokens'=>20000]];
+  if(!in_array(BillingTransportFixture::$mode,['no_usage','partial_usage'],true))$chunks[]=['choices'=>[],'usage'=>['prompt_tokens'=>BillingTransportFixture::$tokens,'completion_tokens'=>BillingTransportFixture::$tokens,'total_tokens'=>2*BillingTransportFixture::$tokens]];
   foreach($chunks as $chunk)$write($handle,'data: '.json_encode($chunk,JSON_UNESCAPED_UNICODE)."\n\n");
-  if(BillingTransportFixture::$mode==='partial_usage')$write($handle,'data: '.json_encode(['choices'=>[],'usage'=>['prompt_tokens'=>10000,'total_tokens'=>20000]])."\n\n");
+  if(BillingTransportFixture::$mode==='partial_usage')$write($handle,'data: '.json_encode(['choices'=>[],'usage'=>['prompt_tokens'=>BillingTransportFixture::$tokens,'total_tokens'=>2*BillingTransportFixture::$tokens]])."\n\n");
   $write($handle,"data: [DONE]\n\n");return true;
  }
- function curl_errno($handle){return in_array(BillingTransportFixture::$mode,['timeout','native_timeout'],true)?28:0;}
+ function curl_errno($handle){return !empty($handle->unsent)?7:(in_array(BillingTransportFixture::$mode,['timeout','native_timeout'],true)?28:0);}
  function curl_error($handle){return in_array(BillingTransportFixture::$mode,['timeout','native_timeout'],true)?'Operation timed out':'';}
- function curl_getinfo($handle,$option=0){$status=BillingTransportFixture::$mode==='reject'?400:200;return $option===0 ? ['http_code'=>$status] : $status;}
+ function curl_getinfo($handle,$option=0){
+  if(!empty($handle->unsent))return ['request_size'=>0,'size_upload'=>0,'size_download'=>0,'pretransfer_time'=>0,'http_code'=>0,'header_size'=>0];
+  $status=BillingTransportFixture::$mode==='reject'?400:200;return $option===0 ? ['http_code'=>$status] : $status;
+ }
  function curl_close($handle){}
 }
 namespace app\common\service\app\aigc_llm\agent {
@@ -81,12 +94,54 @@ namespace {
  $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback test only');
  $request=request();$request->tenantId=1;$request->userId=1;$request->userInfo=['tenant_id'=>1,'user_id'=>1];
  $selection=HomeAgentFixture::textSelection();$model=R::resolveAgentModel(1,$selection);
- $expected=invoke('quote',$model,10000,10000);check($expected['user_charge_points']>0&&$expected['user_charge_points']<balance(),'Fixture needs a priced model within local wallet');
+ // Size the fake response to both local wallets. No topping up balances or
+ // bypassing real admission, quote, debit, refund or reconciliation checks.
+ $tenantFunds=(float)Db::name('tenant')->where('id',1)->value('point_balance');
+ while(F::$tokens>100) {
+  $sample=invoke('quote',$model,F::$tokens,F::$tokens);
+  if($sample['tenant_cost_points']<$tenantFunds&&$sample['user_charge_points']<balance())break;
+  F::$tokens=intdiv(F::$tokens,10);
+ }
+ $expected=invoke('quote',$model,F::$tokens,F::$tokens);check($expected['user_charge_points']>0&&$expected['user_charge_points']<balance(),'Fixture needs a priced model within local wallet');
  $params=['content'=>'离线计费验收','model_selection'=>$selection,'source_app_code'=>'aigc_llm','business_table'=>'aigc_llm_agent_run','business_id'=>0,'_disable_model_fallback'=>true,'_disable_transient_retry'=>true,'_agent_tool_history'=>true];
+ foreach(['reconnect','offline','correct','cancel','timeout'] as $scenario)fixture(function()use($params,$selection,$scenario,$expected){
+  $id=(int)E::submit(1,1,['request_id'=>'connect-fixture-'.bin2hex(random_bytes(10)),'content'=>'先讨论活动方案',
+      'task_client'=>'pc-v2','presentation_client'=>'pc-v1','preferences'=>['mode'=>'ask','models'=>['text'=>$selection]]])['id'];
+  $run=S::run(1,1,$id);
+  $prefs=S::json($run['preferences']);
+  $prefs['_task_mode']='pilot';
+  $prefs['_guide_v2']=true;
+  S::update($run,['status'=>'running','lease_until'=>time()+180,'lease_token'=>bin2hex(random_bytes(16)),'preferences'=>S::encode($prefs)]);
+  $run=S::run(1,1,$id);
+  F::$mode=in_array($scenario,['correct','cancel'],true)?'offline':$scenario;
+  if($scenario==='correct') F::$beforeResponse=static function()use($run){
+   \app\common\service\app\aigc_llm\agent\AgentGuidance::request(1,1,['run_id'=>$run['id'],'session_id'=>$run['session_id'],
+      'request_id'=>'test-change-in-flight','content'=>'改为周日']);
+  };
+  if($scenario==='cancel') F::$beforeResponse=static fn()=>S::update($run,['cancel_requested'=>1]);
+  $before=balance();$count=AiConsumptionLog::count();
+  try{
+   $result=\app\common\service\app\aigc_llm\agent\AgentTextAdmission::generate($run,['business_id'=>$id]+$params,static function(){});
+   check($scenario==='reconnect'&&$result['content']==='可信正文，已保留。','Unexpected reconnect output');
+  }catch(\app\common\service\app\aigc_llm\agent\AgentPlanRequeued $e){
+   $next=S::run(1,1,$id);
+   check($scenario==='correct'&&$next['status']==='queued'&&str_ends_with($next['content'],'改为周日'),'Lost correction');
+  }catch(\app\common\service\app\aigc_llm\agent\AgentRequestNotSent $e){
+   check(in_array($scenario,['offline','cancel'],true),'Unexpected local failure');
+  }catch(TextSettlementPending $e){
+   $log=AiConsumptionLog::findOrEmpty($e->consumptionId);
+   check($scenario==='timeout'&&$log['upstream_task_id']==='task_0123456789abcdef01234567'
+      &&$log['billing_status']==='settlement_failed','Lost gateway acknowledgement');
+  }
+  $retried=in_array($scenario,['reconnect','offline'],true);
+  check(F::$calls===($retried?2:1)&&AiConsumptionLog::count()===$count+1,'Unexpected attempts or duplicate receipts');
+  check(S::owner('event',1,1)->where(['run_id'=>$id,'event_type'=>'model.reconnecting'])->count()===($retried?1:0),'Reconnect progress diverged');
+  check(abs($before-balance()-($scenario==='reconnect'?$expected['user_charge_points']:0))<0.001,'Reconnect settlement mismatch');
+ });
  foreach(['success','native_success','responses_success'] as $successMode)fixture(function()use($params,$expected,$successMode){
   F::$mode=$successMode;
   $before=balance();$result=R::generate(1,1,$params,static function(){});$cid=(int)$result['consumption_id'];
-  check($result['usage']['prompt_tokens']===10000&&$result['usage']['completion_tokens']===10000,'Caller did not receive normalized token usage');
+  check($result['usage']['prompt_tokens']===F::$tokens&&$result['usage']['completion_tokens']===F::$tokens,'Caller did not receive normalized token usage');
   check(abs($before-balance()-$expected['user_charge_points'])<0.001,'Actual token settlement changed');
   $receipt=\app\common\service\app\aigc_llm\agent\AgentTextReceipt::read(1,1,$cid);
   check($receipt['complete']===true&&$receipt['result']['content']===$result['content'],'Complete private receipt lost');
@@ -148,7 +203,7 @@ namespace {
   F::$mode=$mode;$before=balance();try{R::generate(1,1,$params,static function(){});throw new \LogicException('Fixture must fail');}catch(\Exception $e){check(!$e instanceof \LogicException,'Provider error unexpectedly succeeded');}
   $c=AiConsumptionLog::where(['tenant_id'=>1,'user_id'=>1])->order('id','desc')->findOrEmpty();
   check($c['billing_status']==='refunded'&&balance()===$before&&F::$calls===1,'Failed provider was charged or replayed');
-  try{invoke('settle',['consumption'=>$c],$expected,['prompt_tokens'=>10000,'completion_tokens'=>10000,'total_tokens'=>20000,'provider_reported'=>true],['content'=>'late'],1);throw new \LogicException('Refunded call settled again');}catch(\Exception $e){check(!$e instanceof \LogicException,'Late settlement recharged refunded task');}
+  try{invoke('settle',['consumption'=>$c],$expected,['prompt_tokens'=>F::$tokens,'completion_tokens'=>F::$tokens,'total_tokens'=>2*F::$tokens,'provider_reported'=>true],['content'=>'late'],1);throw new \LogicException('Refunded call settled again');}catch(\Exception $e){check(!$e instanceof \LogicException,'Late settlement recharged refunded task');}
   check(balance()===$before&&AiConsumptionLog::where('id',$c['id'])->value('billing_status')==='refunded','Refunded record mutated');
  });
  fixture(function()use($params){
@@ -156,7 +211,7 @@ namespace {
   try{R::generate(1,1,$params,static function(){});throw new \RuntimeException('Expected settlement failure');}
   catch(TextSettlementPending $e){
    $c=AiConsumptionLog::findOrEmpty($e->consumptionId);check($c['billing_status']==='settlement_failed'&&$c['run_status']==='success','Known result became provider failure');
-   check((int)$c['usage_snapshot']['total_tokens']===20000&&$c['upstream_request_id']==='fixture-request','Trusted usage or upstream reference lost');
+   check((int)$c['usage_snapshot']['total_tokens']===2*F::$tokens&&$c['upstream_request_id']==='fixture-request','Trusted usage or upstream reference lost');
    check(!str_contains(json_encode($c->toArray(),JSON_UNESCAPED_UNICODE),'可信正文'),'Raw private reply leaked into audit metadata');
    invoke('fail',['consumption'=>$c],'late error','fixture');R::failAppTask((int)$c['app_task_id'],'abandoned');
    check(AiConsumptionLog::where('id',$c['id'])->value('billing_status')==='settlement_failed'&&F::$calls===1,'Pending review refunded or resubmitted');

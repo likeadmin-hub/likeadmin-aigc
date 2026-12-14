@@ -42,9 +42,18 @@ class MarketVideoRuntimeService
         return MarketCatalogReadScope::run(static fn(): array => MarketCatalogReadScope::remember('motion_sync:'.$tenantId, static fn(): array => self::buildOptions($tenantId, PowerMarketService::TYPE_MODEL, 'aigc_motion_sync')));
     }
 
-    private static function buildOptions(int $tenantId, string $resourceType, string $appCode = ''): array
+    /** Read the selected model with the same SKU, visibility and capability
+     * derivation as the full catalogue. Never populate the full list cache. */
+    public static function selectedModelOptions(int $tenantId, int $productId): array
+    {
+        if ($productId < 1) return [];
+        return MarketCatalogReadScope::run(static fn(): array => self::buildOptions($tenantId, PowerMarketService::TYPE_MODEL, '', $productId));
+    }
+
+    private static function buildOptions(int $tenantId, string $resourceType, string $appCode = '', ?int $productId = null): array
     {
         $where = ['resource_type' => $resourceType, 'status' => 1];
+        if ($productId !== null) $where['id'] = $productId;
         if ($resourceType === PowerMarketService::TYPE_MODEL) {
             $where['model_type'] = $appCode === 'aigc_motion_sync' ? 'other' : 'video';
         }

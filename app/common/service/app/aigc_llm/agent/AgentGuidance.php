@@ -60,6 +60,35 @@ final class AgentGuidance
         return $applied+['guide_pending'=>true]+($more?['can_guide'=>true]:[]);
     }
 
+    /** Render genuine user turns where they arrived, without splitting a
+     * user's own prose on a delimiter. The canonical prompt remains intact. */
+    public static function timeline(array $run,array $view): ?array
+    {
+        if (!isset($view['guide_version'])||(!isset($view['guided_content'])&&empty($view['guide_pending']))) return null;
+        $events=AgentStore::owner('event',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])
+            ->whereIn('event_type',['guide.requested','guide.applied','sequence.continuing'])
+            ->order('id')->field('id,event_type,payload')->select();
+        $stage=1;$batch=[];$items=[];$suffix='';$version=0;
+        foreach ($events as $event) {
+            if ($event['event_type']==='sequence.continuing') {++$stage;continue;}
+            $data=AgentStore::json($event['payload']);
+            if ($event['event_type']==='guide.requested') {
+                if (!is_string($data['text']??null)) return null;
+                $batch[]=['id'=>(int)$event['id'],'stage'=>$stage,'text'=>$data['text']];
+                continue;
+            }
+            if (!$batch||end($batch)['id']!==(int)($data['request_event']??0)) return null;
+            foreach ($batch as $item) $suffix=self::combined(['content'=>$suffix],$item['text']);
+            array_push($items,...$batch);
+            $batch=[];$version=(int)($data['version']??0);
+        }
+        if ($version!==$view['guide_version']||!str_ends_with($run['content'],$suffix)) return null;
+        // Failed/canceled runs expose the last, unapplied batch separately.
+        if (!empty($view['guide_pending'])) array_push($items,...$batch);
+        if (!$items) return null;
+        return ['initial'=>substr($run['content'],0,strlen($run['content'])-strlen($suffix)),'items'=>$items];
+    }
+
     public static function request(int $tenant,int $user,array $input): void
     {
         $id=(int)($input['run_id']??0);

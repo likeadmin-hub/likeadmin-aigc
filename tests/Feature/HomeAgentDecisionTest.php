@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\agent\{AgentRuntime,TurnDecision};
+use app\common\service\power\{MarketTextFailurePolicy,MarketTextModelProviderException};
 use app\common\service\app\aigc_llm\agent\{AgentDialogueDecision,AgentTurn,AgentImageResult};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
@@ -41,6 +42,41 @@ $flat=$top+$draft['parameters'];
 verifyDecision($decision->decode(json_encode($flat))===$draft);
 $mixed=$top+['parameters'=>(object)['prompt'=>$flat['prompt']],'duration'=>5];
 verifyDecision($decision->decode(json_encode($mixed).'}')===$draft);
+$offers=[
+    'sample_tool'=>['fields'=>$fields,'selected'=>['duration'=>5],'required'=>['prompt','duration']],
+    'other'=>['fields'=>['quality'=>['1k','2k']],'selected'=>['quality'=>'1k']]
+];
+$preview=new TurnDecision($offers,userRequest:'改为横屏短片，先看方案');
+$view=$preview->modelMenu()['drafts']->sample_tool;
+verifyDecision($view['fields']===['prompt'=>'string']&&$view['required']===['prompt']&&$view['selected']===['duration'=>5]);
+verifyDecision($preview->decode(json_encode($flat+['quality'=>'1k']))===$draft);
+$autoPreview=new TurnDecision($offers,automatic:true,userRequest:'改为横屏短片');
+foreach ([
+    [$preview,$flat+['quality'=>'2k']],[$preview,$flat+['other_id'=>12]],
+    [$preview,$flat+['quality'=>['1k']]],[$autoPreview,['action'=>'create','quality'=>'1k']+$flat],
+    [new TurnDecision($offers,userRequest:'要求 1K'),$flat+['quality'=>'1k']],
+    [new TurnDecision($offers),$flat+['quality'=>'1k']],
+] as [$decoder,$wire]) {
+    try {
+        $decoder->decode(json_encode($wire));
+        throw new RuntimeException('Unsafe parameter normalization');
+    } catch (InvalidArgumentException) {}
+}
+$unsent=['errno'=>7,'request_size'=>0,'size_upload'=>0,'size_download'=>0,'pretransfer_time'=>0,'http_code'=>0,'header_size'=>0];
+$failure=static fn($info)=>new MarketTextModelProviderException('offline',false,null,$info);
+verifyDecision(MarketTextFailurePolicy::canReconnect($failure($unsent),0));
+verifyDecision(!MarketTextFailurePolicy::canReconnect($failure($unsent),1));
+foreach (array_keys($unsent) as $key) {
+    verifyDecision(!MarketTextFailurePolicy::canReconnect($failure(array_diff_key($unsent,[$key=>true])),0));
+    verifyDecision(!MarketTextFailurePolicy::canReconnect($failure([$key=>1]+$unsent),0));
+}
+foreach ([
+    $failure(['errno'=>28,'size_upload'=>1]+$unsent),$failure(['http_code'=>'unknown']+$unsent),
+    new MarketTextModelProviderException('partial',false,['content'=>'abc'],$unsent),
+    new MarketTextModelProviderException('refunded',false,null,$unsent,'',true),
+    new MarketTextModelProviderException('fallback',true,null,$unsent),
+    new RuntimeException('timeout')
+] as $error) verifyDecision(!MarketTextFailurePolicy::canReconnect($error,0));
 verifyDecision($decision->decode('{"action":"handoff","target":"history"}')['target']==='history');
 foreach (['reply','clarify'] as $action) {
     $text=['action'=>$action,'text'=>$json];
@@ -156,4 +192,19 @@ foreach (['reply','clarify'] as $action) {
     },$show,$alwaysCurrent);
     verifyDecision($answer['text']==='你好'&&$preview===[['你',false]]);
 }
+$progress=[];$preview=[];
+$document=new TurnDecision([],[],[],false,[],true);
+verifyDecision($auto->streamAction('{"action":"document",')===null);
+verifyDecision($document->streamAction('{"action":"draft",')===null);
+$decision=AgentRuntime::decide($document,static function(callable $listen)use(&$progress){
+    $listen('delta',['delta'=>'{"action":"doc']);
+    verifyDecision(!$progress);
+    $listen('delta',['delta'=>'ument","title":"流程单",']);
+    verifyDecision($progress===['document']);
+    $listen('delta',['delta'=>'"text":"原始文档正文"}']);
+    return ['content'=>'{"action":"document","title":"流程单","text":"原始文档正文"}'];
+},$show,$alwaysCurrent,static function($kind)use(&$progress){$progress[]=$kind;});
+verifyDecision($decision['action']==='document'&&$progress===['document']&&!$preview);
+verifyDecision(AgentTurn::activity('running','model.reconnecting')==='reconnecting');
+verifyDecision(AgentTurn::activity('success','model.reconnecting')==='');
 echo "PASS shared runtime streaming, cancellation and exclusive action channel\n";
