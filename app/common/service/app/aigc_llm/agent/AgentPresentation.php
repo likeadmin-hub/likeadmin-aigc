@@ -251,6 +251,9 @@ final class AgentPresentation
             $book=self::saved($run,$key);
             $total=count($book['document']['slides']??[]);
             if (!$total) return null;
+            if (AgentPilot::active(AgentStore::json($run['preferences']))) {
+                return self::recordRead($run,$book,self::readSelection($book,$run['content']??'',1,true));
+            }
             $pages=[];
             foreach (self::referencePages($run['content']??'',$total) as $page) {
                 $pages[]=self::excerpt($book,$page)['pages'][0];
@@ -274,17 +277,34 @@ final class AgentPresentation
                 $saved=self::saved($run,$key);
                 if (isset($args['revision']) && $args['revision']!==(int)$saved['revision'])
                     throw new InvalidArgumentException('文稿已更新，请从第一页重新读取');
-                $data=self::excerpt($saved,(int)($args['page']??1));
+                $start=(int)($args['page']??1);
+                $data=AgentPilot::active(AgentStore::json($run['preferences']))
+                    ?self::readSelection($saved,$run['content']??'',$start):self::excerpt($saved,$start);
                 return self::recordRead($run,$saved,$data);
             },12);
     }
 
-    public static function excerpt(array $book,int $page): array
+    /** A named page must not cause the next five unrelated pages to leak into the context. */
+    public static function readSelection(array $book,string $text,int $start=1,bool $media=false): array
+    {
+        $slides=$book['document']['slides']??[];
+        if (!$media&&!PresentationSelection::explicit($text,count($slides))) {
+            return self::excerpt($book,$start);
+        }
+        $pages=[];
+        foreach (PresentationSelection::context($text,$slides) as $p) {
+            $pages[]=self::excerpt($book,$p,1)['pages'][0];
+        }
+        return ['title'=>$book['title'],'revision'=>(int)$book['revision'],'total'=>count($slides),
+            'pages'=>$pages,'next_page'=>null];
+    }
+
+    public static function excerpt(array $book,int $page,int $limit=6): array
     {
         $slides=$book['document']['slides']??[];
         if ($page<1||$page>count($slides)) throw new InvalidArgumentException('该页尚未保存或页码超出范围');
         $pages=[];
-        foreach (array_slice($slides,$page-1,6,true) as $i=>$slide) {
+        foreach (array_slice($slides,$page-1,max(1,min(6,$limit)),true) as $i=>$slide) {
             $parts=[];$images=0;
             foreach ($slide['objects'] as $object) {
                 if (isset($object['text'])&&$object['text']!=='') $parts[]=$object['text'];

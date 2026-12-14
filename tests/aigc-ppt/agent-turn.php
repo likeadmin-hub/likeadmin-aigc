@@ -4,7 +4,7 @@ declare(strict_types=1);
 use app\common\service\app\aigc_llm\agent\{AgentTurn,AgentPresentation,AgentComposerSettings};
 $root=dirname(__DIR__,2);
 require "$root/app/common/service/agent/AgentRuntime.php";
-foreach (['AgentStore','AgentSpeechTool','AgentCapabilityCatalog','AgentSkillConfigService','AgentComposerSettings','AgentPresentation','AgentTurn'] as $class)
+foreach (['AgentStore','AgentSpeechTool','AgentCapabilityCatalog','AgentSkillConfigService','AgentComposerSettings','AgentPresentation','PresentationSelection','AgentTurn'] as $class)
     require "$root/app/common/service/app/aigc_llm/agent/$class.php";
 
 function verify(bool $ok,string $name): void {
@@ -128,3 +128,21 @@ verify(AgentTurn::outlineApproval('请做两页幻灯片',true,false),'keep a se
 verify(AgentTurn::reviewRequest('生成后自动审稿')===true&&AgentTurn::reviewRequest('需要视觉审稿')===true,'quote explicit review');
 verify(AgentTurn::reviewRequest('不需要视觉审稿')===false&&AgentTurn::reviewRequest('取消自动审稿')===false,'decline paid review');
 verify(AgentTurn::reviewRequest('如何开启视觉审稿')===null&&AgentTurn::reviewRequest('需要视觉审稿吗？')===null,'consultation cannot enable review');
+
+$chapters=['活动开场','嘉宾介绍','客流与票价','宣传渠道','分工','报名','周末再见'];
+$pages=['title'=>'分享会','revision'=>10,'document'=>['slides'=>array_map(static fn($t)=>['objects'=>[['text'=>$t]]],$chapters)]];
+$select=static fn($q,$page=1,$media=false)=>array_column(AgentPresentation::readSelection($pages,$q,$page,$media)['pages'],'page');
+verify($select('只读已保存的第2页',1)===[2],'bound page does not include its neighbours');
+verify($select('读首页和末页')===[1,7],'cover and closing page');
+verify($select('取第2、4、六页',5,true)===[2,4,6],'mixed page list');
+verify($select('比较第2到第4页与第六页')===[2,3,4,6],'range and separate pages');
+verify($select('read slides 2-4')===[2,3,4],'bounded English range');
+verify($select('读取第1页和第3页')===[1,3],'separate page mentions');
+invalid(fn()=>$select('只读第2页和第十二页'),'reject mixed invalid reference');
+verify($select('逐段读取',3)===[3,4,5,6,7],'unscoped read keeps the paged reader');
+verify($select('按这份文稿的结论做一张海报，包含票价及末页行动',1,true)===[1,3,7],'mixed summary retains the middle evidence and explicit page');
+verify($select('按整份文稿的结论做海报，只引用第3页',1,true)===[3],'page-only scope wins over summary');
+invalid(fn()=>$select('使用第1-7页',1,true),'reject more than six references');
+invalid(fn()=>$select('读第六至三页'),'reject reversed page ranges');
+invalid(fn()=>$select('读第0页'),'zero is not the first page');
+invalid(fn()=>$select('使用第1到999999页',1,true),'reject huge page ranges before expansion');
