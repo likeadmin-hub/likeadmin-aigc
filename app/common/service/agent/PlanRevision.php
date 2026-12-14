@@ -1,0 +1,55 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\agent;
+
+use InvalidArgumentException;
+
+/**
+ * A revision is scoped to the uncommitted tail of ONE run. Only user text
+ * accepted after the preceding receipt may justify replacing or dropping work.
+ * No prices, permissions, file IDs or executable inputs come from the model.
+ */
+final class PlanRevision
+{
+    public static function changes(array $state,string $content): string
+    {
+        $start=$state['revision_from']??null;
+        if (!is_int($start)||$start<=0||$start>=strlen($content)||empty($state['active'])
+            ||empty($state['input_ids'])||($state['state']??'')!=='continuing') return '';
+        return trim(substr($content,$start));
+    }
+
+    public static function apply(array $state,string $content,array $choice,array $allowed): array
+    {
+        $changes=self::changes($state,$content);
+        $quote=trim((string)($choice['replace']??''));
+        if ($changes===''||$quote===''||!str_contains($changes,$quote)) {
+            throw new InvalidArgumentException('无法确认这次调整的依据，已保留之前的作品。');
+        }
+        if ($choice['action']==='reply'&&!isset($choice['then'])) {
+            $state['active']=null;
+            $state['pending']=[];
+            $state['state']='stopped';
+        } elseif ($choice['action']==='draft') {
+            $stage=TaskPlanner::continuations([[
+                'tool_code'=>$choice['tool'],'title'=>$choice['title'],'instruction'=>$quote
+            ]],$allowed)[0];
+            // Unmentioned future work stays in place, even when its tool
+            // isn't in this stage's menu. Only new instructions need admission.
+            $next=$state['pending'];
+            if (isset($choice['then'])) {
+                $next=$choice['then']===[]?[]:TaskPlanner::continuations($choice['then'],$allowed);
+            }
+            if (count($state['completed'])+1+count($next)>3) {
+                throw new InvalidArgumentException('后续安排超出本次任务的步骤上限，已保留之前的作品。');
+            }
+            $state['active']=$stage;
+            $state['pending']=$next;
+        } else {
+            throw new InvalidArgumentException('变更计划时只能准备待确认方案或停止后续工作。');
+        }
+        if ($state['state']==='continuing') $state['spec_from']=$state['revision_from'];
+        unset($state['revision_from']);
+        return $state;
+    }
+}

@@ -117,8 +117,14 @@ final class AgentGuidance
                 return false;
             }
             if ($event['event_type']!=='guide.requested') return false;
-            $content=self::combined($current,self::pending($current,$event));
+            $changes=self::pending($current,$event);
+            $content=self::combined($current,$changes);
             $prefs=AgentStore::json($current['preferences']);
+            // A new correction supersedes only this stage. Retain the first
+            // boundary if more edits arrive during the next model call.
+            if (!empty($prefs['_guide_v2'])&&!empty($prefs['_sequence']['active'])) {
+                $prefs['_sequence']['revision_from']??=strlen($content)-strlen($changes);
+            }
             // Only clear the uncommitted stage, never an earlier delivery.
             $prefs['mode']='ask';
             $prefs['_guided']=true;

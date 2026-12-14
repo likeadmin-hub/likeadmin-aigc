@@ -55,20 +55,29 @@ final class AgentRuntime
         return $choice;
     }
 
+    /** Map arguments are unordered, list positions and scalar types are
+     * significant. Only tools explicitly promising a stable receipt opt in. */
+    private static function canonical(array $input): array
+    {
+        if (!array_is_list($input)) ksort($input,SORT_STRING);
+        foreach ($input as $key=>$value) if (is_array($value)) $input[$key]=self::canonical($value);
+        return $input;
+    }
+
     /**
      * Model and tools exchange correlated receipts through a transport adapter.
      * The application controls registration, metering and the atomic seal before
      * a write. Pending readers yield to their durable worker without inventing
      * a completion message or consuming another inference.
      *
-     * @param array<string,array{limit:int,read:bool,invoke:callable}> $tools
+     * @param array<string,array{limit:int,read:bool,invoke:callable,reusable?:bool}> $tools
      * @param callable():array $model Returns text and a list of id/name/input calls.
      * @param callable(array):void $observe Appends one complete batch of receipts.
      * @param callable(bool):void $checkpoint Throws on cancellation or a newer goal.
      */
     public static function runTools(array $tools,callable $model,callable $observe,callable $checkpoint): string
     {
-        $seen=[];$counts=[];
+        $seen=[];$counts=[];$saved=[];$repeated=[];
         for ($round=0;$round<24;$round++) {
             $checkpoint(false);
             $turn=$model();
@@ -79,7 +88,7 @@ final class AgentRuntime
             }
             // Validate the entire batch before running any of its tools.
             if (!array_is_list($calls)||count($calls)>16) throw new InvalidArgumentException('单轮工具调用过多。');
-            $hasRead=false;
+            $hasRead=false;$keys=[];$batch=[];
             foreach ($calls as $call) {
                 $id=$call['id'];$name=$call['name'];
                 if (!is_string($id)||$id===''||isset($seen[$id])||!isset($tools[$name])||!is_array($call['input'])) {
@@ -87,6 +96,16 @@ final class AgentRuntime
                 }
                 $seen[$id]=true;
                 $hasRead=$hasRead||$tools[$name]['read'];
+                if (!$tools[$name]['read']&&!empty($tools[$name]['reusable'])) {
+                    $key=hash('sha256',serialize([$name,self::canonical($call['input'])]));
+                    $keys[$id]=$key;
+                    if (isset($saved[$key])||isset($batch[$key])) {
+                        if (isset($repeated[$key])) throw new InvalidArgumentException('该操作已完成，请使用已有结果。');
+                        $repeated[$key]=true;
+                        continue;
+                    }
+                    $batch[$key]=true;
+                }
                 $counts[$name]=($counts[$name]??0)+1;
                 if ($counts[$name]>$tools[$name]['limit']) throw new InvalidArgumentException('已达到本轮工具调用上限。');
             }
@@ -104,7 +123,17 @@ final class AgentRuntime
                     continue;
                 }
                 $checkpoint(!$tool['read']);
+                // A model may restate the same write with a fresh call ID.
+                // Return its real receipt once, never replay the side effect.
+                $key=$keys[$call['id']]??null;
+                if ($key!==null&&isset($saved[$key])) {
+                    $results[$call['id']]=$saved[$key];
+                    continue;
+                }
                 $receipt=$tool['invoke']($call['input']);
+                if ($key!==null&&isset($receipt['result'])&&!isset($receipt['error'])&&empty($receipt['pending'])) {
+                    $saved[$key]=$receipt;
+                }
                 $results[$call['id']]=$receipt;
                 $pending=$pending||!empty($receipt['pending']);
                 $failed=$failed||isset($receipt['error']);

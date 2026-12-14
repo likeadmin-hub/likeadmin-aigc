@@ -253,13 +253,19 @@ final class AgentArtifactService
         return ($data['file_id']??'')===$receipt['file_id']&&trim((string)($data['content']??''))!=='';
     }
 
-    public static function document(array $run,string $title,string $content): array
+    public static function document(array $run,string $title,string $content,?callable $onSaved=null): array
     {
         if(trim($content)===''||mb_strlen($content)>100000)throw new \InvalidArgumentException('文档正文须为1至100000字');
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
         if($current['lease_token']!==$run['lease_token']||(int)$current['cancel_requested'])throw new \InvalidArgumentException('执行已停止');
         $digest=hash('sha256',$title."\n".$content);
-        foreach(AgentStore::table('artifact')->where('run_id',$run['id'])->select()->toArray() as $row)if((AgentStore::json($row['data'])['digest']??'')===$digest)return ['created'=>true,'title'=>$row['title'],'file_id'=>AgentStore::json($row['data'])['file_id']??''];
+        foreach(AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->select()->toArray() as $row) {
+            $data=AgentStore::json($row['data']);
+            if (($data['digest']??'')!==$digest) continue;
+            $receipt=['created'=>true,'title'=>$row['title'],'file_id'=>$data['file_id']??''];
+            if ($onSaved) $onSaved($receipt);
+            return $receipt;
+        }
         $temp=tempnam(sys_get_temp_dir(),'agent_doc_');if($temp===false)throw new \RuntimeException('无法创建临时文件');$path=$temp.'.docx';
         try{
             self::writeDocx($path,$title,$content,AgentDocument::formatted($run));
@@ -270,8 +276,15 @@ final class AgentArtifactService
             TenantFile::create(['tenant_id'=>$run['tenant_id'],'cid'=>0,'type'=>FileEnum::FILE_TYPE,'name'=>mb_substr($title,0,100).'.docx','uri'=>$uri,'source'=>FileEnum::SOURCE_USER,'source_id'=>$run['user_id'],'create_time'=>time()]+$storage);
             $file=OpenAssets::registerResult((int)$run['tenant_id'],(int)$run['user_id'],'aigc_llm',['file_uri'=>$uri,'mime'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','size'=>filesize($path)]+$storage);
             if(!$file)throw new \RuntimeException('文档归属保存失败');
-            self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest]);
-            return ['created'=>true,'title'=>$title,'file_id'=>$file];
+            // Storage I/O precedes the short transaction. Until the local
+            // receipt commits, 'writing' remains deliberately non-replayable.
+            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved) {
+                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest]);
+                $receipt=['created'=>true,'title'=>$title,'file_id'=>$file];
+                if ($onSaved) $onSaved($receipt);
+                return $receipt;
+            };
+            return $onSaved?Db::transaction($save):$save();
         }finally{@unlink($temp);@unlink($path);}
     }
 }

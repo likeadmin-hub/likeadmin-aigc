@@ -14,11 +14,18 @@ use JsonException;
 final class TurnDecision
 {
     public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false,
-        private array $followups = [], private bool $document = false, private bool $continuity = false) {}
+        private array $followups = [], private bool $document = false, private bool $continuity = false,
+        private string $revising = '') {}
 
     public function menu(): array
     {
-        return ['drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs),
+        $actions=['reply','clarify'];
+        if ($this->offers) $actions[]='draft';
+        if ($this->automatic&&$this->offers&&!$this->revising) $actions[]='create';
+        if ($this->handoffs) $actions[]='handoff';
+        if ($this->redirects) $actions[]='redirect';
+        if ($this->document&&!$this->revising) $actions[]='document';
+        return ['actions'=>$actions,'drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs),
             'suggest_only'=>array_values($this->redirects),'automatic'=>$this->automatic]
             +($this->followups?['then'=>$this->followups]:[])+($this->document?['document'=>true]:[]);
     }
@@ -58,7 +65,17 @@ final class TurnDecision
         if (!$value instanceof \stdClass) throw self::invalid();
         $object=(array)$value;
         $action=$object['action']??null;
+        if (!in_array($action,$this->menu()['actions'],true)) throw self::invalid();
         $notes=[];
+        if ($this->revising!=='') {
+            if (array_key_exists('replace',$object)) {
+                if (!in_array($action,['reply','draft'],true)||!is_string($object['replace'])||trim($object['replace'])==='') throw self::invalid();
+                $notes['replace']=trim($object['replace']);
+                unset($object['replace']);
+            } elseif (($action==='draft'&&($object['tool']??'')!==$this->revising)||isset($object['then'])) {
+                throw self::invalid();
+            }
+        }
         if ($this->continuity) {
             if (($object['goal']??null) instanceof \stdClass) {
                 $notes['goal']=(array)$object['goal'];
@@ -78,13 +95,12 @@ final class TurnDecision
             'handoff'=>['action','target'],
             default=>throw self::invalid()
         };
-        if ($action==='document'&&!$this->document) throw self::invalid();
         if (array_key_exists('then',$object)) {
             if (!in_array($action,['draft','create','document'],true)||!is_array($object['then'])) throw self::invalid();
-            $stages=TaskPlanner::continuations($object['then'],$this->followups);
+            $stages=isset($notes['replace'])&&$object['then']===[]
+                ?[]:TaskPlanner::continuations($object['then'],$this->followups);
             unset($object['then']);
         }
-        if ($action==='create'&&!$this->automatic) throw self::invalid();
         if ($action==='draft'||$action==='create') {
             $offer=is_string($object['tool']??null)?($this->offers[$object['tool']]??null):null;
             if (!$offer) throw self::invalid();

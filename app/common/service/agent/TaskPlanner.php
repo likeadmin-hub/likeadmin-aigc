@@ -33,11 +33,14 @@ final class TaskPlanner
     /** Advance only with concrete receipts from the immediately preceding stage. */
     public static function advance(array $state,array $artifactIds): array
     {
-        $state['input_ids']=array_values(array_unique(array_filter(array_map('intval',$artifactIds),static fn($id)=>$id>0)));
-        if (!$state['input_ids']) {
+        if (($state['state']??'')==='stopped') return $state;
+        unset($state['revision_from'],$state['spec_from']);
+        $receipts=array_values(array_unique(array_filter(array_map('intval',$artifactIds),static fn($id)=>$id>0)));
+        if (!$receipts) {
             $state['state']='needs_input';
             return $state;
         }
+        $state['input_ids']=$receipts;
         if ($state['active']) $state['completed'][]=$state['active'];
         $state['active']=array_shift($state['pending']);
         $state['state']=$state['active']?'continuing':'completed';

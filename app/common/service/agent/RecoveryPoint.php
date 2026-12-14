@@ -30,6 +30,6 @@ final class RecoveryPoint
         $prefs=json_decode($run['preferences'],true);
         return hash('sha256',serialize([$run['tenant_id'],$run['user_id'],$run['session_id'],$run['id'],
             $run['message_id'],$run['phase'],$run['content'],$run['attachments'],$prefs['_guide_version']??0,
-            $prefs['_topic']['root_run_id']??0,$prefs['_sequence']['active']??null,$prefs['_long_reads']??null]));
+            $prefs['_topic']['root_run_id']??0,$prefs['_sequence']??null,$prefs['_long_reads']??null]));
     }
 }

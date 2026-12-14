@@ -96,6 +96,7 @@ final class AgentTurn
     /** Only publish coarse, durable facts. Do not expose tool payloads or model reasoning. */
     public static function activity(string $status,string $event): string
     {
+        if (($status==='queued'&&$event==='checkpoint.queued')||($status==='running'&&$event==='checkpoint.resumed')) return 'resuming';
         if ($status==='queued') return 'queued';
         if ($status==='waiting_tasks') return 'waiting';
         if ($status!=='running') return '';

@@ -20,6 +20,7 @@ final class AgentToolSession
             $registry[$name]=[
                 'read'=>in_array($name,['read_session_context','read_presentation','read_long_asset','find_creation_tools','describe_creation_tool'],true),
                 'limit'=>$tool->getMaxRuns()??4,
+                'reusable'=>in_array($name,['plan_creation','create_document','plan_creation_followups'],true),
                 'invoke'=>static function(array $args)use($tool,$name): array {
                     if (array_keys($args)!==['payload']||!is_array($args['payload'])) {
                         return ['error'=>'需要使用 payload 对象传递本次工具参数。'];

@@ -20,6 +20,7 @@ namespace app\common\service\app\aigc_llm\agent {
 }
 namespace app\common\service\power {
  final class MarketTextModelRuntimeService {
+  public static string $change='';
   public static array $calls=[]; public static bool $missing=false; public static array $streamViews=[]; public static bool $interrupt=false;
   public static array $followups=[['tool_code'=>'aigc_video','title'=>'将生成图制作成视频','instruction'=>'使用上一步生成的图片制作5秒视频']];
   public static function resolveAgentModel(int $t,string $m,bool $vision=false):array{return [];}
@@ -37,6 +38,13 @@ namespace app\common\service\power {
    $visible=$n===0?($active?'下一阶段分析：使用刚生成的结果。':'第一阶段分析：先生成产品图。'):'方案说明：保持主体一致。';
    if($event){$event('delta',['delta'=>$visible]);self::$streamViews[]=\app\common\service\app\aigc_llm\agent\AgentExecutionService::detail($t,$u,(int)$run['id']);}
    if(self::$interrupt){$event('delta',['delta'=>'未节流保存的末尾。']);throw new \RuntimeException('fixture stream interrupted');}
+   if($active&&self::$change!=='') {
+    if ($n!==0||$active['tool_code']==='aigc_image') return ['content'=>'调整完毕。'];
+    $stop=self::$change==='取消后续';
+    $args=['replace'=>self::$change];
+    if (!$stop) $args+=['tool_code'=>'aigc_image','title'=>'水彩版','parameters'=>['prompt'=>'按上一步作品转换为水彩']];
+    return ['content'=>'','tool_calls'=>[$call($stop?'stop_followups':'plan_creation',$args)]];
+   }
    if($n===0){
     if(!$active)return ['content'=>$visible,'tool_calls'=>[$call('plan_creation_followups',['stages'=>self::$followups]),$call('plan_creation',['tool_code'=>'aigc_image','title'=>'生成产品图','parameters'=>['prompt'=>'产品图']])]];
     $files=$Q::outputs($run);$file=$files[0]['file_id'];
@@ -129,6 +137,29 @@ namespace {
   E::confirm(1,1,$id,$next['approval_hash']);$work($id);$done=$work($id);
   check($done['sequence']['state']==='completed'&&count(Fake::$submits)===$start+2,'Pilot sequence incomplete');
   check(Fake::$submits[$start+1]['inputs']['reference_images']===[$input],'Input changed after approval');
+
+  // Native multimodal continuations obey the same revision rules as a
+  // document-based decision. Only the original image was ever approved.
+  foreach (['改成水彩风格图片','取消后续'] as $change) {
+   $id=$fixture('ask');$start=count(Fake::$submits);
+   $prefs=S::json(S::run(1,1,$id)['preferences'])+['_task_mode'=>'pilot','_guide_v2'=>true,'_allow_guide'=>true];
+   S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+   $draft=$work($id);
+   E::confirm(1,1,$id,$draft['approval_hash']);$work($id);$work($id);
+   $between=S::run(1,1,$id);$output=Q::outputs($between)[0]['file_id'];
+   \app\common\service\app\aigc_llm\agent\AgentGuidance::request(1,1,['session_id'=>$between['session_id'],
+    'run_id'=>$id,'request_id'=>'sequence-guide-'.bin2hex(random_bytes(12)),'content'=>$change]);
+   TextFake::$change=$change;
+   $work($id);$changed=$work($id);
+   TextFake::$change='';
+   check(count(Fake::$submits)===$start+1,'Native replan was billed');
+   if ($change==='取消后续') {
+    check($changed['sequence']['state']==='stopped'&&count($changed['steps'])===1,'Native cancel left a task');
+   } else {
+    check($changed['status']==='awaiting_confirmation'&&$changed['sequence']['active']==='水彩版','Native stage stayed on old tool');
+    check($changed['steps'][1]['params']['reference_images']===[$output],'Native replan lost owned input');
+   }
+  }
 
   $original=TextFake::$followups;
   TextFake::$followups=[['tool_code'=>'aigc_image','title'=>'换风格','instruction'=>'使用刚生成的产品图换成水彩风格'],...$original];

@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use think\facade\Db;
-use app\common\service\agent\TaskPlanner;
+use app\common\service\agent\{PlanRevision,TaskPlanner};
 use app\common\service\open_platform\OpenAssets;
 
 /** Bounded continuations inside one owned run; never submits or authorizes a paid task. */
@@ -40,11 +40,66 @@ final class AgentSequenceService
         if(!$current||empty($run['lease_token'])||$current['lease_token']!==$run['lease_token']||(int)$current['cancel_requested'])throw new \InvalidArgumentException('已停止后续执行');
         return $current;
     }
+    /** The plan and its replayable decision commit together. A worker
+     * cannot recover the new tool against the previous stage or vice versa. */
+    public static function sealChoice(array $run,array $choice,array $menu): array
+    {
+        if (!isset($choice['replace'])) {
+            AgentRecovery::mark($run,'choice',['choice'=>$choice]);
+            return [$run,$choice];
+        }
+        return Db::transaction(static function()use($run,$choice,$menu){
+            $current=self::reviseLocked($run,$choice,array_keys((array)$menu['drafts']));
+            unset($choice['then'],$choice['replace']);
+            AgentRecovery::mark($current,'choice',['choice'=>$choice]);
+            return [$current,$choice];
+        });
+    }
+
+    /** Native tools still need the same authorisation as a typed draft.
+     * Their transport owns subsequent receipts, not the dialogue decoder. */
+    public static function reviseNative(array $run,array $choice): array
+    {
+        $tools=AgentCapabilityCatalog::all((int)$run['tenant_id'],(int)$run['user_id']);
+        $allowed=array_values(array_filter(array_keys($tools),[AgentDialogueDecision::class,'isMedia']));
+        return Db::transaction(static fn()=>self::reviseLocked($run,$choice,$allowed));
+    }
+
+    private static function reviseLocked(array $run,array $choice,array $allowed): array
+    {
+        $current=self::lock($run);
+        $prefs=AgentStore::json($current['preferences']);
+        $seen=AgentStore::json($run['preferences']);
+        if (($prefs['_task_mode']??'')!=='pilot'||!empty($prefs['_workspace'])||empty($prefs['_sequence']['active'])
+            ||empty($prefs['_guide_v2'])||empty($prefs['_guide_version'])||!empty($prefs['_turn'])
+            ||$prefs['mode']!=='ask'||$current['content']!==$run['content']
+            ||$prefs['_guide_version']!==($seen['_guide_version']??null)
+            ||$prefs['_sequence']!==($seen['_sequence']??null)) {
+            throw new \InvalidArgumentException('任务已更新，请查看最新安排。');
+        }
+        $state=$prefs['_sequence'];
+        foreach (['step','artifact'] as $kind) {
+            if (AgentStore::owner($kind,(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])
+                ->where('id','>',(int)$state[$kind.'_floor'])->count()) {
+                throw new \InvalidArgumentException('这一步已保存，请在下一条消息中调整。');
+            }
+        }
+        $next=PlanRevision::apply($state,$current['content'],$choice,$allowed);
+        $prefs['_sequence']=$next;
+        $current['preferences']=AgentStore::encode($prefs);
+        AgentStore::update($current,['preferences'=>$current['preferences']]);
+        AgentStore::event($current,'sequence.revised',['version'=>$prefs['_guide_version'],
+            'from'=>$state['active']['tool_code'],'to'=>$next['active']['tool_code']??'','pending'=>count($next['pending'])]);
+        return $current;
+    }
+
     public static function assertTool(array $run,string $code): void
     {
         $turn=AgentStore::json($run['preferences'])['_turn']??[];
         if ($turn&&!AgentTurn::allows($turn,$code)) throw new \InvalidArgumentException('此操作与本轮选定的创作方式不符');
-        $active=self::state($run)['active']??null;
+        $state=self::state($run);
+        if (($state['state']??'')==='stopped') throw new \InvalidArgumentException('已停止后续执行');
+        $active=$state['active']??null;
         if($active&&$active['tool_code']!==$code)throw new \InvalidArgumentException('当前后续步骤只允许执行'.$active['title'].'，不能新增其他收费工具');
     }
     /** Recheck live ownership at the point of use. A dependent generation
@@ -95,7 +150,7 @@ final class AgentSequenceService
     {
         return Db::transaction(static function()use($run){
             $current=self::lock($run);$preferences=AgentStore::json($current['preferences']);$state=self::state($current);
-            if(!$state)return false;
+            if(!$state||$state['state']==='stopped')return false;
             $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->where('id','>',(int)$state['step_floor'])->select()->toArray();
             $steps=array_values(array_filter($steps,static fn($step)=>empty(AgentStore::json($step['prepared'])['_superseded_by'])&&empty(AgentStore::json($step['prepared'])['_removed'])));
             foreach($steps as $step)if($step['status']!=='success'||(AgentStore::json($step['result'])['status']??'')==='partial_success')return false;
