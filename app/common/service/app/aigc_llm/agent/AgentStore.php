@@ -38,6 +38,12 @@ final class AgentStore
             if(!empty($run['lease_token'])&&$current['lease_token']!==$run['lease_token'])throw new \RuntimeException('执行租约已变更');
         }
     }
+    /** A preview can have a valid quote without permission to submit it. */
+    public static function confirmationAllowed(array $preferences): bool
+    {
+        return !isset($preferences['_pilot_limit']);
+    }
+
     public static function requiresConfirmation(array $preferences,float $total): bool
     {
         // Explicit manual/auto authorization stays intact. Retired cumulative

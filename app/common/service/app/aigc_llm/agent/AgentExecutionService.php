@@ -298,6 +298,9 @@ final class AgentExecutionService
             }
         }
         $out['mode']=$preferences['mode']??'ask';
+        if ($run['status']==='awaiting_confirmation') {
+            $out['can_confirm']=AgentStore::confirmationAllowed($preferences);
+        }
         $out['confirmation_reason']=$run['status']==='awaiting_confirmation'&&$out['mode']==='auto'
             ? (AgentStore::requiresConfirmation($preferences,(float)$out['estimated_points'])?'budget_exceeded':'plan_changed') : '';
         $workspace=AgentWorkspaceScope::fromRun($run);
@@ -350,7 +353,7 @@ final class AgentExecutionService
             if(!AigcLlmSession::where(['id'=>$snapshot['session_id'],'tenant_id'=>$tenant,'user_id'=>$user,'delete_time'=>0])->lock(true)->find())throw new \InvalidArgumentException('会话不存在');
             $run=AgentStore::owner('run',$tenant,$user)->where('id',$id)->lock(true)->find();
             if(!$run||$hash===''||!hash_equals($run['approval_hash'],$hash))throw new \InvalidArgumentException('方案已变更，请查看最新方案');
-            if(isset(AgentStore::json($run['preferences'])['_pilot_limit']))throw new \InvalidArgumentException('限额试点仅允许查看媒体方案');
+            if(!AgentStore::confirmationAllowed(AgentStore::json($run['preferences'])))throw new \InvalidArgumentException('限额试点仅允许查看媒体方案');
             if($run['phase']==='tools'&&in_array($run['status'],['queued','running','waiting_tasks','success','partial_success'],true))return;
             if($run['status']!=='awaiting_confirmation')throw new \InvalidArgumentException('此方案不能执行');
             AgentContinuity::assertIdle($run);

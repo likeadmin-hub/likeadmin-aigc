@@ -146,6 +146,18 @@ try {
         &&str_contains($words,'周日在西门集合')&&!str_contains($words,'原始排班表'),'stage reused old document or inherited authority');
     demand(count($review['steps'])===1&&$review['steps'][0]['tool_code']==='aigc_video'&&!(int)$review['steps'][0]['task_id'],'unapproved generation');
     demand(count($review['stages'])===3&&count(ScriptedTurn::$calls)===4,'stage replay');
+    demand($review['can_confirm']===true,'normal proposal cannot be confirmed');
+    $limited=submitTurn('先看一份周日西门片头的横屏视频方案。',0,['pilot_limit'=>1]);
+    ScriptedTurn::$next[]=$video;
+    $preview=workTurn($limited,'awaiting_confirmation');
+    demand($preview['can_confirm']===false,'a preview offered to charge for media');
+    try {
+        E::confirm(1,1,$limited,$preview['approval_hash']);
+        throw new RuntimeException('limited plan was submitted');
+    } catch (InvalidArgumentException $e) {
+        demand($e->getMessage()==='限额试点仅允许查看媒体方案','unexpected confirmation guard');
+    }
+    demand(S::run(1,1,$limited)['status']==='awaiting_confirmation','rejected confirmation changed the draft');
     $id=submitTurn('导出一个值班日期的 Word 文件');
     ScriptedTurn::$next[]=callTurn('save_document',$first);
     $word=workTurn($id,'success');
