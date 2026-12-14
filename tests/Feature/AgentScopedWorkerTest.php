@@ -3,12 +3,17 @@ namespace Tests\Feature;
 use app\common\service\app\aigc_llm\agent\{AgentStore as Store, AgentExecutionService as Service, AgentComposerSettings};
 use PHPUnit\Framework\TestCase;
 use think\facade\Db;
+
+require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+
 final class AgentScopedWorkerTest extends TestCase
 {
     public function testClaimTouchesOnlyTheRequestedTenantAndRun():void
     {
         if(getenv('AGENT_MODEL_DB_TESTS')!=='local-existing')self::markTestSkipped('Rollback claim only; no provider');
-        (new \think\App())->initialize();Db::startTrans();
+        (new \think\App())->initialize();
+        \HomeAgentFixture::isolatedWallets(3);
+        Db::startTrans();
         try {
             $create=static fn()=>Service::submit(1,3,['content'=>'工作者范围测试，不发送供应商','request_id'=>'scope-'.bin2hex(random_bytes(12)),
                 'preferences'=>['mode'=>'ask','models'=>['text'=>AgentComposerSettings::textModel(1)]]]);

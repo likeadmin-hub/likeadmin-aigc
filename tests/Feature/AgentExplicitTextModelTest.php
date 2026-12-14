@@ -3,6 +3,9 @@ namespace Tests\Feature;
 use app\common\service\app\aigc_llm\agent\{AgentComposerSettings as Settings, AgentStore, AgentExecutionService};
 use PHPUnit\Framework\TestCase;
 use think\facade\Db;
+
+require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+
 final class AgentExplicitTextModelTest extends TestCase
 {
     protected function setUp():void
@@ -10,6 +13,7 @@ final class AgentExplicitTextModelTest extends TestCase
         if(getenv('AGENT_MODEL_DB_TESTS')!=='local-existing')self::markTestSkipped('Local rollback only');
         (new \think\App())->initialize();
         $db=config('database.connections.mysql');self::assertSame('127.0.0.1',$db['hostname']);
+        \HomeAgentFixture::isolatedWallets(3);
         Db::startTrans();
     }
     protected function tearDown():void {if(getenv('AGENT_MODEL_DB_TESTS')==='local-existing')Db::rollback();}

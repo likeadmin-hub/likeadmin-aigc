@@ -13,7 +13,7 @@ final class HomeAgentFixture
      * isolate both wallets on this CLI connection, before the test transaction.
      * No change is made to either account in the backing database.
      */
-    public static function isolatedWallets(): void
+    public static function isolatedWallets(int $testUserId = 1): void
     {
         $db=config('database.connections.mysql');
         if (PHP_SAPI!=='cli'||$db['hostname']!=='127.0.0.1'
@@ -34,6 +34,10 @@ final class HomeAgentFixture
             $ddl=$connection->query("SHOW CREATE TABLE `{$table}`");
             if (!str_starts_with($ddl[0]['Create Table']??'','CREATE TEMPORARY TABLE')) {
                 throw new RuntimeException('Expected connection-local test table');
+            }
+            // Some tests deliberately distinguish the user ID from the tenant ID.
+            if ($name === 'user') {
+                $copy['id'] = $testUserId;
             }
             $copy[$field]='1000.00';
             $connection->name($name)->insert($copy);
