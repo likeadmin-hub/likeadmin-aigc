@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\agent\TurnDecision;
-use app\common\service\app\aigc_llm\agent\{AgentDialogueDecision,AgentTurn};
+use app\common\service\app\aigc_llm\agent\{AgentDialogueDecision,AgentTurn,AgentImageResult};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
@@ -10,6 +10,18 @@ function verifyDecision(bool $condition): void
 {
     if (!$condition) throw new RuntimeException('Unexpected decision or dialogue scope');
 }
+$run=['id'=>90,'status'=>'success'];
+$views=[['tool_code'=>'aigc_image','status'=>'success','id'=>5,'task_id'=>7,'artifact_ids'=>[90]]];
+$rows=[['id'=>5,'run_id'=>90]];
+verifyDecision(AgentImageResult::fromSteps($run,$views,$rows)===['step_id'=>5]);
+verifyDecision(AgentImageResult::fromSteps(['status'=>'failed']+$run,$views,$rows)===null);
+$views[]=['tool_code'=>'aigc_image','status'=>'success','id'=>8,'task_id'=>9,'artifact_ids'=>[91]];
+$rows[]=['id'=>8,'run_id'=>90,'step_key'=>'independent'];
+verifyDecision(AgentImageResult::fromSteps($run,$views,$rows)===null);
+$rows[1]['step_key']=hash('sha256','repair:5');
+verifyDecision(AgentImageResult::fromSteps($run,$views,$rows)===['step_id'=>8,'previous_step_id'=>5]);
+$views[1]['artifact_ids']=[];
+verifyDecision(AgentImageResult::fromSteps($run,$views,$rows)===null);
 $prompts=[AgentTurn::instructions([]),AgentTurn::focusedPrompt('advice',[],''),
     AgentTurn::initialPrompt([],'',[])];
 foreach ($prompts as $prompt) {

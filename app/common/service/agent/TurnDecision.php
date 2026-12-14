@@ -7,8 +7,9 @@ use JsonException;
 
 /**
  * A single decision made from the current conversation and a server-owned menu.
- * This contract has no "execute" verb. A draft still goes through its domain
- * validator and a separate confirmation. A handoff grants no new privileges.
+ * The model can request immediate creation only in an authorized automatic
+ * turn. Both forms go through the domain validator and normal admission.
+ * A redirect suggests a different entry without delegating authority.
  */
 final class TurnDecision
 {
