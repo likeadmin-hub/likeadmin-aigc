@@ -708,6 +708,35 @@ check($blocked,'unresolved outline cannot be approved by a replay');
 $manual[0]['title']='本周经营概况';$manual[1]['blocks']=['安排回访'];
 CreativeDirection::approveDraft($manual,[1,2]);
 check(empty($manual[0]['missing'])&&!empty($manual[1]['missing']),'confirming the headline never approves hidden blank table cells');
+
+$flowPage=['title'=>'如何完成一次观察','summary'=>'每一步提出一个问题','blocks'=>['记录','比较','检查','反馈']];
+$flow=['background'=>'#FFFFFF','notes'=>'保留原讲稿','objects'=>[
+    ['object_id'=>'title','kind'=>'text','name'=>'heading','text'=>$flowPage['title'],'box'=>[64,40,1056,72],'fontSize'=>40],
+    ['object_id'=>'sub','kind'=>'text','text'=>$flowPage['summary'],'box'=>[64,120,1056,48],'fontSize'=>24],
+    ['object_id'=>'rule','kind'=>'shape','box'=>[90,252,1040,2],'fill'=>'#1748AD']
+]];
+foreach ($flowPage['blocks'] as $i=>$label) {
+    $flow['objects'][]=['object_id'=>'dot'.$i,'kind'=>'shape','geometry'=>'ellipse','box'=>[90+$i*260,246,14,14],'fill'=>'#1748AD'];
+    $flow['objects'][]=['object_id'=>'label'.$i,'kind'=>'text','text'=>$label,'box'=>[90+$i*260,206,240,38],'fontSize'=>17];
+}
+$timeline=$flow;
+check(DesignDirector::rescueCopy($timeline,$flowPage,['intent'=>'sequence'])>0&&
+    array_column($timeline['objects'],'object_id')===array_column($flow['objects'],'object_id')&&
+    array_column($timeline['objects'],'text')===array_column($flow['objects'],'text')&&$timeline['notes']===$flow['notes']&&
+    !DesignReview::signals($timeline)&&!DesignDirector::rescueCopy($timeline,$flowPage,['intent'=>'sequence']),'repair sparse timeline once and keep all identities and words');
+foreach (['locked','manual_fields','group','rotation','source'] as $blocked) {
+    $stay=$flow;$stay['objects'][1][$blocked]=true;$before=$stay;
+    check(!DesignDirector::rescueCopy($stay,$flowPage,['intent'=>'sequence'])&&$before===$stay,'protect sequence '.$blocked);
+}
+$steps=$flow;$steps['objects'][2]['box']=[92,208,2,388];
+foreach ([3,5,7,9] as $k=>$slot) {
+    $steps['objects'][$slot]['box']=[85,204+$k*108,14,14];
+    $steps['objects'][$slot+1]['box']=[120,194+$k*108,720,42];
+    $steps['objects'][$slot+1]['fontSize']=28;
+}
+$steps['objects'][0]['fontSize']=32;
+check(DesignDirector::rescueCopy($steps,$flowPage,['intent'=>'action'])>0&&!DesignReview::signals($steps),'restore hierarchy on a small action list');
+
 $relative=$funnel;
 $relative['rows']=[['阶段','人数','首阶段总人数','占首阶段比例'],['进店','120','120','100%'],['成交','36','120','30%']];
 $relative['blocks']=['成交率：30%','未成交84人'];

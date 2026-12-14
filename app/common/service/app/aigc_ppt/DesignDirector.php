@@ -423,6 +423,86 @@ final class DesignDirector
     }
 
     /** A short, ordered series can use a full-width reading band. Keep meaningful diagrams and every user edit. */
+    /** Expand a sparse timeline or action list without rasterizing, changing words or
+     * removing graphical marks. Only a plain spine, short rules and one-to-one labels
+     * are eligible. A comparison chart, custom design or hand edit stays intact. */
+    private static function readingFlow(array &$slide,array $page,array $rules): int
+    {
+        $blocks=count($page['blocks']??[]);
+        if ($blocks<3||$blocks>5||empty($page['summary'])) return 0;
+        if (!array_intersect(DesignReview::signals($slide,$rules),
+            ['多处正文过小','内容全部集中在上半页','主次文字都偏小','文字层级接近'])) return 0;
+        $pending=CreativeDirection::copy($page);
+        $slots=$dots=$lines=$spines=[];
+        foreach ($slide['objects'] as $i=>$o) {
+            foreach (['locked','manual_fields','source','rotation','group','points'] as $key) if (!empty($o[$key])) return 0;
+            if ($o['kind']==='text') {
+                $key=array_search($o['text'],$pending,true);
+                if ($key===false||($key==='title'&&($o['name']??'')!=='heading')) return 0;
+                $slots[$key]=$i;
+                unset($pending[$key]);
+                continue;
+            }
+            if ($o['kind']!=='shape'||!empty($o['name'])||!empty($o['text'])) return 0;
+            [$x,$y,$w,$h]=$o['box'];
+            if (($o['geometry']??'')==='ellipse'&&$w===$h&&$w<=32) $dots[$i]=[$x+$w/2,$y+$h/2];
+            elseif (($o['geometry']??'rect')!=='rect') return 0;
+            elseif ($w<=6&&$h>=70) $spines[]=$i;
+            elseif ($h<=6&&$w>=420) $lines[]=$i;
+            else return 0;
+        }
+        $sequence=$rules['intent']==='sequence';
+        if ($pending||count($slots)!==$blocks+2||!isset($slots['title'],$slots['summary'])) return 0;
+        if ($sequence) {
+            // Markers denote either each step, or the transitions between two steps.
+            if (count($lines)!==1||$spines||!in_array(count($dots),[$blocks,$blocks-1],true)) return 0;
+        } elseif (count($spines)!==1||count($dots)!==$blocks||!in_array(count($lines),[0,1,2,$blocks],true)) return 0;
+        $alignment=array_column($dots,$sequence?1:0);
+        $axis=array_column($dots,$sequence?0:1);
+        if (max($alignment)-min($alignment)>12||count(array_unique($axis))!==count($dots)) return 0;
+        $trial=$slide;
+        $items=&$trial['objects'];
+        $pitch=(int)floor(($sequence?1140:552)/$blocks);
+        $step=$sequence?0:1;
+        uasort($dots,static fn($a,$b)=>$a[$step]<=>$b[$step]);
+        foreach (array_keys($dots) as $k=>$i) {
+            $d=$items[$i]['box'][2];
+            $center=$sequence?70+($k+(count($dots)===$blocks?.5:1))*$pitch:84+($k+.5)*$pitch;
+            $items[$i]['box']=$sequence?[(int)($center-$d/2),324-intdiv($d,2),$d,$d]:
+                [540-intdiv($d,2),(int)($center-$d/2),$d,$d];
+        }
+        foreach ($spines as $i) $items[$i]['box']=[539,84,2,552];
+        foreach ($lines as $k=>$i) {
+            $items[$i]['box']=$sequence?[70,323,1140,2]:
+                (count($lines)===$blocks?[582,84+($k+1)*$pitch,624,1]:[72,($k?600:112),380,2]);
+        }
+        $items[$slots['title']]['box']=$sequence?[70,58,1140,112]:[72,132,410,250];
+        $items[$slots['summary']]['box']=$sequence?[72,184,1136,84]:[74,408,404,172];
+        foreach ($slots as $key=>$i) {
+            $o=$items[$i];
+            $o['align']='left';
+            if ($key==='title') {
+                $o['fontSize']=$sequence?64:56;
+                $o['bold']=true;
+            } elseif ($key==='summary') {
+                $o['fontSize']=$sequence?33:29;
+            } else {
+                $k=(int)substr($key,1)-1;
+                $o['box']=$sequence?[82+$pitch*$k,382,$pitch-24,204]:[582,100+$pitch*$k,624,$pitch-32];
+                $o['align']=$sequence?'center':'left';
+                $o['fontSize']=$sequence?34:36;
+            }
+            ArtDirection::fitText($o);
+            if ($o['fontSize']<($key==='title'?42:25)) return 0;
+            $items[$i]=$o;
+        }
+        unset($items);
+        StudioCheck::repair($trial,$rules);
+        if (DesignReview::signals($trial,$rules)||DesignReview::rank([$slide,$trial],$rules,0)!==1) return 0;
+        $slide=$trial;
+        return count($trial['objects']);
+    }
+
     private static function sequenceBand(array &$slide,array $page,array $rules): int
     {
         if (count($page['blocks']??[])!==3||empty($page['summary'])) return 0;
@@ -492,6 +572,7 @@ final class DesignDirector
     {
         if (!isset($page['title'],$page['summary'])||!empty($page['rows'])||!empty($rules['fixed_size'])||!empty($rules['fixed_column'])||
             !empty($rules['requested_style'])||!in_array($rules['intent']??'', ['statement','comparison','action','sequence'],true)) return 0;
+        if (in_array($rules['intent'],['action','sequence'],true)&&($flow=self::readingFlow($slide,$page,$rules))) return $flow;
         if ($rules['intent']==='sequence') return self::sequenceBand($slide,$page,$rules);
         if (empty($page['blocks'])&&($rules['intent']??'')==='action'&&($steps=self::emptySteps($slide))) {
             $trial=$slide;
