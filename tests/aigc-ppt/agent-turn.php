@@ -130,7 +130,7 @@ verify(AgentTurn::reviewRequest('不需要视觉审稿')===false&&AgentTurn::rev
 verify(AgentTurn::reviewRequest('如何开启视觉审稿')===null&&AgentTurn::reviewRequest('需要视觉审稿吗？')===null,'consultation cannot enable review');
 
 $chapters=['活动开场','嘉宾介绍','客流与票价','宣传渠道','分工','报名','周末再见'];
-$pages=['title'=>'分享会','revision'=>10,'document'=>['slides'=>array_map(static fn($t)=>['objects'=>[['text'=>$t]]],$chapters)]];
+$pages=['title'=>'分享会','revision'=>10,'document'=>['slides'=>array_map(static fn($t)=>['objects'=>[['kind'=>'text','text'=>$t]]],$chapters)]];
 $select=static fn($q,$page=1,$media=false)=>array_column(AgentPresentation::readSelection($pages,$q,$page,$media)['pages'],'page');
 verify($select('只读已保存的第2页',1)===[2],'bound page does not include its neighbours');
 verify($select('读首页和末页')===[1,7],'cover and closing page');
