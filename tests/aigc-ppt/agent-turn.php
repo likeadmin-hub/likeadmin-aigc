@@ -264,3 +264,5 @@ verify(AgentDocument::body(['preferences'=>[]]+$notice,$body,'')===$body,'old do
 $xml=AgentDocument::paragraphs('江南 & 湖畔',"# 江南 & 湖畔\n\n**报名**\n- 周日参加\n<a>\n- 37");
 verify(substr_count($xml,'江南')===1&&!str_contains($xml,'**')&&substr_count($xml,'<w:b/>')===2,'do not print a duplicate title or formatting markers');
 verify(str_contains($xml,'&amp;')&&str_contains($xml,'&lt;a&gt;')&&str_contains($xml,'• 周日参加')&&str_contains($xml,'- 37'),'escaped Word body and readable list');
+$notice['preferences']['_turn']=['guide'=>'优先整理素材，使用精简语言。'];
+verify(AgentDocument::body($notice,$body,'参考案例时保留标题')==="周六到场报名！\n欢迎大家！",'generic style guides do not supply registration terms');

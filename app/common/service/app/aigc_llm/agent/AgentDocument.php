@@ -21,7 +21,8 @@ final class AgentDocument
         $request=$run['content'];
         if (!self::formatted($run)
             ||!preg_match('/报名|邀约|招募|招新|邀请|活动通知/u',$request)
-            ||preg_match('/引用|原句|改写|整理|翻译|分析|案例|示例|例子|研究|名额|限额|人数|人满|人选|先到|先报|报满|额满|优先|满员|限量|限时|限[^，。]{0,8}[人位名]|录取|席位|容量/u',
+            ||preg_match('/引用|原句|改写|整理|翻译|分析|案例|示例|例子|研究/u',$request)
+            ||preg_match('/名额|限额|人数|人满|人选|先到|先报|报满|额满|优先(?:录取|报名|参加)|满员|限量|限时|限[^，。]{0,8}[人位名]|录取|席位|容量/u',
                 implode("\n",[$request,$instructions,$prefs['_turn']['guide']??'',$prefs['_turn']['direction']??'']))) return $text;
 
         $claim='(?:名额有限|席位有限|先到先得|先报先得|额满为止|报满即止|满员即止)';
