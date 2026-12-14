@@ -143,6 +143,23 @@ final class AgentSkillConfigService
         return $result;
     }
 
+    /** Tenant-authored instructions are retained. Defaults do not mandate an interview. */
+    public static function guide(array $skill): string
+    {
+        $id=$skill['id'];
+        if (($skill['prompt']??'')!==(self::DEFAULTS[$id]['prompt']??null)) return (string)$skill['prompt'];
+        return match($id){
+            'script'=>'按指定形式创作可直接使用的脚本，关注人物动机、动作、对白和节奏。',
+            'plan'=>'按目标、受众和交付物安排具体步骤，标明依赖和可验证结果，未知预算不编造。',
+            'speech'=>'保留原文，使用默认音色。只有正文不明确时才询问。',
+            'fitting'=>'区分衣服和模特，缺图或用途不明时再询问，保留模特的脸、姿势与背景。',
+            'music'=>'根据用途和情绪选择曲风，区分纯音乐和歌曲，无法保证精确秒数。',
+            'video'=>'围绕主体动作、镜头运动和时长组织画面，图生视频需要参考图片。',
+            'document'=>'结构化整理资料，缺失事实明确留空，交付可编辑 Word。',
+            default=>$skill['prompt']
+        };
+    }
+
     public static function forTools(int $tenant, array $tools): array
     {
         return array_values(array_filter(self::detail($tenant), static fn($skill)=>!isset($skill['tool']) || in_array($skill['tool'],$tools,true)));

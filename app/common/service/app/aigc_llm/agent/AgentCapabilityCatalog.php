@@ -100,6 +100,8 @@ final class AgentCapabilityCatalog
     }
     public static function describe(array $run,string $code): array
     {
+        $turn=AgentStore::json($run['preferences'])['_turn']??[];
+        if ($turn&&!AgentTurn::allows($turn,$code)) throw new \InvalidArgumentException('此操作与本轮选定的创作方式不符');
         if($code===AgentSpeechTool::CODE)return AgentSpeechTool::describe($run);
         if($code===AgentTranscriptionTool::CODE)return ['code'=>$code,'schema'=>AgentTranscriptionTool::schema(),'quote'=>AgentTranscriptionTool::quote((int)$run['tenant_id']),'instruction'=>'只支持本话题音频或视频中的语音识别，不识别音色身份或音乐音效。plan_creation 保存收费转写方案，完成后系统自动恢复当前回答；不要猜测未识别的内容。'];
         self::authorize((int)$run['tenant_id'],(int)$run['user_id'],$code);

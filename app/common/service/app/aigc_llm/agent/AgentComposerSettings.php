@@ -67,8 +67,9 @@ final class AgentComposerSettings
     public static function parameters(array $preferences,string $code): array
     {
         $generation=$preferences['generation']??[];
-        if(($generation['mode']??'auto')!=='custom')return [];
+        $fixed=isset($preferences['_turn'])?AgentTurn::parameters($preferences['_turn'],$code):[];
+        if(($generation['mode']??'auto')!=='custom')return $fixed;
         $type=match($code){'aigc_image'=>'image','aigc_video'=>'video',default=>''};
-        return $type===''?[]:(self::generation($generation)[$type]??[]);
+        return $fixed+($type===''?[]:(self::generation($generation)[$type]??[]));
     }
 }

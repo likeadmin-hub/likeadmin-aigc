@@ -1,0 +1,58 @@
+<?php
+declare(strict_types=1);
+// Local contract checks. No model, database or provider access.
+use app\common\service\app\aigc_llm\agent\{AgentTurn,AgentPresentation,AgentComposerSettings};
+$root=dirname(__DIR__,2);
+require "$root/app/common/service/agent/AgentRuntime.php";
+foreach (['AgentStore','AgentSpeechTool','AgentCapabilityCatalog','AgentSkillConfigService','AgentComposerSettings','AgentPresentation','AgentTurn'] as $class)
+    require "$root/app/common/service/app/aigc_llm/agent/$class.php";
+
+function verify(bool $ok,string $name): void {
+    if (!$ok) throw new RuntimeException($name);
+    echo "PASS $name\n";
+}
+function invalid(callable $run,string $name): void {
+    try { $run(); } catch (InvalidArgumentException $e) {verify(true,$name);return;}
+    throw new RuntimeException($name);
+}
+$skills=[
+    ['id'=>'image','enabled'=>1,'tool'=>'aigc_image','prompt'=>'新品牌要求'],
+    ['id'=>'video','enabled'=>1,'tool'=>'aigc_video','prompt'=>'视频'],
+    ['id'=>'music','enabled'=>1,'tool'=>'aigc_music','prompt'=>'音乐'],
+    ['id'=>'document','enabled'=>1,'prompt'=>'文档'],
+    ['id'=>'plan','enabled'=>1,'prompt'=>'策划'],
+    ['id'=>'script','enabled'=>0,'prompt'=>'剧本']
+];
+$turn=static fn($id,$choices=[])=>AgentTurn::resolve(AgentTurn::normalize(['id'=>$id]+$choices,$id==='slides'),$skills);
+foreach ([['id'=>'other'],['id'=>'image','quantity'=>5],['id'=>'image','quantity'=>'2'],['id'=>'image','duration'=>2],
+          ['id'=>'video','style'=>'任意指令'],['id'=>'chat','output'=>'aigc_image'],['id'=>'slides']] as $i=>$data)
+    invalid(fn()=>AgentTurn::normalize($data,false),"invalid selection $i");
+invalid(fn()=>AgentTurn::normalize(['id'=>'plan'],true),'conflicting presentation');
+invalid(fn()=>$turn('script'),'disabled skill');
+invalid(fn()=>$turn('custom_'.str_repeat('1',24)),'unknown custom skill');
+$image=$turn('image',['quantity'=>2,'direction'=>'俯视构图']);
+verify($image['guide']==='新品牌要求','tenant instructions survive');
+verify(AgentComposerSettings::parameters(['_turn'=>$image],'aigc_image')===['quantity'=>2],'explicit auto quantity');
+verify(AgentComposerSettings::parameters(['_turn'=>$image,'generation'=>['mode'=>'custom','image'=>['quantity'=>4,'ratio'=>'1:1']]],'aigc_image')===['quantity'=>2,'ratio'=>'1:1'],'turn overrides saved preference');
+verify(AgentComposerSettings::parameters([], 'aigc_image')===[],'legacy auto');
+invalid(fn()=>AgentTurn::parameters($image,'aigc_video'),'wrong media');
+verify(AgentTurn::parameters($turn('video',['duration'=>8]),'aigc_video')===['duration'=>8],'duration');
+verify(AgentTurn::parameters($turn('music',['direction'=>'纯音乐','style'=>'爵士']),'aigc_music')===['instrumental'=>true,'genre'=>'爵士'],'instrumental');
+foreach (['plan','chat','slides','document','image'] as $id) {
+    $opt=$turn($id);
+    verify(AgentTurn::exposes($opt,'read_presentation') && !AgentTurn::exposes($opt,'new_unsafe_write')
+        && !AgentTurn::exposes($opt,'plan_creation_followups')
+        && AgentTurn::exposes($opt,'plan_creation')===($id==='image')
+        && AgentTurn::exposes($opt,'prepare_presentation')===($id==='slides')
+        && AgentTurn::exposes($opt,'create_document')===($id==='document'),"tool grants $id");
+}
+verify(AgentTurn::exposes([],'plan_creation_followups'),'general multi-step');
+$book=['title'=>'样本','revision'=>7,'document'=>['slides'=>array_fill(0,7,['objects'=>[
+    ['kind'=>'text','text'=>'0'],['kind'=>'table','rows'=>[['东店','30%']]],['kind'=>'image','asset_id'=>99,'url'=>'private']
+]])]];
+$first=AgentPresentation::excerpt($book,1);
+verify($first['next_page']===7&&count($first['pages'])===6&&str_contains($first['pages'][0]['text'],'30%')
+    &&str_starts_with($first['pages'][0]['text'],'0')&&!str_contains(json_encode($first),'private'),'bounded page facts');
+verify(AgentPresentation::excerpt($book,7)['next_page']===null,'last page');
+invalid(fn()=>AgentPresentation::excerpt($book,8),'out of range');
+verify(AgentTurn::activity('running','presentation.read')==='deck_read'&&AgentTurn::activity('failed','tool.started')==='','event progress');

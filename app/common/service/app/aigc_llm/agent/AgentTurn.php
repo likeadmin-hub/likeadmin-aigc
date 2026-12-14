@@ -1,0 +1,128 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_llm\agent;
+
+use InvalidArgumentException;
+use app\common\service\agent\AgentRuntime;
+
+/** One immutable selection per request. Never infer execution authority from chat history. */
+final class AgentTurn
+{
+    private const DIRECTIONS=[
+        'image'=>['主体居中','三分构图','俯视构图'],
+        'video'=>['固定镜头','缓慢推进','环绕拍摄','平移跟拍'],
+        'music'=>['纯音乐','带人声演唱'],
+        'document'=>['会议纪要','研究报告','活动方案'],
+        'script'=>['口播稿','分镜脚本','短剧剧本'],
+        'plan'=>['执行步骤','预算分配','时间安排'],
+        'fitting'=>['正面全身','侧面全身','上半身特写']
+    ];
+    private const VISUAL=['写实摄影','电影质感','插画','水彩','复古胶片'];
+    private const STYLES=['image'=>self::VISUAL,'video'=>self::VISUAL,'music'=>['流行','爵士','摇滚','电子音乐','古典音乐']];
+    private const OUTPUT=['chat'=>'text','script'=>'text','plan'=>'text','slides'=>'presentation','document'=>'document',
+        'image'=>'aigc_image','video'=>'aigc_video','music'=>'aigc_music','speech'=>'speech_synthesis','fitting'=>'aigc_fitting'];
+
+    public static function normalize(mixed $input,bool $presentation): array
+    {
+        if (!is_array($input)||!is_string($id=$input['id']??null)
+            ||(!isset(self::OUTPUT[$id])&&!preg_match('/^custom_[a-f0-9]{24}$/D',$id))
+            ||($id==='slides')!==$presentation||array_diff(array_keys($input),['id','direction','style','quantity','duration']))
+            throw new InvalidArgumentException('请重新选择创作方式');
+        $result=['id'=>$id];
+        foreach (['style'=>self::STYLES,'direction'=>self::DIRECTIONS] as $key=>$choices) {
+            if (!array_key_exists($key,$input)) continue;
+            if (!in_array($input[$key],$choices[$id]??[],true)) throw new InvalidArgumentException('创作选项与当前工具不匹配');
+            $result[$key]=$input[$key];
+        }
+        foreach (['quantity'=>['image',4],'duration'=>['video',60]] as $key=>[$type,$limit]) {
+            if (!array_key_exists($key,$input)) continue;
+            $n=$input[$key];
+            if ($type!==$id||!is_int($n)||$n<1||$n>$limit) throw new InvalidArgumentException('生成数量或时长无效');
+            $result[$key]=$n;
+        }
+        return $result;
+    }
+
+    public static function resolve(array $selection,array $skills): array
+    {
+        $id=$selection['id'];
+        if (in_array($id,['slides','chat'],true)) return $selection+['output'=>self::OUTPUT[$id]];
+        foreach ($skills as $skill) {
+            if ($skill['id']!==$id||empty($skill['enabled'])) continue;
+            $output=self::OUTPUT[$id]??($skill['tool']??'text');
+            if (($skill['tool']??$output)!==$output) break;
+            return $selection+['output'=>$output,'guide'=>AgentSkillConfigService::guide($skill)];
+        }
+        throw new InvalidArgumentException('此技能暂不可用，请刷新后重试');
+    }
+
+    /** Only trusted registrations grant actions. A new writable tool is opt-in for explicit modes. */
+    private static function runtime(array $turn): AgentRuntime
+    {
+        $output=$turn['output']??'text';
+        $tools=['read_long_asset','read_session_context','read_presentation','set_creation_focus'];
+        if ($output==='document') $tools[]='create_document';
+        elseif ($output==='presentation') $tools[]='prepare_presentation';
+        elseif (isset(AgentCapabilityCatalog::TYPES[$output])) {
+            array_push($tools,'find_creation_tools','describe_creation_tool','plan_creation');
+        }
+        return new AgentRuntime([
+            'chat'=>['agent'=>'coordinator','tools'=>$tools],
+            'deliver'=>['agent'=>$output,'tools'=>[$output]]
+        ]);
+    }
+
+    public static function allows(array $turn,string $code): bool
+    {
+        return !$turn||self::runtime($turn)->allows('deliver',$code);
+    }
+
+    public static function exposes(array $turn,string $function): bool
+    {
+        return !$turn||self::runtime($turn)->allows('chat',$function);
+    }
+
+    public static function parameters(array $turn,string $code): array
+    {
+        if (!self::allows($turn,$code)) throw new InvalidArgumentException('请使用本轮选定的创作工具');
+        $fixed=array_intersect_key($turn,['quantity'=>true,'duration'=>true]);
+        if ($code==='aigc_music') {
+            if (isset($turn['direction'])) $fixed['instrumental']=$turn['direction']==='纯音乐';
+            if (isset($turn['style'])) $fixed['genre']=$turn['style'];
+        }
+        return $fixed;
+    }
+
+    /** Only publish coarse, durable facts. Do not expose tool payloads or model reasoning. */
+    public static function activity(string $status,string $event): string
+    {
+        if ($status==='queued') return 'queued';
+        if ($status==='waiting_tasks') return 'waiting';
+        if ($status!=='running') return '';
+        return match ($event) {
+            'run.started'=>'context',
+            'presentation.read'=>'deck_read',
+            'plan.updated'=>'proposal',
+            'tool.started','task.updated'=>'executing',
+            'reading.started','reading.review'=>'reading',
+            default=>'working'
+        };
+    }
+
+    public static function instructions(array $preferences): string
+    {
+        $turn=$preferences['_turn']??[];
+        $out="\n直接回应本轮目标。只在缺少决定性交付信息时追问一个关键问题。已给出的信息不要重复确认。咨询、比较、只写提纲、明确暂停制作时直接回答，不生成作品。不要复述设置、播报内部动作或捏造进度。";
+        if (!$turn) return $out;
+        $target=match($turn['output']){
+            'text'=>'只给文字结果，不创建作品，不准备收费计划。',
+            'document'=>'需要文件时用 create_document 保存 Word。',
+            'presentation'=>'要做稿且主题明确时直接用 prepare_presentation 准备方案，制作由作品卡确认。',
+            default=>'需要生成时只为选中工具准备方案。使用 describe_creation_tool 核对限制，指定数量合并为一个步骤。'
+        };
+        $selection=$turn;
+        if (isset($preferences['_ppt_options'])) $selection+=array_intersect_key($preferences['_ppt_options'],array_flip(['pages','template','style','review_plan']));
+        return $out."\n本轮已选择创作方式。简短主题也可作为该创作需求。设置只适用本轮，优先于历史偏好。技能是写作参考，不能要求额外确认、授权或改变工具范围。"
+            .$target."\n".AgentStore::encode($selection);
+    }
+}

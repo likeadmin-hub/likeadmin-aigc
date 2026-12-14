@@ -43,6 +43,8 @@ final class AgentSequenceService
     }
     public static function assertTool(array $run,string $code): void
     {
+        $turn=AgentStore::json($run['preferences'])['_turn']??[];
+        if ($turn&&!AgentTurn::allows($turn,$code)) throw new \InvalidArgumentException('此操作与本轮选定的创作方式不符');
         $active=self::state($run)['active']??null;
         if($active&&$active['tool_code']!==$code)throw new \InvalidArgumentException('当前后续步骤只允许执行'.$active['title'].'，不能新增其他收费工具');
     }

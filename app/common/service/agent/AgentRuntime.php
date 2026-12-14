@@ -18,9 +18,15 @@ final class AgentRuntime
         return $this->routes[$stage]['agent']??null;
     }
 
+    /** Use the same capability declaration for discovery and execution. */
+    public function allows(string $stage,string $tool): bool
+    {
+        return in_array($tool,$this->routes[$stage]['tools']??[],true);
+    }
+
     public function authorize(string $stage,string $tool): void
     {
-        if (!in_array($tool,$this->routes[$stage]['tools']??[],true)) {
+        if (!$this->allows($stage,$tool)) {
             throw new InvalidArgumentException('当前任务不支持此操作');
         }
     }

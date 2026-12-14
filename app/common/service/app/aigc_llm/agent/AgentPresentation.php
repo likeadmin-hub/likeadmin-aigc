@@ -49,7 +49,8 @@ final class AgentPresentation
     public static function eligible(array $run): bool
     {
         $prefs = AgentStore::json($run['preferences']);
-        return !empty($prefs['_ppt_client']) && AgentWorkspaceScope::app() === 'aigc_llm'
+        return (empty($prefs['_turn'])||AgentTurn::allows($prefs['_turn'],'presentation'))
+            && !empty($prefs['_ppt_client']) && AgentWorkspaceScope::app() === 'aigc_llm'
             && empty($prefs['_workspace']) && empty($prefs['_sequence'])
             && empty(AgentStore::json($run['attachments'])) && mb_strlen($run['content']) <= 6000;
     }
@@ -66,6 +67,62 @@ final class AgentPresentation
         ]];
         return new AgentFunctionTool('prepare_presentation','为明确要求制作演示文稿的用户准备可确认的 PPT。仅准备方案，不提交生成。',$schema,
             static fn(array $args)=>self::prepare($run,$args),2);
+    }
+
+    /** Resolve only the latest proposal in the current topic. No model-supplied project IDs. */
+    public static function previous(array $run): ?string
+    {
+        $ids=array_diff(AgentTopicService::runIds($run)??[],[(int)$run['id']]);
+        if (!$ids) return null;
+        $rows=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where(['session_id'=>$run['session_id'],'status'=>'success'])->whereIn('id',array_values($ids))
+            ->field('preferences')->order('id','desc')->limit(32)->select()->toArray();
+        foreach ($rows as $row) {
+            $plan=AgentStore::json($row['preferences'])[self::KEY]??null;
+            if ($plan) return $plan['key']??null;
+        }
+        return null;
+    }
+
+    public static function reader(array $run,string $key): AgentFunctionTool
+    {
+        $schema=['type'=>'object','additionalProperties'=>false,'properties'=>[
+            'page'=>['type'=>'integer','minimum'=>1,'description'=>'起始页码，默认第一页'],
+            'revision'=>['type'=>'integer','minimum'=>0,'description'=>'翻页时带上首次读取的版本号']
+        ]];
+        return new AgentFunctionTool('read_presentation','读取本话题最近一份已保存演示文稿的页面文字和图表数据摘要，不含图片内容和未保存编辑。',$schema,
+            static function(array $args)use($run,$key){
+                $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+                self::access($t,$u);
+                $book=self::book($run,['key'=>$key]);
+                if (!$book||!empty($book['delete_time'])) throw new InvalidArgumentException('当前话题尚无可读取的已保存文稿');
+                $saved=Projects::book($t,$u,(int)$book['id']);
+                if (isset($args['revision']) && $args['revision']!==(int)$saved['revision'])
+                    throw new InvalidArgumentException('文稿已更新，请从第一页重新读取');
+                $data=self::excerpt($saved,(int)($args['page']??1));
+                AgentStore::event($run,'presentation.read',['revision'=>$data['revision'],'page'=>$args['page']??1]);
+                return $data;
+            },12);
+    }
+
+    public static function excerpt(array $book,int $page): array
+    {
+        $slides=$book['document']['slides']??[];
+        if ($page<1||$page>count($slides)) throw new InvalidArgumentException('该页尚未保存或页码超出范围');
+        $pages=[];
+        foreach (array_slice($slides,$page-1,6,true) as $i=>$slide) {
+            $parts=[];$images=0;
+            foreach ($slide['objects'] as $object) {
+                if (isset($object['text'])&&$object['text']!=='') $parts[]=$object['text'];
+                if (!empty($object['rows'])) $parts[]=AgentStore::encode($object['rows']);
+                if ($object['kind']==='image') $images++;
+            }
+            $text=implode("\n",$parts);
+            $pages[]=['page'=>$i+1,'text'=>mb_substr($text,0,1000),'truncated'=>mb_strlen($text)>1000,'images'=>$images];
+        }
+        $next=$page+count($pages);
+        return ['title'=>$book['title'],'revision'=>(int)$book['revision'],'total'=>count($slides),
+            'pages'=>$pages,'next_page'=>$next<=count($slides)?$next:null];
     }
 
     private static function access(int $t,int $u): void
