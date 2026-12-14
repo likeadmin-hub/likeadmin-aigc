@@ -901,3 +901,35 @@ foreach (['','预计东店120人进店36人成交，南店180人进店27人成�
 $swapped=['title'=>'转化率','evidence'=>'甲组到访50人，下单5人；乙组到访40人，下单0人。',
     'rows'=>[['组别','下单人数','到访人数','转化率（%）'],['甲组','5','50','10'],['乙组','0','40','0']]];
 check(empty(ArtDirection::evidence([$swapped],$swapped['evidence'],1)[0]['missing']),'alternate terms and column order with zero purchasers');
+
+$full='用工作坊看客流、练习改进动作。'.$stores.'不编造其他业绩。';
+$actual=['title'=>'两店数据与成交率表','summary'=>'东店成交率30%，南店成交率15%，相差15个百分点。','evidence'=>$stores,
+    'blocks'=>['东店：30%','南店：15%','相差15个百分点'],'rows'=>$byStore['rows']];
+$answers=['title'=>'答案：东店成交率','summary'=>'东店上周成交率为30%。','evidence'=>'上周东店120人进店36人成交',
+    'blocks'=>['36÷120＝30%','成交率：30%','分母是东店120名进店顾客']];
+$written=ArtDirection::evidence([$actual,$answers],$full,2);
+CreativeDirection::checkDraft($written,$full);
+check($written[0]['summary']===$actual['summary']&&$written[0]['rows']===$actual['rows']&&
+    empty($written[1]['missing'])&&$written[1]['blocks']===$answers['blocks']&&!CreativeDirection::unresolvedDraft($written,$full),
+    'do not swallow punctuation into a group name and verify compound rate statements from the complete request');
+$stopped=$actual;
+$stopped['missing']=true;
+$stopped['summary']='东店成交率[XX]，南店成交率[XX]，相差[XX]。';
+$stopped['rows'][1][3]='';
+$stopped['blocks']=['东店：[XX]','南店：15%','相差[XX]'];
+$ctx=['plan'=>[$stopped],'copy_stops'=>[1],'facts'=>$full];
+$view=CreativeDirection::recheck($ctx);
+check($view['plan'][0]['rows']===$actual['rows']&&$view['plan'][0]['summary']===$actual['summary']&&
+    $view['plan'][0]['blocks']===$actual['blocks']&&!empty($view['plan'][0]['recalculated'])&&empty($view['plan'][0]['missing'])
+    &&$ctx['plan'][0]['rows'][1][3]==='','read-only recovery of an unapproved, previously blocked draft');
+foreach ([$ctx['plan'],[],[['recalculated'=>true,'rows'=>[]]]] as $old) {
+    try { CreativeDirection::recheck($ctx,$old); check(false,'must refresh after recomputation'); }
+    catch (InvalidArgumentException $e) { check(str_contains($e->getMessage(),'刷新'),'stale or forged approval cannot restore a hidden table'); }
+}
+check(CreativeDirection::recheck($ctx,$view['plan'])===$view,'approval recomputes the displayed values from owned facts');
+foreach ([['active_update'=>true],['replan'=>true],['facts'=>'模板。'.$full],['facts'=>'数据来源不明']] as $override)
+    check(CreativeDirection::recheck($override+$ctx)===($override+$ctx),'never replace a manual change or intentional gap');
+$ambiguous=$stopped;
+$ambiguous['blocks']=['投诉率[XX]','东店比南店低[XX]','南店：36÷120＝[XX]','东店本月成交率为[XX]'];
+$unsafe=CreativeDirection::recheck(['plan'=>[$ambiguous]]+$ctx);
+check(!empty($unsafe['plan'][0]['missing'])&&$unsafe['plan'][0]['blocks']===$ambiguous['blocks'],'reject unrelated KPI, date, polarity and denominator');

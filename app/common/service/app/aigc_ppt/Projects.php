@@ -32,6 +32,7 @@ final class Projects
     public static function info(array $b,array $r): array
     {
         $c=$r['context']??[];
+        if (($r['state']??'')==='await_plan'&&!empty($c['copy_stops'])) $c=CreativeDirection::recheck($c);
         $pending=self::inbox($b,$r);
         $activity='';
         if (!empty($c['uncertain'])) $activity='uncertain';
@@ -559,6 +560,7 @@ final class Projects
                     unset($ctx['question']);
                     self::advance($b,$r,'plan',$ctx);
                 } elseif ($action==='approve_plan'&&$state==='await_plan') {
+                    $ctx=CreativeDirection::recheck($ctx,is_array($p['plan']??null)?$p['plan']:[]);
                     $ctx['plan']=self::editedPlan($ctx,$p);
                     CreativeDirection::approveDraft($ctx['plan'],$ctx['copy_stops']??[]);
                     unset($ctx['copy_stops']);

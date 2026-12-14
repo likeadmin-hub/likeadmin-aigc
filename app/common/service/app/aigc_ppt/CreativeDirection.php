@@ -143,6 +143,30 @@ TEXT;
         return compact('concepts','choice','direction','frames','scenes');
     }
 
+    /** Re-evaluate only stopped, unapproved machine-generated drafts. Do not
+     * change the database on a read. An older client must see the corrected
+     * cells before its approval can advance the run. */
+    public static function recheck(array $c,?array $submitted=null): array
+    {
+        if (empty($c['copy_stops'])||!empty($c['replan'])||!empty($c['active_update'])||empty($c['facts'])) return $c;
+        $changed=[];
+        foreach ($c['copy_stops'] as $n) {
+            $i=$n-1;
+            if (!isset($c['plan'][$i])||!ConversionEvidence::repair($c['plan'][$i],$c['facts'])) continue;
+            $entry=$c['plan'][$i];
+            if ($submitted!==null&&(($submitted[$i]['recalculated']??null)!==true||
+                ($submitted[$i]['rows']??[])!==($entry['rows']??[]))) throw new InvalidArgumentException('大纲已重新核算，请刷新后查看最新数据');
+            if (empty($entry['missing'])) {
+                $changed[]=$n;
+                $c['warnings']=array_values(array_diff($c['warnings']??[],['第'.$n.'页有数字缺少可核对的来源，请检查表格、正文与备注。']));
+            }
+        }
+        if ($changed) {
+            $c['warnings'][]='已根据原始人数重新核算第'.implode('、',$changed).'页的成交率或转化率。';
+        }
+        return $c;
+    }
+
     /** Only stop on an actual unresolved field in generated, user-editable copy.
      * User-supplied exercises, blank templates and quoted placeholders remain unchanged. */
     public static function unresolvedDraft(array $plan,string $facts): array
@@ -175,6 +199,7 @@ TEXT;
         if (preg_match('/模板|範本|占位|佔位|待填|留空|填空|\[XX\]|\btemplate\b/iu',$facts)||Deck::hasUnfilledSlot($facts)) return [];
         $changes=[];
         foreach ($plan as $i=>&$page) {
+            if (ConversionEvidence::repair($page,$facts)) $changes[$i+1][]='根据原始人数重新核算比例';
             if (!empty($page['worksheet'])&&$page['blocks']===$page['rows'][0]) {
                 $page['blocks']=[];
                 $changes[$i+1][]='保留可填写的表格，合并重复表头';
