@@ -112,12 +112,12 @@ final class AgentTurn
     public static function instructions(array $preferences): string
     {
         $turn=$preferences['_turn']??[];
-        $out="\n直接回应本轮目标。只在缺少决定性交付信息时追问一个关键问题。已给出的信息不要重复确认。咨询、比较、只写提纲、明确暂停制作时直接回答，不生成作品。不要复述设置、播报内部动作或捏造进度。";
+        $out="\n直接回应本轮目标。简单问题用一两句话回答。只在缺少决定性交付信息时追问一个关键问题，问完即停，不预演后续服务。要求几条建议就给几条短建议，不加开场或邀约。已给出的信息不要重复确认。咨询、比较、只写提纲、明确暂停制作时直接回答，不生成作品。不要复述设置、播报内部动作或捏造进度。";
         if (!$turn) return $out;
         $target=match($turn['output']){
             'text'=>'只给文字结果，不创建作品，不准备收费计划。',
             'document'=>'需要文件时用 create_document 保存 Word。',
-            'presentation'=>'要做稿且主题明确时直接用 prepare_presentation 准备方案，制作由作品卡确认。',
+            'presentation'=>'要做稿且主题明确时直接用 prepare_presentation 准备方案，制作由作品卡确认。采用已指定页数，封面也计入总数。approach 只概括叙事重点，不逐页列举，不推断材料未说明的原因。',
             default=>'需要生成时只为选中工具准备方案。使用 describe_creation_tool 核对限制，指定数量合并为一个步骤。'
         };
         $selection=$turn;

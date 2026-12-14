@@ -65,6 +65,11 @@ final class AgentPresentation
             'outline_first'=>['type'=>'boolean','description'=>'是否要求先确认大纲'],
             'context'=>['type'=>'string','description'=>'仅在接续同一话题时补充前文已确认的资料和要求，不重复本轮原话','maxLength'=>1200],
         ]];
+        $count=AgentStore::json($run['preferences'])['_ppt_options']['pages']??0;
+        if ($count>0) {
+            $schema['properties']['pages']['enum']=[(int)$count];
+            $schema['properties']['pages']['description']="本轮固定共 {$count} 页，包含封面。";
+        }
         return new AgentFunctionTool('prepare_presentation','为明确要求制作演示文稿的用户准备可确认的 PPT。仅准备方案，不提交生成。',$schema,
             static fn(array $args)=>self::prepare($run,$args),2);
     }
@@ -155,7 +160,9 @@ final class AgentPresentation
         $prompt=self::prompt($run,$context);
         if (mb_strlen($context)>1200||mb_strlen($prompt)>6000) throw new InvalidArgumentException('演示文稿资料过长，请先精简');
         $approach=trim((string)($args['approach']??''));
+        if (!empty(AgentStore::json($run['preferences'])['_turn'])&&preg_match('/(?:第|每|一|两|二|三|四|五|六|七|八|九|十|[0-9])\s*页|(?:slide|page)\s*\d/iu',$approach)) $approach='';
         if (mb_strlen($approach)>90||preg_match('/[\r\n]|已(?:经)?(?:生成|创建|提交|完成|开始)|已扣|已收费|正在(?:生成|制作)/u',$approach)) $approach='';
+        if ($pages!==(int)($args['pages']??0)&&!empty(AgentStore::json($run['preferences'])['_turn'])) $approach='';
         $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($options['review_plan'])||!empty($args['outline_first']),'approach'=>$approach];
         return Db::transaction(static function()use($t,$u,$run,$data){
             $row=AgentStore::owner('run',$t,$u)->where('id',$run['id'])->lock(true)->find();
@@ -205,6 +212,10 @@ final class AgentPresentation
         $receipt=json_decode((string)($result['content']??''),true);
         if (!$plan||!is_array($receipt)||($receipt['title']??null)!==$plan['title']||
             ($receipt['pages']??null)!==$plan['pages']) return null;
+        $fixed=AgentStore::json($run['preferences'])['_ppt_options']['pages']??0;
+        if ($fixed && ((int)$plan['pages']!==$fixed||empty($plan['approach']))) {
+            return "确认后，我会按选定的 {$fixed} 页制作这份演示文稿。";
+        }
         return !empty($plan['approach'])?$plan['approach']:'确认下方方案后，我会按这次的要求制作演示文稿。';
     }
 
