@@ -187,4 +187,3 @@ foreach (['ok','failed','canceled'] as $outcome) {
 }
 try {$engine->authorize('scan','write_index');throw new RuntimeException('undeclared write');}
 catch (InvalidArgumentException) {expectTask(true,'read ability cannot write a derived index');}
-
