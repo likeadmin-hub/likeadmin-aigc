@@ -1,0 +1,58 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_ppt;
+
+use think\facade\Db;
+
+/** Derive the agent status from the same durable events, policy and revision used by Studio. */
+final class PresentationProgress
+{
+    public static function observe(int $t,int $u,array $book): array
+    {
+        $row=Db::name(Projects::RUN)->where(Projects::owner($t,$u)+
+            ['project_id'=>$book['id'],'id'=>$book['active_run']])->field('id,state,step,context,events,policy')->find();
+        if (!$row) return ['state'=>'unavailable','phase'=>'unavailable'];
+        $ctx=json_decode($row['context'],true,64,JSON_THROW_ON_ERROR);
+        $policy=json_decode($row['policy'],true,64,JSON_THROW_ON_ERROR);
+        return self::describe($book,$row,$ctx,$policy,json_decode($row['events'],true,64,JSON_THROW_ON_ERROR));
+    }
+
+    public static function describe(array $b,array $row,array $ctx,array $policy,array $events): array
+    {
+        $rev=(int)$b['revision'];
+        $q=$ctx['quality']??[];
+        if ((int)($q['revision']??-1)!==$rev) $q=[];
+        $metrics=$q['benchmark']??[];
+        $total=(int)($policy['pages']??0);
+        $written=(int)$b['page_count'];
+        $audit=!empty($policy['auto_review']);
+        $reviewed=(int)($metrics['reviewed']??0);
+        $missed=!empty($q['review_interrupted'])||!empty($metrics['review_interrupted'])||!empty($metrics['deferred']);
+        $incomplete=$audit&&($missed||$reviewed!==$written);
+        $issues=!empty($q['unresolved'])||!empty($q['issues'])||!empty($metrics['unfinished_copy'])
+            ||!empty($metrics['missing_media'])||!empty($metrics['overflow']);
+        $verified=$written>0&&$total===$written&&!empty($q['measured'])&&($metrics['pages']??-1)===$written
+            &&array_key_exists('overflow',$metrics)&&$metrics['overflow']===0&&!$issues&&!$incomplete;
+        $phase=$row['state'];
+        $state=match ($phase) {
+            'await_plan','await_answer','proposal'=>'waiting',
+            'paused','failed','canceled'=>$phase,
+            'proof','verify','reflow','jury','review'=>'checking',
+            'done'=>$issues||$incomplete?'attention':($verified?'delivered':'draft'),
+            default=>in_array($phase,Projects::ACTIVE,true)?'running':'attention'
+        };
+        $timeline=[];
+        foreach (array_slice($events,-40) as $e) {
+            $timeline[]=['seq'=>(int)($e['seq']??0),'phase'=>(string)($e['stage']??''),
+                'time'=>(int)($e['time']??0),'completed'=>(int)($e['pages']??0),'revision'=>(int)($e['revision']??0)];
+        }
+        return ['state'=>$state,'phase'=>$phase,'run_id'=>(int)$row['id'],'seq'=>(int)$row['step'],
+            'artifact_id'=>(int)$b['id'],'revision'=>$rev,'verified_revision'=>$verified?$rev:null,
+            'total'=>$total,'completed'=>$written,'timeline'=>$timeline,'uncertain'=>!empty($ctx['uncertain'])||!empty($ctx['reconcile']['pending']),
+            'guide_from'=>WorkPlan::fromPage(['state'=>$phase,'policy'=>$policy,'context'=>$ctx]),
+            'quality'=>['measured'=>!empty($q['measured']),'auto_review'=>$audit,'reviewed'=>$reviewed,
+                'interrupted'=>$missed,'unfinished'=>array_values($metrics['unfinished_copy']??[]),
+                'missing_media'=>array_values($metrics['missing_media']??[]),'overflow'=>$metrics['overflow']??null,
+                'repairs'=>(int)($q['repaired']??0)]];
+    }
+}

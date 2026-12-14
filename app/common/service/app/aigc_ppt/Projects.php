@@ -189,6 +189,11 @@ final class Projects
             $estimateAction='edit_image';
         }
         $estimate=!empty($p['finish_locally'])?['total_user_price'=>0,'total_tenant_cost'=>0]:ModelPolicy::estimate($p,$pages,$images,$estimateAction);
+        if ($action==='create'&&isset($input['creation_limit'])) {
+            if (!is_numeric($input['creation_limit'])||$input['creation_limit']<=0)
+                throw new InvalidArgumentException('任务限额无效');
+            $p['max_user_points']=min($p['max_user_points'],(float)$input['creation_limit']);
+        }
         $p['estimate_points']=$estimate['total_user_price'];
         if ($estimate['total_user_price']>$p['max_user_points']) throw new InvalidArgumentException('预计消耗超过单稿上限，请减少页数或图片数量');
         if ($p['collaboration']) $p['conversation_cap']=$estimate['total_user_price'];

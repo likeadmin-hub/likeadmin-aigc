@@ -208,8 +208,8 @@ class MarketTextModelRuntimeService
         $modelConfig = self::modelConfig($params);
         $maxTokens = self::resolveMaxTokens($model, $modelConfig, !empty($params['_use_provider_output_budget']));
         $generationParams = self::generationParams($model, $modelConfig);
-        if (!empty($params['_strict_output_budget']) && ($params['source_app_code'] ?? '') === 'aigc_ppt') {
-            // Keep the explicit PPT output ceiling authoritative over market metadata aliases.
+        if (!empty($params['_strict_output_budget']) && in_array($params['source_app_code'] ?? '', ['aigc_ppt','aigc_llm'], true)) {
+            // Keep the explicit application output ceiling authoritative over market metadata aliases.
             $generationParams = array_diff_key($generationParams, self::OUTPUT_TOKEN_PARAMS);
         }
         if($executionPolicy!==null)$generationParams=$executionPolicy->generationParams($model,$generationParams);

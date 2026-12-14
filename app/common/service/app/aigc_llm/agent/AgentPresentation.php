@@ -30,11 +30,14 @@ final class AgentPresentation
     public static function options(int $t,int $u,$input): array
     {
         self::access($t,$u);
-        if (!is_array($input)||array_diff(array_keys($input),['template','pages','review_plan','asset_ids']))
+        if (!is_array($input)||array_diff(array_keys($input),['template','pages','review_plan','asset_ids','auto_review']))
             throw new InvalidArgumentException('演示文稿选项无效');
         $template=$input['template']??'';
         $pages=$input['pages']??0;
         $review=$input['review_plan']??false;
+        if (array_key_exists('auto_review',$input)&&!is_bool($input['auto_review'])) throw new InvalidArgumentException('审稿设置无效');
+        if (!empty($input['auto_review'])&&!Projects::config($t)['auto_review_ready'])
+            throw new InvalidArgumentException('自动审稿暂不可用，请取消自动审稿或检查模型与渲染环境');
         $ids=$input['asset_ids']??[];
         if (!is_string($template)||($template!==''&&!isset(self::STYLES[$template]))
             ||!is_int($pages)||$pages<0||($pages&&$pages>Projects::config($t)['max_pages'])
@@ -43,7 +46,7 @@ final class AgentPresentation
         foreach ($ids as $id) if (!is_int($id)||$id<=0) throw new InvalidArgumentException('资料编号无效');
         $ids=array_values(array_unique($ids));
         Assets::owned($t,$u,$ids);
-        return ['style'=>self::STYLES[$template]??'','template'=>$template,'pages'=>$pages,'review_plan'=>$review,'asset_ids'=>$ids];
+        return ['style'=>self::STYLES[$template]??'','template'=>$template,'pages'=>$pages,'review_plan'=>$review,'asset_ids'=>$ids]+array_intersect_key($input,['auto_review'=>true]);
     }
 
     public static function eligible(array $run): bool
@@ -212,7 +215,7 @@ final class AgentPresentation
         $options=$prefs['_ppt_options']??[];
         if (!empty($options['pages'])) $plan['pages']=$options['pages'];
         if (!empty($options['review_plan'])) $plan['review_plan']=true;
-        return $plan+array_intersect_key($options,array_flip(['template','asset_ids','style']));
+        return $plan+array_intersect_key($options,array_flip(['template','asset_ids','style','auto_review']));
     }
 
     public static function prepared(array $run): bool
@@ -264,12 +267,78 @@ final class AgentPresentation
         if (!empty($book['delete_time'])) return null;
         $out=['title'=>$book['title']??$plan['title'],'pages'=>$plan['pages'],'review_plan'=>$plan['review_plan'],
             'project_id'=>(int)($book['id']??0),'revision'=>(int)($book['revision']??0),'written'=>(int)($book['page_count']??0)];
+        $out['auto_review']=!empty($plan['auto_review']);
         if (!empty($plan['template'])) $out['template']=$plan['template'];
         if (!empty($plan['asset_ids'])) $out['source_count']=count($plan['asset_ids']);
         if (!empty($book['cover'])) $out['cover']=json_decode($book['cover'],true);
         if (!$book) $out['context']=$plan['context'];
         else $out['state']=Db::name(Projects::RUN)->where(Projects::owner((int)$run['tenant_id'],(int)$run['user_id'])+
             ['project_id'=>$book['id'],'id'=>$book['active_run']])->value('state')?:'done';
+        return $out;
+    }
+
+    /** Owned, versioned adapter to the existing studio command log. No paid action is accepted. */
+    public static function command(int $t,int $u,array $data): array
+    {
+        self::access($t,$u);
+        $id=(int)($data['run_id']??0);
+        AgentWorkspaceScope::assertRun($t,$u,$id);
+        $action=$data['action']??'';
+        if (!in_array($action,['guide','steer','cancel'],true)||!is_string($data['instruction']??''))
+            throw new InvalidArgumentException('操作无效');
+        $instruction=trim($data['instruction']??'');
+        if ($action!=='cancel'&&($instruction===''||mb_strlen($instruction)>500)) throw new InvalidArgumentException('补充要求需为 1 到 500 字');
+        if ($instruction!=='') {
+            foreach (\app\common\model\app\aigc_llm\AigcLlmSensitiveWord::where(['tenant_id'=>$t,'status'=>1])->column('word') as $word)
+                if ($word!==''&&mb_stripos($instruction,$word)!==false) throw new InvalidArgumentException('内容包含不允许的词语，请调整后重试');
+        }
+        $key=$data['command_id']??'';
+        if (!is_string($key)) throw new InvalidArgumentException('操作标识无效');
+        $identity=\app\common\service\agent\AgentTask::command($id,$key,$data);
+        Db::transaction(static function()use($t,$u,$id,$action,$instruction,$identity,$data){
+            $run=AgentStore::owner('run',$t,$u)->where('id',$id)->lock(true)->find();
+            if (!$run||!self::eligible($run)||!self::prepared($run)||$run['status']!=='success'||
+                (int)$run['session_id']!==(int)($data['session_id']??0)) throw new InvalidArgumentException('会话不匹配');
+            $link=self::book($run,self::plan($run));
+            if (!$link||!empty($link['delete_time'])) throw new InvalidArgumentException('项目不存在或无权访问');
+            $book=Projects::book($t,$u,(int)$link['id'],true);
+            $native=Projects::run($book,true);
+            $commands=AgentStore::owner('event',$t,$u)->where(['run_id'=>$id,'event_type'=>'task.command'])->order('id')->column('payload');
+            foreach ($commands as $json) {
+                $receipt=AgentStore::json($json);
+                if ($receipt['key']!==$identity['key']) continue;
+                if (!hash_equals($receipt['digest'],$identity['digest'])) throw new InvalidArgumentException('请求标识重复');
+                return;
+            }
+            if ((int)($data['plan_version']??0)!==1+count($commands)||(int)($data['revision']??-1)!==(int)$book['revision']
+                ||(int)($data['child_id']??0)!==(int)$book['active_run']||empty($native))
+                throw new InvalidArgumentException('文稿版本已变化，请刷新后重试');
+            $payload=['action'=>$action,'command_id'=>$identity['key'],'project_id'=>$book['id'],'run_id'=>$book['active_run'],
+                'base_revision'=>$book['revision'],'expected_state'=>$native['state'],'instruction'=>$instruction,'from_page'=>(int)($data['from_page']??0)];
+            Projects::command($t,$u,$payload,[$action]);
+            AgentStore::event($run,'task.command',$identity+['action'=>$action,'child_id'=>(int)$native['id'],
+                'version'=>2+count($commands),'revision'=>(int)$book['revision']]);
+        });
+        return AgentExecutionService::detail($t,$u,$id);
+    }
+
+    public static function snapshot(array $run,array $card): array
+    {
+        $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+        $project=(int)$card['project_id'];
+        $child=['state'=>'confirmation','total'=>$card['pages']];
+        $links=['aigc_llm_agent_run'=>[(int)$run['id']]];
+        if ($project) {
+            $book=self::book($run,self::plan($run));
+            if (!$book||!empty($book['delete_time'])) return ['state'=>'unavailable'];
+            $child=\app\common\service\app\aigc_ppt\PresentationProgress::observe($t,$u,$book);
+            $links[Projects::RUN]=Db::name(Projects::RUN)->where(Projects::owner($t,$u)+['project_id'=>$project])->column('id');
+            $run['plan_version']=1+AgentStore::owner('event',$t,$u)->where(['run_id'=>$run['id'],'event_type'=>'task.command'])->count();
+        }
+        $out=\app\common\service\agent\AgentTask::snapshot($run,$child);
+        $out['charges']=\app\common\service\agent\TaskCharges::read($t,$u,$links);
+        $out['quality']=$child['quality']??null;
+        $out['guide_from']=$child['guide_from']??0;
         return $out;
     }
 
@@ -300,9 +369,17 @@ final class AgentPresentation
             $payload=['prompt'=>self::prompt($current,$plan['context']),
                 'style'=>$plan['style']??'','asset_ids'=>$plan['asset_ids']??[],
                 'request_key'=>$plan['key'],'pages'=>$plan['pages'],'images'=>$plan['images'],'review_plan'=>$plan['review_plan']];
+            if (isset($plan['auto_review'])) $payload['auto_review']=$plan['auto_review'];
+            $prefs=AgentStore::json($current['preferences']);
+            if (isset($prefs['_pilot_limit'])) {
+                $ledger=\app\common\service\agent\TaskCharges::read($t,$u,['aigc_llm_agent_run'=>[(int)$id]]);
+                $payload['creation_limit']=\app\common\service\agent\TaskCharges::remaining($ledger,(float)$prefs['_pilot_limit']);
+            }
             if (!$create) return Projects::quote($t,$u,$payload);
             $result=Projects::create($t,$u,$payload+['quote_id'=>$input['quote_id']]);
             Db::name(Projects::BOOK)->where(Projects::owner($t,$u)+['id'=>$result['id'],'request_key'=>$plan['key']])->update(['title'=>$plan['title']]);
+            AgentStore::event($current,'task.linked',['kind'=>'presentation','artifact_id'=>(int)$result['id'],
+                'child_id'=>(int)$result['run_id'],'plan_version'=>1]);
             $result['title']=$plan['title'];
             return $result;
         });

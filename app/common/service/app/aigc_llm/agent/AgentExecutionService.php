@@ -53,6 +53,13 @@ final class AgentExecutionService
         if(isset($preferences['_ppt_options']))$identity[]=['presentation_options'=>$preferences['_ppt_options']];
         if(isset($turn))$identity[]=['creation_intent'=>$turn];
         if($projectReferences)$identity[]=['project_references'=>$projectReferences];
+        if (array_key_exists('pilot_limit',$params)) {
+            if (empty($preferences['_ppt_client'])||$attachments||$subjectIds||$projectReferences||
+                ($preferences['mode']??'ask')!=='ask'||!is_int($params['pilot_limit'])||$params['pilot_limit']<1||$params['pilot_limit']>10000)
+                throw new \InvalidArgumentException('限额试点仅支持先确认模式的文字请求');
+            $preferences['_pilot_limit']=$params['pilot_limit'];
+            $identity[]=['pilot_limit'=>$params['pilot_limit']];
+        }
         $hash=hash('sha256',AgentStore::encode($identity));
         $existing=AgentStore::owner('run',$tenant,$user)->where('request_id',$requestId)->find();
         if($existing){if($existing['payload_hash']!==$hash)throw new \InvalidArgumentException('同一请求标识不能提交不同内容');self::assertSubmission($existing,$submissionHash);return self::detail($tenant,$user,(int)$existing['id']);}
@@ -146,6 +153,16 @@ final class AgentExecutionService
             $event=AgentStore::owner('event',$tenant,$user)->where('run_id',$id)->order('id','desc')->value('event_type');
             $out['activity']=AgentTurn::activity($run['status'],(string)$event);
         }
+        if (!empty($preferences['_ppt_client'])||AgentWorkspaceScope::app()==='aigc_canvas') {
+            $out['task']=\app\common\service\agent\AgentTask::snapshot($run);
+            if (isset($out['presentation'])) {
+                try { $out['task']=AgentPresentation::snapshot($run,$out['presentation']); }
+                catch (\Throwable $e) {
+                    \think\facade\Log::warning('Task observation unavailable for '.(int)$id.' '.get_class($e));
+                    $out['task']['state']='unavailable';
+                }
+            }
+        }
         $out['mode']=$preferences['mode']??'ask';
         $out['confirmation_reason']=$run['status']==='awaiting_confirmation'&&$out['mode']==='auto'
             ? (AgentStore::requiresConfirmation($preferences,(float)$out['estimated_points'])?'budget_exceeded':'plan_changed') : '';
@@ -194,6 +211,7 @@ final class AgentExecutionService
             if(!AigcLlmSession::where(['id'=>$snapshot['session_id'],'tenant_id'=>$tenant,'user_id'=>$user,'delete_time'=>0])->lock(true)->find())throw new \InvalidArgumentException('会话不存在');
             $run=AgentStore::owner('run',$tenant,$user)->where('id',$id)->lock(true)->find();
             if(!$run||$hash===''||!hash_equals($run['approval_hash'],$hash))throw new \InvalidArgumentException('方案已变更，请查看最新方案');
+            if(isset(AgentStore::json($run['preferences'])['_pilot_limit']))throw new \InvalidArgumentException('限额试点仅允许查看媒体方案');
             if($run['phase']==='tools'&&in_array($run['status'],['queued','running','waiting_tasks','success','partial_success'],true))return;
             if($run['status']!=='awaiting_confirmation')throw new \InvalidArgumentException('此方案不能执行');
             AgentStore::update($run,['phase'=>'tools','status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
@@ -386,7 +404,7 @@ final class AgentExecutionService
             self::checkpoint($run);
             $topicContent=AgentStore::encode(['current_request'=>$run['content'],'has_new_attachments'=>!empty(AgentStore::json($run['attachments'])),'topics'=>$candidates]);
             MarketNeuronProvider::fitContext([['role'=>'user','content'=>$topicContent]],AgentTopicService::instructions(),[],$inputBudget);
-            $result=MarketTextModelRuntimeService::generate((int)$run['tenant_id'],(int)$run['user_id'],[
+            $result=AgentTextAdmission::generate($run,[
                 'content'=>$topicContent,
                 'system_prompt'=>AgentTopicService::instructions(),'model_selection'=>$preferences['models']['text'],
                 'app_code'=>AgentWorkspaceScope::app(),'source_app_code'=>AgentWorkspaceScope::app(),'business_table'=>'aigc_llm_agent_run','business_id'=>$run['id'],'action_code'=>'agent_chat',
@@ -442,7 +460,7 @@ final class AgentExecutionService
             foreach($params['messages'] as $message)foreach(is_array($message['content'])?$message['content']:[] as $block)if(($block['type']??'')==='image_url')$params['requires_vision']=true;
             MarketNeuronProvider::fitContext($params['messages'],$params['system_prompt'],$params['tools'],$inputBudget);
             $text='';$last=0.;
-            try{$result=MarketTextModelRuntimeService::generate((int)$run['tenant_id'],(int)$run['user_id'],$params+['app_code'=>AgentWorkspaceScope::app(),'source_app_code'=>AgentWorkspaceScope::app(),'business_table'=>'aigc_llm_agent_run','business_id'=>$run['id'],'action_code'=>'agent_chat'],function(string $event,array $data)use($run,&$stageText,&$text,&$last,$scoped){
+            try{$result=AgentTextAdmission::generate($run,$params+['app_code'=>AgentWorkspaceScope::app(),'source_app_code'=>AgentWorkspaceScope::app(),'business_table'=>'aigc_llm_agent_run','business_id'=>$run['id'],'action_code'=>'agent_chat'],function(string $event,array $data)use($run,&$stageText,&$text,&$last,$scoped){
                 if($event!=='delta')return;
                 $text.=(string)($data['delta']??'');
                 // Hold short preambles until we know if this turn is just calling a tool.
