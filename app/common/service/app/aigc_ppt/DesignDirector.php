@@ -369,6 +369,7 @@ final class DesignDirector
         if ($small<2||count($centers)>5||$bottom<240||abs($bottom-$row)>75) return 0;
         asort($centers,SORT_NUMERIC);
         $xs=array_values($centers);
+        $size=min(32,(int)floor(max(array_column($slide['objects'],'fontSize')?:[0])/1.65));
         $top=max($bottom+20,$row);
         if ($top>574) return 0;
         $trial=$slide;
@@ -378,7 +379,7 @@ final class DesignDirector
             $o=$slide['objects'][$i];
             if (2*$half<$o['box'][2]||$o['box'][3]>100) return 0;
             $o['box']=[$center-$half,$top,2*$half,100];
-            $o['fontSize']=max(32,$o['fontSize']??28);
+            $o['fontSize']=max($size,$o['fontSize']??28);
             ArtDirection::fitText($o);
             if ($o['fontSize']<max(26,$slide['objects'][$i]['fontSize']??28)) return 0;
             $trial['objects'][$i]=$o;
