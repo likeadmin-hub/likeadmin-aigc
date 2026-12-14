@@ -661,7 +661,10 @@ try {Projects::quote($t,$u,['action'=>'collaborate']+$question);throw new Runtim
 catch(InvalidArgumentException) { expectTurn(true,'do not reroute ordinary collaboration'); }
 
 // The same connection shadows all Agent tables used in this test. No real chat, queue or payment.
-class PresentationChatConfig { public static function config(int $t):array { return ['status'=>1]; } }
+class PresentationChatConfig {
+    public static function config(int $t):array { return ['status'=>1]; }
+    public static function executionConfig(int $t):array { return self::config($t); }
+}
 if(!class_alias(PresentationChatConfig::class,'app\common\service\app\aigc_llm\AigcLlmService')) throw new RuntimeException('Unable to isolate chat configuration');
 Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_session (id INT PRIMARY KEY,tenant_id INT,user_id INT,workspace_key VARCHAR(50),delete_time INT DEFAULT 0)");
 Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_run (id INT PRIMARY KEY,tenant_id INT,user_id INT,session_id INT,content TEXT,preferences TEXT,attachments TEXT,status VARCHAR(30),lease_token VARCHAR(40),cancel_requested INT,update_time INT DEFAULT 0,phase VARCHAR(30),message_id INT,reply TEXT,lease_until INT,next_run_time INT)");
