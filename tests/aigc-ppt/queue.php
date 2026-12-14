@@ -5,6 +5,7 @@ declare(strict_types=1);
 if (PHP_SAPI!=='cli' || !in_array('--local-temp-tables',$argv,true)) exit(2);
 use think\facade\Db;
 use app\common\service\app\aigc_ppt\{Projects,ModelPolicy,StudioWorker,Deck};
+use app\common\service\app\aigc_llm\agent\{AgentPresentation,AgentStore,AgentWorkspaceScope};
 chdir(dirname(__DIR__,2));
 require 'runtime-loader.php';
 (new AigcRuntimeApp(getcwd()))->initialize();
@@ -641,3 +642,47 @@ expectTurn(NoCharge::$adviceAction==='ppt_layout'&&end($row['conversation'])['de
     $row['revision']===$main['revision'],'opted-in design question uses the configured layout role without a write');
 try {Projects::quote($t,$u,['action'=>'collaborate']+$question);throw new RuntimeException('routed a write');}
 catch(InvalidArgumentException) { expectTurn(true,'do not reroute ordinary collaboration'); }
+
+// The same connection shadows all Agent tables used in this test. No real chat, queue or payment.
+class PresentationChatConfig { public static function config(int $t):array { return ['status'=>1]; } }
+if(!class_alias(PresentationChatConfig::class,'app\common\service\app\aigc_llm\AigcLlmService')) throw new RuntimeException('Unable to isolate chat configuration');
+Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_session (id INT PRIMARY KEY,tenant_id INT,user_id INT,workspace_key VARCHAR(50),delete_time INT DEFAULT 0)");
+Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_run (id INT PRIMARY KEY,tenant_id INT,user_id INT,session_id INT,content TEXT,preferences TEXT,attachments TEXT,status VARCHAR(30),lease_token VARCHAR(40),cancel_requested INT,update_time INT DEFAULT 0)");
+Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_step (id INT,tenant_id INT,user_id INT,run_id INT)");
+$home=['tenant_id'=>$t,'user_id'=>$u];
+Db::name('aigc_llm_session')->insert($home+['id'=>71,'workspace_key'=>'home']);
+$parent=$home+['id'=>91,'session_id'=>71,'status'=>'running','lease_token'=>'fixture','cancel_requested'=>0,
+    'preferences'=>Deck::encode(['_ppt_client'=>true]),'attachments'=>'[]','content'=>'给店长做两页汇报，不配图'];
+AgentStore::table('run')->insert($parent);
+$count=count(NoCharge::$jobs);
+$input=['agent_run_id'=>91];
+$deny=static function(callable $action,string $case){
+    try {$action();throw new RuntimeException('Unexpected success: '.$case);}
+    catch(InvalidArgumentException){expectTurn(true,$case);}
+};
+expectTurn(!AgentPresentation::eligible(['attachments'=>'[{}]']+$parent)&&!AgentPresentation::eligible(['preferences'=>'{}']+$parent),'preserve legacy and attachment workflows');
+expectTurn(!AgentWorkspaceScope::within(['app'=>'aigc_canvas','project_id'=>1,'page_id'=>'1'],fn()=>AgentPresentation::eligible($parent)),'canvas cannot request a PPT');
+$args=['title'=>'店长汇报','pages'=>2,'images'=>1];
+AgentPresentation::prepare($parent,$args);
+AgentPresentation::prepare($parent,$args);
+$deny(fn()=>AgentPresentation::dispatch($t,$u,$input,false),'no premature confirmation');
+AgentStore::update($parent,['status'=>'success']);
+$deny(fn()=>AgentPresentation::dispatch($t,$u+1,$input,false),'another user cannot quote');
+$deny(fn()=>AgentPresentation::dispatch($t+1,$u,$input,false),'another tenant cannot quote');
+$deny(fn()=>AgentPresentation::dispatch($t,$u,$input+['prompt'=>'changed'],false),'client cannot override the prompt');
+$quote=AgentPresentation::dispatch($t,$u,$input,false);
+expectTurn($quote['images']===0&&$quote['pages']===2&&count(NoCharge::$jobs)===$count,'PPT proposal uses original image constraint and queues nothing');
+$deny(fn()=>AgentPresentation::dispatch($t,$u,$input+['quote_id'=>str_repeat('a',32)],true),'reject a stale quote');
+$confirmed=$input+['quote_id'=>$quote['quote_id']];
+$book=AgentPresentation::dispatch($t,$u,$confirmed,true);
+$again=AgentPresentation::dispatch($t,$u,$confirmed,true);
+$card=AgentPresentation::view(AgentStore::run($t,$u,91));
+expectTurn($book['id']===$again['id']&&$card['project_id']===$book['id']&&$card['title']==='店长汇报'
+    &&!isset($card['key'])&&count(NoCharge::$jobs)===$count+1,'retry and reload retain one owned deck and a single job');
+AgentStore::table('run')->insert(['id'=>92]+$parent);
+AgentPresentation::prepare(['id'=>92]+$parent,$args);
+AgentStore::update(['id'=>92]+$parent,['status'=>'success']);
+AgentStore::table('run')->insert(['id'=>93]+$parent);
+$deny(fn()=>AgentPresentation::dispatch($t,$u,['agent_run_id'=>92],false),'cannot charge an obsolete unsubmitted proposal');
+Db::name('aigc_llm_session')->where('id',71)->update(['delete_time'=>time()]);
+$deny(fn()=>AgentPresentation::dispatch($t,$u,$confirmed,true),'deleted session cannot reopen a delegated project');

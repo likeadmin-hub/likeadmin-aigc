@@ -3,12 +3,14 @@ declare(strict_types=1);
 namespace app\api\controller\app\aigc_ppt;
 
 use app\common\service\app\aigc_ppt\Projects;
+use app\common\service\app\aigc_llm\agent\AgentPresentation;
 
 final class ProjectController extends StudioEndpoint
 {
     public function create()
     {
-        return $this->handle('POST',fn($t,$u,$p,$id)=>Projects::create($t,$u,$p));
+        return $this->handle('POST',fn($t,$u,$p,$id)=>array_key_exists('agent_run_id',$p)
+            ?AgentPresentation::dispatch($t,$u,$p,true):Projects::create($t,$u,$p));
     }
 
     public function detail()
