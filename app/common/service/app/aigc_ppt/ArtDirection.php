@@ -275,7 +275,7 @@ final class ArtDirection
     }
 
     /** Resolve references to the approved copy. Invalid geometry is returned to the designer. */
-    public static function compose(array $candidates,array $p,bool $photo,int $image=0,array $refs=[],?array $constraints=null): array
+    public static function compose(array $candidates,array $p,bool $photo,int $image=0,array $refs=[],?array $constraints=null,array &$reasons=[]): array
     {
         $best=null;$score=PHP_INT_MAX;$valid=[];
         foreach (array_slice($candidates,0,2) as $candidate) {
@@ -324,15 +324,23 @@ final class ArtDirection
                 } elseif ($kind!=='shape') continue;
                 $objects[]=$o;
             }
-            if ($pending||($p['rows']&&!$data)||($photo&&!$photoId)) continue;
+            if ($pending||($p['rows']&&!$data)||($photo&&!$photoId)) {
+                $missing=array_keys($pending);
+                if ($refs) $missing=array_keys(array_intersect($refs,$missing));
+                if ($p['rows']&&!$data) $missing[]='data';
+                if ($photo&&!$photoId) $missing[]='photo';
+                $reasons[]='缺失或越界的键 '.implode(', ',$missing);
+                continue;
+            }
             $notes=trim(($p['notes']?:$p['summary'])."\n".$p['evidence']);
             $slide=['slide_id'=>Deck::id(),'background'=>$background,'notes'=>$notes,'objects'=>$objects];
             try {
                 $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,[$image])['slides'][0];
-            } catch (\Throwable) { continue; }
+            } catch (\Throwable) { $reasons[]='形状或样式无效，去掉路径，只用有效文字、矩形和必要素材';continue; }
             $slide=Composition::fitGaps($slide);
             $warnings=self::inspect($slide);
-            if (Composition::obscured($slide)||($data&&!Composition::dataFits($slide))) continue;
+            if (Composition::obscured($slide)) { $reasons[]='重复不透明图层，请去掉重叠装饰';continue; }
+            if ($data&&!Composition::dataFits($slide)) { $reasons[]='data 空间不足，增加区域并移除装饰柱形';continue; }
             if ($constraints!==null) {
                 $repairs=DesignReview::style($slide,$constraints)+StudioCheck::repair($slide,$constraints);
                 $warnings=self::inspect($slide);

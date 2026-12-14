@@ -482,6 +482,7 @@ final class StudioWorker
                     if ($page['rows']) $layoutInput['data_rule']='数据由原生对象承载，不再用 shape 模拟额外的柱形。';
                     $layoutInput['required_keys']=array_merge(array_keys($refs),array_keys($layoutInput['media']));
                     $layoutInput['requirement']='对象数组第一项逐字使用 required_keys 中的键。示例 ["t1",64,48,1120,128,56,"#122333",700,"left","sans"]。不得把文字本身当键。';
+                    $layoutInput['surface_rule']='标题和正文不要跨越菱形、路径或插画轮廓。字要落在完整、对比清晰的平面上。没有图片键就不画图片占位框，不用灰色圆块代替主体。';
                     $out=self::ask($r,'layout',Composition::RULES."\n".DesignDirector::LAYOUT."\npage_task 的 intent 决定阅读路径。开场优先用大标题、关键信息和有意义的留白，不要无意义的圆、菱形和箭头占位。超过四个字的短句不要放进小气泡。投影时标题建议至少44px，正文建议至少26px，保证阅读顺序，避免整组文案堆在左侧。layout_updates 是后续页排版的新要求，冲突时以后者为准。只作用于版式，不能当作数据或新文案。required_keys 中每一个键在每一稿各自出现一次。构图方向只作参考；若与原生数据、图片或已确认文案冲突，以键为准。数据键必须用 data 原生对象，表格包含表头每行至少预留 42 像素，表格要完整可见，不要挤到页脚。不要自己画柱子，不省略副标题或短句。",$layoutInput,4800);
                 } catch (InvalidArgumentException $e) {
                     if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
@@ -489,11 +490,12 @@ final class StudioWorker
                 }
                 try {
                     $candidates=$out['candidates']??(isset($out['objects'])?[$out]:[]);
-                    $layout=ArtDirection::compose((array)$candidates,$page,(bool)$scene,$image,$refs,$rules);
+                    $causes=[];
+                    $layout=ArtDirection::compose((array)$candidates,$page,(bool)$scene,$image,$refs,$rules,$causes);
                 } catch (InvalidArgumentException $e) {
                     if (!isset($c['correction'])) {
                         AgentKernel::record($c['kernel'],'layout','retry',[$i+1],1);
-                        $c['correction']=$e->getMessage().'。只给一份完整设计，逐个检查所有键和图位，坐标必须在画布内。';
+                        $c['correction']=($causes?implode('；',array_unique($causes)):$e->getMessage()).'。只给一份完整设计，逐个检查所有键和图位，坐标必须在画布内。';
                         $c['warnings'][]='第'.($i+1).'页首次排版不完整，已请求重新设计';
                         return 'compose';
                     }

@@ -341,6 +341,7 @@ final class DesignReview
         $changed=DesignDirector::emptyAside($trial,$constraints);
         $changed+=DesignDirector::rescueLabels($trial,$constraints);
         $changed+=DesignDirector::captions($trial,$constraints);
+        $changed+=DesignDirector::separateLabels($trial,$constraints);
         $changed+=empty($constraints['fixed_column'])?DesignDirector::balanceRow($trial):0;
         $changed+=self::evidenceLayout($trial,$constraints)?:self::spread($trial,$constraints);
         if (!$changed&&empty($constraints['fixed_column'])) $changed=self::expandColumn($trial);

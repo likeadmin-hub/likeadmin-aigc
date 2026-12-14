@@ -20,6 +20,8 @@ final class DesignDirector
         $result=[];
         foreach ($c['plan'] as $i=>$page) {
             $n=$i+1;$task=WorkPlan::task($c,$n);
+            // A model can suggest an image/data family even when there is no such medium.
+            if (in_array($requested[$n]??'',['evidence','illustration'],true)) unset($requested[$n]);
             $result[$n]=!empty($page['rows'])?'evidence':(!empty($c['design']['scenes'][$n])?'illustration':
                 ($requested[$n]??self::family($task['intent'])));
         }
@@ -295,7 +297,56 @@ final class DesignDirector
         return false;
     }
 
-    /** Measure visible content rather than decoration, using percentages of the 1280 x 720 canvas. */
+    /** Bounding boxes alone are not solid text surfaces for paths and other silhouettes.
+     * Use a nearby free strip on the same axis, keeping every layer editable. */
+    public static function separateLabels(array &$slide,array $rules): int
+    {
+        if (empty($rules['intent'])||!empty($rules['fixed_column'])) return 0;
+        foreach ($slide['objects'] as $o) {
+            if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['rotation'])||!empty($o['group'])) return 0;
+        }
+        $changed=0;
+        foreach ($slide['objects'] as $i=>$label) {
+            if ($label['kind']!=='text') continue;
+            [$x,$y,$w,$h]=$label['box'];
+            $target=null;
+            foreach (array_slice($slide['objects'],0,$i) as $shape) {
+                if ($shape['kind']!=='shape'||(!isset($shape['points'])&&!isset($shape['geometry']))||
+                    ($shape['opacity']??100)<90||!empty($shape['source'])) continue;
+                [$a,$b,$c,$d]=$shape['box'];
+                if ($c<200||$d<120||min($x+$w,$a+$c)-max($x,$a)<min($c,$w)*.25||
+                    min($y+$h,$b+$d)-max($y,$b)<min($d,$h)*.25) continue;
+                $fill=$shape['fill']??'#dddddd';
+                if (ArtDirection::contrast($fill,$slide['background'])<1.6) continue;
+                // Keep a label fully inside the safe centre of a simple ellipse.
+                if (($shape['geometry']??'')==='ellipse'&&$x>=$a+.16*$c&&$x+$w<=$a+.84*$c&&$y>=$b+.16*$d&&$y+$h<=$b+.84*$d) continue;
+                $target=[$b-$h-14,$b+$d+14];
+            }
+            if (!$target) continue;
+            foreach ($target as $top) {
+                if ($top<20||$top+$h>700) continue;
+                foreach ($slide['objects'] as $j=>$other) {
+                    if ($i===$j) continue;
+                    [$a,$b,$c,$d]=$other['box'];
+                    if ($a+$c<=$x||$a>=$x+$w||$b+$d<=$top-6||$b>=$top+$h+6) continue;
+                    if ($j<$i&&$other['kind']==='shape'&&!isset($other['points'])&&!isset($other['geometry'])&&
+                        ($other['name']??'')!=='配图'&&$a<=$x&&$b<=$top&&$a+$c>=$x+$w&&$b+$d>=$top+$h) continue;
+                    continue 2;
+                }
+                $trial=$slide;
+                $trial['objects'][$i]['box'][1]=$top;
+                $color=ArtDirection::surfaceAt($trial,$i);
+                if (ArtDirection::contrast($color,$label['color']??'#172021')<4.5) {
+                    $trial['objects'][$i]['color']=ArtDirection::ink($color);
+                }
+                if (array_diff(ArtDirection::inspect($trial),ArtDirection::inspect($slide))) continue;
+                $slide=$trial;++$changed;
+                break;
+            }
+        }
+        return $changed;
+    }
+
     public static function profile(array $s): array
     {
         $title=0;$body=[];$columns=[];$media=[];$right=$bottom=0;$left=1280;$top=720;

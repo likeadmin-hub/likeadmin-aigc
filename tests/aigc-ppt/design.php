@@ -527,3 +527,18 @@ check($metrics['overflow']===2&&$metrics['risk_pages']===[1,2,5],'remeasure coun
 check(\app\common\service\app\aigc_ppt\WorkPlan::supplied("讨论是否按逐页定稿排版\n甲|乙",1)===null,'only explicit copy mode can bypass writing');
 rejects(fn()=>\app\common\service\app\aigc_ppt\WorkPlan::supplied("按逐页定稿排版\n甲|乙",2),'supplied page count must match');
 rejects(fn()=>\app\common\service\app\aigc_ppt\WorkPlan::supplied("按逐页定稿排版\n甲|乙||丙",1),'do not silently omit empty fields');
+
+$edge=['background'=>'#F7F5E8','objects'=>[
+    ['kind'=>'shape','box'=>[400,200,480,320],'points'=>[0,50,50,0,100,50,50,100],'fill'=>'#6B8E6B'],
+    ['kind'=>'text','name'=>'heading','text'=>'下次雨后再来','box'=>[160,320,960,160],'color'=>'#2C3A2D','fontSize'=>96],
+    ['kind'=>'text','text'=>'去哪里观察','box'=>[240,520,800,80],'fontSize'=>32]]];
+$frozen=$edge;$frozen['objects'][0]['locked']=true;
+check(DesignDirector::separateLabels($frozen,['intent'=>'action'])===0,'leave protected artwork intact');
+check(DesignDirector::separateLabels($edge,['intent'=>'action'])===1&&$edge['objects'][1]['box'][1]+160<200&&
+    !DesignDirector::separateLabels($edge,['intent'=>'action']),'separate an oversized title from a mixed background once');
+check(DesignDirector::map(['plan'=>[[],[],[]]],['pages'=>[['page'=>2,'family'=>'illustration'],['page'=>3,'family'=>'evidence']]])===[1=>'focal',2=>'split',3=>'steps'],'no imaginary photo or chart in text-only families');
+$notes=[];
+try {
+    ArtDirection::compose([['objects'=>[['t1',28,20,600,150,56]]]],['title'=>'标题','summary'=>'原文','rows'=>[]],true,0,['t1'=>'title','t2'=>'summary'],null,$notes);
+} catch (InvalidArgumentException) {}
+check(count($notes)===1&&str_contains($notes[0],'t2, photo')&&!str_contains($notes[0],'原文'),'feed concrete missing keys back to layout without leaking copy');

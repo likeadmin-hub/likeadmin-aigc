@@ -62,7 +62,8 @@ final class StudioCheck
             }
             if (empty($rules['fixed_size'])) self::emphasize($slide,$i,$o);
             $surface=ArtDirection::surfaceAt($slide,$i);
-            if (ArtDirection::contrast($surface,$o['color']??'#172021')<3) {
+            $minimum=!empty($rules['intent'])&&($o['fontSize']??28)<38?4.5:3;
+            if (ArtDirection::contrast($surface,$o['color']??'#172021')<$minimum) {
                 $o['color']=ArtDirection::contrast($surface,'#FFFFFF')>ArtDirection::contrast($surface,'#16242A')?'#FFFFFF':'#16242A';
             }
             if ($before!=$o) { $slide['objects'][$i]=$o;++$count; }
