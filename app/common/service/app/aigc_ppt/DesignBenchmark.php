@@ -39,4 +39,25 @@ final class DesignBenchmark
             'max_repeat'=>$longest,'weak_hierarchy'=>$weak,'overflow'=>$q['measured']?count($q['unresolved']):null,
             'deferred'=>count(array_intersect($pages,$c['agenda']['deferred']??[]))];
     }
+
+    /** Compare like-sized named cases. A missing observation must never equal zero defects. */
+    public static function regressions(array $now,?array $base,int $pages,int $images,bool $review): array
+    {
+        if (($now['version']??0)!==1||$now['pages']!==$pages) return ['incomplete'];
+        $issues=[];
+        if ($now['overflow']===null) $issues[]='unmeasured';
+        elseif ($now['overflow']) $issues[]='overflow';
+        if ($now['missing_media']||count($now['image_pages'])<$images) $issues[]='images';
+        if ($review&&$now['reviewed']!==$pages) $issues[]='coverage';
+        if (!$base) return $issues;
+        if (($base['version']??0)!==1||($base['pages']??0)!==$pages) return [...$issues,'incompatible'];
+        foreach (['risk_pages','weak_hierarchy'] as $field) {
+            if (count($now[$field])>count($base[$field])) $issues[]=$field;
+        }
+        if ($now['deferred']>$base['deferred']) $issues[]='deferred';
+        if ($now['max_repeat']>max(2,$base['max_repeat'])) $issues[]='repetition';
+        if ($now['reviewed']<$base['reviewed']&&!in_array('coverage',$issues,true)) $issues[]='coverage';
+        if (count($now['image_pages'])<count($base['image_pages'])&&!in_array('images',$issues,true)) $issues[]='images';
+        return $issues;
+    }
 }

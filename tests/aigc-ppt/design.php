@@ -542,3 +542,9 @@ try {
     ArtDirection::compose([['objects'=>[['t1',28,20,600,150,56]]]],['title'=>'标题','summary'=>'原文','rows'=>[]],true,0,['t1'=>'title','t2'=>'summary'],null,$notes);
 } catch (InvalidArgumentException) {}
 check(count($notes)===1&&str_contains($notes[0],'t2, photo')&&!str_contains($notes[0],'原文'),'feed concrete missing keys back to layout without leaking copy');
+
+$pass=array_replace($metrics,['overflow'=>0,'risk_pages'=>[],'missing_media'=>[],'reviewed'=>4,'max_repeat'=>2]);
+check(DesignBenchmark::regressions($pass,null,4,1,true)===[],'establish a measured image case');
+check(DesignBenchmark::regressions($metrics,$pass,4,1,true)===['overflow','images','coverage','risk_pages'],'gate image coverage and structural regressions');
+check(DesignBenchmark::regressions(array_replace($pass,['overflow'=>null,'max_repeat'=>3,'deferred'=>1]),$pass,4,1,true)===['unmeasured','deferred','repetition'],'unknown measurements or repeated layouts are not a passing comparison');
+check(DesignBenchmark::regressions($pass,['version'=>2],4,0,false)===['incompatible']&&DesignBenchmark::regressions($pass,null,5,0,false)===['incomplete'],'reject dissimilar samples');
