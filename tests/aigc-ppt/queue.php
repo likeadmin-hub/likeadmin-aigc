@@ -561,6 +561,7 @@ expectTurn(!\app\common\service\app\aigc_ppt\StudioReceipt::released($receiptRun
 
 $draft=['prompt'=>"按逐页定稿排版\n开场｜观察池塘\n画面|找一株水草|叶片|纹理",'request_key'=>Deck::id()]+$new;
 $calls=NoCharge::$textCalls;
-$v=Projects::create($t,$u,$draft+['quote_id'=>Projects::quote($t,$u,$draft)['quote_id']]);
+$draft['quote_id']=Projects::quote($t,$u,$draft)['quote_id'];
+$v=Projects::create($t,$u,$draft);
 $v=runNext($t,$u,$v['id']);
 expectTurn($v['state']==='await_plan'&&$v['plan'][1]['blocks']===['叶片','纹理']&&NoCharge::$textCalls===$calls,'respect supplied copy and approval without another writing call');
