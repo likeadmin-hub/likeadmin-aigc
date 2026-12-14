@@ -138,3 +138,11 @@ foreach (['changed'=>['sha256'=>str_repeat('f',64)],'old'=>['revision'=>1],'miss
     $test=array_replace_recursive($office,['evidence'=>['export'=>['audit'=>$data]]]);
     check(AgentAcceptance::grade($officeSpec,$test)['office_check']===false,"reject office $problem");
 }
+
+$notice=['goal'=>'document','must_include'=>['周日','一楼'],'must_exclude'=>['名额有限','**']];
+$observed=['reply'=>'周日一楼','document'=>'周日一楼报名。'];
+check(!in_array(false,AgentEvidence::checks($notice,$observed),true),'inspect actual document facts');
+check(!AgentEvidence::checks($notice,['document'=>'周日一楼报名，名额有限！']+$observed)['must_exclude_0'],'unsupported restrictions fail');
+check(!AgentEvidence::checks($notice,['document'=>'一楼报名']+$observed)['must_include_0'],'document text is not inferred from reply');
+check(!AgentEvidence::checks($notice,[])['must_exclude_0'],'absent document cannot pass a negative test');
+check(!AgentEvidence::checks(['goal'=>'image','must_include'=>['居中']],['reply'=>'居中','actual'=>['prompt'=>'侧面']])['must_include_0'],'bound image brief takes precedence over reply');

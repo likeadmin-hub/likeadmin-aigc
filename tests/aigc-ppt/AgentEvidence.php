@@ -36,6 +36,21 @@ final class AgentEvidence
                     && isset($plan['images']) && $plan['images']>=0 && !empty($plan['key']);
             }
         }
+        // Inspect the requested artifact, not an optimistic chat acknowledgment.
+        foreach (['must_include'=>true,'must_exclude'=>false] as $field=>$required) {
+            if (!array_key_exists($field,$spec)) continue;
+            $source=match ($spec['goal']) {
+                'slides'=>$obs['plan']['approach']??'',
+                'image','video'=>$obs['actual']['prompt']??'',
+                'document'=>$obs['document']??'',
+                default=>$obs['reply']??''
+            };
+            if (!is_array($spec[$field])||!array_is_list($spec[$field])||!$spec[$field]) throw new InvalidArgumentException($field);
+            foreach ($spec[$field] as $i=>$phrase) {
+                if (!is_string($phrase)||trim($phrase)==='') throw new InvalidArgumentException('empty phrase');
+                $checks[$field.'_'.$i]=is_string($source)&&trim($source)!==''&&(mb_stripos($source,$phrase)!==false)===$required;
+            }
+        }
         if (!empty($spec['delivery'])) {
             $p=$obs['project']??[];
             $stages=array_column($p['timeline']??[],'stage');
