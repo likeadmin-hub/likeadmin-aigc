@@ -41,7 +41,7 @@ final class PptAgent
             if (($line['role']??'')!=='assistant') continue;
             $kind=$line['kind']??'';
             if (!empty($line['transient'])||($line['channel']??'')==='work'||
-                in_array($kind,['direct_plan','read_source','read_pages','inspect','scan_deck','readonly','reconsider','verified_counts','clarify_target','redesign'],true)) {
+                in_array($kind,['direct_plan','read_source','read_pages','inspect','scan_deck','index_numbers','readonly','reconsider','verified_counts','clarify_target','redesign'],true)) {
                 $view['work'][]=$index;
             }
         }

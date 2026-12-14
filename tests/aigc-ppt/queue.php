@@ -377,6 +377,23 @@ $history=array_fill(0,8,['role'=>'assistant','text'=>str_repeat('长对话',1000
 $context=['instruction'=>'给店长汇报','current'=>$first['slide_id'],'selected'=>[$first['objects'][0]['object_id']],
     'scope'=>[$first['slide_id']],'chat'=>$history,'decisions'=>[['revision'=>3,'instruction'=>'保留标题']]];
 $book=Projects::book($t,$u,$v['id']);
+$numbersBook=$book;
+$numbersBook['document']['slides']=[
+    ['slide_id'=>'title','objects'=>[['kind'=>'text','text'=>'东店 30%，南店 15%']]],
+    ['slide_id'=>'detail','objects'=>[['kind'=>'text','text'=>'明细'],['kind'=>'table','rows'=>[['店','到店','成交'],['南','180','27']]]]],
+    ['slide_id'=>'trend','objects'=>[['kind'=>'chart','rows'=>[['店','比率'],['南','0.15']]]],'notes'=>'上周差距 15 个百分点'],
+];
+$inspect=['instruction'=>'南店成交实际为 36 人，先看影响，别改。','current'=>'trend','selected'=>[],'scope'=>[],'chat'=>[]];
+$route=\app\common\service\app\aigc_ppt\Collaboration::step($numbersBook,$inspect,static function($prompt,$data) {
+    $refs=$data['numeric_index']['references'];
+    expectTurn(array_column($refs,'page')===[1,2,3]&&$refs[1]['table'][0][1][2]==='27'&&$refs[2]['chart'][0][1][1]==='0.15'&&
+        str_contains($refs[2]['speaker_notes'],'15'),'read references beyond titles, including tables, charts and speaker notes, on the first call');
+    expectTurn($data['seen_pages']===[3]&&!$data['writable']&&!in_array('propose',$data['available_tools'],true),'numeric evidence cannot authorize writes');
+    return ['tool'=>'answer','message'=>'成交率应为20%。'];
+});
+expectTurn($route==='done'&&$inspect['turns']===1&&$inspect['chat'][0]['kind']==='index_numbers','record the scope of the numeric check without an extra model round');
+$limited=\app\common\service\app\aigc_ppt\Collaboration::numericReferences($numbersBook['document']['slides'],20);
+expectTurn(!$limited['references']&&$limited['omitted_pages']===[1,2,3],'report omitted pages rather than silently truncating evidence');
 \app\common\service\app\aigc_ppt\Collaboration::step($book,$context,static function($prompt,$data)use($context){
     expectTurn(!empty($data['history_shortened'])&&count($data['history'])<8&&$data['instruction']===$context['instruction']
         &&$data['decisions']===$context['decisions']&&$data['selection']===$context['selected'],'trim old messages before active scope or accepted decisions');
