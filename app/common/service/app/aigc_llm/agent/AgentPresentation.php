@@ -229,7 +229,7 @@ final class AgentPresentation
         $options=AgentStore::json($run['preferences'])['_ppt_options']??[];
         $pages=($options['pages']??0) ?: (int)($args['pages']??0);
         $images=(int)($args['images']??0);
-        AgentTurn::deckLimits($run['content'],$pages,$images);
+        $images=AgentTurn::deckLimits($run['content'],$pages,$images);
         if ($title===''||mb_strlen($title)>48||$pages<1||$pages>$config['max_pages']||$images<0||
             $images>min($pages,$config['max_new_images'])) throw new InvalidArgumentException('请检查标题、页数或配图数量，不可擅自减少用户指定页数');
         $context=trim((string)($args['context']??''));

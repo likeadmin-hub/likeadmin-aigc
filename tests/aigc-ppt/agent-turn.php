@@ -78,7 +78,7 @@ verify(AgentTurn::activity('running','presentation.read')==='deck_read'&&AgentTu
 
 verify(AgentTurn::previewOnly('只给一份海报方案')&&AgentTurn::previewOnly('暂时不要提交'),'automatic entry also respects preview');
 verify(!AgentTurn::directPreview($preview,'只讨论怎么制作海报，先出方案')&&AgentTurn::inquiry('只回答问题'),'consultation cannot opt into creation');
-invalid(fn()=>AgentTurn::deckLimits('共12页，不配图',12,1),'forbid paid images');
+verify(AgentTurn::deckLimits('共12页，不配图',12,1)===0,'forbid paid images');
 invalid(fn()=>AgentTurn::deckLimits('做一份4页演示，第3页有表格',3,0),'do not silently change pages');
 invalid(fn()=>AgentTurn::deckLimits('生成2张配图',5,1),'do not silently change image count');
 AgentTurn::deckLimits('用第3页的素材，做一份5页演示。',5,0);

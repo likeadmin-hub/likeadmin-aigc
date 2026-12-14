@@ -133,16 +133,16 @@ final class AgentTurn
         return (bool)preg_match('/(?:先.{0,12}方案|只(?:要|出|做|看|给).{0,10}方案|方案.{0,10}(?:确认|再决定)|(?:暂|先|请勿|不要|别).{0,4}提交|确认后.{0,5}(?:生成|制作)|preview (?:the )?plan|before (?:you )?(?:render|submit))/iu',$text);
     }
 
-    public static function deckLimits(string $text,int $pages,int $images): void
+    public static function deckLimits(string $text,int $pages,int $images): int
     {
-        if (preg_match('/(?:不配图|无配图|无需配图|不要配图|不需要配图|无图|纯文字|不要图片|不生成图片|只用文字和色块)/u',$text)&&$images!==0)
-            throw new InvalidArgumentException('用户要求不配图，请把配图数量设为 0');
+        if (preg_match('/(?:不配图|无配图|无需配图|不要配图|不需要配图|无图|纯文字|不要图片|不生成图片|只用文字和色块)/u',$text)) $images=0;
         preg_match_all('/(?:共|总共|合计|为|制作|做|一份|一套|^|[，,。])\h*(\d{1,3})\h*[页頁](?!码)/u',$text,$p);
         $counts=array_unique($p[1]);
         if (count($counts)===1&&(int)$counts[0]!==$pages)
             throw new InvalidArgumentException('请保持用户指定的页数，或说明配置冲突');
         if (preg_match('/(?:配图|插图|生成|配)\h*(\d+)\h*张(?:配图|插图|图片|图)?/u',$text,$m)&&(int)$m[1]!==$images)
             throw new InvalidArgumentException('请保持用户指定的配图数量');
+        return $images;
     }
 
     /** A request to see the proposed work is never permission to render it. */
