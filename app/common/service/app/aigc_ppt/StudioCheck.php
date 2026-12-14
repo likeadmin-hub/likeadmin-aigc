@@ -101,16 +101,8 @@ final class StudioCheck
 
     public static function finishReview(array &$book,array &$c): void
     {
-        $deferred=$c['agenda']['deferred']??[];
-        foreach (array_merge($c['reflow']??[],array_keys($c['agenda']['review_queue']??[])) as $id) {
-            $i=array_search($id,$c['generated'],true);
-            if ($i!==false) $deferred[]=$i+1;
-        }
-        if (isset($c['agenda'])) {
-            $c['agenda']['deferred']=array_values(array_unique($deferred));
-            $c['agenda']['review_queue']=[];
-        }
-        unset($c['draft_review'],$c['reflow'],$c['candidates'],$c['accepted'],$c['art_feedback'],$c['resume']);
+        VisualCheck::interrupt($c);
+        unset($c['resume']);
         self::finish($book,$c);
         $c['quality']['review_interrupted']=true;
         $c['quality']['benchmark']['review_interrupted']=true;
@@ -143,6 +135,7 @@ final class StudioCheck
         $c['quality']=['revision'=>(int)$book['revision'],'slides'=>$pages,'repaired'=>array_sum($counts),
             'issues'=>self::issues($doc,$pages,$c['constraints']??[],$c['page_constraints']??[]),'measured'=>false,'fitted'=>0,'unresolved'=>[]];
         array_push($c['quality']['issues'],...CreativeDirection::requirements($doc,$pages,$c['delivery_prompt']??''));
+        if (!empty($c['pending_verification'])) $c['quality']['review_interrupted']=true;
         $c['quality']['benchmark']=DesignBenchmark::evaluate($doc,$c);
     }
 

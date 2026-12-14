@@ -59,6 +59,30 @@ TEXT;
         return true;
     }
 
+    /** Proof of the original and verification of a proposed change are
+     * independent. A missing verdict never approves a candidate. */
+    public static function pending(array &$c,array $numbers): void
+    {
+        foreach ($numbers as $n) if (is_int($n)&&$n>0&&isset($c['generated'][$n-1])) {
+            $c['pending_verification'][$n]=$n;
+        }
+    }
+
+    public static function interrupt(array &$c): void
+    {
+        self::pending($c,$c['draft_review']['numbers']??[]);
+        if (isset($c['agenda'])) {
+            $pages=$c['agenda']['deferred']??[];
+            foreach (array_merge($c['reflow']??[],array_keys($c['agenda']['review_queue']??[])) as $id) {
+                $index=array_search($id,$c['generated'],true);
+                if ($index!==false) $pages[]=$index+1;
+            }
+            $c['agenda']['deferred']=array_values(array_unique($pages));
+            $c['agenda']['review_queue']=[];
+        }
+        unset($c['draft_review'],$c['reflow'],$c['candidates'],$c['accepted'],$c['art_feedback']);
+    }
+
     public static function revise(array $slides,array $changes): array
     {
         $eligible=[];

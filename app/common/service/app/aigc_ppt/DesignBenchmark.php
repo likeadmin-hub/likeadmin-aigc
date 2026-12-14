@@ -59,13 +59,16 @@ final class DesignBenchmark
         if ($now['missing_media']||count($now['image_pages'])<$images) $issues[]='images';
         if ($review&&$now['reviewed']!==$pages) $issues[]='coverage';
         if (!empty($now['unfinished_copy'])) $issues[]='unfinished_copy';
+        // Missing review evidence is a hard gap, even on the first run or when the baseline also failed.
+        if ($review&&!empty($now['review_interrupted'])) $issues[]='review_interrupted';
+        if ($review&&!empty($now['deferred'])) $issues[]='deferred';
         if (!$base) return $issues;
         if (($base['version']??0)!==1||($base['pages']??0)!==$pages) return [...$issues,'incompatible'];
         foreach (['risk_pages','weak_hierarchy'] as $field) {
             if (count($now[$field])>count($base[$field])) $issues[]=$field;
         }
-        if (!empty($now['review_interrupted'])&&empty($base['review_interrupted'])) $issues[]='review_interrupted';
-        if ($now['deferred']>$base['deferred']) $issues[]='deferred';
+        if (!$review&&!empty($now['review_interrupted'])&&empty($base['review_interrupted'])) $issues[]='review_interrupted';
+        if (!$review&&$now['deferred']>$base['deferred']) $issues[]='deferred';
         if ($now['max_repeat']>max(2,$base['max_repeat'])) $issues[]='repetition';
         if ($now['reviewed']<$base['reviewed']&&!in_array('coverage',$issues,true)) $issues[]='coverage';
         if (count($now['image_pages'])<count($base['image_pages'])&&!in_array('images',$issues,true)) $issues[]='images';

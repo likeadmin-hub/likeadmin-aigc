@@ -41,7 +41,18 @@ final class PresentationProgress
             if (is_int($page)&&$page>0&&$page<=$written&&isset($proof[$page])) $deferred[$page]=$page;
         }
         ksort($deferred);
-        $missed=!empty($q['review_interrupted'])||!empty($metrics['review_interrupted'])||!empty($metrics['deferred'])||$deferred;
+        // Give the consumer page numbers only. Keep model feedback and source text private.
+        $issuesByPage=[];
+        foreach (array_merge(array_column($q['issues']??[],'page'),$q['unresolved']??[]) as $page) {
+            if (is_int($page)&&$page>0&&$page<=$written) $issuesByPage[$page]=$page;
+        }
+        ksort($issuesByPage);
+        $pending=[];
+        foreach ($ctx['pending_verification']??[] as $page) {
+            if (is_int($page)&&isset($proof[$page])) $pending[$page]=$page;
+        }
+        ksort($pending);
+        $missed=!empty($q['review_interrupted'])||!empty($metrics['review_interrupted'])||!empty($metrics['deferred'])||$deferred||$pending;
         $incomplete=$audit&&($missed||$unreviewed||($metrics['reviewed']??-1)!==$written);
         $unfinished=$row['state']==='await_plan'?($ctx['copy_stops']??[]):($metrics['unfinished_copy']??[]);
         foreach ($ctx['plan']??[] as $index=>$page) {
@@ -79,6 +90,7 @@ final class PresentationProgress
             'guide_from'=>WorkPlan::fromPage(['state'=>$phase,'policy'=>$policy,'context'=>$ctx]),
             'quality'=>['measured'=>!empty($q['measured']),'auto_review'=>$audit,'reviewed'=>$reviewed,
                 'review_pages'=>array_values($proof),'unreviewed'=>$unreviewed,'deferred_pages'=>array_values($deferred),
+                'pending_verification'=>array_values($pending),'issue_pages'=>array_values($issuesByPage),
                 'interrupted'=>$missed,'unfinished'=>$unfinished,
                 'missing_media'=>array_values($metrics['missing_media']??[]),'overflow'=>$metrics['overflow']??null,
                 'repairs'=>(int)($q['repaired']??0)]];

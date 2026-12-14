@@ -288,3 +288,18 @@ $slots=[['object_id'=>'a'],['object_id'=>'b']];
 expectTask($adapter('illustrate',['slots'=>$slots])['remaining_images']===2,'pending slots include the in-flight image');
 expectTask($adapter('illustrate',['slots'=>[$slots[0]]])['remaining_images']===1,'image progress follows persisted slots');
 expectTask(!$adapter('done',['slots'=>$slots])['remaining_images'],'never infer completed illustrations from the deck page count');
+
+expectTask(TaskPlanner::window(73,24,4)===['capacity'=>3,'remaining'=>1,'spare'=>false],'no second attempt while first attempts would be displaced');
+expectTask(TaskPlanner::window(96,24,4)['spare']===false&&TaskPlanner::window(120,24,4)['spare']===true,'a retry needs a full spare slot');
+expectTask(TaskPlanner::window(-1,24,4)['capacity']===0,'do not start optional work beyond a deadline');
+foreach ([[1,0,1],[1,2,-1]] as $window) {
+    try { TaskPlanner::window(...$window);throw new RuntimeException('unbounded work estimate'); }
+    catch (InvalidArgumentException) { expectTask(true,'invalid planning window rejected'); }
+}
+$awaiting=$adapter('done',['pending_verification'=>[2,2,0,'3',500]]);
+expectTask($awaiting['state']==='attention'&&$awaiting['verified_revision']===null&&$awaiting['quality']['pending_verification']===[2]
+    &&$awaiting['quality']['reviewed']===2,'initial vision coverage does not certify a missing verdict');
+$attention=$adapter('done',['quality'=>['issues'=>[['page'=>2,'risks'=>['private-token']],['page'=>500]],'unresolved'=>[1,1]]]);
+expectTask($attention['quality']['issue_pages']===[1,2]&&!str_contains(json_encode($attention),'private-token'),'display only bounded page numbers for unresolved checks');
+$stale=$adapter('done',['quality'=>['revision'=>1,'issues'=>[['page'=>1]]]]);
+expectTask($stale['quality']['issue_pages']===[],'do not display findings from a different revision');

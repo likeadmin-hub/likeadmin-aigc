@@ -581,6 +581,21 @@ check(DesignBenchmark::regressions($metrics,$pass,4,1,true)===['overflow','image
 check(DesignBenchmark::regressions(array_replace($pass,['overflow'=>null,'max_repeat'=>3,'deferred'=>1]),$pass,4,1,true)===['unmeasured','deferred','repetition'],'unknown measurements or repeated layouts are not a passing comparison');
 check(DesignBenchmark::regressions($pass,['version'=>2],4,0,false)===['incompatible']&&DesignBenchmark::regressions($pass,null,5,0,false)===['incomplete'],'reject dissimilar samples');
 
+$incomplete=array_replace($pass,['review_interrupted'=>true,'deferred'=>2]);
+check(DesignBenchmark::regressions($incomplete,null,4,1,true)===['review_interrupted','deferred']&&
+    DesignBenchmark::regressions($incomplete,$incomplete,4,1,true)===['review_interrupted','deferred'],'a missing or equally incomplete baseline cannot certify a review');
+$pending=['agenda'=>['version'=>1],'generated'=>['first','second','third']];
+PptPlanner::defer($pending,['first'=>1,'second'=>5,'third'=>30],'order');
+$expired=$pending;
+check(PptPlanner::dispatch($pending,49,true)==='reflow'&&$pending['reflow']===['third','second','first'],'adaptive window keeps unvisited pages eligible after a fast verdict');
+check(PptPlanner::dispatch($expired,23,true)==='done'&&$expired['agenda']['deferred']===[3,2,1],'an incomplete slot does not start a paid page');
+$pending['draft_review']=['numbers'=>[3,3,10],'slides'=>['candidate']];
+array_shift($pending['reflow']);
+VisualCheck::interrupt($pending);
+check(!isset($pending['draft_review'])&&!isset($pending['reflow'])&&$pending['agenda']['deferred']===[2,1]&&array_values($pending['pending_verification'])===[3],'abandoned candidates are not mixed with unvisited layouts');
+VisualCheck::interrupt($pending);
+check($pending['agenda']['deferred']===[2,1]&&array_values($pending['pending_verification'])===[3],'a second interruption cannot duplicate or erase required checks');
+
 $cheap=['name'=>'layout','input'=>['platform_price'=>1,'tenant_price'=>1,'usage_unit_size'=>1000],
     'output'=>['platform_price'=>1,'tenant_price'=>1,'usage_unit_size'=>1000]];
 $expensive=$cheap;$expensive['input']['tenant_price']=10;
@@ -940,3 +955,16 @@ foreach (['。','，上月','，换一家店。'] as $boundary) {
     $separate=str_replace('，南店',$boundary.'南店',$full);
     check(!empty(ArtDirection::evidence([$peer],$separate,1)[0]['missing']),'never carry a period to another observation');
 }
+
+require_once "$root/app/common/service/app/aigc_ppt/StudioWorker.php";
+$step=static function(string $method,array $run,array &$state): string {
+    $worker=new ReflectionMethod(\app\common\service\app\aigc_ppt\StudioWorker::class,$method);
+    return $worker->invokeArgs(null,[['document'=>['slides'=>[['slide_id'=>'front'],['slide_id'=>'back']]]],$run,&$state]);
+};
+$sample=['agenda'=>['version'=>2,'review_notes'=>['front'=>'recheck']],'generated'=>['front','back'],'proof_started'=>time()-310];
+$policy=['policy'=>['review_seconds'=>300,'page_batches'=>true]];
+$verify=['draft_review'=>['numbers'=>[1],'revision'=>4],'reflow'=>['back']]+$sample;
+check($step('proof',['state'=>'verify']+$policy,$verify)==='done'&&empty($verify['accepted'])&&
+    array_values($verify['pending_verification'])===[1]&&$verify['agenda']['deferred']===[2],'actual verification timeout preserves the old draft and both reasons');
+$near=['proof_started'=>time()-285,'reflow'=>['front','back']]+$sample;
+check($step('reflow',['state'=>'reflow']+$policy,$near)==='done'&&$near['agenda']['deferred']===[1,2]&&!isset($near['accepted']),'do not buy an extra candidate with insufficient time to compare it');

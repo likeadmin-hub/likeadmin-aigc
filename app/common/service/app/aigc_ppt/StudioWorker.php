@@ -631,7 +631,7 @@ final class StudioWorker
             },
             'check'=>static function() use($b,$p,$r,&$c): string {
                 $next=self::proof($b,$r,$c);
-                return $next==='done'?PptPlanner::dispatch($c,($p['review_seconds']??300)-(time()-$c['proof_started'])):$next;
+                return $next==='done'?PptPlanner::dispatch($c,($p['review_seconds']??300)-(time()-$c['proof_started']),!empty($p['page_batches'])):$next;
             },
             'discuss'=>static function() use($b,$p,$r,&$c): string {
                 if (!empty($p['collaboration'])) {
@@ -665,13 +665,12 @@ final class StudioWorker
             unset($c['candidates'],$c['comparison_revision'],$c['art_feedback'],$c['art_attempted'],$c['invalid_designs'],$c['supplement']);
             return $next;
         };
-        if (!$manual&&time()-$c['proof_started']>=($r['policy']['review_seconds']??300)) {
-            if (isset($c['agenda'])) {
-                $c['agenda']['deferred']=array_values(array_unique(array_merge($c['agenda']['deferred']??[],
-                    array_map(static fn($id)=>1+(int)array_search($id,$c['generated'],true),$queue))));
-            }
-            unset($c['candidates'],$c['reflow']);
-            $c['warnings'][]='已达到审稿时长上限，保留当前版本';
+        $adaptive=!$manual&&!empty($r['policy']['page_batches'])&&!empty($c['agenda']['review_notes']);
+        $remaining=static fn()=>($r['policy']['review_seconds']??300)-(time()-$c['proof_started']);
+        $window=static fn()=>PptPlanner::reviewWindow($remaining(),count($queue));
+        if (!$manual&&($remaining()<=0||($adaptive&&$r['state']==='reflow'&&!$window()['capacity']))) {
+            VisualCheck::interrupt($c);
+            $c['warnings'][]='剩余时间不足以完成排版和复核，保留当前版本';
             return 'done';
         }
         $original=$i===false?null:$slides[$i];
@@ -723,7 +722,8 @@ final class StudioWorker
                     $c['comparison_revision']=$b['revision'];
                     return 'reflow';
                 }
-                if ($drafts&&!empty($r['policy']['creative_retry'])&&
+                // Compare an existing candidate first if a second design would crowd out untouched pages.
+                if ($drafts&&!empty($r['policy']['creative_retry'])&&(!$adaptive||$window()['spare'])&&
                     (($manual&&count($drafts)<2)||!empty($drafts[0]['risks'])||!empty($drafts[1]['risks']))) {
                     $c['art_feedback']='独立提出更有表现力的构图。'.implode('、',array_unique(array_merge(...array_column($drafts,'risks'))));
                     $c['supplement']=true;
@@ -779,6 +779,7 @@ final class StudioWorker
             if (is_string($selected)&&ctype_digit($selected)) $selected=(int)$selected;
             if (!is_int($selected)||$selected<0||$selected>count($drafts)||!is_string($verdict['note']??null)||trim($verdict['note'])==='') {
                 $vision=false;
+                if (!$manual) VisualCheck::pending($c,[$i+1]);
                 $note='视觉评审未返回有效结论，保留原稿。';
                 $c['warnings'][]=$note;
             } else {
@@ -801,7 +802,7 @@ final class StudioWorker
             $c['audits'][$last]['choice']=0;
             $c['audits'][$last]['note']=$note;
         }
-        if ($vision&&$choice===0&&($manual||($verdict['retry']??true)!==false||DesignReview::signals($original,$rules))&&empty($c['art_attempted'])&&!empty($r['policy']['creative_retry'])) {
+        if ($vision&&$choice===0&&(!$adaptive||$window()['spare'])&&($manual||($verdict['retry']??true)!==false||DesignReview::signals($original,$rules))&&empty($c['art_attempted'])&&!empty($r['policy']['creative_retry'])) {
             $c['art_feedback']=$note;
             return 'reflow';
         }
@@ -824,7 +825,7 @@ final class StudioWorker
     {
         $c['proof_started']??=time();
         if (time()-$c['proof_started']>=($r['policy']['review_seconds']??300)) {
-            unset($c['draft_review']);
+            VisualCheck::interrupt($c);
             $c['warnings'][]='达到审稿时长上限，已保留当前文稿';
             return 'done';
         }
@@ -886,6 +887,7 @@ final class StudioWorker
                 $c['warnings'][]='第'.implode('、',$numbers).'页审稿意见格式无效，改为只读复核一次';
                 return 'proof';
             }
+            if ($verify) VisualCheck::pending($c,$numbers);
             $c['warnings'][]='第'.implode('、',$numbers).'页审稿意见格式无效，未改动文稿';
             return $next;
         }

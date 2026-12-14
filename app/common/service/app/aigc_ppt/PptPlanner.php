@@ -162,18 +162,29 @@ final class PptPlanner
         ++$c['agenda']['version'];
     }
 
-    public static function dispatch(array &$c,int $seconds): string
+    // One design and the corresponding comparison share a planning slot.
+    private const REVIEW_SLOT=24;
+
+    public static function reviewWindow(int $seconds,int $pending): array
+    {
+        return TaskPlanner::window($seconds,self::REVIEW_SLOT,$pending);
+    }
+
+    public static function dispatch(array &$c,int $seconds,bool $adaptive=false): string
     {
         $pending=$c['agenda']['review_queue']??[];
         if (!$pending) return 'done';
         $c['agenda']['review_queue']=[];
         uasort($pending,static fn($a,$b)=>$b['cost']<=>$a['cost']?:$a['page']<=>$b['page']);
         // A redesign needs a new layout and a verdict. Keep time for both.
-        $keep=max(0,(int)floor($seconds/24));
+        $keep=self::reviewWindow($seconds,count($pending))['capacity'];
+        // In the long-form pilot re-evaluate the actual time before each new page.
+        // An early verdict may free time for another already-approved comparison.
+        if ($adaptive&&$keep>0) $keep=count($pending);
         $c['reflow']=array_slice(array_keys($pending),0,$keep);
         $skipped=array_column(array_slice($pending,$keep),'page');
         if ($skipped) {
-            $c['agenda']['deferred']=$skipped;
+            $c['agenda']['deferred']=array_values(array_unique(array_merge($c['agenda']['deferred']??[],$skipped)));
             $c['warnings'][]='剩余审稿时间有限，第'.implode('、',$skipped).'页保留原稿，建议复看';
         }
         ++$c['agenda']['version'];
