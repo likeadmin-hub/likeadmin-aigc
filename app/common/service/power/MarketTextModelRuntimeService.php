@@ -1531,9 +1531,10 @@ class MarketTextModelRuntimeService
             throw self::providerException('模型未返回要求的原生Responses完整回复，未执行本轮工具；费用待核对', false, $state);
         }
         try {
-            self::assertStreamComplete($state);
+            self::assertStreamComplete($state, $validationIssue);
         } catch (\RuntimeException $error) {
             // An incomplete tool response must not fall back to a different model.
+            if (isset($validationIssue)) $state['native_validation_issue'] = $validationIssue;
             $state['native_error_code'] = empty($state['responses_complete']) && !empty($state['responses']) ? 'responses_missing_completion' : 'native_output_validation';
             throw self::providerException($error->getMessage(), false, $state);
         }
@@ -1988,10 +1989,10 @@ class MarketTextModelRuntimeService
         ];
     }
 
-    private static function assertStreamComplete(array $state):void
+    private static function assertStreamComplete(array $state, ?string &$validationIssue = null):void
     {
         AnthropicMessagesAdapter::assertComplete($state);
-        ResponsesMessagesAdapter::assertComplete($state);
+        ResponsesMessagesAdapter::assertComplete($state, $validationIssue);
         if(empty($state['anthropic'])&&empty($state['responses'])&&empty($state['legacy_terminal_seen'])){
             $state['native_error_code']='legacy_missing_completion';
             throw self::providerException('文本模型响应中断，未收到完成回执；已保留收到的内容，费用待核对',false,$state);
@@ -2017,7 +2018,8 @@ class MarketTextModelRuntimeService
             'protocol_diagnostic' => ['code' => (string)($state['native_error_code'] ?? 'native_stream_error'), 'last_event' => substr((string)($state['native_event_type'] ?? ''), 0, 80), 'provider_code' => (string)($state['native_provider_code'] ?? ''),
                 'provider_type'=>(string)($state['native_provider_type']??''),'provider_message'=>(string)($state['native_provider_message']??''),'response_status'=>(string)($state['native_response_status']??''),
                 'output_present'=>(bool)($state['native_output_present']??false),'output_items'=>(int)($state['native_output_item_count']??0),'visible_chars'=>mb_strlen((string)($state['content']??'')),'reasoning_chars'=>mb_strlen((string)($state['reasoning']??'')),
-                'delta_count'=>(int)($state['delta_count']??0),'reasoning_delta_count'=>(int)($state['native_reasoning_delta_count']??0),'function_delta_count'=>(int)($state['native_function_delta_count']??0)],
+                'delta_count'=>(int)($state['delta_count']??0),'reasoning_delta_count'=>(int)($state['native_reasoning_delta_count']??0),'function_delta_count'=>(int)($state['native_function_delta_count']??0)]
+                + (isset($state['native_validation_issue']) ? ['validation_issue'=>$state['native_validation_issue']] : []),
         ] : null;
         $gatewayRefunded = !empty($state['gateway_refunded']);
         $code = (string)($state['native_error_code'] ?? '');

@@ -336,4 +336,3 @@ verify(AgentTurn::mediaDialogue($plain,$subject,$conversation)==='aigc_image','c
 verify(AgentTurn::mediaDialogue($plain,$subject,$exchange('你能生图吗？','可以。你想画什么？',$subject))==='aigc_image','carry an image capability question to the next brief');
 foreach ([['mode'=>'auto'],['_turn'=>['output'=>'aigc_video']],['_topic'=>[]],['_workspace'=>['project_id'=>7]],['_sequence'=>['active'=>'image']]] as $settings)
     verify(AgentTurn::mediaDialogue($settings+$plain,$subject,$conversation)==='','a routing hint cannot bypass execution scope, automatic charging or context boundaries');
-

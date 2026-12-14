@@ -192,6 +192,24 @@ namespace {
     catch(MarketTextModelProviderException $e){$diagnostic=$e->partialResult['protocol_diagnostic'];check($diagnostic['code']==='responses_text_mismatch'&&$diagnostic['response_status']==='completed'&&$diagnostic['output_present']===true&&$diagnostic['output_items']===1&&$diagnostic['delta_count']===4,'Completed mismatch diagnostics must retain actual terminal output and received delta facts');}
     try{wire([created(),textDelta(1,0,'buffered')]);throw new \LogicException('Missing terminal accepted');}
     catch(MarketTextModelProviderException $e){check($e->partialResult['content']===''&&$e->partialResult['protocol_diagnostic']['delta_count']===1,'Buffered indexed output still counts as received evidence on missing completion');}
+    foreach ([
+        'missing_call_id' => [array_diff_key($callA, ['call_id'=>true])],
+        'duplicate_call_id' => [$callA,$callA],
+        'missing_function_name' => [array_replace($callA, ['name'=>''])],
+        'invalid_arguments_object' => [array_replace($callA, ['arguments'=>'{"private-input":'])],
+        'incomplete_output_item' => [array_replace($callA, ['status'=>'in_progress'])],
+        'missing_encrypted_continuation' => [array_diff_key($reasoning, ['encrypted_content'=>true]),$callA],
+    ] as $issue=>$badOutput) {
+        try {
+            wire([created(),complete($badOutput)]);
+            throw new \LogicException('Invalid completed output accepted');
+        } catch (MarketTextModelProviderException $e) {
+            $diag=$e->partialResult['protocol_diagnostic'];
+            check($diag['code']==='native_output_validation' && ($diag['validation_issue']??'')===$issue,'Missing diagnostic '.$issue);
+            check(!$e->allowsModelFallback && $e->partialResult['tool_calls']===[],'No fallback or replay after validation failure');
+            check(!str_contains(json_encode($diag),'private-input') && !str_contains(json_encode($diag),'call_a'),'Tool arguments or identifiers leaked');
+        }
+    }
     foreach([
         array_slice($events,0,-1),
         [created(),complete([array_replace($callA,['arguments'=>'{"name":'])])],

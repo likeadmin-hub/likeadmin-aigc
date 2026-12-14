@@ -23,6 +23,11 @@ class OfflineMediaTransport {
     public static function generate(array $run,array $params,...$tail):array {
       $names=array_column(array_column($params['tools']??[],'function'),'name');
       $turn=self::$index;
+      if ($turn===5) {
+          $dialogue=array_column($params['messages'],'content');
+          if (!in_array('帮我给读书栏目取个名字',$dialogue,true)||!in_array('星期五读书会',$dialogue,true))
+              throw new RuntimeException('ordinary follow-up lost the first exchange');
+      }
       if ($turn===3) {
           $dialogue=array_column($params['messages'],'content');
           if (!in_array('我想创作一张海报',$dialogue,true)||!in_array('这张海报想宣传什么？',$dialogue,true))
@@ -31,6 +36,8 @@ class OfflineMediaTransport {
       if (in_array($turn,[2,3],true)&&($names!==['plan_creation']||($params['tool_choice']??'')!=='auto')) throw new RuntimeException('must have exactly one optional proposal action');
       if (isset(self::$calls[$turn])) throw new RuntimeException('duplicate discovery or completion');
       self::$calls[$turn]=$names;
+      if ($turn===4) return ['content'=>'星期五读书会'];
+      if ($turn===5) return ['content'=>'周五共读'];
       if ($turn===2) return ['content'=>'这张海报想宣传什么？'];
       if ($turn===3) {
         $body=['payload'=>['title'=>'开业海报','parameters'=>['prompt'=>'周六开业的咖啡店，暖色调海报']]];
@@ -63,6 +70,19 @@ try {
   }else expectFlow(!$d['steps']&&$d['reply']!=='','non-empty direct answer');
  }
  expectFlow(count(OfflineMediaTransport::$calls)===2,'should need exactly two single calls');
+ // An ordinary second message must keep both sides of the exchange, with one answer call only.
+ $sid=0;
+ foreach ([4=>'帮我给读书栏目取个名字',5=>'再短一点'] as $index=>$text) {
+  OfflineMediaTransport::$index=$index;
+  $r=E::submit($t,$u,['session_id'=>$sid,'request_id'=>$prefix.$index,'presentation_client'=>'pc-v1','task_client'=>'pc-v2','content'=>$text,'preferences'=>$settings]);
+  $sid=$r['session_id'];$id=(int)$r['id'];
+  expectFlow(E::tick($t,$id)===1,'text turn not ticked');
+  $d=E::detail($t,$u,$id);
+  $events=S::owner('event',$t,$u)->where('run_id',$id)->column('event_type');
+  expectFlow($d['status']==='success'&&!$d['steps']&&$d['reply']===($index===4?'星期五读书会':'周五共读'),'text follow-up failed');
+  expectFlow(!in_array('topic.resolving',$events,true)&&isset(OfflineMediaTransport::$calls[$index]),'ordinary text should skip topic resolution');
+  echo S::encode(['turn'=>$index-3,'text'=>$text,'reply'=>$d['reply'],'events'=>$events,'model_calls'=>1]),"\n";
+ }
 }finally{Db::rollback();}
 expectFlow(!S::owner('run',$t,$u)->whereLike('request_id',$prefix.'%')->count(),'rollback failed');
 echo "PASS single-pass optional proposal, no submission, transaction rolled back\n";

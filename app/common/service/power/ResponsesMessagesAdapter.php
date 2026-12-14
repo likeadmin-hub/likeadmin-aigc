@@ -320,18 +320,34 @@ final class ResponsesMessagesAdapter
         $emit('delta', ['delta' => $text]);
     }
 
-    public static function assertComplete(array $state): void
+    public static function assertComplete(array $state, ?string &$validationIssue = null): void
     {
+        $validationIssue = null;
         if (empty($state['responses'])) return;
         if (empty($state['responses_complete'])) throw new \RuntimeException('模型回复连接中断，未执行本轮工具');
         $ids = [];
         foreach ($state['tool_calls'] as $call) {
-            if (empty($call['id']) || isset($ids[$call['id']]) || empty($call['function']['name']) || !json_decode($call['function']['arguments']) instanceof \stdClass) throw new \RuntimeException('模型工具参数不完整，未执行本轮工具');
+            // Record a fixed reason only. Never copy tool inputs, call IDs or continuation data into diagnostics.
+            $validationIssue = match (true) {
+                empty($call['id']) || !is_string($call['id']) => 'missing_call_id',
+                isset($ids[$call['id']]) => 'duplicate_call_id',
+                empty($call['function']['name']) || !is_string($call['function']['name']) => 'missing_function_name',
+                !is_string($call['function']['arguments'] ?? null)
+                    || !(json_decode($call['function']['arguments']) instanceof \stdClass) => 'invalid_arguments_object',
+                default => null,
+            };
+            if ($validationIssue !== null) throw new \RuntimeException('模型工具参数不完整，未执行本轮工具');
             $ids[$call['id']] = true;
         }
         foreach ($state['responses_output'] ?? [] as $item) {
-            if (in_array($item['status'] ?? '', ['incomplete', 'in_progress'], true)) throw new \RuntimeException('模型输出尚未完成，未执行本轮工具');
-            if ($ids !== [] && ($item['type'] ?? '') === 'reasoning' && empty($item['encrypted_content'])) throw new \RuntimeException('模型未返回工具续接信息，未执行本轮工具');
+            if (in_array($item['status'] ?? '', ['incomplete', 'in_progress'], true)) {
+                $validationIssue = 'incomplete_output_item';
+                throw new \RuntimeException('模型输出尚未完成，未执行本轮工具');
+            }
+            if ($ids !== [] && ($item['type'] ?? '') === 'reasoning' && empty($item['encrypted_content'])) {
+                $validationIssue = 'missing_encrypted_continuation';
+                throw new \RuntimeException('模型未返回工具续接信息，未执行本轮工具');
+            }
         }
     }
 }
