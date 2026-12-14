@@ -2,13 +2,20 @@
 declare(strict_types=1);
 
 use app\common\service\agent\TurnDecision;
-use app\common\service\app\aigc_llm\agent\AgentDialogueDecision;
+use app\common\service\app\aigc_llm\agent\{AgentDialogueDecision,AgentTurn};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
 function verifyDecision(bool $condition): void
 {
     if (!$condition) throw new RuntimeException('Unexpected decision or dialogue scope');
+}
+$prompts=[AgentTurn::instructions([]),AgentTurn::focusedPrompt('advice',[],''),
+    AgentTurn::initialPrompt([],'',[])];
+foreach ($prompts as $prompt) {
+    foreach (['简明回答','短建议','两三句','一两句话','简短问题简短答','约 100 字'] as $limit) {
+        verifyDecision(!str_contains($prompt,$limit));
+    }
 }
 $fields=['prompt'=>'string','duration'=>[3,5]];
 $decision=new TurnDecision(['sample_tool'=>['fields'=>$fields]],['history']);

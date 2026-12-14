@@ -33,6 +33,9 @@ class OfflineMediaTransport {
           if (!in_array('我想创作一张海报',$dialogue,true)||!in_array('这张海报想宣传什么？',$dialogue,true))
               throw new RuntimeException('lost previous brief');
       }
+      foreach (['简短问题简短答','约 100 字','两三句','简单事实直接答','一两句话'] as $limit) {
+          if (str_contains($params['system_prompt'],$limit)) throw new RuntimeException('imposed a default answer style');
+      }
       if ($names||($params['response_format']['type']??'')!=='json_object') throw new RuntimeException('expected one non-executing decision');
       if (isset(self::$calls[$turn])) throw new RuntimeException('duplicate discovery or completion');
       self::$calls[$turn]=true;
@@ -71,6 +74,7 @@ class OfflineMediaTransport {
           if (!str_contains(implode("\n",$messages),'开业灵感')) throw new RuntimeException('lost original words');
           return $answer('开业灵感');
       }
+      if ($turn===13) return $answer(str_repeat("有层次的解释和示例。\n",40)."\n    return data;\n");
       throw new RuntimeException('unexpected provider request');
     }
 }
@@ -145,6 +149,8 @@ try {
  $recovery=$probe(12,(int)$interrupted['session_id'],'我刚才问的是什么？','');
  expectFlow($recovery['reply']==='开业灵感'&&!$recovery['steps'],'lost context after interruption');
  expectFlow(S::run($t,$u,(int)$bad['id'])['status']==='failed','replayed old request');
+ $long=$probe(13,0,'为什么会这样？','chat');
+ expectFlow($long['reply']===str_repeat("有层次的解释和示例。\n",40)."\n    return data;\n",'rewrote or truncated assistant text');
  echo "PASS tool switching, canceled draft, in-flight correction, invalid scope and truncated response\n";
 }finally{Db::rollback();}
 expectFlow(!S::owner('run',$t,$u)->whereLike('request_id',$prefix.'%')->count(),'rollback failed');
