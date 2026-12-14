@@ -142,6 +142,7 @@ final class StudioCheck
         if ($changed) self::save($book,$doc);
         $c['quality']=['revision'=>(int)$book['revision'],'slides'=>$pages,'repaired'=>array_sum($counts),
             'issues'=>self::issues($doc,$pages,$c['constraints']??[],$c['page_constraints']??[]),'measured'=>false,'fitted'=>0,'unresolved'=>[]];
+        array_push($c['quality']['issues'],...CreativeDirection::requirements($doc,$pages,$c['delivery_prompt']??''));
         $c['quality']['benchmark']=DesignBenchmark::evaluate($doc,$c);
     }
 
@@ -188,6 +189,7 @@ final class StudioCheck
         if ($pending) throw new InvalidArgumentException('无效格式');
         if ($q['fitted']) self::save($book,$doc);
         $q['issues']=self::issues($book['document'],$q['slides'],$ctx['constraints']??[],$ctx['page_constraints']??[]);
+        array_push($q['issues'],...CreativeDirection::requirements($book['document'],$q['slides'],$ctx['delivery_prompt']??''));
         $q['unresolved']=array_values(array_unique($q['unresolved']));
         $q['revision']=(int)$book['revision'];
         $q['measured']=true;

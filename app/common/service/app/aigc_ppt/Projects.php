@@ -190,11 +190,26 @@ final class Projects
             if (!isset($p['models']['edit'])) throw new InvalidArgumentException('改图不可用');
             $estimateAction='edit_image';
         }
+        // Quotes for interrupted visual passes exclude the completed plan, first layout and media.
+        // Only a server-side checkpoint can select this path, never a client-provided action.
+        if ($action==='retry'&&!empty($p['auto_review'])&&empty($resume['slots'])&&
+            !empty($resume['generated'])&&count($resume['generated'])===$pages&&
+            in_array($resume['resume']??'',['proof','verify','jury','reflow'],true)) {
+            $estimateAction='resume_review';
+            $p['review_rounds']=min($p['review_rounds'],(int)($base['review_rounds']??1));
+        }
         $estimate=!empty($p['finish_locally'])?['total_user_price'=>0,'total_tenant_cost'=>0]:ModelPolicy::estimate($p,$pages,$images,$estimateAction);
         if ($action==='create'&&isset($input['creation_limit'])) {
             if (!is_numeric($input['creation_limit'])||$input['creation_limit']<=0)
                 throw new InvalidArgumentException('任务限额无效');
             $p['max_user_points']=min($p['max_user_points'],(float)$input['creation_limit']);
+            $p['agent_allowance']=$p['max_user_points'];
+        } elseif (in_array($action,['retry','outline'],true)&&isset($previous['policy']['agent_allowance'])) {
+            // The previous cap already deducted its own ancestors. Never recharge the same link.
+            $prior=\app\common\service\agent\TaskCharges::read($t,$u,[self::RUN=>[(int)$previous['id']]]);
+            $p['max_user_points']=min($p['max_user_points'],\app\common\service\agent\TaskCharges::remaining(
+                $prior,(float)$previous['policy']['agent_allowance']));
+            $p['agent_allowance']=$p['max_user_points'];
         }
         $p['estimate_points']=$estimate['total_user_price'];
         if ($estimate['total_user_price']>$p['max_user_points']) throw new InvalidArgumentException('预计消耗超过单稿上限，请减少页数或图片数量');
@@ -558,8 +573,12 @@ final class Projects
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
+                        if (isset($next['proof_started'])) {
+                            // Preserve spent review time, excluding the period waiting for user input.
+                            $next['proof_started']=time()-max(0,(int)$r['update_time']-(int)$next['proof_started']);
+                        }
                         if (!empty($policy['collaboration'])&&$r['base_revision']!=$b['revision']) {
                             throw new InvalidArgumentException('版本冲突，请刷新');
                         }

@@ -743,3 +743,20 @@ check(!DesignDirector::rescueCopy($locked,$seqPage,['intent'=>'sequence'])&&$loc
 $original=$series;
 check(DesignDirector::rescueCopy($series,$seqPage,['intent'=>'sequence'])>0&&!DesignReview::signals($series,['intent'=>'sequence']),'reflow a short series only if the candidate is better');
 check(array_column($original['objects'],'text','object_id')==array_column($series['objects'],'text','object_id')&&!DesignDirector::rescueCopy($series,$seqPage,['intent'=>'sequence']),'keep copy and stabilize the second pass');
+
+$literal='Evidence and Assumptions：把讨论变成实验';
+$prompt='请制作报告。封面标题逐字使用“'.$literal.'”。第2页必须使用可编辑的原生表格。';
+check(CreativeDirection::coverTitle($prompt)===$literal&&CreativeDirection::coverTitle('给我推荐一个封面标题')===null,'only explicit cover copy is binding');
+$example=['slides'=>[['slide_id'=>'cover','objects'=>[['kind'=>'text','name'=>'heading','text'=>'自拟摘要']]],
+    ['slide_id'=>'data','objects'=>[['kind'=>'image']]]]];
+check(array_column(CreativeDirection::requirements($example,['cover','data'],$prompt),'page')===[1,2],'catch rewritten title and screenshot substituted for native cells');
+$example['slides'][0]['objects'][0]['text']=$literal;
+$example['slides'][1]['objects'][0]=['kind'=>'table','rows'=>[['类别','观察'],['地点','快闪店']]];
+check(CreativeDirection::requirements($example,['cover','data'],$prompt)===[],'accept intact title and native data layer');
+$rate=['platform_price'=>1,'tenant_price'=>2,'usage_unit_size'=>1000];
+$testPolicy=['auto_review'=>true,'max_new_images'=>0,'allow_reflow'=>true,'creative_retry'=>true,'issues'=>[],
+    'models'=>array_fill_keys(['vision','agent','writing','layout'],['name'=>'test','input'=>$rate,'output'=>$rate])];
+$full=ModelPolicy::estimate($testPolicy,30,0);
+$review=ModelPolicy::estimate($testPolicy,30,0,'resume_review');
+check($review['total_user_price']>0&&$review['total_user_price']<$full['total_user_price']&&
+    count($review['items'])===3,'exclude initial writing and first layout from a resumed proof quote');

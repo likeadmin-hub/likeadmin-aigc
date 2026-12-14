@@ -418,6 +418,11 @@ final class StudioWorker
                 ],min(24000,620*$count+900));
                 $raw=$out['plan']??[];
                 if (!is_array($raw)||!$raw||count($raw)>$count) throw new InvalidArgumentException('请检查生成的大纲页数');
+                if (empty($c['replan'])&&empty($c['active_update'])&&is_array($raw[0]??null)) {
+                    $c['delivery_prompt']=$brief['prompt']??'';
+                    $title=CreativeDirection::coverTitle($c['delivery_prompt']);
+                    if ($title!==null) $raw[0]['title']=$title;
+                } else unset($c['delivery_prompt']);
                 $c['plan']=ArtDirection::evidence($raw,$facts,$auto?count($raw):$count,(int)date('Y'));
                 if (empty($c['replan'])&&empty($c['active_update'])) {
                     foreach (CreativeDirection::checkDraft($c['plan'],$facts) as $pageNumber=>$fixes)

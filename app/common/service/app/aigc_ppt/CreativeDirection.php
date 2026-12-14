@@ -7,6 +7,37 @@ use InvalidArgumentException;
 /** Model-owned story, visual language, pacing and allocation. No topic or theme dispatch. */
 final class CreativeDirection
 {
+    /** Only explicit, quoted copy is binding. Titles are user-provided text, not a suggested rewrite. */
+    public static function coverTitle(string $prompt): ?string
+    {
+        if (!preg_match_all('/(?:封面(?:的)?标题|首页标题|cover title)\h*(?:请|必须)?\h*(?:逐字|原样|完整)?\h*(?:为|保留|使用|写作|写成|写|is|must be|[:：])\h*[“「"]([^”」"\n]{1,120})[”」"]/iu',$prompt,$m)) return null;
+        return count(array_unique($m[1]))===1?trim($m[1][0]):null;
+    }
+
+    /** Verify materialized objects against explicit format constraints, even after visual review. */
+    public static function requirements(array $doc,array $targets,string $prompt): array
+    {
+        $items=[];$title=self::coverTitle($prompt);
+        if ($title!==null&&isset($doc['slides'][0])&&in_array($doc['slides'][0]['slide_id'],$targets,true)) {
+            $found=false;
+            foreach ($doc['slides'][0]['objects'] as $o) {
+                if (($o['kind']??'')==='text'&&($o['name']??'')==='heading'&&($o['text']??'')===$title) $found=true;
+            }
+            if (!$found) $items[]=['page'=>1,'risks'=>['封面标题与指定原文不一致']];
+        }
+        foreach (preg_split('/[。；;\n]/u',$prompt) as $part) {
+            if (!preg_match('/第\h*(\d{1,2})\h*页[^，,。；]{0,28}(?:原生表格|可编辑的?表格)/u',$part,$match)||
+                preg_match('/无需|不要|不使用|不放|示例页|例如|删除|不需要|不得|禁止|避免/u',$match[0])) continue;
+            $page=(int)$match[1];$slide=$doc['slides'][$page-1]??null;
+            if (!$slide||!in_array($slide['slide_id'],$targets,true)) continue;
+            foreach ($slide['objects'] as $o) {
+                if (($o['kind']??'')==='table'&&count($o['rows']??[])>1) continue 2;
+            }
+            $items[]=['page'=>$page,'risks'=>['缺少指定的原生表格']];
+        }
+        return $items;
+    }
+
     /** Only a standalone, explicit go-ahead can skip the paid routing decision. */
     public static function direct(array $brief,array $policy): bool
     {

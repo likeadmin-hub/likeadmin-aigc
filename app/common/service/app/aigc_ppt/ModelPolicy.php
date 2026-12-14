@@ -184,6 +184,7 @@ final class ModelPolicy
         $cost=$sale=0; $items=[];
         foreach ($policy['models'] as $role=>$m) {
             $roles=match($action) {
+                'resume_review'=>['vision','layout','agent'],
                 'redesign'=>['layout',!empty($policy['creative_retry'])?'agent':'',!empty($policy['compare_visual'])?'vision':''],
                 'assist'=>['agent'],'collaborate'=>[!empty($policy['design_advice'])?'layout':'agent'],'review'=>['vision'],'edit_image'=>['edit'],
                 default=>['agent','writing','document','layout','image','cover',!empty($policy['auto_review'])?'vision':'']
@@ -207,7 +208,7 @@ final class ModelPolicy
                     $rounds=2*($policy['review_rounds']??1)*(int)ceil($pages/VisualCheck::BATCH);
                     $i=$rounds*7500;$o=$rounds*1200;
                 }
-                if ($action==='redesign') { $i=0;$o=0; }
+                if ($action==='redesign'||($action==='resume_review'&&$role!=='vision')) { $i=0;$o=0; }
                 $comparisons=$action==='redesign'?1:(!empty($policy['allow_reflow'])?$pages:0);
                 if ($role==='layout') { $i+=4000*$comparisons;$o+=4600*$comparisons; }
                 if (!empty($policy['creative_retry'])) {
