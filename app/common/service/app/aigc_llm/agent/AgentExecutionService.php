@@ -32,11 +32,17 @@ final class AgentExecutionService
         if(count($attachments)+count($subjectIds)>8 || in_array(0,$subjectIds,true))throw new \InvalidArgumentException('最多引用8个有效素材或主体');
         $projectReferences=\app\common\service\app\aigc_canvas\CanvasProjectReferenceService::normalize($params['project_references']??[]);
         if(count($attachments)+count($subjectIds)+count($projectReferences)>8)throw new \InvalidArgumentException('最多引用8个素材');
+        if (isset($params['presentation_options'])) {
+            if (empty($preferences['_ppt_client'])||AgentWorkspaceScope::app()!=='aigc_llm'||$attachments||$subjectIds||$projectReferences||mb_strlen($content)>6000)
+                throw new \InvalidArgumentException('请从幻灯片工具上传资料并提交');
+            $preferences['_ppt_options']=AgentPresentation::options($tenant,$user,$params['presentation_options']);
+        }
         $sessionId=(int)($params['session_id']??0);
         if($sessionId)AgentWorkspaceScope::assertSession($tenant,$user,$sessionId);
         $identity=[$sessionId,$content,$attachments];
         if(AgentWorkspaceScope::current())$identity[]=AgentWorkspaceScope::current();
         if($subjectIds)$identity[]=$subjectIds;
+        if(isset($preferences['_ppt_options']))$identity[]=['presentation_options'=>$preferences['_ppt_options']];
         if($projectReferences)$identity[]=['project_references'=>$projectReferences];
         $hash=hash('sha256',AgentStore::encode($identity));
         $existing=AgentStore::owner('run',$tenant,$user)->where('request_id',$requestId)->find();
@@ -507,6 +513,8 @@ final class AgentExecutionService
         }
         if (AgentPresentation::eligible($run)) {
             $tools[]=AgentPresentation::tool($run);
+            $options=AgentStore::json($run['preferences'])['_ppt_options']??[];
+            if (!empty($options['asset_ids'])) $instructions.="\n用户已提交文稿资料，确认后由文稿工作室读取。不要声称已读资料，不要要求再次上传。用 prepare_presentation 准备方案。";
             $instructions.="\n制作可编辑投屏汇报、PPT、幻灯片或 slide deck 时使用专用 prepare_presentation。这个工具独立于 plan_creation，必须单独使用。用户明确要做稿且方向够用就直接调用，不先复述、不逐页写出大纲、不播报工具动作。不确定要什么交付物或方向时只问影响最大的一个问题。纯讨论、比较、只给建议、明确不要生成、已有文稿的修改不得新建。涉及已有文稿请提示从原作品卡进入继续修改。缺数据保留待填项，禁止虚构。已指定页数和禁止配图必须遵守。制作要等用户在会话卡确认，任何时候不要把方案说成已提交或已生成。";
         }
         $rows=[];$attachments=self::conversationAttachments($run);

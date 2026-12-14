@@ -80,10 +80,18 @@ final class Projects
         }
         return $info;
     }
-    public static function lists(int $t,int $u,int $page): array
+    public const COVER = "JSON_EXTRACT(document, '$.slides[0]') AS cover";
+
+    public static function lists(int $t,int $u,int $page,bool $covers=false,string $search=''): array
     {
         $q=Db::name(self::BOOK)->where(self::owner($t,$u)+['delete_time'=>0]);
-        return ['count'=>(clone $q)->count(),'lists'=>$q->field('id,title,page_count,update_time,revision')->order('update_time desc,id desc')->page(max(1,$page),24)->select()->toArray()];
+        if ($search!=='') $q->whereLike('title','%'.addcslashes(mb_substr($search,0,100),'%_\\').'%');
+        $count=(clone $q)->count();
+        $q->field('id,title,page_count,update_time,revision');
+        if ($covers) $q->fieldRaw(self::COVER);
+        $lists=$q->order('update_time desc,id desc')->page(max(1,$page),24)->select()->toArray();
+        if ($covers) foreach ($lists as &$book) $book['cover']=json_decode((string)$book['cover'],true);
+        return compact('count','lists');
     }
     public static function history(int $t,int $u,int $id): array
     {

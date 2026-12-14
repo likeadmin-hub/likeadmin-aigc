@@ -668,8 +668,9 @@ Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_run (id INT PRIMARY KEY,te
 Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_step (id INT,tenant_id INT,user_id INT,run_id INT)");
 $home=['tenant_id'=>$t,'user_id'=>$u];
 Db::name('aigc_llm_session')->insert($home+['id'=>71,'workspace_key'=>'home']);
+$opts=AgentPresentation::options($t,$u,['template'=>'report','pages'=>2,'asset_ids'=>[(int)$asset['id']],'review_plan'=>true]);
 $parent=$home+['id'=>91,'session_id'=>71,'status'=>'running','lease_token'=>'fixture','cancel_requested'=>0,
-    'preferences'=>Deck::encode(['_ppt_client'=>true]),'attachments'=>'[]','content'=>'给店长做两页汇报，不配图'];
+    'preferences'=>Deck::encode(['_ppt_client'=>true,'_ppt_options'=>$opts]),'attachments'=>'[]','content'=>'给店长做两页汇报，不配图'];
 AgentStore::table('run')->insert($parent);
 $count=count(NoCharge::$jobs);
 $input=['agent_run_id'=>91];
@@ -679,7 +680,9 @@ $deny=static function(callable $action,string $case){
 };
 expectTurn(!AgentPresentation::eligible(['attachments'=>'[{}]']+$parent)&&!AgentPresentation::eligible(['preferences'=>'{}']+$parent),'preserve legacy and attachment workflows');
 expectTurn(!AgentWorkspaceScope::within(['app'=>'aigc_canvas','project_id'=>1,'page_id'=>'1'],fn()=>AgentPresentation::eligible($parent)),'canvas cannot request a PPT');
-$args=['title'=>'店长汇报','pages'=>2,'images'=>1,'approach'=>'先比较实际成交率，再列出复核动作。'];
+foreach ([['template'=>'other'],['style'=>'injected'],['pages'=>-1],['asset_ids'=>['1']],['asset_ids'=>[PHP_INT_MAX]]] as $invalid)
+    $deny(fn()=>AgentPresentation::options($t,$u,$invalid),'invalid options or unrelated source');
+$args=['title'=>'店长汇报','pages'=>3,'images'=>1,'approach'=>'先比较实际成交率，再列出复核动作。'];
 $receipt=AgentPresentation::prepare($parent,$args);
 AgentPresentation::prepare($parent,$args);
 $call=['id'=>'fixture-call','function'=>['name'=>'prepare_presentation']];
@@ -704,6 +707,10 @@ $confirmed=$input+['quote_id'=>$quote['quote_id']];
 $book=AgentPresentation::dispatch($t,$u,$confirmed,true);
 $again=AgentPresentation::dispatch($t,$u,$confirmed,true);
 $card=AgentPresentation::view(AgentStore::run($t,$u,91));
+$brief=Projects::book($t,$u,(int)$book['id'])['brief'];
+expectTurn($brief['style']===$opts['style']&&$brief['asset_ids']===$opts['asset_ids']&&$card['review_plan']&&$card['source_count']===1,'owned sources, preset and review survive confirmation');
+$listed=Projects::lists($t,$u,1,true,'店长汇报')['lists'];
+expectTurn($listed&&array_key_exists('cover',$listed[0])&&!isset($listed[0]['document']),'only the cover is returned for the matching library item');
 expectTurn($book['id']===$again['id']&&$card['project_id']===$book['id']&&$card['title']==='店长汇报'
     &&!isset($card['key'])&&count(NoCharge::$jobs)===$count+1,'retry and reload retain one owned deck and a single job');
 AgentStore::table('run')->insert(['id'=>92]+$parent);

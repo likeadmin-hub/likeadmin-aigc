@@ -4,6 +4,7 @@ namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\service\app\AppAccessService;
 use app\common\service\app\aigc_ppt\Projects;
+use app\common\service\app\aigc_ppt\Assets;
 use InvalidArgumentException;
 use think\facade\Db;
 
@@ -14,6 +15,36 @@ use think\facade\Db;
 final class AgentPresentation
 {
     private const KEY = '_presentation_v1';
+
+    private const STYLES = [
+        'report'=>'经营复盘：深蓝与白底，突出关键数字，用对比图表和细线表格展示差距。',
+        'launch'=>'产品发布：深色满版，冷色高光，产品特写与极简大标题交替。',
+        'lesson'=>'课堂讲解：浅蓝和草绿背景，圆润插图，分步图解与课堂提问交替。',
+        'proposal'=>'项目提案：松石绿配米白，网格分栏，时间线和里程碑突出执行路径。',
+        'story'=>'品牌故事：暖米色纸张与陶土色标题，纪实照片搭配短引语，杂志式编排。',
+        'travel'=>'旅行分享：自然山野色，横幅风景图、路线图与旅行手记交替，保留大面积留白。',
+    ];
+
+    // Only the submit endpoint accepts these settings. Neither model output
+    // nor a later quote/confirmation can change the selected sources.
+    public static function options(int $t,int $u,$input): array
+    {
+        self::access($t,$u);
+        if (!is_array($input)||array_diff(array_keys($input),['template','pages','review_plan','asset_ids']))
+            throw new InvalidArgumentException('演示文稿选项无效');
+        $template=$input['template']??'';
+        $pages=$input['pages']??0;
+        $review=$input['review_plan']??false;
+        $ids=$input['asset_ids']??[];
+        if (!is_string($template)||($template!==''&&!isset(self::STYLES[$template]))
+            ||!is_int($pages)||$pages<0||($pages&&$pages>Projects::config($t)['max_pages'])
+            ||!is_bool($review)||!is_array($ids)||array_values($ids)!==$ids||count($ids)>8)
+            throw new InvalidArgumentException('请检查演示文稿模板、页数和资料');
+        foreach ($ids as $id) if (!is_int($id)||$id<=0) throw new InvalidArgumentException('资料编号无效');
+        $ids=array_values(array_unique($ids));
+        Assets::owned($t,$u,$ids);
+        return ['style'=>self::STYLES[$template]??'','template'=>$template,'pages'=>$pages,'review_plan'=>$review,'asset_ids'=>$ids];
+    }
 
     public static function eligible(array $run): bool
     {
@@ -57,7 +88,8 @@ final class AgentPresentation
         $config=Projects::config($t);
         if (!$config['ai_ready']) throw new InvalidArgumentException('暂时无法创建演示文稿');
         $title=trim((string)($args['title']??''));
-        $pages=(int)($args['pages']??0);
+        $options=AgentStore::json($run['preferences'])['_ppt_options']??[];
+        $pages=($options['pages']??0) ?: (int)($args['pages']??0);
         $images=(int)($args['images']??0);
         if ($title===''||mb_strlen($title)>48||$pages<1||$pages>$config['max_pages']||$images<0||
             $images>min($pages,$config['max_new_images'])) throw new InvalidArgumentException('请检查标题、页数或配图数量，不可擅自减少用户指定页数');
@@ -67,7 +99,7 @@ final class AgentPresentation
         if (mb_strlen($context)>1200||mb_strlen($prompt)>6000) throw new InvalidArgumentException('演示文稿资料过长，请先精简');
         $approach=trim((string)($args['approach']??''));
         if (mb_strlen($approach)>90||preg_match('/[\r\n]|已(?:经)?(?:生成|创建|提交|完成|开始)|已扣|已收费|正在(?:生成|制作)/u',$approach)) $approach='';
-        $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($args['outline_first']),'approach'=>$approach];
+        $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($options['review_plan'])||!empty($args['outline_first']),'approach'=>$approach];
         return Db::transaction(static function()use($t,$u,$run,$data){
             $row=AgentStore::owner('run',$t,$u)->where('id',$run['id'])->lock(true)->find();
             if (!$row||empty($run['lease_token'])||$row['lease_token']!==$run['lease_token']||$row['status']!=='running'
@@ -75,7 +107,7 @@ final class AgentPresentation
                 ||AgentStore::owner('step',$t,$u)->where('run_id',$row['id'])->count()) throw new InvalidArgumentException('本轮无法追加演示文稿');
             $prefs=AgentStore::json($row['preferences']);
             if (!isset($prefs[self::KEY])) {
-                $prefs[self::KEY]=$data+['key'=>'home_ppt_'.bin2hex(random_bytes(20))];
+                $prefs[self::KEY]=$data+($prefs['_ppt_options']??[])+['key'=>'home_ppt_'.bin2hex(random_bytes(20))];
                 AgentStore::update($row,['preferences'=>AgentStore::encode($prefs)]);
             }
             $saved=$prefs[self::KEY];
@@ -110,7 +142,7 @@ final class AgentPresentation
     private static function book(array $run,array $plan): ?array
     {
         return Db::name(Projects::BOOK)->where(Projects::owner((int)$run['tenant_id'],(int)$run['user_id'])+
-            ['request_key'=>$plan['key']])->field('id,title,page_count,revision,delete_time,active_run')->find()?:null;
+            ['request_key'=>$plan['key']])->field('id,title,page_count,revision,delete_time,active_run')->fieldRaw(Projects::COVER)->find()?:null;
     }
 
     public static function view(array $run): ?array
@@ -128,6 +160,9 @@ final class AgentPresentation
         if (!empty($book['delete_time'])) return null;
         $out=['title'=>$book['title']??$plan['title'],'pages'=>$plan['pages'],'review_plan'=>$plan['review_plan'],
             'project_id'=>(int)($book['id']??0),'revision'=>(int)($book['revision']??0),'written'=>(int)($book['page_count']??0)];
+        if (!empty($plan['template'])) $out['template']=$plan['template'];
+        if (!empty($plan['asset_ids'])) $out['source_count']=count($plan['asset_ids']);
+        if (!empty($book['cover'])) $out['cover']=json_decode($book['cover'],true);
         if (!$book) $out['context']=$plan['context'];
         else $out['state']=Db::name(Projects::RUN)->where(Projects::owner((int)$run['tenant_id'],(int)$run['user_id'])+
             ['project_id'=>$book['id'],'id'=>$book['active_run']])->value('state')?:'done';
@@ -159,6 +194,7 @@ final class AgentPresentation
             if (AgentStore::owner('run',$t,$u)->where('session_id',$run['session_id'])->where('id','>',$id)->count())
                 throw new InvalidArgumentException('要求已更新，请使用最新的方案');
             $payload=['prompt'=>self::prompt($current,$plan['context']),
+                'style'=>$plan['style']??'','asset_ids'=>$plan['asset_ids']??[],
                 'request_key'=>$plan['key'],'pages'=>$plan['pages'],'images'=>$plan['images'],'review_plan'=>$plan['review_plan']];
             if (!$create) return Projects::quote($t,$u,$payload);
             $result=Projects::create($t,$u,$payload+['quote_id'=>$input['quote_id']]);

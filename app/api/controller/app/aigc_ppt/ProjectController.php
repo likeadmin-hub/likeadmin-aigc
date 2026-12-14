@@ -25,7 +25,7 @@ final class ProjectController extends StudioEndpoint
 
     public function lists()
     {
-        return $this->handle('GET',fn($t,$u,$p,$id)=>Projects::lists($t,$u,(int)($p["page_no"]??1)));
+        return $this->handle('GET',fn($t,$u,$p,$id)=>Projects::lists($t,$u,(int)($p["page_no"]??1),!empty($p['covers']),trim((string)($p['search']??''))));
     }
 
     public function manage()
