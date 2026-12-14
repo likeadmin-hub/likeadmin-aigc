@@ -268,6 +268,18 @@ verify(str_contains($xml,'&amp;')&&str_contains($xml,'&lt;a&gt;')&&str_contains(
 $notice['preferences']['_turn']=['guide'=>'优先整理素材，使用精简语言。'];
 verify(AgentDocument::body($notice,$body,'参考案例时保留标题')==="周六到场报名！\n欢迎大家！",'generic style guides do not supply registration terms');
 
+$emptyContact="周日到校报名。\n如对招新有其他疑问，相关咨询方式待补充。\n欢迎大家！";
+verify(AgentDocument::body($notice,$emptyContact,'')==="周日到校报名。\n欢迎大家！",'skip an unrequested contact placeholder between facts');
+verify(AgentDocument::body($notice,"报名。\r\n联系电话：待提供\r\n地点待补充。",'')==="报名。\r\n地点待补充。",'keep missing required fields');
+foreach (["周六报名。咨询方式待补充。","咨询方式：前台登记。","“联系方式待定。”","请核对联系方式待定的原因。"] as $field)
+    verify(AgentDocument::body($notice,$field,'')===$field,'do not remove free text or supplied facts');
+foreach (['做模板','附上咨询方式','待填处留空','原样保留'] as $extra) {
+    $copy=$notice;
+    $copy['content'].=$extra;
+    verify(AgentDocument::body($copy,$emptyContact,'')===$emptyContact,'retain requested placeholders');
+}
+verify(AgentDocument::body($notice,$emptyContact,'必须保留联系电话')===$emptyContact,'respect template requirements in the guide');
+
 $cardPrefs=['_ppt_client'=>'pc-v1']+$pilot;
 $cardReq='请制作一份4页中文PPT，主题为植物繁殖。先给出制作方案，不要提交。';
 verify(AgentTurn::deckCard($cardPrefs,$cardReq),'explicit ask for a presentation plan calls the card tool');

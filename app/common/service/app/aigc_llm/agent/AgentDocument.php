@@ -19,11 +19,12 @@ final class AgentDocument
     {
         $prefs=AgentStore::json($run['preferences']);
         $request=$run['content'];
+        $sources=implode("\n",[$request,$instructions,$prefs['_turn']['guide']??'',$prefs['_turn']['direction']??'']);
         if (!self::formatted($run)
             ||!preg_match('/报名|邀约|招募|招新|邀请|活动通知/u',$request)
             ||preg_match('/引用|原句|改写|整理|翻译|分析|案例|示例|例子|研究/u',$request)
             ||preg_match('/名额|限额|人数|人满|人选|先到|先报|报满|额满|优先(?:录取|报名|参加)|满员|限量|限时|限[^，。]{0,8}[人位名]|录取|席位|容量/u',
-                implode("\n",[$request,$instructions,$prefs['_turn']['guide']??'',$prefs['_turn']['direction']??'']))) return $text;
+                $sources)) return $text;
 
         $claim='(?:名额有限|席位有限|先到先得|先报先得|额满为止|报满即止|满员即止)';
         // Remove whole unsupported clauses. Keep both the invitation and its closing
@@ -34,6 +35,12 @@ final class AgentDocument
                 if (!in_array($left,['，',',','；'],true)) return $left;
                 return in_array($right,['，',',','；'],true)?$left:($right?:'。');
             },$text);
+        // Only a complete, optional contact placeholder on its own line. A template,
+        // a real contact, or an incomplete required fact must survive unchanged.
+        if (is_string($clean)&&!preg_match('/联系|咨询|电话|邮箱|占位|模板|留空|待填|待补|待定|填空/u',$sources)) {
+            $clean=preg_replace('/^\h*(?:如(?:有|对[^，。！？\r\n]{1,16})(?:其他)?(?:疑问|问题)[，,]\h*)?'
+                .'(?:相关)?(?:联系|咨询)(?:方式|电话|邮箱)[：:\h]*(?:待补充|待定|待填写|待提供)[。！]?\h*(?:\r?\n|\z)/mu','',$clean);
+        }
         if (!is_string($clean)||trim($clean)==='') throw new \InvalidArgumentException('请依据用户提供的报名信息撰写，不要自行添加名额限制。');
         return $clean;
     }
