@@ -109,6 +109,8 @@ verify(str_contains(AgentTurn::initialPrompt([],'规定语气',[]),'规定语气
 
 $pilot=['mode'=>'ask','_task_mode'=>'pilot'];
 foreach ([
+    ['帮我做两页PPT，最后一页只写一个行动，视觉审稿。','presentation'],
+    ['只写一份PPT的文字稿',''],
     ['为客户准备一张风景海报，先给我看方案','aigc_image'],
     ['准备宣传短片，只看方案，暂不提交','aigc_video'],
     ['设计一个含图片和视频的专题页，先出方案',''],

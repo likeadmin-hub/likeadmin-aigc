@@ -336,7 +336,7 @@ final class AgentPresentation
         $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($options['review_plan'])||!empty($args['outline_first']),'approach'=>$approach];
         if (AgentPilot::active(AgentStore::json($run['preferences']))) {
             $data['review_plan']=AgentTurn::outlineApproval($run['content'],!empty($options['review_plan']),!empty($args['outline_first']));
-            if (!$data['review_plan']&&preg_match('/(?:先.{0,10}(?:确认|审稿|审核).{0,6}再|(?:确认|审阅|审核)(?:完|好)?大纲)/u',$approach)) $data['approach']='';
+            if (!$data['review_plan']&&preg_match('/(?:先.{0,10}(?:确认|审稿|审核).{0,6}再|(?:确认|审阅|审核)(?:完|好)?大纲|(?:等你|由你|请你|给你)(?:审|过目|确认))/u',$approach)) $data['approach']='';
             $review=AgentTurn::reviewRequest($run['content']);
             if ($review===true&&empty($config['auto_review_ready'])) throw new InvalidArgumentException('未启用视觉审稿');
             if ($review!==null) $data['auto_review']=$review;
