@@ -85,6 +85,39 @@ final class StudioCheck
         return $issues;
     }
 
+    /** A provider failure in optional review never authorizes replaying a paid operation.
+     * Only the exact, complete, published deck is eligible for a local finish. */
+    public static function canFinishReview(array $book,array $run,array $c): bool
+    {
+        $last=end($run['events']);
+        $stage=$run['state']==='failed'?($last['finished']??''):$run['state'];
+        if (!in_array($stage,['proof','verify','jury','reflow'],true)||empty($run['policy']['auto_review'])||
+            ($last['revision']??-1)!=$book['revision']||!empty($c['instruction'])||!empty($c['redesign'])||
+            !empty($c['receipt'])||!empty($c['reconcile'])||!empty($c['working'])||!empty($c['slots'])||
+            empty($c['generated'])||count($c['generated'])!==count($c['plan']??[])||
+            $c['generated']!==array_column($book['document']['slides'],'slide_id')||
+            !in_array($c['recovery']['state']??'',['released','partial','unknown','refunded'],true)||
+            Projects::inbox($book,$run)) return false;
+        return true;
+    }
+
+    public static function finishReview(array &$book,array &$c): void
+    {
+        $deferred=$c['agenda']['deferred']??[];
+        foreach (array_merge($c['reflow']??[],array_keys($c['agenda']['review_queue']??[])) as $id) {
+            $i=array_search($id,$c['generated'],true);
+            if ($i!==false) $deferred[]=$i+1;
+        }
+        if (isset($c['agenda'])) {
+            $c['agenda']['deferred']=array_values(array_unique($deferred));
+            $c['agenda']['review_queue']=[];
+        }
+        unset($c['draft_review'],$c['reflow'],$c['candidates'],$c['accepted'],$c['art_feedback'],$c['resume']);
+        self::finish($book,$c);
+        $c['quality']['review_interrupted']=true;
+        $c['chat'][]=['role'=>'assistant','text'=>'自动审稿中断。已保留完成的页面和配图，未采用未确认的候选稿。'];
+    }
+
     /** Final pass also covers changes made by visual review. No manual edits may be rewritten. */
     public static function finish(array &$book,array &$c): void
     {

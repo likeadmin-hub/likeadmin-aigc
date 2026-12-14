@@ -575,3 +575,26 @@ $draftContext['director']=[1=>'split',2=>'split'];
 expectTurn(empty($draftContext['agenda']['adapted']),'scheduling alone does not count as adaptation');
 \app\common\service\app\aigc_ppt\PptPlanner::observe($draftContext,1,false);
 expectTurn(isset($draftContext['agenda']['adapted'][1]),'count only executed adaptations');
+
+$doneBook=Projects::book($t,$u,$v['id']);
+$doc=Deck::EMPTY;
+foreach ($draftContext['plan'] as $item) $doc['slides'][]=\app\common\service\app\aigc_ppt\ArtDirection::recover($item,false,0,[])['slide'];
+Projects::write($doneBook,$doc,'test');
+$draftContext['generated']=array_column($doc['slides'],'slide_id');
+$draftContext['reflow']=$draftContext['generated'];
+$draftContext['resume']='reflow';
+$draftContext['recovery']=['state'=>'released','checks'=>1];
+$draftContext['uncertain']=true;
+$run['policy']['auto_review']=true;
+Db::name(Projects::RUN)->where('id',$run['id'])->update(['policy'=>Deck::encode($run['policy'])]);
+$run['state']='reflow';
+Projects::advance($doneBook,$run,'failed',$draftContext);
+$v=Projects::detail($t,$u,$v['id']);
+expectTurn($v['can_finish_review']&&!$v['retryable'],'completed pages can be checked without a paid replay');
+$stale=$v;$stale['revision']--;
+try { sendCommand($t,$u,$stale,'finish_review',[]);throw new RuntimeException('stale accepted'); }
+catch (InvalidArgumentException) {expectTurn(true,'stale review finish cannot touch a newer revision');}
+$count=NoCharge::$textCalls;
+$v=sendCommand($t,$u,$v,'finish_review',[]);
+expectTurn($v['state']==='done'&&$v['quality']['review_interrupted']&&$v['quality']['benchmark']['deferred']===2&&
+    $v['recovery']['state']==='released'&&!NoCharge::$jobs&&$count===NoCharge::$textCalls,'finish locally with deferred list and original receipt');

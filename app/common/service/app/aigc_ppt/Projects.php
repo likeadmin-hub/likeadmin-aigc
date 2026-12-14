@@ -50,7 +50,7 @@ final class Projects
         if (($r['state']??'')==='assist'&&!empty($r['policy']['collaboration'])) {
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
-        return ['layout_families'=>$c['director']??[],'schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
+        return ['can_finish_review'=>($r['state']??'')==='failed'&&StudioCheck::canFinishReview($b,$r,$c),'layout_families'=>$c['director']??[],'schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
             'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
             'live_reply'=>LiveReply::read($b,$r),'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>$c['kernel']['log']??[],'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
@@ -492,7 +492,13 @@ final class Projects
                     return;
                 }
                 if ((int)($p['run_id']??-1)!==(int)$b['active_run']||($p['expected_state']??'')!==$state) throw new InvalidArgumentException('任务状态已经改变，请刷新');
-                if ($action==='layout_check'&&$state==='done') {
+                if ($action==='finish_review'&&$state==='failed') {
+                    if ((int)($p['base_revision']??-1)!==(int)$b['revision']||!StudioCheck::canFinishReview($b,$r,$ctx)) {
+                        throw new InvalidArgumentException('任务状态已经改变，请刷新');
+                    }
+                    StudioCheck::finishReview($b,$ctx);
+                    self::advance($b,$r,'done',$ctx);
+                } elseif ($action==='layout_check'&&$state==='done') {
                     StudioCheck::measure($b,$ctx,$p);
                     self::advance($b,$r,'done',$ctx);
                 } elseif ($action==='cancel'&&($active||in_array($state,['await_plan','await_answer','proposal'],true))) {

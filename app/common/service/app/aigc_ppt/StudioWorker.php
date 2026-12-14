@@ -50,6 +50,7 @@ final class StudioWorker
                 if ($status!=='ready') {
                     $c['uncertain']=$status!=='refunded';
                     $c['resume']=$r['state'];
+                    if ($saved['revision']==$b['revision']&&self::completeInterruptedReview($b,$r,$c)) return [];
                     if ($status==='partial'&&$r['state']==='compose'&&$saved['revision']==$b['revision']&&!Projects::inbox($b,$r)
                         &&!AppAccessService::assertTenantCanUse($b['tenant_id'],'aigc_ppt',$b['user_id'])) {
                         try { $c['recovery']['local_pages']=StudioReceipt::salvage($b,$c); }
@@ -243,6 +244,7 @@ final class StudioWorker
                     if ($e->gatewayRefunded) $c['uncertain']=false;
                     $c['recovery']=['state'=>$c['uncertain']?'released':'refunded','checks'=>1];
                 }
+                if ($e instanceof MarketTextModelProviderException&&$b['revision']==$book['revision']&&self::completeInterruptedReview($b,$r,$c)) return true;
                 if (!$c['uncertain']&&Projects::inbox($b,$r)) {
                     Projects::pause($b,$r,$c);
                     return true;
@@ -253,6 +255,15 @@ final class StudioWorker
                 return true;
             });
         }
+    }
+
+    private static function completeInterruptedReview(array $b,array $r,array $c): bool
+    {
+        if (!StudioCheck::canFinishReview($b,$r,$c)||AppAccessService::assertTenantCanUse($b['tenant_id'],'aigc_ppt',$b['user_id'])) return false;
+        try { StudioCheck::finishReview($b,$c); }
+        catch (InvalidArgumentException) { return false; }
+        Projects::advance($b,$r,'done',$c);
+        return true;
     }
 
     private static function saveContext(array $r,array $c): void
