@@ -41,6 +41,15 @@ final class AgentRuntime
         return $next;
     }
 
+    /** Allow a required first tool only within the already filtered registry.
+     * Do not force a second call after an error, receipt or empty permission set. */
+    public static function singleTarget(array $history,array $tools,?string $target): bool
+    {
+        $last=end($history);
+        return $target!==null&&$target!==''&&($last['role']??'')==='user'
+            &&count($tools)===1&&($tools[0]['function']['name']??null)===$target;
+    }
+
     /**
      * Only the response paired with the last standalone tool call can end a turn.
      * This checks correlation, not success: the adapter must still verify the effect

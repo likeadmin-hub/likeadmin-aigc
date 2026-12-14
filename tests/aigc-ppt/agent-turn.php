@@ -266,3 +266,21 @@ verify(substr_count($xml,'江南')===1&&!str_contains($xml,'**')&&substr_count($
 verify(str_contains($xml,'&amp;')&&str_contains($xml,'&lt;a&gt;')&&str_contains($xml,'• 周日参加')&&str_contains($xml,'- 37'),'escaped Word body and readable list');
 $notice['preferences']['_turn']=['guide'=>'优先整理素材，使用精简语言。'];
 verify(AgentDocument::body($notice,$body,'参考案例时保留标题')==="周六到场报名！\n欢迎大家！",'generic style guides do not supply registration terms');
+
+$cardPrefs=['_ppt_client'=>'pc-v1']+$pilot;
+$cardReq='请制作一份4页中文PPT，主题为植物繁殖。先给出制作方案，不要提交。';
+verify(AgentTurn::deckCard($cardPrefs,$cardReq),'explicit ask for a presentation plan calls the card tool');
+verify(AgentTurn::deckCard(['_turn'=>['id'=>'slides','output'=>'presentation'],'_ppt_options'=>['pages'=>4]]+$cardPrefs,$cardReq),'same plan from product entry');
+verify(AgentTurn::deckCard($cardPrefs,'关于古建筑的展示，做一份3页PPT，只看方案。'),'explicit preview with stated topic');
+foreach (['我想做一份4页PPT，先给方案。','请做一份4页PPT，主题为古树，先给建议，不要做方案。','想做一份4页PPT，主题为古树，先给方案吗？',
+    '做一份4页PPT，主题为古树，先给方案，但不创建文件。','我想做一份4页PPT，主题为古树，先给方案的文字示例。',
+    '请做一份4页PPT，主题为古树，先给方案，先问我地点。','帮我做一份4页PPT，主题是古树。只写大纲。'] as $i=>$raw)
+    verify(!AgentTurn::deckCard($cardPrefs,$raw),"permit advice or real clarification before proposal $i");
+foreach ([['_turn'=>['output'=>'text']],['_ppt_options'=>['pages'=>6]],['_ppt_client'=>''],['_task_mode'=>'observe']] as $i=>$p)
+    verify(!AgentTurn::deckCard($p+$cardPrefs,$cardReq),"never change a declared boundary $i");
+$schemas=[['function'=>['name'=>'plan_creation']]];
+$user=[['role'=>'user','content'=>'test']];
+verify(AgentRuntime::singleTarget($user,$schemas,'plan_creation'),'first allowed action matches a single registered schema');
+foreach ([[$user,[],'plan_creation'],[$user,$schemas,'prepare_presentation'],[$user,$schemas,null],[$user,array_merge($schemas,$schemas),'plan_creation'],
+    [[['role'=>'tool']],$schemas,'plan_creation'],[[],$schemas,'plan_creation']] as $i=>$params)
+    verify(!AgentRuntime::singleTarget(...$params),"do not force missing, ambiguous or repeated tools $i");

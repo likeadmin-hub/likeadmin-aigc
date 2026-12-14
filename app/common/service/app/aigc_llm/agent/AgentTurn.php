@@ -211,6 +211,20 @@ final class AgentTurn
         return $images;
     }
 
+    /** A new single-output plan may be required, but only with a topic and an
+     * explicit request for a proposal. No permission to submit is implied. */
+    public static function deckCard(array $prefs,string $text): bool
+    {
+        if (self::focus($prefs,$text)!=='presentation'||empty($prefs['_ppt_client'])
+            ||!empty($prefs['_ppt_options']['asset_ids'])||mb_strlen($text)>800
+            ||preg_match('/不要.{0,6}方案|不(?:需要|出|要|提供|用)(?:做|给|出)?方案|只要文字|先(?:问|聊|解释|讨论|建议|确认需求|给建议|不)|原稿|改写|修改|继续|读稿|附件|资料|待定|暂无|还没|尚未|未定|没有主题|举例|示例|演示一下|模拟|假设|如果|先别|不想|不做|先核对|不要准备|只写|先写|只列|不创建|不要创建|不保存|别保存/u',$text)
+            ||!preg_match('/(?:先|只|请|需要|给我)(?:看|预览|出|给|提供|给出|准备|展示|生成)?(?:一份|个|一下|我)?(?:可确认的)?(?:制作|设计|创作|演示|制稿)?方案/u',$text)) return false;
+        [$pages]=self::counts($text);
+        $selected=(int)($prefs['_ppt_options']['pages']??0);
+        if ((!$pages&&!$selected)||($pages&&$selected&&$pages!==$selected)) return false;
+        return (bool)preg_match('/(?:主题(?:是|为|叫|[：:])|题目(?:是|为|叫|[：:])|关于|围绕|《)\h*(?![待未])[^？?，。；、,\s]{2,}/u',$text);
+    }
+
     public static function boundProposal(array $prefs,string $text): bool
     {
         // Studio uploads belong to this request and are not chat attachments.

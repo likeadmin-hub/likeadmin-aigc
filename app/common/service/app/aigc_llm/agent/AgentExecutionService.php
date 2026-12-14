@@ -520,8 +520,10 @@ final class AgentExecutionService
         $preview=!$advice&&!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
             &&(AgentTopicService::state($run)['decision']??'')!=='clarify'
             &&(in_array($focus,['aigc_image','aigc_video'],true)||AgentTurn::directPreview($preferences,$run['content']));
+        $requestCard=$boundProposal||($fresh&&$focus==='presentation'&&AgentPresentation::eligible($run)
+            &&AgentTurn::deckCard($preferences,$run['content']));
         $readOnly=!$floor&&!$visualAssets&&!$preview&&(AgentTopicService::state($run)['reader']??'')==='read_presentation';
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$focus,$advice,$readOnly,$boundProposal){
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$focus,$advice,$readOnly,$requestCard){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
             // Constrained proposals and short, stand-alone advice can use the short path. Reasoning
@@ -530,15 +532,14 @@ final class AgentExecutionService
             if (($readOnly||$advice||$focus!==''||$preview)&&\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) {
                 $params['_short_agent_proposal']=true;
             }
-            if ($boundProposal) {
-                $lastMessage=end($params['messages']);
-                if (($lastMessage['role']??'')==='user') $params['tool_choice']='required';
+            $target=$requestCard?'prepare_presentation':($preview?'plan_creation':null);
+            if (AgentRuntime::singleTarget($params['messages'],$params['tools'],$target)) {
+                $params['tool_choice']='required';
             }
             if ($preview) {
                 // This turn constructs a single short, reviewable prompt, never a rendered asset.
                 $params['enable_thinking']=false;
                 $lastMessage=end($params['messages']);
-                if (($lastMessage['role']??'')==='user') $params['tool_choice']='required';
                 if (($lastMessage['role']??'')==='tool') {
                     $receipt=AgentRuntime::singleReceipt($params['messages'],'plan_creation');
                     if (!empty($receipt['planned'])&&!empty($receipt['requires_confirmation'])) {
