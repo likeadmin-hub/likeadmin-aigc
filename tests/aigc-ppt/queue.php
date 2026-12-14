@@ -565,3 +565,13 @@ $draft['quote_id']=Projects::quote($t,$u,$draft)['quote_id'];
 $v=Projects::create($t,$u,$draft);
 $v=runNext($t,$u,$v['id']);
 expectTurn($v['state']==='await_plan'&&$v['plan'][1]['blocks']===['叶片','纹理']&&NoCharge::$textCalls===$calls,'respect supplied copy and approval without another writing call');
+
+expectTurn($v['title']==='开场','approved copy uses its heading as project title');
+$run=Projects::run(Projects::book($t,$u,$v['id']));
+$draftContext=$run['context'];
+$draftContext['agenda']=['version'=>1,'held'=>[],'trail'=>[],'nodes'=>[],'attempts'=>['split'=>[1,1]]];
+$draftContext['director']=[1=>'split',2=>'split'];
+\app\common\service\app\aigc_ppt\PptPlanner::strategy($draftContext,1);
+expectTurn(empty($draftContext['agenda']['adapted']),'scheduling alone does not count as adaptation');
+\app\common\service\app\aigc_ppt\PptPlanner::observe($draftContext,1,false);
+expectTurn(isset($draftContext['agenda']['adapted'][1]),'count only executed adaptations');

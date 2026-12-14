@@ -129,9 +129,12 @@ trap cleanup EXIT
 
 "$PHP_BIN" "$SERVER_DIR/think" ai:task-worker --worker=result --sleep=1 --lease=90 --batch=20 >> "$LOG_FILE" 2>&1 &
 pids="$pids $!"
-# Keep one lease consumer available while the general worker awaits a model or image.
-"$PHP_BIN" "$SERVER_DIR/think" ai:task-worker --worker=result --ppt-live --sleep=1 --batch=1 >> "$LOG_FILE" 2>&1 &
-pids="$pids $!"
+# Independent questions in two projects must not wait on the same slow provider call.
+# The project lock still allows only one outstanding question per project.
+for slot in 1 2; do
+    PPT_LIVE_SLOT="$slot" "$PHP_BIN" "$SERVER_DIR/think" ai:task-worker --worker=result --ppt-live --sleep=1 --batch=1 >> "$LOG_FILE" 2>&1 &
+    pids="$pids $!"
+done
 "$PHP_BIN" "$SERVER_DIR/think" short-drama:episode-worker >> "$LOG_FILE" 2>&1 &
 pids="$pids $!"
 "$PHP_BIN" "$SERVER_DIR/think" short-drama:planning-worker >> "$LOG_FILE" 2>&1 &

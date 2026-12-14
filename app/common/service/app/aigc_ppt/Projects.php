@@ -212,9 +212,14 @@ final class Projects
         $policy=$import?[]:self::quote($t,$u,$p,true);
         $doc=$import?Deck::check($p['document'],self::config($t)['max_pages'],Assets::imageIds($t,$u,$p['document'])):Deck::EMPTY;
         if ($import&&!$doc['slides']) throw new InvalidArgumentException('没有可编辑页面');
-        $id=Db::transaction(static function() use($where,$hash,$brief,$prompt,$doc,$policy,$import) {
+        $title=$prompt;
+        if (!$import&&empty($policy['collaboration'])&&empty($policy['auto_pages'])) {
+            $copy=WorkPlan::supplied($prompt,$policy['pages']);
+            if ($copy) $title=$copy[0]['title'];
+        }
+        $id=Db::transaction(static function() use($where,$hash,$brief,$prompt,$title,$doc,$policy,$import) {
             $now=time();
-            $created=Db::name(self::BOOK)->extra('IGNORE')->insert($where+['fingerprint'=>$hash,'title'=>mb_substr($prompt?:'演示文稿',0,80),
+            $created=Db::name(self::BOOK)->extra('IGNORE')->insert($where+['fingerprint'=>$hash,'title'=>mb_substr($title?:'演示文稿',0,80),
                 'document'=>Deck::encode($doc),'brief'=>Deck::encode($brief),'create_time'=>$now,'update_time'=>$now,'page_count'=>count($doc['slides'])]);
             $b=Db::name(self::BOOK)->where($where)->lock(true)->find();
             if (!$b||$hash!==$b['fingerprint']) throw new InvalidArgumentException('请求标识重复');
@@ -283,6 +288,18 @@ final class Projects
                 if (in_array($item['page'],$schedule['held'],true)) $summary['prepared_reasons'][$item['page']]=$item['reason'];
             }
             $summary['layout_reason']=$schedule['reason'];
+            $summary['reviewed_pages']=$schedule['reviewed'];
+            $summary['pending_redesign']=$schedule['pending_review'];
+            $summary['pending_images']=[];
+            $summary['illustrated']=[];
+            foreach ($b['document']['slides'] as $i=>$s) {
+                foreach ($s['objects'] as $o) {
+                    if ($o['kind']==='image') $summary['illustrated'][]=$i+1;
+                    elseif (($o['name']??'')==='配图') $summary['pending_images'][]=$i+1;
+                }
+            }
+            foreach (['pending_images','illustrated'] as $k) $summary[$k]=array_values(array_unique($summary[$k]));
+            $summary['planned_images']=array_keys($ctx['design']['scenes']??[]);
         }
         foreach ($ctx['plan']??[] as $i=>$entry) {
             $summary['outline'][]=['page'=>$i+1,'title'=>$entry['title'],'summary'=>mb_substr($entry['summary'],0,120)];
@@ -302,7 +319,7 @@ final class Projects
             if (!empty($line['text'])&&empty($line['transient'])) { $answer=$line['text'];break; }
         }
         $b['brief']['conversation'][]=['question'=>$aside['question'],'answer'=>$answer,
-            'revision'=>(int)$r['base_revision'],'status'=>$answer!==''?'answered':(!empty($c['uncertain'])?'uncertain':'stopped')];
+            'revision'=>(int)$r['base_revision'],'recovery'=>$c['recovery']['state']??null,'status'=>$answer!==''?'answered':(!empty($c['uncertain'])?'uncertain':'stopped')];
         $b['brief']['conversation']=array_slice($b['brief']['conversation'],-8);
         unset($b['brief']['aside']);
         self::saveBrief($b);
@@ -452,6 +469,7 @@ final class Projects
                     if ($state==='compose'&&!isset($ctx['working'])&&!empty($ctx['agenda'])) {
                         $ctx['guides']=WorkPlan::guides($b,$r);
                         PptPlanner::schedule($ctx);
+                        PptPlanner::strategy($ctx,PptPlanner::page($ctx));
                         Db::name(self::RUN)->where('id',$r['id'])->update(['context'=>Deck::encode($ctx)]);
                     }
                     self::log($b,$cmd,$hash,$action);

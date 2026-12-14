@@ -93,6 +93,7 @@ final class PptPlanner
         if (!isset($c['agenda'])) return;
         $family=$c['director'][$page]??'';
         if (!$family) return;
+        if (($c['agenda']['strategy']??'')==='simplify') $c['agenda']['adapted'][$page]=true;
         $recent=$c['agenda']['attempts'][$family]??[];
         $recent[]=$retried?1:0;
         $c['agenda']['attempts'][$family]=array_slice($recent,-3);
@@ -104,7 +105,6 @@ final class PptPlanner
         $strategy=array_sum($c['agenda']['attempts'][$family]??[])>=2?'simplify':'';
         if (isset($c['agenda'])&&!isset($c['correction'])) {
             $c['agenda']['strategy']=$strategy;
-            if ($strategy) $c['agenda']['adapted'][$page]=true;
         }
         return $strategy;
     }
@@ -178,8 +178,7 @@ final class PptPlanner
         }
         ++$c['agenda']['version'];
         if (!$c['reflow']) return 'done';
-        $c['agenda']['review_notes']=array_column($pending,'note');
-        $c['agenda']['review_notes']=array_combine(array_keys($pending),$c['agenda']['review_notes']);
+        $c['agenda']['review_notes']=array_map(static fn($row)=>$row['note'],$pending);
         $c['after_reflow']='done';
         return 'reflow';
     }
