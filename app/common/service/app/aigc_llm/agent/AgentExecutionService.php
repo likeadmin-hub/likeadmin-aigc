@@ -367,6 +367,18 @@ final class AgentExecutionService
         AgentStore::event($run,'run.started',[]);
         $preferences=AgentStore::json($run['preferences']);
         $turn=$preferences['_turn']??[];
+        if (($turn['output']??'')==='aigc_image'&&AgentTurn::directPreview($preferences,$run['content'])) {
+            $native=AgentCapabilityCatalog::describe($run,'aigc_image');
+            $conflict=AgentTurn::quantityConflict($native['selected_model'],$native['generation_preferences']['quantity']??null);
+            if ($conflict!==null) {
+                if (AgentGuidance::handoff($run,true)) return;
+                AgentReplyService::begin($run);
+                AgentStore::event($run,'plan.unsupported',['parameter'=>'quantity']);
+                AgentReplyService::publish($run,$conflict,true);
+                self::finish($run,'success');
+                return;
+            }
+        }
         $usage=AgentStore::json(AigcLlmMessage::where('id',$run['message_id'])->where('tenant_id',$run['tenant_id'])->value('token_usage_json'))['calls']??[];
         $inputBudget=MarketNeuronProvider::inputBudget(MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)$preferences['models']['text']));
         $run=AgentTopicService::resolve($run,function(array $candidates)use($run,$preferences,&$usage,$inputBudget){
@@ -402,6 +414,8 @@ final class AgentExecutionService
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
             if ($preview) {
+                // This turn constructs a single short, reviewable prompt, never a rendered asset.
+                $params['enable_thinking']=false;
                 $lastMessage=end($params['messages']);
                 if (($lastMessage['role']??'')==='user') $params['tool_choice']='required';
                 if (($lastMessage['role']??'')==='tool') {

@@ -54,6 +54,8 @@ foreach (['plan','chat','slides','document','image'] as $id) {
 }
 verify(AgentTurn::exposes([],'plan_creation_followups'),'general multi-step');
 $preview=['_turn'=>$image,'mode'=>'ask'];
+verify(str_contains(AgentTurn::quantityConflict(['quantity_options'=>['1']],2),'无法一次生成 2 张'),'explain unsupported quantity instead of splitting or billing');
+verify(AgentTurn::quantityConflict(['quantity_options'=>[1,2]],2)===null&&AgentTurn::quantityConflict([],2)===null,'supported or unknown quantities keep native validation');
 verify(AgentTurn::directPreview($preview,'做一张海报，先让我看方案，暂时不要提交。')
     &&AgentTurn::directPreview(['_turn'=>$turn('video')]+$preview,'制作5秒短片，给我方案再确认。'),'ready visual brief uses a confirmation card');
 foreach (['画海报怎么选尺寸，先说方案','不要做海报，先给方案','做一个视频，先看方案','只写设计海报的提示词，先给方案','画一张图片'] as $question)

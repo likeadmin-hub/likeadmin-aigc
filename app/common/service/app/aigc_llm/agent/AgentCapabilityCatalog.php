@@ -133,7 +133,11 @@ final class AgentCapabilityCatalog
             foreach(['quality','ratio'] as $field)if(!empty($params[$field])&&(string)$params[$field]!== (string)$recipe[$field])throw new \InvalidArgumentException('所选试衣模型不支持此规格，请调整画质或比例');
             $params=array_replace($params,array_intersect_key($recipe,array_flip(['quality','ratio','quantity'])));
         }
-        elseif($code==='aigc_image')$quote=OpenImagePricing::applicationBudget($tenant,$user,$params);
+        elseif($code==='aigc_image'){
+            $conflict=AgentTurn::quantityConflict(self::describe($run,$code)['selected_model'],isset($params['quantity'])?(int)$params['quantity']:null);
+            if ($conflict!==null) throw new \InvalidArgumentException($conflict);
+            $quote=OpenImagePricing::applicationBudget($tenant,$user,$params);
+        }
         else{
             $capture=AigcVideoService::openPlatformAdmission($tenant,$params,$user);
             $fixed=AgentComposerSettings::parameters(AgentStore::json($run['preferences']),$code);

@@ -114,6 +114,15 @@ final class AgentTurn
         return in_array($turn['output']??'',['aigc_image','aigc_video'],true);
     }
 
+    /** Never split a single request or silently reduce a selected quantity. */
+    public static function quantityConflict(array $model,?int $quantity): ?string
+    {
+        if (!$quantity||empty($model['quantity_options'])||!is_array($model['quantity_options'])) return null;
+        $allowed=array_unique(array_filter(array_map('intval',$model['quantity_options']),static fn($n)=>$n>0&&$n<=4));
+        if (!$allowed||in_array($quantity,$allowed,true)) return null;
+        return '当前图片模型单次支持 '.implode('、',$allowed).' 张，无法一次生成 '.$quantity.' 张。请调整数量或更换模型。';
+    }
+
     /** A request to see the proposed work is never permission to render it. */
     public static function reviewFirst(array $turn,string $text): bool
     {
