@@ -75,6 +75,16 @@ final class AgentTopicService
             }
             catch(\Throwable){$decision=['action'=>'clarify','topic_id'=>0];}
         }
+        // Choosing the right historical topic and deciding what to do in it
+        // are distinct. A second thread can require disambiguation without
+        // forcing the selected, text-only thread back into native tool replay.
+        if (!$plain&&$directReader===null&&$decision['action']==='continue'
+            &&count($candidates)>1&&AgentDialogueDecision::supports(AgentStore::json($run['preferences']))) {
+            $selected=array_filter($history,static fn(array $row):bool=>
+                (int)$row['id']!==(int)$run['id']
+                &&(int)(self::state($row)['root_run_id']??0)===(int)$decision['topic_id']);
+            $plain=self::plainConversation($run,$selected);
+        }
         return self::freeze($run,$decision,$directReader,$plain);
     }
 

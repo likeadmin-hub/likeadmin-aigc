@@ -124,5 +124,10 @@ Db::startTrans();try{
  check(T::state($reset)['decision']==='new','honor reset before local continuation');
  T::resolve($quick('说说刚才那个'),function()use(&$calls){++$calls;return ['action'=>'clarify'];});
  check($calls===2,'separate topics cannot be collapsed by the shortcut');
+ $resumePlain=T::resolve($quick('回到栏目起名'),static fn()=>['action'=>'continue','topic_id'=>$one['id']]);
+ check(!empty(T::state($resumePlain)['recent_text']),'resolved text thread should use the dialogue decision');
+ $ids=T::runIds($resumePlain);
+ check(in_array($one['id'],$ids)&&!array_intersect([$reset['id'],$failed['id'],$changed['id']],$ids),'resolved text thread imported other roots');
+ check(S::run($tenant,$user,$failed['id'])['status']==='needs_review','topic switch reopened a held request');
  echo "Home Agent topics passed: new, resume, chains, reset, ambiguity, scoped retrieval, late completion, explicit references and idempotent routing; rolled back\n";
 }finally{Db::rollback();}
