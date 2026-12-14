@@ -95,6 +95,13 @@ namespace {
    rejects(fn()=>E::confirm(1,1,$id,$hash));
    if($mode==='ask'){
     check($view['status']==='awaiting_confirmation','Second phase bypassed consent');
+    $snapshot=S::run(1,1,$id);
+    $p=S::json($snapshot['preferences']);
+    $p['_task_mode']='pilot';
+    S::table('run')->where('id',$id)->update(['preferences'=>S::encode($p)]);
+    check(\app\common\service\app\aigc_llm\agent\AgentContinuity::retainable(1,1,$id),
+        'An unrelated question would cancel the second-stage offer after a committed first stage');
+    S::table('run')->where('id',$id)->update(['preferences'=>$snapshot['preferences']]);
     E::confirm(1,1,$id,$view['approval_hash']);
    }else{
     // Frozen legacy budget values no longer override explicit auto mode.

@@ -128,8 +128,14 @@ final class AgentContextService
         $focus['file_ids']=array_column($valid,'file_id');
         if(!$valid)unset($focus['goal']);
         $artifacts=self::findArtifacts($run,'',0)['items'];
-        $state=self::taskState($run);
-        return ['continuity'=>AgentContinuity::context($run),'recent'=>$recent,'summary'=>$summary,'requirements'=>self::requirements($run,'',$boundary,4),'focus'=>$focus,'focus_assets'=>$valid,'page_assets'=>array_map(static fn($a)=>array_intersect_key($a,array_flip(['node_id','file_id','title','mime'])),array_values($pageAssets)),'artifacts'=>array_slice($artifacts,0,12),'tasks'=>$state,
+        $previous=null;
+        $state=self::taskState($run,false,$previous);
+        $continuity=AgentContinuity::context($run);
+        if ($previous && ($work=AgentContinuity::openWork($run,$previous,$recent))) {
+            $continuity['unfinished']=$work;
+            $continuity['unfinished_note']='上次任务的进度，仅供参考。已交付的部分不要重做。用户补齐信息并要求继续时，从 next 开始，沿用仍有效的 later 安排。咨询不推进或撤销计划。先前的权限、价格和执行许可均不沿用。';
+        }
+        return ['continuity'=>$continuity,'recent'=>$recent,'summary'=>$summary,'requirements'=>self::requirements($run,'',$boundary,4),'focus'=>$focus,'focus_assets'=>$valid,'page_assets'=>array_map(static fn($a)=>array_intersect_key($a,array_flip(['node_id','file_id','title','mime'])),array_values($pageAssets)),'artifacts'=>array_slice($artifacts,0,12),'tasks'=>$state,
             'current_request'=>['message_id'=>(int)($recent[array_key_last($recent)]['id']??0),'text'=>(string)$run['content']]];
     }
     private static function summaryRequests(array $run,array $ids): array
@@ -169,10 +175,11 @@ final class AgentContextService
         $files[]= $file;
         self::storeFocus($run,['file_ids'=>array_slice(array_values(array_unique($files)),-8),'source'=>'generated_artifact','goal'=>(string)$run['content']]);
     }
-    public static function taskState(array $run,bool $full=false): array
+    public static function taskState(array $run,bool $full=false,?array &$previous=null): array
     {
         self::assertSession($run);
         $rows=self::owned('run',$run)->where('id','<=',$run['id'])->order('id','desc')->limit(4)->select()->toArray();$out=[];$remaining=8;
+        $previous=(int)($rows[0]['id']??0)===(int)$run['id'] ? ($rows[1]??null) : null;
         foreach($rows as $row){
             $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$row['id'])->order('id')->limit(8)->select()->toArray();
             $items=[];

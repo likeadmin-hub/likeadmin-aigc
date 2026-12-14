@@ -164,6 +164,36 @@ try {
     $done=workTurn($id,'success');
     demand($done['sequence']['state']==='completed'&&$done['sequence']['progress']===['completed'=>2,'current'=>null,'total'=>2],'document continuation');
     demand(count(WordSink::$texts)===5,'duplicate write');
+    // A clarification finishes its chat turn only. The new user message
+    // supplies the missing detail. Do not recreate the already saved Word.
+    $pausedId=submitTurn('把排班存成一份 Word，然后根据它做海报，最后拿海报做视频。');
+    ScriptedTurn::$next[]=callTurn('save_document',$first+['then'=>[$stage,$later]]);
+    workTurn($pausedId,'queued');
+    ScriptedTurn::$next[]=['finish_reason'=>'stop','content'=>'海报用哪个品牌色？'];
+    $pause=workTurn($pausedId,'success');
+    demand($pause['sequence']['state']==='needs_input'&&count(WordSink::$texts)===6,'clarification consumed a step');
+    $sid=(int)$pause['session_id'];
+    $resumedId=submitTurn('用冷蓝色，继续做海报，后面的安排不变。先给我看方案。',$sid);
+    $priorCalls=count(ScriptedTurn::$calls);
+    ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'海报','parameters'=>['prompt'=>'冷蓝色，周五南门'],'then'=>[$later]]);
+    $continued=workTurn($resumedId,'awaiting_confirmation');
+    $wire=S::encode(end(ScriptedTurn::$calls)['messages']);
+    demand(str_contains($wire,'unfinished'),'lost basis for handoff');
+    demand(count(ScriptedTurn::$calls)===$priorCalls+1&&str_contains($wire,'needs_input')&&str_contains($wire,'以第二件作品为准准备片头')
+        &&str_contains($wire,'原始排班表')&&str_contains($wire,'冷蓝色'),'did not project an unfinished and authorized plan');
+    demand(count(WordSink::$texts)===6&&count($continued['steps'])===1
+        &&$continued['sequence']['pending']===['片头']&&!$continued['steps'][0]['task_id'],'restarted delivered work or charged for media');
+    $question=submitTurn('冷蓝和暖色哪种更容易看清？只讨论。',$sid);
+    ScriptedTurn::$next[]=['finish_reason'=>'stop','content'=>'要看文字和底色的明暗对比。'];
+    workTurn($question,'success');
+    $unchanged=E::detail(1,1,$resumedId);
+    demand($unchanged['status']==='awaiting_confirmation'&&$unchanged['approval_hash']===$continued['approval_hash']
+        &&$unchanged['sequence']['pending']===['片头']&&!$unchanged['steps'][0]['task_id'],'side question consumed or retired a live plan');
+    $reset=submitTurn('换个话题，推荐一本植物图鉴。',$sid);
+    ScriptedTurn::$next[]=['finish_reason'=>'stop','content'=>'可以先从本地植物图鉴读起。'];
+    workTurn($reset,'success');
+    $wire=S::encode(end(ScriptedTurn::$calls)['messages']);
+    demand(!str_contains($wire,'unfinished')&&!str_contains($wire,'冷蓝色')&&!str_contains($wire,'原始排班表'),'new topic inherited unfinished steps');
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {
     Db::rollback();

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{AgentPilot,GoalLedger,TurnInput};
+use app\common\service\agent\{AgentPilot,GoalLedger,TaskPlanner,TurnInput};
 use think\facade\Db;
 
 /** Adapter between the session's owned records and the engine's goal journal. */
@@ -80,14 +80,53 @@ final class AgentContinuity
         return array_filter($data);
     }
 
-    /** Only an untouched proposal can stay actionable during a conversation. */
+    /** Only the latest exchange in this topic can provide unfinished work.
+     * The originating user message and reply must both still be readable. */
+    public static function openWork(array $run,array $previous,array $recent): array
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        $before=AgentStore::json($previous['preferences']);
+        if (($prefs['_decision_version']??0)<6 || empty($before['_sequence'])
+            || !empty($prefs['_sequence']) || !empty($previous['cancel_requested'])
+            || empty($before['_topic']['root_run_id']) || !AgentPilot::active($before)
+            || ($prefs['_topic']['root_run_id']??0)!==$before['_topic']['root_run_id']
+            || ($prefs['_topic']['decision']??'')!=='continue') return [];
+        foreach (['tenant_id','user_id','session_id'] as $field) {
+            if ((int)$run[$field] !== (int)$previous[$field]) return [];
+        }
+        $messages=array_column($recent,null,'id');
+        $reply=$messages[$previous['message_id']]??[];
+        $source=$messages[$reply['parent_user_message_id']??0]??[];
+        if (($reply['role']??'')!=='assistant' || ($source['role']??'')!=='user'
+            || $source['content']!==$previous['content']) return [];
+        return TaskPlanner::openWork($before['_sequence'],$previous['status']);
+    }
+
+    /** Only the currently offered work must be untouched. An earlier
+     * delivered stage stays paid and must not invalidate this proposal. */
     public static function retainable(int $tenant,int $user,int $id): bool
     {
         $old=AgentStore::run($tenant,$user,$id);
-        if ($old['phase']!=='chat'||!AgentPilot::active(AgentStore::json($old['preferences']))) return false;
-        $steps=AgentStore::owner('step',$tenant,$user)->where('run_id',$id)->field('status,task_id')->select()->toArray();
-        foreach ($steps as $step) if ($step['status']!=='proposed'||(int)$step['task_id']) return false;
-        return (bool)$steps;
+        if ($old['phase']!=='chat' || $old['status']!=='awaiting_confirmation' || !empty($old['cancel_requested'])
+            || !AgentPilot::active(AgentStore::json($old['preferences']))) return false;
+        $sequence=AgentSequenceService::state($old);
+        $floor=($sequence['state']??'')==='continuing' && !empty($sequence['input_ids']) && !empty($sequence['active'])
+            ? (int)$sequence['step_floor'] : 0;
+        $steps=AgentStore::owner('step',$tenant,$user)->where('run_id',$id)
+            ->field('id,status,task_id,prepared,result')->select()->toArray();
+        $offered=false;
+        foreach ($steps as $step) {
+            $meta=AgentStore::json($step['prepared']);
+            if (!(int)$step['task_id']&&(!empty($meta['_superseded_by'])||!empty($meta['_removed']))) continue;
+            if ((int)$step['id']<=$floor) {
+                if ($step['status']!=='success'||(int)$step['task_id']<=0
+                    ||(AgentStore::json($step['result'])['status']??'')==='partial_success') return false;
+                continue;
+            }
+            if ($step['status']!=='proposed'||(int)$step['task_id']) return false;
+            $offered=true;
+        }
+        return $offered;
     }
 
     public static function priorStatus(array $run,int $id): string

@@ -101,6 +101,14 @@ final class AgentTopicService
             $p=AgentStore::json($row['preferences']);
             // Canceled plans contain intent only. Never revive their execution state.
             if ($row['status']==='canceled'&&($p['_sequence']['state']??'')==='planned') unset($p['_sequence']);
+            // A paused text chain is context, never a runnable plan. The
+            // document count, ownership, live tools and topic checks below
+            // still exclude multiple results, active jobs and non-text input.
+            if (($prefs['_decision_version']??0)>=6 && (int)$row['id']!==(int)$run['id']
+                && (($row['status']==='success'&&($p['_sequence']['state']??'')==='needs_input')
+                    ||($row['status']==='awaiting_confirmation'&&!empty($p['_sequence'])))) {
+                unset($p['_sequence']);
+            }
             foreach (AgentStore::json($row['attachments']) as $asset) {
                 if (!AgentDocumentReader::supports($asset['name']??'')) return false;
             }

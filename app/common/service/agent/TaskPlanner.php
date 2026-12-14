@@ -58,6 +58,28 @@ final class TaskPlanner
             'total'=>$ended ? $done : $current + count($state['pending'])];
     }
 
+    /** A later turn can use this as context after a question. Deliberately
+     * exclude executable fields, model settings, quote IDs and old permissions. */
+    public static function openWork(array $state, string $status): array
+    {
+        $stage = $state['state']??'';
+        if ($status==='success' && $stage==='needs_input') {
+            $pending = 'needs_input';
+        } elseif ($status==='awaiting_confirmation' && in_array($stage,['planned','continuing'],true)) {
+            $pending = 'awaiting_confirmation';
+        } else {
+            return [];
+        }
+        if (!empty($state['active']) && empty($state['input_ids'])) return [];
+        $hint = static fn(array $item)=>array_intersect_key($item,array_flip(['tool_code','title','instruction']));
+        return [
+            'state'=>$pending,
+            'finished'=>self::progress($state)['completed'],
+            'next'=>!empty($state['active'])?$hint($state['active']):['tool_code'=>$state['first']??''],
+            'later'=>array_map($hint,$state['pending']),
+        ];
+    }
+
     public static function ready(array $nodes,array $finished): array
     {
         $done=array_fill_keys($finished,true);
