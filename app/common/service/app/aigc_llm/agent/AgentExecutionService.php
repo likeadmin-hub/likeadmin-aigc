@@ -174,7 +174,7 @@ final class AgentExecutionService
         $out=array_intersect_key($run,array_flip(['id','session_id','message_id','status','phase','reply','error','approval_hash','cancel_requested','create_time','update_time']));
         $out['user_message_id']=(int)AigcLlmMessage::where(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$run['session_id'],'id'=>$run['message_id'],'delete_time'=>0])->value('parent_user_message_id');
         $out+=AgentGuidance::view($run);
-        if (!empty(AgentStore::json($run['preferences'])['_authored_reply'])) $out['reply_format']='text';
+        if (!empty(AgentStore::json($run['preferences'])['_authored_reply'])) $out['reply_format']=$steps?'plan':'text';
         $out['attachments']=self::displayAttachments($tenant,$user,AgentStore::json($run['attachments']));
         $linked=[];
         if(array_filter($steps,static fn($step)=>!empty(AgentStore::json($step['result'])['_agent_artifact_ids'])))
@@ -207,8 +207,11 @@ final class AgentExecutionService
             }
             $adapter=self::taskAdapter($run,(bool)$steps);
             // A read of a source is not authorization to include its bills in this turn.
-            $charges=AgentPilot::active($preferences)&&!$adapter
-                ?TaskCharges::read($tenant,$user,['aigc_llm_agent_run'=>[$id]]):null;
+            $charges=null;
+            if (AgentPilot::active($preferences)&&!$adapter) {
+                $charges=isset($out['delivery'])?AgentDeliveryService::charges($run,$steps)
+                    :TaskCharges::read($tenant,$user,['aigc_llm_agent_run'=>[$id]]);
+            }
             $child=null;
             if (isset($out['delivery'])) {
                 $checks=$out['delivery']['checks'];

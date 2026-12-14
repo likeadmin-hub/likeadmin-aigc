@@ -11,6 +11,21 @@ final class AgentDeliveryService
 {
     private const INSPECTORS=['aigc_image'=>AgentImageInspector::class];
 
+    /** Link native receipts only through steps of this run. Never include source artifacts. */
+    public static function charges(array $run,array $steps,bool $requireSuccess=false): array
+    {
+        $links=['aigc_llm_agent_run'=>[(int)$run['id']]];
+        foreach ($steps as $step) {
+            $adapter=self::INSPECTORS[$step['tool_code']]??null;
+            if (!$adapter||(int)$step['run_id']!==(int)$run['id']||(int)$step['task_id']<1) {
+                if ($requireSuccess) throw new InvalidArgumentException('缺少已提交的任务');
+                continue;
+            }
+            $links[$adapter::BUSINESS_TABLE][]=(int)$step['task_id'];
+        }
+        return TaskCharges::read((int)$run['tenant_id'],(int)$run['user_id'],$links,$requireSuccess);
+    }
+
     public static function offer(array $run,array $steps): ?array
     {
         $prefs=AgentStore::json($run['preferences']);
@@ -112,16 +127,16 @@ final class AgentDeliveryService
             $plan=AgentStore::json($step['prepared']);
             $original=$state['original']??$plan['inputs'];
             $state['original']=$original;
-            $charges=TaskCharges::read($t,$u,['aigc_llm_agent_run'=>[$run['id']]]);
-            if ($charges['pending']) throw new InvalidArgumentException('费用待核对');
+            $steps=AgentStore::owner('step',$t,$u)->where('run_id',$run['id'])->select()->toArray();
+            $before=self::charges($current,$steps,true);
             $report=$inspector::inspect($current,$artifact,[
                 'instruction'=>$current['content'],'approved'=>$original['prompt'],
                 'avoid'=>$original['negative_prompt']??'','ratio'=>$original['ratio']??'auto'
             ],$offer['review']);
+            $after=self::charges($current,$steps,true);
+            if ($after['calls']!==$before['calls']+1) throw new InvalidArgumentException('验收回执待核对');
             $state=DeliveryLoop::observe($state,$report);
             if ($state['phase']==='replan') {
-                $charges=TaskCharges::read($t,$u,['aigc_llm_agent_run'=>[$run['id']]]);
-                if ($charges['pending']||$charges['calls']<2) throw new InvalidArgumentException('验收费用待核对');
                 $next=$inspector::revise($current,$plan,$report['revision']);
                 if (!isset($next['quote']['user'])||$next['quote']['user']>$offer['unit']||
                     $next['capability']!==$plan['capability']||$next['params']['model_id']!==$plan['params']['model_id'])

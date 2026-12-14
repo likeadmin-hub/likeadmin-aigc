@@ -6,7 +6,7 @@ use think\facade\Db;
 /** Read the existing ledger once per owned business id. Never issue or settle a payment here. */
 final class TaskCharges
 {
-    public static function read(int $tenant,int $user,array $links): array
+    public static function read(int $tenant,int $user,array $links,bool $requireSuccess=false): array
     {
         $owner=['tenant_id'=>$tenant,'user_id'=>$user];
         $tasks=[];
@@ -14,7 +14,10 @@ final class TaskCharges
             $ids=array_values(array_unique(array_filter(array_map('intval',$ids))));
             if (!$ids) continue;
             $rows=Db::name('ai_app_task')->where($owner+['business_table'=>$table])
-                ->whereIn('business_id',$ids)->field('id,status,actual_user_price,action_code')->select();
+                ->whereIn('business_id',$ids)->field('id,business_id,status,actual_user_price,action_code')->select();
+            if ($requireSuccess && array_diff($ids,array_column($rows->toArray(),'business_id'))) {
+                throw new \InvalidArgumentException('缺少任务回执');
+            }
             foreach ($rows as $row) $tasks[(int)$row['id']]=$row;
         }
         $reservations=[];
@@ -26,7 +29,11 @@ final class TaskCharges
                 $reservations[$id]=($reservations[$id]??0)+(int)round((float)$balance['reserved_user_price']*1000000);
             }
         }
-        return self::summarize($tasks,$reservations);
+        $ledger=self::summarize($tasks,$reservations);
+        if ($requireSuccess && (!$tasks||$ledger['pending']||array_diff(array_column($tasks,'status'),['success']))) {
+            throw new \InvalidArgumentException('任务或费用待核对');
+        }
+        return $ledger;
     }
 
     /** Unsettled prices are in millionths. Never present the proposal price as a hold. */

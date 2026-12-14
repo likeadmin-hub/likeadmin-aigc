@@ -101,7 +101,13 @@ class AgentController extends BaseApiController
         catch(\Throwable $e){\think\facade\Log::error('Home Agent stream: '.get_class($e));$emit('error',['message'=>'连接中断，正在重新连接；任务仍在后台执行']);}
         exit;
     }
-    public function confirm(){return $this->handle(fn($t,$u)=>AgentExecutionService::confirm($t,$u,(int)$this->request->post('run_id',0),(string)$this->request->post('approval_hash',''),(string)$this->request->post('review_token',''),$this->request->post('allow_repair',false)===true?1:0));}
+    public function confirm()
+    {
+        return $this->handle(fn($t,$u)=>AgentExecutionService::confirm($t,$u,
+            (int)$this->request->post('run_id',0),(string)$this->request->post('approval_hash',''),
+            (string)$this->request->post('review_token',''),
+            in_array($this->request->post('allow_repair',false),[true,1,'1'],true)?1:0));
+    }
     public function planEditor(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\agent\AgentPlanService::editor($t,$u,(int)$this->request->get('run_id',0),(int)$this->request->get('step_id',0)));}
     public function editPlan(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\agent\AgentPlanService::edit($t,$u,(int)$this->request->post('run_id',0),(int)$this->request->post('step_id',0),(string)$this->request->post('approval_hash',''),(array)$this->request->post('changes',[]),(bool)$this->request->post('remove',false)));}
     public function retryStep(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\agent\AgentPlanService::retry($t,$u,(int)$this->request->post('run_id',0),(int)$this->request->post('step_id',0),(string)$this->request->post('version','')));}
