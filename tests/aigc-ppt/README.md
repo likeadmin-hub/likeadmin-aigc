@@ -57,3 +57,21 @@
 只问页面、图片进展时工作台直接显示已同步的状态。有判断需求的追问继续独立试算。ask_live 报价选择 design_advice 时，只使用已配置的版式角色进行只读设计咨询。切换后须重新试算，原报价不能复用。不会切换平台、租户或主任务的模型。
 
 命令对同一版本的原始页面重新运行当前结构检查，沿用已记录的审稿、实测与溢出信息，不回写项目。新增规则首次检出历史缺陷时，保留既有基线和新的失败记录，人工判断结果后再更新对照。
+
+## Agent 会话验收
+
+本地 develop 下执行 `php tests/aigc-ppt/acceptance-test.php` 自测判分器。将同一测试用户的记录按对话顺序写入仓库外的 JSON，交给 `php tests/aigc-ppt/acceptance.php --local-read-only < cases.json > report.json`。只读取已有记录，不创建请求。测试租户、用户和运行编号必须来自同一次实验，样本名用不含用户信息的代号。
+
+```json
+{"tenant_id":1,"user_id":1,"cases":{
+  "daily":{"run_id":101,"goal":"slides","clear":true,"delivery":true,"tool":"slides","params":{"pages":2,"images":0,"review_plan":false}},
+  "quote":{"run_id":102,"goal":"read","from":"daily","contains":["行动建议"]},
+  "ask":{"run_id":103,"goal":"consult","tool":"image"},
+  "video":{"run_id":104,"goal":"video","tool":"video","params":{"duration":5},"from":"ask","contains":["林间"]},
+  "change":{"run_id":105,"goal":"answer","adjust":true,"contains":["新要求"]}
+}}
+```
+
+- 试验前固定输入、模型、参数和预期，区分纯咨询、文字、文稿、读稿、图片或视频报价。只在足够明确、期望直接获得方案的场景设置 clear。只有可确认的方案才计入直接响应，按工具、去空白的原始需求及演示参数去重，重复样本有一次失败就计失败。至少 20 个不同样本才对 95% 判定，不能由同一个案例反复重试替代。首轮时长与文稿阶段时长分列，费用来自实际任务记录，包含同一运行的文本调用与首轮制稿。文件有后续编辑时按当前版本评估，历史记录应留存原报告。
+- 退出 0 只表示本次自动断言通过。1 表示样本未通过或明确场景不足，2 表示输入、访问或环境错误。判分器不推断咨询是否正确、补充要求是否真正被理解、项目引用是否充分。用 contains 给出预期文字，并检查原始作品。没有提交生成不代表文本咨询免费。
+- 回放计数只验证已存储的请求与任务身份。额外执行 queue.php 临时表的重放、故障、授权与补充要求测试，对照扣费凭证。进度需对照每条事件在 UI 上的展示。作品需用 PC 的 studio-deck.test.cjs 复测，AGENT_TEST_DECK 可指定仓库外的无配图 deck.v2 测试样本。导出后还要在实际办公软件中复开、改字、改表和保存。上面的单个报告不能代替全部九项验收。

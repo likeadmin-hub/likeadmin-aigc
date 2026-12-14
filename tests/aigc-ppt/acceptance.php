@@ -1,0 +1,91 @@
+<?php
+declare(strict_types=1);
+
+use think\facade\Db;
+use app\common\service\app\aigc_llm\agent\AgentStore as Store;
+use app\common\service\app\aigc_ppt\Projects;
+
+// No provider, execution service, callbacks or production writes. No prompts in stdout.
+if (PHP_SAPI!=='cli'||$argc!==2||$argv[1]!=='--local-read-only') exit(2);
+require __DIR__.'/AgentAcceptance.php';
+require dirname(__DIR__,2).'/runtime-loader.php';
+(new AigcRuntimeApp(dirname(__DIR__,2)))->initialize();
+if (!in_array(Db::connect()->getConfig('hostname'),['localhost','127.0.0.1','::1'],true)) exit(2);
+function positiveId(mixed $n):int{
+    if (!is_int($n)||$n<1) throw new InvalidArgumentException('id');
+    return $n;
+}
+try {
+    $in=json_decode(stream_get_contents(STDIN,131072),true,32,JSON_THROW_ON_ERROR);
+    $t=positiveId($in['tenant_id']);$u=positiveId($in['user_id']);
+    $owner=Projects::owner($t,$u);
+    if (!is_array($in['cases'])||!$in['cases']||count($in['cases'])>250) throw new InvalidArgumentException('cases');
+    $cases=$sessions=$seen=$scenarioKeys=[];
+    foreach ($in['cases'] as $name=>$spec) {
+        if (!is_array($spec)||!preg_match('/^[a-z][a-z0-9_-]{0,47}$/D',(string)$name)) throw new InvalidArgumentException('case name');
+        $id=positiveId($spec['run_id']);
+        if (isset($seen[$id])) throw new InvalidArgumentException('duplicate run');
+        $seen[$id]=true;
+        $run=Store::run($t,$u,$id);
+        $sessions[$name]=$run['session_id'];
+        if (!Db::name('aigc_llm_session')->where($owner+['id'=>$run['session_id'],'delete_time'=>0,'workspace_key'=>'home'])->count())
+            throw new InvalidArgumentException('session');
+        $prefs=Store::json($run['preferences']);
+        $plan=$prefs['_presentation_v1']??[];
+        $events=Store::owner('event',$t,$u)->where('run_id',$id)->order('id')->column('event_type');
+        $steps=Store::owner('step',$t,$u)->where('run_id',$id)->order('id')->select()->toArray();
+        $tasks=array_filter(array_column($steps,'task_id'));
+        $project=null;$actual=[];$pairs=['aigc_llm_agent_run'=>$id];
+        if (!empty($plan['key'])) {
+            $actual=array_intersect_key($plan,array_flip(['pages','review_plan','images']));
+            $actual['template']=$prefs['_ppt_options']['template']??'';
+            $b=Db::name(Projects::BOOK)->where($owner+['request_key'=>$plan['key'],'delete_time'=>0])->find();
+            if ($b) {
+                $r=Db::name(Projects::RUN)->where($owner+['project_id'=>$b['id']])->order('id')->find();
+                if (!$r) throw new InvalidArgumentException('missing project run');
+                $pairs[Projects::RUN]=(int)$r['id'];
+                $slides=Store::json($b['document'])['slides']??[];
+                $images=0;$missing=false;
+                foreach ($slides as $page) foreach ($page['objects']??[] as $o) {
+                    if ($o['kind']==='image') $images++;
+                    if (str_contains($o['text']??'','[XX]')) $missing=true;
+                }
+                $project=['state'=>$r['state'],'slides'=>count($slides),'images'=>$images,'revision'=>(int)$b['revision'],
+                    'seconds'=>max(0,$r['update_time']-$r['create_time']),'missing'=>$missing];
+                $actual['pages']=count($slides);$actual['images']=$images;
+            }
+        } elseif ($steps) {
+            $actual=Store::json($steps[0]['prepared'])['params']??[];
+        }
+        $calls=$unsettled=0;$points=0.;
+        foreach ($pairs as $table=>$business) {
+            $bills=Db::name('ai_app_task')->where($owner+['business_table'=>$table,'business_id'=>$business])
+                ->field('status,actual_user_price')->select()->toArray();
+            foreach ($bills as $bill) {
+                $calls++;$points+=(float)$bill['actual_user_price'];
+                if ($bill['status']!=='success'||$bill['actual_user_price']===null) $unsettled++;
+            }
+        }
+        $from=$spec['from']??'';
+        $same=$from!==$name&&isset($sessions[$from])&&$sessions[$from]===$run['session_id'];
+        $tool=$prefs['_turn']['id']??'auto';
+        $obs=['steps'=>$steps,'project'=>$project,'events'=>$events,'reply'=>$run['reply'],'status'=>$run['status'],
+            'artifacts'=>Store::owner('artifact',$t,$u)->where('run_id',$id)->count(),
+            'guided'=>!empty($prefs['_guided']),'plan'=>$plan,'tasks'=>$tasks,'tool'=>$tool,'actual'=>$actual,
+            'requests'=>Store::owner('run',$t,$u)->where('request_id',$run['request_id'])->count(),
+            'same_session'=>$same,'model_calls'=>$calls,'unsettled'=>$unsettled];
+        $checks=AgentAcceptance::grade($spec,$obs);
+        $key=hash('sha256',Store::encode([$tool,preg_replace('/\s+/u','',$run['content']),$prefs['_ppt_options']??[]]));
+        $scenarioKeys[$key]??=count($scenarioKeys)+1;
+        $cases[$name]=['scenario'=>$scenarioKeys[$key],'clear'=>($spec['clear']??false)===true,'tool'=>$tool,
+            'status'=>$run['status'],'events'=>array_values(array_filter($events,static fn($e)=>$e!=='message.snapshot')),
+            'seconds'=>max(0,$run['update_time']-$run['create_time']),'points'=>round($points,6),'model_calls'=>$calls,
+            'project'=>$project,'checks'=>$checks,'failed'=>array_keys(array_filter($checks,static fn($ok)=>!$ok))];
+    }
+    $summary=AgentAcceptance::summary($cases);
+    echo Store::encode(['schema'=>1,'utc'=>gmdate('c'),'summary'=>$summary,'cases'=>$cases]),"\n";
+    exit(array_filter(array_column($cases,'failed'))||$summary['direct']['meets_target']!==true?1:0);
+} catch (Throwable $e) {
+    fwrite(STDERR,'Invalid or inaccessible sample: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine()."\n");
+    exit(2);
+}
