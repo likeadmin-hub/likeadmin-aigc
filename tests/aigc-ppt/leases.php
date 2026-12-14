@@ -22,3 +22,13 @@ Queue::enqueueQueryResult(802,10000);
 $batch=Queue::claim('standard',30,2);
 if (count($batch)!==2||array_column($batch,'job_type')!==[Queue::TYPE_QUERY_RESULT,Queue::TYPE_QUERY_RESULT]) throw new RuntimeException('changed unrelated batch');
 echo "PASS ordinary queue jobs retain batch behavior\n";
+
+Queue::enqueueQueryResult(803,10000);
+Queue::enqueue(Queue::TYPE_PPT_STUDIO,0,0,['run_id'=>4],1,false,'ppt:v2:4:0');
+$live=Queue::claim('interactive',30,10,'aigc_ppt',0,true);
+if (count($live)!==1||$live[0]['payload']['run_id']!==4||Queue::claim('second-live',30,1,'aigc_ppt',0,true)!==[]) throw new RuntimeException('wrong interactive lease');
+echo "PASS dedicated question consumer skips busy, normal and unrelated jobs\n";
+Queue::enqueue(Queue::TYPE_PPT_STUDIO,0,0,['run_id'=>5],1,false,'ppt:v2:5:0');
+$backup=Queue::claim('general',30,1,'aigc_ppt');
+if (count($backup)!==1||$backup[0]['payload']['run_id']!==5) throw new RuntimeException('lost general fallback');
+echo "PASS general consumer can pick up a question with no dedicated worker\n";

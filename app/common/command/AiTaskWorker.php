@@ -16,6 +16,7 @@ class AiTaskWorker extends Command
         $this->setName('ai:task-worker')
             ->setDescription('处理 AI 异步结果、转存和结算任务')
             ->addOption('app', null, Option::VALUE_OPTIONAL, '只处理指定应用的结果任务', '')
+            ->addOption('ppt-live', null, Option::VALUE_NONE, '只领取 PPT 执行中追问')
             ->addOption('once', null, Option::VALUE_NONE, 'Process one result batch')
             ->addOption('consumption', null, Option::VALUE_REQUIRED, 'Restrict to one owned consumption', 0)
             ->addOption('tenant', null, Option::VALUE_REQUIRED, 'Owner tenant for a scoped consumption', 0)
@@ -34,6 +35,11 @@ class AiTaskWorker extends Command
         }
         $appCode = trim((string)$input->getOption('app'));
         if ($appCode !== '' && !preg_match('/^[a-z][a-z0-9_]*$/D', $appCode)) { $output->writeln('Invalid app code.'); return 1; }
+        $pptLive=(bool)$input->getOption('ppt-live');
+        if ($pptLive) {
+            if (!in_array($appCode,['','aigc_ppt'],true)) throw new \InvalidArgumentException('Invalid PPT worker scope');
+            $appCode='aigc_ppt';
+        }
         $scope=[];
         foreach(['consumption','tenant','user'] as $key){
             $value=filter_var($input->getOption($key),FILTER_VALIDATE_INT);
@@ -41,6 +47,7 @@ class AiTaskWorker extends Command
             $scope[$key]=$value;
         }
         $consumptionId=$scope['consumption'];
+        if ($pptLive && $consumptionId) throw new \InvalidArgumentException('PPT questions do not claim consumption jobs');
         if($consumptionId || $scope['tenant'] || $scope['user']){
             if(!$consumptionId || !$scope['tenant'] || !$scope['user'])throw new \InvalidArgumentException('Scoped consumption requires tenant and user');
             $consumption=\app\common\model\ai\AiConsumptionLog::where(['id'=>$consumptionId,'tenant_id'=>$scope['tenant'],'user_id'=>$scope['user']])->findOrEmpty();
@@ -70,7 +77,7 @@ class AiTaskWorker extends Command
                 if (!$consumptionId && ($appCode === '' || $appCode === 'smart_clip') && time() >= $clipSweepAt) { \app\common\service\app\smart_clip\SmartClipTaskRuntime::sweep($batch); $clipSweepAt = time() + 30; }
                 if (!$consumptionId && ($appCode === '' || $appCode === 'aigc_short_drama')) \app\common\service\app\aigc_short_drama\ShortDramaCanvasService::reconcilePendingRuns();
                 if (!$consumptionId && $appCode === '') ShortDramaCanvasPosterJobService::recoverExpired();
-                $jobs = AiTaskJobService::claim($worker, $lease, $batch, $appCode, $consumptionId);
+                $jobs = AiTaskJobService::claim($worker, $lease, $batch, $appCode, $consumptionId, $pptLive);
                 if ($jobs === []) {
                     if ($input->getOption('once')) break;
                     if ($consumptionId || $appCode !== '') { sleep($sleep); continue; }

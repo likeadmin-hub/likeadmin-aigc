@@ -176,12 +176,15 @@ class AiTaskJobService
     }
 
     /** @return array<int,array<string,mixed>> */
-    public static function claim(string $worker, int $leaseSeconds, int $batch, string $appCode = '', int $consumptionId = 0): array
+    public static function claim(string $worker, int $leaseSeconds, int $batch, string $appCode = '', int $consumptionId = 0, bool $pptLive = false): array
     {
+        if ($pptLive && ($appCode !== 'aigc_ppt' || $consumptionId !== 0)) {
+            throw new \InvalidArgumentException('Invalid live question scope');
+        }
         $jobs = [];
         $batch = max(1, min(100, $batch));
         for ($index = 0; $index < $batch; $index++) {
-            $claimed = Db::transaction(function () use ($worker, $leaseSeconds, $appCode, $consumptionId) {
+            $claimed = Db::transaction(function () use ($worker, $leaseSeconds, $appCode, $consumptionId, $pptLive) {
                 $now = time();
                 $job = AiTaskJob::where(function ($query) use ($now) {
                     $query->where(function ($pending) use ($now) {
@@ -190,7 +193,12 @@ class AiTaskJobService
                         $expired->where('status', 'running')->where('lease_expire_time', '<=', $now);
                     });
                 })->whereIn('job_type', [self::TYPE_QUERY_RESULT, self::TYPE_IMAGE_SUBMIT_RETRY, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PPT_STUDIO, self::TYPE_PROCESS_RESULT, self::TYPE_TRANSFER_RESULT, self::TYPE_SETTLE, self::TYPE_REFUND, self::TYPE_ADMIN_ACTION])
-                    ->when($appCode !== '', function ($query) use ($appCode) {
+                    // Use the normal atomic lease. The general consumer is still a fallback.
+                    ->when($pptLive, static function ($query) {
+                        $query->where(['job_type'=>self::TYPE_PPT_STUDIO, 'priority'=>1,
+                            'app_task_id'=>0,'consumption_id'=>0,'result_asset_id'=>0]);
+                    })
+                    ->when(!$pptLive && $appCode !== '', function ($query) use ($appCode) {
                         $query->where(function ($owned) use ($appCode) {
                             $owned->whereIn('app_task_id', Db::raw(AiAppTask::where('app_code', $appCode)->field('id')->buildSql()));
                             if ($appCode === 'aigc_ppt') {
