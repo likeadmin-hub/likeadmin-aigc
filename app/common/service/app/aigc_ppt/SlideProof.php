@@ -7,20 +7,25 @@ use InvalidArgumentException;
 /** In-memory review raster, including the real owned images. Do not persist temporary model inputs. */
 final class SlideProof
 {
-    private const FONTS='/usr/share/fonts/opentype/noto/';
+    private static function font(string $name): ?string
+    {
+        // FPM may only read project files. CLI and web prefer the same local faces.
+        foreach ([dirname(__DIR__,5).'/runtime/fonts/', '/usr/share/fonts/opentype/noto/'] as $dir) {
+            try {
+                if (@is_readable($dir.$name)) return $dir.$name;
+            } catch (\ErrorException) {
+                // An optional system font can be outside open_basedir.
+            }
+        }
+        return null;
+    }
     private const COLORS=['#285cdb','#f09b39','#00a48a','#a361db','#dc536e','#6c8295'];
 
     public static function available(): bool
     {
         if (!function_exists('imagettftext') || !function_exists('imagettfbbox') || !function_exists('imagejpeg')
             || !function_exists('imagecreatefromstring') || !function_exists('imagecreatetruecolor')) return false;
-        // The web and worker SAPIs may have different open_basedir restrictions.
-        // A denied optional font must never disable the rest of the studio.
-        try {
-            return @is_readable(self::FONTS.'NotoSansCJK-Regular.ttc');
-        } catch (\ErrorException) {
-            return false;
-        }
+        return self::font('NotoSansCJK-Regular.ttc')!==null;
     }
 
     private static function color(string $hex): int { return (int)hexdec(substr($hex,1)); }
@@ -30,8 +35,9 @@ final class SlideProof
         [$x,$y,$w,$h]=$o['box'];
         $size=$o['fontSize']??28;
         $family=preg_match('/Serif|Song|宋|明朝|Times/i',$o['font']??'')?'Serif':'Sans';
-        $font=self::FONTS.'Noto'.$family.'CJK-'.(empty($o['bold'])?'Regular':'Bold').'.ttc';
-        if (!is_readable($font)) $font=self::FONTS.'NotoSansCJK-Regular.ttc';
+        $font=self::font('Noto'.$family.'CJK-'.(empty($o['bold'])?'Regular':'Bold').'.ttc')
+            ?? self::font('NotoSansCJK-Regular.ttc');
+        if ($font===null) throw new InvalidArgumentException('视觉审稿缺少渲染字体');
         $pt=$size*.75;
         $measure=static function(string $s)use($pt,$font):int {
             $dim=imagettfbbox($pt,0,$font,$s);
