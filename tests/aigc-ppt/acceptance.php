@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use think\facade\Db;
 use app\common\service\app\aigc_llm\agent\AgentStore as Store;
-use app\common\service\app\aigc_ppt\Projects;
+use app\common\service\app\aigc_ppt\{Projects,Deck};
 
 // No provider, execution service, callbacks or production writes. No prompts in stdout.
 if (PHP_SAPI!=='cli'||$argc!==2||$argv[1]!=='--local-read-only') exit(2);
@@ -19,6 +19,10 @@ try {
     $in=json_decode(stream_get_contents(STDIN,131072),true,32,JSON_THROW_ON_ERROR);
     $t=positiveId($in['tenant_id']);$u=positiveId($in['user_id']);
     $owner=Projects::owner($t,$u);
+    if (isset($in['suite'])) {
+        if ($in['suite']!=='pilot-v1'||isset($in['cases'])) throw new InvalidArgumentException('suite');
+        $in['cases']=AgentAcceptance::pilot($in['runs']);
+    }
     if (!is_array($in['cases'])||!$in['cases']||count($in['cases'])>250) throw new InvalidArgumentException('cases');
     $cases=$sessions=$seen=$scenarioKeys=[];
     foreach ($in['cases'] as $name=>$spec) {
@@ -35,10 +39,11 @@ try {
         $events=Store::owner('event',$t,$u)->where('run_id',$id)->order('id')->column('event_type');
         $steps=Store::owner('step',$t,$u)->where('run_id',$id)->order('id')->select()->toArray();
         $tasks=array_filter(array_column($steps,'task_id'));
-        $project=null;$actual=[];$pairs=['aigc_llm_agent_run'=>$id];
+        $project=null;$actual=[];$projects=0;$billKeys=[];$pairs=['aigc_llm_agent_run'=>$id];
         if (!empty($plan['key'])) {
             $actual=array_intersect_key($plan,array_flip(['pages','review_plan','images']));
             $actual['template']=$prefs['_ppt_options']['template']??'';
+            $projects=Db::name(Projects::BOOK)->where($owner+['request_key'=>$plan['key']])->count();
             $b=Db::name(Projects::BOOK)->where($owner+['request_key'=>$plan['key'],'delete_time'=>0])->find();
             if ($b) {
                 $r=Db::name(Projects::RUN)->where($owner+['project_id'=>$b['id']])->order('id')->find();
@@ -46,9 +51,9 @@ try {
                 $pairs[Projects::RUN]=(int)$r['id'];
                 $slides=Store::json($b['document'])['slides']??[];
                 $images=0;$missing=false;
-                foreach ($slides as $page) foreach ($page['objects']??[] as $o) {
-                    if ($o['kind']==='image') $images++;
-                    if (str_contains($o['text']??'','[XX]')) $missing=true;
+                foreach ($slides as $page) {
+                    if (Deck::unresolvedCopy($page)) $missing=true;
+                    foreach ($page['objects'] as $o) if ($o['kind']==='image') $images++;
                 }
                 $project=['state'=>$r['state'],'slides'=>count($slides),'images'=>$images,'revision'=>(int)$b['revision'],
                     'seconds'=>max(0,$r['update_time']-$r['create_time']),'missing'=>$missing];
@@ -60,8 +65,9 @@ try {
         $calls=$unsettled=0;$points=0.;
         foreach ($pairs as $table=>$business) {
             $bills=Db::name('ai_app_task')->where($owner+['business_table'=>$table,'business_id'=>$business])
-                ->field('status,actual_user_price')->select()->toArray();
+                ->field('status,actual_user_price,idempotency_key')->select()->toArray();
             foreach ($bills as $bill) {
+                $billKeys[]=(string)$bill['idempotency_key'];
                 $calls++;$points+=(float)$bill['actual_user_price'];
                 if ($bill['status']!=='success'||$bill['actual_user_price']===null) $unsettled++;
             }
@@ -69,7 +75,8 @@ try {
         $from=$spec['from']??'';
         $same=$from!==$name&&isset($sessions[$from])&&$sessions[$from]===$run['session_id'];
         $tool=$prefs['_turn']['id']??'auto';
-        $obs=['steps'=>$steps,'project'=>$project,'events'=>$events,'reply'=>$run['reply'],'status'=>$run['status'],
+        $obs=['input'=>$run['content'],'projects'=>$projects,'bill_keys'=>$billKeys,
+            'steps'=>$steps,'project'=>$project,'events'=>$events,'reply'=>$run['reply'],'status'=>$run['status'],
             'artifacts'=>Store::owner('artifact',$t,$u)->where('run_id',$id)->count(),
             'guided'=>!empty($prefs['_guided']),'plan'=>$plan,'tasks'=>$tasks,'tool'=>$tool,'actual'=>$actual,
             'requests'=>Store::owner('run',$t,$u)->where('request_id',$run['request_id'])->count(),

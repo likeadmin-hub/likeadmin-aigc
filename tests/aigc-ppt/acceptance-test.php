@@ -23,3 +23,19 @@ $many[0]['checks']['proposal']=false;
 check(AgentAcceptance::summary($many)['direct']['meets_target']===true,'19 of 20 meets 95 percent');
 $many[]=['scenario'=>2,'checks'=>['proposal'=>false]]+$case;
 check(AgentAcceptance::summary($many)['direct']['meets_target']===false,'a failing rerun is not hidden');
+$pilot=json_decode(file_get_contents(__DIR__.'/acceptance-pilot.json'),true,16,JSON_THROW_ON_ERROR);
+$ids=array_combine(array_keys($pilot),range(1,count($pilot)));
+$cases=AgentAcceptance::pilot($ids);
+check(count(array_filter($cases,static fn($c)=>!empty($c['clear'])))===20,'fixed pilot includes 20 clear briefs');
+check(str_contains($cases['amend']['expected_input'],$pilot['amend']['adjustment']),'pilot verifies the actual correction');
+foreach ([array_slice($ids,1,null,true),$ids+['unplanned'=>90]] as $bad) {
+    try { AgentAcceptance::pilot($bad); throw new RuntimeException('unexpected pilot'); }
+    catch (InvalidArgumentException) { check(true,'reject incomplete or substituted suite'); }
+}
+check(!$grade(['events'=>['run.completed','run.started']])['progress_trace'],'reject reversed progress');
+check(!isset($grade([])['single_execution']),'no submission is not evidence of idempotent execution');
+check(!$grade(['bill_keys'=>['abc','abc'],'model_calls'=>2])['distinct_receipts'],'duplicate billing key fails');
+check(!$grade(['bill_keys'=>['']])['distinct_receipts'],'missing billing key fails');
+check(!AgentAcceptance::grade(['goal'=>'slides','delivery'=>true],['projects'=>2]+$obs)['single_project'],'duplicate book fails');
+check(!AgentAcceptance::grade(['goal'=>'answer','expected_input'=>'new'],['input'=>'old']+$obs)['input_match'],'different input fails');
+check(!AgentAcceptance::grade(['goal'=>'answer','adjust'=>true],['guided'=>true,'events'=>['guide.applied','guide.requested']]+$obs)['applied'],'unexpected order cannot prove a correction');

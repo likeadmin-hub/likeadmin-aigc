@@ -5,6 +5,20 @@ declare(strict_types=1);
 final class AgentAcceptance
 {
     private const GOALS=['consult','answer','slides','image','video','read','switch','decline'];
+
+    /** Bind an entire versioned suite before observing results. Never silently skip failures. */
+    public static function pilot(array $ids): array
+    {
+        $suite=json_decode(file_get_contents(__DIR__.'/acceptance-pilot.json'),true,16,JSON_THROW_ON_ERROR);
+        if (array_diff_key($suite,$ids)||array_diff_key($ids,$suite)) throw new InvalidArgumentException('pilot cases');
+        $cases=[];
+        foreach ($suite as $name=>$case) {
+            $prompt=$case['text'];
+            if (isset($case['adjustment'])) $prompt.="\n\n补充要求\n".$case['adjustment'];
+            $cases[$name]=$case['expect']+['run_id'=>$ids[$name],'expected_input'=>$prompt];
+        }
+        return $cases;
+    }
     public static function grade(array $spec,array $obs): array
     {
         $goal=$spec['goal']??'';
@@ -30,8 +44,15 @@ final class AgentAcceptance
         }
         if (isset($spec['tool'])) $checks['tool']=$obs['tool']===$spec['tool'];
         if (isset($spec['from'])) $checks['same_session']=$obs['same_session']===true;
-        if ($goal==='read') $checks['read_saved']=in_array('presentation.read',$obs['events'],true);
-        if (!empty($spec['adjust'])) $checks['applied']=in_array('guide.applied',$obs['events'],true)&&$obs['guided'];
+        if ($goal==='read'||!empty($spec['grounded'])) $checks['read_saved']=in_array('presentation.read',$obs['events'],true);
+        if (isset($spec['exact'])) $checks['exact']=trim($obs['reply'])===$spec['exact'];
+        if (isset($spec['expected_input'])) $checks['input_match']=$spec['expected_input']===$obs['input'];
+        if (!empty($spec['adjust'])) {
+            $events=array_count_values($obs['events']);
+            $checks['applied']=($events['guide.requested']??0)===1&&($events['guide.applied']??0)===1
+                &&array_search('guide.requested',$obs['events'],true)<array_search('guide.applied',$obs['events'],true)
+                &&$obs['guided'];
+        }
         foreach ($spec['params']??[] as $key=>$value) {
             if (!in_array($key,['quantity','duration','pages','review_plan','template','images'],true)) throw new InvalidArgumentException('parameter');
             $checks['param_'.$key]=isset($obs['actual'][$key])&&$obs['actual'][$key]===$value;
@@ -40,10 +61,16 @@ final class AgentAcceptance
             if (!is_string($word)||$word==='') throw new InvalidArgumentException('empty expected word');
             $checks['answer_'.$i]=str_contains($obs['reply'],$word);
         }
-        $checks['progress_trace']=in_array('run.started',$obs['events'],true)&&
-            in_array($obs['status']==='awaiting_confirmation'?'plan.ready':'run.completed',$obs['events'],true);
+        $start=array_search('run.started',$obs['events'],true);
+        $finish=array_search($obs['status']==='awaiting_confirmation'?'plan.ready':'run.completed',$obs['events'],true);
+        $checks['progress_trace']=$start!==false&&$finish!==false&&$start<$finish;
         $checks['single_run']=$obs['requests']===1;
-        $checks['single_execution']=count(array_unique($obs['tasks']))===count($obs['tasks']);
+        if ($obs['tasks']) $checks['single_execution']=count(array_unique($obs['tasks']))===count($obs['tasks']);
+        if (isset($obs['bill_keys'])) {
+            $keys=array_filter($obs['bill_keys'],'strlen');
+            $checks['distinct_receipts']=count(array_unique($keys))===$obs['model_calls']&&$obs['model_calls']>0;
+        }
+        if (!empty($spec['delivery'])) $checks['single_project']=($obs['projects']??0)===1;
         $checks['metered']=$obs['model_calls']>0&&$obs['unsettled']===0;
         return $checks;
     }
@@ -63,7 +90,7 @@ final class AgentAcceptance
             $key=$case['scenario'];
             $success=$case['checks']['proposal']??$case['checks']['plan_only']??null;
             if ($success===null) throw new InvalidArgumentException('clear must target a proposal');
-            $groups[$key]=($groups[$key]??true)&&$success;
+            $groups[$key]=($groups[$key]??true)&&$success&&($case['checks']['input_match']??true);
         }
         $n=count($groups);$k=count(array_filter($groups));
         return ['runs'=>count($cases),'model_calls'=>$modelCalls,'points'=>round($cost,6),'direct'=>[
