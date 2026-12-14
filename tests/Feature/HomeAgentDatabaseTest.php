@@ -24,6 +24,30 @@ Db::startTrans();try{
  $confirmed=E::confirm(1,1,(int)$one['id'],'v1');verify($confirmed['status']==='queued'&&$confirmed['phase']==='tools','confirmed run must expose generation queue');verify(E::confirm(1,1,(int)$one['id'],'v1')['status']==='queued','confirmation replay failed');
  verify($confirmedEvents()===1,'expected exactly one confirmation receipt after replay');
  verify(E::stop(1,1,(int)$one['id'])['status']==='canceled','queued stop not terminal');
+ verify(!isset($one['task']),'legacy client unexpectedly enrolled');
+ foreach (['observe','pilot','off','pilot'] as $mode) {
+    \think\facade\Config::set(['pilot'=>$mode==='pilot'?'1':'','observe'=>$mode==='observe'?'1':''],'agent_engine');
+    $requestData=['request_id'=>'scope_test_'.bin2hex(random_bytes(12)),'presentation_client'=>'pc-v1','task_client'=>'pc-v2']+$params;
+    $read=E::submit(1,1,$requestData);
+    $rootId=(int)$read['id'];
+    verify(E::submit(1,1,$requestData)['id']===$read['id'],'task admission replay changed the original');
+    $opened=S::owner('event',1,1)->where(['run_id'=>$rootId,'event_type'=>'task.opened'])->column('payload');
+    verify(count($opened)===($mode==='off'?0:1),'wrong passive registration count');
+    if ($opened) {
+        $payload=S::json($opened[0]);
+        verify($payload===['task_id'=>$rootId,'session_id'=>(int)$read['session_id'],'entry'=>'auto','plan_version'=>1],
+            'unexpected registration data');
+    }
+    verify(isset($read['task'])===($mode==='pilot'),'passive recording changed legacy response');
+    if ($mode==='pilot') {
+        \think\facade\Config::set(['pilot'=>'','observe'=>''],'agent_engine');
+        $old=E::detail(1,1,$rootId)['task'];
+        verify($old['id']===$rootId&&$old['charge_scope']==='turn'&&!$old['charges']['calls'],
+            'shutdown lost existing task or produced a provider call');
+    }
+    verify(E::stop(1,1,$rootId)['status']==='canceled','cannot stop during a rollout change');
+ }
+ echo "Pilot enroll, replay, shutdown and recovery passed\n";
  verify($balances()===$before,'Planning or confirmation charged a wallet');
  echo "Home Agent database contracts passed; no provider called\n";
 }finally{Db::rollback();}

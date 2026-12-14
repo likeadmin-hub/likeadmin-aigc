@@ -5,7 +5,7 @@ namespace app\common\service\agent;
 /** A projection of the owning run's append-only journal. The domain cursor stays independent. */
 final class TaskJournal
 {
-    public static function project(int $rootVersion,array $events,array $applied=[]): array
+    public static function project(int $rootVersion,array $events,array $applied=[],?callable $present=null): array
     {
         $version=max(1,$rootVersion);
         $cursor=0;$commands=[];
@@ -20,7 +20,7 @@ final class TaskJournal
             // Do not expose instructions, idempotency keys, fingerprints or provider data.
             $commands[]=['action'=>$v['action'],'version'=>$version,
                 'revision'=>(int)$v['revision'],'time'=>(int)$event['create_time']]
-                +array_intersect_key($v,['from_page'=>true]);
+                +($present?$present($v):[]);
             if (isset($v['key'])&&in_array($v['key'],$applied,true)) $commands[array_key_last($commands)]['applied']=true;
         }
         return ['plan_version'=>$version,'cursor'=>$cursor,'commands'=>$commands];

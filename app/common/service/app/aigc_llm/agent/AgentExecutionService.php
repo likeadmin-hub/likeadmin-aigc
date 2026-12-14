@@ -10,7 +10,7 @@ use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
 
-use app\common\service\agent\AgentPilot;
+use app\common\service\agent\{AgentPilot,TaskCoordinator,TaskCharges};
 
 final class AgentExecutionService
 {
@@ -109,7 +109,12 @@ final class AgentExecutionService
             $message=AigcLlmMessage::create($base+['role'=>'user','content'=>$content,'status'=>'done','seq'=>$seq+1,'parent_user_message_id'=>0]);
             $answer=AigcLlmMessage::create($base+['role'=>'assistant','content'=>'','status'=>'streaming','seq'=>$seq+2,'parent_user_message_id'=>$message['id']]);
             $session->save(['status'=>'streaming','last_message_at'=>time(),'update_time'=>time(),'model_code'=>$preferences['models']['text'],'message_count'=>(int)$session['message_count']+2]);
-            return AgentStore::table('run')->insertGetId(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'message_id'=>$answer['id'],'request_id'=>$requestId,'payload_hash'=>$hash,'content'=>$content,'preferences'=>AgentStore::encode($preferences),'attachments'=>AgentStore::encode($assets),'status'=>'queued','phase'=>'chat','reply'=>'','create_time'=>time(),'update_time'=>time()]);
+            $taskId=AgentStore::table('run')->insertGetId(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'message_id'=>$answer['id'],'request_id'=>$requestId,'payload_hash'=>$hash,'content'=>$content,'preferences'=>AgentStore::encode($preferences),'attachments'=>AgentStore::encode($assets),'status'=>'queued','phase'=>'chat','reply'=>'','create_time'=>time(),'update_time'=>time()]);
+            if (in_array($preferences['_task_mode']??'',['pilot','observe'],true)) {
+                $root=['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'id'=>$taskId];
+                AgentStore::event($root,'task.opened',TaskCoordinator::opened($root,$preferences['_turn']['id']??'auto'));
+            }
+            return $taskId;
         });}catch(\Throwable $e){
             $driver=$e instanceof \think\db\exception\PDOException?(int)($e->getData()['PDO Error Info']['Driver Error Code']??0):0;
             $deadline=microtime(true)+(in_array($driver,[1062,1205,1213],true)?0.5:0);
@@ -160,22 +165,27 @@ final class AgentExecutionService
         }
         if (AgentPilot::active($preferences)||AgentWorkspaceScope::app()==='aigc_canvas') {
             $run['plan_version']=1+(int)($preferences['_guide_version']??0);
-            $out['task']=\app\common\service\agent\AgentTask::snapshot($run);
+            $source=null;
             if (AgentPilot::active($preferences)&&!isset($preferences['_presentation_v1'])&&isset($preferences['_topic'])) {
                 try {
                     $source=AgentPresentation::reference($run);
-                    if ($source) $out['task']['reference']=$source;
                 } catch (\Throwable $e) {
                     // A revoked project cannot be a fallback for a progress query.
                     \think\facade\Log::warning('Agent source unavailable for run '.(int)$id.' '.get_class($e));
                 }
             }
+            $isNative=AgentPilot::active($preferences)&&!$steps&&$run['status']==='success'&&AgentPresentation::prepared($run);
+            // A read of a source is not authorization to include its bills in this turn.
+            $charges=AgentPilot::active($preferences)&&!$isNative
+                ?TaskCharges::read($tenant,$user,['aigc_llm_agent_run'=>[$id]]):null;
+            $out['task']=TaskCoordinator::observe($run,$preferences['_turn']['id']??'auto',null,[],$charges,$source);
+            if ($source) $out['task']['reference']=$source;
             if (AgentPilot::active($preferences)&&$run['status']==='success'&&!$steps) {
                 $issue=AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$id,'event_type'=>'plan.unsupported'])->value('payload');
                 $redirect=AgentStore::json($issue)['tool']??'';
                 if ($redirect!=='') $out['suggested_tool']=$redirect;
             }
-            if (AgentPilot::active($preferences)&&!$steps&&$run['status']==='success'&&AgentPresentation::prepared($run)) {
+            if ($isNative) {
                 try {
                     // Read card, domain progress and receipts from one consistent transaction.
                     Db::transaction(static function()use(&$out,$run){

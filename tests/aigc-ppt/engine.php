@@ -80,7 +80,7 @@ use app\common\service\agent\TaskJournal;
 $events=[['id'=>4,'event_type'=>'task.linked','payload'=>'{}','create_time'=>100],
     ['id'=>8,'event_type'=>'task.command','payload'=>['key'=>'private','action'=>'guide','revision'=>2,'from_page'=>3],'create_time'=>110],
     ['id'=>9,'event_type'=>'task.command','payload'=>['action'=>'cancel','revision'=>3],'create_time'=>111]];
-$folded=TaskJournal::project(3,array_merge($events,[$events[1]]));
+$folded=TaskJournal::project(3,array_merge($events,[$events[1]]),[],static fn($v)=>array_intersect_key($v,['from_page'=>true]));
 expectTask($folded['plan_version']===5&&$folded['cursor']===9&&count($folded['commands'])===2,'continue plan version after two earlier amendments');
 expectTask($folded['commands'][0]===['action'=>'guide','version'=>4,'revision'=>2,'time'=>110,'from_page'=>3],'safe command history');
 $input=['plan_version'=>5,'revision'=>3,'child_id'=>13];
@@ -205,3 +205,44 @@ foreach (['ok','failed','canceled'] as $outcome) {
 }
 try {$engine->authorize('scan','write_index');throw new RuntimeException('undeclared write');}
 catch (InvalidArgumentException) {expectTask(true,'read ability cannot write a derived index');}
+
+require_once $src.'agent/TaskCoordinator.php';
+use app\common\service\agent\TaskCoordinator;
+
+$job=['id'=>204,'session_id'=>301,'status'=>'success'];
+$entry=TaskCoordinator::opened($job,'auto');
+expectTask($entry===['task_id'=>204,'session_id'=>301,'entry'=>'auto','plan_version'=>1],'task is anchored to a single initiating turn');
+$instruction=['run_id'=>204,'session_id'=>301,'command_id'=>'dispatch_20261214_123','action'=>'annotate',
+    'child_id'=>15,'revision'=>2,'plan_version'=>1];
+$log=[];$writes=0;
+$exec=static function(string $token)use(&$writes){
+    if (strlen($token)!==64) throw new LogicException('missing idempotency key');
+    ++$writes;
+    return ['item'=>3,'revision'=>999,'version'=>999];
+};
+$append=static function(array $event)use(&$log){
+    $log[]=['event_type'=>'task.command','payload'=>json_encode($event),'id'=>count($log)+1,'create_time'=>100];
+};
+expectTask(TaskCoordinator::apply($job,$instruction,$log,1,2,15,$exec,$append),'adapter commits a neutral command');
+expectTask(!TaskCoordinator::apply($job,array_reverse($instruction,true),$log,2,3,16,$exec,$append),
+    'retry after lost response finds original before observing newer state');
+foreach ([['action'=>'cancel'],['run_id'=>203],['session_id'=>999],['command_id'=>'independent_20261214']] as $bad) {
+    try {TaskCoordinator::apply($job,$bad+$instruction,$log,2,3,16,$exec,$append);throw new RuntimeException('admission bypass');}
+    catch (InvalidArgumentException) {expectTask($writes===1&&count($log)===1,'mismatch rejected before any effect');}
+}
+try {
+    TaskCoordinator::apply($job,['command_id'=>'different_20261214']+$instruction,[],1,2,15,
+        static fn()=>throw new RuntimeException('upstream failed'),$append);
+    throw new LogicException('error swallowed');
+} catch (RuntimeException $e) {expectTask($e->getMessage()==='upstream failed'&&count($log)===1,'failed effect has no applied receipt');}
+$history=TaskJournal::project(1,$log);
+expectTask($history['commands']===[['action'=>'annotate','version'=>2,'revision'=>2,'time'=>100]],'core fields are immutable and adapter details private by default');
+$actor=['state'=>'delivered','artifact_id'=>8,'revision'=>4,'verified_revision'=>4,'run_id'=>15];
+$pending=TaskCoordinator::observe($job,'auto',$actor,$history,$charge);
+expectTask($pending['state']==='reconcile'&&!isset($pending['verified_revision'])&&$pending['charge_scope']==='task',
+    'pending receipts withhold verified delivery without changing the original task');
+$quoted=TaskCoordinator::observe($job,'auto',null,[],TaskCharges::summarize([],[]),['root_id'=>203,'revision'=>4]);
+expectTask($quoted['source_task_id']===203&&$quoted['charge_scope']==='turn'&&!$quoted['charges']['calls'],
+    'reference never transfers a prior payment or an entitlement');
+expectTask(!isset(TaskCoordinator::observe($job,'auto',null,[],null,['root_id'=>205,'revision'=>4])['source_task_id']),
+    'source cannot refer to a future task');

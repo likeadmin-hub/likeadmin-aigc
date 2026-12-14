@@ -235,7 +235,7 @@ $done=AgentKernel::turn($memory,2,$tools,$finish,static function($request){
 });
 check($refusal['status']==='blocked'&&$done['route']==='done'&&$visited===1,'kernel recovers from an unavailable action without executing it');
 for ($i=1;$i<=40;$i++) AgentKernel::record($memory,'verify','checked',[$i]);
-check(count($memory['log'])===24&&end($memory['log'])['pages']===[40],'public evidence log remains bounded');
+check(count($memory['log'])===24&&end($memory['log'])['targets']===[40],'public evidence log remains bounded');
 
 $theme=DesignReview::constraints('白底、深蓝标题，不要图片');
 $testStyle=['background'=>'#dedede','objects'=>[$heading+['color'=>'#cf0076']]];

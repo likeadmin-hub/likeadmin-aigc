@@ -7,6 +7,18 @@ use app\common\service\agent\AgentRuntime;
 /** Trusted PPT registration. Keep model identities, cost policy and document writes in the app. */
 final class PptAgent
 {
+    /** Older persisted sessions already use the public slide label. */
+    public static function execution(array $entries): array
+    {
+        return array_map(static function(array $entry) {
+            if (isset($entry['targets'])) {
+                $entry['pages']=$entry['targets'];
+                unset($entry['targets']);
+            }
+            return $entry;
+        },$entries);
+    }
+
     public static function runtime(array $policy): AgentRuntime
     {
         $step=static fn(string $agent,string $handler,array $tools,array $next)=>compact('agent','handler','tools','next');

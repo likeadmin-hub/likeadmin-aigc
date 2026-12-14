@@ -18,7 +18,7 @@ final class AgentPilot
 
     public static function enroll(int $tenant,string $client,array &$preferences,?array $config=null): void
     {
-        if ($client!=='pc-v2'||empty($preferences['_ppt_client'])||!empty($preferences['_workspace'])) return;
+        if ($client!=='pc-v2'||!empty($preferences['_workspace'])) return;
         $mode=self::mode($tenant,$config);
         if ($mode==='off') return;
         $preferences['_task_mode']=$mode;

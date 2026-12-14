@@ -70,10 +70,10 @@ final class AgentKernel
     }
 
     /** Keep a bounded public log of committed facts, never tool arguments or model reasoning. */
-    public static function record(array &$state,string $action,string $outcome,array $pages=[],int $count=0): void
+    public static function record(array &$state,string $action,string $outcome,array $targets=[],int $count=0): void
     {
-        $pages=array_values(array_unique(array_filter($pages,static fn($n)=>is_int($n)&&$n>0)));
-        $entry=['action'=>$action,'outcome'=>$outcome,'pages'=>array_slice($pages,0,50),'count'=>max(0,$count)];
+        $targets=array_values(array_unique(array_filter($targets,static fn($n)=>is_int($n)&&$n>0)));
+        $entry=['action'=>$action,'outcome'=>$outcome,'targets'=>array_slice($targets,0,50),'count'=>max(0,$count)];
         $entries=$state['log']??[];
         if ($entries&&end($entries)===$entry) return;
         $entries[]=$entry;
