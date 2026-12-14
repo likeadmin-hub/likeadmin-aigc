@@ -47,6 +47,22 @@ final class AgentStore
     public static function preferences(int $tenant,int $user,?array $input=null): array
     {
         $filter=AgentWorkspaceScope::filter('aigc_llm_agent_preference');
+        if ($input!==null&&array_key_exists('image_choice',$input)) {
+            $code=$input['image_choice'];
+            if (AgentWorkspaceScope::app()!=='aigc_llm'||!is_string($code)||trim($code)===''||strlen($code)>120)
+                throw new \InvalidArgumentException('生图模型选择无效');
+            $model=AgentCapabilityCatalog::describe(['tenant_id'=>$tenant,'user_id'=>$user,
+                'preferences'=>['models'=>['image'=>$code]]],'aigc_image')['selected_model'];
+            if (($model['available']??true)===false) throw new \InvalidArgumentException('所选生图模型不可用');
+            // Patch only the selected channel. A composer may have stale mode, favorites or video settings.
+            return Db::transaction(static function()use($tenant,$user,$filter,$code){
+                $row=self::owner('preference',$tenant,$user)->where($filter)->lock(true)->find();
+                $value=$row?self::json($row['preferences']):['mode'=>'ask','models'=>[]];
+                if (($value['models']['image']??'')!==$code) unset($value['generation']['image']);
+                $value['models']['image']=$code;
+                return self::preferences($tenant,$user,$value);
+            });
+        }
         $project=(int)(AgentWorkspaceScope::current()['project_id']??0);
         if(AgentWorkspaceScope::app()==='aigc_canvas' && $project>0)self::initializeProjectPreferences($tenant,$user,$project);
         $row=self::owner('preference',$tenant,$user)->where($filter)->find();
