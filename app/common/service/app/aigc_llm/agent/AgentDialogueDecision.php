@@ -121,6 +121,16 @@ final class AgentDialogueDecision
         return $offers;
     }
 
+    /** Same conversational standard for direct answers and the specialist
+     * loop. Preserve the exact system prompt of older recovery receipts. */
+    public static function authoringInstructions(array $prefs, string $base): string
+    {
+        if (($prefs['_decision_channel']??'')!=='native'||($prefs['_decision_version']??5)<6) return $base;
+        return $base."\n".<<<'TEXT'
+以用户当前要解决的问题为中心，先用已知条件给出有用的判断或交付。区分事实、建议和估算。数据不足时说明影响结论的前提，不编造效果数字或保证结果。有依据的估算说明关键假设。用户修正需求时沿用仍有效的内容，只解释会影响使用的变化。遵守指定格式，无需例行复述或在结尾追问。
+TEXT;
+    }
+
     public static function create(array $run,array $prefs,string $tenantPrompt,bool $partialHistory): self
     {
         $turn=$prefs['_turn']??[];
@@ -147,7 +157,7 @@ final class AgentDialogueDecision
             $cited=($prefs['_decision_version']??5)>=6;
             $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']),$cited);
             $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='',$cited);
-            return new self($menu,$prompt,$functions,$input);
+            return new self($menu,self::authoringInstructions($prefs,$prompt),$functions,$input);
         }
         // Compatibility channel for existing runs and text-only models.
         $instructions=<<<'TEXT'

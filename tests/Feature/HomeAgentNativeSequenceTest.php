@@ -125,6 +125,10 @@ try {
     ScriptedTurn::$next[]=callTurn('save_document',$replacement);
     $changed=workTurn($id,'queued');
     $request=end(ScriptedTurn::$calls);
+    $policy=AgentDialogueDecision::authoringInstructions(['_decision_channel'=>'native','_decision_version'=>6],'');
+    demand(trim($policy)!==''&&substr_count($request['system_prompt'],$policy)===1,'missing or duplicate authoring guidance');
+    demand(AgentDialogueDecision::authoringInstructions(['_decision_channel'=>'native','_decision_version'=>5],'old')==='old'
+        &&AgentDialogueDecision::authoringInstructions([],'legacy')==='legacy','changed a prior model request');
     $words=implode("\n",array_column($request['messages'],'content'));
     demand(in_array('save_document',nativeNames($request),true)&&str_contains($words,'"stage":2')
         &&str_contains($words,'原始排班表')&&str_contains($words,'改到周日西门，第三步照旧'),'no editable stage evidence');

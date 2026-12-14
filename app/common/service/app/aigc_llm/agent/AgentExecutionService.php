@@ -1262,6 +1262,7 @@ final class AgentExecutionService
         $messages=array_map(static fn($row)=>$row['role']==='user'?new UserMessage($row['content']):new AssistantMessage($row['content']),AgentCreationContext::dialogue($rows));
         if(!$messages)$messages=[new UserMessage($run['content'])];
         $schemas=array_map(static fn($tool)=>['type'=>'function','function'=>['name'=>$tool->getName(),'description'=>$tool->getDescription(),'parameters'=>$tool->getInputSchema()]],$tools);
+        $instructions=AgentDialogueDecision::authoringInstructions($preferences,$instructions);
         $instructions=AgentRequirementMemory::appendInstructions($instructions,MarketNeuronProvider::messages($messages),$schemas,$context['requirements'],$inputBudget);
         if (AgentPilot::active($preferences)) {
             AgentStore::event($run,'decision.tools',['version'=>1,'tools'=>array_map(static fn($tool)=>$tool->getName(),$tools)]);
