@@ -231,6 +231,17 @@ final class AgentTurn
     }
 
     /** An explicit refusal always defeats a paid review preference. */
+    /** Visual checking is a production step. An outline approval is a separate user decision. */
+    public static function outlineApproval(string $text,bool $selected,bool $suggested): bool
+    {
+        if ($selected) return true;
+        if (preg_match('/(?:无需|不用|不必|跳过|不要|不需要|别)\s*(?:先|再)?(?:让我|给我)?(?:确认|看|审核|审阅|生成|出)?(?:大纲|提纲)|(?:大纲|提纲)(?:无需|不用|不必|不要|不需要)确认|(?:skip|no)\s+outline\b/iu',$text)) return false;
+        if (preg_match('/(?:先|请|让我|等我|需要|要)(?:给我|让我)?(?:过一遍|看一下|看|确认|审核|审阅|出|列|给出|生成|检查|拟定|发我)(?:一下|一版|一份)?(?:大纲|提纲)|(?:大纲|提纲)(?:先|给我|需|需要|等我|由我|让我|经我)?(?:看|确认|过目|审核|审阅)|(?:review|approve|see)\s+(?:the\s+)?outline\b/iu',$text)) return true;
+        // A model may interpret "先出方案" or "视觉审稿" as an approval gate.
+        // Only let it disambiguate requests explicitly about an outline.
+        return $suggested&&(bool)preg_match('/大纲|提纲|\boutline\b/iu',$text);
+    }
+
     public static function reviewRequest(string $text): ?bool
     {
         if (preg_match('/(?:不要|不需要|不做|不必|不用|无需|取消|关闭|跳过|禁用|不)\s*(?:进行|开启)?\s*(?:自动|视觉){0,2}审稿/u',$text)) return false;

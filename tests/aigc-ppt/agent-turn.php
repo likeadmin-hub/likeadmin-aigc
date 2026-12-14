@@ -118,6 +118,11 @@ foreach ([
 ] as [$input,$tool]) verify(AgentTurn::focus($pilot,$input)===$tool,'limit first turn discovery to explicit single outputs');
 verify(!AgentTurn::focus(['_turn'=>['output'=>'text']]+$pilot,'做一份演示文稿'),'do not widen selected text scope');
 verify(!AgentTurn::focus(['_task_mode'=>'observe']+$pilot,'制作一份 PPT'),'observe mode cannot change available tools');
+verify(!AgentTurn::outlineApproval('制作简报，需要视觉审稿。',false,true),'visual proof does not imply stopping for outline approval');
+verify(!AgentTurn::outlineApproval('先给方案，不要提交',false,true),'a proposal is not outline approval');
+verify(!AgentTurn::outlineApproval('不用先确认大纲，直接做，自动审稿。',false,true),'explicitly skip the outline gate');
+verify(AgentTurn::outlineApproval('先让我看一下大纲，等我确认',false,false),'respect outline request if model forgot it');
+verify(AgentTurn::outlineApproval('请做两页幻灯片',true,false),'keep a selected outline approval');
 verify(AgentTurn::reviewRequest('生成后自动审稿')===true&&AgentTurn::reviewRequest('需要视觉审稿')===true,'quote explicit review');
 verify(AgentTurn::reviewRequest('不需要视觉审稿')===false&&AgentTurn::reviewRequest('取消自动审稿')===false,'decline paid review');
 verify(AgentTurn::reviewRequest('如何开启视觉审稿')===null&&AgentTurn::reviewRequest('需要视觉审稿吗？')===null,'consultation cannot enable review');

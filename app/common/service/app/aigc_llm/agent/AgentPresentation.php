@@ -84,7 +84,7 @@ final class AgentPresentation
             'approach'=>['type'=>'string','description'=>'直接给用户看的一句话。用用户的语言，具体说这份稿准备怎么讲。不要重复标题页数、报价、步骤或声称已开工。','maxLength'=>90],
             'pages'=>['type'=>'integer','description'=>'采用指定页数，未指定则建议合理页数','minimum'=>1,'maximum'=>100],
             'images'=>['type'=>'integer','description'=>'用户明确要求的新配图上限，默认零','minimum'=>0,'maximum'=>100],
-            'outline_first'=>['type'=>'boolean','description'=>'是否要求先确认大纲'],
+            'outline_first'=>['type'=>'boolean','description'=>'仅在用户明确要求先审核大纲时填 true。视觉审稿、先看制作方案都不需要确认大纲。'],
             'context'=>['type'=>'string','description'=>'仅在接续同一话题时补充前文已确认的资料和要求，不重复本轮原话','maxLength'=>1200],
         ]];
         $count=AgentStore::json($run['preferences'])['_ppt_options']['pages']??0;
@@ -335,6 +335,8 @@ final class AgentPresentation
         if ($pages!==(int)($args['pages']??0)&&!empty(AgentStore::json($run['preferences'])['_turn'])) $approach='';
         $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($options['review_plan'])||!empty($args['outline_first']),'approach'=>$approach];
         if (AgentPilot::active(AgentStore::json($run['preferences']))) {
+            $data['review_plan']=AgentTurn::outlineApproval($run['content'],!empty($options['review_plan']),!empty($args['outline_first']));
+            if (!$data['review_plan']&&preg_match('/(?:先.{0,10}(?:确认|审稿|审核).{0,6}再|(?:确认|审阅|审核)(?:完|好)?大纲)/u',$approach)) $data['approach']='';
             $review=AgentTurn::reviewRequest($run['content']);
             if ($review===true&&empty($config['auto_review_ready'])) throw new InvalidArgumentException('未启用视觉审稿');
             if ($review!==null) $data['auto_review']=$review;
