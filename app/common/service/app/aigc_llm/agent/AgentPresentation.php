@@ -98,7 +98,7 @@ final class AgentPresentation
         return Projects::book($t,$u,(int)$book['id']);
     }
 
-    /** Supply bounded source material only when inspecting a selected media tool in this topic. */
+    /** Only the saved revision of the same topic may supply bounded page data. */
     public static function mediaSource(array $run,string $key): ?array
     {
         try {

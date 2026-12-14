@@ -53,6 +53,10 @@ foreach (['plan','chat','slides','document','image'] as $id) {
         && AgentTurn::exposes($opt,'create_document')===($id==='document'),"tool grants $id");
 }
 verify(AgentTurn::exposes([],'plan_creation_followups'),'general multi-step');
+verify(AgentTurn::usesSlideReference($turn('image'))&&AgentTurn::usesSlideReference($turn('video'))
+    &&!AgentTurn::usesSlideReference($turn('chat'))&&!AgentTurn::usesSlideReference([]),'limit preloaded page data to the selected visual tool');
+verify(str_contains(AgentTurn::instructions(['_turn'=>$turn('image'),'mode'=>'ask']),'只准备可确认卡片')
+    &&!str_contains(AgentTurn::instructions(['_turn'=>$turn('image'),'mode'=>'auto']),'只准备可确认卡片'),'only promise a confirmation gate when enabled');
 $book=['title'=>'样本','revision'=>7,'document'=>['slides'=>array_fill(0,7,['objects'=>[
     ['kind'=>'text','text'=>'0'],['kind'=>'table','rows'=>[['东店','30%']]],['kind'=>'image','asset_id'=>99,'url'=>'private']
 ]])]];
