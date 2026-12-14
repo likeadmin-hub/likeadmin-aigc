@@ -224,6 +224,44 @@ final class EvidenceMath
         return ['rates'=>$rates];
     }
 
+    /**
+     * A single conversion can also be shown horizontally. Require both labelled
+     * counts and one unambiguous source pair, regardless of column order. Keep
+     * the derived share local to this page, just as for a vertical funnel.
+     */
+    private static function conversionRow(array $rows,string $source): ?array
+    {
+        if (count($rows)!==2||!is_array($rows[0])||!is_array($rows[1])||!array_is_list($rows[0])||
+            !array_is_list($rows[1])||!in_array(count($rows[0]),[3,4],true)||count($rows[1])!==count($rows[0])) return null;
+        $header=$rows[0];$row=$rows[1];
+        if (count(array_filter($header,'is_string'))!==count($header)) return null;
+        $last=count($header)-1;
+        if (!preg_match('/^(?:进店|到店|成交|下单|购买|付款)?(?:转化率|成交率)(?:[（(]?[%％][)）]?)?$/u',trim($header[$last]))) return null;
+        $values=[];
+        for ($i=$last-2;$i<$last;++$i) {
+            if (!preg_match('/^(进店|到店|到访|访问|成交|下单|购买|付款)(?:人数|数)?(?:[（(]人[)）])?$/u',trim($header[$i]),$m)||
+                !is_numeric($row[$i])||!preg_match('/^\d{1,10}$/D',(string)$row[$i])) return null;
+            $role=in_array($m[1],['进店','到店','到访','访问'],true)?'base':'part';
+            $values[$role]=[$m[1],(string)$row[$i]];
+        }
+        if (count($values)!==2) return null;
+        [$first,$base]=$values['base'];
+        [$lastStage,$part]=$values['part'];
+        if ($base==='0'||(int)$part>(int)$base||substr_count($source,$first)!==1||substr_count($source,$lastStage)!==1||
+            preg_match('/(?:未|非|不|无|没)(?:'.$first.'|'.$lastStage.')|人次/u',$source)) return null;
+        $count=static fn($label,$n)=>'(?:'.$label.'(?:人数)?\s*[:：]?\s*'.$n.'\s*人|(?<![\d.])'.$n.'\s*人\s*'.$label.')';
+        if (!preg_match('/'.$count($first,$base).'\s*[,，、]?\s*'.$count($lastStage,$part).'(?!次)/u',$source)) return null;
+        if ($last===3&&(!is_string($row[0])||$row[0]===''||
+            (!in_array($row[0],['总计','合计','整体','全店'],true)&&!str_contains($source,$row[0])))) return null;
+        $rates=[];
+        foreach ([0,1,2] as $digits) {
+            $value=round(100*(int)$part/(int)$base,$digits);
+            if (($value==0&&(int)$part>0)||($value==100&&$part!==$base)) continue;
+            $rates[]=$value.'%';
+        }
+        return ['rates'=>[1=>array_values(array_unique($rates))]];
+    }
+
     /** The same verified funnel may be drawn with counts alone. Derive the base from
      * adjacent source stages, never from sorting counts or the model's proposed rate. */
     private static function countTable(array $rows,string $source,string $facts): ?array
@@ -262,9 +300,13 @@ final class EvidenceMath
         $verified=[];
         foreach (array_values($plan) as $page=>$p) {
             $rows=$p['rows']??[];
-            if (!is_array($rows)||count($rows)<3||count($rows)>14||!is_array($rows[0]??null)||count($rows[0])>7) continue;
+            if (!is_array($rows)||count($rows)<2||count($rows)>14||!is_array($rows[0]??null)||count($rows[0])>7) continue;
             $source=$p['evidence']??'';
             if (!is_string($source)||$source===''||!str_contains($facts,$source)) continue;
+            if (count($rows)===2) {
+                if ($one=self::conversionRow($rows,$source)) $cohorts[$page]=$one['rates'];
+                continue;
+            }
             $cohort=self::countTable($rows,$source,$facts)??self::cohort($rows,$source);
             if ($cohort!==null) {
                 $cohorts[$page]=$cohort['rates'];

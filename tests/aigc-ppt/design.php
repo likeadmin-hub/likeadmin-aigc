@@ -680,6 +680,25 @@ foreach ([[0,2,'占其他人数比例（%）'],[1,1,'0'],[2,1,'35'],[2,2,'100']]
     check(!empty($page['missing'])&&($page['rows'][2][2]??'')==='','compact funnel rejects invalid cell '.$row.'/'.$column);
 }
 
+
+$horizontal=['title'=>'周末进店转化率 30%','summary'=>'120人进店，36人成交','blocks'=>['30%','成交率 = 36 ÷ 120'],'evidence'=>$source,
+    'rows'=>[['指标','成交人数（人）','进店人数（人）','转化率'],['周末','36','120','30%']]];
+$verified=ArtDirection::evidence([$horizontal,['title'=>'其他店转化率 30%']],$source,2);
+check(empty($verified[0]['missing'])&&$verified[0]['rows']===$horizontal['rows']&&$verified[0]['blocks'][0]==='30%'&&
+    $verified[1]['title']==='其他店转化率 [XX]','one source pair, transposed columns, no rate grant on other pages');
+$short=$horizontal;$short['rows']=[['到店人数','付款人数','转化率（%）'],[40,8,20]];
+$short['title']='转化率 20%';$short['summary']='';$short['blocks']=[];$short['evidence']='40人到店8人付款';
+check(empty(ArtDirection::evidence([$short],$short['evidence'],1)[0]['missing']),'support count before label and percent in heading');
+foreach ([[1,1,'37'],[1,2,'0'],[1,2,'36'],[1,3,'35%'],[0,2,'订单数'],[1,0,'上月']] as [$row,$col,$v]) {
+    $bad=$horizontal;$bad['rows'][$row][$col]=$v;
+    $result=ArtDirection::evidence([$bad],$source,1)[0];
+    check(!empty($result['missing'])&&$result['rows'][1][3]==='','horizontal conversion rejects unrelated or inconsistent row '.$row.'/'.$col);
+}
+foreach (['周末进店120人，未成交36人。','周末进店120人次，成交36人。','周末进店120人，成交36人，另有进店50人。'] as $wrong) {
+    $bad=$horizontal;$bad['evidence']=$wrong;
+    check(str_contains(ArtDirection::evidence([$bad],$wrong,1)[0]['title'],'[XX]'),'do not infer a conversion for ambiguous or mismatched evidence');
+}
+
 $relative=$funnel;
 $relative['rows']=[['阶段','人数','首阶段总人数','占首阶段比例'],['进店','120','120','100%'],['成交','36','120','30%']];
 $relative['blocks']=['成交率：30%','未成交84人'];
