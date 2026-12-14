@@ -147,3 +147,44 @@ foreach(range(3,52) as $seq) $events[]=['stage'=>'compose','seq'=>$seq,'pages'=>
 $progress=PresentationProgress::describe(['id'=>6,'revision'=>2,'page_count'=>2],$native,['writing'=>['pages'=>[1=>[],2=>[]]]],['pages'=>50],$events);
 expectTask(AgentTask::snapshot($root,$progress)['planned']===2,'keep a separate durable outline count');
 expectTask(array_column($progress['timeline'],'phase')===['plan','direct','compose']&&$progress['timeline'][2]['time_ms']===11512&&$progress['timeline'][2]['completed']===50,'retain early phases and most recent wall time on long manuscripts');
+
+use app\common\service\agent\{AgentRuntime,TaskPlanner};
+require_once $src.'agent/AgentRuntime.php';
+require_once $src.'agent/TaskPlanner.php';
+// A test adapter with its own tool collection exercises actual scheduling and dispatch,
+// including an interrupted worker and a failed dependency; it has no slide primitives.
+$nodes=['scan'=>['requires'=>[]],'save'=>['requires'=>['scan']],'verify'=>['requires'=>['save']]];
+$routes=[
+    'scan'=>['agent'=>'indexer','tools'=>['count'],'handler'=>'read','next'=>['save','blocked']],
+    'save'=>['agent'=>'editor','tools'=>['write_index'],'handler'=>'persist','next'=>['verify']],
+    'verify'=>['agent'=>'inspector','tools'=>['open'],'handler'=>'confirm','next'=>['done','blocked']]
+];
+$engine=new AgentRuntime($routes);
+expectTask(TaskPlanner::valid($nodes)&&!TaskPlanner::valid(['scan'=>['requires'=>['verify']]]+$nodes),'validate all dependencies before dispatch');
+foreach (['ok','failed','canceled'] as $outcome) {
+    $journal=[];$objects=[];$nextStage='scan';$state=['seq'=>0,'state'=>'running','run_id'=>20];
+    $handlers=[
+        'read'=>static function()use($engine,$outcome){$engine->authorize('scan','count');return $outcome==='failed'?'blocked':'save';},
+        'persist'=>static function()use($engine,&$objects){$engine->authorize('save','write_index');$objects[]='verified index';return 'verify';},
+        'confirm'=>static function()use($engine,&$objects){$engine->authorize('verify','open');return $objects===['verified index']?'done':'blocked';}
+    ];
+    foreach (range(1,3) as $step) {
+        if ($step===2&&$outcome==='canceled') {$state['state']='canceled';break;}
+        $ready=TaskPlanner::ready($nodes,$journal);
+        expectTask($ready===[$nextStage],'rebuild the next step only from completed work');
+        $stage=$ready[0];$nextStage=$engine->dispatch($stage,$handlers);
+        $state['seq']++;
+        if ($nextStage==='blocked') {$state['state']='failed';break;}
+        $journal[]=$stage;
+        if ($nextStage==='done') {
+            $state['state']='delivered';
+            $state+=['artifact_id'=>41,'revision'=>1,'verified_revision'=>1];
+        }
+        $journal=json_decode(json_encode($journal,JSON_THROW_ON_ERROR),true,20,JSON_THROW_ON_ERROR);
+    }
+    $snapshot=AgentTask::snapshot($root,$state);
+    expectTask($snapshot['state']===($outcome==='ok'?'delivered':$outcome)&&count($objects)===($outcome==='ok'?1:0),'independent executor '.$outcome);
+}
+try {$engine->authorize('scan','write_index');throw new RuntimeException('undeclared write');}
+catch (InvalidArgumentException) {expectTask(true,'read ability cannot write a derived index');}
+

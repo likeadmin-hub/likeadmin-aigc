@@ -135,7 +135,7 @@ final class AgentExecutionService
     }
     public static function detail(int $tenant,int $user,int $id): array
     {
-        $run=AgentStore::run($tenant,$user,$id);
+        $run=AgentWorkspaceScope::readRun($tenant,$user,$id);
         $steps=AgentStore::owner('step',$tenant,$user)->where('run_id',$id)->order('id')->select()->toArray();
         $out=array_intersect_key($run,array_flip(['id','session_id','message_id','status','phase','reply','error','approval_hash','cancel_requested','create_time','update_time']));
         $out['user_message_id']=(int)AigcLlmMessage::where(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$run['session_id'],'id'=>$run['message_id'],'delete_time'=>0])->value('parent_user_message_id');
@@ -214,9 +214,13 @@ final class AgentExecutionService
     }
     public static function events(int $tenant,int $user,int $id,int $after): array
     {
-        AgentStore::run($tenant,$user,$id);
+        AgentWorkspaceScope::assertRun($tenant,$user,$id);
         $rows=AgentStore::owner('event',$tenant,$user)->where('run_id',$id)->where('id','>',max(0,$after))->order('id')->limit(200)->select()->toArray();
-        return array_map(static fn($row)=>['id'=>$row['id'],'event'=>$row['event_type'],'data'=>AgentStore::json($row['payload'])],$rows);
+        return array_map(static function($row) {
+            $data=AgentStore::json($row['payload']);
+            if ($row['event_type']==='task.command') unset($data['key'],$data['digest']);
+            return ['id'=>$row['id'],'event'=>$row['event_type'],'data'=>$data];
+        },$rows);
     }
     public static function conversationAttachments(array $run): array
     {

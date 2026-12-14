@@ -86,7 +86,7 @@ class AgentController extends BaseApiController
     {
         $tenant=(int)$this->request->tenantId;$user=$this->userId;$id=(int)$this->request->post('run_id',0);
         // Authenticate and verify ownership before starting a long-lived response.
-        try{$this->scoped(fn()=>AgentWorkspaceScope::assertRun($tenant,$user,$id));}
+        try{$scope=$this->scoped(static function()use($tenant,$user,$id){ AgentWorkspaceScope::assertRun($tenant,$user,$id);return AgentWorkspaceScope::current(); });}
         catch(\InvalidArgumentException|OpenException $e){return $this->fail($e->getMessage());}
         @ini_set('zlib.output_compression','0');
         @ini_set('implicit_flush','1');
@@ -97,7 +97,7 @@ class AgentController extends BaseApiController
         $emit=static function(string $event,array $data): void {
             echo 'event: '.$event."\ndata: ".AgentStore::encode($data)."\n\n";@flush();
         };
-        try{\app\common\service\app\aigc_llm\agent\AgentStreamService::follow($tenant,$user,$id,$emit,static fn()=>!connection_aborted());}
+        try{AgentWorkspaceScope::within($scope,static fn()=>\app\common\service\app\aigc_llm\agent\AgentStreamService::follow($tenant,$user,$id,$emit,static fn()=>!connection_aborted()));}
         catch(\Throwable $e){\think\facade\Log::error('Home Agent stream: '.get_class($e));$emit('error',['message'=>'连接中断，正在重新连接；任务仍在后台执行']);}
         exit;
     }

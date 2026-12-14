@@ -83,8 +83,14 @@ final class AgentWorkspaceScope
     }
     public static function assertRun(int $tenant,int $user,int $id): void
     {
+        self::readRun($tenant,$user,$id);
+    }
+    /** Verify the same workspace when a subscription reopens or a caller bypasses HTTP. */
+    public static function readRun(int $tenant,int $user,int $id): array
+    {
         $run=AgentStore::run($tenant,$user,$id);
         if(self::key(self::fromRun($run))!==self::key())throw new \InvalidArgumentException('任务不属于当前工作区');
         self::assertSession($tenant,$user,(int)$run['session_id']);
+        return $run;
     }
 }
