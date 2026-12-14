@@ -67,6 +67,23 @@ final class AgentEvidence
                 default=>$actual===$spec[$field]
             };
         }
+        if (!empty($spec['office_check'])) {
+            $export=$obs['evidence']['export']??[];
+            $render=$export['audit']??[];
+            $total=(int)($obs['project']['slides']??0);
+            $checks['office_check']=!empty($spec['export'])&&$total>0&&$total<=50&&
+                preg_match('/^[a-f0-9]{64}$/D',(string)($export['sha256']??''))===1&&
+                ($render['sha256']??null)===$export['sha256']&&
+                preg_match('/^[a-f0-9]{64}$/D',(string)($render['pdf_sha256']??''))===1&&
+                ($render['revision']??null)===($export['revision']??-1)&&
+                ($render['slides']??null)===$total&&($render['flags']??null)===[]&&
+                is_array($render['pages']??null)&&count($render['pages'])===$total&&
+                array_column($render['pages'],'page')===range(1,$total);
+            if ($checks['office_check']) foreach ($render['pages'] as $page) {
+                if (($page['outside']??null)!==0||($page['overlap']??null)!==0||
+                    !is_int($page['text']??null)||$page['text']<=0) $checks['office_check']=false;
+            }
+        }
         return $checks;
     }
 

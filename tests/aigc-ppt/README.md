@@ -106,3 +106,13 @@ python3 tests/aigc-ppt/blind-review.py score /new/packets/private-key.json /path
 ```
 
 每人只使用一份离线 HTML。评审者独立给出分数、页码和理由。缺项、错批次、重复包或重复评审代号无法通过。程序无法验证评审者身份和独立性。任一项分差至少 2 分需复核，每项均分至少 3 且综合至少 4 才能通过视觉评审。无评审记录标待评。事实、可编辑性、计费和权限仍需单独核验。
+
+## 交付后的独立渲染检查
+
+仅对本地合成测试稿执行。在安装 LibreOffice 和 Python pdfplumber 的测试环境，先完成复开、编辑和保存验证。样本目录应包含 before.pptx 和含 sha256、revision、slides、reopened_office 的 reopen.json。以下命令从受信任的 PPTX 重新生成临时 PDF，不读取旧截图。
+
+```sh
+python3 tests/aigc-ppt/office-audit.py "$SAMPLE" > "$SAMPLE/audit.json"
+```
+
+验收样本指定 export 和 office_check 为 true，在 observations 内该运行的 export 节点提供 sha256、revision、editable、reopened，并将检查输出原样绑定到 audit。版本、文件摘要、页数、文本可见性、字符重叠和出界均参与判定。退出码 1 表示存在需复核的页面。此项为含可编辑文字的试点稿筛查，旋转文字、纯图页、复杂装饰、字体差异和图文语义仍需人工评审。未检查的旧样本不得声称通过此项。

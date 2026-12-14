@@ -110,3 +110,18 @@ $swap=$trials;$swap['1_slides']['scenario']=21;
 check(!AgentEvidence::paired($swap,$owners)['comparable'],'unrelated arms cannot masquerade as a paired comparison');
 check(!AgentEvidence::paired($trials,['2_auto'=>1]+$owners)['comparable'],'same-session carryover disqualifies paired evidence');
 check(!AgentEvidence::paired($trials+['repeat'=>$trials['1_auto']],$owners+['repeat'=>100])['comparable'],'a retry belongs in a separate trial');
+
+$officeSpec=$strict+['office_check'=>true];
+$office=$valid;
+$officePage=['text'=>5,'overlap'=>0,'outside'=>0];
+$office['evidence']['export']+=['sha256'=>str_repeat('a',64),'audit'=>[
+    'sha256'=>str_repeat('a',64),'pdf_sha256'=>str_repeat('b',64),'revision'=>3,
+    'slides'=>2,'flags'=>[],'pages'=>[['page'=>1]+$officePage,['page'=>2]+$officePage]]];
+check(AgentAcceptance::grade($officeSpec,$office)['office_check']===true,'office control');
+check(AgentAcceptance::grade($officeSpec,$valid)['office_check']===false,'office result required');
+foreach (['changed'=>['sha256'=>str_repeat('f',64)],'old'=>['revision'=>1],'missing'=>['pages'=>[1=>['page'=>1]]],
+    'overlap'=>['pages'=>[1=>['overlap'=>1]]],'outside'=>['pages'=>[1=>['outside'=>3]]],
+    'blank'=>['pages'=>[1=>['text'=>0]]],'flag'=>['flags'=>[2]]] as $problem=>$data) {
+    $test=array_replace_recursive($office,['evidence'=>['export'=>['audit'=>$data]]]);
+    check(AgentAcceptance::grade($officeSpec,$test)['office_check']===false,"reject office $problem");
+}
