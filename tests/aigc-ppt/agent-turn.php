@@ -53,6 +53,13 @@ foreach (['plan','chat','slides','document','image'] as $id) {
         && AgentTurn::exposes($opt,'create_document')===($id==='document'),"tool grants $id");
 }
 verify(AgentTurn::exposes([],'plan_creation_followups'),'general multi-step');
+$preview=['_turn'=>$image,'mode'=>'ask'];
+verify(AgentTurn::directPreview($preview,'做一张海报，先让我看方案，暂时不要提交。')
+    &&AgentTurn::directPreview(['_turn'=>$turn('video')]+$preview,'制作5秒短片，给我方案再确认。'),'ready visual brief uses a confirmation card');
+foreach (['画海报怎么选尺寸，先说方案','不要做海报，先给方案','做一个视频，先看方案','只写设计海报的提示词，先给方案','画一张图片'] as $question)
+    verify(!AgentTurn::directPreview($preview,$question),'preserve discussion, tool and consultation boundaries');
+verify(!AgentTurn::directPreview(['mode'=>'auto']+$preview,'设计海报先看方案')&&
+    !AgentTurn::directPreview(['_guided'=>true]+$preview,'设计海报先看方案')&&AgentTurn::reviewFirst($image,'暂时不要提交'),'never promote preview routing to automatic execution');
 verify(AgentTurn::usesSlideReference($turn('image'))&&AgentTurn::usesSlideReference($turn('video'))
     &&!AgentTurn::usesSlideReference($turn('chat'))&&!AgentTurn::usesSlideReference([]),'limit preloaded page data to the selected visual tool');
 verify(str_contains(AgentTurn::instructions(['_turn'=>$turn('image'),'mode'=>'ask']),'只准备可确认卡片')

@@ -61,6 +61,7 @@ final class AgentExecutionService
             $skills=in_array($turn['id'],['chat','slides'],true)?[]:
                 AgentSkillConfigService::forTools($tenant,array_keys(AgentCapabilityCatalog::all($tenant,$user)));
             $preferences['_turn']=AgentTurn::resolve($turn,$skills);
+            if (AgentTurn::reviewFirst($preferences['_turn'],$content)) $preferences['mode']='ask';
         }
         if(AgentWorkspaceScope::app()==='aigc_canvas'&&$subjectIds)throw new \InvalidArgumentException('请先将短剧主体导入当前项目，再从 @ 中引用');
         if(AgentWorkspaceScope::app()!=='aigc_canvas'&&$projectReferences)throw new \InvalidArgumentException('项目引用只能用于当前画布');
@@ -394,9 +395,24 @@ final class AgentExecutionService
         $loadedImages=array_slice($loadedImages,0,8,true);
         $beforeTurn=$stageText;
         $scoped=!empty($turn)&&$turn['output']!=='text';
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped){
+        $preview=!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
+            &&(AgentTopicService::state($run)['decision']??'')!=='clarify'
+            &&AgentTurn::directPreview($preferences,$run['content']);
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
+            if ($preview) {
+                $lastMessage=end($params['messages']);
+                if (($lastMessage['role']??'')==='user') $params['tool_choice']='required';
+                if (($lastMessage['role']??'')==='tool') {
+                    $receipt=AgentStore::json($lastMessage['content']??'');
+                    if (!empty($receipt['planned'])&&!empty($receipt['requires_confirmation'])) {
+                        $step=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])
+                            ->where(['run_id'=>$run['id'],'id'=>(int)($receipt['step_id']??0),'status'=>'proposed','task_id'=>0])->find();
+                        if ($step) return ['content'=>'请查看下方方案，确认后再生成。'];
+                    }
+                }
+            }
             $closing=AgentPresentation::closingReply($current,$params['messages']);
             if($closing!==null)return ['content'=>trim($stageText)!==''?$stageText:$closing];
             // Selected or explicitly read images are attached with an identity label. Unrelated old images stay metadata-only.
@@ -568,6 +584,16 @@ final class AgentExecutionService
             }
         }
         if ($turn) $tools=array_values(array_filter($tools,static fn($tool)=>AgentTurn::exposes($turn,$tool->getName())));
+        if ($preview) {
+            // The selected native adapter is known. Validate its real parameters and quote through
+            // propose(), retaining the same ownership, content checks and manual approval boundary.
+            $code=$turn['output'];
+            $native=AgentCapabilityCatalog::describe($run,$code);
+            $instructions.="\n用户指定了工具并要求先看可确认的方案。已读取原生参数，直接用 plan_creation 准备一份预览，绝不提交。只写创作提示词和短标题，遵守本轮风格和数量，不复述旧回复。原稿事实优先于历史助手的猜测。";
+            $tools=[new AgentFunctionTool('plan_creation','仅校验并保存待确认的创作方案，不执行生成。',
+                $object(['title'=>$string('简短的方案标题'),'parameters'=>$native['schema']],['title','parameters']),
+                fn(array $p)=>self::propose($run,['tool_code'=>$code]+$p),2)];
+        }
         $rows=[];$attachments=self::conversationAttachments($run);
         $history=$context['recent'];
         foreach($history as $item){

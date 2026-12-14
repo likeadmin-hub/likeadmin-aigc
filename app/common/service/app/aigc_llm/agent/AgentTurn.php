@@ -114,6 +114,24 @@ final class AgentTurn
         return in_array($turn['output']??'',['aigc_image','aigc_video'],true);
     }
 
+    /** A request to see the proposed work is never permission to render it. */
+    public static function reviewFirst(array $turn,string $text): bool
+    {
+        return self::usesSlideReference($turn)&&
+            preg_match('/(?:先.{0,12}方案|方案.{0,10}(?:确认|再决定)|(?:暂|先|请勿|不要|别).{0,4}提交|确认后.{0,5}(?:生成|制作)|preview (?:the )?plan|before (?:you )?(?:render|submit))/iu',$text);
+    }
+
+    /** Only narrow, explicitly requested proposals can skip discovery. Never escalate a question. */
+    public static function directPreview(array $prefs,string $text): bool
+    {
+        $turn=$prefs['_turn']??[];
+        if (($prefs['mode']??'')!=='ask'||!empty($prefs['_guided'])||!self::reviewFirst($turn,$text)
+            ||!preg_match('/方案/u',$text)||preg_match('/[?？]|如何|怎么|怎样|只写|只要文字|仅讨论|只比较|不(?:要|用|需)?(?:做|生成|制作|出图)|取消|暂缓|能否|可以吗|提示词/u',$text))
+            return false;
+        $visual=$turn['output']==='aigc_image'?'图片|插画|海报|封面|照片|明信片|配图|张图':'视频|短片|动画|镜头';
+        return (bool)preg_match('/(?:制作|设计|做|生成|绘制|创作|画).{0,50}(?:'.$visual.')/u',$text);
+    }
+
     public static function instructions(array $preferences): string
     {
         $turn=$preferences['_turn']??[];
