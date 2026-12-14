@@ -933,3 +933,10 @@ $ambiguous=$stopped;
 $ambiguous['blocks']=['投诉率[XX]','东店比南店低[XX]','南店：36÷120＝[XX]','东店本月成交率为[XX]'];
 $unsafe=CreativeDirection::recheck(['plan'=>[$ambiguous]]+$ctx);
 check(!empty($unsafe['plan'][0]['missing'])&&$unsafe['plan'][0]['blocks']===$ambiguous['blocks'],'reject unrelated KPI, date, polarity and denominator');
+
+$peer=['title'=>'南店成交率','summary'=>'南店上周成交率为15%。','evidence'=>'南店180人进店27人成交'];
+check(empty(ArtDirection::evidence([$peer],$full,1)[0]['missing']),'carry a leading period over adjacent verified list members');
+foreach (['。','，上月','，换一家店。'] as $boundary) {
+    $separate=str_replace('，南店',$boundary.'南店',$full);
+    check(!empty(ArtDirection::evidence([$peer],$separate,1)[0]['missing']),'never carry a period to another observation');
+}

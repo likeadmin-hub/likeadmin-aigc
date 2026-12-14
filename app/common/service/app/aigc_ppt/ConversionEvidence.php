@@ -30,16 +30,23 @@ final class ConversionEvidence
         $term=static fn(string $role)=>'(?:'.$role.'(?:人数)?\h*[:：]?\h*'.self::COUNT.'\h*人|'.self::COUNT.'\h*人\h*'.$role.')';
         $pattern='/(?:^|[，,、；;：:。！？\n])\h*('.self::PERIOD.')?'
             .'('.self::GROUP.')\h*[:：]?\h*('.$term(self::BASE).'\h*[,，、]?\h*(?:其中)?\h*'.$term(self::PART).')(?=$|[，,、；;。！？\s])/u';
-        preg_match_all($pattern,$facts,$matches,PREG_SET_ORDER);
+        preg_match_all($pattern,$facts,$matches,PREG_SET_ORDER|PREG_OFFSET_CAPTURE);
         $pairs=$seen=[];
-        foreach ($matches as $m) {
+        $last=-1;$period='';
+        foreach ($matches as $capture) {
+            $m=array_column($capture,0);
+            $at=$capture[0][1];
+            // A leading date scopes consecutive peers in the same list only.
+            if ($at!==$last||!preg_match('/^[，,、]/u',$m[0])) $period='';
+            if ($m[1]!=='') $period=$m[1];
+            $last=$at+strlen($m[0]);
             $name=$m[2];
             if (isset($seen[$name])) { unset($pairs[$name]); continue; }
             $seen[$name]=true;
             if (preg_match('/预计|目标|假设|例如|可能|假如|计划|预估|若|如果|示例|并非/u',$name)
                 ||!str_contains($quote,substr($m[0],strpos($m[0],$name)))) continue;
             $pair=EvidenceMath::sourcePair($m[3]);
-            if ($pair) $pairs[$name]=['period'=>$m[1],'base'=>array_key_first($pair),'part'=>array_key_last($pair),
+            if ($pair) $pairs[$name]=['period'=>$period,'base'=>array_key_first($pair),'part'=>array_key_last($pair),
                 'total'=>(int)reset($pair),'count'=>(int)end($pair),'value'=>100*end($pair)/reset($pair)];
         }
         return $pairs;
