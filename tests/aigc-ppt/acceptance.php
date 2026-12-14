@@ -36,7 +36,12 @@ try {
             throw new InvalidArgumentException('session');
         $prefs=Store::json($run['preferences']);
         $plan=$prefs['_presentation_v1']??[];
-        $events=Store::owner('event',$t,$u)->where('run_id',$id)->order('id')->column('event_type');
+        $events=[];$timeline=[];
+        foreach (Store::owner('event',$t,$u)->where('run_id',$id)->order('id')->field('event_type,create_time')->select() as $record) {
+            $events[]=$record['event_type'];
+            if ($record['event_type']!=='message.snapshot')
+                $timeline[]=['event'=>$record['event_type'],'seconds'=>max(0,$record['create_time']-$run['create_time'])];
+        }
         $steps=Store::owner('step',$t,$u)->where('run_id',$id)->order('id')->select()->toArray();
         $tasks=array_filter(array_column($steps,'task_id'));
         $project=null;$actual=[];$projects=0;$billKeys=[];$pairs=['aigc_llm_agent_run'=>$id];
@@ -62,11 +67,13 @@ try {
         } elseif ($steps) {
             $actual=Store::json($steps[0]['prepared'])['params']??[];
         }
-        $calls=$unsettled=0;$points=0.;
+        $calls=$unsettled=0;$points=0.;$receipts=[];
         foreach ($pairs as $table=>$business) {
             $bills=Db::name('ai_app_task')->where($owner+['business_table'=>$table,'business_id'=>$business])
-                ->field('status,actual_user_price,idempotency_key')->select()->toArray();
+                ->field('status,action_code,actual_user_price,idempotency_key,create_time,update_time')->order('id')->select()->toArray();
             foreach ($bills as $bill) {
+                $receipts[]=['action'=>$bill['action_code'],'status'=>$bill['status'],'points'=>(float)$bill['actual_user_price'],
+                    'seconds'=>max(0,$bill['update_time']-$bill['create_time'])];
                 $billKeys[]=(string)$bill['idempotency_key'];
                 $calls++;$points+=(float)$bill['actual_user_price'];
                 if ($bill['status']!=='success'||$bill['actual_user_price']===null) $unsettled++;
@@ -85,7 +92,7 @@ try {
         $key=hash('sha256',Store::encode([$tool,preg_replace('/\s+/u','',$run['content']),$prefs['_ppt_options']??[]]));
         $scenarioKeys[$key]??=count($scenarioKeys)+1;
         $cases[$name]=['scenario'=>$scenarioKeys[$key],'clear'=>($spec['clear']??false)===true,'tool'=>$tool,
-            'status'=>$run['status'],'events'=>array_values(array_filter($events,static fn($e)=>$e!=='message.snapshot')),
+            'status'=>$run['status'],'events'=>array_column($timeline,'event'),'timeline'=>$timeline,'receipts'=>$receipts,
             'seconds'=>max(0,$run['update_time']-$run['create_time']),'points'=>round($points,6),'model_calls'=>$calls,
             'project'=>$project,'checks'=>$checks,'failed'=>array_keys(array_filter($checks,static fn($ok)=>!$ok))];
     }

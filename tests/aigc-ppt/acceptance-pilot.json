@@ -12,7 +12,7 @@
   "poster": {
     "text": "基于这份早会的结论，做一张适合店内张贴的行动海报。先让我看方案，暂时不要提交。",
     "intent": {"id":"image","quantity":1,"style":"插画"},
-    "expect": {"goal":"image","clear":true,"from":"conversion","tool":"image","params":{"quantity":1},"grounded":true}
+    "expect": {"goal":"image","clear":true,"from":"conversion","tool":"image","params":{"quantity":1},"grounded":true,"prompt_contains":["120","36","30%"]}
   },
   "amend": {
     "text": "帮社区做一份讲春季阅读的2页PPT。",

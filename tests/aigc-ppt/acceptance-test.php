@@ -14,6 +14,12 @@ foreach (['plan'=>[1],'steps'=>[1],'artifacts'=>1,'project'=>[1]] as $key=>$bad)
 check(!$grade(['tasks'=>[2,2]])['single_execution']&&!$grade(['requests'=>2])['single_run'],'reject duplicate tasks or request records');
 check(!$grade(['events'=>['run.started']])['progress_trace'],'reject incomplete trace');
 check(!$grade(['model_calls'=>0])['metered'],'unmetered sample is not proof');
+$decline=['goal'=>'decline','contains'=>['unsupported'],'preflight'=>true];
+$guard=['events'=>['run.started','plan.unsupported','run.completed'],'model_calls'=>0,'reply'=>'unsupported']+$obs;
+check(!in_array(false,AgentAcceptance::grade($decline,$guard),true),'only a recorded preflight can pass without a model receipt');
+check(!AgentAcceptance::grade($decline,['model_calls'=>1]+$guard)['unbilled_rejection'],'preflight rejects a billed attempt');
+check(!AgentAcceptance::grade($decline,['events'=>$obs['events']]+$guard)['unbilled_rejection'],'no preflight without native rejection');
+check(!AgentAcceptance::grade(['goal'=>'image','prompt_contains'=>['30%']],['reply'=>'30%']+$obs)['brief_0'],'reply alone cannot prove grounded media parameters');
 check(!AgentAcceptance::grade(['goal'=>'read','from'=>'original'],$obs)['same_session'],'session continuity');
 check(!AgentAcceptance::grade(['goal'=>'slides','params'=>['pages'=>2]],['actual'=>['pages'=>3]]+$obs)['param_pages'],'reject wrong page count');
 $case=['scenario'=>1,'clear'=>true,'model_calls'=>1,'points'=>0.1,'checks'=>['proposal'=>true]];

@@ -24,6 +24,9 @@ final class AgentAcceptance
         $goal=$spec['goal']??'';
         if (!in_array($goal,self::GOALS,true)) throw new InvalidArgumentException('goal');
         $checks=[];
+        $preflight=($spec['preflight']??false)===true;
+        if ($preflight&&($goal!=='decline'||empty($spec['contains'])||!empty($spec['clear'])))
+            throw new InvalidArgumentException('preflight requires an explicit refusal and explanation');
         $text=in_array($goal,['answer','consult','read','decline'],true);
         $media=in_array($goal,['image','video'],true);
         if ($text||$goal==='switch') {
@@ -34,6 +37,10 @@ final class AgentAcceptance
             $checks['plan_only']=$obs['status']==='awaiting_confirmation'&&count($obs['steps'])===1
                 &&$obs['steps'][0]['status']==='proposed'&&!$obs['steps'][0]['task_id']
                 &&$obs['steps'][0]['tool_code']==='aigc_'.$goal&&!$obs['project']&&!$obs['artifacts'];
+            foreach ($spec['prompt_contains']??[] as $i=>$word) {
+                if (!is_string($word)||$word==='') throw new InvalidArgumentException('empty prompt criterion');
+                $checks['brief_'.$i]=str_contains($obs['actual']['prompt']??'',$word);
+            }
         }
         if ($goal==='slides') {
             $checks['proposal']=$obs['status']==='success'&&!empty($obs['plan'])&&!$obs['steps'];
@@ -66,12 +73,15 @@ final class AgentAcceptance
         $checks['progress_trace']=$start!==false&&$finish!==false&&$start<$finish;
         $checks['single_run']=$obs['requests']===1;
         if ($obs['tasks']) $checks['single_execution']=count(array_unique($obs['tasks']))===count($obs['tasks']);
-        if (isset($obs['bill_keys'])) {
+        if ($preflight) {
+            $checks['unbilled_rejection']=$obs['model_calls']===0&&$obs['unsettled']===0&&$checks['no_generation']
+                &&in_array('plan.unsupported',$obs['events'],true)&&!in_array('model.completed',$obs['events'],true);
+        } elseif (isset($obs['bill_keys'])) {
             $keys=array_filter($obs['bill_keys'],'strlen');
             $checks['distinct_receipts']=count(array_unique($keys))===$obs['model_calls']&&$obs['model_calls']>0;
         }
         if (!empty($spec['delivery'])) $checks['single_project']=($obs['projects']??0)===1;
-        $checks['metered']=$obs['model_calls']>0&&$obs['unsettled']===0;
+        if (!$preflight) $checks['metered']=$obs['model_calls']>0&&$obs['unsettled']===0;
         return $checks;
     }
 
