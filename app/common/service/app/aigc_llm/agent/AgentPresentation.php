@@ -17,6 +17,7 @@ use think\facade\Db;
  */
 final class AgentPresentation
 {
+    public const COMMANDS=['guide','replace','steer','cancel'];
     private const KEY = '_presentation_v1';
 
     private const STYLES = [
@@ -454,7 +455,7 @@ final class AgentPresentation
         $id=(int)($data['run_id']??0);
         AgentWorkspaceScope::assertRun($t,$u,$id);
         $action=$data['action']??'';
-        if (!in_array($action,['guide','replace','steer','cancel'],true)||!is_string($data['instruction']??''))
+        if (!in_array($action,self::COMMANDS,true)||!is_string($data['instruction']??''))
             throw new InvalidArgumentException('操作无效');
         $instruction=trim($data['instruction']??'');
         if ($action!=='cancel'&&($instruction===''||mb_strlen($instruction)>500)) throw new InvalidArgumentException('补充要求需为 1 到 500 字');

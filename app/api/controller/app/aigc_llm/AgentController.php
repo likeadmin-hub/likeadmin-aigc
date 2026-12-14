@@ -71,7 +71,7 @@ class AgentController extends BaseApiController
     public function subjects(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\agent\AgentSubjectReferences::lists($t,$u,$this->request->get()));}
     public function preferences(){return $this->handle(fn($t,$u)=>AgentStore::preferences($t,$u,$this->request->post()));}
     public function taskCommand(){
-        return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\agent\AgentPresentation::command($t,$u,$this->request->post()));
+        return $this->handle(fn($t,$u)=>AgentExecutionService::taskCommand($t,$u,$this->request->post()));
     }
     public function guide(){
         return $this->handle(function($t,$u){

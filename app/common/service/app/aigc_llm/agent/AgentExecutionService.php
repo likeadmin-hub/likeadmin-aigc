@@ -10,7 +10,7 @@ use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
 
-use app\common\service\agent\{AgentPilot,TaskCoordinator,TaskCharges};
+use app\common\service\agent\{AgentPilot,TaskCoordinator,TaskCharges,TaskAdapter};
 
 final class AgentExecutionService
 {
@@ -138,6 +138,35 @@ final class AgentExecutionService
         $saved=AgentStore::json($run['preferences'])['_submission_hash']??'';
         if($saved!==''&&!hash_equals($saved,$hash))throw new \InvalidArgumentException('同一请求标识不能更改运行模式或参数，请新建请求');
     }
+
+    /** Only the server registration maps business cards and writes to a domain adapter. */
+    private static function taskAdapter(array $run,bool $hasSteps): ?TaskAdapter
+    {
+        if ($hasSteps||$run['status']!=='success'||!AgentPilot::active(AgentStore::json($run['preferences']))) return null;
+        return TaskAdapter::resolve($run,new TaskAdapter(
+            'presentation',
+            AgentPresentation::prepared(...),
+            static function(array $owner): ?array {
+                $card=AgentPresentation::view($owner);
+                if (!$card) return null;
+                return ['card'=>$card,'task'=>AgentPresentation::snapshot($owner,$card)];
+            },
+            AgentPresentation::COMMANDS,
+            static fn(array $owner,array $data)=>AgentPresentation::command((int)$owner['tenant_id'],(int)$owner['user_id'],$data)
+        ));
+    }
+
+    public static function taskCommand(int $tenant,int $user,array $input): array
+    {
+        AgentStore::access($tenant,$user);
+        $id=(int)($input['run_id']??0);
+        $run=AgentWorkspaceScope::readRun($tenant,$user,$id);
+        $hasSteps=(bool)AgentStore::owner('step',$tenant,$user)->where('run_id',$id)->value('id');
+        $adapter=self::taskAdapter($run,$hasSteps);
+        if (!$adapter) throw new \InvalidArgumentException('当前任务不支持此操作');
+        return $adapter->command($run,$input);
+    }
+
     public static function detail(int $tenant,int $user,int $id): array
     {
         $run=AgentWorkspaceScope::readRun($tenant,$user,$id);
@@ -174,9 +203,9 @@ final class AgentExecutionService
                     \think\facade\Log::warning('Agent source unavailable for run '.(int)$id.' '.get_class($e));
                 }
             }
-            $isNative=AgentPilot::active($preferences)&&!$steps&&$run['status']==='success'&&AgentPresentation::prepared($run);
+            $adapter=self::taskAdapter($run,(bool)$steps);
             // A read of a source is not authorization to include its bills in this turn.
-            $charges=AgentPilot::active($preferences)&&!$isNative
+            $charges=AgentPilot::active($preferences)&&!$adapter
                 ?TaskCharges::read($tenant,$user,['aigc_llm_agent_run'=>[$id]]):null;
             $out['task']=TaskCoordinator::observe($run,$preferences['_turn']['id']??'auto',null,[],$charges,$source);
             if ($source) $out['task']['reference']=$source;
@@ -185,15 +214,14 @@ final class AgentExecutionService
                 $redirect=AgentStore::json($issue)['tool']??'';
                 if ($redirect!=='') $out['suggested_tool']=$redirect;
             }
-            if ($isNative) {
+            if ($adapter) {
                 try {
-                    // Read card, domain progress and receipts from one consistent transaction.
-                    Db::transaction(static function()use(&$out,$run){
-                        $card=AgentPresentation::view($run);
-                        if (!$card) { $out['task']['state']='unavailable';return; }
-                        $out['presentation']=$card;
-                        $out['task']=AgentPresentation::snapshot($run,$card);
-                    });
+                    $view=Db::transaction(static fn()=>$adapter->observe($run));
+                    if (!$view) $out['task']['state']='unavailable';
+                    else {
+                        $out['task']=$view['task'];
+                        $out[$adapter->name]=$view['card'];
+                    }
                 }
                 catch (\Throwable $e) {
                     \think\facade\Log::warning('Task observation unavailable for '.(int)$id.' '.get_class($e));

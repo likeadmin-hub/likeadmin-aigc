@@ -9,6 +9,7 @@ final class TaskJournal
     {
         $version=max(1,$rootVersion);
         $cursor=0;$commands=[];
+        usort($events,static fn($a,$b)=>(int)$a['id']<=>(int)$b['id']);
         foreach ($events as $event) {
             $id=(int)$event['id'];
             if ($id<=$cursor) continue;

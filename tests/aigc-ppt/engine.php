@@ -246,3 +246,40 @@ expectTask($quoted['source_task_id']===203&&$quoted['charge_scope']==='turn'&&!$
     'reference never transfers a prior payment or an entitlement');
 expectTask(!isset(TaskCoordinator::observe($job,'auto',null,[],null,['root_id'=>205,'revision'=>4])['source_task_id']),
     'source cannot refer to a future task');
+
+use app\common\service\agent\TaskAdapter;
+require_once $src.'agent/TaskAdapter.php';
+$effects=[];
+$owns=static fn($row)=>($row['executor']??null)==='proofreader';
+$inspect=static fn($row)=>['task'=>AgentTask::snapshot($row),'card'=>['findings'=>2]];
+$proofreader=new TaskAdapter('review',$owns,$inspect,['annotate'],
+    static function($row,$input)use(&$effects){
+        $effects[]=$row['id'];
+        return ['count'=>1];
+    });
+$viewer=new TaskAdapter('reader',static fn($row)=>($row['executor']??null)==='reader',$inspect);
+$job['executor']='proofreader';
+$handler=TaskAdapter::resolve($job,$viewer,$proofreader);
+expectTask($handler===$proofreader&&$handler->observe($job)['task']['adapter']==='review','read uses the owner selected from the stored task');
+expectTask($handler->command($job,$instruction)['count']===1,'a non-studio adapter can execute a registered command');
+foreach ([['adapter'=>'reader'],['run_id'=>300],['session_id'=>700],['action'=>'delete']] as $fields) {
+    try {$handler->command($job,$fields+$instruction);throw new RuntimeException('unexpected effect');}
+    catch (InvalidArgumentException) {expectTask($effects===[204],'invalid command rejected before the effect');}
+}
+try {$viewer->command(['executor'=>'reader']+$job,$instruction);throw new RuntimeException('write from read-only adapter');}
+catch(InvalidArgumentException) {expectTask($effects===[204],'read-only adapter cannot write');}
+try {TaskAdapter::resolve($job,$proofreader,$proofreader);throw new RuntimeException('ambiguous adapter');}
+catch(LogicException) {expectTask($effects===[204],'two task owners cannot act');}
+expectTask(TaskAdapter::resolve(['executor'=>'other']+$job,$viewer,$proofreader)===null,'unregistered tasks have no write handler');
+$partial=new TaskAdapter('partial',$owns,static fn($job)=>['task'=>['state'=>'unavailable'],'card'=>['cover'=>'private']]);
+expectTask($partial->observe($job)===null,'inaccessible observations cannot expose cached card data');
+try {
+    $swapped=new TaskAdapter('wrong',$owns,static fn($job)=>$inspect(['session_id'=>302]+$job));
+    $swapped->observe($job);
+    throw new RuntimeException('wrong owner');
+} catch(LogicException) {expectTask(true,'cross-session card rejected');}
+$evA=$log[0];
+$evB=['id'=>2,'create_time'=>160]+$evA;
+$events=TaskJournal::project(1,[$evB,$evA,$evB]);
+expectTask($events['cursor']===2&&array_column($events['commands'],'time')===[100,160],
+    'out of order journal replay presents each event once in commit order');
