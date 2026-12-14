@@ -73,8 +73,14 @@ namespace app\common\service\power {
  function curl_close($handle){}
 }
 namespace app\common\service\app\aigc_llm\agent {
- final class TextReceiptFault {public static bool $failWrite=false;}
- function fopen($path,$mode){if(TextReceiptFault::$failWrite&&str_contains($path,'home-agent-text-receipts/'))return false;return \fopen($path,$mode);}
+ final class TextReceiptFault {public static bool $failWrite=false;public static array $owned=[];}
+ function fopen($path,$mode){
+  if(str_contains($path,'home-agent-text-receipts/')){
+   if(TextReceiptFault::$failWrite)return false;
+   if($mode==='xb'&&preg_match('/^(.*\/C[0-9a-f]+\.json)\.[0-9a-f]+\.tmp$/iD',$path,$m)&&!is_file($m[1]))TextReceiptFault::$owned[$m[1]]=true;
+  }
+  return \fopen($path,$mode);
+ }
 }
 namespace {
  require dirname(__DIR__,2).'/vendor/autoload.php';(new think\App())->initialize();
@@ -90,7 +96,7 @@ namespace {
  function invoke(string $method,...$args){return (new \ReflectionMethod(R::class,$method))->invoke(null,...$args);}
  function balance(){return (float)Db::name('user')->where('id',1)->value('user_money');}
  function issueCodes(int $id){return array_column((new \ReflectionMethod(Audit::class,'issues'))->invoke(null,AiConsumptionLog::findOrEmpty($id)->toArray()),'code');}
- function fixture(callable $test){$files=glob(runtime_path().'home-agent-text-receipts/*')?:[];$before=balance();Db::startTrans();try{F::$calls=0;F::$mode='success';F::$beforeResponse=null;$test();}finally{Db::rollback();F::$beforeResponse=null;\app\common\service\app\aigc_llm\agent\TextReceiptFault::$failWrite=false;foreach(array_diff(glob(runtime_path().'home-agent-text-receipts/*')?:[],$files) as $file)unlink($file);}check(balance()===$before,'Fixture changed real balance');}
+ function fixture(callable $test){\app\common\service\app\aigc_llm\agent\TextReceiptFault::$owned=[];$before=balance();Db::startTrans();try{F::$calls=0;F::$mode='success';F::$beforeResponse=null;$test();}finally{Db::rollback();F::$beforeResponse=null;\app\common\service\app\aigc_llm\agent\TextReceiptFault::$failWrite=false;foreach(\app\common\service\app\aigc_llm\agent\TextReceiptFault::$owned as $file=>$_)if(is_file($file))unlink($file);}check(balance()===$before,'Fixture changed real balance');}
  $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback test only');
  $request=request();$request->tenantId=1;$request->userId=1;$request->userInfo=['tenant_id'=>1,'user_id'=>1];
  $selection=HomeAgentFixture::textSelection();$model=R::resolveAgentModel(1,$selection);
@@ -312,5 +318,6 @@ namespace {
   check($c['billing_status']==='pending_usage'&&balance()===$before&&$r['billing']['user_charge_points']==0&&F::$calls===1,'Incomplete usage charged or replayed');
   check($r['content']!==''&&$c['usage_snapshot']['token_fields']['output']===false,'Missing usage or response evidence lost');
  });
+ require dirname(__DIR__).'/Support/HomeAgentSettledDecisionCases.php';
  echo "Home Agent billing recovery passed: trusted usage, missing usage audit, exact-once payment/refund, reject/timeout, wallet failure, late events and worker review; all fixtures rolled back\n";
 }

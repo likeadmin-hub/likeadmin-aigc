@@ -253,6 +253,13 @@ class MarketTextModelRuntimeService
                 ? array_diff_key($generationParams, self::OUTPUT_TOKEN_PARAMS)
                 : $generationParams + ['max_tokens' => $maxTokens],
         ];
+        // A random local correlation ID only. No prompts, provider
+        // credentials or recovery payloads enter the task summary.
+        if ($homeAgent && $appCode==='aigc_llm' && $action==='agent_chat'
+            && is_string($params['_agent_decision_id'] ?? null)
+            && preg_match('/^[a-f0-9]{32}$/D', $params['_agent_decision_id'])) {
+            $requestSummary['agent_decision_id'] = $params['_agent_decision_id'];
+        }
         if ($homeAgent && is_array($params['_agent_reading_source'] ?? null)) {
             $requestSummary['agent_reading_source'] = array_intersect_key($params['_agent_reading_source'], array_flip(['file_id','offset','end','unit','text_offset']));
         }

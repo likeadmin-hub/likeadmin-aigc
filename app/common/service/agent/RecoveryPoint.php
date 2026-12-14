@@ -20,6 +20,7 @@ final class RecoveryPoint
             ||($point['scope']??'')!==self::scope($run)) return false;
         return match ($point['kind']??'') {
             'choice','final'=>$run['phase']==='chat',
+            'response'=>$run['phase']==='chat'&&(json_decode($run['preferences'],true)['_decision_channel']??'')==='native',
             'cursor','segment'=>$run['phase']==='reading',
             default=>false,
         };
@@ -36,8 +37,17 @@ final class RecoveryPoint
     public static function scope(array $run): string
     {
         $prefs=json_decode($run['preferences'],true);
-        return hash('sha256',serialize([$run['tenant_id'],$run['user_id'],$run['session_id'],$run['id'],
+        $scope=[$run['tenant_id'],$run['user_id'],$run['session_id'],$run['id'],
             $run['message_id'],$run['phase'],$run['content'],$run['attachments'],$prefs['_guide_version']??0,
-            $prefs['_topic']['root_run_id']??0,$prefs['_sequence']??null,$prefs['_long_reads']??null]));
+            $prefs['_topic']['root_run_id']??0,$prefs['_sequence']??null,$prefs['_long_reads']??null];
+        // Extra authority belongs to the new channel only. Legacy checkpoints
+        // have to keep matching while the worker fleet rolls forward.
+        if (($prefs['_decision_channel']??'')==='native') {
+            foreach (['_decision_channel','_workspace','_task_mode','mode','models','generation',
+                '_turn','_topic_focus','_pilot_limit','_ppt_client','_prior_plan'] as $key) {
+                $scope[]=$prefs[$key]??null;
+            }
+        }
+        return hash('sha256',serialize($scope));
     }
 }

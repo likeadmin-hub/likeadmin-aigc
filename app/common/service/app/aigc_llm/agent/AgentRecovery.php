@@ -35,6 +35,10 @@ final class AgentRecovery
         $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
         $ledger=TaskCharges::read($t,$u,['aigc_llm_agent_run'=>[$run['id']]]);
         if (!RecoveryPoint::eligible($run,$point,$ledger)) return false;
+        if ($point['kind']==='response'&&(
+            self::events($run)->where('id','>',$row['id'])->whereIn('event_type',
+                ['decision.selected','goal.delta','artifact.created','sequence.planned','sequence.revised'])->value('id')
+            ||!AgentDecisionReceipt::ready($run,$point['data']??[],$ledger))) return false;
         if (AgentStore::owner('step',$t,$u)->where('run_id',$run['id'])->whereIn('status',['submitting','running','needs_review'])->count()) return false;
         $last=(int)self::events($run)->where('event_type','checkpoint.resumed')->order('id','desc')->value('id');
         // Only these receipts advance a stage/cursor in the same transaction.

@@ -501,6 +501,14 @@ final class AgentExecutionService
                 $current=AgentStore::table('run')->where('id',$stale['id'])->lock(true)->find();
                 if(!$current||$current['status']!=='running'||(int)$current['lease_until']>=time())return;
                 $unknown=AgentStore::table('step')->where('run_id',$current['id'])->where('status','submitting')->where('task_id',0)->count();
+                if (!$unknown&&!empty($current['cancel_requested'])&&$current['phase']==='chat') {
+                    $charges=TaskCharges::read((int)$current['tenant_id'],(int)$current['user_id'],
+                        ['aigc_llm_agent_run'=>[$current['id']]]);
+                    if (!$charges['pending']&&!$charges['reserved']) {
+                        self::finish($current,'canceled');
+                        return;
+                    }
+                }
                 if (!$unknown&&AgentRecovery::requeue($current)) return;
                 if($current['phase']==='tools'&&!$unknown)AgentStore::update($current,['status'=>'waiting_tasks','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
                 else self::finish($current,'needs_review','执行连接中断，已保留结果；请核对任务后再继续');
@@ -551,11 +559,10 @@ final class AgentExecutionService
     /** One billed response contains the reply, a request for clarification,
      * a draft proposal, or a handoff to an existing specialist. Only a
      * validated handoff can continue to the tool loop in this turn. */
-    private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage,?string &$handoff): bool
+    private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage,?string &$handoff,?array $recovery=null): bool
     {
         self::checkpoint($run);
         $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
-        $floor=(int)($preferences['_sequence']['step_floor']??0);
         $decision=AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''),
             !empty($context['summary']['history_partial']));
         try {
@@ -567,15 +574,25 @@ final class AgentExecutionService
         if (AgentGuidance::handoff($run,false)) return true;
         // Only a registered decision can execute. Ordinary output may itself be JSON.
         $current=self::checkpoint($run);
-        $channel=AgentStore::json($current['preferences']);
-        $channel['_authored_reply']=true;
-        AgentStore::update($run,['preferences'=>AgentStore::encode($channel)]);
-        AgentStore::event($run,'decision.started',['version'=>$decision->functions?5:4,'sources'=>count($context['materials']??[])]);
+        if ($recovery!==null) {
+            if (!$decision->functions) return false;
+            $result=AgentDecisionReceipt::resume($current,$recovery,$request);
+            if (!$result) return false;
+            self::recordDecisionUsage($current,$result,$usage);
+            $generate=static fn(callable $listen): array=>$result;
+        } else {
+            $channel=AgentStore::json($current['preferences']);
+            $channel['_authored_reply']=true;
+            AgentStore::update($run,['preferences'=>AgentStore::encode($channel)]);
+            if ($decision->functions) $request=AgentDecisionReceipt::start($current,$request);
+            AgentStore::event($run,'decision.started',['version'=>$decision->functions?5:4,'sources'=>count($context['materials']??[])]);
+            $generate=static function(callable $listen)use($run,$request,&$usage): array {
+                return self::generateDecision($run,$request,$listen,$usage);
+            };
+        }
         $choice=AgentRuntime::decide(
             $decision->menu,
-            static function(callable $listen)use($run,$request,&$usage): array {
-                return self::generateDecision($run,$request,$listen,$usage);
-            },
+            $generate,
             static function(string $text,bool $final)use($run): void {
                 self::checkpoint($run);
                 if (AgentGuidance::view($run)['guide_pending']??false) return;
@@ -589,21 +606,29 @@ final class AgentExecutionService
             $decision->functions
         );
         if ($choice===null) return true;
-        AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
-        AgentContinuity::record($run,$choice['goal']??[]);
         if ($choice['action']==='handoff') {
+            if ($recovery!==null) return false; // A local recovery cannot start another billed model loop.
+            AgentStore::event($run,'decision.selected',['action'=>'handoff','target'=>$choice['target']]);
             $handoff=$choice['target'];
             $channel=AgentStore::json(self::checkpoint($run)['preferences']);
             unset($channel['_authored_reply']);
             AgentStore::update($run,['preferences'=>AgentStore::encode($channel)]);
             return false;
         }
-        unset($choice['goal']);
+        // Never turn the recovery of an uncommitted intent into a new paid job.
+        if ($recovery!==null&&$choice['action']==='create') $choice['action']='draft';
         if (isset($choice['withdraw'])) {
             $quote=trim($choice['withdraw']);
             if ($quote===''||!str_contains($run['content'],$quote)||empty($context['continuity']['pending'])) unset($choice['withdraw']);
         }
-        [$run,$choice]=AgentSequenceService::sealChoice($run,$choice,$decision->menu->menu());
+        // The decision, citations, plan change and next local checkpoint
+        // are a single commit. A crash cannot duplicate a goal change.
+        [$run,$choice]=Db::transaction(static function()use($run,$choice,$decision){
+            AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
+            AgentContinuity::record($run,$choice['goal']??[]);
+            unset($choice['goal']);
+            return AgentSequenceService::sealChoice($run,$choice,$decision->menu->menu());
+        });
         return self::applyDecision($run,$choice);
     }
 
@@ -618,7 +643,18 @@ final class AgentExecutionService
             &&array_diff($prefs['_sequence']['input_ids'],array_column(AgentSequenceService::outputs($run),'artifact_id'))) {
             throw new \InvalidArgumentException('上一步的作品已不可用，请重新选择素材。');
         }
-        if ($point['kind']==='choice') {
+        if ($point['kind']==='response') {
+            $restored=AgentReadCache::scope(static function()use($run,$prefs,$point){
+                $context=AgentContextService::build($run);
+                $assets=!empty($prefs['_sequence']['active'])?AgentSequenceService::outputs($run):$context['focus_assets'];
+                if (!AgentDialogueDecision::prepare($run,$prefs,$context,$assets)) return false;
+                $model=MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)$prefs['models']['text']);
+                $usage=self::priorUsage($run);
+                $handoff=null;
+                return self::decideDialogue($run,$prefs,$context,MarketNeuronProvider::inputBudget($model),$usage,$handoff,$point['data']);
+            });
+            if (!$restored) self::finish($run,'needs_review','无法核实中断前的回复和当前要求是否一致，未重复调用模型或提交任务。');
+        } elseif ($point['kind']==='choice') {
             self::applyDecision($run,$point['data']['choice']);
         } elseif ($point['kind']==='final') {
             $receipt=$point['data']['document']??null;
@@ -723,16 +759,27 @@ final class AgentExecutionService
             $result=['consumption_id'=>$e->consumptionId,'billing'=>['billing_status'=>'settlement_failed'],'usage'=>$e->usage];
             throw $e;
         } finally {
-            if (isset($result)) {
-                $usage[]=['purpose'=>'dialogue','consumption_id'=>$result['consumption_id']??0,
-                    'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
-                AigcLlmMessage::where(['id'=>$run['message_id'],'tenant_id'=>$run['tenant_id']])
-                    ->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
-            }
+            if (isset($result)) self::recordDecisionUsage($run,$result,$usage);
         }
         self::checkpoint($run);
         AgentStore::event($run,'model.completed',['tool_names'=>[]]);
         return $result;
+    }
+
+    private static function priorUsage(array $run): array
+    {
+        return AgentStore::json(AigcLlmMessage::where(['id'=>$run['message_id'],'tenant_id'=>$run['tenant_id'],
+            'user_id'=>$run['user_id'],'session_id'=>$run['session_id']])->value('token_usage_json'))['calls']??[];
+    }
+
+    private static function recordDecisionUsage(array $run,array $result,array &$usage): void
+    {
+        $id=(int)($result['consumption_id']??0);
+        if ($id&&in_array($id,array_map('intval',array_column($usage,'consumption_id')),true)) return;
+        $usage[]=['purpose'=>'dialogue','consumption_id'=>$id,'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
+        AigcLlmMessage::where(['id'=>$run['message_id'],'tenant_id'=>$run['tenant_id'],
+            'user_id'=>$run['user_id'],'session_id'=>$run['session_id']])
+            ->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
     }
 
     private static function chatInScope(array $run): void
@@ -775,7 +822,7 @@ final class AgentExecutionService
                 return;
             }
         }
-        $usage=AgentStore::json(AigcLlmMessage::where('id',$run['message_id'])->where('tenant_id',$run['tenant_id'])->value('token_usage_json'))['calls']??[];
+        $usage=self::priorUsage($run);
         $inputBudget=MarketNeuronProvider::inputBudget(MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)$preferences['models']['text']));
         $run=AgentTopicService::resolve($run,function(array $candidates)use($run,$preferences,&$usage,$inputBudget){
             self::checkpoint($run);
