@@ -49,18 +49,22 @@ final class AgentStore
         $filter=AgentWorkspaceScope::filter('aigc_llm_agent_preference');
         if ($input!==null&&array_key_exists('image_choice',$input)) {
             $code=$input['image_choice'];
-            if (AgentWorkspaceScope::app()!=='aigc_llm'||!is_string($code)||trim($code)===''||strlen($code)>120)
+            if (AgentWorkspaceScope::app()!=='aigc_llm'||!is_string($code)||trim($code)===''||$code==='0'||strlen($code)>120)
                 throw new \InvalidArgumentException('生图模型选择无效');
             $model=AgentCapabilityCatalog::describe(['tenant_id'=>$tenant,'user_id'=>$user,
                 'preferences'=>['models'=>['image'=>$code]]],'aigc_image')['selected_model'];
             if (($model['available']??true)===false) throw new \InvalidArgumentException('所选生图模型不可用');
-            // Patch only the selected channel. A composer may have stale mode, favorites or video settings.
+            // The picker is only enabled in custom generation mode. Preserve
+            // payment authorization and other settings from the locked row.
             return Db::transaction(static function()use($tenant,$user,$filter,$code){
                 $row=self::owner('preference',$tenant,$user)->where($filter)->lock(true)->find();
                 $value=$row?self::json($row['preferences']):['mode'=>'ask','models'=>[]];
                 if (($value['models']['image']??'')!==$code) unset($value['generation']['image']);
                 $value['models']['image']=$code;
-                return self::preferences($tenant,$user,$value);
+                $value['generation']['mode']='custom';
+                $value=self::validatePreferences($value)+['skill_favorites'=>$value['skill_favorites']??[]];
+                self::savePreferences($tenant,$user,$filter,(bool)$row,$value);
+                return $value;
             });
         }
         $project=(int)(AgentWorkspaceScope::current()['project_id']??0);
@@ -83,12 +87,18 @@ final class AgentStore
                 if (count($favorites)>100) throw new \InvalidArgumentException('收藏技能数量已达上限');
             } else $value=self::validatePreferences($input);
             $value['skill_favorites'] = $favorites;
-            $values=['preferences'=>self::encode($value),'update_time'=>time()];
-            if($row)self::owner('preference',$tenant,$user)->where(AgentWorkspaceScope::filter('aigc_llm_agent_preference'))->update($values);
-            else self::table('preference')->insert($values+['tenant_id'=>$tenant,'user_id'=>$user,'create_time'=>time()]+AgentWorkspaceScope::filter('aigc_llm_agent_preference'));
+            self::savePreferences($tenant,$user,$filter,(bool)$row,$value);
         }
         return $value;
     }
+
+    private static function savePreferences(int $tenant,int $user,array $filter,bool $exists,array $value): void
+    {
+        $values=['preferences'=>self::encode($value),'update_time'=>time()];
+        if ($exists) self::owner('preference',$tenant,$user)->where($filter)->update($values);
+        else self::table('preference')->insert($values+['tenant_id'=>$tenant,'user_id'=>$user,'create_time'=>time()]+$filter);
+    }
+
     /** Snapshot legacy/entry defaults once; never fall back on another project's settings. */
     public static function initializeProjectPreferences(int $tenant,int $user,int $project): void
     {
