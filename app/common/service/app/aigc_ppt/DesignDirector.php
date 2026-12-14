@@ -239,12 +239,15 @@ final class DesignDirector
     }
 
     /** Cut hairlines around text before rasterization. Only generated, ungrouped rectangles qualify. */
-    public static function clearRules(array &$slide): int
+    public static function clearRules(array &$slide,bool $detectOnly=false): int
     {
         $result=[];$cuts=0;
         foreach ($slide['objects'] as $o) {
             if (!empty($o['locked'])||!empty($o['manual_fields'])||!empty($o['rotation'])||!empty($o['group'])) return 0;
             [$x,$y,$w,$h]=$o['box'];
+            // Project a horizontal stroke onto the same axis as a vertical one.
+            $horizontal=$h<=5&&$w>=90;
+            if ($horizontal) [$x,$y,$w,$h]=[$y,$x,$h,$w];
             if ($o['kind']!=='shape'||$w>5||$h<90||!empty($o['source'])||isset($o['points'])||
                 ($o['name']??'')==='配图'||($o['geometry']??'rect')!=='rect') {
                 $result[]=$o;continue;
@@ -253,7 +256,9 @@ final class DesignDirector
             foreach ($slide['objects'] as $text) {
                 if ($text['kind']!=='text') continue;
                 [$a,$b,$c,$d]=$text['box'];
+                if ($horizontal) [$a,$b,$c,$d]=[$b,$a,$d,$c];
                 if ($x<=$a+4||$x+$w>=$a+$c-4||$b>=$y+$h||$b+$d<=$y) continue;
+                if ($detectOnly) return 1;
                 $next=[];
                 foreach ($segments as [$top,$bottom]) {
                     if ($top>=$b+$d||$bottom<=$b) { $next[]=[$top,$bottom];continue; }
@@ -266,7 +271,7 @@ final class DesignDirector
             foreach ($segments as $k=>[$top,$bottom]) {
                 $part=$o;
                 if ($k) $part['object_id']=Deck::id();
-                $part['box']=[$x,$top,$w,$bottom-$top];
+                $part['box']=$horizontal?[$top,$x,$bottom-$top,$w]:[$x,$top,$w,$bottom-$top];
                 $result[]=$part;
             }
         }

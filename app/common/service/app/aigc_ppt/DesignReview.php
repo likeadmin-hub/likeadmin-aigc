@@ -28,6 +28,7 @@ final class DesignReview
     public static function signals(array $slide,array $constraints=[]): array
     {
         $issues=array_merge(ArtDirection::inspect($slide),Composition::signals($slide));
+        if (DesignDirector::clearRules($slide,true)) $issues[]='细线穿过文字区域';
         if (DesignDirector::coveredDiagram($slide)) $issues[]='数据对象遮挡了标注图形';
         if (!Composition::dataFits($slide)) $issues[]='数据区域空间不足或重复绘制柱形';
         if (!empty($constraints['white'])&&strtolower($slide['background'])!=='#ffffff') $issues[]='背景不符合白底要求';

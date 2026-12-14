@@ -601,3 +601,16 @@ $alt=$baseClosing;$alt['objects'][2]['manual_fields']=['fill'];
 check(!DesignDirector::rescueCopy($alt,$closing,['intent'=>'action']),'leave manually edited step graphics alone');
 $alt=$baseClosing;$alt['objects'][1]['box'][1]=300;
 check(!DesignDirector::emptySteps($alt),'keep labels inside the diagram band');
+
+$underline=['background'=>'#ffffff','objects'=>[
+    ['kind'=>'shape','box'=>[0,360,1280,2],'fill'=>'#FF7F00','object_id'=>'mark'],
+    ['kind'=>'text','box'=>[120,340,800,40],'text'=>'新志愿者见面会','fontSize'=>28],
+]];
+$before=$underline;
+check(in_array('细线穿过文字区域',DesignReview::signals($underline),true)&&$before===$underline&&
+    DesignDirector::clearRules($underline)===1&&$underline['objects'][0]['box']===[0,360,112,2]&&
+    $underline['objects'][1]['box']===[928,360,352,2]&&!DesignDirector::clearRules($underline),'cut an editable horizontal rule at the subtitle without mutating during detection');
+$before['objects'][0]['box'][1]=379;
+check(!DesignDirector::clearRules($before),'preserve intentional underline at the edge of the text box');
+$before['objects'][0]['box'][1]=360;$before['objects'][0]['locked']=true;
+check(!DesignDirector::clearRules($before),'preserve locked horizontal rules');
