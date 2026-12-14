@@ -238,6 +238,20 @@ final class AgentArtifactService
         $zip->addFromString('_rels/.rels','<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
         $zip->addFromString('word/document.xml',$xml);if(!$zip->close())throw new \RuntimeException('文档写入失败');
     }
+    /** A storage response alone is insufficient. The UI needs the exact owned, linked artifact. */
+    public static function savedDocument(array $run,array $receipt): bool
+    {
+        if (($receipt['created']??null)!==true||!is_string($receipt['file_id']??null)||$receipt['file_id']===''
+            ||($run['status']??'')!=='running'||empty($run['lease_token'])||!empty($run['cancel_requested'])) return false;
+        $row=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where([
+            'session_id'=>$run['session_id'],'run_id'=>$run['id'],'step_id'=>0,'kind'=>'document',
+            'identity_hash'=>hash('sha256',$run['session_id'].':'.$receipt['file_id']),
+        ])->find();
+        if (!$row) return false;
+        $data=AgentStore::json($row['data']);
+        return ($data['file_id']??'')===$receipt['file_id']&&trim((string)($data['content']??''))!=='';
+    }
+
     public static function document(array $run,string $title,string $content): array
     {
         if(trim($content)===''||mb_strlen($content)>100000)throw new \InvalidArgumentException('文档正文须为1至100000字');

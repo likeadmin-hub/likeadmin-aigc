@@ -5,7 +5,7 @@ namespace app\common\service\app\aigc_llm\agent;
 use app\common\service\app\AppAccessService;
 use app\common\service\app\aigc_ppt\Projects;
 use app\common\service\app\aigc_ppt\Assets;
-use app\common\service\agent\{AgentTask,AgentPilot,TaskCharges,TaskJournal,TaskCoordinator};
+use app\common\service\agent\{AgentRuntime,AgentTask,AgentPilot,TaskCharges,TaskJournal,TaskCoordinator};
 use app\common\service\app\aigc_ppt\PptMemory;
 use app\common\service\app\aigc_ppt\PresentationProgress;
 use InvalidArgumentException;
@@ -435,17 +435,11 @@ final class AgentPresentation
      * Mixed tools, corrections, unsuccessful calls and old clients continue normally. */
     public static function closingReply(array $run,array $history): ?string
     {
-        $result=array_pop($history);
-        if (($result['role']??'')!=='tool'||empty($result['tool_call_id'])) return null;
-        $request=array_pop($history);
-        $calls=$request['tool_calls']??[];
-        if (($request['role']??'')!=='assistant'||count($calls)!==1||
-            ($calls[0]['function']['name']??'')!=='prepare_presentation'||
-            ($calls[0]['id']??null)!==$result['tool_call_id']||!self::eligible($run)||
+        $receipt=AgentRuntime::singleReceipt($history,'prepare_presentation');
+        if (!$receipt||!self::eligible($run)||
             $run['status']!=='running'||empty($run['lease_token'])||!empty($run['cancel_requested'])) return null;
         $plan=AgentStore::json($run['preferences'])[self::KEY]??null;
-        $receipt=json_decode((string)($result['content']??''),true);
-        if (!$plan||!is_array($receipt)||($receipt['title']??null)!==$plan['title']||
+        if (!$plan||($receipt['title']??null)!==$plan['title']||
             ($receipt['pages']??null)!==$plan['pages']) return null;
         $fixed=AgentStore::json($run['preferences'])['_ppt_options']['pages']??0;
         if ($fixed && ((int)$plan['pages']!==$fixed||empty($plan['approach']))) {

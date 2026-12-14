@@ -195,3 +195,16 @@ foreach (['请先读取附件，再做PPT','如何用上传资料做PPT？','只
 foreach ([['_task_mode'=>'observe'],['mode'=>'auto'],['_turn'=>$turn('chat')],['_turn'=>$image],['_guided'=>true],['_workspace'=>['page_id'=>2]]] as $options)
     verify(!$fromFile($create,$options),'no source shortcut beyond the selected scope');
 verify(!$fromFile($create,[],['recent'=>[[],[]]]),'do not discard prior discussion');
+
+$toolResult=['role'=>'tool','tool_call_id'=>'a','content'=>'{"created":true,"file_id":"f"}'];
+$call=['id'=>'a','function'=>['name'=>'create_document']];
+$one=['role'=>'assistant','tool_calls'=>[$call]];
+$receipt=static fn($list)=>\app\common\service\agent\AgentRuntime::singleReceipt($list,'create_document');
+verify($receipt([$one,$toolResult])===['created'=>true,'file_id'=>'f'],'match the tool and corresponding result');
+foreach ([
+    [$toolResult],[$one,['role'=>'user']+$toolResult],[$one,['tool_call_id'=>'stale']+$toolResult],
+    [$one,['content'=>'failed']+$toolResult],[$one,['content'=>'[]']+$toolResult],
+    [['tool_calls'=>[$call,$call]]+$one,$toolResult],
+    [['tool_calls'=>[['id'=>'a','function'=>['name'=>'another_tool']]]]+$one,$toolResult],
+    [$one,$toolResult,['role'=>'user','content'=>'继续']]
+] as $history) verify($receipt($history)===null,'only a standalone typed receipt can close the turn');

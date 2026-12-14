@@ -53,7 +53,8 @@ final class MarketNeuronProvider implements AIProviderInterface
             // A required tool was ignored and the reply is still ungrounded.
             // Stop only this correction loop. A real tool response starts a
             // fresh decision with new evidence and its own opportunity to repair.
-            if ($request['tool_choice']==='required') {
+            // A read-only turn cannot repair a claim by forcing an unavailable tool.
+            if (!$schemas||$request['tool_choice']==='required') {
                 $result['content']='尚未创建生成方案，制作任务没有提交。';
                 break;
             }

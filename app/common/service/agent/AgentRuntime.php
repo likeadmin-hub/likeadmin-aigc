@@ -41,6 +41,24 @@ final class AgentRuntime
         return $next;
     }
 
+    /**
+     * Only the response paired with the last standalone tool call can end a turn.
+     * This checks correlation, not success: the adapter must still verify the effect
+     * against live state under the current user's permissions.
+     */
+    public static function singleReceipt(array $history,string $tool): ?array
+    {
+        $result=array_pop($history);
+        $request=array_pop($history);
+        $calls=$request['tool_calls']??[];
+        if (($result['role']??'')!=='tool'||empty($result['tool_call_id'])||
+            ($request['role']??'')!=='assistant'||!is_array($calls)||count($calls)!==1||
+            ($calls[0]['function']['name']??'')!==$tool||($calls[0]['id']??null)!==$result['tool_call_id']||
+            !is_string($result['content']??null)) return null;
+        $receipt=json_decode($result['content'],true);
+        return is_array($receipt)&&!array_is_list($receipt)?$receipt:null;
+    }
+
     /** Summarize committed work only. No tool parameters, private reasoning or inferred successes. */
     public function activity(string $skill,string $stage,array $events): array
     {

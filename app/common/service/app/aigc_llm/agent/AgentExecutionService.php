@@ -10,7 +10,7 @@ use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
 
-use app\common\service\agent\{AgentPilot,TaskCoordinator,TaskCharges,TaskAdapter};
+use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter};
 
 final class AgentExecutionService
 {
@@ -540,13 +540,18 @@ final class AgentExecutionService
                 $lastMessage=end($params['messages']);
                 if (($lastMessage['role']??'')==='user') $params['tool_choice']='required';
                 if (($lastMessage['role']??'')==='tool') {
-                    $receipt=AgentStore::json($lastMessage['content']??'');
+                    $receipt=AgentRuntime::singleReceipt($params['messages'],'plan_creation');
                     if (!empty($receipt['planned'])&&!empty($receipt['requires_confirmation'])) {
                         $step=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])
                             ->where(['run_id'=>$run['id'],'id'=>(int)($receipt['step_id']??0),'status'=>'proposed','task_id'=>0])->find();
                         if ($step) return ['content'=>'请查看下方方案，确认后再生成。'];
                     }
                 }
+            }
+            if ($focus==='document'&&preg_match('/一(?:份|封|篇|个|则)/u',$run['content'])&&!preg_match('/同时|另外|再给|再写|粘贴|贴出|展示|也发|也给|全文|另附|附上|多份|两份|[2-9]份/u',$run['content'])
+                &&($receipt=AgentRuntime::singleReceipt($params['messages'],'create_document'))
+                &&AgentArtifactService::savedDocument($current,$receipt)) {
+                return ['content'=>'Word 文档已保存。'];
             }
             $closing=AgentPresentation::closingReply($current,$params['messages']);
             if($closing!==null)return ['content'=>trim($stageText)!==''?$stageText:$closing];
