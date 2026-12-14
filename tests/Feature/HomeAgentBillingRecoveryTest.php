@@ -99,6 +99,7 @@ namespace {
  function fixture(callable $test){\app\common\service\app\aigc_llm\agent\TextReceiptFault::$owned=[];$before=balance();Db::startTrans();try{F::$calls=0;F::$mode='success';F::$beforeResponse=null;$test();}finally{Db::rollback();F::$beforeResponse=null;\app\common\service\app\aigc_llm\agent\TextReceiptFault::$failWrite=false;foreach(\app\common\service\app\aigc_llm\agent\TextReceiptFault::$owned as $file=>$_)if(is_file($file))unlink($file);}check(balance()===$before,'Fixture changed real balance');}
  $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback test only');
  $request=request();$request->tenantId=1;$request->userId=1;$request->userInfo=['tenant_id'=>1,'user_id'=>1];
+ HomeAgentFixture::isolatedWallets();
  $selection=HomeAgentFixture::textSelection();$model=R::resolveAgentModel(1,$selection);
  // Size the fake response to both local wallets. No topping up balances or
  // bypassing real admission, quote, debit, refund or reconciliation checks.

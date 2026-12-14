@@ -25,6 +25,8 @@ check(S::table('run')->whereIn('status',['queued','running','waiting_tasks'])->c
 $wire=(new \ReflectionMethod(T::class,'request'))->invoke(null,'https://fixture.invalid','private','/tmp/fixture.wav',[]);
 check(!$wire['complete']&&$wire['transport_errno']===28&&$wire['body']!==''&&$wire['headers']===['x-request-id'=>'upstream-proof'],'Partial receipt/trace lost or sensitive headers retained');
 check(R::classify(['http_status'=>200,'provider_receipt'=>json_decode($wire['body'],true),'complete'=>false],[])===null,'Truncated transport accepted');
+require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+HomeAgentFixture::isolatedWallets();
 $before=balance();$paths=[];
 Db::startTrans();try{
  $now=time()-600;

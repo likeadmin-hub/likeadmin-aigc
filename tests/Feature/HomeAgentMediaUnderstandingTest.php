@@ -18,14 +18,13 @@ try{
  $video=M::video($dir.'/clip.mp4',$dir,0);check($video['has_audio']&&$video['has_video']&&count($video['visuals'])===4&&$video['next_offset']===null,'Video sampling/track information wrong');check(count($video['frame_times'])===4&&str_contains($video['content'],'画面'),'Visual evidence must be explicitly described');
  file_put_contents($dir.'/playlist.m3u8',"#EXTM3U\n#EXTINF:1,\n/etc/passwd\n");reject(fn()=>M::probe($dir.'/playlist.m3u8'));
  check(filesize(M::audio($dir.'/clip.mp4',$dir))>1000,'Audio track not extracted');
+ require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+ HomeAgentFixture::isolatedWallets();
  Db::startTrans();try{
   $now=time();$p=['mode'=>'ask','models'=>['text'=>'fixture']];
   $id=S::table('run')->insertGetId(['tenant_id'=>1,'user_id'=>1,'session_id'=>0,'message_id'=>0,'request_id'=>'understanding-'.bin2hex(random_bytes(10)),'payload_hash'=>str_repeat('f',64),'content'=>'理解素材','preferences'=>S::encode($p),'attachments'=>'[]','status'=>'running','phase'=>'tools','reply'=>'','lease_token'=>'test','lease_until'=>$now+600,'create_time'=>$now,'update_time'=>$now]);
-  $listed=T::quote(1);
-  check($listed['tenant']>=0&&$listed['user']>=0&&$listed['snapshot']['api_code']==='stt','Invalid listed STT quote');
-  // The rollback-only receipt fixture never invokes an STT provider. Exercise
-  // different nonzero amounts independently of the local market's retail price.
-  $quote=['tenant'=>0.01,'user'=>0.03]+$listed;
+  $quote=T::quote(1);
+  check($quote['tenant']>=0&&$quote['user']>=0&&$quote['snapshot']['api_code']==='stt','Invalid listed STT quote');
   $tenantBefore=(float)Db::name('tenant')->where('id',1)->value('point_balance');
   $prepared=['run_id'=>$id,'inputs'=>['file_id'=>'of_'.str_repeat('f',32)],'quote'=>$quote];
   $sid=S::table('step')->insertGetId(['tenant_id'=>1,'user_id'=>1,'run_id'=>$id,'step_key'=>hash('sha256','stt-fixture'),'title'=>'转写验收','tool_code'=>T::CODE,'prepared'=>'{}','status'=>'submitting','result'=>'','create_time'=>$now,'update_time'=>$now]);$prepared['step_id']=$sid;
