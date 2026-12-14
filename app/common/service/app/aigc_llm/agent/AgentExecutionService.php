@@ -360,7 +360,9 @@ final class AgentExecutionService
         if($vision)foreach($visualAssets as $asset)if(str_starts_with($asset['mime']??'','image/'))$loadedImages[$asset['file_id']]=$asset['url'];
         $loadedImages=array_slice($loadedImages,0,8,true);
         $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$usage,&$loadedImages,$inputBudget){
-            self::checkpoint($run);
+            $current=self::checkpoint($run);
+            $closing=AgentPresentation::closingReply($current,$params['messages']);
+            if($closing!==null)return ['content'=>trim($stageText)!==''?$stageText:$closing];
             // Selected or explicitly read images are attached with an identity label. Unrelated old images stay metadata-only.
             for($i=count($params['messages'])-1;$i>=0;$i--)if($params['messages'][$i]['role']==='user'){
                 if($loadedImages){
@@ -675,7 +677,7 @@ final class AgentExecutionService
             return 'submitting';
         });
     }
-    private static function checkpoint(array $run): void
+    private static function checkpoint(array $run): array
     {
         if(!AgentWorkspaceScope::activeRunWorkspace($run))throw new \InvalidArgumentException('项目或页面已删除，已停止后续执行');
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
@@ -683,6 +685,7 @@ final class AgentExecutionService
         if(!AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],'delete_time'=>0])->find())throw new \InvalidArgumentException('会话已删除');
         if((int)$current['cancel_requested'])throw new \InvalidArgumentException('已停止后续执行');
         AgentStore::update($run,['lease_until'=>time()+1500]);
+        return $current;
     }
     private static function finish(array $run,string $status,string $error=''): void
     {

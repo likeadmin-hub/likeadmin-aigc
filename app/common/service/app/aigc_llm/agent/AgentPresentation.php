@@ -25,8 +25,9 @@ final class AgentPresentation
 
     public static function tool(array $run): AgentFunctionTool
     {
-        $schema = ['type'=>'object', 'additionalProperties'=>false, 'required'=>['title','pages','images'], 'properties'=>[
+        $schema = ['type'=>'object', 'additionalProperties'=>false, 'required'=>['title','pages','images','approach'], 'properties'=>[
             'title'=>['type'=>'string','description'=>'简短的作品标题，不重复整段要求','maxLength'=>48],
+            'approach'=>['type'=>'string','description'=>'直接给用户看的一句话。用用户的语言，具体说这份稿准备怎么讲。不要重复标题页数、报价、步骤或声称已开工。','maxLength'=>90],
             'pages'=>['type'=>'integer','description'=>'采用指定页数，未指定则建议合理页数','minimum'=>1,'maximum'=>100],
             'images'=>['type'=>'integer','description'=>'用户明确要求的新配图上限，默认零','minimum'=>0,'maximum'=>100],
             'outline_first'=>['type'=>'boolean','description'=>'是否要求先确认大纲'],
@@ -64,7 +65,9 @@ final class AgentPresentation
         if (count(AgentTopicService::runIds($run)??[])<2) $context='';
         $prompt=self::prompt($run,$context);
         if (mb_strlen($context)>1200||mb_strlen($prompt)>6000) throw new InvalidArgumentException('演示文稿资料过长，请先精简');
-        $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($args['outline_first'])];
+        $approach=trim((string)($args['approach']??''));
+        if (mb_strlen($approach)>90||preg_match('/[\r\n]|已(?:经)?(?:生成|创建|提交|完成|开始)|已扣|已收费|正在(?:生成|制作)/u',$approach)) $approach='';
+        $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($args['outline_first']),'approach'=>$approach];
         return Db::transaction(static function()use($t,$u,$run,$data){
             $row=AgentStore::owner('run',$t,$u)->where('id',$run['id'])->lock(true)->find();
             if (!$row||empty($run['lease_token'])||$row['lease_token']!==$run['lease_token']||$row['status']!=='running'
@@ -83,6 +86,25 @@ final class AgentPresentation
     public static function prepared(array $run): bool
     {
         return isset(AgentStore::json($run['preferences'])[self::KEY]);
+    }
+
+    /** Finish a single successful handoff using the saved, lease-checked proposal.
+     * Mixed tools, corrections, unsuccessful calls and old clients continue normally. */
+    public static function closingReply(array $run,array $history): ?string
+    {
+        $result=array_pop($history);
+        if (($result['role']??'')!=='tool'||empty($result['tool_call_id'])) return null;
+        $request=array_pop($history);
+        $calls=$request['tool_calls']??[];
+        if (($request['role']??'')!=='assistant'||count($calls)!==1||
+            ($calls[0]['function']['name']??'')!=='prepare_presentation'||
+            ($calls[0]['id']??null)!==$result['tool_call_id']||!self::eligible($run)||
+            $run['status']!=='running'||empty($run['lease_token'])||!empty($run['cancel_requested'])) return null;
+        $plan=AgentStore::json($run['preferences'])[self::KEY]??null;
+        $receipt=json_decode((string)($result['content']??''),true);
+        if (!$plan||!is_array($receipt)||($receipt['title']??null)!==$plan['title']||
+            ($receipt['pages']??null)!==$plan['pages']) return null;
+        return !empty($plan['approach'])?$plan['approach']:'确认下方方案后，我会按这次的要求制作演示文稿。';
     }
 
     private static function book(array $run,array $plan): ?array
