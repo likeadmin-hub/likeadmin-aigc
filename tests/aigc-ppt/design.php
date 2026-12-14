@@ -554,3 +554,7 @@ $cheap=['name'=>'layout','input'=>['platform_price'=>1,'tenant_price'=>1,'usage_
 $expensive=$cheap;$expensive['input']['tenant_price']=10;
 $calc=['collaboration'=>true,'max_new_images'=>0,'issues'=>[],'models'=>['layout'=>$cheap,'agent'=>$expensive]];
 check(ModelPolicy::estimate(['design_advice'=>true]+$calc,1,0)['total_user_price']<ModelPolicy::estimate($calc,1,0)['total_user_price'],'conversation ceiling follows selected design role prices');
+
+$demo['slides'][1]['objects'][0]['box']=[100,500,900,80];
+check(DesignBenchmark::evaluate($demo,$ctx)['max_repeat']===1,'distinguish similar copy counts in separate layout bands');
+check(DesignBenchmark::regressions(['review_interrupted'=>true]+$pass,$pass,4,0,false)===['review_interrupted'],'catch an interrupted review even after full initial coverage');

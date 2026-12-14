@@ -16,7 +16,15 @@ final class DesignBenchmark
             if (!isset($ids[$slide['slide_id']])) { $previous=null;continue; }
             $pages[]=$n;
             $profile=DesignDirector::profile($slide);
-            $layout=$profile['layout'];
+            // Four short lines in a timeline and four points in a column should not be identical.
+            $anchors=[];
+            foreach ($slide['objects'] as $o) {
+                if ($o['kind']==='shape') continue;
+                [$x,$y,$w,$h]=$o['box'];
+                $anchors[]=$o['kind'][0].(int)floor(($x+$w/2)/320).(int)floor(($y+$h/2)/240);
+            }
+            sort($anchors);
+            $layout=$profile['layout'].'/'.implode(',',$anchors);
             $layouts[$layout]=true;
             $repeat=$previous===$layout?$repeat+1:1;
             $previous=$layout;
@@ -33,7 +41,7 @@ final class DesignBenchmark
             if (($audit['stage']??'')==='proof') foreach ($audit['pages'] as $n) $seen[$n]=true;
         }
         $risks=array_unique(array_merge(array_column($q['issues'],'page'),$q['unresolved'],array_keys($holes)));
-        return ['version'=>1,'pages'=>count($pages),'risk_pages'=>array_values(array_intersect($pages,$risks)),
+        return ['version'=>1,'review_interrupted'=>!empty($q['review_interrupted']),'pages'=>count($pages),'risk_pages'=>array_values(array_intersect($pages,$risks)),
             'image_pages'=>array_keys($media),'missing_media'=>array_keys($holes),
             'reviewed'=>count(array_intersect($pages,array_keys($seen))),'layouts'=>count($layouts),
             'max_repeat'=>$longest,'weak_hierarchy'=>$weak,'overflow'=>$q['measured']?count($q['unresolved']):null,
@@ -54,6 +62,7 @@ final class DesignBenchmark
         foreach (['risk_pages','weak_hierarchy'] as $field) {
             if (count($now[$field])>count($base[$field])) $issues[]=$field;
         }
+        if (!empty($now['review_interrupted'])&&empty($base['review_interrupted'])) $issues[]='review_interrupted';
         if ($now['deferred']>$base['deferred']) $issues[]='deferred';
         if ($now['max_repeat']>max(2,$base['max_repeat'])) $issues[]='repetition';
         if ($now['reviewed']<$base['reviewed']&&!in_array('coverage',$issues,true)) $issues[]='coverage';
