@@ -12,11 +12,12 @@ use JsonException;
  */
 final class TurnDecision
 {
-    public function __construct(private array $offers, private array $handoffs = []) {}
+    public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false) {}
 
     public function menu(): array
     {
-        return ['drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs)];
+        return ['drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs),
+            'suggest_only'=>array_values($this->redirects),'automatic'=>$this->automatic];
     }
 
     /**
@@ -56,11 +57,13 @@ final class TurnDecision
         $action=$object['action']??null;
         $keys=match ($action) {
             'reply','clarify'=>['action','text'],
-            'draft'=>['action','tool','title','parameters'],
+            'draft','create'=>['action','tool','title','parameters'],
+            'redirect'=>['action','target','text'],
             'handoff'=>['action','target'],
             default=>throw self::invalid()
         };
-        if ($action==='draft') {
+        if ($action==='create'&&!$this->automatic) throw self::invalid();
+        if ($action==='draft'||$action==='create') {
             $offer=is_string($object['tool']??null)?($this->offers[$object['tool']]??null):null;
             if (!$offer) throw self::invalid();
             // The model contract is flat. Normalize to the existing nested
@@ -85,7 +88,8 @@ final class TurnDecision
             if (!is_string($object[$key])||trim($object[$key])==='') throw self::invalid();
         }
         if ($action==='handoff'&&!in_array($object['target'],$this->handoffs,true)) throw self::invalid();
-        if ($action==='draft'&&mb_strlen($object['title'])>120) throw self::invalid();
+        if ($action==='redirect'&&!in_array($object['target'],$this->redirects,true)) throw self::invalid();
+        if (isset($object['title'])&&mb_strlen($object['title'])>120) throw self::invalid();
         return $object;
     }
 

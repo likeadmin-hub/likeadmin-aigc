@@ -26,7 +26,7 @@ final class AgentDialogueDecision
     {
         $turn=$prefs['_turn']??[];
         return ($prefs['_task_mode']??'')==='pilot'&&!empty($prefs['_ppt_client'])
-            &&($prefs['mode']??'ask')==='ask'&&empty($prefs['_workspace'])
+            &&empty($prefs['_workspace'])
             &&empty($prefs['_sequence'])&&empty($prefs['_ppt_options'])&&empty($prefs['_presentation_v1'])
             &&empty($prefs['_topic_focus']['file_ids'])
             &&(!$turn||isset(self::MEDIA[$turn['output']??''])||in_array($turn['id']??'',['chat','plan','script'],true));
@@ -74,12 +74,15 @@ final class AgentDialogueDecision
         }
         $handoffs=$partialHistory?['history']:[];
         if (!$turn&&!$readOnly) $handoffs[]='specialist';
-        $menu=new TurnDecision($offers,$handoffs);
+        $redirects=$turn&&!$readOnly?array_diff(['image','video','music','slides'],[$turn['id']]):[];
+        $menu=new TurnDecision($offers,$handoffs,$redirects,($prefs['mode']??'ask')==='auto'&&!$readOnly);
         $instructions=<<<'TEXT'
 你在同一条对话中协作。只决定本轮下一步，并一次给出结果。只输出一个 JSON 对象，按下列契约的字段顺序选择一个动作。
 {"action":"reply","text":"给用户的答复"} 用用户的语言直接回答、写文案、比较、解释或讨论。不播报内部动作。用户说停、撤回或暂时只想听意见时不发起创作。能力、设想、提示词、脚本和拍法的咨询不发起创作。
 {"action":"clarify","text":"需要向用户确认的内容"} 缺少决定性信息时才问，例如只有作品类型没有主题。已有足够信息就行动。
 {"action":"draft","tool":"本轮 drafts 中的键","title":"作品标题","prompt":"完整的创作要求"} 用户明确要求创作或调整媒体作品、查看生成方案，且主题充分时选择。包括上一轮问主题、本轮补齐的情形。创作字段与 title 同级，按工具的 fields 和 required 填写，遵守 selected，未指定规格可省略。用具体的创作描述表达主体、文字、日期、风格和禁止项，避免堆砌形容词。不要把草案说成已制作。仅准备一张可核价的待确认卡。
+仅当 automatic 为真且用户明确要本轮直接制作时，使用 action 为 create 的同结构对象。咨询、假设、取消、先看方案、只想讨论均不得选择 create。执行与收费由系统核验。
+{"action":"redirect","target":"suggest_only 中的键","text":"给用户的切换建议"} 只在最终交付物确实需要另一种工具时使用。区分讨论的主题与要求交付的内容。任何入口都可交付普通文字、文章、代码、JSON 或建议，遵循用户指定的格式。
 {"action":"handoff","target":"history 或 specialist"} 仅当确需读取摘录外的历史原文用 history。其他专业交付（如演示文稿、导出文件、配音）或有依赖的多工具任务用 specialist，仅在本轮有此权限时使用。
 先看用户最后一句，再结合相关对话。更正替代旧要求，保留未冲突的条件。答复和方案所有字段只写现行事实，被替换的名称、日期等旧值也不要写进负面提示词。临时插问不取消原话题。切换工具可以沿用文字信息，不能继承执行许可。不相干的新任务不能带入旧内容。历史草案和未获回复的旧消息只能作为背景。仅依据本轮意图行动，不自动重试旧请求。禁止捏造事实、文件、费用、提交记录或已执行的操作。
 本轮菜单约束所有动作。选中单个工具仍可聊其他创意，但不得代做其他类型的作品。要求实际制作范围外作品时，用 reply 说明需要切换工具。答复不暴露内部动作和标识。
@@ -144,7 +147,7 @@ TEXT;
     public static function proposal(array $run,array $choice): array
     {
         $code=$choice['tool'];$prefs=AgentStore::json($run['preferences']);
-        if ($choice['action']!=='draft'||!self::supports($prefs)||!isset(self::MEDIA[$code])
+        if (!in_array($choice['action'],['draft','create'],true)||!self::supports($prefs)||!isset(self::MEDIA[$code])
             ||!AgentTurn::allows($prefs['_turn']??[],$code)) {
             throw new InvalidArgumentException('当前工具不支持此创作类型。');
         }

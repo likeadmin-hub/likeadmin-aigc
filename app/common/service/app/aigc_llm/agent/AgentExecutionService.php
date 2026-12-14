@@ -174,6 +174,7 @@ final class AgentExecutionService
         $out=array_intersect_key($run,array_flip(['id','session_id','message_id','status','phase','reply','error','approval_hash','cancel_requested','create_time','update_time']));
         $out['user_message_id']=(int)AigcLlmMessage::where(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$run['session_id'],'id'=>$run['message_id'],'delete_time'=>0])->value('parent_user_message_id');
         $out+=AgentGuidance::view($run);
+        if (!empty(AgentStore::json($run['preferences'])['_authored_reply'])) $out['reply_format']='text';
         $out['attachments']=self::displayAttachments($tenant,$user,AgentStore::json($run['attachments']));
         $linked=[];
         if(array_filter($steps,static fn($step)=>!empty(AgentStore::json($step['result'])['_agent_artifact_ids'])))
@@ -475,7 +476,12 @@ final class AgentExecutionService
             !empty($context['summary']['history_partial']));
         $request=$decision->request($run,$context,$budget);
         if (AgentGuidance::handoff($run,false)) return true;
-        AgentStore::event($run,'decision.started',['version'=>1]);
+        // Only TurnDecision decodes this channel. A text value may itself be JSON.
+        $current=self::checkpoint($run);
+        $channel=AgentStore::json($current['preferences']);
+        $channel['_authored_reply']=true;
+        AgentStore::update($run,['preferences'=>AgentStore::encode($channel)]);
+        AgentStore::event($run,'decision.started',['version'=>2]);
         // Only the text of a direct answer may stream. Actions remain private
         // until the provider has completed and the whole object validates.
         $buffer='';$visible='';$last=0.0;
@@ -485,8 +491,7 @@ final class AgentExecutionService
             if (microtime(true)-$last<0.15) return;
             $last=microtime(true);
             $text=TurnDecision::replyPrefix($buffer);
-            if ($text===null||$text===$visible||!str_starts_with($text,$visible)
-                ||AgentCreationContext::unsupportedPlanClaim($text)) return;
+            if ($text===null||$text===$visible||!str_starts_with($text,$visible)) return;
             self::checkpoint($run);
             if (AgentGuidance::view($run)['guide_pending']??false) return;
             AgentReplyService::publish($run,$text);
@@ -523,9 +528,23 @@ final class AgentExecutionService
         AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
         if ($choice['action']==='handoff') {
             $handoff=$choice['target'];
+            $channel=AgentStore::json(self::checkpoint($run)['preferences']);
+            unset($channel['_authored_reply']);
+            AgentStore::update($run,['preferences'=>AgentStore::encode($channel)]);
             return false;
         }
-        if ($choice['action']==='draft') {
+        if ($choice['action']==='redirect') {
+            AgentStore::event($run,'plan.unsupported',['tool'=>$choice['target'],'reason'=>'tool_scope']);
+        }
+        if (in_array($choice['action'],['draft','create'],true)) {
+            // A preview is always reviewable, even in a normally automatic session.
+            $run=self::checkpoint($run);
+            $preferences=AgentStore::json($run['preferences']);
+            if ($choice['action']==='draft'&&$preferences['mode']==='auto') {
+                $preferences['mode']='ask';
+                $run['preferences']=AgentStore::encode($preferences);
+                AgentStore::update($run,['preferences'=>$run['preferences']]);
+            }
             try {
                 $payload=AgentDialogueDecision::proposal($run,$choice);
                 $receipt=self::propose($run,$payload);
@@ -536,19 +555,16 @@ final class AgentExecutionService
                 self::finish($run,'success');
                 return true;
             }
-            if (empty($receipt['planned'])||empty($receipt['requires_confirmation'])) {
+            if (empty($receipt['planned'])||($choice['action']==='draft'&&empty($receipt['requires_confirmation']))) {
                 throw new \RuntimeException('Unexpected draft receipt');
             }
             self::checkpoint($run);
-            $reply='方案已准备好，确认后再生成。';
+            $reply=$receipt['requires_confirmation']?'方案已准备好，确认后再生成。':'方案已就绪，开始执行。';
             AgentReplyService::publish($run,$reply,true);
             self::completeChat($run,$preferences,0,$reply);
             return true;
         }
         $reply=$choice['text'];
-        if (AgentCreationContext::unsupportedPlanClaim($reply)) {
-            throw new \InvalidArgumentException('本轮没有已保存的创作方案，未提交任务。');
-        }
         AgentReplyService::publish($run,$reply,true);
         self::finish($run,'success');
         return true;
@@ -571,8 +587,9 @@ final class AgentExecutionService
                 self::finish($run,'success');
                 return;
             }
-            $block=AgentTurn::mismatch($turn,$run['content']);
-            if (!$block&&AgentPresentation::eligible($run)&&
+            // Scope restricts actions, never discussion topics.
+            $block=($turn['id']??'')==='slides'?AgentTurn::mismatch($turn,$run['content']):null;
+            if (!$block&&!AgentDialogueDecision::supports($preferences)&&AgentPresentation::eligible($run)&&
                 (($turn['id']??'')==='slides'||preg_match('/PPT|幻灯片|演示文稿|slide deck/iu',$run['content']))) {
                 $block=AgentPresentation::preflight($run,$preferences);
             }
@@ -633,7 +650,7 @@ final class AgentExecutionService
         $handoff=null;
         // Keep the existing specialist paths for bound references and explicit
         // document requests. Unbound dialogue is decided once, before discovery.
-        if (!$floor&&!$visualAssets&&!in_array($focus,['presentation','document'],true)
+        if (!$floor&&!$visualAssets&&($turn||!in_array($focus,['presentation','document'],true))
             &&AgentDialogueDecision::available($run,$preferences,$context)
             &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage,$handoff)) return;
         $boundProposal=$fresh&&$focus==='presentation'&&!empty($preferences['_ppt_options']['asset_ids'])&&AgentPresentation::eligible($run);

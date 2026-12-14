@@ -85,3 +85,16 @@ verifyDecision($rows[2]['content']==='current request');
 foreach (['earlier words','inert sample','old request'] as $shown) verifyDecision(str_contains($rows[0]['content'],$shown));
 foreach (['secret','already submitted','message_id','orphan','not dialogue'] as $private) verifyDecision(!str_contains($rows[0]['content'],$private));
 echo "PASS decision contract, closed scope, transport framing and scoped context\n";
+
+$redirect='{"action":"redirect","target":"video","text":"请切换视频工具"}';
+$create='{"action":"create","tool":"sample_tool","title":"demo","prompt":"a"}';
+foreach ([$create,$redirect] as $command) {
+    try { $decision->decode($command); throw new RuntimeException('Unauthorized decision'); }
+    catch (InvalidArgumentException) {}
+}
+$auto=new TurnDecision(['sample_tool'=>['fields'=>$fields]],[],['video'],true);
+verifyDecision($auto->decode($create)['action']==='create');
+verifyDecision($auto->decode($redirect)['target']==='video');
+foreach (['请先点击“确认”，再继续下一步。','{"城市":"贵阳","活动":"开业"}'] as $message) {
+    verifyDecision($auto->decode(json_encode(['action'=>'reply','text'=>$message]))['text']===$message);
+}
