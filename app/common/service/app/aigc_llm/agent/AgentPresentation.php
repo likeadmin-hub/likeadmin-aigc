@@ -521,7 +521,7 @@ final class AgentPresentation
         $journal=self::journal($run,self::entries($run),$child['applied_commands']??[]);
         $entry=AgentStore::json($run['preferences'])['_turn']['id']??'auto';
         $out=TaskCoordinator::observe($run,$entry,$child,$journal,TaskCharges::read($t,$u,$links));
-        $out+=array_intersect_key($child,['estimate'=>true,'limit'=>true,'first_revision'=>true]);
+        $out+=array_intersect_key($child,['estimate'=>true,'limit'=>true,'first_revision'=>true,'remaining_images'=>true]);
         $out['quality']=$child['quality']??null;
         $out['guide_from']=$child['guide_from']??0;
         return $out;

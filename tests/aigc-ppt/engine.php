@@ -283,3 +283,8 @@ $evB=['id'=>2,'create_time'=>160]+$evA;
 $events=TaskJournal::project(1,[$evB,$evA,$evB]);
 expectTask($events['cursor']===2&&array_column($events['commands'],'time')===[100,160],
     'out of order journal replay presents each event once in commit order');
+
+$slots=[['object_id'=>'a'],['object_id'=>'b']];
+expectTask($adapter('illustrate',['slots'=>$slots])['remaining_images']===2,'pending slots include the in-flight image');
+expectTask($adapter('illustrate',['slots'=>[$slots[0]]])['remaining_images']===1,'image progress follows persisted slots');
+expectTask(!$adapter('done',['slots'=>$slots])['remaining_images'],'never infer completed illustrations from the deck page count');
