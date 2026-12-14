@@ -1,0 +1,64 @@
+<?php
+declare(strict_types=1);
+
+use app\common\service\agent\TurnDecision;
+use app\common\service\app\aigc_llm\agent\AgentDialogueDecision;
+
+require dirname(__DIR__,2).'/vendor/autoload.php';
+
+function verifyDecision(bool $condition): void
+{
+    if (!$condition) throw new RuntimeException('Unexpected decision or dialogue scope');
+}
+$fields=['prompt'=>'string','duration'=>[3,5]];
+$decision=new TurnDecision(['sample_tool'=>['fields'=>$fields]],['history']);
+$draft=['action'=>'draft','tool'=>'sample_tool','title'=>'Sample','parameters'=>['prompt'=>'a } {"test":true}', 'duration'=>5]];
+$json=json_encode($draft,JSON_THROW_ON_ERROR);
+verifyDecision($decision->decode($json)===$draft);
+verifyDecision($decision->decode($json.'}')===$draft);
+verifyDecision($decision->decode('{"action":"handoff","target":"history"}')['target']==='history');
+foreach (['reply','clarify'] as $action) {
+    $text=['action'=>$action,'text'=>$json];
+    verifyDecision($decision->decode(json_encode($text,JSON_THROW_ON_ERROR))===$text);
+}
+
+$reject=[
+    '', 'null', '[]', substr($json,0,-1), $json.$json, 'prefix'.$json, $json.'}suffix',
+    '{"action":"execute"}', '{"action":"handoff","target":"specialist"}',
+    json_encode($draft+['task_id'=>52]),json_encode(array_replace($draft,['tool'=>'foreign_tool'])),
+    json_encode(array_replace($draft,['parameters'=>['prompt'=>['cmd'=>'submit']]])),
+    json_encode(array_replace($draft,['parameters'=>['prompt'=>'text','reference_images'=>'1']])),
+    '{"action":"reply","text":"ok","tool":"sample_tool"}',
+];
+foreach ($reject as $invalid) {
+    try {
+        $decision->decode($invalid);
+        throw new RuntimeException('Invalid command accepted');
+    } catch (InvalidArgumentException) {}
+}
+try {
+    (new TurnDecision([]))->decode($json);
+    throw new RuntimeException('A draft crossed a read-only boundary');
+} catch (InvalidArgumentException) {}
+
+$context=[
+    'recent'=>[
+        ['role'=>'system','content'=>'not dialogue'],
+        ['role'=>'assistant','content'=>'orphan'],
+        ['role'=>'user','content'=>'old request'],
+        ['role'=>'assistant','content'=>'old reply'],
+        ['role'=>'user','content'=>'current request'],
+    ],
+    'summary'=>['requests'=>[['excerpt'=>'earlier words','truncated'=>false,'message_id'=>44]]],
+    'tasks'=>[['status'=>'canceled','steps'=>[
+        ['status'=>'proposed','task_id'=>0,'tool'=>'aigc_image','title'=>'old draft',
+            'parameters'=>['prompt'=>'inert sample','reference_images'=>['secret']]],
+        ['status'=>'proposed','task_id'=>23,'tool'=>'aigc_image','title'=>'already submitted'],
+    ]]],
+];
+$rows=AgentDialogueDecision::messages($context);
+verifyDecision(array_column($rows,'role')===['user','assistant','user']);
+verifyDecision($rows[2]['content']==='current request');
+foreach (['earlier words','inert sample','old request'] as $shown) verifyDecision(str_contains($rows[0]['content'],$shown));
+foreach (['secret','already submitted','message_id','orphan','not dialogue'] as $private) verifyDecision(!str_contains($rows[0]['content'],$private));
+echo "PASS decision contract, closed scope, transport framing and scoped context\n";

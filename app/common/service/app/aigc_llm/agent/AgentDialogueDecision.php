@@ -51,7 +51,7 @@ final class AgentDialogueDecision
         return [$native,$schema];
     }
 
-    public static function create(array $run,array $prefs,string $tenantPrompt): self
+    public static function create(array $run,array $prefs,string $tenantPrompt,bool $partialHistory): self
     {
         $offers=[];$turn=$prefs['_turn']??[];
         $readOnly=AgentTurn::inquiry($run['content'])||AgentTurn::briefAdvice($run['content']);
@@ -72,18 +72,19 @@ final class AgentDialogueDecision
                 if ($code==='aigc_music') $offers[$code]['constraints']=$native['constraints']??[];
             }
         }
-        $handoffs=['history'];
+        $handoffs=$partialHistory?['history']:[];
         if (!$turn&&!$readOnly) $handoffs[]='specialist';
         $menu=new TurnDecision($offers,$handoffs);
         $instructions=<<<'TEXT'
 你在同一条对话中协作。只决定本轮下一步，并一次给出结果。只输出一个 JSON 对象，按下列契约选择一个动作。
-{"action":"reply","text":"给用户的答复"} 用用户的语言直接回答、写文案、比较、解释或讨论。遵守字数、格式和数量要求，不复述，不播报内部动作，简短问题简短答。用户说停、撤回或暂时只想听意见时只答当前问题。能力、设想、提示词、脚本和拍法的咨询不发起创作。
+{"action":"reply","text":"给用户的答复"} 用用户的语言直接回答、写文案、比较、解释或讨论。不播报内部动作。用户说停、撤回或暂时只想听意见时只答当前问题。能力、设想、提示词、脚本和拍法的咨询不发起创作。
 {"action":"clarify","text":"一个简短的问题"} 缺少决定性信息时才问，例如只有作品类型没有主题。已有足够信息就行动。
-{"action":"draft","tool":"本轮 drafts 中的键","title":"作品标题","parameters":{"prompt":"完整的创作要求"}} 用户明确要求创作或调整媒体作品、查看生成方案，且主题充分时选择。包括上一轮问主题、本轮补齐的情形。parameters 仅使用该工具 fields 内字段，遵守 selected，未指定规格可省略。主体、文字、日期、风格和禁止项要写进创作要求。不要把草案说成已制作。仅准备一张可核价的待确认卡。
+{"action":"draft","tool":"本轮 drafts 中的键","title":"作品标题","parameters":{"prompt":"完整的创作要求"}} 用户明确要求创作或调整媒体作品、查看生成方案，且主题充分时选择。包括上一轮问主题、本轮补齐的情形。parameters 仅使用该工具 fields 内字段，遵守 selected，未指定规格可省略。用具体的创作描述表达主体、文字、日期、风格和禁止项，避免堆砌形容词。不要把草案说成已制作。仅准备一张可核价的待确认卡。
 {"action":"handoff","target":"history 或 specialist"} 仅当确需读取摘录外的历史原文用 history。其他专业交付（如演示文稿、导出文件、配音）或有依赖的多工具任务用 specialist，仅在本轮有此权限时使用。
 先看用户最后一句，再结合相关对话。更正替代旧要求，保留未冲突的条件。临时插问不取消原话题。切换工具可以沿用文字信息，不能继承执行许可。不相干的新任务不能带入旧内容。历史草案只是素材，不代表已生成、被确认或必须接着做。禁止捏造事实、文件、费用、提交记录或已执行的操作。
-本轮菜单约束所有动作。选中单个工具仍可聊其他创意，但不得代做其他类型的作品。要求实际制作范围外作品时，用 reply 说明需要切换工具。不可显示内部字段、标识或 JSON。
+本轮菜单约束所有动作。选中单个工具仍可聊其他创意，但不得代做其他类型的作品。要求实际制作范围外作品时，用 reply 说明需要切换工具。答复不暴露内部动作和标识。
 TEXT;
+        $instructions.=AgentTurn::adviceStyle();
         if ($tenantPrompt!=='') $instructions.="\n租户要求：".$tenantPrompt;
         $instructions.="\n当前入口和用户偏好：".AgentStore::encode($turn?:['id'=>'auto']);
         $instructions.="\n本轮菜单：".AgentStore::encode($menu->menu());
@@ -123,7 +124,7 @@ TEXT;
             'model_selection'=>$prefs['models']['text'],'response_format'=>['type'=>'json_object'],
             'app_code'=>AgentWorkspaceScope::app(),'source_app_code'=>AgentWorkspaceScope::app(),
             'business_table'=>'aigc_llm_agent_run','business_id'=>$run['id'],'action_code'=>'agent_chat',
-            'enable_thinking'=>false,'_short_agent_proposal'=>true,'_agent_tool_history'=>true,
+            '_agent_tool_history'=>true,
             '_require_final_content'=>true,'_disable_model_fallback'=>true,'_disable_transient_retry'=>true,
         ];
     }

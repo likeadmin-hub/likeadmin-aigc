@@ -23,10 +23,20 @@ final class TurnDecision
      * fragment, an assistant example or an assistant-supplied tool definition. */
     public function decode(string $content): array
     {
-        try {
-            $value=json_decode(trim($content),false,32,JSON_THROW_ON_ERROR);
-        } catch (JsonException $e) {
-            throw new InvalidArgumentException('回复格式不完整，未提交任何任务。请重新发送这条消息。',0,$e);
+        // Some transports repeat the closing delimiter. Accept only an
+        // independently complete object followed by redundant end markers.
+        // Never add missing bytes, extract an embedded object or join fragments.
+        $json=trim($content);
+        for ($i=0; ; ++$i) {
+            try {
+                $value=json_decode($json,false,32,JSON_THROW_ON_ERROR);
+                break;
+            } catch (JsonException $e) {
+                if ($i>=2||$e->getCode()!==JSON_ERROR_SYNTAX||!str_ends_with($json,'}}')) {
+                    throw new InvalidArgumentException('回复格式不完整，未提交任何任务。请重新发送这条消息。',0,$e);
+                }
+                $json=substr($json,0,-1);
+            }
         }
         if (!$value instanceof \stdClass) throw self::invalid();
         $object=(array)$value;

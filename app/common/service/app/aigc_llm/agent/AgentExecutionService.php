@@ -467,11 +467,12 @@ final class AgentExecutionService
     /** One billed response contains the reply, a request for clarification,
      * a draft proposal, or a handoff to an existing specialist. Only a
      * validated handoff can continue to the tool loop in this turn. */
-    private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage): bool
+    private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage,?string &$handoff): bool
     {
         self::checkpoint($run);
         $config=AigcLlmService::config((int)$run['tenant_id']);
-        $decision=AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''));
+        $decision=AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''),
+            !empty($context['summary']['history_partial']));
         $request=$decision->request($run,$context,$budget);
         if (AgentGuidance::handoff($run,false)) return true;
         AgentStore::event($run,'decision.started',['version'=>1]);
@@ -498,7 +499,10 @@ final class AgentExecutionService
         $choice=$decision->read($result);
         if ($choice['action']!=='handoff'&&AgentGuidance::handoff($run,true)) return true;
         AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
-        if ($choice['action']==='handoff') return false;
+        if ($choice['action']==='handoff') {
+            $handoff=$choice['target'];
+            return false;
+        }
         if ($choice['action']==='draft') {
             try {
                 $payload=AgentDialogueDecision::proposal($run,$choice);
@@ -604,19 +608,20 @@ final class AgentExecutionService
         $scoped=!empty($turn)&&$turn['output']!=='text';
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
         $focus=$fresh?AgentTurn::focus($preferences,$run['content']):'';
+        $handoff=null;
         // Keep the existing specialist paths for bound references and explicit
         // document requests. Unbound dialogue is decided once, before discovery.
         if (!$floor&&!$visualAssets&&!in_array($focus,['presentation','document'],true)
             &&AgentDialogueDecision::available($run,$preferences,$context)
-            &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage)) return;
+            &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage,$handoff)) return;
         $boundProposal=$fresh&&$focus==='presentation'&&!empty($preferences['_ppt_options']['asset_ids'])&&AgentPresentation::eligible($run);
         $advice=$fresh&&!$boundProposal&&AgentTurn::briefAdvice($run['content']);
         $previewCode=$turn['output']??$focus;
-        $preview=!$advice&&!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
+        $preview=$handoff===null&&!$advice&&!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
             &&(AgentTopicService::state($run)['decision']??'')!=='clarify'
             &&(in_array($focus,['aigc_image','aigc_video'],true)||AgentTurn::directPreview($preferences,$run['content']));
         $explicitPreview=$preview;
-        if (!$preview&&!$advice&&!$floor&&!$visualAssets&&!AgentStore::json($run['attachments'])
+        if ($handoff===null&&!$preview&&!$advice&&!$floor&&!$visualAssets&&!AgentStore::json($run['attachments'])
             &&($fresh||!empty($preferences['_topic']['recent_text']))) {
             $hint=AgentTurn::mediaDialogue($preferences,$run['content'],$context['recent']);
             if ($hint!=='') { $preview=true; $previewCode=$hint; }
@@ -905,6 +910,11 @@ final class AgentExecutionService
         if (!empty($preferences['_ppt_client'])&&AgentTurn::inquiry($run['content'])) {
             $tools=array_values(array_filter($tools,static fn($tool)=>in_array($tool->getName(),['read_session_context','read_presentation','find_creation_tools','describe_creation_tool'],true)));
             $instructions.="\n本轮仅回答咨询，不创建作品或提交方案。";
+        }
+        if ($handoff==='history') {
+            // Reading missing context never promotes a text decision to a write.
+            $tools=array_values(array_filter($tools,static fn($tool)=>$tool->getName()==='read_session_context'));
+            $instructions.="\n本轮只核对历史并回答，不创建方案，不提交任务。".AgentTurn::adviceStyle();
         }
         $rows=[];$attachments=self::conversationAttachments($run);
         $history=$context['recent'];

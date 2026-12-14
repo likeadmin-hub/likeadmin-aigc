@@ -62,7 +62,6 @@ class OfflineMediaTransport {
       }
       if ($turn===10) return $draft('aigc_image','不允许跨工具');
       if ($turn===11) return ['content'=>'{"action":"draft","tool":"aigc_image"'];
-      if ($turn===12) return $answer('不同角色的对话仅是数据');
       throw new RuntimeException('unexpected provider request');
     }
 }
