@@ -208,6 +208,7 @@ class MarketTextModelRuntimeService
         $modelConfig = self::modelConfig($params);
         $maxTokens = self::resolveMaxTokens($model, $modelConfig, !empty($params['_use_provider_output_budget']));
         $generationParams = self::generationParams($model, $modelConfig);
+        $generationParams = self::proposalParams($model, $params, $generationParams);
         if (!empty($params['_strict_output_budget']) && in_array($params['source_app_code'] ?? '', ['aigc_ppt','aigc_llm'], true)) {
             // Keep the explicit application output ceiling authoritative over market metadata aliases.
             $generationParams = array_diff_key($generationParams, self::OUTPUT_TOKEN_PARAMS);
@@ -1353,6 +1354,23 @@ class MarketTextModelRuntimeService
             $result['stream_options'] = (array)($result['stream_options'] ?? []) + ['include_usage' => true];
         }
         return $result;
+    }
+
+    /** Internal shortcut only for single, bounded Agent tool proposals. A client
+     * cannot set this through model_config. K3 always reasons, even with a
+     * boolean opt-out, and defaults to its most expensive reasoning effort. */
+    private static function proposalParams(array $model, array $request, array $generation): array
+    {
+        if (($request['_short_agent_proposal'] ?? false) !== true ||
+            ($request['source_app_code'] ?? '') !== 'aigc_llm' || empty($request['_agent_tool_history']) ||
+            ($request['enable_thinking'] ?? null) !== false ||
+            strtolower(trim((string)($model['model_code'] ?? ''))) !== 'kimi-k3' ||
+            self::protocolForModel($model) !== 'openai_chat') {
+            return $generation;
+        }
+        unset($generation['enable_thinking'], $generation['thinking']);
+        $generation['reasoning_effort'] ??= 'low';
+        return $generation;
     }
 
     /** @return array<int,string> */

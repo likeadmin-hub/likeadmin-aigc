@@ -486,6 +486,9 @@ final class AgentExecutionService
             // Only a constrained first proposal needs the short response path. Reasoning
             // settings for complex, multi-tool, guided or resumed requests remain unchanged.
             if ($focus!=='') $params['enable_thinking']=false;
+            if (($focus!==''||$preview)&&\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) {
+                $params['_short_agent_proposal']=true;
+            }
             if ($preview) {
                 // This turn constructs a single short, reviewable prompt, never a rendered asset.
                 $params['enable_thinking']=false;
