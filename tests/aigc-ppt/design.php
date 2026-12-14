@@ -548,3 +548,9 @@ check(DesignBenchmark::regressions($pass,null,4,1,true)===[],'establish a measur
 check(DesignBenchmark::regressions($metrics,$pass,4,1,true)===['overflow','images','coverage','risk_pages'],'gate image coverage and structural regressions');
 check(DesignBenchmark::regressions(array_replace($pass,['overflow'=>null,'max_repeat'=>3,'deferred'=>1]),$pass,4,1,true)===['unmeasured','deferred','repetition'],'unknown measurements or repeated layouts are not a passing comparison');
 check(DesignBenchmark::regressions($pass,['version'=>2],4,0,false)===['incompatible']&&DesignBenchmark::regressions($pass,null,5,0,false)===['incomplete'],'reject dissimilar samples');
+
+$cheap=['name'=>'layout','input'=>['platform_price'=>1,'tenant_price'=>1,'usage_unit_size'=>1000],
+    'output'=>['platform_price'=>1,'tenant_price'=>1,'usage_unit_size'=>1000]];
+$expensive=$cheap;$expensive['input']['tenant_price']=10;
+$calc=['collaboration'=>true,'max_new_images'=>0,'issues'=>[],'models'=>['layout'=>$cheap,'agent'=>$expensive]];
+check(ModelPolicy::estimate(['design_advice'=>true]+$calc,1,0)['total_user_price']<ModelPolicy::estimate($calc,1,0)['total_user_price'],'conversation ceiling follows selected design role prices');

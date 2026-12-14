@@ -586,7 +586,9 @@ final class StudioWorker
             case 'review':
             case 'assist':
                 if (!empty($p['collaboration'])) {
-                    return Collaboration::step($b,$c,static fn($system,$data)=>self::ask($r,'agent',$system,$data,3000));
+                    $designer=!empty($p['aside'])&&!empty($p['design_advice']);
+                    $briefing=$designer?"\n这是只读设计咨询。根据提问时可见的对象、配图和文字给出具体版式建议。尚未渲染的页面仅可讨论构想，不能声称见过。":'';
+                    return Collaboration::step($b,$c,static fn($system,$data)=>self::ask($r,$designer?'layout':'agent',$system.$briefing,$data,3000));
                 }
                 $vision=$r['state']==='review';
                 $slides=array_values(array_filter($b['document']['slides'],static fn($s)=>in_array($s['slide_id'],$c['scope'],true)));

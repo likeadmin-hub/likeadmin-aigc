@@ -185,7 +185,7 @@ final class ModelPolicy
         foreach ($policy['models'] as $role=>$m) {
             $roles=match($action) {
                 'redesign'=>['layout',!empty($policy['creative_retry'])?'agent':'',!empty($policy['compare_visual'])?'vision':''],
-                'assist','collaborate'=>['agent'],'review'=>['vision'],'edit_image'=>['edit'],
+                'assist'=>['agent'],'collaborate'=>[!empty($policy['design_advice'])?'layout':'agent'],'review'=>['vision'],'edit_image'=>['edit'],
                 default=>['agent','writing','document','layout','image','cover',!empty($policy['auto_review'])?'vision':'']
             };
             if (!in_array($role,$roles,true)||($role==='document'&&empty($policy['read_images']))) continue;

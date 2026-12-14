@@ -125,6 +125,11 @@ final class Projects
         if ($p['no_art']) $images=0;
         $p['pages']=$pages; $p['images']=$images;
         $action=$input['action']??'create';
+        if (array_key_exists('design_advice',$input)) {
+            if ($action!=='ask_live'||!in_array($input['design_advice'],[true,false,1,0,'0','1'],true)) throw new InvalidArgumentException('试算操作无效');
+            // Opt-in, read-only advice. The requester can never supply a model id or route a write.
+            if (!empty($input['design_advice'])) $p['design_advice']=true;
+        }
         if ($action!=='create'&&isset($input['prompt'])) throw new InvalidArgumentException('请求用途无效');
         if (!in_array($action,['assist','redesign','edit_image','review','collaborate','ask_live','outline','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
         if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
@@ -188,7 +193,9 @@ final class Projects
         }
         $key=bin2hex(random_bytes(16));
         Cache::set('ppt_quote_'.$key,$digest,300);
-        return ['conversation_turns'=>$p['collaboration']?Collaboration::TURNS:0,'quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'creative_retry'=>$p['creative_retry'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
+        return ['design_advice'=>$action==='ask_live'&&!empty($p['design_advice']),
+            'can_ask_designer'=>$action==='ask_live'&&$p['models']['agent']['id']!==$p['models']['layout']['id'],
+            'conversation_turns'=>$p['collaboration']?Collaboration::TURNS:0,'quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'creative_retry'=>$p['creative_retry'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
     }
 
     public static function create(int $t,int $u,array $p): array
@@ -319,7 +326,7 @@ final class Projects
             if (!empty($line['text'])&&empty($line['transient'])) { $answer=$line['text'];break; }
         }
         $b['brief']['conversation'][]=['question'=>$aside['question'],'answer'=>$answer,
-            'revision'=>(int)$r['base_revision'],'recovery'=>$c['recovery']['state']??null,'status'=>$answer!==''?'answered':(!empty($c['uncertain'])?'uncertain':'stopped')];
+            'revision'=>(int)$r['base_revision'],'design_advice'=>!empty($r['policy']['design_advice']),'recovery'=>$c['recovery']['state']??null,'status'=>$answer!==''?'answered':(!empty($c['uncertain'])?'uncertain':'stopped')];
         $b['brief']['conversation']=array_slice($b['brief']['conversation'],-8);
         unset($b['brief']['aside']);
         self::saveBrief($b);

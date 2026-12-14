@@ -12,6 +12,7 @@ if (!in_array(Db::connect()->getConfig('hostname'),['localhost','127.0.0.1','::1
 
 class NoCharge {
     static $outline=[],$pending=null,$pollFail=false,$textCalls=0;
+    static $adviceAction='';
     static $layouts=[],$decisions=[],$inputs=[],$interrupt=null,$denied=false;
     static function assertCanConsumeAmounts(...$args) {if(self::$denied)throw new InvalidArgumentException('insufficient');}
     static function assertTenantCanUse(...$args){return null;}
@@ -33,6 +34,7 @@ class NoCharge {
         echo 'model '.$params['action_code']."\n";
         if ($params['action_code']==='ppt_writing') self::$outline=$data['brief']['previous_outline']??[];
         if (isset($data['remaining_calls'])) {
+            self::$adviceAction=$params['action_code'];
             self::$inputs[]=$data;
             if (self::$interrupt) { $call=self::$interrupt;self::$interrupt=null;$call(); }
             if (!self::$decisions) throw new Exception('unexpected extra generation');
@@ -620,3 +622,21 @@ $run['state']='jury';
 foreach (['receipt'=>1,'working'=>time(),'redesign'=>true,'generated'=>['x']] as $field=>$value) {
     expectTurn(!\app\common\service\app\aigc_ppt\StudioCheck::canFinishReview($b,$run,[$field=>$value]+$draftContext),'local review finish excludes '.$field);
 }
+
+$main=sendCommand($t,$u,$v,'collaborate',['pages'=>1,'images'=>0,'selected'=>[],'instruction'=>'评价这页的构图','read_only'=>true],true);
+$question=['project_id'=>$main['id'],'run_id'=>$main['run_id'],'expected_state'=>'assist','action'=>'ask_live',
+    'command_id'=>Deck::id(),'base_revision'=>$main['revision'],'pages'=>1,'images'=>0,'instruction'=>'为什么要用两栏？'];
+$question['quote_id']=Projects::quote($t,$u,$question)['quote_id'];
+$question['design_advice']=true;
+try {Projects::command($t,$u,$question,['ask_live']);throw new RuntimeException('reused quote');}
+catch(InvalidArgumentException) { expectTurn(true,'switching to design advice requires fresh pricing'); }
+$question['quote_id']=Projects::quote($t,$u,$question)['quote_id'];
+Projects::command($t,$u,$question,['ask_live']);
+NoCharge::$decisions=[['tool'=>'answer','message'=>'两栏便于比较实验条件。']];
+StudioWorker::runQueue(array_pop(NoCharge::$jobs));
+$row=Projects::detail($t,$u,$v['id']);
+expectTurn(NoCharge::$adviceAction==='ppt_layout'&&end($row['conversation'])['design_advice']&&
+    end($row['conversation'])['answer']==='两栏便于比较实验条件。'&&$row['run_id']===$main['run_id']&&
+    $row['revision']===$main['revision'],'opted-in design question uses the configured layout role without a write');
+try {Projects::quote($t,$u,['action'=>'collaborate']+$question);throw new RuntimeException('routed a write');}
+catch(InvalidArgumentException) { expectTurn(true,'do not reroute ordinary collaboration'); }
