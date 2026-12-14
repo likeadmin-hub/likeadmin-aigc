@@ -210,6 +210,34 @@ final class AgentTurn
         return !preg_match('/已上传|参考之前|先前|刚才|上一份|上次|继续|旧版|附件|(?<!\w)attached\b/iu',$run['content']);
     }
 
+    /** Restrict discovery for a single explicit new deliverable. This grants no submission rights. */
+    public static function focus(array $prefs,string $text): string
+    {
+        if (($prefs['_task_mode']??'')!=='pilot'||($prefs['mode']??'')!=='ask'||self::inquiry($text)
+            ||preg_match('/[?？]|怎么|如何|是否|能否|不要(?:做|生成|制作|创建)|取消|暂缓|仅(?:写|讨论)|只(?:写|讨论)|先别|不做文件|提示词|价格|多少钱|缺资料|上一份|旧版|沿用/u',$text)
+            ||!preg_match('/做|制作|写|准备|生成|设计|创作|画|拟|导出|保存/u',$text)) return '';
+        $types=[];
+        foreach (['presentation'=>'PPT|幻灯片|演示文稿|slide deck','document'=>'Word|docx',
+            'aigc_image'=>'图片|海报|插画|封面图|张图|照片|明信片','aigc_video'=>'视频|短片|动画',
+            'other'=>'音乐|歌曲|数字人|试穿|语音|音频|脚本|配乐'] as $code=>$names)
+            if (preg_match('/(?:'.$names.')/iu',$text)) $types[]=$code;
+        if (count($types)!==1||$types[0]==='other') return '';
+        $code=$types[0];$turn=$prefs['_turn']??[];
+        if ($turn&&($turn['output']??'')!==$code) return '';
+        if ($code==='presentation') return $code;
+        if ($code==='document') return preg_match('/保存|导出|生成.{0,30}(?:Word|docx)/iu',$text)?$code:'';
+        $prefs['_turn']=['output'=>$code];
+        return self::directPreview($prefs,$text)?$code:'';
+    }
+
+    /** An explicit refusal always defeats a paid review preference. */
+    public static function reviewRequest(string $text): ?bool
+    {
+        if (preg_match('/(?:不要|不需要|不做|不必|不用|无需|取消|关闭|跳过|禁用|不)\s*(?:进行|开启)?\s*(?:自动|视觉){0,2}审稿/u',$text)) return false;
+        if (preg_match('/[?？]|能否|可以吗|怎么|如何|价格|多少钱|是否/u',$text)||self::inquiry($text)) return null;
+        return preg_match('/(?:需|需要|要|请|开启|加上|进行|完成|生成后|启用|含)\s*(?:自动视觉|视觉|自动)审稿/u',$text)?true:null;
+    }
+
     public static function initialPrompt(array $preferences,string $tenant,array $available): string
     {
         $generation=$preferences['generation']??[];
@@ -237,7 +265,7 @@ TEXT;
             ||!preg_match('/方案/u',$text)||preg_match('/[?？]|如何|怎么|怎样|只写|只要文字|仅讨论|只比较|不(?:要|用|需)?(?:做|生成|制作|出图)|取消|暂缓|能否|可以吗|提示词/u',$text))
             return false;
         $visual=$turn['output']==='aigc_image'?'图片|插画|海报|封面|照片|明信片|配图|张图':'视频|短片|动画|镜头';
-        return (bool)preg_match('/(?:制作|设计|做|生成|绘制|创作|画).{0,50}(?:'.$visual.')/u',$text);
+        return (bool)preg_match('/(?:制作|设计|做|生成|绘制|创作|画|准备).{0,50}(?:'.$visual.')/u',$text);
     }
 
     public static function instructions(array $preferences): string

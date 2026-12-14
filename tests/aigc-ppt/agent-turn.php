@@ -106,3 +106,18 @@ $fresh=['id'=>88,'attachments'=>[],'content'=>'请做5页汇报','preferences'=>
 verify(AgentTurn::fresh($fresh,[]),'empty first topic needs no tools to read history');
 verify(!AgentTurn::fresh($fresh,['recent'=>[[],[]]])&&!AgentTurn::fresh(['content'=>'用上次的资料继续']+$fresh,[]),'do not lose follow-up history');
 verify(str_contains(AgentTurn::initialPrompt([],'规定语气',[]),'规定语气'),'tenant instructions survive initial prompt');
+
+$pilot=['mode'=>'ask','_task_mode'=>'pilot'];
+foreach ([
+    ['为客户准备一张风景海报，先给我看方案','aigc_image'],
+    ['准备宣传短片，只看方案，暂不提交','aigc_video'],
+    ['设计一个含图片和视频的专题页，先出方案',''],
+    ['怎么写海报设计方案？',''],['只写宣传视频的提示词，先出方案',''],
+    ['设计一份关于音乐的 PPT',''],['给办公室做6页培训PPT。','presentation'],
+    ['把通知保存为 Word','document'],['做一张海报',''],['我想比较 PPT 和 PDF 应该怎么做','']
+] as [$input,$tool]) verify(AgentTurn::focus($pilot,$input)===$tool,'limit first turn discovery to explicit single outputs');
+verify(!AgentTurn::focus(['_turn'=>['output'=>'text']]+$pilot,'做一份演示文稿'),'do not widen selected text scope');
+verify(!AgentTurn::focus(['_task_mode'=>'observe']+$pilot,'制作一份 PPT'),'observe mode cannot change available tools');
+verify(AgentTurn::reviewRequest('生成后自动审稿')===true&&AgentTurn::reviewRequest('需要视觉审稿')===true,'quote explicit review');
+verify(AgentTurn::reviewRequest('不需要视觉审稿')===false&&AgentTurn::reviewRequest('取消自动审稿')===false,'decline paid review');
+verify(AgentTurn::reviewRequest('如何开启视觉审稿')===null&&AgentTurn::reviewRequest('需要视觉审稿吗？')===null,'consultation cannot enable review');

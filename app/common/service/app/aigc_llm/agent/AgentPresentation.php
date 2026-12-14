@@ -72,6 +72,8 @@ final class AgentPresentation
             return ['reason'=>'unavailable','reply'=>'当前账号暂时无法制作演示文稿。可以先整理文字提纲。'];
         }
         if (empty($config['ai_ready'])) return ['reason'=>'unavailable','reply'=>'演示文稿服务还没有配置好，暂时不能制稿。'];
+        if (AgentTurn::reviewRequest($run['content'])===true&&empty($config['auto_review_ready']))
+            return ['reason'=>'unavailable','reply'=>'当前未启用视觉审稿。如接受仅做文字和排版检查，请明确说明。'];
         return AgentTurn::specification($run['content'],$config,(int)($prefs['_ppt_options']['pages']??0));
     }
 
@@ -332,6 +334,11 @@ final class AgentPresentation
         if (mb_strlen($approach)>90||preg_match('/[\r\n]|已(?:经)?(?:生成|创建|提交|完成|开始)|已扣|已收费|正在(?:生成|制作)/u',$approach)) $approach='';
         if ($pages!==(int)($args['pages']??0)&&!empty(AgentStore::json($run['preferences'])['_turn'])) $approach='';
         $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($options['review_plan'])||!empty($args['outline_first']),'approach'=>$approach];
+        if (AgentPilot::active(AgentStore::json($run['preferences']))) {
+            $review=AgentTurn::reviewRequest($run['content']);
+            if ($review===true&&empty($config['auto_review_ready'])) throw new InvalidArgumentException('未启用视觉审稿');
+            if ($review!==null) $data['auto_review']=$review;
+        }
         return Db::transaction(static function()use($t,$u,$run,$data){
             $row=AgentStore::owner('run',$t,$u)->where('id',$run['id'])->lock(true)->find();
             if (!$row||empty($run['lease_token'])||$row['lease_token']!==$run['lease_token']||$row['status']!=='running'
