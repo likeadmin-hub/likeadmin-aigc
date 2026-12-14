@@ -104,6 +104,9 @@ final class AgentSequenceService
             $document=($state['active']['tool_code']??$state['first']??'')==='document';
             if (!$steps&&empty($state['active'])&&empty($state['first'])) $document=true;
             $usable=$document?array_filter($artifacts,static fn($a)=>$a['kind']==='document'):AgentArtifactService::forSteps($current,$steps);
+            if ($state['active']&&count($steps)===1&&!empty($preferences['_guided'])) {
+                $state['active']['title']=$steps[0]['title'];
+            }
             $state=TaskPlanner::advance($state,array_column($usable,'id'));
             if ($state['state']!=='continuing') {
                 $preferences['_sequence']=$state;
@@ -117,12 +120,21 @@ final class AgentSequenceService
             $preferences['_sequence']=$state;
             AgentStore::update($run,['preferences'=>AgentStore::encode($preferences),'phase'=>'chat','status'=>'queued','approval_hash'=>'','next_run_time'=>0,'lease_token'=>'','lease_until'=>0]);
             AgentStore::event($run,'sequence.continuing',['title'=>$state['active']['title']]);
+            // A new stage has its own decision boundary. Previous receipts
+            // remain immutable when the user changes this next request.
+            if (!empty($preferences['_guide_v2'])) AgentStore::event($run,'guide.opened',[]);
             return true;
         });
     }
     public static function view(array $run): ?array
     {
         $state=self::state($run);if(!$state)return null;
-        return ['state'=>$state['state'],'active'=>$state['active']['title']??'','pending'=>array_column($state['pending'],'title'),'completed'=>array_column($state['completed'],'title')];
+        $active=$state['active']['title']??'';
+        if ($active!==''&&!empty(AgentStore::json($run['preferences'])['_guided'])) {
+            $saved=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])
+                ->where('id','>',(int)$state['step_floor'])->order('id','desc')->value('title');
+            if ($saved) $active=$saved;
+        }
+        return ['state'=>$state['state'],'active'=>$active,'pending'=>array_column($state['pending'],'title'),'completed'=>array_column($state['completed'],'title')];
     }
 }

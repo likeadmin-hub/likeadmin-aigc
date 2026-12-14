@@ -72,6 +72,18 @@ final class AgentMediaOptions
         return self::validate($native,$schema,$fixed);
     }
 
+    /** Do not silently price one format while describing another. */
+    public static function reconcile(array $fixed,array $proposed): array
+    {
+        foreach (array_intersect_key($fixed,$proposed,self::LABELS) as $key=>$value) {
+            if (!is_scalar($proposed[$key])) throw new InvalidArgumentException('请检查所选'.self::LABELS[$key].'。');
+            if (strcasecmp((string)$value,(string)$proposed[$key])!==0) {
+                throw new InvalidArgumentException('当前'.self::LABELS[$key].'设置为 '.$value.'，方案需要 '.$proposed[$key].'。请调整设置或告诉我按当前设置继续。');
+            }
+        }
+        return $fixed+$proposed;
+    }
+
     public static function validate(array $native,array $schema,array $values): array
     {
         foreach (self::LABELS as $field=>$label) {

@@ -14,7 +14,7 @@ use JsonException;
 final class TurnDecision
 {
     public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false,
-        private array $followups = [], private bool $document = false) {}
+        private array $followups = [], private bool $document = false, private bool $continuity = false) {}
 
     public function menu(): array
     {
@@ -58,6 +58,18 @@ final class TurnDecision
         if (!$value instanceof \stdClass) throw self::invalid();
         $object=(array)$value;
         $action=$object['action']??null;
+        $notes=[];
+        if ($this->continuity) {
+            if (($object['goal']??null) instanceof \stdClass) {
+                $notes['goal']=(array)$object['goal'];
+            }
+            if ($action==='reply'&&is_string($object['withdraw']??null)) $notes['withdraw']=$object['withdraw'];
+            unset($object['goal'],$object['withdraw']);
+            if ($action==='draft'&&is_string($object['summary']??null)) {
+                $notes['summary']=trim($object['summary']);
+                unset($object['summary']);
+            }
+        }
         $keys=match ($action) {
             'reply','clarify'=>['action','text'],
             'draft','create'=>['action','tool','title','parameters'],
@@ -101,7 +113,7 @@ final class TurnDecision
         if ($action==='redirect'&&!in_array($object['target'],$this->redirects,true)) throw self::invalid();
         if (isset($object['title'])&&mb_strlen($object['title'])>120) throw self::invalid();
         if (isset($stages)) $object['then']=$stages;
-        return $object;
+        return $object+$notes;
     }
 
     private static function invalid(): InvalidArgumentException

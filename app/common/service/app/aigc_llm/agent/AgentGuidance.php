@@ -22,7 +22,18 @@ final class AgentGuidance
     private static function events(array $run)
     {
         return AgentStore::owner('event',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])
-            ->whereIn('event_type',['guide.requested','guide.sealed','guide.applied'])->order('id','desc');
+            ->whereIn('event_type',['guide.requested','guide.sealed','guide.applied','guide.opened'])->order('id','desc');
+    }
+
+    /** Adjacent corrections submitted during one model call are handed
+     * over in arrival order, once, under the same run lock. */
+    private static function pending(array $run,array $last): string
+    {
+        $data=AgentStore::json($last['payload']);
+        $count=(int)($data['count']??1);
+        if ($count<=1) return $data['text'];
+        $items=self::events($run)->where('id','<=',$last['id'])->limit($count)->column('payload');
+        return implode("\n\n补充要求\n",array_map(static fn($raw)=>AgentStore::json($raw)['text'],array_reverse($items)));
     }
 
     public static function view(array $run): array
@@ -37,14 +48,16 @@ final class AgentGuidance
             &&in_array($run['status'],['failed','needs_review','canceled'],true)) {
             $event=self::events($run)->find();
             if ($event&&$event['event_type']==='guide.requested') {
-                return $applied+['unapplied_guide'=>AgentStore::json($event['payload'])['text']];
+                return $applied+['unapplied_guide'=>self::pending($run,$event)];
             }
             return $applied;
         }
         if (!self::active($run)) return $applied;
         $event=self::events($run)->find();
-        if (!$event||$event['event_type']==='guide.applied') return $applied+['can_guide'=>true];
-        return $event['event_type']==='guide.requested'?$applied+['guide_pending'=>true]:$applied;
+        if (!$event||in_array($event['event_type'],['guide.applied','guide.opened'],true)) return $applied+['can_guide'=>true];
+        if ($event['event_type']!=='guide.requested') return $applied;
+        $more=!empty($prefs['_guide_v2'])&&(AgentStore::json($event['payload'])['count']??1)<8;
+        return $applied+['guide_pending'=>true]+($more?['can_guide'=>true]:[]);
     }
 
     public static function request(int $tenant,int $user,array $input): void
@@ -69,10 +82,18 @@ final class AgentGuidance
                 if ($old['text']===$text) return;
                 throw new InvalidArgumentException('请求标识重复');
             }
-            if (($event&&$event['event_type']!=='guide.applied')||!self::active($run)) throw new InvalidArgumentException('已过本次调整时机，请作为下一条消息发送');
-            if (mb_strlen(self::combined($run,$text))>(isset(AgentStore::json($run['preferences'])['_ppt_options'])?6000:10000))
+            $count=1;$base=$run;
+            if (!self::active($run)||($event['event_type']??'')==='guide.sealed')
+                throw new InvalidArgumentException('已过本次调整时机，请作为下一条消息发送');
+            if (($event['event_type']??'')==='guide.requested') {
+                $count+=(int)(AgentStore::json($event['payload'])['count']??1);
+                if ($count>8||empty(AgentStore::json($run['preferences'])['_guide_v2']))
+                    throw new InvalidArgumentException('请等本次调整生效后再补充。');
+                $base['content']=self::combined($run,self::pending($run,$event));
+            }
+            if (mb_strlen(self::combined($base,$text))>(isset(AgentStore::json($run['preferences'])['_ppt_options'])?6000:10000))
                 throw new InvalidArgumentException('合并后的内容过长，请精简补充要求');
-            AgentStore::event($run,'guide.requested',['key'=>$key,'text'=>$text]);
+            AgentStore::event($run,'guide.requested',['key'=>$key,'text'=>$text,'count'=>$count]);
         });
     }
 
@@ -91,18 +112,21 @@ final class AgentGuidance
             if (!$current||$current['lease_token']!==$run['lease_token']||!self::active($current))
                 throw new InvalidArgumentException('执行状态已变化');
             $event=self::events($current)->find();
-            if (!$event||$event['event_type']==='guide.applied') {
+            if (!$event||in_array($event['event_type'],['guide.applied','guide.opened'],true)) {
                 if ($seal) AgentStore::event($current,'guide.sealed',[]);
                 return false;
             }
             if ($event['event_type']!=='guide.requested') return false;
-            $content=self::combined($current,AgentStore::json($event['payload'])['text']);
+            $content=self::combined($current,self::pending($current,$event));
             $prefs=AgentStore::json($current['preferences']);
-            // No earlier tools, quotes or side effects can exist before the first sealed decision.
+            // Only clear the uncommitted stage, never an earlier delivery.
             $prefs['mode']='ask';
             $prefs['_guided']=true;
             $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);
-            unset($prefs['_reply_stages']);
+            $prior=AgentSequenceService::prefix($current);
+            $stages=$prefs['_reply_stages']??[];
+            if ($prior===''||!$stages) unset($prefs['_reply_stages']);
+            elseif (end($stages)['streaming']) array_pop($prefs['_reply_stages']);
             // Re-evaluate the changed goal before scheduling any more reading.
             // Preserve metered source notes and cursors for explicit continuation.
             if ($current['phase']==='reading') {
@@ -114,7 +138,7 @@ final class AgentGuidance
             $parent=Db::name('aigc_llm_message')->where($owner+['id'=>$current['message_id'],'role'=>'assistant'])->value('parent_user_message_id');
             if (!$parent||!Db::name('aigc_llm_message')->where($owner+['id'=>$parent,'role'=>'user'])->update(['content'=>$content,'update_time'=>time()]))
                 throw new InvalidArgumentException('原始消息不可用');
-            AgentStore::update($current,['preferences'=>AgentStore::encode($prefs),'content'=>$content,'reply'=>'',
+            AgentStore::update($current,['preferences'=>AgentStore::encode($prefs),'content'=>$content,'reply'=>rtrim($prior),
                 'phase'=>'chat','status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
             AgentStore::event($current,'guide.applied',['request_event'=>(int)$event['id'],'version'=>$prefs['_guide_version']]);
             return true;

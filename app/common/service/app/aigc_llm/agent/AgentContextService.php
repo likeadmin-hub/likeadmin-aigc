@@ -129,7 +129,7 @@ final class AgentContextService
         if(!$valid)unset($focus['goal']);
         $artifacts=self::findArtifacts($run,'',0)['items'];
         $state=self::taskState($run);
-        return ['recent'=>$recent,'summary'=>$summary,'requirements'=>self::requirements($run,'',$boundary,4),'focus'=>$focus,'focus_assets'=>$valid,'page_assets'=>array_map(static fn($a)=>array_intersect_key($a,array_flip(['node_id','file_id','title','mime'])),array_values($pageAssets)),'artifacts'=>array_slice($artifacts,0,12),'tasks'=>$state,
+        return ['continuity'=>AgentContinuity::context($run),'recent'=>$recent,'summary'=>$summary,'requirements'=>self::requirements($run,'',$boundary,4),'focus'=>$focus,'focus_assets'=>$valid,'page_assets'=>array_map(static fn($a)=>array_intersect_key($a,array_flip(['node_id','file_id','title','mime'])),array_values($pageAssets)),'artifacts'=>array_slice($artifacts,0,12),'tasks'=>$state,
             'current_request'=>['message_id'=>(int)($recent[array_key_last($recent)]['id']??0),'text'=>(string)$run['content']]];
     }
     private static function summaryRequests(array $run,array $ids): array

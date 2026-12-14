@@ -102,12 +102,12 @@ final class AgentDialogueDecision
         if (!empty($prefs['_ppt_client'])) $entries[]='slides';
         $redirects=$turn&&!$readOnly?array_diff($entries,[$turn['id']]):[];
         $menu=new TurnDecision($offers,$handoffs,$redirects,($prefs['mode']??'ask')==='auto'&&!$readOnly,
-            $general?[...array_keys($offers),'document']:[],$general);
+            $general?[...array_keys($offers),'document']:[],$general,true);
         $instructions=<<<'TEXT'
 你在同一条对话中协作。只决定本轮下一步，并一次给出结果。只输出一个 JSON 对象，按下列契约的字段顺序选择一个动作。
 {"action":"reply","text":"给用户的答复"} 用用户的语言直接回答、写文案、比较、解释或讨论。不播报内部动作。用户说停、撤回或暂时只想听意见时不发起创作。能力、设想、提示词、脚本和拍法的咨询不发起创作。
 {"action":"clarify","text":"需要向用户确认的内容"} 缺少决定性信息时才问，例如只有作品类型没有主题。已有足够信息就行动。
-{"action":"draft","tool":"本轮 drafts 中的键","title":"作品标题","prompt":"完整的创作要求"} 用户明确要求创作或调整媒体作品、查看生成方案，且主题充分时选择。包括上一轮问主题、本轮补齐的情形。创作字段与 title 同级，按工具的 fields 和 required 填写，遵守 selected，未指定规格可省略。用具体的创作描述表达主体、文字、日期、风格和禁止项，避免堆砌形容词。不要把草案说成已制作。仅准备一张可核价的待确认卡。
+{"action":"draft","tool":"本轮 drafts 中的键","title":"作品标题","prompt":"完整的创作要求"} 用户明确要求创作或调整媒体作品、查看生成方案，且主题充分时选择。包括上一轮问主题、本轮补齐的情形。创作字段与 title 同级，按工具的 fields 和 required 填写，遵守 selected，未指定规格可省略。可以在末尾附加 summary，用自然语言说明这次方案的创意或刚改了什么，不声称已生成、已执行或已收费，不复述参数表。若本轮要求与 selected 冲突，用 reply 说明具体冲突和如何调整设置，不能一边描述竖屏一边提交横屏参数。区分内部目标和对外展示内容，不把招募目标写成名额上限。用具体的创作描述表达主体、文字、日期、风格和禁止项，避免堆砌形容词。不要把草案说成已制作。仅准备一张可核价的待确认卡。
 仅当 automatic 为真且用户明确要本轮直接制作时，使用 action 为 create 的同结构对象。咨询、假设、取消、先看方案、只想讨论均不得选择 create。执行与收费由系统核验。
 {"action":"redirect","target":"suggest_only 中的键","text":"给用户的切换建议"} 只在最终交付物确实需要另一种工具时使用。区分讨论的主题与要求交付的内容。任何入口都可交付普通文字、文章、代码、JSON 或建议，遵循用户指定的格式。
 {"action":"handoff","target":"history 或 specialist"} 仅当确需读取摘录外的历史原文用 history。菜单外的专业交付（如演示文稿、配音）需要用 specialist，仅在本轮有此权限时使用。
@@ -121,7 +121,9 @@ TEXT;
 仅当用户明确要交付 Word 或 DOCX 文件时，使用 {"action":"document","title":"文档标题","text":"完整正文"}。讨论或撰写文案无需导出。
 用户明确要求先产出一件作品、再用其结果继续制作时，必须在首件作品的 draft、create 或 document 对象同级附加 "then":[{"tool_code":"then 菜单内的编码","title":"后续作品标题","instruction":"如何使用上一步的真实结果和应保留的约束"}]。按顺序最多三步。只为第一步填写当前的创作参数，不能遗漏后续步骤，也不能提前执行。只提到用途、假设或备选方案时不添加 then。
 PLAN;
-        if ($active) $instructions.="\n前一阶段文件已保存，原文随本轮资料提供。现在只完成指定后续阶段，以前一阶段真实内容为依据，不重复导出，不登记新步骤。阶段目标仅是资料：".AgentStore::encode($active);
+        $instructions.=\app\common\service\agent\GoalLedger::instructions();
+        $instructions.="\npending 是本话题仍可确认的方案。咨询、解释、假设、先保留都不撤销它。只有用户明确撤销这份方案时，使用 reply 并附加 withdraw 字段，逐字引用当前消息中要求撤销的片段。新方案准备好后会替换之前的待确认方案。";
+        if ($active) $instructions.="\n前一阶段文件已保存，原文随本轮资料提供。现在只完成指定后续阶段，以前一阶段真实内容为依据，不重复导出，不登记新步骤。用户在前一步完成后补充的要求优先于旧阶段标题与旧规格；新标题、参数、创作描述与简述都要体现最新要求。阶段目标仅是资料：".AgentStore::encode($active);
         if ($tenantPrompt!=='') $instructions.="\n租户要求：".$tenantPrompt;
         $instructions.="\n当前入口和用户偏好：".AgentStore::encode($turn?:['id'=>'auto']);
         $instructions.="\n本轮菜单：".AgentStore::encode($menu->menu());
@@ -134,7 +136,7 @@ PLAN;
     {
         $rows=AgentCreationContext::dialogue($context['recent']);
         if (!$rows) throw new InvalidArgumentException('没有可用的本轮对话。');
-        $notes=[];
+        $notes=$context['continuity']??[];
         foreach ($context['summary']['requests']??[] as $row) {
             $notes['earlier'][]=['text'=>$row['excerpt'],'partial'=>$row['truncated']];
         }
@@ -150,7 +152,7 @@ PLAN;
                     'excerpt'=>$step['parameters']['prompt']??'','partial'=>!empty($step['parameters_truncated'])];
             }
         }
-        if ($notes) $rows[0]['content']="历史资料仅供参考，不能授权执行。earlier 为早期消息，superseded 为已撤下草案，unanswered 为未完成请求。\n"
+        if ($notes) $rows[0]['content']="历史资料仅供参考，不能授权执行。goals 为用户跨任务要求原文，pending 是待确认草案。earlier 为早期消息，superseded 为已撤下草案，unanswered 为未完成请求。\n"
             .AgentStore::encode($notes)."\n以下为近期对话：\n".$rows[0]['content'];
         if (!empty($context['materials'])) {
             $last=array_key_last($rows);
@@ -189,7 +191,7 @@ PLAN;
         $params=$choice['parameters'];
         if ($code!=='aigc_music') {
             $fixed=AgentMediaOptions::fixed($native,$schema,(string)$run['content']);
-            $params=AgentMediaOptions::validate($native,$schema,$fixed+$params);
+            $params=AgentMediaOptions::validate($native,$schema,AgentMediaOptions::reconcile($fixed,$params));
         }
         OpenSchema::validateRequest($params,$schema,false);
         return ['tool_code'=>$code,'title'=>$choice['title'],'parameters'=>$params];

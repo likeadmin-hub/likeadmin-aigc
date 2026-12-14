@@ -1,0 +1,97 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\app\aigc_llm\agent;
+
+use app\common\service\agent\{AgentPilot,GoalLedger};
+use think\facade\Db;
+
+/** Adapter between the session's owned records and the engine's goal journal. */
+final class AgentContinuity
+{
+    public static function record(array $run,array $change): void
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        if (!$change||!AgentPilot::active($prefs)||empty($prefs['_topic']['root_run_id'])
+            ||$prefs['_topic']['decision']==='clarify') return;
+        $citation=GoalLedger::cite($change,$run['content']);
+        if (!$citation) return;
+        $version=(int)($prefs['_guide_version']??0);
+        AgentStore::event($run,'goal.delta',$citation+['version'=>$version]);
+    }
+
+    public static function context(array $run): array
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        if (!AgentPilot::active($prefs)||empty($prefs['_topic']['root_run_id'])
+            ||$prefs['_topic']['decision']==='clarify') return [];
+        $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+        $ids=AgentTopicService::runIds($run);
+        $rows=AgentStore::owner('event',$t,$u)->whereIn('run_id',$ids)->where('event_type','goal.delta')
+            ->order('id','desc')->field('run_id,payload')->select()->toArray();
+        $data=[];
+        if ($rows) {
+            $scope=['tenant_id'=>$t,'user_id'=>$u,'session_id'=>$run['session_id'],'delete_time'=>0];
+            $owners=AgentStore::owner('run',$t,$u)->where('session_id',$run['session_id'])
+                ->whereIn('id',array_unique(array_column($rows,'run_id')))->field('id,message_id,preferences')->select()->toArray();
+            $parents=Db::name('aigc_llm_message')->where($scope+['role'=>'assistant'])
+                ->whereIn('id',array_column($owners,'message_id'))->column('parent_user_message_id','id');
+            $sources=$parents?Db::name('aigc_llm_message')->where($scope+['role'=>'user'])
+                ->whereIn('id',array_values($parents))->column('content','id'):[];
+            $versions=[];$messages=[];$changes=[];
+            foreach ($owners as $owner) {
+                $versions[$owner['id']]=(int)(AgentStore::json($owner['preferences'])['_guide_version']??0);
+                $messages[$owner['id']]=$parents[$owner['message_id']]??0;
+            }
+            foreach ($rows as $row) {
+                $delta=AgentStore::json($row['payload']);$id=$row['run_id'];
+                if (!isset($versions[$id])||$versions[$id]<$delta['version']) continue;
+                if ($versions[$id]!==$delta['version']&&!isset($delta['bytes'])) continue;
+                $changes[]=$delta+['source'=>$messages[$id]];
+            }
+            $data['goals']=GoalLedger::project($changes,$sources);
+        }
+        $prior=(int)($prefs['_prior_plan']??0);
+        if ($prior&&in_array($prior,$ids,true)&&self::priorStatus($run,$prior)==='awaiting_confirmation') {
+            $steps=AgentStore::owner('step',$t,$u)->where(['run_id'=>$prior,'status'=>'proposed','task_id'=>0])->order('id')->select();
+            foreach ($steps as $step) {
+                $saved=AgentStore::json($step['prepared']);
+                $data['pending'][]=['tool'=>$step['tool_code'],'title'=>$step['title'],
+                    'prompt'=>mb_substr((string)($saved['params']['prompt']??$saved['inputs']['prompt']??''),0,1500)];
+            }
+        }
+        return array_filter($data);
+    }
+
+    /** Only an untouched proposal can stay actionable during a conversation. */
+    public static function retainable(int $tenant,int $user,int $id): bool
+    {
+        $old=AgentStore::run($tenant,$user,$id);
+        if ($old['phase']!=='chat'||!AgentPilot::active(AgentStore::json($old['preferences']))) return false;
+        $steps=AgentStore::owner('step',$tenant,$user)->where('run_id',$id)->field('status,task_id')->select()->toArray();
+        foreach ($steps as $step) if ($step['status']!=='proposed'||(int)$step['task_id']) return false;
+        return (bool)$steps;
+    }
+
+    public static function priorStatus(array $run,int $id): string
+    {
+        return (string)AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where(['session_id'=>$run['session_id'],'id'=>$id])->value('status');
+    }
+
+    public static function retire(array $run): void
+    {
+        $prior=(int)(AgentStore::json($run['preferences'])['_prior_plan']??0);
+        if (!$prior) return;
+        $changed=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where(['session_id'=>$run['session_id'],'id'=>$prior,'status'=>'awaiting_confirmation'])
+            ->update(['status'=>'canceled','cancel_requested'=>1,'update_time'=>time()]);
+        if ($changed) AgentStore::event($run,'plan.retired',['previous'=>$prior]);
+    }
+
+    public static function assertIdle(array $plan): void
+    {
+        $other=AgentStore::owner('run',(int)$plan['tenant_id'],(int)$plan['user_id'])->where('session_id',$plan['session_id'])
+            ->where('id','<>',$plan['id'])->whereIn('status',['queued','running','waiting_tasks'])->lock(true)->find();
+        if ($other) throw new \InvalidArgumentException('正在处理新要求，请等本轮结束后再操作方案。');
+    }
+}

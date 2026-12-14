@@ -37,7 +37,8 @@ final class AgentPlanService
         $session=AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$tenant,'user_id'=>$user,'delete_time'=>0])->lock(true)->find();
         if(!$session)throw new \InvalidArgumentException('会话不存在');
         $run=AgentStore::owner('run',$tenant,$user)->where('id',$id)->lock(true)->find();
-        if((int)AgentStore::owner('run',$tenant,$user)->where('session_id',$run['session_id'])->max('id')!==$id)throw new \InvalidArgumentException('请在最新执行记录中继续，历史结果已保留');
+        AgentContinuity::assertIdle($run);
+        if($run['status']!=='awaiting_confirmation'&&(int)AgentStore::owner('run',$tenant,$user)->where('session_id',$run['session_id'])->max('id')!==$id)throw new \InvalidArgumentException('请在最新执行记录中继续，历史结果已保留');
         if(in_array($run['status'],['queued','running','waiting_tasks'],true))throw new \InvalidArgumentException('任务正在执行，请等待完成');
         return $run;
     }

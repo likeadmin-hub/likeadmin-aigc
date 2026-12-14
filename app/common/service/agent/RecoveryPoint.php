@@ -1,0 +1,35 @@
+<?php
+declare(strict_types=1);
+namespace app\common\service\agent;
+
+/** Only local continuations with known outcomes can be replayed. No generic
+ * retry of a model, paid effect or a partially returned tool call. */
+final class RecoveryPoint
+{
+    public static function make(array $run,string $kind,array $data): array
+    {
+        return ['claim'=>hash('sha256',$run['lease_token']),'kind'=>$kind,
+            'scope'=>self::scope($run),'data'=>$data];
+    }
+
+    public static function eligible(array $run,array $point,array $bill): bool
+    {
+        if (empty($run['lease_token'])||!empty($run['cancel_requested'])||$run['status']!=='running'
+            ||!empty($bill['pending'])||!empty($bill['reserved'])
+            ||($point['claim']??'')!==hash('sha256',$run['lease_token'])
+            ||($point['scope']??'')!==self::scope($run)) return false;
+        return match ($point['kind']??'') {
+            'choice','final'=>$run['phase']==='chat',
+            'cursor','segment'=>$run['phase']==='reading',
+            default=>false,
+        };
+    }
+
+    public static function scope(array $run): string
+    {
+        $prefs=json_decode($run['preferences'],true);
+        return hash('sha256',serialize([$run['tenant_id'],$run['user_id'],$run['session_id'],$run['id'],
+            $run['message_id'],$run['phase'],$run['content'],$run['attachments'],$prefs['_guide_version']??0,
+            $prefs['_topic']['root_run_id']??0,$prefs['_sequence']['active']??null,$prefs['_long_reads']??null]));
+    }
+}

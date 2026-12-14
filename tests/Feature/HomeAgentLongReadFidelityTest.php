@@ -32,8 +32,8 @@ namespace {
  Db::startTrans();try{
   $session=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>'fidelity fixture','model_code'=>'fixture','status'=>'streaming','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
   $prior='此前要求：附录中的例外也必须逐条保留；只用于内部评审。';
-  AigcLlmMessage::create(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'role'=>'user','content'=>$prior,'seq'=>0,'status'=>'done','token_usage_json'=>[],'finish_reason'=>'','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
-  $message=AigcLlmMessage::create(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'role'=>'assistant','content'=>'','seq'=>1,'status'=>'streaming','token_usage_json'=>[],'finish_reason'=>'','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
+  $parent=AigcLlmMessage::create(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'role'=>'user','content'=>$prior,'seq'=>0,'status'=>'done','token_usage_json'=>[],'finish_reason'=>'','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
+  $message=AigcLlmMessage::create(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'role'=>'assistant','parent_user_message_id'=>$parent['id'],'content'=>'','seq'=>1,'status'=>'streaming','token_usage_json'=>[],'finish_reason'=>'','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
   $file='of_'.bin2hex(random_bytes(16));OpenStore::table('file')->insert(['tenant_id'=>$tenant,'user_id'=>$user,'file_id'=>$file,'uri'=>substr($path,strlen(public_path())),'name'=>'source.txt','mime'=>'text/plain','size'=>filesize($path),'storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']+OpenStore::timestamp());
   $id=(int)S::table('run')->insertGetId(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'message_id'=>$message['id'],'request_id'=>'fidelity-'.bin2hex(random_bytes(12)),'payload_hash'=>str_repeat('a',64),'content'=>'全文核对金额、首付、截止日期和海外投放例外','preferences'=>S::encode(['mode'=>'ask','models'=>['text'=>'fixture']]),'attachments'=>S::encode([['file_id'=>$file]]),'status'=>'running','phase'=>'chat','reply'=>'','lease_token'=>'fixture','lease_until'=>$now+1500,'create_time'=>$now,'update_time'=>$now]);
   $get=static fn()=>S::run($tenant,$user,$id);
@@ -68,6 +68,26 @@ namespace {
   $chat=$work();check($chat['phase']==='chat'&&count(Fake::$calls)===2,'Completion repeated model call');
   foreach([['tenant_id'=>2],['user_id'=>2],['session_id'=>$session['id']+9999]] as $foreign)denied(fn()=>L::notes(array_replace($chat,$foreign),$file));
   echo "PASS oversized summary/note, late correction, raw boundary, canceled/resumed no replay, source reconstruction, owner isolation\n";
+
+  Db::startTrans();
+  try {
+   $pref=['_task_mode'=>'pilot','_topic'=>['decision'=>'continue','root_run_id'=>$id]];
+   $new=S::table('run')->insertGetId(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'message_id'=>$message['id'],'request_id'=>'continued-'.bin2hex(random_bytes(12)),'payload_hash'=>str_repeat('b',64),'content'=>'改成内部备忘','preferences'=>S::encode($pref),'attachments'=>'[]','status'=>'running','phase'=>'chat','reply'=>'','lease_token'=>'next','lease_until'=>time()+1500,'create_time'=>$now,'update_time'=>$now]);
+   $continued=S::run($tenant,$user,$new);
+   $read=L::context($continued,[$file]);
+   check(($read[0]['summary']??'')===$corrected,'Completed source not recovered');
+   check(L::begin($continued,$file)['status']==='completed'&&!L::pending($continued),'Re-scheduled prior work');
+   check(L::notes($continued,$file)['items']===$notes,'Lost original evidence');
+   $quotes=\app\common\service\app\aigc_llm\agent\AgentSourceVerifier::passages($continued,['summary'=>$tail]+$read[0]);
+   check($quotes&&str_contains(end($quotes)['text'],'2027年7月15日'),'Final correction missing in live passage');
+   foreach ($quotes as $quote) check(mb_substr($source,$quote['offset'],240)===$quote['text'],'Incorrect citation');
+   file_put_contents($path,str_replace('120000','110000',$source));
+   check(L::context($continued,[$file])===[],'Changed source reused');
+   file_put_contents($path,$source);
+   AigcLlmMessage::where('id',$parent['id'])->update(['delete_time'=>time()]);
+   check(L::context($continued,[$file])===[],'Deleted user message reused');
+  } finally { Db::rollback(); }
+  echo "PASS reuse only identical, owned, complete text after a new request\n";
 
   // A valid but incomplete summary is never a certificate of completeness. Raw evidence survives it.
   $p=S::json($chat['preferences']);$p['_long_reads'][$file]['status']='pending';$p['_long_reads'][$file]['offset']=4000;

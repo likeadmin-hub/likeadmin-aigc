@@ -90,7 +90,7 @@ final class AgentTopicService
 
     /** A single ordinary conversation needs no paid routing pass. Tool
      * selection changes the permissions for this turn, not the user's words.
-     * Only unsubmitted, superseded drafts are allowed to travel as context. */
+     * Only unsubmitted drafts are allowed to travel as context. */
     private static function plainConversation(array $run,array $history): bool
     {
         $prefs=AgentStore::json($run['preferences']);
@@ -103,6 +103,12 @@ final class AgentTopicService
             foreach (AgentStore::json($row['attachments']) as $asset) {
                 if (!AgentDocumentReader::supports($asset['name']??'')) return false;
             }
+            // Fully read text is reusable context. The actual source and
+            // topic are checked again before any prior notes are supplied.
+            if ((int)$row['id']!==(int)$run['id']&&!empty($p['_long_reads'])
+                &&!array_filter($p['_long_reads'],static fn($job)=>$job['status']!=='completed'||$job['unit']!=='字')) {
+                unset($p['_long_reads']);
+            }
             if (!AgentDialogueDecision::supports($p)
                 ||($p['_topic']['decision']??'')==='clarify') return false;
             if ((int)$row['id']===(int)$run['id']) continue;
@@ -111,7 +117,7 @@ final class AgentTopicService
             $id=(int)$row['id'];
             $root=(int)$p['_topic']['root_run_id'];
             $roots[$root]=true;
-            if ($row['status']==='canceled') $drafts[$id]=false;
+            if (in_array($row['status'],['canceled','awaiting_confirmation'],true)) $drafts[$id]=false;
             // Empty, interrupted text turns can supply context for a new
             // message. Any persisted step or artifact still excludes them
             // below. Never resume, resubmit or settle the interrupted run.
@@ -156,6 +162,10 @@ final class AgentTopicService
         if ($directReader!==null) $preferences['_topic']['reader']=$directReader;
         AgentStore::update($run,['preferences'=>AgentStore::encode($preferences)]);
         AgentStore::event($run,'topic.selected',$preferences['_topic']);
+        if (!empty($decision['goal'])) {
+            $run['preferences']=AgentStore::encode($preferences);
+            AgentContinuity::record($run,$decision['goal']);
+        }
         return AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
     }
     /** A media reference is continuity evidence, not permission to run a tool. */
@@ -192,7 +202,8 @@ final class AgentTopicService
         if(!is_array($value)||!in_array($value['action']??'', ['new','continue','clarify'],true))throw new \InvalidArgumentException('话题判断无效');
         $id=(int)($value['topic_id']??0);
         if($value['action']==='continue'&&!in_array($id,array_map('intval',$allowed),true))throw new \InvalidArgumentException('话题不属于当前会话');
-        return ['action'=>$value['action'],'topic_id'=>$value['action']==='continue'?$id:0];
+        return ['action'=>$value['action'],'topic_id'=>$value['action']==='continue'?$id:0]
+            +(is_array($value['goal']??null)?['goal'=>$value['goal']]:[]);
     }
     public static function assertResolved(array $run): void
     {

@@ -5,6 +5,40 @@ namespace app\common\service\app\aigc_llm\agent;
 /** Exact quotation checks against live, authorized sources; never a semantic verdict or approval. */
 final class AgentSourceVerifier
 {
+    /** Bring exact, unambiguous source windows to the final decision. The
+     * summary is a retrieval query, never a verified answer or a tool order. */
+    public static function passages(array $run,array $reading): array
+    {
+        if ($reading['status']!=='completed'||$reading['unit']!=='字') return [];
+        $file=$reading['file_id'];
+        $asset=AgentContextService::authorizedAsset($run,$file);
+        if (!AgentDocumentReader::supports($asset['name'])) return [];
+        $text=AgentDocumentReader::read((int)$run['tenant_id'],(int)$run['user_id'],$file);
+        $summary=mb_substr($reading['summary'],-4000);
+        preg_match_all('/(?=([\p{L}\p{N}][\p{L}\p{N} .-]{5}))/u',$summary,$matches);
+        $positions=[];
+        foreach (array_unique($matches[1]) as $anchor) {
+            $pos=strpos($text,$anchor);
+            if ($pos===false||strpos($text,$anchor,$pos+1)!==false) continue;
+            $positions[]=$pos;
+        }
+        sort($positions,SORT_NUMERIC);
+        $windows=[];
+        foreach ($positions as $pos) {
+            if ($windows&&$pos-end($windows)<180) continue;
+            $windows[]=$pos;
+        }
+        // Keep both the opening conditions and later corrections. Missing
+        // or ambiguous details still require the ordinary source tools.
+        if (count($windows)>6) $windows=[...array_slice($windows,0,3),...array_slice($windows,-3)];
+        $out=[];
+        foreach ($windows as $pos) {
+            $offset=max(0,mb_strlen(substr($text,0,$pos))-100);
+            $out[]=['offset'=>$offset,'text'=>mb_substr($text,$offset,240)];
+        }
+        return $out;
+    }
+
     public static function verify(array $run,array $input): array
     {
         $file=(string)($input['file_id']??'');$message=(int)($input['message_id']??0);
