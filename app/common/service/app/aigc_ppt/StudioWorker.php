@@ -446,6 +446,9 @@ final class StudioWorker
                     $rules=DesignReview::constraints($update)+$rules;
                 }
                 $briefing=DesignDirector::instruction($c,$i+1);
+                if (PptPlanner::strategy($c,$i+1)==='simplify') {
+                    $briefing['adjustment']='前几页同类构图多次需要返工。这次先为每条原文预留足够空间，避免重叠和空图层。用对齐、留白和字阶组织版面，去掉无语义装饰。图位和原生对象必须完整。';
+                }
                 $rules['neighbors']=$briefing['neighbors'];
                 $layoutInput=['director'=>$briefing,'page_task'=>$task,'page'=>$i+1,'total'=>count($c['plan']),'direction'=>$c['direction']??[],
                     'composition'=>$c['design']['frames'][$i+1]??$page['visual']??'','scene'=>$scene['scene']??'',
@@ -520,6 +523,7 @@ final class StudioWorker
                         // Keep the checked candidate and its warnings when recovery cannot fit all copy.
                     }
                 }
+                PptPlanner::observe($c,$i+1,isset($c['correction']));
                 unset($c['first_layout'],$c['correction']);
                 $c['page_constraints'][$layout['slide']['slide_id']]=$rules;
                 $c['rhythm'][$i+1]=DesignDirector::profile($layout['slide']);
@@ -552,7 +556,8 @@ final class StudioWorker
                 return self::reflow($b,$r,$c);
             case 'proof':
             case 'verify':
-                return self::proof($b,$r,$c);
+                $next=self::proof($b,$r,$c);
+                return $next==='done'?PptPlanner::dispatch($c,($p['review_seconds']??300)-(time()-$c['proof_started'])):$next;
             case 'review':
             case 'assist':
                 if (!empty($p['collaboration'])) {
@@ -575,6 +580,7 @@ final class StudioWorker
         $manual=!empty($c['redesign']);
         $queue=$c['reflow'];
         $sid=$queue[0];
+        if (!$manual&&isset($c['agenda']['review_notes'][$sid])) $c['reflow_note']=$c['agenda']['review_notes'][$sid];
         $slides=$b['document']['slides'];
         $i=array_search($sid,array_column($slides,'slide_id'),true);
         $next=count($queue)>1?'reflow':($c['after_reflow']??'done');
@@ -584,6 +590,10 @@ final class StudioWorker
             return $next;
         };
         if (!$manual&&time()-$c['proof_started']>=($r['policy']['review_seconds']??300)) {
+            if (isset($c['agenda'])) {
+                $c['agenda']['deferred']=array_values(array_unique(array_merge($c['agenda']['deferred']??[],
+                    array_map(static fn($id)=>1+(int)array_search($id,$c['generated'],true),$queue))));
+            }
             unset($c['candidates'],$c['reflow']);
             $c['warnings'][]='已达到审稿时长上限，保留当前版本';
             return 'done';
@@ -784,7 +794,11 @@ final class StudioWorker
         $screens=[];
         foreach ($slides as $slide) $screens[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$slide);
         $guidance="\npage_guidance 是从指定页开始的追加排版要求，不影响之前页面。检查内容重心、阅读顺序、表格和结论的关系，优先去掉无意义的装饰。";
-        $out=self::ask($r,'vision',($verify?VisualCheck::VERIFY:VisualCheck::CHECK).$guidance."\n".DesignDirector::REVIEW,$input,1800,[],[],$screens);
+        try { $out=self::ask($r,'vision',($verify?VisualCheck::VERIFY:VisualCheck::CHECK).$guidance."\n".DesignDirector::REVIEW,$input,1800,[],[],$screens); }
+        catch (InvalidArgumentException $e) {
+            if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
+            $out=[];
+        }
         $note=trim(Deck::text($out['note']??'',800));
         if (is_array($out['rebuild']??null)) $out['changes']??=[];
         if ($note===''||($verify?!is_bool($out['accept']??null):!is_array($out['changes']??null))) {
@@ -806,12 +820,16 @@ final class StudioWorker
                 }
                 if ($queue) {
                     arsort($queue,SORT_NUMERIC);
+                    $long=isset($c['agenda'])&&count($order)>VisualCheck::BATCH;
+                    if ($long) PptPlanner::defer($c,$queue,$note);
                     $queue=array_keys($queue);
                     AgentKernel::record($c['kernel'],'review','redesign',array_map(static fn($id)=>$numbers[array_search($id,array_column($slides,'slide_id'),true)],$queue));
-                    $c['reflow']=$queue;
-                    $c['reflow_note']=$note;
-                    $c['after_reflow']=$next;
-                    $next='reflow';
+                    if (!$long) {
+                        $c['reflow']=$queue;
+                        $c['reflow_note']=$note;
+                        $c['after_reflow']=$next;
+                        $next='reflow';
+                    }
                     // Small repairs on other pages are still subject to a fresh visual check.
                     $skip=[];
                     foreach ($slides as $s) if (in_array($s['slide_id'],$queue,true)) {

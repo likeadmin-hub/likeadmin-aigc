@@ -137,6 +137,7 @@ final class WorkPlan
             $add('proof',$state==='proof'?'active':(!empty($c['audits'])?'done':($end?'stopped':'next')));
             if ($state==='verify') $add('verify','active');
             $ids=array_flip(array_column($book['document']['slides'],'slide_id'));
+            foreach ($c['agenda']['review_queue']??[] as $pending) $add('reflow',$end?'stopped':'next',$pending['page']);
             foreach ($c['reflow']??[] as $j=>$id) if (isset($ids[$id])) {
                 $add($j===0&&$state==='jury'?'jury':'reflow',$j===0&&in_array($state,['reflow','jury'],true)?'active':'next',$ids[$id]+1);
             }

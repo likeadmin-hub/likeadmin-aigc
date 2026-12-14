@@ -42,22 +42,31 @@ final class PptPlanner
         $first=$c['cursor']+1;
         $done=$first>1?range(1,$first-1):[];
         $nodes=$a['nodes'];
+        // A request may refer to the end of a long deck. First satisfy its real prerequisites.
+        // Image slots are created only in publication order so a pause never strands a paid slot.
+        $explicit=[];
+        foreach ($nodes as $n=>$node) {
+            if ($n<$first||isset($a['held'][$n])) continue;
+            foreach (WorkPlan::task($c,$n)['layout_updates']??[] as $note) {
+                if (self::prioritized($note)) $explicit[$n]=true;
+            }
+        }
+        $needed=$explicit;
+        foreach (array_reverse($nodes,true) as $n=>$node) {
+            if (!isset($needed[$n])) continue;
+            foreach ($node['requires'] as $prev) if ($prev>=$first&&!isset($a['held'][$prev])) $needed[$prev]=true;
+        }
         $reasons=[];
         foreach ($nodes as $n=>&$node) {
-            if ($n<$first||$n>$first+2||isset($a['held'][$n])) {unset($nodes[$n]);continue;}
+            if ($n<$first||($n>$first+2&&!isset($needed[$n]))||($n!==$first&&count($a['held'])>=2)||isset($a['held'][$n])) {unset($nodes[$n]);continue;}
             $p=$c['plan'][$n-1];
-            $task=WorkPlan::task($c,$n);
             $reason='sequence';
             // Use the present slide as the visual reference for related pages.
             if (!empty($node['priority'])) $reason='direction';
             if (!empty($p['rows'])) { $node['priority']+=80;$reason='evidence'; }
             elseif (count($p['blocks']??[])>=4) { $node['priority']+=55;$reason='density'; }
-            if (!empty($task['layout_updates'])) {
-                foreach ($task['layout_updates'] as $note) if (preg_match('/优先|先做|先排|先处理|先處理|優先|\bfirst\b|prioriti[sz]e/iu',$note)&&
-                    !preg_match('/(?:不(?:用|要|必|需)?|无须|無須|[别別]|不要再|不再|不用再|don.t|do not)\s*(?:优先|優先|先做|先排|先处理|先處理|prioriti[sz]e)/iu',$note)) {
-                    $node['priority']+=200;$reason='requested';
-                }
-            }
+            if (isset($explicit[$n])) { $node['priority']+=400;$reason='requested'; }
+            elseif (isset($needed[$n])) { $node['priority']+=250;$reason='prerequisite'; }
             if ($n!==$first&&(!empty($c['design']['scenes'][$n])||!empty($c['design']['scenes'][$first]))) {
                 unset($nodes[$n]);continue;
             }
@@ -70,6 +79,34 @@ final class PptPlanner
         if (($a['target']??0)!==$target||($a['reason']??'')!==$why) ++$a['version'];
         $a['target']=$target;
         $a['reason']=$why;
+    }
+
+    private static function prioritized(string $note): bool
+    {
+        return preg_match('/优先|先做|先排|先处理|先處理|優先|\bfirst\b|prioriti[sz]e/iu',$note)&&
+            !preg_match('/(?:不(?:用|要|必|需)?|无须|無須|[别別]|不要再|不再|不用再|don.t|do not)\s*(?:优先|優先|先做|先排|先处理|先處理|prioriti[sz]e)/iu',$note);
+    }
+
+    /** Use failed layouts as a signal for subsequent pages of the same family. */
+    public static function observe(array &$c,int $page,bool $retried): void
+    {
+        if (!isset($c['agenda'])) return;
+        $family=$c['director'][$page]??'';
+        if (!$family) return;
+        $recent=$c['agenda']['attempts'][$family]??[];
+        $recent[]=$retried?1:0;
+        $c['agenda']['attempts'][$family]=array_slice($recent,-3);
+    }
+
+    public static function strategy(array &$c,int $page): string
+    {
+        $family=$c['director'][$page]??'';
+        $strategy=array_sum($c['agenda']['attempts'][$family]??[])>=2?'simplify':'';
+        if (isset($c['agenda'])&&!isset($c['correction'])) {
+            $c['agenda']['strategy']=$strategy;
+            if ($strategy) $c['agenda']['adapted'][$page]=true;
+        }
+        return $strategy;
     }
 
     /** Buffer an ahead-of-order draft inside the run checkpoint. Drain a contiguous prefix atomically. */
@@ -88,7 +125,7 @@ final class PptPlanner
             $c['publish'][]=$a['held'][++$c['cursor']];
             unset($a['held'][$c['cursor']]);
         }
-        unset($a['target']);
+        unset($a['target'],$a['strategy']);
         ++$a['version'];
     }
 
@@ -106,6 +143,7 @@ final class PptPlanner
         arsort($priority,SORT_NUMERIC);
         // Prioritize high-risk batches, but present each set to vision in reading order.
         $c['agenda']['checks']=[];
+        $c['agenda']['review_queue']=[];
         foreach (array_chunk(array_keys($priority),VisualCheck::BATCH) as $batch) {
             sort($batch,SORT_NUMERIC);
             array_push($c['agenda']['checks'],...$batch);
@@ -113,11 +151,47 @@ final class PptPlanner
         ++$c['agenda']['version'];
     }
 
+    /** Defer expensive redesign until every review batch has had a chance to see the deck. */
+    public static function defer(array &$c,array $queue,string $note): void
+    {
+        foreach ($queue as $id=>$cost) {
+            $page=array_search($id,$c['generated'],true);
+            if ($page===false) continue;
+            $c['agenda']['review_queue'][$id]=['page'=>$page+1,'cost'=>$cost,'note'=>$note];
+        }
+        ++$c['agenda']['version'];
+    }
+
+    public static function dispatch(array &$c,int $seconds): string
+    {
+        $pending=$c['agenda']['review_queue']??[];
+        if (!$pending) return 'done';
+        $c['agenda']['review_queue']=[];
+        uasort($pending,static fn($a,$b)=>$b['cost']<=>$a['cost']?:$a['page']<=>$b['page']);
+        // A redesign needs a new layout and a verdict. Keep time for both.
+        $keep=max(0,(int)floor($seconds/24));
+        $c['reflow']=array_slice(array_keys($pending),0,$keep);
+        $skipped=array_column(array_slice($pending,$keep),'page');
+        if ($skipped) {
+            $c['agenda']['deferred']=$skipped;
+            $c['warnings'][]='剩余审稿时间有限，第'.implode('、',$skipped).'页保留原稿，建议复看';
+        }
+        ++$c['agenda']['version'];
+        if (!$c['reflow']) return 'done';
+        $c['agenda']['review_notes']=array_column($pending,'note');
+        $c['agenda']['review_notes']=array_combine(array_keys($pending),$c['agenda']['review_notes']);
+        $c['after_reflow']='done';
+        return 'reflow';
+    }
+
     public static function summary(array $c): ?array
     {
         if (empty($c['agenda'])) return null;
         $a=$c['agenda'];
         return ['version'=>$a['version'],'target'=>$a['target']??0,'reason'=>$a['reason']??'',
+            'strategy'=>$a['strategy']??'','adapted'=>array_keys($a['adapted']??[]),
+            'reviewed'=>array_values(array_unique(array_merge([], ...array_column(array_filter($c['audits']??[],static fn($audit)=>($audit['stage']??'')==='proof'),'pages')))),
+            'pending_review'=>array_column($a['review_queue']??[],'page'),'deferred'=>$a['deferred']??[],
             'held'=>array_keys($a['held']),'trail'=>$a['trail'],'checks'=>$a['checks']??[]];
     }
 }

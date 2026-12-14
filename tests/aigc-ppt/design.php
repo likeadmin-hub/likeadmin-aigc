@@ -488,3 +488,21 @@ $lockedSize=$panel;
 \app\common\service\app\aigc_ppt\StudioCheck::repair($panel);
 check($lockedSize['objects'][2]['fontSize']===36&&$panel['objects'][2]['fontSize']>=40&&$panel['objects'][2]['box'][3]<=116&&
     !ArtDirection::inspect($panel),'grow a small heading inside a backing panel without crossing its subtitle or overriding a size lock');
+
+$deep=['cursor'=>1,'plan'=>array_fill(0,16,[]),'guides'=>[['from'=>2,'instruction'=>'优先排第十四页']]];
+PptPlanner::init($deep,['depends'=>[['page'=>14,'after'=>10]]]);
+foreach ([10=>'prerequisite',14=>'requested',2=>'join'] as $page=>$reason) {
+    PptPlanner::schedule($deep);
+    check(PptPlanner::page($deep)===$page&&$deep['agenda']['reason']===$reason,'resolve a distant request by traversing dependencies '.$page);
+    $deep['append']=['slide_id'=>'s'.$page];PptPlanner::complete($deep);
+}
+check(count($deep['agenda']['held'])===2&&$deep['cursor']===2,'bound the number of unpublished pages even on a long deck');
+$deep['director']=array_fill(1,16,'split');
+PptPlanner::observe($deep,10,true);PptPlanner::observe($deep,14,true);
+check(PptPlanner::strategy($deep,3)==='simplify','change approach after repeated trouble in one family');
+PptPlanner::observe($deep,3,false);PptPlanner::observe($deep,4,false);
+check(PptPlanner::strategy($deep,5)==='','clear the adaptation after successful layouts');
+$deep['generated']=['first','second','third'];
+PptPlanner::defer($deep,['first'=>1],'contrast');PptPlanner::defer($deep,['third'=>30,'second'=>5],'overlap');
+check(PptPlanner::dispatch($deep,49)==='reflow'&&$deep['reflow']===['third','second']&&$deep['agenda']['deferred']===[1]&&
+    $deep['agenda']['review_notes']['third']==='overlap','schedule costly visual revisions across batches by risk and remaining time');

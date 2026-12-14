@@ -340,7 +340,10 @@ final class Projects
             }
         }
         if (empty($run['policy']['aside'])) $context['guides']=WorkPlan::guides($b,$run);
-        if ($state==='compose') PptPlanner::schedule($context);
+        if ($state==='compose') {
+            PptPlanner::schedule($context);
+            PptPlanner::strategy($context,PptPlanner::page($context));
+        }
         $step=(int)$run['step']+1;
         $events=$run['events'];
         $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time(),
