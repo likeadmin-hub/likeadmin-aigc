@@ -840,12 +840,14 @@ final class StudioWorker
             return $next;
         }
         $index=array_column($b['document']['slides'],null,'slide_id');
-        $slides=$numbers=[];
+        $slides=$numbers=$readOnly=[];
         foreach ($ids as $i=>$id) {
-            if (!isset($index[$id])||array_filter($index[$id]['objects'],static fn($o)=>!empty($o['manual_fields'])||!empty($o['locked']))) {
-                $c['warnings'][]='已跳过手工编辑、锁定或移除的第'.($batch[$i]).'页';
+            $access=isset($index[$id])?VisualCheck::access($index[$id]):'skip';
+            if ($access==='skip') {
+                $c['warnings'][]='已跳过手工编辑或移除的第'.($batch[$i]).'页';
                 continue;
             }
+            if ($access==='read'||!empty($c['proof_retry'][$batch[$i]])) $readOnly[$id]=$batch[$i];
             $slides[]=$index[$id];$numbers[]=$batch[$i];
         }
         if (!$slides) return $next;
@@ -860,11 +862,13 @@ final class StudioWorker
             'numbers'=>$numbers,'pages'=>$pages,
             'deck_profiles'=>$c['rhythm']??[],'families'=>$c['director']??[],
             'page_guidance'=>array_map(static fn($g)=>array_diff_key($g,['command'=>1]),$c['guides']??[]),'user_style'=>$b['brief']['style']??'','design_checks'=>array_map(static fn($s)=>DesignReview::signals($s,$c['page_constraints'][$s['slide_id']]??$c['constraints']??[]),$slides)];
+        if ($readOnly) $input['read_only_pages']=array_values($readOnly);
         if ($feedback!=='') $input['previous_rejection']=$feedback;
         if ($verify) $input+=['prior'=>$draft['note'],'changes'=>$draft['changes']];
         $screens=[];
         foreach ($slides as $slide) $screens[]=SlideProof::jpeg($b['tenant_id'],$b['user_id'],$slide);
         $guidance="\npage_guidance 是从指定页开始的追加排版要求，不影响之前页面。检查内容重心、阅读顺序、表格和结论的关系，优先去掉无意义的装饰。";
+        if ($readOnly) $guidance.="\nread_only_pages 只检查并给出意见，不能修改或重排。即使没有修改也要提供非空 note 和空数组 changes。";
         try { $out=self::ask($r,'vision',($verify?VisualCheck::VERIFY:VisualCheck::CHECK).$guidance."\n".DesignDirector::REVIEW,$input,1800,[],[],$screens); }
         catch (InvalidArgumentException $e) {
             if ($e->getMessage()!=='模型未返回可编辑内容，请重试') throw $e;
@@ -873,11 +877,22 @@ final class StudioWorker
         $note=trim(Deck::text($out['note']??'',800));
         if (is_array($out['rebuild']??null)) $out['changes']??=[];
         if ($note===''||($verify?!is_bool($out['accept']??null):!is_array($out['changes']??null))) {
-            $c['warnings'][]='审稿意见格式无效，未改动文稿';
+            if (!$verify&&VisualCheck::retryOpinion($c,$numbers,$offset,$round)) {
+                $c['warnings'][]='第'.implode('、',$numbers).'页审稿意见格式无效，改为只读复核一次';
+                return 'proof';
+            }
+            $c['warnings'][]='第'.implode('、',$numbers).'页审稿意见格式无效，未改动文稿';
             return $next;
         }
         $c['audits'][]=['pages'=>$numbers,'round'=>$round,'note'=>$note,'stage'=>$r['state'],'applied'=>0];
         if (!$verify) {
+            if ($readOnly) {
+                $c['audits'][array_key_last($c['audits'])]['read_only']=array_values($readOnly);
+                foreach ($slides as $i=>$slide)
+                    if (isset($readOnly[$slide['slide_id']])) unset($slides[$i],$numbers[$i]);
+                if (!$slides) return $next;
+                $slides=array_values($slides);$numbers=array_values($numbers);
+            }
             if (!empty($r['policy']['allow_reflow'])) {
                 $targets=array_filter((array)($out['rebuild']??[]),'is_numeric');
                 $queue=[];

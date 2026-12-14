@@ -577,7 +577,7 @@ final class Projects
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt','writing','writing_receipts']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt','writing','writing_receipts','proof_retry']));
                         $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
                         if ($stage==='plan'&&isset($next['writing'])) {
                             // A newly authorized retry may fill exhausted holes, never rewrite accepted pages.
@@ -606,6 +606,7 @@ final class Projects
                         }
                         if (!empty($policy['no_art'])) $next['skip_images']=true;
                         if (!empty($ctx['skip_images'])) $next['skip_images']=true;
+                        if ($stage==='proof') VisualCheck::reopen($next);
                         if ($stage==='compose') PptPlanner::schedule($next);
                     if ($stage==='assist'&&$state==='paused'&&!empty($policy['collaboration'])) {
                             // Steering may narrow an existing authorization but may not silently expand it.

@@ -12,6 +12,53 @@ TEXT;
 对照 user_style 中的用户要求，只复核 numbers 列出的页面和本轮修改。未附上的页面可能正在单独重设计，不能因此拒绝本批。查看重新渲染的每张预览，与前次意见及变更核对。检查对比度、裁切、重叠、文字层级、图像配合和全稿一致性。只有整批修改解决了目标问题且没有引入新的可见问题才允许写回。只输出 JSON {"accept":true或false,"note":"用指定语言简述复核发现"}。不确定时拒绝，保留原稿。
 TEXT;
 
+    /** A lock is permission to inspect existing content, never to edit it. Preserve the
+     * existing opt-out for user-written fields added during the original generation. */
+    public static function access(array $slide): string
+    {
+        $readOnly=false;
+        foreach ($slide['objects'] as $o) {
+            if (array_diff((array)($o['manual_fields']??[]),['locked'])) return 'skip';
+            if (!empty($o['locked'])||!empty($o['manual_fields'])) $readOnly=true;
+        }
+        return $readOnly?'read':'revise';
+    }
+
+    /** The old cursor could pass an invalid opinion without a corresponding proof.
+     * Preserve successfully reviewed pages and give just the gaps one read-only pass. */
+    public static function reopen(array &$c): void
+    {
+        $order=$c['agenda']['checks']??[];
+        $offset=(int)($c['proof_offset']??0);
+        if (!$order||$offset<1||$offset>count($order)) return;
+        $reviewed=[];
+        foreach ($c['audits']??[] as $audit)
+            if (($audit['stage']??'')==='proof') foreach ($audit['pages']??[] as $n) $reviewed[$n]=true;
+        $missing=$kept=[];
+        foreach (array_slice($order,0,$offset) as $n) {
+            if (isset($reviewed[$n])||isset($c['proof_retry'][$n])) $kept[]=$n;
+            else {
+                $missing[]=$n;
+                $c['proof_retry'][$n]=true;
+            }
+        }
+        if (!$missing) return;
+        $c['agenda']['checks']=array_merge($kept,array_slice($order,$offset),$missing);
+        $c['proof_offset']=count($kept);
+        $c['agenda']['version']=1+($c['agenda']['version']??0);
+    }
+
+    /** An invalid paid response may be retried once. That pass consumes the verification
+     * slot. Never add a third call, expand a budget or treat a bad receipt as an audit. */
+    public static function retryOpinion(array &$c,array $pages,int $offset,int $round): bool
+    {
+        if (!$pages||$round!==1||!empty($c['reflow'])) return false;
+        foreach ($pages as $page) if (isset($c['proof_retry'][$page])) return false;
+        foreach ($pages as $page) $c['proof_retry'][$page]=true;
+        $c['proof_offset']=$offset;
+        return true;
+    }
+
     public static function revise(array $slides,array $changes): array
     {
         $eligible=[];

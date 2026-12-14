@@ -784,3 +784,16 @@ foreach ([range(9,16),range(17,24),range(25,30)] as $part) {
 check(WritingBatch::next($batch)===[]&&array_keys($batch['pages'])===range(1,30)&&count($batch['receipts'])===5,'complete all 30 pages once');
 rejects(static function() use($batch){ WritingBatch::absorb($batch,[]); },'do not accept stale writes after completion');
 check(ModelPolicy::estimate($testPolicy+['page_batches'=>true],30,0)['total_user_price']>$full['total_user_price'],'include outline and repeated input in long deck estimate');
+
+$proofTask=['agenda'=>['checks'=>[4,5,6,1,2,3,7,8,9]],'proof_offset'=>6,
+    'audits'=>[['stage'=>'verify','pages'=>[4]],['stage'=>'proof','pages'=>[1,2,3]]]];
+VisualCheck::reopen($proofTask);
+check($proofTask['proof_offset']===3&&$proofTask['agenda']['checks']===[1,2,3,7,8,9,4,5,6],'preserve completed proof, queue receipt gaps after remaining pages');
+$again=$proofTask;
+VisualCheck::reopen($again);
+check($again===$proofTask,'repeated reconciliation cannot expand the work');
+check(!VisualCheck::retryOpinion($again,[4,5,6],6,1),'no third bill for an invalid opinion');
+check(VisualCheck::retryOpinion($again,[7,8,9],3,1)&&!VisualCheck::retryOpinion($again,[7,8,9],3,1),'one read-only fallback per invalid proof');
+check(VisualCheck::access(['objects'=>[['locked'=>true,'manual_fields'=>['locked']],[]]])==='read','inspect a lock without authorizing changes');
+check(VisualCheck::access(['objects'=>[['locked'=>true,'manual_fields'=>['text']]]])==='skip','never upload newly edited copy');
+check(VisualCheck::access(['objects'=>[[]]])==='revise','unlocked draft stays eligible');
