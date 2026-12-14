@@ -55,7 +55,7 @@ final class ArtDirection
             foreach (array_slice((array)($p['blocks']??[]),0,6) as $line) {
                 $line=trim(Deck::text($line,300));
                 if ($line==='') continue;
-                if (!self::supported($line,$facts,$year)&&!($rates&&EvidenceMath::remainder($line,$p['rows'],$rates))) {
+                if (!self::supported($line,$facts,$year)&&!($rates&&EvidenceMath::stageStatement($line,$p['rows'],$rates))) {
                     $line=self::redact($line,$facts,$year);
                 }
                 $line=EvidenceMath::fillCounts($line,$page['title'],$comparisons,$fixed,$pageIndex,$rowCount);
@@ -78,7 +78,7 @@ final class ArtDirection
                         $n=rtrim($n,'%').'%';
                         $rows[$i][$j]=rtrim($n,'%');
                     }
-                    if ($rates&&$i&&$j===count($row)-1) {
+                    if ($rates&&$i&&count($row)>2&&$j===count($row)-1) {
                         $share=rtrim(trim($n),'%').'%';
                         if (in_array($share,$rates[$i]??[],true)) {
                             $rows[$i][$j]=$percent?rtrim($share,'%'):$share;

@@ -679,3 +679,13 @@ foreach ([[0,2,'其他进店总人数'],[0,3,'占未进店比例'],[2,2,119]] as
     $invalid['rows'][$i][$j]=$value;
     check(ArtDirection::evidence([$invalid],$source,1)[0]['rows'][2][3]==='','require exact cohort denominator '.$i.'/'.$j);
 }
+$counts=$funnel;
+$counts['rows']=[['指标','人数（人）'],['进店',120],['成交',36]];
+$counts['blocks']=['30%','每10位进店顾客，约3位成交','每10位进店顾客，约4位成交'];
+$sample=$source.'请展示转化率。';
+$verified=ArtDirection::evidence([$counts,['title'=>'其他','summary'=>'156人，30%成交']],$sample,2);
+check($verified[0]['title']===$counts['title']&&$verified[0]['rows']===$counts['rows']&&$verified[1]['summary']==='[XX]人，[XX]成交',
+    'count-only table does not lose verified conversion or turn its counts into rates');
+check($verified[0]['blocks']===['30%','每10位进店顾客，约3位成交','每[XX]位进店顾客，约[XX]位成交'],'only exact equivalent ratios');
+$counts['rows'][2][1]=35;
+check(str_contains(ArtDirection::evidence([$counts],$sample,1)[0]['title'],'[XX]'),'mismatched count does not unlock conversion');

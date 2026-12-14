@@ -224,10 +224,32 @@ final class EvidenceMath
         return ['rates'=>$rates];
     }
 
-    /** Keep complements bound to the exact last stage, never add them to the global facts. */
-    public static function remainder(string $line,array $rows,array $rates): bool
+    /** The same verified funnel may be drawn with counts alone. Derive the base from
+     * adjacent source stages, never from sorting counts or the model's proposed rate. */
+    private static function countTable(array $rows,string $source,string $facts): ?array
+    {
+        if (count($rows)!==3||count($rows[0])!==2||!str_contains($facts,'转化率')) return null;
+        $first=$rows[1][0]??null;$last=$rows[2][0]??null;
+        if (!in_array($first,['进店','到店','访问','到访'],true)||!in_array($last,['成交','下单','购买','付款'],true)) return null;
+        $empty=['rates'=>[]];
+        if (!preg_match('/(?<!未)'.$first.'\s*[:：]?\s*(\d{1,12})\s*人\s*[,，、]\s*'.$last.'\s*[:：]?\s*(\d{1,12})\s*人(?!次)/u',$source,$m)
+            ||substr_count($source,$first)!==1||substr_count($source,$last)!==1) return $empty;
+        foreach ([1,2] as $i) {
+            if (!is_array($rows[$i])||count($rows[$i])!==2||!is_numeric($rows[$i][1]??null)||(string)$rows[$i][1]!==$m[$i]) return $empty;
+        }
+        // Validate through the same path as a displayed share column; keep the original table intact.
+        $rows[0][]='占'.$first.'比例';
+        $rows[1][]=$rows[2][]='';
+        return self::cohort($rows,$source)??$empty;
+    }
+
+    /** Keep equivalent ratios and complements bound to the verified stages. */
+    public static function stageStatement(string $line,array $rows,array $rates): bool
     {
         if (count($rows)!==3||!isset($rates[1],$rates[2])) return false;
+        if (preg_match('/^每\s*([1-9]\d{0,3})\s*[位人]'.preg_quote($rows[1][0],'/').'(?:顾客|用户)?[，,]?约?\s*(\d{1,4})\s*[位人]'.preg_quote($rows[2][0],'/').'[。.]?$/u',$line,$m)) {
+            return (int)$m[1]*(int)$rows[2][1]===(int)$m[2]*(int)$rows[1][1];
+        }
         $count=(int)$rows[1][1]-(int)$rows[2][1];
         return (bool)preg_match('/^未'.preg_quote($rows[2][0],'/').'\s*[:：]?\s*'.$count.'\s*人[。.]?$/u',$line);
     }
@@ -240,7 +262,7 @@ final class EvidenceMath
             if (!is_array($rows)||count($rows)<3||count($rows)>14||!is_array($rows[0]??null)||count($rows[0])>7) continue;
             $source=$p['evidence']??'';
             if (!is_string($source)||$source===''||!str_contains($facts,$source)) continue;
-            $cohort=self::cohort($rows,$source);
+            $cohort=self::countTable($rows,$source,$facts)??self::cohort($rows,$source);
             if ($cohort!==null) {
                 $cohorts[$page]=$cohort['rates'];
                 continue;
