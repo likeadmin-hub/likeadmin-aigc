@@ -646,3 +646,15 @@ $view=PptAgent::present(['state'=>'compose','context'=>['chat'=>$notes],'events'
 check($view['work']===[1,2]&&$view['active']==='designer'&&array_column($view['history'],'steps')===[1,2]&&!$view['artifact'],'summarize committed steps and preserve real answers');
 $delivered=['context'=>['generated'=>['a'],'chat'=>[['role'=>'assistant','channel'=>'delivery','text'=>'稿件已生成']]],'state'=>'done'];
 check(PptAgent::present($delivered,null)['work']===[]&&PptAgent::present($delivered,['slides'=>['a'],'revision'=>3])['artifact']['revision']===3,'only current artifacts replace completion messages');
+
+$source='周末进店120人，成交36人。';
+$funnel=['title'=>'周末进店转化率为30%','evidence'=>$source,'blocks'=>['30%'],
+    'rows'=>[['指标','人数（人）','占进店人数比例（%）'],['进店','120','100'],['成交','36','30']]];
+$checked=ArtDirection::evidence([$funnel,['title'=>'另一次','summary'=>'156人，30%成交']],$source,2);
+check(empty($checked[0]['missing'])&&$checked[0]['rows']===$funnel['rows']&&$checked[1]['summary']==='[XX]人，[XX]成交',
+    'compact funnel shares use named denominator without sums or cross-page grants');
+foreach ([[0,2,'占其他人数比例（%）'],[1,1,'0'],[2,1,'35'],[2,2,'100']] as [$row,$column,$value]) {
+    $bad=$funnel;$bad['rows'][$row][$column]=$value;
+    $page=ArtDirection::evidence([$bad],$source,1)[0];
+    check(!empty($page['missing'])&&($page['rows'][2][2]??'')==='','compact funnel rejects invalid cell '.$row.'/'.$column);
+}

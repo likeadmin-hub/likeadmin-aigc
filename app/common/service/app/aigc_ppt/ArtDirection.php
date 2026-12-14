@@ -78,7 +78,7 @@ final class ArtDirection
                         $n=rtrim($n,'%').'%';
                         $rows[$i][$j]=rtrim($n,'%');
                     }
-                    if ($rates&&$i&&$j===3) {
+                    if ($rates&&$i&&$j===count($row)-1) {
                         $share=rtrim(trim($n),'%').'%';
                         if (in_array($share,$rates[$i]??[],true)) {
                             $rows[$i][$j]=$percent?rtrim($share,'%'):$share;

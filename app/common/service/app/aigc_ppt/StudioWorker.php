@@ -411,7 +411,7 @@ final class StudioWorker
                     if ($m['role']==='user') $facts.="\n".$m['text'];
                 }
                 $auto=!empty($p['auto_pages']);
-                $instructions=CreativeDirection::WRITE."\n严格保留材料里的时间范围和比较对象，不把上月数据写成本月表现。教学观察要留出预测空间，不主动加没有数据的表格。开场优先给出具体观察，避免“先记住这一点”等空标题。注意区分邀请者与加入者，不要混淆人数和人次。表格页的短句要解释差异、意义或证据边界，不要把每一行数据再抄成一列。相邻环节减少人数相同要写明并列，不要声称某一处减少最多。区分减少人数和减少比例。同一批人的阶段数据不相加，不重复列出相同的分母，未要求比例时只列原始人数。开场只说听众最应记住的判断，后页展开依据。为 plan 的每页加上 intent，按内容关系选择 opening、comparison、sequence、action、statement、evidence 之一。另返回 message，用一两句对用户说明本稿最重要的内容判断和原因，从听众需求出发，不报页数，不复述标题，不承诺未执行的动作，不描述设计参数或思考过程。";
+                $instructions=CreativeDirection::WRITE."\n若由同一人群的不同阶段计算转化率，evidence 保留含分母、分子的连续原文，表格列依次为阶段、人数、首阶段总人数、占首阶段比例。不要把重叠人群相加。严格保留材料里的时间范围和比较对象，不把上月数据写成本月表现。教学观察要留出预测空间，不主动加没有数据的表格。开场优先给出具体观察，避免“先记住这一点”等空标题。注意区分邀请者与加入者，不要混淆人数和人次。表格页的短句要解释差异、意义或证据边界，不要把每一行数据再抄成一列。相邻环节减少人数相同要写明并列，不要声称某一处减少最多。区分减少人数和减少比例。同一批人的阶段数据不相加，不重复列出相同的分母，未要求比例时只列原始人数。开场只说听众最应记住的判断，后页展开依据。为 plan 的每页加上 intent，按内容关系选择 opening、comparison、sequence、action、statement、evidence 之一。另返回 message，用一两句对用户说明本稿最重要的内容判断和原因，从听众需求出发，不报页数，不复述标题，不承诺未执行的动作，不描述设计参数或思考过程。";
                 if (!empty($c['replan'])) $instructions.="\n本轮根据 discussion 最后一条用户要求修订 previous_outline，明确的新要求优先于首次描述。严格遵守本次 pages。额外返回 change_note 字段，用一句话解释合并或调整了哪些信息，不声称已经生成幻灯片。";
                 $out=self::ask($r,'writing',$instructions,[
                     'brief'=>$brief,'pages'=>$count,'auto_pages'=>$auto,'material'=>$facts,'answer'=>$c['answer']??'','current_year'=>(int)date('Y')
