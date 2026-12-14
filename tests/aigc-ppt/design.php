@@ -562,6 +562,21 @@ check(Deck::unresolvedCopy(['objects'=>[['text'=>'本期选书｜【书名待定
 check(CreativeDirection::generatedNotes('仅作观察。不要根据[XX]下结论。下次复盘。')==='仅作观察。下次复盘。'
     &&CreativeDirection::generatedNotes('数字是[XX]。')===''
     &&CreativeDirection::generatedNotes('增长3.5%。')==='增长3.5%。','discard only the unverified speaker sentence and preserve verified material');
+$draft=[['title'=>'社区展，留半小时给老照片','summary'=>'与邻居分享故事','notes'=>'材料未说明作者，保留占位。','visual'=>'作者占位',
+    'blocks'=>['作者｜【作者待定】','请带一张老照片']]];
+$fresh=$draft;
+check(count(CreativeDirection::checkDraft($fresh,'社区展，周四下午三点开始')[1])===2&&$fresh[0]['blocks']===['请带一张老照片']
+    &&$fresh[0]['notes']===''&&$fresh[0]['visual']===''&&$fresh[0]['title']==='社区展，留点时间给老照片','remove optional empty fields and ungrounded invitation duration before layout');
+check(!CreativeDirection::checkDraft($fresh,'社区展，周四下午三点开始'),'draft cleanup is stable on replay');
+foreach (['请做填空模板','活动为半小时，列出作者','保持【作者待定】'] as $material) {
+    $fresh=$draft;
+    check(!CreativeDirection::checkDraft($fresh,$material)&&$fresh===$draft,'retain requested fields and explicit timing');
+}
+foreach ([['作者｜【作者待定】'],['现场分享，作者｜【作者待定】','原有事实'],['作者｜【作者待定】后面有原文','原有事实']] as $blocks) {
+    $fresh=$draft;$fresh[0]['blocks']=$blocks;
+    CreativeDirection::checkDraft($fresh,'活动');
+    check($fresh[0]['blocks']===$blocks,'do not drop meaningful or sole content');
+}
 check(DesignBenchmark::regressions($metrics,$pass,4,1,true)===['overflow','images','coverage','risk_pages'],'gate image coverage and structural regressions');
 check(DesignBenchmark::regressions(array_replace($pass,['overflow'=>null,'max_repeat'=>3,'deferred'=>1]),$pass,4,1,true)===['unmeasured','deferred','repetition'],'unknown measurements or repeated layouts are not a passing comparison');
 check(DesignBenchmark::regressions($pass,['version'=>2],4,0,false)===['incompatible']&&DesignBenchmark::regressions($pass,null,5,0,false)===['incomplete'],'reject dissimilar samples');

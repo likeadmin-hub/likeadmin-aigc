@@ -112,6 +112,41 @@ TEXT;
         return compact('concepts','choice','direction','frames','scenes');
     }
 
+    /** First machine-written outline only. Do not edit a user outline, a revision or a fill-in template. */
+    public static function checkDraft(array &$plan,string $facts): array
+    {
+        if (preg_match('/模板|範本|占位|佔位|待填|留空|填空|\[XX\]|\btemplate\b/iu',$facts)||Deck::hasUnfilledSlot($facts)) return [];
+        $changes=[];
+        foreach ($plan as $i=>&$page) {
+            if (!empty($page['missing'])) $page['notes']=self::generatedNotes($page['notes']);
+            // An invitation to make time for something cannot establish its duration.
+            // Do not modify event times, schedules, numeric requirements or quoted titles.
+            if (!preg_match('/小时|小時|分钟|分鐘|刻钟|时长|时至|点到|點到|\d\s*(?:h|min)\b/iu',$facts)
+                &&!str_contains($facts,$page['title'])) {
+                $page['title']=preg_replace('/(^|[，。！：,]\h*)留(?:出)?(?:半|[一二两三四五六七八九十]+)(?:小时|分钟)(?=给)/u','$1留点时间',$page['title'],-1,$count);
+                if ($count) $changes[$i+1][]='省去了没有依据的时长';
+            }
+            // Omit only empty label/value pairs added by the writer. Keep requests for
+            // specific fields, mixed factual sentences, and the last substance of a page.
+            $kept=[];
+            foreach ($page['blocks'] as $line) {
+                if (Deck::hasUnfilledSlot($line)&&preg_match('/^([^｜|：:【\[\n]{1,16})[｜|：:]\h*[【\[]([^】\]\n]+)[】\]]$/u',$line,$match)) {
+                    $field=trim(preg_replace('/(?:待定|待填|待补|待确认)$/u','',$match[2]));
+                    if ($field!==''&&$field!==$match[2]&&!str_contains($facts,trim($match[1]))&&!str_contains($facts,$field)) continue;
+                }
+                $kept[]=$line;
+            }
+            if ($kept&&count($kept)<count($page['blocks'])&&$page['summary']!==''&&!Deck::hasUnfilledSlot(implode("\n",$kept))) {
+                $page['blocks']=$kept;
+                if (str_contains($page['visual'],'占位')) $page['visual']='';
+                if (preg_match('/^(?:材料|资料)[^。！？\n]*占位[^。！？\n]*。?$/u',$page['notes'])) $page['notes']='';
+                $changes[$i+1][]='省去了资料中没有的空白字段';
+            }
+        }
+        unset($page);
+        return $changes;
+    }
+
     /** Drop an unverifiable statement from a generated speaker script as a unit.
      * Do not guess a number, remove visible slide copy, or modify an approved draft. */
     public static function generatedNotes(string $text): string

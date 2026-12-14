@@ -419,11 +419,9 @@ final class StudioWorker
                 $raw=$out['plan']??[];
                 if (!is_array($raw)||!$raw||count($raw)>$count) throw new InvalidArgumentException('请检查生成的大纲页数');
                 $c['plan']=ArtDirection::evidence($raw,$facts,$auto?count($raw):$count,(int)date('Y'));
-                foreach ($c['plan'] as $i=>$draft) {
-                    // Keep the evidence warning, and never delete a sentence from supplied notes.
-                    if (!empty($draft['missing'])&&!str_contains($facts,'[XX]')&&empty($c['replan'])&&empty($c['active_update'])) {
-                        $c['plan'][$i]['notes']=CreativeDirection::generatedNotes($draft['notes']);
-                    }
+                if (empty($c['replan'])&&empty($c['active_update'])) {
+                    foreach (CreativeDirection::checkDraft($c['plan'],$facts) as $pageNumber=>$fixes)
+                        $c['warnings'][]='第'.$pageNumber.'页'.implode('，',$fixes).'。';
                 }
                 if (empty($c['replan'])&&empty($c['answer'])&&empty($c['active_update'])) {
                     CreativeDirection::bindChart($c['plan'],$brief['prompt']??'');

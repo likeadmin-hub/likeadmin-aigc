@@ -20,9 +20,13 @@ final class Deck
         $copy=implode("\n",$parts);
         $risks=[];
         if (str_contains($copy,'[XX]')) $risks[]='正文、表格或备注有待核实的数字';
-        if (preg_match('/[【\[][^】\]\n]{0,32}(?:待定|待填|待补|待補|待确认|待確認|TBD|TODO)[^】\]\n]{0,32}[】\]]/iu',$copy))
-            $risks[]='存在待填写的占位内容';
+        if (self::hasUnfilledSlot($copy)) $risks[]='存在待填写的占位内容';
         return $risks;
+    }
+
+    public static function hasUnfilledSlot(string $copy): bool
+    {
+        return (bool)preg_match('/[【\[][^】\]\n]{0,32}(?:待定|待填|待补|待補|待确认|待確認|TBD|TODO)[^】\]\n]{0,32}[】\]]/iu',$copy);
     }
     public const SHAPES=['ellipse','triangle','rtTriangle','diamond','parallelogram','hexagon','chevron'];
     private const FIELDS=['points','geometry','box','text','color','fill','fontSize','font','bold','italic','align','rotation','radius','asset_id','crop','fit','rows','chart','group','locked','name','opacity','source'];
