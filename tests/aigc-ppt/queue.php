@@ -623,7 +623,7 @@ foreach (['receipt'=>1,'working'=>time(),'redesign'=>true,'generated'=>['x']] as
     expectTurn(!\app\common\service\app\aigc_ppt\StudioCheck::canFinishReview($b,$run,[$field=>$value]+$draftContext),'local review finish excludes '.$field);
 }
 
-$main=sendCommand($t,$u,$v,'collaborate',['pages'=>1,'images'=>0,'selected'=>[],'instruction'=>'评价这页的构图','read_only'=>true],true);
+$main=sendCommand($t,$u,$v,'collaborate',['pages'=>1,'images'=>0,'slide_id'=>$doc['slides'][0]['slide_id'],'instruction'=>'评价这页的构图','read_only'=>true],true);
 $question=['project_id'=>$main['id'],'run_id'=>$main['run_id'],'expected_state'=>'assist','action'=>'ask_live',
     'command_id'=>Deck::id(),'base_revision'=>$main['revision'],'pages'=>1,'images'=>0,'instruction'=>'为什么要用两栏？'];
 $question['quote_id']=Projects::quote($t,$u,$question)['quote_id'];
