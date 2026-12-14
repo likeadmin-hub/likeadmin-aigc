@@ -92,4 +92,3 @@ $both[1]['checks']['subject_match']=false;
 $results=AgentEvidence::report($both);
 check(!$results['auto']['gate']&&$results['selected']['gate'],'do not pool automatic and explicitly selected samples');
 check(AgentEvidence::report([])['auto']['gate']===null,'no observations cannot pass');
-

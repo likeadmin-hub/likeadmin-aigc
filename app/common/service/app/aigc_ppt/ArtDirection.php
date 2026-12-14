@@ -112,6 +112,15 @@ final class ArtDirection
         }
         return $pages;
     }
+    // Treat the hour and minute as one fact. A headcount of 30 cannot justify 19:30.
+    private const CLOCK='(?<![\d.:：])(?:[01]?\d|2[0-3])\h*(?:[:：]\h*[0-5]\d(?![\d:：])|[点时](?:整|半|[0-5]?\d分)?(?![\d半整分钟]))';
+
+    private static function clockKey(string $clock): string
+    {
+        preg_match_all('/\d+/',$clock,$n);
+        return sprintf('%02d:%02d',(int)$n[0][0],str_contains($clock,'半')?30:(int)($n[0][1]??0));
+    }
+
     private static function redact(string $text,string $facts,?int $year): string
     {
         // An optional discussion prompt can be expressed without a quantity.
@@ -122,12 +131,17 @@ final class ArtDirection
                 if (str_contains($facts,trim($m[2]).$m[3])||self::supported($m[2],$facts,$year)) return $m[0];
                 return $m[1].$m[3];
             },$text);
-        return preg_replace_callback('/(?<![\d.])[-+]?\d+(?:[,.]\d+)*(?:\h*(?:个百分点|個百分點|[%％])|\h+percentage points?)?(?:年度|年)?/u',
+        return preg_replace_callback('/'.self::CLOCK.'|(?<![\d.])[-+]?\d+(?:[,.]\d+)*(?:\h*(?:个百分点|個百分點|[%％])|\h+percentage points?)?(?:年度|年)?/u',
             static fn($m)=>self::supported($m[0],$facts,$year)?$m[0]:'[XX]',$text);
     }
 
     public static function supported(string $value,string $facts,?int $year=null): bool
     {
+        if (preg_match_all('/'.self::CLOCK.'/u',$value,$times)) {
+            preg_match_all('/'.self::CLOCK.'/u',$facts,$source);
+            if (array_diff(array_map(self::class.'::clockKey',$times[0]),array_map(self::class.'::clockKey',$source[0]))) return false;
+            $value=preg_replace('/'.self::CLOCK.'/u',' ',$value);
+        }
         // A typographic gap is not a unit conversion. Keep a percentage, a
         // percentage-point difference and a bare count in separate evidence sets.
         [$value,$facts]=preg_replace(['/(?<=\d)\h+(?=个百分点|個百分點|[%％])/u','/(?<=\d)\h+(?=percentage points?)/u','/％/u'],

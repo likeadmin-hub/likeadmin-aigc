@@ -46,3 +46,14 @@ foreach(['running','failed','canceled','delivered'] as $stage) {
     $s=AgentTask::snapshot($root,['state'=>$stage,'artifact_id'=>12,'revision'=>5,'verified_revision'=>5]);
     expectTask($s['state']===$stage,'secondary adapter '.$stage);
 }
+
+use app\common\service\app\aigc_ppt\ArtDirection;
+foreach (['ArtDirection','Deck','EvidenceMath','CreativeDirection'] as $class) require_once $src.'app/aigc_ppt/'.$class.'.php';
+$facts='周五19点在二楼阅览室，限30人。';
+foreach (['周五 19:00','19：00','19点整','19时'] as $time) expectTask(ArtDirection::supported($time,$facts),'equivalent clock '.$time);
+foreach (['19:30','19点半','19:00 赚取99元','19:00 00人','19:30 30人'] as $copy) expectTask(!ArtDirection::supported($copy,$facts),'no invented minute or additional claim');
+expectTask(!ArtDirection::supported('19:00','19点半开始，00人'),'reject unsupported full hour');
+$plan=ArtDirection::evidence([['title'=>'夜读','summary'=>'19:00 到场','notes'=>'19:00 绝不超过 99人','blocks'=>['周五 19:00','19:30'],
+    'rows'=>[['活动','时间'],['夜读','19:00'],['讨论','19:30']]]],$facts,1)[0];
+expectTask($plan['blocks']===['周五 19:00','[XX]']&&str_contains($plan['notes'],'19:00')&&str_contains($plan['notes'],'[XX]'),'keep sourced time during partial redaction');
+expectTask($plan['rows'][1][1]==='19:00'&&$plan['rows'][2][1]===''&&!empty($plan['missing']),'validate table times with the same evidence');
