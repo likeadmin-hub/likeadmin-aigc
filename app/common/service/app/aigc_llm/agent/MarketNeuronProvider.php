@@ -67,6 +67,9 @@ final class MarketNeuronProvider implements AIProviderInterface
             $result=self::visibleResult(($this->transport)($request));
         }
         $calls=[];
+        if (isset($result['tool_calls']) && (!is_array($result['tool_calls']) || !array_is_list($result['tool_calls']))) {
+            throw new \RuntimeException('模型返回了无效的工具调用。');
+        }
         if (!empty($result['tool_calls']) && !empty($result['_responses_output'])) {
             $key = self::toolHistoryKey($result['tool_calls']);
             $this->responsesHistory[$key] = $result['_responses_output'];
@@ -75,9 +78,12 @@ final class MarketNeuronProvider implements AIProviderInterface
             $arguments=$call['function']['arguments']??'{}';
             if (is_string($arguments)) $arguments=json_decode($arguments,true,32,JSON_THROW_ON_ERROR);
             if (!is_array($arguments)) throw new \RuntimeException('模型返回了无效工具参数');
-            $id=(string)($call['id']??'');
-            if ($id==='') throw new \RuntimeException('模型未返回工具调用标识');
-            $calls[]=new ToolCall((string)($call['function']['name']??''),$id,$arguments);
+            $id=$call['id']??null;
+            $name=$call['function']['name']??null;
+            if (!is_string($id)||trim($id)===''||!is_string($name)||trim($name)==='') {
+                throw new \RuntimeException('模型未返回工具调用标识');
+            }
+            $calls[]=new ToolCall($name,$id,$arguments);
         }
         $message=$calls ? new ToolCallMessage((string)($result['content']??''),$calls) : new AssistantMessage((string)($result['content']??''));
         $usage=(array)($result['usage']??[]);

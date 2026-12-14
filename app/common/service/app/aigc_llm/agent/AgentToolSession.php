@@ -21,10 +21,8 @@ final class AgentToolSession
                 'read'=>in_array($name,['read_session_context','read_presentation','read_long_asset','find_creation_tools','describe_creation_tool'],true),
                 'limit'=>$tool->getMaxRuns()??4,
                 'reusable'=>in_array($name,['plan_creation','create_document','plan_creation_followups'],true),
+                'validate'=>$tool->validateCall(...),
                 'invoke'=>static function(array $args)use($tool,$name): array {
-                    if (array_keys($args)!==['payload']||!is_array($args['payload'])) {
-                        return ['error'=>'需要使用 payload 对象传递本次工具参数。'];
-                    }
                     $result=$tool($args['payload']);
                     if ($result->isError()) return ['error'=>(string)$result];
                     return ['result'=>$result,'pending'=>$name==='read_long_asset'&&(AgentStore::json((string)$result)['status']??'')==='pending'];

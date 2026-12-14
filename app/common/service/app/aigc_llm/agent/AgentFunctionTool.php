@@ -15,6 +15,20 @@ final class AgentFunctionTool extends Tool
     {
         return ['type'=>'object','properties'=>['payload'=>$this->schema],'required'=>['payload'],'additionalProperties'=>false];
     }
+    /** Schema-only pass. Never run the handler while validating a batch. */
+    public function validateCall(array $arguments): ?string
+    {
+        if (array_keys($arguments)!==['payload'] || !is_array($arguments['payload'])) {
+            return '需要使用 payload 对象传递本次工具参数。';
+        }
+        try {
+            \app\common\service\open_platform\OpenSchema::validateRequest($arguments['payload'],$this->schema,false);
+            return null;
+        } catch (\InvalidArgumentException|\app\common\service\open_platform\OpenException $error) {
+            return $error->getMessage();
+        }
+    }
+
     public function __invoke(array|\stdClass $payload): ToolOutput
     {
         try{

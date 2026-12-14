@@ -36,91 +36,36 @@ final class AgentRuntime
         return $choice;
     }
 
-    /** Map arguments are unordered, list positions and scalar types are
-     * significant. Only tools explicitly promising a stable receipt opt in. */
-    private static function canonical(array $input): array
-    {
-        if (!array_is_list($input)) ksort($input,SORT_STRING);
-        foreach ($input as $key=>$value) if (is_array($value)) $input[$key]=self::canonical($value);
-        return $input;
-    }
-
     /**
      * Model and tools exchange correlated receipts through a transport adapter.
      * The application controls registration, metering and the atomic seal before
      * a write. Pending readers yield to their durable worker without inventing
      * a completion message or consuming another inference.
      *
-     * @param array<string,array{limit:int,read:bool,invoke:callable,reusable?:bool}> $tools
+     * @param array<string,array{limit:int,read:bool,invoke:callable,reusable?:bool,validate?:callable}> $tools
      * @param callable():array $model Returns text and a list of id/name/input calls.
      * @param callable(array):void $observe Appends one complete batch of receipts.
      * @param callable(bool):void $checkpoint Throws on cancellation or a newer goal.
      */
     public static function runTools(array $tools,callable $model,callable $observe,callable $checkpoint): string
     {
-        $seen=[];$counts=[];$saved=[];$repeated=[];
-        for ($round=0;$round<24;$round++) {
+        $ledger = new ToolCallLedger($tools);
+        for ($round=0; $round<24; $round++) {
             $checkpoint(false);
-            $turn=$model();
-            $calls=$turn['calls'];
-            if (!$calls) {
+            $turn = $model();
+            if (!is_array($turn['calls']??null)) {
+                throw new InvalidArgumentException('本次模型返回不完整，已停止后续操作。');
+            }
+            if (!$turn['calls']) {
+                if (!is_string($turn['text']??null) || (trim($turn['text'])==='' && !$ledger->hasEffect())) {
+                    throw new InvalidArgumentException('未收到有效的正式回复，已停止后续操作。');
+                }
                 $checkpoint(true);
                 return $turn['text'];
             }
-            // Validate the entire batch before running any of its tools.
-            if (!array_is_list($calls)||count($calls)>16) throw new InvalidArgumentException('单轮工具调用过多。');
-            $hasRead=false;$keys=[];$batch=[];
-            foreach ($calls as $call) {
-                $id=$call['id'];$name=$call['name'];
-                if (!is_string($id)||$id===''||isset($seen[$id])||!isset($tools[$name])||!is_array($call['input'])) {
-                    throw new InvalidArgumentException('工具调用重复或超出本轮允许的范围。');
-                }
-                $seen[$id]=true;
-                $hasRead=$hasRead||$tools[$name]['read'];
-                if (!$tools[$name]['read']&&!empty($tools[$name]['reusable'])) {
-                    $key=hash('sha256',serialize([$name,self::canonical($call['input'])]));
-                    $keys[$id]=$key;
-                    if (isset($saved[$key])||isset($batch[$key])) {
-                        if (isset($repeated[$key])) throw new InvalidArgumentException('该操作已完成，请使用已有结果。');
-                        $repeated[$key]=true;
-                        continue;
-                    }
-                    $batch[$key]=true;
-                }
-                $counts[$name]=($counts[$name]??0)+1;
-                if ($counts[$name]>$tools[$name]['limit']) throw new InvalidArgumentException('已达到本轮工具调用上限。');
-            }
-            $results=[];$pending=false;$failed=false;
-            foreach ($calls as $call) {
-                $tool=$tools[$call['name']];
-                // Calls in one model output cannot depend on a receipt that
-                // did not yet exist, regardless of their serialization order.
-                if (!$tool['read']&&$hasRead) {
-                    $results[$call['id']]=['error'=>'本批只读取资料。请先使用读取结果，再单独提交需要保存的操作。'];
-                    continue;
-                }
-                if (!$tool['read']&&$failed) {
-                    $results[$call['id']]=['error'=>'同批操作未完成，本次操作未执行，请依据已有结果调整。'];
-                    continue;
-                }
-                $checkpoint(!$tool['read']);
-                // A model may restate the same write with a fresh call ID.
-                // Return its real receipt once, never replay the side effect.
-                $key=$keys[$call['id']]??null;
-                if ($key!==null&&isset($saved[$key])) {
-                    $results[$call['id']]=$saved[$key];
-                    continue;
-                }
-                $receipt=$tool['invoke']($call['input']);
-                if ($key!==null&&isset($receipt['result'])&&!isset($receipt['error'])&&empty($receipt['pending'])) {
-                    $saved[$key]=$receipt;
-                }
-                $results[$call['id']]=$receipt;
-                $pending=$pending||!empty($receipt['pending']);
-                $failed=$failed||isset($receipt['error']);
-            }
-            if ($pending) return '';
-            $observe($results);
+            $receipts = $ledger->dispatch($turn['calls'],$checkpoint);
+            if ($receipts===null) return '';
+            $observe($receipts);
         }
         throw new InvalidArgumentException('本轮已达到执行上限，请缩小处理范围后继续。');
     }
