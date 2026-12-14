@@ -107,12 +107,24 @@ final class AgentPresentation
                 ||AgentStore::owner('step',$t,$u)->where('run_id',$row['id'])->count()) throw new InvalidArgumentException('本轮无法追加演示文稿');
             $prefs=AgentStore::json($row['preferences']);
             if (!isset($prefs[self::KEY])) {
-                $prefs[self::KEY]=$data+($prefs['_ppt_options']??[])+['key'=>'home_ppt_'.bin2hex(random_bytes(20))];
+                $prefs[self::KEY]=$data+['key'=>'home_ppt_'.bin2hex(random_bytes(20))];
                 AgentStore::update($row,['preferences'=>AgentStore::encode($prefs)]);
             }
             $saved=$prefs[self::KEY];
             return ['title'=>$saved['title'],'pages'=>$saved['pages'],'instruction'=>'仅用一句话说明内容安排。会话卡显示报价，用户在卡片确认后才开始制作。'];
         });
+    }
+
+    // Submission settings belong to the immutable request. A running worker
+    // from before the UI upgrade can still write a v1 proposal without them.
+    private static function plan(array $run): array
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        $plan=$prefs[self::KEY];
+        $options=$prefs['_ppt_options']??[];
+        if (!empty($options['pages'])) $plan['pages']=$options['pages'];
+        if (!empty($options['review_plan'])) $plan['review_plan']=true;
+        return $plan+array_intersect_key($options,array_flip(['template','asset_ids','style']));
     }
 
     public static function prepared(array $run): bool
@@ -148,7 +160,7 @@ final class AgentPresentation
     public static function view(array $run): ?array
     {
         if ($run['status']!=='success'||!self::prepared($run)||!self::eligible($run)) return null;
-        $plan=AgentStore::json($run['preferences'])[self::KEY];
+        $plan=self::plan($run);
         // An unavailable optional studio must not break retrieval of the parent chat.
         try {
             if (AppAccessService::assertTenantCanUse((int)$run['tenant_id'],'aigc_ppt',(int)$run['user_id'],true,false)) return null;
@@ -185,7 +197,7 @@ final class AgentPresentation
             if (!$session||!$current||$current['status']!=='success'||$current['cancel_requested']||!self::eligible($current)
                 ||!self::prepared($current)||AgentStore::owner('step',$t,$u)->where('run_id',$id)->count())
                 throw new InvalidArgumentException('当前会话没有可确认的文稿');
-            $plan=AgentStore::json($current['preferences'])[self::KEY];
+            $plan=self::plan($current);
             $book=self::book($current,$plan);
             if ($book) {
                 if (!empty($book['delete_time'])) throw new InvalidArgumentException('项目不存在或无权访问');

@@ -700,6 +700,8 @@ AgentStore::update($parent,['status'=>'success']);
 $deny(fn()=>AgentPresentation::dispatch($t,$u+1,$input,false),'another user cannot quote');
 $deny(fn()=>AgentPresentation::dispatch($t+1,$u,$input,false),'another tenant cannot quote');
 $deny(fn()=>AgentPresentation::dispatch($t,$u,$input+['prompt'=>'changed'],false),'client cannot override the prompt');
+$proposal=AgentPresentation::view(AgentStore::run($t,$u,91));
+expectTurn($proposal['template']==='report'&&$proposal['source_count']===1&&!isset($proposal['asset_ids']),'legacy worker proposal uses original settings without exposing file IDs');
 $quote=AgentPresentation::dispatch($t,$u,$input,false);
 expectTurn($quote['images']===0&&$quote['pages']===2&&count(NoCharge::$jobs)===$count,'PPT proposal uses original image constraint and queues nothing');
 $deny(fn()=>AgentPresentation::dispatch($t,$u,$input+['quote_id'=>str_repeat('a',32)],true),'reject a stale quote');
