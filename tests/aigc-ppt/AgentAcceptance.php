@@ -6,6 +6,20 @@ final class AgentAcceptance
 {
     private const GOALS=['consult','answer','slides','image','video','read','switch','decline'];
 
+    /** Measuring the canvas or editing later must not extend the user's wait for the first draft. */
+    public static function firstDelivery(array $events,int $start): ?array
+    {
+        $timeline=[];
+        foreach ($events as $event) {
+            if (!isset($event['stage'],$event['time'])||$event['time']<$start) continue;
+            $seconds=(int)$event['time']-$start;
+            $timeline[]=['stage'=>$event['stage'],'seconds'=>$seconds,'pages'=>(int)($event['pages']??0)];
+            if ($event['stage']==='done'&&!empty($event['revision']))
+                return ['seconds'=>$seconds,'revision'=>(int)$event['revision'],'timeline'=>$timeline];
+        }
+        return null;
+    }
+
     /** Bind an entire versioned suite before observing results. Never silently skip failures. */
     public static function pilot(array $ids): array
     {
@@ -47,6 +61,7 @@ final class AgentAcceptance
             if (!empty($spec['delivery'])) {
                 $checks['delivered']=$obs['project']&&$obs['project']['state']==='done'&&$obs['project']['slides']>0;
                 $checks['complete_data']=$checks['delivered']&&!$obs['project']['missing'];
+                $checks['first_draft']=$checks['delivered']&&($obs['project']['original_missing']??null)===false;
             }
         }
         if (isset($spec['tool'])) $checks['tool']=$obs['tool']===$spec['tool'];

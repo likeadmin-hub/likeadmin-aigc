@@ -14,6 +14,13 @@ foreach (['plan'=>[1],'steps'=>[1],'artifacts'=>1,'project'=>[1]] as $key=>$bad)
 check(!$grade(['tasks'=>[2,2]])['single_execution']&&!$grade(['requests'=>2])['single_run'],'reject duplicate tasks or request records');
 check(!$grade(['events'=>['run.started']])['progress_trace'],'reject incomplete trace');
 check(!$grade(['model_calls'=>0])['metered'],'unmetered sample is not proof');
+$done=['stage'=>'done','time'=>130,'revision'=>2,'pages'=>2];
+$first=AgentAcceptance::firstDelivery([$done,['time'=>920,'revision'=>3]+$done],100);
+check($first['seconds']===30&&$first['revision']===2&&count($first['timeline'])===1,'ignore late measurements and subsequent edits');
+check(AgentAcceptance::firstDelivery([['stage'=>'compose']+$done],100)===null,'unfinished projects have no delivery time');
+$edited=['state'=>'done','slides'=>2,'missing'=>false,'original_missing'=>true];
+$checks=AgentAcceptance::grade(['goal'=>'slides','delivery'=>true],['project'=>$edited]+$obs);
+check(!$checks['first_draft']&&$checks['complete_data'],'editing a project does not clear first-draft failures');
 $decline=['goal'=>'decline','contains'=>['unsupported'],'preflight'=>true];
 $guard=['events'=>['run.started','plan.unsupported','run.completed'],'model_calls'=>0,'reply'=>'unsupported']+$obs;
 check(!in_array(false,AgentAcceptance::grade($decline,$guard),true),'only a recorded preflight can pass without a model receipt');

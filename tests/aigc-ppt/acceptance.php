@@ -60,8 +60,17 @@ try {
                     if (Deck::unresolvedCopy($page)) $missing=true;
                     foreach ($page['objects'] as $o) if ($o['kind']==='image') $images++;
                 }
+                $delivery=AgentAcceptance::firstDelivery(Store::json($r['events']),(int)$r['create_time']);
+                $originalMissing=null;
+                if ($delivery) {
+                    $first=Db::name(Projects::CHANGE)->where($owner+['project_id'=>$b['id'],'revision'=>$delivery['revision']])
+                        ->whereNotNull('document')->order('id')->value('document');
+                    $initial=Store::json($first)['slides']??[];
+                    if ($initial) $originalMissing=(bool)array_filter($initial,[Deck::class,'unresolvedCopy']);
+                }
                 $project=['state'=>$r['state'],'slides'=>count($slides),'images'=>$images,'revision'=>(int)$b['revision'],
-                    'seconds'=>max(0,$r['update_time']-$r['create_time']),'missing'=>$missing];
+                    'seconds'=>$delivery['seconds']??null,'timeline'=>$delivery['timeline']??[],
+                    'original_revision'=>$delivery['revision']??null,'original_missing'=>$originalMissing,'missing'=>$missing];
                 $actual['pages']=count($slides);$actual['images']=$images;
             }
         } elseif ($steps) {
