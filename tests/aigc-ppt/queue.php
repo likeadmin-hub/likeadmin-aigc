@@ -5,7 +5,7 @@ declare(strict_types=1);
 if (PHP_SAPI!=='cli' || !in_array('--local-temp-tables',$argv,true)) exit(2);
 use think\facade\Db;
 use app\common\service\app\aigc_ppt\{Projects,ModelPolicy,StudioWorker,Deck};
-use app\common\service\app\aigc_llm\agent\{AgentPresentation,AgentStore,AgentWorkspaceScope};
+use app\common\service\app\aigc_llm\agent\{AgentPresentation,AgentStore,AgentWorkspaceScope,AgentGuidance};
 chdir(dirname(__DIR__,2));
 require 'runtime-loader.php';
 (new AigcRuntimeApp(getcwd()))->initialize();
@@ -664,7 +664,10 @@ catch(InvalidArgumentException) { expectTurn(true,'do not reroute ordinary colla
 class PresentationChatConfig { public static function config(int $t):array { return ['status'=>1]; } }
 if(!class_alias(PresentationChatConfig::class,'app\common\service\app\aigc_llm\AigcLlmService')) throw new RuntimeException('Unable to isolate chat configuration');
 Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_session (id INT PRIMARY KEY,tenant_id INT,user_id INT,workspace_key VARCHAR(50),delete_time INT DEFAULT 0)");
-Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_run (id INT PRIMARY KEY,tenant_id INT,user_id INT,session_id INT,content TEXT,preferences TEXT,attachments TEXT,status VARCHAR(30),lease_token VARCHAR(40),cancel_requested INT,update_time INT DEFAULT 0)");
+Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_run (id INT PRIMARY KEY,tenant_id INT,user_id INT,session_id INT,content TEXT,preferences TEXT,attachments TEXT,status VARCHAR(30),lease_token VARCHAR(40),cancel_requested INT,update_time INT DEFAULT 0,phase VARCHAR(30),message_id INT,reply TEXT,lease_until INT,next_run_time INT)");
+Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_event (id INT AUTO_INCREMENT PRIMARY KEY,tenant_id INT,user_id INT,run_id INT,event_type VARCHAR(60),payload TEXT,create_time INT)");
+Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_message (id INT PRIMARY KEY,tenant_id INT,user_id INT,session_id INT,role VARCHAR(20),parent_user_message_id INT,content TEXT,delete_time INT DEFAULT 0,update_time INT)");
+Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_sensitive_word (tenant_id INT,status INT,word VARCHAR(80),delete_time INT DEFAULT 0)");
 Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_step (id INT,tenant_id INT,user_id INT,run_id INT)");
 $home=['tenant_id'=>$t,'user_id'=>$u];
 Db::name('aigc_llm_session')->insert($home+['id'=>71,'workspace_key'=>'home']);
@@ -726,5 +729,34 @@ AgentPresentation::prepare(['id'=>92]+$parent,$args);
 AgentStore::update(['id'=>92]+$parent,['status'=>'success']);
 AgentStore::table('run')->insert(['id'=>93]+$parent);
 $deny(fn()=>AgentPresentation::dispatch($t,$u,['agent_run_id'=>92],false),'cannot charge an obsolete unsubmitted proposal');
+// Exercise the real lock, immutable request, stale completion and duplicate delivery boundaries.
+$agentPrefs=['_allow_guide'=>true,'_ppt_client'=>true,'_turn'=>['id'=>'image','output'=>'aigc_image'],'mode'=>'auto'];
+$active=['id'=>95,'message_id'=>82,'phase'=>'chat','preferences'=>Deck::encode($agentPrefs)]+$parent;
+AgentStore::table('run')->insert($active);
+foreach ([81=>'user',82=>'assistant'] as $id=>$role)
+    Db::name('aigc_llm_message')->insert($home+['id'=>$id,'session_id'=>71,'role'=>$role,'parent_user_message_id'=>81]);
+$edit=['run_id'=>95,'session_id'=>71,'content'=>'只写海报标题，暂时别出图','request_id'=>'pilot_revision_12345'];
+expectTurn(AgentGuidance::view($active)===['can_guide'=>true],'planning accepts a correction');
+$deny(fn()=>AgentGuidance::request($t,$u,['session_id'=>72]+$edit),'reject a different session');
+$deny(fn()=>AgentGuidance::request($t,$u+1,$edit),'reject a different owner');
+Db::name('aigc_llm_sensitive_word')->insert(['tenant_id'=>$t,'status'=>1,'word'=>'blocked-phrase']);
+$deny(fn()=>AgentGuidance::request($t,$u,['content'=>'blocked-phrase']+$edit),'guidance uses the same sensitive word policy');
+AgentGuidance::request($t,$u,$edit);
+AgentGuidance::request($t,$u,$edit);
+expectTurn(AgentGuidance::view($active)===['guide_pending'=>true]&&AgentStore::table('event')->where('run_id',95)->count()===1,'one correction on repeated delivery');
+$deny(fn()=>AgentGuidance::request($t,$u,['content'=>'重复指令']+$edit),'reject changed correction payload');
+$deny(fn()=>AgentGuidance::handoff(['lease_token'=>'old']+$active,true),'old worker cannot apply a correction');
+expectTurn(AgentGuidance::handoff($active,true),'discard old action before first tool');
+$revised=AgentStore::run($t,$u,95);
+$settings=AgentStore::json($revised['preferences']);
+expectTurn($revised['status']==='queued'&&$revised['lease_token']===''&&$settings['mode']==='ask'&&$settings['_turn']===$agentPrefs['_turn']
+    &&str_ends_with($revised['content'],$edit['content'])&&Db::name('aigc_llm_message')->where('id',81)->value('content')===$revised['content'],'retain original turn, selected tool and amended goal with automatic generation disabled');
+AgentGuidance::request($t,$u,$edit);
+expectTurn(!AgentGuidance::handoff($revised,true)&&AgentStore::table('event')->where('run_id',95)->count()===2,'one replan even after reconnect');
+$sealed=['id'=>96]+$active;
+AgentStore::table('run')->insert($sealed);
+expectTurn(!AgentGuidance::handoff($sealed,true)&&!AgentGuidance::view($sealed),'first tool decision closes the adjustment window');
+$deny(fn()=>AgentGuidance::request($t,$u,['run_id'=>96]+$edit),'never replace a committed tool decision');
+expectTurn(!AgentGuidance::view(['cancel_requested'=>1]+$active)&&!AgentGuidance::view(['status'=>'success']+$active),'stop and terminal states cannot be amended');
 Db::name('aigc_llm_session')->where('id',71)->update(['delete_time'=>time()]);
 $deny(fn()=>AgentPresentation::dispatch($t,$u,$confirmed,true),'deleted session cannot reopen a delegated project');
