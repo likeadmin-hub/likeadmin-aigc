@@ -469,6 +469,11 @@ final class StudioWorker
                 if ($message!==''&&empty($c['replan'])) $c['chat'][]=['role'=>'assistant','channel'=>'work','text'=>$message];
                 $c['cursor']=0;
                 $c['slots']=[];
+                $c['copy_stops']=CreativeDirection::unresolvedDraft($c['plan'],$facts);
+                if ($c['copy_stops']) {
+                    $c['chat'][]=['role'=>'assistant','channel'=>'work','text'=>'第'.implode('、',$c['copy_stops']).'页有内容缺少依据。请在大纲里补充或删去标记内容，再确认制作。'];
+                    return 'await_plan';
+                }
                 return $brief['review_plan']?'await_plan':'direct';
             },
             'direct'=>static function() use($brief,$p,$r,&$c): string {

@@ -143,6 +143,30 @@ TEXT;
         return compact('concepts','choice','direction','frames','scenes');
     }
 
+    /** Only stop on an actual unresolved field in generated, user-editable copy.
+     * User-supplied exercises, blank templates and quoted placeholders remain unchanged. */
+    public static function unresolvedDraft(array $plan,string $facts): array
+    {
+        if (preg_match('/模板|範本|占位|佔位|待填|留空|填空|\[XX\]|\btemplate\b/iu',$facts)||Deck::hasUnfilledSlot($facts)) return [];
+        $pages=[];
+        foreach ($plan as $i=>$page) {
+            $copy=implode("\n",self::copy($page));
+            if (str_contains($copy,'[XX]')||Deck::hasUnfilledSlot($copy)) $pages[]=$i+1;
+        }
+        return $pages;
+    }
+
+    public static function approveDraft(array &$plan,array $pending): void
+    {
+        if (!$pending) return;
+        foreach ($pending as $n) {
+            $page=$plan[$n-1];
+            if (self::unresolvedDraft([$page],'')) throw new InvalidArgumentException('请先补充或删去第'.$n.'页待核实的内容');
+            // Approval covers the editable text only. A redacted data cell or note remains a blocker.
+            if (empty($page['rows'])&&!str_contains($page['notes']??'','[XX]')) unset($plan[$n-1]['missing']);
+        }
+    }
+
     /** First machine-written outline only. Do not edit a user outline, a revision or a fill-in template. */
     public static function checkDraft(array &$plan,string $facts): array
     {

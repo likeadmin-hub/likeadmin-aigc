@@ -43,7 +43,7 @@ final class PresentationProgress
         ksort($deferred);
         $missed=!empty($q['review_interrupted'])||!empty($metrics['review_interrupted'])||!empty($metrics['deferred'])||$deferred;
         $incomplete=$audit&&($missed||$unreviewed||($metrics['reviewed']??-1)!==$written);
-        $unfinished=$metrics['unfinished_copy']??[];
+        $unfinished=$row['state']==='await_plan'?($ctx['copy_stops']??[]):($metrics['unfinished_copy']??[]);
         foreach ($ctx['plan']??[] as $index=>$page) {
             if (!empty($page['missing'])&&$index<$written) $unfinished[]=$index+1;
         }

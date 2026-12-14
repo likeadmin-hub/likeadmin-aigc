@@ -699,6 +699,15 @@ foreach (['周末进店120人，未成交36人。','周末进店120人次，成�
     check(str_contains(ArtDirection::evidence([$bad],$wrong,1)[0]['title'],'[XX]'),'do not infer a conversion for ambiguous or mismatched evidence');
 }
 
+$manual=[['title'=>'营收 [XX]','summary'=>'数据待确认','blocks'=>[],'missing'=>true],
+    ['title'=>'行动','summary'=>'回访','blocks'=>['电话【待补】'],'missing'=>true,'rows'=>[['A','B'],['项目','']]]];
+check(CreativeDirection::unresolvedDraft($manual,'不猜数据')===[1,2]&&!CreativeDirection::unresolvedDraft($manual,'请做待填模板'),'stop before paying for unconfirmed generated copy only');
+$blocked=false;
+try { CreativeDirection::approveDraft($manual,[1,2]); } catch (InvalidArgumentException) { $blocked=true; }
+check($blocked,'unresolved outline cannot be approved by a replay');
+$manual[0]['title']='本周经营概况';$manual[1]['blocks']=['安排回访'];
+CreativeDirection::approveDraft($manual,[1,2]);
+check(empty($manual[0]['missing'])&&!empty($manual[1]['missing']),'confirming the headline never approves hidden blank table cells');
 $relative=$funnel;
 $relative['rows']=[['阶段','人数','首阶段总人数','占首阶段比例'],['进店','120','120','100%'],['成交','36','120','30%']];
 $relative['blocks']=['成交率：30%','未成交84人'];

@@ -560,6 +560,8 @@ final class Projects
                     self::advance($b,$r,'plan',$ctx);
                 } elseif ($action==='approve_plan'&&$state==='await_plan') {
                     $ctx['plan']=self::editedPlan($ctx,$p);
+                    CreativeDirection::approveDraft($ctx['plan'],$ctx['copy_stops']??[]);
+                    unset($ctx['copy_stops']);
                     $ctx['page_tasks']=WorkPlan::tasks($ctx['plan'],$ctx['page_tasks']??[]);
                     self::advance($b,$r,'direct',$ctx);
                 } elseif (!$active&&$policy&&(in_array($state,['done','proposal','failed','canceled','paused'],true)
