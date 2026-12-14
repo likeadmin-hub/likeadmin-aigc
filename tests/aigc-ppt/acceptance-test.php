@@ -96,6 +96,19 @@ check(AgentEvidence::report([])['auto']['gate']===null,'no observations cannot p
 check(!AgentAcceptance::grade($strict,array_replace_recursive($valid,['plan'=>['pages'=>3]]))['proposed_pages'],'a corrected project does not repair an earlier page mismatch');
 check(!AgentAcceptance::grade($strict,array_replace_recursive($valid,['project'=>['review_pages'=>[1,1]]]))['visual_coverage'],'review aggregate is not proof of distinct pages');
 check(!AgentAcceptance::grade(['delivery'=>false]+$strict,$valid)['plan_only'],'a paid child must fail a proposal-only case');
+$snapshot=['verify_snapshot'=>true]+$strict;
+$proof=['delivery_state'=>'delivered','verified_revision'=>3,'unfinished_pages'=>[]];
+foreach (['missing'=>[], 'pass'=>$proof,'draft'=>['delivery_state'=>'attention']+$proof,'revision'=>['verified_revision'=>2]+$proof,
+          'unclear'=>['unfinished_pages'=>[2]]+$proof] as $label=>$example) {
+    $observation=$valid;
+    $observation['project']+=$example;
+    check(AgentAcceptance::grade($snapshot,$observation)['verified_snapshot']===($label==='pass'),"project snapshot $label");
+}
+foreach ([''=>'empty','第1页写活动，每页'=>'truncated','先介绍场地和路线，再交代行程。'=>'pass'] as $summary=>$label) {
+    $observation=$valid;
+    $observation['plan']['approach']=$summary;
+    check(AgentAcceptance::grade(['require_summary'=>true]+$strict,$observation)['summary']===($label==='pass'),"request summary $label");
+}
 $labelled=AgentEvidence::report([['expected_tool'=>'auto','tool'=>'slides','clear'=>true,'scenario'=>1,'checks'=>['route'=>false]]]);
 check($labelled['auto']['total']===1&&$labelled['selected']['total']===0,'a routing mistake stays in its intended cohort');
 

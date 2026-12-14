@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use think\facade\Db;
 use app\common\service\app\aigc_llm\agent\AgentStore as Store;
-use app\common\service\app\aigc_ppt\{Projects,Deck};
+use app\common\service\app\aigc_ppt\{Projects,Deck,PresentationProgress};
 
 // No provider, execution service, callbacks or production writes. No prompts in stdout.
 if (PHP_SAPI!=='cli'||$argc!==2||$argv[1]!=='--local-read-only') exit(2);
@@ -105,6 +105,12 @@ try {
                     ksort($numbers);
                     $project['review_pages']=array_values($numbers);
                     $project['attempts']=$attempts;
+                    if (!empty($spec['delivery'])&&!empty($spec['verify_snapshot'])) {
+                        $view=PresentationProgress::observe($t,$u,$b);
+                        $project['delivery_state']=$view['state']??null;
+                        $project['verified_revision']=$view['verified_revision']??null;
+                        $project['unfinished_pages']=$view['quality']['unfinished']??null;
+                    }
                 } else {
                     $actual['pages']=count($slides);$actual['images']=$images;
                 }

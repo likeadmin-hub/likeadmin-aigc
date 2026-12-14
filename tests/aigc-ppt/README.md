@@ -116,3 +116,9 @@ python3 tests/aigc-ppt/office-audit.py "$SAMPLE" > "$SAMPLE/audit.json"
 ```
 
 验收样本指定 export 和 office_check 为 true，在 observations 内该运行的 export 节点提供 sha256、revision、editable、reopened，并将检查输出原样绑定到 audit。版本、文件摘要、页数、文本可见性、字符重叠和出界均参与判定。退出码 1 表示存在需复核的页面。此项为含可编辑文字的试点稿筛查，旋转文字、纯图页、复杂装饰、字体差异和图文语义仍需人工评审。未检查的旧样本不得声称通过此项。
+
+### 交付与方案的追加诊断
+
+在 schema 2 的交付题中可显式设置 `verify_snapshot: true`。复用工作室的同一份进度投影，要求当前状态为 delivered，绑定已核验的同一版本且未完成页为空。视觉审稿覆盖率、办公软件复开和可编辑性仍分开检查。对声明为 clear 的幻灯片方案可用 `require_summary: true` 拦截空概述和明显截断的句尾。此项只能检出结构问题，仍需核对实际主题与用户限制。
+
+在冻结样本之后发现的新问题，以附加判定表记录。保留原门槛、原成绩和失败样本，不用复测或同义词校正覆盖首轮统计。

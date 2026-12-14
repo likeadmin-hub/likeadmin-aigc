@@ -28,6 +28,10 @@ final class AgentEvidence
                 if (empty($spec['delivery'])) {
                     $checks['plan_only']=($obs['projects']??-1)===0&&empty($obs['project'])&&empty($obs['artifacts'])&&empty($obs['tasks']);
                 }
+                if (!empty($spec['require_summary'])) {
+                    $summary=trim((string)($plan['approach']??''));
+                    $checks['summary']=$summary!==''&&!preg_match('/(?:每页|[，、：,])$/u',$summary);
+                }
                 $checks['usable']=trim((string)($plan['title']??''))!=='' && ($plan['pages']??0)>0
                     && isset($plan['images']) && $plan['images']>=0 && !empty($plan['key']);
             }
@@ -40,6 +44,12 @@ final class AgentEvidence
             }
             $checks['child_progress']=in_array('compose',$stages,true)&&end($stages)==='done';
             $checks['first_clean']=($p['original_missing']??null)===false;
+            // Opt-in so a stricter diagnostic never silently changes a frozen baseline.
+            if (!empty($spec['verify_snapshot'])) {
+                $checks['verified_snapshot']=($p['delivery_state']??null)==='delivered'
+                    &&($p['verified_revision']??null)===($p['revision']??-1)
+                    &&($p['verified_revision']??0)>0&&($p['unfinished_pages']??null)===[];
+            }
             foreach (['pages'=>'slides','images'=>'images'] as $key=>$field) {
                 if (isset($spec['params'][$key])) {
                     $checks['executed_'.$key]=($p[$field]??null)===$spec['params'][$key];
