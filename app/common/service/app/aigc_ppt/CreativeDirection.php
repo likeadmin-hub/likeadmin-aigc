@@ -130,7 +130,7 @@ TEXT;
             // specific fields, mixed factual sentences, and the last substance of a page.
             $kept=[];
             foreach ($page['blocks'] as $line) {
-                if (Deck::hasUnfilledSlot($line)&&preg_match('/^([^｜|：:【\[\n]{1,16})[｜|：:]\h*[【\[]([^】\]\n]+)[】\]]$/u',$line,$match)) {
+                if (Deck::hasUnfilledSlot($line)&&preg_match('/^([\p{L}]{1,12})[｜|：:]\h*[【\[]([^】\]\n]+)[】\]]$/u',$line,$match)) {
                     $field=trim(preg_replace('/(?:待定|待填|待补|待确认)$/u','',$match[2]));
                     if ($field!==''&&$field!==$match[2]&&!str_contains($facts,trim($match[1]))&&!str_contains($facts,$field)) continue;
                 }
