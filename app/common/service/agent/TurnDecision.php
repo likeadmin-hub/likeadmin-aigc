@@ -13,12 +13,14 @@ use JsonException;
  */
 final class TurnDecision
 {
-    public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false) {}
+    public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false,
+        private array $followups = [], private bool $document = false) {}
 
     public function menu(): array
     {
         return ['drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs),
-            'suggest_only'=>array_values($this->redirects),'automatic'=>$this->automatic];
+            'suggest_only'=>array_values($this->redirects),'automatic'=>$this->automatic]
+            +($this->followups?['then'=>$this->followups]:[])+($this->document?['document'=>true]:[]);
     }
 
     /**
@@ -59,10 +61,17 @@ final class TurnDecision
         $keys=match ($action) {
             'reply','clarify'=>['action','text'],
             'draft','create'=>['action','tool','title','parameters'],
+            'document'=>['action','title','text'],
             'redirect'=>['action','target','text'],
             'handoff'=>['action','target'],
             default=>throw self::invalid()
         };
+        if ($action==='document'&&!$this->document) throw self::invalid();
+        if (array_key_exists('then',$object)) {
+            if (!in_array($action,['draft','create','document'],true)||!is_array($object['then'])) throw self::invalid();
+            $stages=TaskPlanner::continuations($object['then'],$this->followups);
+            unset($object['then']);
+        }
         if ($action==='create'&&!$this->automatic) throw self::invalid();
         if ($action==='draft'||$action==='create') {
             $offer=is_string($object['tool']??null)?($this->offers[$object['tool']]??null):null;
@@ -91,6 +100,7 @@ final class TurnDecision
         if ($action==='handoff'&&!in_array($object['target'],$this->handoffs,true)) throw self::invalid();
         if ($action==='redirect'&&!in_array($object['target'],$this->redirects,true)) throw self::invalid();
         if (isset($object['title'])&&mb_strlen($object['title'])>120) throw self::invalid();
+        if (isset($stages)) $object['then']=$stages;
         return $object;
     }
 

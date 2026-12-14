@@ -98,7 +98,12 @@ final class AgentTopicService
         $ids=[];$drafts=[];$roots=[];$substantive=[];$switched=false;
         foreach ($history as $row) {
             $p=AgentStore::json($row['preferences']);
-            if (!AgentDialogueDecision::supports($p)||!empty(AgentStore::json($row['attachments']))
+            // Canceled plans contain intent only. Never revive their execution state.
+            if ($row['status']==='canceled'&&($p['_sequence']['state']??'')==='planned') unset($p['_sequence']);
+            foreach (AgentStore::json($row['attachments']) as $asset) {
+                if (!AgentDocumentReader::supports($asset['name']??'')) return false;
+            }
+            if (!AgentDialogueDecision::supports($p)
                 ||($p['_topic']['decision']??'')==='clarify') return false;
             if ((int)$row['id']===(int)$run['id']) continue;
             if ($row['phase']!=='chat'||empty($p['_topic']['root_run_id'])) return false;

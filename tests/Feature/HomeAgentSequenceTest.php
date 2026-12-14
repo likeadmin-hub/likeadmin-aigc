@@ -5,7 +5,7 @@ namespace app\common\service\app\aigc_llm\agent {
   public const TYPES=['aigc_image'=>'image','aigc_video'=>'video'];
   public static array $submits=[]; public static string $outcome='success';
   public static function all(int $t,int $u):array{return ['aigc_image'=>['code'=>'aigc_image','name'=>'图片','description'=>'图片'],'aigc_video'=>['code'=>'aigc_video','name'=>'视频','description'=>'视频']];}
-  public static function describe(array $run,string $code):array{return ['selected_model'=>['name'=>'用户所选模型']];}
+  public static function describe(array $run,string $code):array{return ['selected_model'=>['name'=>'用户所选模型'],'code'=>$code,'schema'=>['type'=>'object','properties'=>['prompt'=>['type'=>'string']],'required'=>['prompt']]];}
   public static function prepare(array $run,string $code,array $params):array{
    if(!isset(self::TYPES[$code]))throw new \InvalidArgumentException('unsupported');
    foreach($params['reference_images']??[] as $id)\app\common\service\open_platform\OpenAssets::detail((int)$run['tenant_id'],(int)$run['user_id'],$id);
@@ -29,6 +29,9 @@ namespace app\common\service\power {
    $S=\app\common\service\app\aigc_llm\agent\AgentStore::class;$Q=\app\common\service\app\aigc_llm\agent\AgentSequenceService::class;
    $run=$S::run($t,$u,(int)$params['business_id']);$active=$Q::state($run)['active']??null;
    $key=$run['id'].':'.($active['tool_code']??'first');$n=count(self::$calls[$key]??[]);self::$calls[$key][]=$params;
+   if (isset($params['response_format'])) {
+    return ['content'=>json_encode(['action'=>'draft','tool'=>'aigc_image','title'=>'产品图','prompt'=>'白色包装','then'=>self::$followups])];
+   }
    if($active&&self::$missing)return ['content'=>'请补充视频时长。'];
    $call=static fn($name,$payload)=>['id'=>$name.'-'.$n,'function'=>['name'=>$name,'arguments'=>json_encode(['payload'=>$payload])]];
    $visible=$n===0?($active?'下一阶段分析：使用刚生成的结果。':'第一阶段分析：先生成产品图。'):'方案说明：保持主体一致。';
@@ -108,10 +111,32 @@ namespace {
   try{$work($interrupted);throw new \LogicException('Expected stream interruption');}catch(\RuntimeException $e){check($e->getMessage()==='fixture stream interrupted','Unexpected interruption');}
   TextFake::$interrupt=false;S::table('run')->where('id',$interrupted)->update(['status'=>'failed','lease_token'=>'']);
   $interruptedView=E::detail(1,1,$interrupted);check(str_ends_with($interruptedView['reply'],'未节流保存的末尾。')&&!$interruptedView['stages'][0]['streaming'],'Interrupted stream lost its last delta');
+  // A pilot turn uses the structured plan first and the engine's native
+  // loop for its image-bound continuation. Neither stage may grant the next.
+  $id=$fixture('ask');$start=count(Fake::$submits);
+  $prefs=S::json(S::run(1,1,$id)['preferences'])+['_task_mode'=>'pilot','_guide_v2'=>true,'_allow_guide'=>true];
+  S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+  $draft=$work($id);
+  check($draft['status']==='awaiting_confirmation'&&count($draft['sequence']['pending'])===1,'Typed sequence was lost');
+  E::confirm(1,1,$id,$draft['approval_hash']);$work($id);$work($id);
+  $between=S::run(1,1,$id);
+  $input=Q::outputs($between)[0]['file_id'];
+  check(Q::bindInputs($between,'aigc_video',[])['reference_images']===[$input],'Single predecessor was not bound');
+  rejects(fn()=>Q::bindInputs($between,'aigc_video',['reference_images'=>['unrelated']]));
+  $next=$work($id);
+  check($next['status']==='awaiting_confirmation'&&count(Fake::$submits)===$start+1,'Continuation bypassed approval');
+  rejects(fn()=>E::confirm(1,1,$id,$draft['approval_hash']));
+  E::confirm(1,1,$id,$next['approval_hash']);$work($id);$done=$work($id);
+  check($done['sequence']['state']==='completed'&&count(Fake::$submits)===$start+2,'Pilot sequence incomplete');
+  check(Fake::$submits[$start+1]['inputs']['reference_images']===[$input],'Input changed after approval');
+
   $original=TextFake::$followups;
   TextFake::$followups=[['tool_code'=>'aigc_image','title'=>'换风格','instruction'=>'使用刚生成的产品图换成水彩风格'],...$original];
   $id=$fixture();$start=count(Fake::$submits);
-  for($phase=0;$phase<3;$phase++){$work($id);$work($id);$view=$work($id);}
+  for($phase=0;$phase<3;$phase++){
+   $work($id);$work($id);$view=$work($id);
+   if($phase<2)check(count(Q::outputs(S::run(1,1,$id)))===1,'Downstream saw stale inputs');
+  }
   check($view['status']==='success'&&count(Fake::$submits)===$start+3&&$view['estimated_points']==140,'Three-stage sequence failed');
   check(count(Q::outputs(S::run(1,1,$id)))===3&&count($view['sequence']['completed'])===2,'Three-stage outputs lost');
   TextFake::$followups=$original;

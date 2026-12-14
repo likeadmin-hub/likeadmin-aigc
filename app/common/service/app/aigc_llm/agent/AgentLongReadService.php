@@ -23,6 +23,12 @@ final class AgentLongReadService
         if($pdf||$video)MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)(AgentStore::json($run['preferences'])['models']['text']??''),true);
         return Db::transaction(static function()use($run,$file,$asset,$pdf,$video){
             $current=self::lock($run);$p=AgentStore::json($current['preferences']);$jobs=self::jobs($current);
+            if (($jobs[$file]['status']??'')==='suspended') {
+                $jobs[$file]['status']='pending';
+                $p['_long_reads']=$jobs;
+                AgentStore::update($run,['preferences'=>AgentStore::encode($p)]);
+                AgentStore::event($run,'reading.scheduled',['file_id'=>$file,'offset'=>$jobs[$file]['offset']]);
+            }
             if(!isset($jobs[$file])){
                 if(count($jobs)>=8)throw new \InvalidArgumentException('本次最多读取8份长资料');
                 $jobs[$file]=['file_id'=>$file,'name'=>$asset['name'],'unit'=>$pdf?'页':($video?'秒':'字'),'offset'=>0,'text_offset'=>0,'total'=>null,'status'=>'pending','summary_event'=>0,'segments'=>0,'batch_count'=>0,'segmentation'=>'structure_v1'];
@@ -47,7 +53,11 @@ final class AgentLongReadService
     }
     public static function view(array $run): array
     {
-        return array_values(array_map(static fn($job)=>array_intersect_key($job,array_flip(['file_id','name','unit','offset','total','status','batch_count']))+['segments'=>(int)($job['segments']??count($job['notes']??[]))],self::jobs($run)));
+        return array_values(array_map(static function($job){
+            if ($job['status']==='suspended') $job['status']='paused';
+            return array_intersect_key($job,array_flip(['file_id','name','unit','offset','total','status','batch_count']))
+                +['segments'=>(int)($job['segments']??count($job['notes']??[]))];
+        },self::jobs($run)));
     }
     public static function context(array $run): array
     {

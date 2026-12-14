@@ -55,6 +55,66 @@ final class AgentRuntime
         return $choice;
     }
 
+    /**
+     * Model and tools exchange correlated receipts through a transport adapter.
+     * The application controls registration, metering and the atomic seal before
+     * a write. Pending readers yield to their durable worker without inventing
+     * a completion message or consuming another inference.
+     *
+     * @param array<string,array{limit:int,read:bool,invoke:callable}> $tools
+     * @param callable():array $model Returns text and a list of id/name/input calls.
+     * @param callable(array):void $observe Appends one complete batch of receipts.
+     * @param callable(bool):void $checkpoint Throws on cancellation or a newer goal.
+     */
+    public static function runTools(array $tools,callable $model,callable $observe,callable $checkpoint): string
+    {
+        $seen=[];$counts=[];
+        for ($round=0;$round<24;$round++) {
+            $checkpoint(false);
+            $turn=$model();
+            $calls=$turn['calls'];
+            if (!$calls) {
+                $checkpoint(true);
+                return $turn['text'];
+            }
+            // Validate the entire batch before running any of its tools.
+            if (!array_is_list($calls)||count($calls)>16) throw new InvalidArgumentException('单轮工具调用过多。');
+            $hasRead=false;
+            foreach ($calls as $call) {
+                $id=$call['id'];$name=$call['name'];
+                if (!is_string($id)||$id===''||isset($seen[$id])||!isset($tools[$name])||!is_array($call['input'])) {
+                    throw new InvalidArgumentException('工具调用重复或超出本轮允许的范围。');
+                }
+                $seen[$id]=true;
+                $hasRead=$hasRead||$tools[$name]['read'];
+                $counts[$name]=($counts[$name]??0)+1;
+                if ($counts[$name]>$tools[$name]['limit']) throw new InvalidArgumentException('已达到本轮工具调用上限。');
+            }
+            $results=[];$pending=false;$failed=false;
+            foreach ($calls as $call) {
+                $tool=$tools[$call['name']];
+                // Calls in one model output cannot depend on a receipt that
+                // did not yet exist, regardless of their serialization order.
+                if (!$tool['read']&&$hasRead) {
+                    $results[$call['id']]=['error'=>'本批只读取资料。请先使用读取结果，再单独提交需要保存的操作。'];
+                    continue;
+                }
+                if (!$tool['read']&&$failed) {
+                    $results[$call['id']]=['error'=>'同批操作未完成，本次操作未执行，请依据已有结果调整。'];
+                    continue;
+                }
+                $checkpoint(!$tool['read']);
+                $receipt=$tool['invoke']($call['input']);
+                $results[$call['id']]=$receipt;
+                $pending=$pending||!empty($receipt['pending']);
+                $failed=$failed||isset($receipt['error']);
+            }
+            if ($pending) return '';
+            $observe($results);
+        }
+        throw new InvalidArgumentException('本轮已达到执行上限，请缩小处理范围后继续。');
+    }
+
     public function owner(string $stage): ?string
     {
         return $this->routes[$stage]['agent']??null;

@@ -259,7 +259,7 @@ final class AgentArtifactService
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
         if($current['lease_token']!==$run['lease_token']||(int)$current['cancel_requested'])throw new \InvalidArgumentException('执行已停止');
         $digest=hash('sha256',$title."\n".$content);
-        foreach(AgentStore::table('artifact')->where('run_id',$run['id'])->select()->toArray() as $row)if((AgentStore::json($row['data'])['digest']??'')===$digest)return ['created'=>true,'title'=>$row['title']];
+        foreach(AgentStore::table('artifact')->where('run_id',$run['id'])->select()->toArray() as $row)if((AgentStore::json($row['data'])['digest']??'')===$digest)return ['created'=>true,'title'=>$row['title'],'file_id'=>AgentStore::json($row['data'])['file_id']??''];
         $temp=tempnam(sys_get_temp_dir(),'agent_doc_');if($temp===false)throw new \RuntimeException('无法创建临时文件');$path=$temp.'.docx';
         try{
             self::writeDocx($path,$title,$content,AgentDocument::formatted($run));

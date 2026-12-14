@@ -254,6 +254,48 @@ final class AgentContextService
     {
         return self::asset($run,$file)['asset'];
     }
+    /** Select original user uploads only inside this topic's visible dialogue.
+     * New uploads supplement earlier ones; assistants cannot introduce a file.
+     * Return null when the reader tools must resolve selection or pagination. */
+    public static function dialogueSources(array $run,array $context,array $assets,bool $continuing): ?array
+    {
+        $files=[];
+        if (!$continuing) {
+            $users=array_column(array_filter($context['recent'],static fn($r)=>$r['role']==='user'),'id');
+            $answers=AigcLlmMessage::where(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],
+                'session_id'=>$run['session_id'],'delete_time'=>0,'role'=>'assistant'])
+                ->whereIn('parent_user_message_id',$users)->where('id','<=',$run['message_id'])->column('id');
+            foreach (self::owned('run',$run)->whereIn('message_id',$answers)->order('id')->column('attachments') as $json) {
+                foreach (AgentStore::json($json) as $item) $files[$item['file_id']]=true;
+            }
+        }
+        foreach ($assets as $asset) $files[$asset['file_id']]=true;
+        if (!$files||count($files)>8) return null;
+        $remaining=self::RECENT_CHARS;$materials=[];
+        try {
+            foreach (array_keys($files) as $file) {
+                $found=self::asset($run,$file);
+                $asset=$found['asset'];
+                if ($continuing) {
+                    if (($found['artifact']['kind']??'')!=='document') return null;
+                    $text=AgentStore::json($found['artifact']['data'])['content']??null;
+                    $name=$found['artifact']['title'];
+                } else {
+                    $name=$asset['name'];
+                    if (!AgentDocumentReader::supports($name)) return null;
+                    // Read the whole snapshot once, including cloud objects.
+                    $text=AgentDocumentReader::read((int)$run['tenant_id'],(int)$run['user_id'],$file);
+                }
+                if (!is_string($text)||trim($text)===''||mb_strlen($text)>$remaining) return null;
+                $remaining-=mb_strlen($text);
+                $materials[]=['name'=>$name,'text'=>$text];
+            }
+        } catch (\InvalidArgumentException|\app\common\service\open_platform\OpenException) {
+            return null;
+        }
+        return $materials;
+    }
+
     public static function readAsset(array $run,string $file,int $offset=0,int $transcriptOffset=0,bool $semantic=false,int $readChars=self::READ_CHARS): array
     {
         $found=self::asset($run,$file);$asset=$found['asset'];$data=AgentStore::json($found['artifact']['data']??'');

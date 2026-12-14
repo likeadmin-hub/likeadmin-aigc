@@ -15,7 +15,8 @@ final class AgentGuidance
     {
         $prefs=AgentStore::json($run['preferences']);
         return !empty($prefs['_allow_guide'])&&empty($prefs['_workspace'])&&(empty($prefs['_guided'])||!empty($prefs['_guide_v2']))
-            &&$run['phase']==='chat'&&in_array($run['status'],['queued','running'],true)&&empty($run['cancel_requested']);
+            &&($run['phase']==='chat'||($run['phase']==='reading'&&($prefs['_task_mode']??'')==='pilot'))
+            &&in_array($run['status'],['queued','running'],true)&&empty($run['cancel_requested']);
     }
 
     private static function events(array $run)
@@ -102,12 +103,19 @@ final class AgentGuidance
             $prefs['_guided']=true;
             $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);
             unset($prefs['_reply_stages']);
+            // Re-evaluate the changed goal before scheduling any more reading.
+            // Preserve metered source notes and cursors for explicit continuation.
+            if ($current['phase']==='reading') {
+                foreach ($prefs['_long_reads']??[] as $file=>$job) {
+                    if ($job['status']==='pending') $prefs['_long_reads'][$file]['status']='suspended';
+                }
+            }
             $owner=['tenant_id'=>$t,'user_id'=>$u,'session_id'=>$current['session_id'],'delete_time'=>0];
             $parent=Db::name('aigc_llm_message')->where($owner+['id'=>$current['message_id'],'role'=>'assistant'])->value('parent_user_message_id');
             if (!$parent||!Db::name('aigc_llm_message')->where($owner+['id'=>$parent,'role'=>'user'])->update(['content'=>$content,'update_time'=>time()]))
                 throw new InvalidArgumentException('原始消息不可用');
             AgentStore::update($current,['preferences'=>AgentStore::encode($prefs),'content'=>$content,'reply'=>'',
-                'status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
+                'phase'=>'chat','status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
             AgentStore::event($current,'guide.applied',['request_event'=>(int)$event['id'],'version'=>$prefs['_guide_version']]);
             return true;
         });

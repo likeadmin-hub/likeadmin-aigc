@@ -5,6 +5,45 @@ namespace app\common\service\agent;
 /** Pick a ready task from trusted nodes. Provider hints never introduce work or bypass dependencies. */
 final class TaskPlanner
 {
+    /** A continuation is an intention only. Never carry executable parameters,
+     * identifiers, quotes or permissions from one stage to another. */
+    public static function continuations(array $items,array $allowed): array
+    {
+        if (!array_is_list($items)||!$items||count($items)>3) {
+            throw new \InvalidArgumentException('请安排一至三个依赖上一步作品的后续步骤。');
+        }
+        $stages=[];
+        foreach ($items as $item) {
+            $item=(array)$item;
+            if (count($item)!==3||!in_array($item['tool_code']??null,$allowed,true)) {
+                throw new \InvalidArgumentException('此工具不在后续步骤的可用范围内。');
+            }
+            $stage=['tool_code'=>$item['tool_code']];
+            foreach (['title'=>120,'instruction'=>2000] as $key=>$max) {
+                if (!is_string($item[$key]??null)||trim($item[$key])===''||mb_strlen($item[$key])>$max) {
+                    throw new \InvalidArgumentException('请提供简洁且完整的后续步骤说明。');
+                }
+                $stage[$key]=trim($item[$key]);
+            }
+            $stages[]=$stage;
+        }
+        return $stages;
+    }
+
+    /** Advance only with concrete receipts from the immediately preceding stage. */
+    public static function advance(array $state,array $artifactIds): array
+    {
+        $state['input_ids']=array_values(array_unique(array_filter(array_map('intval',$artifactIds),static fn($id)=>$id>0)));
+        if (!$state['input_ids']) {
+            $state['state']='needs_input';
+            return $state;
+        }
+        if ($state['active']) $state['completed'][]=$state['active'];
+        $state['active']=array_shift($state['pending']);
+        $state['state']=$state['active']?'continuing':'completed';
+        return $state;
+    }
+
     public static function ready(array $nodes,array $finished): array
     {
         $done=array_fill_keys($finished,true);

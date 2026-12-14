@@ -70,6 +70,9 @@ final class AgentComposerSettings
         $fixed=isset($preferences['_turn'])?AgentTurn::parameters($preferences['_turn'],$code):[];
         if(($generation['mode']??'auto')!=='custom')return $fixed;
         $type=match($code){'aigc_image'=>'image','aigc_video'=>'video',default=>''};
-        return $fixed+($type===''?[]:(self::generation($generation)[$type]??[]));
+        $settings=$fixed+($type===''?[]:(self::generation($generation)[$type]??[]));
+        // An adaptive canvas is a default, not an explicit size constraint.
+        if (($preferences['_task_mode']??'')==='pilot'&&in_array($settings['ratio']??null,['auto','adaptive'],true)) unset($settings['ratio']);
+        return $settings;
     }
 }
