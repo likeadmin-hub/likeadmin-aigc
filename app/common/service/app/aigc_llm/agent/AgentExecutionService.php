@@ -359,8 +359,10 @@ final class AgentExecutionService
         $visualAssets=!empty(AgentSequenceService::state($run)['active'])?AgentSequenceService::outputs($run):$context['focus_assets'];
         if($vision)foreach($visualAssets as $asset)if(str_starts_with($asset['mime']??'','image/'))$loadedImages[$asset['file_id']]=$asset['url'];
         $loadedImages=array_slice($loadedImages,0,8,true);
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$usage,&$loadedImages,$inputBudget){
+        $beforeTurn=$stageText;
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget){
             $current=self::checkpoint($run);
+            $beforeTurn=$stageText;
             $closing=AgentPresentation::closingReply($current,$params['messages']);
             if($closing!==null)return ['content'=>trim($stageText)!==''?$stageText:$closing];
             // Selected or explicitly read images are attached with an identity label. Unrelated old images stay metadata-only.
@@ -378,6 +380,7 @@ final class AgentExecutionService
             try{$result=MarketTextModelRuntimeService::generate((int)$run['tenant_id'],(int)$run['user_id'],$params+['app_code'=>AgentWorkspaceScope::app(),'source_app_code'=>AgentWorkspaceScope::app(),'business_table'=>'aigc_llm_agent_run','business_id'=>$run['id'],'action_code'=>'agent_chat'],function(string $event,array $data)use($run,&$stageText,&$text,&$last){
                 if($event!=='delta')return;
                 $text.=(string)($data['delta']??'');
+                if(AgentCreationContext::unsupportedPlanClaim($text))return;
                 if(microtime(true)-$last<0.15)return;$last=microtime(true);
                 AgentReplyService::publish($run,AgentReplyService::append($stageText,$text));
             });
@@ -398,17 +401,22 @@ final class AgentExecutionService
             $body=(string)($result['content']??'');
             if($text!==''&&str_starts_with($text,$body))$body=$text;
             elseif($text!==''&&!str_starts_with($body,$text))$body=AgentReplyService::append($text,$body);
-            $stageText=AgentReplyService::append($stageText,$body);
-            AgentReplyService::publish($run,$stageText);
+            if(!AgentCreationContext::unsupportedPlanClaim($body)){
+                $stageText=AgentReplyService::append($stageText,$body);
+                AgentReplyService::publish($run,$stageText);
+            }
             $usage[]=['consumption_id'=>$result['consumption_id']??0,'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
             AgentStore::event($run,'model.completed',['tool_names'=>array_values(array_map(static fn($call)=>(string)($call['function']['name']??''),(array)($result['tool_calls']??[])))]);
             AigcLlmMessage::where('id',$run['message_id'])->where('tenant_id',$run['tenant_id'])->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
             return $result;
-        },function(string $reply)use($run,$floor){
+        },function(string $reply)use($run,$floor,&$stageText,&$beforeTurn){
             if(!AgentCreationContext::unsupportedPlanClaim($reply)||AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->where('id','>',$floor)->count())return null;
             if(AgentPresentation::eligible($run)&&AgentPresentation::prepared(AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id'])))return null;
+            $stageText=$beforeTurn;
+            AgentReplyService::publish($run,$stageText);
             AgentStore::event($run,'plan.missing',[]);
-            return '服务端核对：本轮没有任何已保存的生成步骤。禁止声称已规划、已保存、已提交，禁止要求文字确认。读取当前所选模型的工具说明，调用 plan_creation 校验并保存；参数不足或不兼容时据工具结果明确说明，不猜测模型、费用或执行入口。';
+            $tool=AgentPresentation::eligible($run)?'演示文稿使用 prepare_presentation，其他创作使用 plan_creation':'调用 plan_creation';
+            return '服务端核对：本轮没有任何已保存的生成步骤。禁止声称已规划、已保存、已提交，禁止要求文字确认。读取当前所选模型的工具说明，'.$tool.' 校验并保存；参数不足或不兼容时据工具结果明确说明，不猜测模型、费用或执行入口。';
         },$inputBudget);
         $object=static fn(array $properties,array $required=[])=>['type'=>'object','properties'=>$properties?:new \stdClass(),'required'=>$required,'additionalProperties'=>false];
         $string=static fn(string $description)=>['type'=>'string','description'=>$description];

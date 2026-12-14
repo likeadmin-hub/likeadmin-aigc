@@ -50,6 +50,13 @@ final class MarketNeuronProvider implements AIProviderInterface
         while (empty($result['tool_calls']) && $this->validateReply !== null) {
             $correction=($this->validateReply)((string)($result['content']??''));
             if (!$correction) break;
+            // A required tool was ignored and the reply is still ungrounded.
+            // Stop only this correction loop. A real tool response starts a
+            // fresh decision with new evidence and its own opportunity to repair.
+            if ($request['tool_choice']==='required') {
+                $result['content']='尚未创建生成方案，制作任务没有提交。';
+                break;
+            }
             ++$this->calls;
             // Reuse the original evidence and one correction, never accumulate duplicate prompts.
             // The metered transport checkpoints cancellation and leases for every real request.
