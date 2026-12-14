@@ -20,6 +20,21 @@ final class PresentationSelection
         return count($pair)===2?10*(int)($pair[0]?:1)+(int)$pair[1]:(int)$digits;
     }
 
+    /** A version written in a document title or a product name is not a revision selector. */
+    public static function assertRevision(string $text,int $revision): void
+    {
+        if (!preg_match('/文稿|PPT|幻灯片|《|第.{1,4}页/iu',$text)) return;
+        $input=preg_replace('/《[^》]*》/u','文稿',$text);
+        $n=self::NUM;
+        preg_match_all('/(?:文稿|PPT|幻灯片|版本|修订版)\h*(?:的|版本)?\h*[vV]\h*(\d+)(?![\d.])'
+            .'|(?:文稿|PPT|幻灯片)\h*的?\h*第\h*('.$n.')\h*版'
+            .'|(?:版本|修订版)\h*[：:]?\h*(\d+)(?![\d.])/iu',$input,$matches,PREG_SET_ORDER);
+        foreach ($matches as $m) {
+            if (self::number((string)end($m))!==$revision)
+                throw new InvalidArgumentException('指定版本与当前保存的文稿不一致，请打开所需版本后再试');
+        }
+    }
+
     /** An empty result delegates ordinary, untargeted reading to the paginated reader. */
     public static function explicit(string $text,int $total): array
     {

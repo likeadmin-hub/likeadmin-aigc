@@ -108,7 +108,7 @@ final class AgentPresentation
         if (!$candidates) return null;
         if (preg_match('/之前那份|上一版|旧版|旧稿|前一份|同名.{0,5}(?:那份|该份)/u',$text))
             throw new InvalidArgumentException('请指明要引用的文稿标题和版本，或提供所需的历史版本');
-        if (preg_match('/(?:根据|基于|读取|参考|用|这份|那份|沿用|打开|读一下)\h*《([^》]+)》/u',$text,$m)) {
+        if (preg_match('/(?:根据|基于|读取|查看|查阅|读出|参考|用|这份|那份|沿用|打开|读一下)\h*《([^》]+)》/u',$text,$m)) {
             $matches=array_filter($candidates,static fn($p)=>$p['title']===$m[1]);
             if (count($matches)!==1) throw new InvalidArgumentException('请打开要引用的文稿后再试，或指明最近一份文稿');
             return reset($matches)['key'];
@@ -181,6 +181,39 @@ final class AgentPresentation
         return array_values($out);
     }
 
+    /**
+     * A read-only hint, never a grant. A single completed source in a single topic
+     * may skip routing for an explicit page lookup. Resolve the live source again
+     * under the reader's permissions before disclosing any text.
+     */
+    public static function directLookup(array $run,array $history,int $topic): bool
+    {
+        $prefs=AgentStore::json($run['preferences']??[]);
+        if ($topic<1||($prefs['_task_mode']??'')!=='pilot'||($prefs['mode']??'ask')!=='ask'
+            ||empty($prefs['_ppt_client'])||!empty($prefs['_workspace'])||!empty($prefs['_sequence'])
+            ||!empty($prefs['_guided'])||!empty($prefs['_ppt_options']['asset_ids'])||AgentStore::json($run['attachments']??[])
+            ||!in_array($prefs['_turn']['id']??'auto',['auto','slides','chat'],true)
+            ||!AgentTurn::exposes($prefs['_turn']??[],'read_presentation')) return false;
+
+        $text=trim($run['content']??'');
+        if (mb_strlen($text)>140||!preg_match('/读取|读出|读一下|查阅|查看|只读|查一下/u',$text)
+            ||!preg_match('/(?:刚才|这份|这套|当前|切回|最近|刚做|刚刚|上面).{0,18}(?:PPT|演示文稿|幻灯片)/iu',$text)
+            ||!preg_match('/第\s*[\d一二三四五六七八九十]{1,3}\s*页|(?:最后一|末|首|尾)页/u',$text)
+            ||!preg_match('/(?:只|仅)(?:需|用|读|回答|说|报|输出|返回|告诉|列)|原文|原始数字|是什么|是多少|有多少/u',$text)
+            ||preg_match('/《|》|版本|第.{1,4}版|旧|同名|上一|另外|附件|原件|不要读|别读|不用读|跳过|忽略|v\d+|[a-z]{4,}|全稿|整份|所有|还要|修改|改成|改为|替换|删除|新增|编辑|更新|生成|制作|做成|创作|写|提交|上传|导出|下载|另存|评价|分析|建议|解释|翻译|海报|配图|图片|画面|视频|记忆|风格|审稿|背景|布局|保存为|总结|归纳|对比|比较|再做|再给|然后/iu',$text)) return false;
+
+        $found=false;
+        foreach ($history as $row) {
+            if ((int)$row['id']===(int)$run['id']) continue;
+            $previous=AgentStore::json($row['preferences']??[]);
+            if ((int)($previous['_topic']['root_run_id']??$row['id'])!==$topic) return false;
+            if (!isset($previous[self::KEY])) continue;
+            if ($found||empty($previous[self::KEY]['key'])||($row['status']??'')!=='success') return false;
+            $found=true;
+        }
+        return $found;
+    }
+
     public static function previous(array $run): ?string
     {
         try { $sources=self::sources($run); }
@@ -242,7 +275,10 @@ final class AgentPresentation
         self::access($t,$u);
         $book=self::book($run,['key'=>$key]);
         if (!$book||!empty($book['delete_time'])) throw new InvalidArgumentException('当前话题尚无可读取的已保存文稿');
-        return Projects::book($t,$u,(int)$book['id']);
+        $saved=Projects::book($t,$u,(int)$book['id']);
+        if (AgentPilot::active(AgentStore::json($run['preferences'])))
+            PresentationSelection::assertRevision($run['content']??'',(int)$saved['revision']);
+        return $saved;
     }
 
     /** Only the saved revision of the same topic may supply bounded page data. */

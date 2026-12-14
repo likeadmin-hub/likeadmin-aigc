@@ -54,7 +54,11 @@ final class AgentTopicService
         $decision=['action'=>'new','topic_id'=>0];
         // An explicit reset is authoritative, including when followed by a new request.
         $reset=(bool)preg_match('/^(?:请)?(?:重新开始|换个话题|换一个话题|新话题|从头开始|start over|new topic)(?:[，,。.!！:：\s]|$)/iu',trim($run['content']));
-        if($candidates&&!$reset){
+        $directReader=null;
+        if (!$reset&&count($candidates)===1&&AgentPresentation::directLookup($run,$history,(int)array_key_first($candidates))) {
+            $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
+            $directReader='read_presentation';
+        } elseif($candidates&&!$reset){
             try{
                 $imageTopic=self::imageContinuation($run,$history);
                 $decision=$imageTopic!==null&&isset($candidates[$imageTopic])
@@ -65,6 +69,7 @@ final class AgentTopicService
         }
         $preferences=AgentStore::json($run['preferences']);
         $preferences['_topic']=['version'=>1,'decision'=>$decision['action'],'root_run_id'=>$decision['action']==='continue'?$decision['topic_id']:(int)$run['id']];
+        if ($directReader!==null) $preferences['_topic']['reader']=$directReader;
         AgentStore::update($run,['preferences'=>AgentStore::encode($preferences)]);
         AgentStore::event($run,'topic.selected',$preferences['_topic']);
         return AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);

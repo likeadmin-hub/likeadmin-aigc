@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 // Local contract checks. No model, database or provider access.
-use app\common\service\app\aigc_llm\agent\{AgentTurn,AgentPresentation,AgentComposerSettings};
+use app\common\service\app\aigc_llm\agent\{AgentTurn,AgentPresentation,AgentComposerSettings,PresentationSelection};
 $root=dirname(__DIR__,2);
 require "$root/app/common/service/agent/AgentRuntime.php";
 foreach (['AgentStore','AgentSpeechTool','AgentCapabilityCatalog','AgentSkillConfigService','AgentComposerSettings','AgentPresentation','PresentationSelection','AgentTurn'] as $class)
@@ -154,4 +154,32 @@ foreach (['请详细解释两种运镜的差别，只答文字。','如何使用
     '比较两个附件中的数据，不出图','生成三张海报','写一份会议纪要，只答文字。','比较这份方案和上一次，别生成文件',
     '先比较两种配色，不出图，然后做视频。','给我推荐配色，再直接出图。','总结一下有何差别，按表格形式，只答文字。'] as $input) {
     verify(!AgentTurn::briefAdvice($input),'retain retrieval, detailed answers and deliberate creation');
+}
+
+$rootSource=['id'=>42,'status'=>'success','preferences'=>['_presentation_v1'=>['key'=>'saved']]];
+$followUp=['id'=>43,'preferences'=>['_topic'=>['root_run_id'=>42]]];
+$explicit='切回刚才的汇报PPT，读取已保存的第1页。只报两个原始数字，用顿号分隔。';
+$direct=static fn($text,$options=[],$rows=null,$attachments=[])=>AgentPresentation::directLookup(
+    ['id'=>44,'content'=>$text,'attachments'=>$attachments,'preferences'=>$options+['_task_mode'=>'pilot','_ppt_client'=>true]],
+    $rows??[$followUp,$rootSource],42);
+verify($direct($explicit,['_turn'=>$turn('slides')]),'read saved facts without routing through a writer');
+verify($direct('查看这份幻灯片的第三页，只回答标题。'),'explicit unambiguous read in auto mode');
+verify($direct('查一下当前演示文稿的末页，日期是什么？',['_turn'=>$turn('chat')]),'text-only source retrieval');
+foreach (['根据这份PPT的第1页，做个海报','读取这份PPT第2页，改成插图，只给成品','只读刚才的PPT第4页，解释原因',
+    '不要读这份PPT第5页，只回答我的问题','读取当前PPT的上一版第2页，只返回标题','查看这份PPT第1页的原文并导出',
+    '读取《项目》的第1页，原文是什么？','只读刚才这份PPT的第1页，然后给我写总结','读取这份PPT第2页，只报附件中的原始数字'] as $input)
+    verify(!$direct($input),'preserve ordinary routing for complex or ambiguous requests');
+foreach ([['_task_mode'=>'observe'],['_workspace'=>['page_id'=>2]],['_turn'=>$image],['_guided'=>true],
+    ['_sequence'=>['active'=>1]],['_ppt_client'=>false],['_ppt_options'=>['asset_ids'=>[1]]]] as $option)
+    verify(!$direct($explicit,$option),'scopes and other material disable direct read');
+verify(!$direct($explicit,[],null,['file1']),'attachment must be routed normally');
+verify(!$direct($explicit,[],[$followUp]),'no saved document');
+verify(!$direct($explicit,[],[$rootSource,['id'=>1,'preferences'=>[]]]),'another topic');
+verify(!$direct($explicit,[],[$rootSource,['id'=>41,'preferences'=>['_topic'=>['root_run_id'=>42],'_presentation_v1'=>['key'=>'other']],'status'=>'success']]),'two documents in one topic');
+verify(!$direct($explicit,[],[['status'=>'running']+$rootSource]),'proposal alone is not a saved source');
+foreach (['读取刚才的PPT v3第1页','根据《夜读》V2做海报','查看文稿第七版的末页','读幻灯片版本 2 的第1页'] as $request)
+    invalid(fn()=>PresentationSelection::assertRevision($request,4),'a named revision cannot silently read the current draft');
+foreach (['读取PPT v4第1页','读取《产品 V3》文稿第4页','读一下这份文稿的第四版','这份PPT第1页提到的产品V5'] as $request) {
+    PresentationSelection::assertRevision($request,4);
+    verify(true,'honour current revision and ignore product version labels');
 }
