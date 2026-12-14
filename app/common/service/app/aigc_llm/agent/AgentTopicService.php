@@ -55,7 +55,7 @@ final class AgentTopicService
         // An explicit reset is authoritative, including when followed by a new request.
         $reset=(bool)preg_match('/^(?:请)?(?:重新开始|换个话题|换一个话题|新话题|从头开始|start over|new topic)(?:[，,。.!！:：\s]|$)/iu',trim($run['content']));
         $directReader=null;
-        if (!$reset&&count($candidates)===1&&self::plainConversation($run,$history)) {
+        if (!$reset&&$candidates&&self::plainConversation($run,$history)) {
             $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
         } elseif (!$reset&&count($candidates)===1&&AgentPresentation::directLookup($run,$history,(int)array_key_first($candidates))) {
             $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
@@ -82,7 +82,7 @@ final class AgentTopicService
     {
         $prefs=AgentStore::json($run['preferences']);
         if (($prefs['_task_mode']??'')!=='pilot'||empty($prefs['_ppt_client'])||count($history)>10) return false;
-        $ids=[];$length=0;
+        $ids=[];$length=0;$topics=[];
         foreach ($history as $row) {
             $p=AgentStore::json($row['preferences']);
             if (($p['_task_mode']??'')!=='pilot'||!empty($p['_workspace'])||!empty($p['_sequence'])||
@@ -90,15 +90,22 @@ final class AgentTopicService
                 !empty($p['_topic_focus']['file_ids'])||!empty(AgentStore::json($row['attachments']))||
                 ($p['_turn']['id']??'')!==($prefs['_turn']['id']??'')||($p['_topic']['decision']??'')==='clarify') return false;
             if ((int)$row['id']===(int)$run['id']) continue;
-            if ($row['status']!=='success'||$row['phase']!=='chat'||empty($p['_topic'])) return false;
+            if ($row['phase']!=='chat'||empty($p['_topic'])) return false;
+            $help=AgentCapabilityQuery::target($row)!==null;
+            if ($row['status']!=='success'&& !($help&&$row['status']==='needs_review'&&$row['reply']==='')) return false;
+            // Old catalogue questions sometimes started independent topics. They carry no
+            // creative data. Do not pay to choose between them, or merge distinct real goals.
+            if (!$help) $topics[(int)$p['_topic']['root_run_id']]=true;
+            if (count($topics)>1) return false;
             $length+=mb_strlen($row['content'])+mb_strlen($row['reply']);
             if ($length>6000) return false;
             $ids[]=(int)$row['id'];
         }
+        if (!$ids) return false;
         foreach (['step','artifact'] as $kind) {
             if (AgentStore::owner($kind,(int)$run['tenant_id'],(int)$run['user_id'])->whereIn('run_id',$ids)->value('id')) return false;
         }
-        return (bool)$ids;
+        return true;
     }
 
     public static function information(array $run): array

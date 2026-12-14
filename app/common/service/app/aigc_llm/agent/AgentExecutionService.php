@@ -215,7 +215,8 @@ final class AgentExecutionService
                 empty($preferences['_presentation_v1'])&&empty($preferences['_sequence'])&&!$out['readings']
                 &&!array_filter(array_column($out['stages'],'artifact_ids'))) {
                 $out['text_review']=['answer'=>''];
-                if (trim($run['reply'])===''&&($query=AgentCapabilityQuery::target($run))!==null) {
+                if (trim($run['reply'])===''&&AgentCapabilityQuery::intent($run['content'])!==null
+                    &&($query=AgentCapabilityQuery::target($run))!==null) {
                     try { $out['text_review']['answer']=AgentCapabilityQuery::answer($run,$query); }
                     catch (\Throwable) { /* A service outage must not hide conversation history. */ }
                 }

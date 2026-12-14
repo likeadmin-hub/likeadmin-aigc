@@ -109,6 +109,14 @@ Db::startTrans();try{
  check(T::state($info)['root_run_id']===$one['id'],'lightweight help preserves a single plain thread');
  $three=T::resolve($quick('改得活泼一点'),$forbidden);
  check(T::state($three)['root_run_id']===$one['id'],'continuing a short plain thread should not need a paid classifier');
+ $failed=$quick('能帮我生图吗？');
+ $failed=T::resolve($failed,static fn()=>['action'=>'new']);
+ $old=S::json($failed['preferences']);$old['_topic']['root_run_id']=$failed['id'];$old['_topic']['decision']='new';
+ S::update($failed,['status'=>'needs_review','preferences'=>S::encode($old)]);
+ $nudge=$quick('？');
+ check(\app\common\service\app\aigc_llm\agent\AgentCapabilityQuery::target($nudge)==='aigc_image','an interrupted capability check may be answered without replaying its request');
+ $nudge=T::information($nudge);
+ check(T::state($nudge)['root_run_id']===$failed['id'],'prefer recent help without another classifier');
  $calls=0;
  $changed=T::resolve($quick('换成另一种风格',['_turn'=>['id'=>'image','output'=>'aigc_image']]),function()use(&$calls){++$calls;return ['action'=>'clarify'];});
  check($calls===1&&T::state($changed)['decision']==='clarify','tool switches and ambiguous targets still use the scoped resolver');

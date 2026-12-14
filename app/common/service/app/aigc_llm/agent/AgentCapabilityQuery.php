@@ -37,7 +37,7 @@ final class AgentCapabilityQuery
     public static function target(array $run): ?string
     {
         $prefs=AgentStore::json($run['preferences']);
-        if (!AgentPilot::active($prefs)||empty($prefs['_ppt_client'])||!empty($prefs['_workspace'])||
+        if (empty($prefs['_ppt_client'])||!AgentPilot::active($prefs)||!empty($prefs['_workspace'])||
             !empty($prefs['_sequence'])||!empty($prefs['_guided'])||!empty($prefs['_ppt_options']['asset_ids'])||
             !empty($prefs['_presentation_v1'])||!empty(AgentStore::json($run['attachments']??[]))||
             str_starts_with($prefs['_turn']['id']??'','custom_')) return null;
