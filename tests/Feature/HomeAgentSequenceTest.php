@@ -82,8 +82,13 @@ namespace {
    $oldRun=S::run(1,1,$id);rejects(fn()=>Q::advance($oldRun));
    $view=$work($id);check($view['estimated_points']==110&&$view['pending_points']==80,'Cumulative/current quote confused');
    rejects(fn()=>E::confirm(1,1,$id,$hash));
-   if($mode==='ask'||$budget===85){check($view['status']==='awaiting_confirmation','Second phase bypassed consent or total budget');if($budget===85)check($view['confirmation_reason']==='budget_exceeded','Budget reason missing');E::confirm(1,1,$id,$view['approval_hash']);}
-   else check($view['status']==='queued','Automatic phase unnecessarily paused');
+   if($mode==='ask'){
+    check($view['status']==='awaiting_confirmation','Second phase bypassed consent');
+    E::confirm(1,1,$id,$view['approval_hash']);
+   }else{
+    // Frozen legacy budget values no longer override explicit auto mode.
+    check($view['status']==='queued'&&$view['confirmation_reason']==='','Unexpected automatic phase interruption');
+   }
    $work($id);$view=$work($id);
    check($view['status']==='success'&&$view['sequence']['state']==='completed','Sequence incomplete');
    check(count(Fake::$submits)===$start+2,'Repeat paid submit');
@@ -125,7 +130,7 @@ namespace {
   Q::configure($r,[['tool_code'=>'aigc_video','title'=>'one','instruction'=>'video']]);
   rejects(fn()=>Q::configure($r,[['tool_code'=>'document','title'=>'changed','instruction'=>'doc']]));
   check($balances()===$before,'Offline sequence changed balance');
-  echo "Home Agent sequence passed: real Neuron/DB, owned output handoff, ask/auto/cumulative budget, stale approval, recovery, cancellation, failure, empty result, clarification, limits and isolation; provider adapters mocked\n";
+  echo "Home Agent sequence passed: real Neuron/DB, owned output handoff, ask/auto/retired budget, stale approval, recovery, cancellation, failure, empty result, clarification, limits and isolation; provider adapters mocked\n";
  }finally{Db::rollback();}
  check($balances()===$before,'Rollback failed');
 }

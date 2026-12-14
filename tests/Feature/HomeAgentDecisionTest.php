@@ -22,6 +22,14 @@ foreach (['reply','clarify'] as $action) {
     verifyDecision($decision->decode(json_encode($text,JSON_THROW_ON_ERROR))===$text);
 }
 
+$partial='{"action":"reply","text":"内容\\n\\u4f60\\u597d\\"';
+verifyDecision(TurnDecision::replyPrefix($partial)==="内容\n你好\"");
+foreach (['{"action":"reply","text":"\\u4f','{"action":"handoff","target":"history',
+    '{"action":"draft","text":"hidden','{"action":"reply","text":"ok","other":"hidden',
+    substr($json,0,-4), $json, $partial.'"}'] as $fragment) {
+    verifyDecision(TurnDecision::replyPrefix($fragment)===null);
+}
+
 $reject=[
     '', 'null', '[]', substr($json,0,-1), $json.$json, 'prefix'.$json, $json.'}suffix',
     '{"action":"execute"}', '{"action":"handoff","target":"specialist"}',

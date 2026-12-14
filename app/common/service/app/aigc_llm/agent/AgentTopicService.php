@@ -97,8 +97,11 @@ final class AgentTopicService
             $root=(int)$p['_topic']['root_run_id'];
             $roots[$root]=true;
             if ($row['status']==='canceled') $drafts[$id]=false;
+            // Empty, interrupted text turns can supply context for a new
+            // message. Any persisted step or artifact still excludes them
+            // below. Never resume, resubmit or settle the interrupted run.
             elseif ($row['status']!=='success'
-                && !($row['status']==='needs_review'&&$row['reply']===''&&AgentCapabilityQuery::target($row)!==null)) return false;
+                && !($row['reply']===''&&in_array($row['status'],['failed','needs_review'],true))) return false;
             $ids[]=$id;
             if (count($roots)>1&&$switched) return false;
         }

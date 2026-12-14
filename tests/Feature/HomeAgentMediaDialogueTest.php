@@ -41,7 +41,12 @@ class OfflineMediaTransport {
       $draft=static fn(string $tool,string $prompt)=>['content'=>S::encode([
           'action'=>'draft','tool'=>$tool,'title'=>'开业活动','parameters'=>['prompt'=>$prompt]
       ])];
-      if ($turn===4) return $answer('星期五读书会');
+      if ($turn===4) {
+          $tail[0]('delta',['delta'=>'{"action":"reply","text":"星期五']);
+          $preview=S::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
+          if ($preview['reply']!=='星期五') throw new RuntimeException('lost preview or exposed envelope');
+          return $answer('星期五读书会');
+      }
       if ($turn===5) return $answer('周五共读');
       if ($turn===2) return $answer('这张海报想宣传什么？','clarify');
       if ($turn===3) return $draft('aigc_image','周六开业的咖啡店，暖色调海报');
@@ -62,6 +67,10 @@ class OfflineMediaTransport {
       }
       if ($turn===10) return $draft('aigc_image','不允许跨工具');
       if ($turn===11) return ['content'=>'{"action":"draft","tool":"aigc_image"'];
+      if ($turn===12) {
+          if (!str_contains(implode("\n",$messages),'开业灵感')) throw new RuntimeException('lost original words');
+          return $answer('开业灵感');
+      }
       throw new RuntimeException('unexpected provider request');
     }
 }
@@ -132,6 +141,10 @@ try {
     $bad=$probe($i,0,'给我一些开业灵感',$tool);
     expectFlow($bad['status']==='failed'&&!$bad['steps']&&$bad['reply']==='','unauthorized draft or partial payload escaped');
  }
+ $interrupted=S::run($t,$u,(int)$bad['id']);
+ $recovery=$probe(12,(int)$interrupted['session_id'],'我刚才问的是什么？','');
+ expectFlow($recovery['reply']==='开业灵感'&&!$recovery['steps'],'lost context after interruption');
+ expectFlow(S::run($t,$u,(int)$bad['id'])['status']==='failed','replayed old request');
  echo "PASS tool switching, canceled draft, in-flight correction, invalid scope and truncated response\n";
 }finally{Db::rollback();}
 expectFlow(!S::owner('run',$t,$u)->whereLike('request_id',$prefix.'%')->count(),'rollback failed');

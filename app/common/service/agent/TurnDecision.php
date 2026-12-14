@@ -19,6 +19,19 @@ final class TurnDecision
         return ['drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs)];
     }
 
+    /**
+     * Preview only the open text string of a direct answer. The JSON decoder
+     * handles escaping, split Unicode and control characters. A preview cannot
+     * supply a tool, parameter, handoff or even a final decision.
+     */
+    public static function replyPrefix(string $buffer): ?string
+    {
+        $prefix=json_decode($buffer.'"}',true,4);
+        if (!is_array($prefix)||array_keys($prefix)!==['action','text']
+            ||$prefix['action']!=='reply'||!is_string($prefix['text'])) return null;
+        return $prefix['text'];
+    }
+
     /** Use the entire final object only. Never interpret free text, a stream
      * fragment, an assistant example or an assistant-supplied tool definition. */
     public function decode(string $content): array

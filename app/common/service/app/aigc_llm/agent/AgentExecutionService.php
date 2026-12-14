@@ -10,7 +10,7 @@ use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
 
-use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter};
+use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter,TurnDecision};
 
 final class AgentExecutionService
 {
@@ -476,10 +476,24 @@ final class AgentExecutionService
         $request=$decision->request($run,$context,$budget);
         if (AgentGuidance::handoff($run,false)) return true;
         AgentStore::event($run,'decision.started',['version'=>1]);
-        // A decision is private until its whole response and the receipt are
-        // valid. Never stream an action envelope to the conversation.
+        // Only the text of a direct answer may stream. Actions remain private
+        // until the provider has completed and the whole object validates.
+        $buffer='';$visible='';$last=0.0;
+        $listen=static function(string $event,array $data) use ($run,&$buffer,&$visible,&$last): void {
+            if ($event!=='delta') return;
+            $buffer.=(string)($data['delta']??'');
+            if (microtime(true)-$last<0.15) return;
+            $last=microtime(true);
+            $text=TurnDecision::replyPrefix($buffer);
+            if ($text===null||$text===$visible||!str_starts_with($text,$visible)
+                ||AgentCreationContext::unsupportedPlanClaim($text)) return;
+            self::checkpoint($run);
+            if (AgentGuidance::view($run)['guide_pending']??false) return;
+            AgentReplyService::publish($run,$text);
+            $visible=$text;
+        };
         try {
-            $result=AgentTextAdmission::generate($run,$request);
+            $result=AgentTextAdmission::generate($run,$request,$listen);
         } catch (\app\common\service\power\TextSettlementPending $e) {
             $result=['consumption_id'=>$e->consumptionId,'billing'=>['billing_status'=>'settlement_failed'],'usage'=>$e->usage];
             throw $e;
@@ -494,9 +508,17 @@ final class AgentExecutionService
         self::checkpoint($run);
         AgentStore::event($run,'model.completed',['tool_names'=>[]]);
         // A correction can arrive while the provider is busy. Account for that
-        // response but discard its entire decision before publishing or acting.
+        // response but discard the draft and reset any streamed text on handoff.
         if (AgentGuidance::handoff($run,false)) return true;
-        $choice=$decision->read($result);
+        try {
+            $choice=$decision->read($result);
+            if ($visible!==''&&($choice['action']!=='reply'||!str_starts_with($choice['text'],$visible))) {
+                AgentReplyService::publish($run,'');
+            }
+        } catch (\InvalidArgumentException $error) {
+            if ($visible!=='') AgentReplyService::publish($run,'',true);
+            throw $error;
+        }
         if ($choice['action']!=='handoff'&&AgentGuidance::handoff($run,true)) return true;
         AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
         if ($choice['action']==='handoff') {
