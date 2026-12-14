@@ -2,6 +2,7 @@
 declare(strict_types=1);
 // Local contract checks. No model, database or provider access.
 use app\common\service\app\aigc_llm\agent\{AgentDocument,AgentTurn,AgentPresentation,AgentComposerSettings,PresentationSelection,AgentMediaOptions};
+use app\common\service\agent\AgentRuntime;
 $root=dirname(__DIR__,2);
 require "$root/app/common/service/agent/AgentRuntime.php";
 require "$root/app/common/service/agent/AgentPilot.php";
