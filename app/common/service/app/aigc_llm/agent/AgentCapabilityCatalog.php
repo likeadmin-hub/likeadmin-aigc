@@ -67,6 +67,18 @@ final class AgentCapabilityCatalog
         if((int)($config['status']??0)!==1)throw new \InvalidArgumentException('当前账号不可使用此工具');
         return $config;
     }
+    /** Single-entry counterpart to all(). Never enumerate other providers
+     * (including paid speech/transcription) to authorize the selected skill. */
+    public static function assertEntry(int $tenant,int $user,string $code,string $selection=''): void
+    {
+        if ($code===AgentSpeechTool::CODE) {
+            if (empty(self::speechModels($tenant)['models'])) throw new \InvalidArgumentException('配音服务暂不可用。');
+            return;
+        }
+        if (!isset(self::SERVICES[$code])) throw new \InvalidArgumentException('此工具暂不可用。');
+        self::authorize($tenant,$user,$code,$selection);
+    }
+
     public static function all(int $tenant,int $user): array
     {
         $out=[];

@@ -101,6 +101,12 @@ final class TurnDecision
             }
         }
         if (!$value instanceof \stdClass) throw self::invalid();
+        return $this->accept($value);
+    }
+
+    /** The same action, entry and continuation rules apply to every transport. */
+    public function accept(\stdClass $value): array
+    {
         $object=(array)$value;
         $action=$object['action']??null;
         if (!in_array($action,$this->menu()['actions'],true)) throw self::invalid();

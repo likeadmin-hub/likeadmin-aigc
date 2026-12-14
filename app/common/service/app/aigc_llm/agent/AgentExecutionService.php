@@ -68,7 +68,7 @@ final class AgentExecutionService
         if($projectReferences)$identity[]=['project_references'=>$projectReferences];
         if (array_key_exists('pilot_limit',$params)) {
             if (!AgentPilot::active($preferences)||$subjectIds||$projectReferences||
-                ($preferences['mode']??'ask')!=='ask'||!is_int($params['pilot_limit'])||$params['pilot_limit']<1||$params['pilot_limit']>10000)
+                ($preferences['mode']??'ask')!=='ask'||!AgentPilot::validLimit($params['pilot_limit']))
                 throw new \InvalidArgumentException('限额试点仅支持先确认模式的文字请求');
             $preferences['_pilot_limit']=$params['pilot_limit'];
             $identity[]=['pilot_limit'=>$params['pilot_limit']];
@@ -78,9 +78,13 @@ final class AgentExecutionService
         if($existing){if($existing['payload_hash']!==$hash)throw new \InvalidArgumentException('同一请求标识不能提交不同内容');self::assertSubmission($existing,$submissionHash);return self::detail($tenant,$user,(int)$existing['id']);}
         // Replays above use the original snapshot even when a tenant later edits a skill.
         if (isset($turn)) {
-            $skills=in_array($turn['id'],['chat','slides'],true)?[]:
-                AgentSkillConfigService::forTools($tenant,array_keys(AgentCapabilityCatalog::all($tenant,$user)));
+            $skills=in_array($turn['id'],['chat','slides'],true)?[]:AgentSkillConfigService::detail($tenant,$turn['id']);
             $preferences['_turn']=AgentTurn::resolve($turn,$skills);
+            if (isset($skills[0]['tool'])) {
+                $tool=$skills[0]['tool'];
+                $type=AgentCapabilityCatalog::TYPES[$tool]??'';
+                AgentCapabilityCatalog::assertEntry($tenant,$user,$tool,(string)($preferences['models'][$type]??''));
+            }
             if (AgentTurn::reviewFirst($preferences['_turn'],$content)) $preferences['mode']='ask';
         }
         if(AgentWorkspaceScope::app()==='aigc_canvas'&&$subjectIds)throw new \InvalidArgumentException('请先将短剧主体导入当前项目，再从 @ 中引用');
@@ -99,6 +103,7 @@ final class AgentExecutionService
         );
         $textModel = MarketTextModelRuntimeService::resolveAgentModel($tenant, $preferences['models']['text'], $vision);
         MarketTextModelRuntimeService::assertCanStartTextGeneration($tenant, $user, $textModel);
+        if (AgentPilot::native($preferences,$textModel)) $preferences['_decision_channel']='native';
         if(($preferences['generation']['mode']??'')==='auto'){
             $catalog=AgentCapabilityCatalog::models($tenant);
             foreach(['image','video'] as $type)$preferences['models'][$type]=(string)($catalog[$type]['defaults']['channel']??$catalog[$type]['defaults']['model']??'');
@@ -549,7 +554,7 @@ final class AgentExecutionService
     private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage,?string &$handoff): bool
     {
         self::checkpoint($run);
-        $config=AigcLlmService::config((int)$run['tenant_id']);
+        $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
         $floor=(int)($preferences['_sequence']['step_floor']??0);
         $decision=AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''),
             !empty($context['summary']['history_partial']));
@@ -560,12 +565,12 @@ final class AgentExecutionService
             return false;
         }
         if (AgentGuidance::handoff($run,false)) return true;
-        // Only TurnDecision decodes this channel. A text value may itself be JSON.
+        // Only a registered decision can execute. Ordinary output may itself be JSON.
         $current=self::checkpoint($run);
         $channel=AgentStore::json($current['preferences']);
         $channel['_authored_reply']=true;
         AgentStore::update($run,['preferences'=>AgentStore::encode($channel)]);
-        AgentStore::event($run,'decision.started',['version'=>4,'sources'=>count($context['materials']??[])]);
+        AgentStore::event($run,'decision.started',['version'=>$decision->functions?5:4,'sources'=>count($context['materials']??[])]);
         $choice=AgentRuntime::decide(
             $decision->menu,
             static function(callable $listen)use($run,$request,&$usage): array {
@@ -580,7 +585,8 @@ final class AgentExecutionService
             static function(string $kind)use($run): void {
                 $live=self::checkpoint($run);
                 if (empty(AgentGuidance::view($live)['guide_pending'])) AgentStore::event($live,'composing.'.$kind,[]);
-            }
+            },
+            $decision->functions
         );
         if ($choice===null) return true;
         AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
@@ -663,7 +669,7 @@ final class AgentExecutionService
             AgentTopicService::assertResolved($run);
             AgentSequenceService::assertTool($run,'document');
             if (isset($choice['then'])) AgentSequenceService::configure($run,$choice['then'],'document');
-            $config=AigcLlmService::config((int)$run['tenant_id']);
+            $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
             $body=AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');
             $receipt=AgentArtifactService::document($run,$choice['title'],$body,static function(array $receipt)use($run,$floor){
@@ -805,13 +811,15 @@ final class AgentExecutionService
         $beforeTurn=$stageText;
         $scoped=!empty($turn)&&$turn['output']!=='text';
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
-        $focus=$fresh?AgentTurn::focus($preferences,$run['content']):'';
+        $native=($preferences['_decision_channel']??'')==='native';
+        $focus=$fresh&&!$native?AgentTurn::focus($preferences,$run['content']):'';
         $handoff=null;
         // The bounded decision can consume full texts or a verified document
         // receipt. Paginated sources and native tools use the same runtime below.
         if ((!$floor||!empty($preferences['_sequence']['active']))&&($turn||$focus!=='presentation')
             &&AgentDialogueDecision::prepare($run,$preferences,$context,$visualAssets)
             &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage,$handoff)) return;
+        if ($fresh&&$native&&$handoff===null) $focus=AgentTurn::focus($preferences,$run['content']);
         // Only native tools can consume visual input. Text decisions above
         // never pay for a second, vision-specific model resolution.
         $vision=true;try{MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)$preferences['models']['text'],true);}catch(\Exception){$vision=false;}
@@ -942,7 +950,7 @@ final class AgentExecutionService
             self::finish($run,'success');
             return;
         }
-        $config=AigcLlmService::config((int)$run['tenant_id']);
+        $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
         $changes=\app\common\service\agent\PlanRevision::changes($sequence,$run['content']);
         $planFields=['tool_code'=>$string('工具编码'),'title'=>$string('面向用户的步骤说明'),
             'parameters'=>['type'=>'object','additionalProperties'=>true]];

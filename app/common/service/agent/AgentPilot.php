@@ -25,6 +25,26 @@ final class AgentPilot
         if ($mode==='pilot') $preferences['_guide_v2']=true;
     }
 
+    /** Negotiate once at admission. Queued work keeps its original wire format. */
+    public static function native(array $preferences, array $model, ?array $config=null): bool
+    {
+        if (($preferences['_task_mode']??'')!=='pilot' || !empty($preferences['_workspace'])
+            || ($model['capabilities']['supports_tools']??true)===false) return false;
+        $config??=(array)config('agent_engine');
+        $protocols=preg_split('/[\s,]+/',trim((string)($config['native_protocols']??'')),-1,PREG_SPLIT_NO_EMPTY);
+        $protocol=$model['protocol']??'';
+        return in_array($protocol,['openai_chat','openai_responses','anthropic_messages'],true)
+            && in_array($protocol,$protocols,true);
+    }
+
+    /** A trial may stop at the remaining hundredth of a point. Never
+     * round an authorization up. This is not a quote or a wallet credit. */
+    public static function validLimit(mixed $limit): bool
+    {
+        return (is_int($limit) || is_float($limit)) && is_finite($limit)
+            && $limit>=1 && $limit<=10000 && round($limit,2)==$limit;
+    }
+
     public static function active(array $preferences): bool
     {
         return ($preferences['_task_mode']??'')==='pilot'

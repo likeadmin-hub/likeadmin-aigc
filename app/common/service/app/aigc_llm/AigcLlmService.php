@@ -23,19 +23,22 @@ class AigcLlmService
     public const MESSAGE_STOPPED = 'stopped';
     public const MESSAGE_ERROR = 'error';
 
-    public static function config(int $tenantId): array
+    /** Workers only need enablement and authoring settings. Do not enumerate
+     * every market channel or resolve display art for each access check. */
+    public static function executionConfig(int $tenantId): array
     {
         $config = AigcLlmConfig::where('tenant_id', $tenantId)->findOrEmpty();
         $default = self::defaultConfig();
-        if ($config->isEmpty()) {
-            return AppDisplayConfigService::appendToConfig($tenantId, self::APP_CODE, array_merge($default, [
-                'tenant_id' => $tenantId,
-                'option_config' => AigcLlmChannelService::userConfig($tenantId),
-            ]));
-        }
+        if ($config->isEmpty()) return $default + ['tenant_id'=>$tenantId];
         $data = array_merge($default, $config->toArray());
         unset($data['provider_mode'], $data['provider'], $data['model']);
         $data['config_json'] = array_merge($default['config_json'], (array)($data['config_json'] ?? []));
+        return $data;
+    }
+
+    public static function config(int $tenantId): array
+    {
+        $data = self::executionConfig($tenantId);
         $data['option_config'] = AigcLlmChannelService::userConfig($tenantId);
         return AppDisplayConfigService::appendToConfig($tenantId, self::APP_CODE, $data);
     }

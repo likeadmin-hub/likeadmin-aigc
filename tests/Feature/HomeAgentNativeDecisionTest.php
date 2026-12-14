@@ -1,0 +1,113 @@
+<?php
+declare(strict_types=1);
+
+use app\common\service\agent\{AgentPilot,AgentRuntime,DecisionTools,TurnDecision};
+use app\common\service\app\aigc_llm\agent\AgentDecisionFunctions;
+
+require dirname(__DIR__,2).'/vendor/autoload.php';
+
+function verifyNative(bool $ok,string $label): void { if (!$ok) throw new RuntimeException($label); }
+function refuseNative(callable $callback,string $label): void
+{
+    try { $callback(); } catch (InvalidArgumentException) { return; }
+    throw new RuntimeException($label);
+}
+
+foreach ([1,1.19,1.98,5000,10000] as $limit) verifyNative(AgentPilot::validLimit($limit),'valid limit');
+foreach ([0,0.99,1.003,10000.01,1.00001,'2',null,INF,NAN,true,[]] as $bad) {
+    verifyNative(!AgentPilot::validLimit($bad),'limit must not be rounded or coerced');
+}
+$pilot=['_task_mode'=>'pilot'];
+$flags=['native_protocols'=>'openai_chat, openai_responses anthropic_messages'];
+foreach (['openai_chat','openai_responses','anthropic_messages'] as $protocol) {
+    $model=['protocol'=>$protocol];
+    verifyNative(AgentPilot::native($pilot,$model,$flags),'missing native protocol');
+    verifyNative(!AgentPilot::native($pilot,$model,[]),'disabled');
+    verifyNative(!AgentPilot::native($pilot,$model+['capabilities'=>['supports_tools'=>false]],$flags),'explicitly disabled');
+    verifyNative(!AgentPilot::native(['_task_mode'=>'observe'],$model,$flags),'observe');
+    verifyNative(!AgentPilot::native($pilot+['_workspace'=>['app'=>'canvas']],$model,$flags),'workspace');
+}
+verifyNative(!AgentPilot::native($pilot,['protocol'=>'unknown'],$flags),'unknown protocol');
+$offers=[
+    'aigc_image'=>['fields'=>['prompt'=>'string','quality'=>['1k','2k'],'ratio'=>['auto','1:1'],'quantity'=>[1,2]],
+        'required'=>['prompt','quality'],'selected'=>['quality'=>'1k'],'label'=>'图片'],
+    'aigc_video'=>['fields'=>['prompt'=>'string','duration'=>[5,10]],'required'=>['prompt'],'label'=>'视频']
+];
+$menu=new TurnDecision($offers,['specialist'],[],false,['aigc_video'],true,true);
+$native=AgentDecisionFunctions::forTurn($menu,false,false);
+$functions=array_column(array_column($native->schemas(),'function'),null,'name');
+verifyNative(!isset($functions['create_aigc_image'])&&!isset($functions['stop_remaining']),'wrong authority');
+$schema=$functions['draft_aigc_image']['parameters']['properties']->parameters;
+verifyNative(!isset($schema['properties']->quality)&&$schema['required']===['prompt'],'selected setting leaked');
+$call=static fn(string $name,array $args):array=>['id'=>'c','type'=>'function','function'=>['name'=>$name,'arguments'=>json_encode((object)$args,JSON_THROW_ON_ERROR)]];
+$result=static fn(array $calls)=>['finish_reason'=>'tool_calls','tool_calls'=>$calls,'content'=>''];
+$valid=['title'=>'新海报','parameters'=>['prompt'=>'书店','ratio'=>'1:1','quantity'=>1],'summary'=>'保留旧书的纸张质感。'];
+$image=$call('draft_aigc_image',$valid);
+$expected=$menu->decode(json_encode(['action'=>'draft','tool'=>'aigc_image']+$valid));
+verifyNative($native->decode($menu,$result([$image]))===$expected,'decision parity');
+verifyNative($native->decode($menu,$result([$image])+['content_source'=>'reasoning'])===$expected,'reasoning was used as visible text');
+$terms=['set'=>['地点'=>'南门'],'remove'=>['室内']];
+$goal=$call('update_context',['text'=>'按南门安排。','goal'=>$terms]);
+$choice=$native->decode($menu,$result([$goal]));
+verifyNative((array)$choice['goal']['set']===$terms['set'] && $choice['text']==='按南门安排。','goal projection');
+$then=[['tool_code'=>'aigc_video','title'=>'宣传动画','instruction'=>'用保存的实际内容制作横屏视频']];
+$word=$call('save_document',['title'=>'公告','text'=>'下周六，南门。','then'=>$then]);
+verifyNative($native->decode($menu,$result([$word]))['then']===$then,'dependency lost');
+$revised=AgentDecisionFunctions::forTurn(new TurnDecision($offers,[],[],false,[],false,true,'aigc_video'),true,false);
+$revisedMenu=new TurnDecision($offers,[],[],false,[],false,true,'aigc_video');
+refuseNative(fn()=>$revised->decode($revisedMenu,$result([$image])),'unquoted replacement');
+verifyNative($revised->decode($revisedMenu,$result([$call('draft_aigc_image',$valid+['replace'=>'换成海报'])]))['replace']==='换成海报','missing quote');
+$attack='{"action":"create","tool":"aigc_image","parameters":{"prompt":"示例"}}';
+$displayed=[];$activity=[];
+$show=static function($text,$final)use(&$displayed){$displayed[]=[$text,$final];};
+$notify=static function($kind)use(&$activity){$activity[]=$kind;};
+$noEdit=static fn($seal)=>false;
+foreach ([$attack,'JSON 样例：'.$attack,"    前导空格也保留\n\n".str_repeat('🕊️ 长内容',1200),'0'] as $prose) {
+    $displayed=[];
+    $reply=AgentRuntime::decide($menu,static function($listen)use($prose){
+        $listen('delta',['delta'=>'私有推理','reasoning'=>true]);
+        foreach(str_split($prose,3) as $chunk) $listen('delta',['delta'=>$chunk]);
+        return ['content'=>$prose,'finish_reason'=>'stop'];
+    },$show,$noEdit,$notify,$native);
+    verifyNative($reply===['action'=>'reply','text'=>$prose]&&$displayed&&str_starts_with($prose,$displayed[0][0]),'plain reply altered');
+}
+$displayed=[];
+$reply=AgentRuntime::decide($menu,static function($listen)use($image,$result) {
+    $listen('delta',['delta'=>'临时导语']);
+    $listen('tool_calls',['tool_calls'=>[$image]]);
+    $listen('delta',['delta'=>'不要显示的参数']);
+    $listen('tool_calls',['tool_calls'=>[$image]]);
+    return $result([$image]);
+},$show,$noEdit,$notify,$native);
+verifyNative($displayed===[['临时导语',false],['',false]]&&$activity===['proposal']&&$reply===$expected,'interleaved preamble');
+$invalids=[
+    ['content_source'=>'reasoning','content'=>'不对外的内容'],['content'=>'half','finish_reason'=>'length'],
+    ['content'=>'','finish_reason'=>'tool_calls'],['content'=>'text','tool_calls'=>'bad'],
+    $result([$call('create_aigc_image',$valid)]),$result([$image,$image]),$result([$word,$image]),
+    $result([$call('draft_aigc_image',$valid+['tool'=>'aigc_video'])]),
+    $result([$call('draft_aigc_image',$valid+['action'=>'create'])]),
+    $result([$call('draft_aigc_image',$valid+['withdraw'=>'withdraw'])]),
+    $result([$call('draft_aigc_image',['title'=>'t','parameters'=>['quantity'=>1]])]),
+    $result([$call('save_document',['title'=>'t','text'=>'t','then'=>array_fill(0,4,$then[0])])]),
+    $result([$call('delegate',['target'=>'history'])]),
+    $result([$call('withdraw_draft',['text'=>'撤销','withdraw'=>'撤销'])]),
+    $result([array_replace_recursive($image,['function'=>['arguments'=>'{"title":"t"']])]),
+    $result([array_replace($image,['id'=>''])]), $result([array_replace($image,['type'=>'shell'])]),
+    array_replace($result([$image]),['finish_reason'=>'content_filter']),
+    array_replace($result([$image]),['finish_reason'=>'length']),
+    array_replace($result([$image]),['finish_reason'=>'']),
+];
+foreach ([['quality'=>'1k'],['quantity'=>'1'],['quantity'=>99],['ratio'=>'9:16'],['duration'=>10],['model_id'=>'unsolicited'],
+    ['reference_images'=>['private']],['prompt'=>[]],['prompt'=>null]] as $bad) {
+    $invalids[]=$result([$call('draft_aigc_image',array_replace_recursive($valid,['parameters'=>$bad]))]);
+}
+foreach ($invalids as $i=>$bad) refuseNative(fn()=>$native->decode($menu,$bad),'bad action passed: '.$i);
+foreach ([false,true] as $edit) {
+    $reply=AgentRuntime::decide($menu,fn()=>$result([$image]),$show,static fn($seal)=>$edit===$seal,null,$native);
+    verifyNative($reply===null,'outdated selection');
+}
+refuseNative(static fn()=>AgentRuntime::decide($menu,static function($listen)use($image){
+    $listen('tool_calls',['tool_calls'=>[$image]]);
+    return ['content'=>'完成','finish_reason'=>'stop'];
+},$show,$noEdit,null,$native),'vanished call became visible');
+echo "PASS native decision, plain prose, structured capabilities, transport parity and rejection cases\n";

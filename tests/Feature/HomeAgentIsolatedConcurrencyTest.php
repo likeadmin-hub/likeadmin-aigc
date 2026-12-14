@@ -4,7 +4,7 @@ namespace app\common\service\app {
  final class AppAccessService {public static function assertTenantCanUse(...$args){return null;}}
 }
 namespace app\common\service\app\aigc_llm {
- final class AigcLlmService {public static function config(int $tenant):array{return ['status'=>1];}}
+ final class AigcLlmService {public static function executionConfig(int $tenant):array{return ['status'=>1];}}
 }
 namespace app\common\service\app\aigc_llm\agent {
  final class AgentCapabilityCatalog {

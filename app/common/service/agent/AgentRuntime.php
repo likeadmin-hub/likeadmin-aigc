@@ -24,48 +24,15 @@ final class AgentRuntime
      *        the turn before an effect. A handoff leaves the next step editable.
      * @return array|null Null means the adapter has already queued the new goal.
      */
-    public static function decide(TurnDecision $menu,callable $generate,callable $preview,callable $superseded,?callable $activity=null): ?array
-    {
-        $buffer='';$visible='';$last=0.0;$action=null;
-        $result=$generate(static function(string $event,array $data)use(&$buffer,&$visible,&$last,&$action,$menu,$preview,$activity): void {
-            if ($event!=='delta'||($action!==null&&!in_array($action,['reply','clarify'],true))) return;
-            $buffer.=(string)($data['delta']??'');
-            if ($action===null) {
-                $action=$menu->streamAction($buffer);
-                if ($action===null) {
-                    if (strlen($buffer)>256) $action='unknown';
-                    return;
-                }
-                if (!in_array($action,['reply','clarify'],true)) {
-                    if ($activity&&in_array($action,['draft','create','document'],true)) $activity($action==='document'?'document':'proposal');
-                    $buffer='';
-                    return;
-                }
-            }
-            if (microtime(true)-$last<0.15) return;
-            $text=TurnDecision::replyPrefix($buffer);
-            if ($text===null||$text===$visible||!str_starts_with($text,$visible)) return;
-            // JSON framing, split escapes and partial code points must not
-            // consume the first visible update's throttle window.
-            $last=microtime(true);
-            $preview($text,false);
-            $visible=$text;
-        });
+    public static function decide(
+        TurnDecision $menu, callable $generate, callable $preview, callable $superseded,
+        ?callable $activity = null, ?DecisionTools $native = null
+    ): ?array {
+        $stream = new DecisionStream($menu, $native, $preview(...), $activity ? $activity(...) : null);
+        $result = $generate($stream);
         if ($superseded(false)) return null;
-        try {
-            if (!empty($result['tool_calls'])||($result['content_source']??'content')==='reasoning'
-                ||!is_string($result['content']??null)) {
-                throw new InvalidArgumentException('未收到有效的正式回复，没有执行操作。');
-            }
-            $choice=$menu->decode($result['content']);
-        } catch (InvalidArgumentException $error) {
-            if ($visible!=='') $preview('',true);
-            throw $error;
-        }
-        if ($visible!==''&&(!in_array($choice['action'],['reply','clarify'],true)||!str_starts_with($choice['text'],$visible))) {
-            $preview('',false);
-        }
-        if ($choice['action']!=='handoff'&&$superseded(true)) return null;
+        $choice = $stream->resolve($result);
+        if ($choice['action']!=='handoff' && $superseded(true)) return null;
         return $choice;
     }
 

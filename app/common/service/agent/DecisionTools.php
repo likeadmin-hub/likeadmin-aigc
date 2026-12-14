@@ -1,0 +1,119 @@
+<?php
+declare(strict_types=1);
+
+namespace app\common\service\agent;
+
+use InvalidArgumentException;
+use JsonException;
+use LogicException;
+use stdClass;
+
+/**
+ * Native model transport for ONE decision. Functions bind to a server-owned
+ * action, never to a PHP callable or a name supplied by the model. This
+ * registry can decode an intent, but has no way to execute it.
+ */
+final class DecisionTools
+{
+    private array $bindings = [];
+    private array $functions = [];
+
+    public static function object(array $properties, array $required = []): array
+    {
+        return ['type'=>'object', 'properties'=>(object)$properties,
+            'required'=>$required, 'additionalProperties'=>false];
+    }
+
+    public function register(string $name, string $description, array $schema, array $binding): void
+    {
+        if (!preg_match('/^[a-z][a-z0-9_]{0,63}$/D', $name) || isset($this->bindings[$name])
+            || !isset($binding['action']) || ($schema['type']??'') !== 'object'
+            || array_intersect_key($binding, (array)$schema['properties'])) {
+            throw new LogicException('Invalid decision registration');
+        }
+        $this->bindings[$name] = $binding;
+        $this->functions[$name] = ['name'=>$name, 'description'=>$description, 'parameters'=>$schema];
+    }
+
+    public function schemas(): array
+    {
+        return array_map(static fn(array $function): array => ['type'=>'function','function'=>$function],
+            array_values($this->functions));
+    }
+
+    /** A name appearing in a streamed call can only inform progress. */
+    public function activity(string $name): ?string
+    {
+        return match ($this->bindings[$name]['action']??'') {
+            'draft', 'create' => 'proposal',
+            'document' => 'document',
+            default => null
+        };
+    }
+
+    public function decode(TurnDecision $menu, array $result): array
+    {
+        $calls = $result['tool_calls'] ?? [];
+        $reason = $result['finish_reason'] ?? '';
+        if (!is_array($calls) || !array_is_list($calls) || count($calls)>1) throw self::invalid();
+        if (!$calls) {
+            $text = $result['content'] ?? '';
+            if (($result['content_source']??'content') !== 'content' || !is_string($text) || trim($text)===''
+                || !in_array($reason, ['', 'stop', 'end_turn', 'stop_sequence', 'completed'], true)) {
+                throw self::invalid();
+            }
+            // A reply may be code, JSON, or even a verbatim example of a tool
+            // call. Never parse or truncate the user's requested output.
+            return $menu->accept((object)['action'=>'reply', 'text'=>$text]);
+        }
+        $call = $calls[0];
+        $name = $call['function']['name'] ?? null;
+        $raw = $call['function']['arguments'] ?? null;
+        if (!is_string($call['id']??null) || trim($call['id'])==='' || ($call['type']??'function')!=='function'
+            || !is_string($name) || !isset($this->bindings[$name]) || !is_string($raw)
+            || !in_array($reason, ['tool_calls', 'tool_use', 'stop', 'end_turn', 'completed'], true)) {
+            throw self::invalid();
+        }
+        try {
+            $args = json_decode($raw, false, 32, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            throw self::invalid();
+        }
+        self::validate($args, $this->functions[$name]['parameters']);
+        return $menu->accept((object)($this->bindings[$name] + (array)$args));
+    }
+
+    /** Strict subset used by our native functions. No coercion from model
+     * strings, no undeclared field, and no assumption of vendor enforcement.
+     * Domain validators separately re-check prices, options and ownership. */
+    private static function validate(mixed $value, array $rule): void
+    {
+        $matches = match ($rule['type']??'') {
+            'object' => $value instanceof stdClass,
+            'array' => is_array($value),
+            'string' => is_string($value),
+            'integer' => is_int($value),
+            'number' => is_int($value) || (is_float($value) && is_finite($value)),
+            'boolean' => is_bool($value),
+            default => false,
+        };
+        if (!$matches || (isset($rule['enum']) && !in_array($value, $rule['enum'], true))) throw self::invalid();
+        if (is_array($value)) {
+            if (count($value)>($rule['maxItems']??PHP_INT_MAX)) throw self::invalid();
+            foreach ($value as $item) self::validate($item, $rule['items']);
+        } elseif ($value instanceof stdClass) {
+            $fields = (array)($rule['properties']??[]);
+            if (array_diff($rule['required']??[], array_keys((array)$value))) throw self::invalid();
+            foreach ($value as $key=>$item) {
+                $field = $fields[$key] ?? $rule['additionalProperties'] ?? false;
+                if (!is_array($field)) throw self::invalid();
+                self::validate($item, $field);
+            }
+        }
+    }
+
+    private static function invalid(): InvalidArgumentException
+    {
+        return new InvalidArgumentException('这次回复没有完整说明要执行的操作，未提交任务。');
+    }
+}

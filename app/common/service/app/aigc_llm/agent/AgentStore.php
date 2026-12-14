@@ -17,7 +17,7 @@ final class AgentStore
         if($tenant<1||$user<1) throw new \InvalidArgumentException('请先登录');
         $denied=AppAccessService::assertTenantCanUse($tenant,AgentWorkspaceScope::app(),$user,true,false);
         if($denied) throw new \InvalidArgumentException('当前账号暂不可使用 Agent');
-        if(AgentWorkspaceScope::app()==='aigc_llm'&&(int)\app\common\service\app\aigc_llm\AigcLlmService::config($tenant)['status']!==1) throw new \InvalidArgumentException('对话应用已停用');
+        if(AgentWorkspaceScope::app()==='aigc_llm'&&(int)\app\common\service\app\aigc_llm\AigcLlmService::executionConfig($tenant)['status']!==1) throw new \InvalidArgumentException('对话应用已停用');
     }
     public static function run(int $tenant,int $user,int $id): array
     {

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{PlanRevision,TurnDecision};
+use app\common\service\agent\{DecisionTools,PlanRevision,TurnDecision};
 use app\common\service\open_platform\OpenSchema;
 use app\common\service\power\MarketCatalogReadScope;
 use InvalidArgumentException;
@@ -16,7 +16,8 @@ final class AgentDialogueDecision
 {
     private const MEDIA=['aigc_image'=>'图片','aigc_video'=>'视频','aigc_music'=>'音乐'];
 
-    private function __construct(public readonly TurnDecision $menu, private string $instructions) {}
+    private function __construct(public readonly TurnDecision $menu, private string $instructions,
+        public readonly ?DecisionTools $functions = null) {}
 
     public static function isMedia(string $code): bool
     {
@@ -114,7 +115,12 @@ final class AgentDialogueDecision
         $then=$general?[...array_keys($offers),'document']:($changes!==''?array_keys($offers):[]);
         $menu=new TurnDecision($offers,$handoffs,$redirects,($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active,
             $then,$document,true,$changes!==''?$active['tool_code']:'',$run['content']);
-        // Only describe actions that this very decoder can accept.
+        if (($prefs['_decision_channel']??'')==='native') {
+            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']));
+            $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='');
+            return new self($menu,$prompt,$functions);
+        }
+        // Compatibility channel for existing runs and text-only models.
         $instructions=<<<'TEXT'
 根据当前用户意图选择 actions 中的一项。只输出一个 JSON 对象，action 在首位。回答或澄清时紧接着写 text，附加字段放在正文之后。
 {"action":"reply","text":"直接给用户的答复"} 使用用户的语言和指定格式。问答、建议、比较、构思、提示词、脚本和普通写作都可直接完成。咨询、假设、插问、暂停或撤销不启动制作。插问保留原任务。
@@ -202,15 +208,18 @@ EDIT;
             $context['continuity']['changes']=PlanRevision::changes($state,$run['content']);
         }
         $messages=self::messages($context);
-        MarketNeuronProvider::fitContext($messages,$this->instructions,[],$budget);
+        $schemas=$this->functions?->schemas()??[];
+        MarketNeuronProvider::fitContext($messages,$this->instructions,$schemas,$budget);
+        $wire=$this->functions ? ['tools'=>$schemas,'tool_choice'=>'auto']
+            : ['response_format'=>['type'=>'json_object'],'_require_final_content'=>true];
         return [
             'content'=>$run['content'],'messages'=>$messages,'system_prompt'=>$this->instructions,
-            'model_selection'=>$prefs['models']['text'],'response_format'=>['type'=>'json_object'],
+            'model_selection'=>$prefs['models']['text'],
             'app_code'=>AgentWorkspaceScope::app(),'source_app_code'=>AgentWorkspaceScope::app(),
             'business_table'=>'aigc_llm_agent_run','business_id'=>$run['id'],'action_code'=>'agent_chat',
             '_agent_tool_history'=>true,
-            '_require_final_content'=>true,'_disable_model_fallback'=>true,'_disable_transient_retry'=>true,
-        ];
+            '_disable_model_fallback'=>true,'_disable_transient_retry'=>true,
+        ]+$wire;
     }
 
     /** Recheck scope, availability and fixed parameters against the live

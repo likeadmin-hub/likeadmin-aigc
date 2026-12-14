@@ -29,7 +29,7 @@ final class AgentSkillConfigService
         return $config->isEmpty() ? [] : (array)($config->config_json['agent_skills'] ?? []);
     }
 
-    public static function detail(int $tenant): array
+    public static function detail(int $tenant, ?string $entry=null): array
     {
         $saved = self::stored($tenant);
         $defaults = self::DEFAULTS;
@@ -42,6 +42,7 @@ final class AgentSkillConfigService
         }
         $items = []; $displays = [];
         foreach ($defaults as $id => $default) {
+            if ($entry!==null && $entry!==$id) continue;
             $value = $saved[$id] ?? [];
             if (!empty($value['deleted'])) continue;
             $app = ($default['tool'] ?? '') === 'speech_synthesis' ? 'aigc_llm' : ($default['tool'] ?? 'aigc_llm');

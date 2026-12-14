@@ -1,0 +1,103 @@
+<?php
+declare(strict_types=1);
+
+namespace app\common\service\agent;
+
+/** Incremental presentation is deliberately separate from final authorization. */
+final class DecisionStream
+{
+    private string $buffer = '';
+    private string $visible = '';
+    private float $last = 0.0;
+    private ?string $action = null;
+    private bool $announced = false;
+
+    public function __construct(
+        private TurnDecision $menu,
+        private ?DecisionTools $native,
+        private \Closure $preview,
+        private ?\Closure $activity
+    ) {}
+
+    public function __invoke(string $event, array $data): void
+    {
+        if ($this->native && $event==='tool_calls' && !empty($data['tool_calls'])) {
+            // Mixed preambles are provisional. Once a call starts only the
+            // verified receipt or model-authored summary may speak for it.
+            $this->action = 'tool';
+            $this->clear(false);
+            $calls = $data['tool_calls'];
+            if (is_array($calls) && count($calls)===1) {
+                $name = reset($calls)['function']['name']??null;
+                if (is_string($name)) $this->announce($this->native->activity($name));
+            }
+            return;
+        }
+        if ($event!=='delta' || !empty($data['reasoning']) || !is_string($data['delta']??null)
+            || !in_array($this->action, [null,'reply','clarify'], true)) return;
+        $this->buffer .= $data['delta'];
+        if ($this->native) {
+            $this->action = 'reply';
+        } elseif ($this->action===null) {
+            $this->action = $this->menu->streamAction($this->buffer);
+            if ($this->action===null) {
+                if (strlen($this->buffer)>256) $this->action = 'unknown';
+                return;
+            }
+            if (!in_array($this->action,['reply','clarify'],true)) {
+                $this->announce(match ($this->action) {
+                    'document'=>'document', 'draft','create'=>'proposal', default=>null
+                });
+                $this->buffer = '';
+                return;
+            }
+        }
+        if (microtime(true)-$this->last < 0.15) return;
+        $text = $this->native ? $this->buffer : TurnDecision::replyPrefix($this->buffer);
+        if ($text===null || trim($text)==='' || !mb_check_encoding($text,'UTF-8')
+            || $text===$this->visible || !str_starts_with($text,$this->visible)) return;
+        $this->last = microtime(true);
+        ($this->preview)($text,false);
+        $this->visible = $text;
+    }
+
+    private function announce(?string $kind): void
+    {
+        if ($kind && $this->activity && !$this->announced) {
+            $this->announced = true;
+            ($this->activity)($kind);
+        }
+    }
+
+    private function clear(bool $final): void
+    {
+        if ($this->visible!=='') ($this->preview)('', $final);
+        $this->visible = $this->buffer = '';
+    }
+
+    public function resolve(array $result): array
+    {
+        try {
+            if ($this->native) {
+                // A disappearing call is an incomplete transport, not prose.
+                if ($this->action==='tool' && empty($result['tool_calls'])) {
+                    throw new \InvalidArgumentException('操作未完整返回，未提交任务。');
+                }
+                $choice = $this->native->decode($this->menu,$result);
+            } else {
+                if (!empty($result['tool_calls']) || ($result['content_source']??'content')!=='content'
+                    || !is_string($result['content']??null)) {
+                    throw new \InvalidArgumentException('未收到有效的正式回复，没有执行操作。');
+                }
+                $choice = $this->menu->decode($result['content']);
+            }
+        } catch (\InvalidArgumentException $error) {
+            $this->clear(true);
+            throw $error;
+        }
+        if (!in_array($choice['action'],['reply','clarify'],true) || !str_starts_with($choice['text'],$this->visible)) {
+            $this->clear(false);
+        }
+        return $choice;
+    }
+}

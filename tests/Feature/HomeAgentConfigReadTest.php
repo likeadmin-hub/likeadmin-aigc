@@ -25,6 +25,17 @@ foreach([[],['app'=>'aigc_canvas','project_id'=>0,'page_id'=>'entry']] as $scope
         echo json_encode(['workspace'=>Workspace::app(),'before'=>$baseline,'after'=>$optimized],JSON_UNESCAPED_UNICODE).PHP_EOL;
     });
 }
+// Admission must read identical settings without constructing the PC model catalogue.
+$llm=\app\common\service\app\aigc_llm\AigcLlmService::class;
+$before=$queries; $full=$llm::config(1); $catalogReads=$queries-$before;
+$before=$queries; $execution=$llm::executionConfig(1);
+verify($queries-$before<$catalogReads,'Access unexpectedly built the model catalogue');
+verify($execution['status']===$full['status'] && $execution['config_json']===$full['config_json'],'Worker lost tenant settings');
+foreach (AgentSkillConfigService::forTools(1,array_keys(Catalog::all(1,1))) as $skill) {
+    verify(AgentSkillConfigService::detail(1,$skill['id'])===[$skill],'Single entry changed the configured skill');
+    if (isset($skill['tool'])) Catalog::assertEntry(1,1,$skill['tool']);
+}
+verify(AgentSkillConfigService::detail(1,'not-a-skill')===[],'Unknown entry unexpectedly available');
 $catalogue=\app\common\service\power\MarketGenerationCatalogService::class;
 $full=$catalogue::options(1,'video');
 foreach ($full['models'] as $option) {
