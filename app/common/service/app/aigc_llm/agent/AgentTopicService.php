@@ -55,7 +55,9 @@ final class AgentTopicService
         // An explicit reset is authoritative, including when followed by a new request.
         $reset=(bool)preg_match('/^(?:请)?(?:重新开始|换个话题|换一个话题|新话题|从头开始|start over|new topic)(?:[，,。.!！:：\s]|$)/iu',trim($run['content']));
         $directReader=null;
-        if (!$reset&&count($candidates)===1&&AgentPresentation::directLookup($run,$history,(int)array_key_first($candidates))) {
+        if (!$reset&&count($candidates)===1&&self::plainConversation($run,$history)) {
+            $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
+        } elseif (!$reset&&count($candidates)===1&&AgentPresentation::directLookup($run,$history,(int)array_key_first($candidates))) {
             $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
             $directReader='read_presentation';
         } elseif($candidates&&!$reset){
@@ -65,8 +67,47 @@ final class AgentTopicService
                     ?['action'=>'continue','topic_id'=>$imageTopic]
                     :self::validate($classify(array_values($candidates)),array_keys($candidates));
             }
+            catch(\app\common\service\power\TextSettlementPending $e){
+                if ((AgentStore::json($run['preferences'])['_task_mode']??'')==='pilot') throw $e;
+                $decision=['action'=>'clarify','topic_id'=>0];
+            }
             catch(\Throwable){$decision=['action'=>'clarify','topic_id'=>0];}
         }
+        return self::freeze($run,$decision,$directReader);
+    }
+
+    /** Only one recent, text-only thread can continue locally. No prior task,
+     * work product, attachment or cross-topic permission may hitch a ride. */
+    private static function plainConversation(array $run,array $history): bool
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        if (($prefs['_task_mode']??'')!=='pilot'||empty($prefs['_ppt_client'])||count($history)>10) return false;
+        $ids=[];$length=0;
+        foreach ($history as $row) {
+            $p=AgentStore::json($row['preferences']);
+            if (($p['_task_mode']??'')!=='pilot'||!empty($p['_workspace'])||!empty($p['_sequence'])||
+                !empty($p['_presentation_v1'])||!empty($p['_guided'])||!empty($p['_ppt_options']['asset_ids'])||
+                !empty($p['_topic_focus']['file_ids'])||!empty(AgentStore::json($row['attachments']))||
+                ($p['_turn']['id']??'')!==($prefs['_turn']['id']??'')||($p['_topic']['decision']??'')==='clarify') return false;
+            if ((int)$row['id']===(int)$run['id']) continue;
+            if ($row['status']!=='success'||$row['phase']!=='chat'||empty($p['_topic'])) return false;
+            $length+=mb_strlen($row['content'])+mb_strlen($row['reply']);
+            if ($length>6000) return false;
+            $ids[]=(int)$row['id'];
+        }
+        foreach (['step','artifact'] as $kind) {
+            if (AgentStore::owner($kind,(int)$run['tenant_id'],(int)$run['user_id'])->whereIn('run_id',$ids)->value('id')) return false;
+        }
+        return (bool)$ids;
+    }
+
+    public static function information(array $run): array
+    {
+        return self::resolve($run,static fn()=>['action'=>'new','topic_id'=>0]);
+    }
+
+    private static function freeze(array $run,array $decision,?string $directReader): array
+    {
         $preferences=AgentStore::json($run['preferences']);
         $preferences['_topic']=['version'=>1,'decision'=>$decision['action'],'root_run_id'=>$decision['action']==='continue'?$decision['topic_id']:(int)$run['id']];
         if ($directReader!==null) $preferences['_topic']['reader']=$directReader;

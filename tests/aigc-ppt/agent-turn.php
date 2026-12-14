@@ -1,12 +1,12 @@
 <?php
 declare(strict_types=1);
 // Local contract checks. No model, database or provider access.
-use app\common\service\app\aigc_llm\agent\{AgentDocument,AgentTurn,AgentPresentation,AgentComposerSettings,PresentationSelection,AgentMediaOptions};
+use app\common\service\app\aigc_llm\agent\{AgentCapabilityQuery,AgentDocument,AgentTurn,AgentPresentation,AgentComposerSettings,PresentationSelection,AgentMediaOptions};
 use app\common\service\agent\AgentRuntime;
 $root=dirname(__DIR__,2);
 require "$root/app/common/service/agent/AgentRuntime.php";
 require "$root/app/common/service/agent/AgentPilot.php";
-foreach (['AgentDocument','AgentStore','AgentSpeechTool','AgentCapabilityCatalog','AgentSkillConfigService','AgentComposerSettings','AgentPresentation','PresentationSelection','AgentTurn','AgentMediaOptions'] as $class)
+foreach (['AgentCapabilityQuery','AgentDocument','AgentStore','AgentSpeechTool','AgentCapabilityCatalog','AgentSkillConfigService','AgentComposerSettings','AgentPresentation','PresentationSelection','AgentTurn','AgentMediaOptions'] as $class)
     require "$root/app/common/service/app/aigc_llm/agent/$class.php";
 
 function verify(bool $ok,string $name): void {
@@ -306,3 +306,19 @@ foreach ([
     '如果名额有限，请提前沟通。'=>'如果名额有限，请提前沟通。',
 ] as $draft=>$expected) verify(AgentDocument::body($notice,$draft,'')===$expected,'keep unrelated clauses in the invitation');
 verify(str_contains(AgentTurn::adviceStyle(),'不编造统计数字'),'use examples without invented statistics');
+
+foreach (['能帮我生图吗？'=>'aigc_image','你会画图吗'=>'aigc_image','你可以生成图片么'=>'aigc_image',
+    '你会什么'=>'overview','能做些什么？'=>'overview','支持哪些功能'=>'overview','能否制作 PPT？'=>'presentation',
+    '你能写Word文档吗？'=>'document','会做音乐吗'=>'aigc_music','你可以直接生成视频吗'=>'aigc_video',
+    '你能帮我配音吗'=>'speech_synthesis','支持虚拟试穿吗'=>'aigc_fitting'] as $question=>$expected)
+    verify(AgentCapabilityQuery::intent($question)===$expected,"catalogue read $question");
+foreach (['帮我生成图片','能帮我生成一张蓝色海报吗？','能给这个演讲写个开场吗？','你会画图吗？画只猫','图片生成多少钱',
+    '怎么生图','不需要生成图片','能帮我生图吗，16:9','继续上一张图','会做 PPT 吗？帮我做 8 页','帮我生图','你会什么样的绘画风格？'] as $question)
+    verify(AgentCapabilityQuery::intent($question)===null,"leave substantive work to the conversation $question");
+$help=['content'=>'能帮我生图吗？','preferences'=>['_ppt_client'=>true,'_task_mode'=>'pilot']];
+verify(AgentCapabilityQuery::target($help)==='aigc_image'&&AgentCapabilityQuery::target(['attachments'=>[['file_id'=>'x']]]+$help)===null,'a reference cannot become a catalogue query');
+foreach ([['_guided'=>true],['_sequence'=>['active'=>'image']],['_workspace'=>['project_id'=>2]],['_ppt_options'=>['asset_ids'=>[2]]],['_task_mode'=>'observe']] as $extra)
+    verify(AgentCapabilityQuery::target(['preferences'=>$extra+$help['preferences']]+$help)===null,'preserve active task, input and legacy semantics');
+$selectedHelp=['preferences'=>['_turn'=>['id'=>'slides','output'=>'presentation']]+$help['preferences']]+$help;
+verify(str_contains(AgentCapabilityQuery::answer($selectedHelp,'aigc_image'),'切换'),'selected tool may answer but never grant a write');
+verify(AgentTurn::activity('running','run.started')==='working'&&AgentTurn::activity('running','topic.resolving')==='context','never show context work solely on run start');

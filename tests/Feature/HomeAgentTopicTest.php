@@ -95,5 +95,26 @@ Db::startTrans();try{
   check($topics[0]['requests'][0]==='重新开始，'.$longRequest&&$topics[0]['initial_request']==='重新开始，'.$longRequest,'Routing dropped the target after character 500');
   return ['action'=>'continue','topic_id'=>(int)$long['id']];
  });
+ $ordinary=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>'short','model_code'=>'fixture','status'=>'idle','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
+ $quick=function(string $text,array $settings=[])use($make,$ordinary){
+    $r=$make($text);
+    S::update($r,['session_id'=>$ordinary['id'],'preferences'=>S::encode($settings+['_task_mode'=>'pilot','_ppt_client'=>true,'mode'=>'ask'])]);
+    return S::run($r['tenant_id'],$r['user_id'],$r['id']);
+ };
+ $forbidden=static function(){throw new RuntimeException('Unexpected topic call');};
+ $one=T::resolve($quick('给这个栏目想个名字'),$forbidden);
+ $two=T::resolve($quick('再简洁点'),$forbidden);
+ check(T::state($two)['decision']==='continue'&&T::state($two)['root_run_id']===$one['id'],'second text turn should not need the topic model');
+ $info=T::information($quick('能帮我生图吗？'));
+ check(T::state($info)['root_run_id']===$one['id'],'lightweight help preserves a single plain thread');
+ $three=T::resolve($quick('改得活泼一点'),$forbidden);
+ check(T::state($three)['root_run_id']===$one['id'],'continuing a short plain thread should not need a paid classifier');
+ $calls=0;
+ $changed=T::resolve($quick('换成另一种风格',['_turn'=>['id'=>'image','output'=>'aigc_image']]),function()use(&$calls){++$calls;return ['action'=>'clarify'];});
+ check($calls===1&&T::state($changed)['decision']==='clarify','tool switches and ambiguous targets still use the scoped resolver');
+ $reset=T::resolve($quick('新话题，写词'),$forbidden);
+ check(T::state($reset)['decision']==='new','honor reset before local continuation');
+ T::resolve($quick('说说刚才那个'),function()use(&$calls){++$calls;return ['action'=>'clarify'];});
+ check($calls===2,'separate topics cannot be collapsed by the shortcut');
  echo "Home Agent topics passed: new, resume, chains, reset, ambiguity, scoped retrieval, late completion, explicit references and idempotent routing; rolled back\n";
 }finally{Db::rollback();}

@@ -209,6 +209,17 @@ final class AgentExecutionService
                 ?TaskCharges::read($tenant,$user,['aigc_llm_agent_run'=>[$id]]):null;
             $out['task']=TaskCoordinator::observe($run,$preferences['_turn']['id']??'auto',null,[],$charges,$source);
             if ($source) $out['task']['reference']=$source;
+            // A text receipt under review is not an uncertain submission of a work.
+            // Leave the original state, partial reply and ledger intact on historical reads.
+            if ($run['status']==='needs_review'&&$run['phase']==='chat'&&!$steps&&!empty($charges['pending'])&&
+                empty($preferences['_presentation_v1'])&&empty($preferences['_sequence'])&&!$out['readings']
+                &&!array_filter(array_column($out['stages'],'artifact_ids'))) {
+                $out['text_review']=['answer'=>''];
+                if (trim($run['reply'])===''&&($query=AgentCapabilityQuery::target($run))!==null) {
+                    try { $out['text_review']['answer']=AgentCapabilityQuery::answer($run,$query); }
+                    catch (\Throwable) { /* A service outage must not hide conversation history. */ }
+                }
+            }
             if (AgentPilot::active($preferences)&&$run['status']==='success'&&!$steps) {
                 $issue=AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$id,'event_type'=>'plan.unsupported'])->value('payload');
                 $redirect=AgentStore::json($issue)['tool']??'';
@@ -458,6 +469,17 @@ final class AgentExecutionService
         $preferences=AgentStore::json($run['preferences']);
         $turn=$preferences['_turn']??[];
         if (AgentPilot::active($preferences)) {
+            $query=AgentCapabilityQuery::target($run);
+            if ($query!==null) {
+                $answer=AgentCapabilityQuery::answer($run,$query);
+                if (AgentGuidance::handoff($run,true)) return;
+                $run=AgentTopicService::information($run);
+                AgentReplyService::begin($run);
+                AgentStore::event($run,'capability.answered',['target'=>$query]);
+                AgentReplyService::publish($run,$answer,true);
+                self::finish($run,'success');
+                return;
+            }
             $block=AgentTurn::mismatch($turn,$run['content']);
             if (!$block&&AgentPresentation::eligible($run)&&
                 (($turn['id']??'')==='slides'||preg_match('/PPT|幻灯片|演示文稿|slide deck/iu',$run['content']))) {
@@ -488,6 +510,7 @@ final class AgentExecutionService
         $inputBudget=MarketNeuronProvider::inputBudget(MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)$preferences['models']['text']));
         $run=AgentTopicService::resolve($run,function(array $candidates)use($run,$preferences,&$usage,$inputBudget){
             self::checkpoint($run);
+            AgentStore::event($run,'topic.resolving',['candidates'=>count($candidates)]);
             $topicContent=AgentStore::encode(['current_request'=>$run['content'],'has_new_attachments'=>!empty(AgentStore::json($run['attachments'])),'topics'=>$candidates]);
             MarketNeuronProvider::fitContext([['role'=>'user','content'=>$topicContent]],AgentTopicService::instructions(),[],$inputBudget);
             $result=AgentTextAdmission::generate($run,[

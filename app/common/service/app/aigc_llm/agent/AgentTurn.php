@@ -100,7 +100,7 @@ final class AgentTurn
         if ($status==='waiting_tasks') return 'waiting';
         if ($status!=='running') return '';
         return match ($event) {
-            'run.started'=>'context',
+            'topic.resolving'=>'context',
             'presentation.read'=>'deck_read',
             'plan.updated'=>'proposal',
             'tool.started','task.updated'=>'executing',
