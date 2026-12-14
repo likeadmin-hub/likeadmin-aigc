@@ -220,7 +220,7 @@ namespace {
   foreach(['user'=>'tenant_price','tenant'=>'platform_price'] as $side=>$price){
    $free=$model;$free['input'][$price]=0;$free['output'][$price]=0;
    $field=$side==='user'?'user_money':'point_balance';$before=Db::name($side)->where('id',1)->value($field);Db::name($side)->where('id',1)->update([$field=>0]);
-   invoke('assertAgentBalance',1,1,$free);
+   R::assertCanStartTextGeneration(1,1,$free);
    Db::name($side)->where('id',1)->update([$field=>$before]);
   }
   check(F::$calls===0,'Free-side admission called provider');
