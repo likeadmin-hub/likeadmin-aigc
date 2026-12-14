@@ -544,10 +544,16 @@ final class AgentExecutionService
         $preview=!$advice&&!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
             &&(AgentTopicService::state($run)['decision']??'')!=='clarify'
             &&(in_array($focus,['aigc_image','aigc_video'],true)||AgentTurn::directPreview($preferences,$run['content']));
+        $explicitPreview=$preview;
+        if (!$preview&&!$advice&&!$floor&&!$visualAssets&&!AgentStore::json($run['attachments'])
+            &&($fresh||!empty($preferences['_topic']['recent_text']))) {
+            $hint=AgentTurn::mediaDialogue($preferences,$run['content'],$context['recent']);
+            if ($hint!=='') { $preview=true; $previewCode=$hint; }
+        }
         $requestCard=$boundProposal||($fresh&&$focus==='presentation'&&AgentPresentation::eligible($run)
             &&AgentTurn::deckCard($preferences,$run['content']));
         $readOnly=!$floor&&!$visualAssets&&!$preview&&(AgentTopicService::state($run)['reader']??'')==='read_presentation';
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$focus,$advice,$readOnly,$requestCard){
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$explicitPreview,$focus,$advice,$readOnly,$requestCard){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
             // Constrained proposals and short, stand-alone advice can use the short path. Reasoning
@@ -556,7 +562,7 @@ final class AgentExecutionService
             if (($readOnly||$advice||$focus!==''||$preview)&&\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) {
                 $params['_short_agent_proposal']=true;
             }
-            $target=$requestCard?'prepare_presentation':($preview?'plan_creation':null);
+            $target=$requestCard?'prepare_presentation':($explicitPreview?'plan_creation':null);
             if (AgentRuntime::singleTarget($params['messages'],$params['tools'],$target)) {
                 $params['tool_choice']='required';
             }
@@ -798,7 +804,7 @@ final class AgentExecutionService
                 if (AgentPilot::active($preferences)) {
                     $schema=AgentMediaOptions::schema($native);
                     $fixed=AgentMediaOptions::fixed($native,$schema,$run['content']);
-                    if ($fresh) unset($schema['properties']['reference_images']);
+                    if ($fresh||!$explicitPreview) unset($schema['properties']['reference_images']);
                 }
             } catch (\InvalidArgumentException $e) {
                 if (!AgentPilot::active($preferences)) throw $e;
@@ -808,7 +814,13 @@ final class AgentExecutionService
                 self::finish($run,'success');
                 return;
             }
-            $instructions.="\n直接用 plan_creation 准备一份可确认方案，绝不提交。只写简短的具体创作提示词和标题，未指定的技术参数可省略。严格遵守可选规格，不能擅自降低或改动用户要求。原稿事实优先于历史助手的猜测。";
+            if (!$explicitPreview) {
+                $instructions=AgentTurn::focusedPrompt($code,$preferences,(string)($config['config_json']['system_prompt']??''));
+                $instructions.="\n当前服务和规格已经查好。先判断是否已给出明确创作内容。只有作品类型或数量时，只问最关键的主题或主体，一句即可，不调工具，不编造内容。咨询只回答。结合本轮和前文补充，有明确创作要求和主题才调用 plan_creation 准备可确认方案，绝不提交。";
+            } else {
+                $instructions.="\n直接用 plan_creation 准备一份可确认方案，绝不提交。";
+            }
+            $instructions.="只写简短的具体创作提示词和标题，未指定的技术参数可省略。严格遵守可选规格，不能擅自降低或改动用户要求。原稿事实优先于历史助手的猜测。";
             if ($fixed) $instructions.="\n已确定规格：".AgentStore::encode($fixed);
             $tools=[new AgentFunctionTool('plan_creation','仅校验并保存待确认的创作方案，不执行生成。',
                 $object(['title'=>$string('简短的方案标题'),'parameters'=>$schema],['title','parameters']),

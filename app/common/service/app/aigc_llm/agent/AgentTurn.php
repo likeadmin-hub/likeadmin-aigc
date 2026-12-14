@@ -250,7 +250,7 @@ final class AgentTurn
     }
 
     /** Restrict discovery for a single explicit new deliverable. This grants no submission rights. */
-    public static function focus(array $prefs,string $text): string
+    public static function focus(array $prefs,string $text,bool $routeOnly=false): string
     {
         // "最后一页只写行动" constrains slide content, not the output medium.
         $scope=preg_replace('/((?:最后一|末|首|第[一二三四五六七八九十两\d]+)页)\s*只写/u','$1包含',$text);
@@ -267,8 +267,34 @@ final class AgentTurn
         if ($turn&&($turn['output']??'')!==$code) return '';
         if ($code==='presentation') return $code;
         if ($code==='document') return preg_match('/保存|导出|生成.{0,30}(?:Word|docx)/iu',$text)?$code:'';
+        if ($routeOnly) return $code;
         $prefs['_turn']=['output'=>$code];
         return self::directPreview($prefs,$text)?$code:'';
+    }
+
+    /**
+     * Preload a single already identifiable adapter. This is a routing hint only.
+     * The model may still ask for the subject or just answer. Never force an action.
+     */
+    public static function mediaDialogue(array $prefs,string $text,array $recent): string
+    {
+        if (($prefs['_task_mode']??'')!=='pilot'||($prefs['mode']??'')!=='ask'||!empty($prefs['_workspace'])||
+            !empty($prefs['_guided'])||!empty($prefs['_sequence'])||!empty($prefs['_ppt_options'])||
+            self::inquiry($text)||preg_match('/[?？]|(?:不要|不必|别|暂缓|暂停|取消|先不|不用|不想|不需要|怎么|能否|如何|是否|能不能|建议|分析|报价|多少|提示词|文案|脚本|分镜|方案|教程|讨论|比较|参考|附件|上传|之前|上一|旧版|这张|那张|重做|修[改图]|同时|然后|再[做生成]|分别|多张|多种|一组|一套|系列)/u',$text)) return '';
+        $target=self::focus($prefs,$text,true);
+        if (!$target&&!empty($prefs['_topic']['recent_text'])&&mb_strlen($text)<=240
+            &&!preg_match('/PPT|演示文稿|幻灯片|视频|海报|图[片像]|插画|文档|Word|音乐|配音|创作|帮我|写|另做|生成|推荐|查询|说明|解释/iu',$text)) {
+            // A direct reply to the last brief question can fill in its subject.
+            $last=array_slice($recent,-3);
+            if (count($last)===3&&$last[0]['role']==='user'&&$last[1]['role']==='assistant'
+                &&$last[2]['role']==='user'&&$last[2]['content']===$text
+                &&preg_match('/[?？]/u',$last[1]['content'])) {
+                $target=self::focus($prefs,(string)$last[0]['content'],true);
+                if (!$target) $target=AgentCapabilityQuery::intent($last[0]['content']);
+            }
+        }
+        if (!in_array($target,['aigc_image','aigc_video'],true)) return '';
+        return empty($prefs['_turn'])||($prefs['_turn']['output']??'')===$target ? $target : '';
     }
 
     /** Visual checking is a production step. An outline approval is a separate user decision. */

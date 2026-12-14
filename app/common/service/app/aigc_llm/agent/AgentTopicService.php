@@ -55,8 +55,10 @@ final class AgentTopicService
         // An explicit reset is authoritative, including when followed by a new request.
         $reset=(bool)preg_match('/^(?:请)?(?:重新开始|换个话题|换一个话题|新话题|从头开始|start over|new topic)(?:[，,。.!！:：\s]|$)/iu',trim($run['content']));
         $directReader=null;
+        $plain=false;
         if (!$reset&&$candidates&&self::plainConversation($run,$history)) {
             $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
+            $plain=true;
         } elseif (!$reset&&count($candidates)===1&&AgentPresentation::directLookup($run,$history,(int)array_key_first($candidates))) {
             $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
             $directReader='read_presentation';
@@ -73,7 +75,7 @@ final class AgentTopicService
             }
             catch(\Throwable){$decision=['action'=>'clarify','topic_id'=>0];}
         }
-        return self::freeze($run,$decision,$directReader);
+        return self::freeze($run,$decision,$directReader,$plain);
     }
 
     /** Only one recent, text-only thread can continue locally. No prior task,
@@ -95,7 +97,7 @@ final class AgentTopicService
             if ($row['status']!=='success'&& !($help&&$row['status']==='needs_review'&&$row['reply']==='')) return false;
             // Old catalogue questions sometimes started independent topics. They carry no
             // creative data. Do not pay to choose between them, or merge distinct real goals.
-            if (!$help) $topics[(int)$p['_topic']['root_run_id']]=true;
+            if (!$help&&!preg_match('/^(?:你好|您好|嗨|哈喽|hi|hello)[!！。.\s]*$/iu',trim($row['content']))) $topics[(int)$p['_topic']['root_run_id']]=true;
             if (count($topics)>1) return false;
             $length+=mb_strlen($row['content'])+mb_strlen($row['reply']);
             if ($length>6000) return false;
@@ -113,10 +115,11 @@ final class AgentTopicService
         return self::resolve($run,static fn()=>['action'=>'new','topic_id'=>0]);
     }
 
-    private static function freeze(array $run,array $decision,?string $directReader): array
+    private static function freeze(array $run,array $decision,?string $directReader,bool $plain): array
     {
         $preferences=AgentStore::json($run['preferences']);
         $preferences['_topic']=['version'=>1,'decision'=>$decision['action'],'root_run_id'=>$decision['action']==='continue'?$decision['topic_id']:(int)$run['id']];
+        if ($plain) $preferences['_topic']['recent_text']=true;
         if ($directReader!==null) $preferences['_topic']['reader']=$directReader;
         AgentStore::update($run,['preferences'=>AgentStore::encode($preferences)]);
         AgentStore::event($run,'topic.selected',$preferences['_topic']);

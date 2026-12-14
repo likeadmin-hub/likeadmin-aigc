@@ -322,3 +322,18 @@ foreach ([['_guided'=>true],['_sequence'=>['active'=>'image']],['_workspace'=>['
 $selectedHelp=['preferences'=>['_turn'=>['id'=>'slides','output'=>'presentation']]+$help['preferences']]+$help;
 verify(str_contains(AgentCapabilityQuery::answer($selectedHelp,'aigc_image'),'切换'),'selected tool may answer but never grant a write');
 verify(AgentTurn::activity('running','run.started')==='working'&&AgentTurn::activity('running','topic.resolving')==='context','never show context work solely on run start');
+
+$plain=['_topic'=>['recent_text'=>true]]+$pilot;
+$exchange=static fn($request,$reply,$answer)=>[['role'=>'user','content'=>$request],['role'=>'assistant','content'=>$reply],['role'=>'user','content'=>$answer]];
+foreach (['我想创作一张海报'=>'aigc_image','帮我做一张咖啡店开业海报'=>'aigc_image','生成5秒落日视频'=>'aigc_video'] as $request=>$expected) {
+    verify(AgentTurn::mediaDialogue($plain,$request,[])===$expected&&!AgentTurn::directPreview($plain,$request),'hydrate native media options without forcing an action');
+}
+foreach (['不要做海报','海报应该怎么制作？','我想写海报文案','帮我做一张海报再生成视频','如何制作视频','根据附件做海报','制作海报，先报价','做一张海报再做一张海报','做一套海报','生成图片要多少钱','生成图片和音乐'] as $blocked)
+    verify(AgentTurn::mediaDialogue($plain,$blocked,[])==='','ambiguous or dependent input must retain the full resolver');
+$subject='咖啡店周六开业，暖色调';
+$conversation=$exchange('我想创作一张海报','海报要宣传什么？',$subject);
+verify(AgentTurn::mediaDialogue($plain,$subject,$conversation)==='aigc_image','consecutive media conversation can use the same adapter with a new subject');
+verify(AgentTurn::mediaDialogue($plain,$subject,$exchange('你能生图吗？','可以。你想画什么？',$subject))==='aigc_image','carry an image capability question to the next brief');
+foreach ([['mode'=>'auto'],['_turn'=>['output'=>'aigc_video']],['_topic'=>[]],['_workspace'=>['project_id'=>7]],['_sequence'=>['active'=>'image']]] as $settings)
+    verify(AgentTurn::mediaDialogue($settings+$plain,$subject,$conversation)==='','a routing hint cannot bypass execution scope, automatic charging or context boundaries');
+
