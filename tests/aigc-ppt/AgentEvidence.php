@@ -25,6 +25,9 @@ final class AgentEvidence
             $checks['no_reask']=!preg_match('/(?:请问|请(?:再|先)?(?:告知|提供|补充|问一下)|(?:几|多少)页|什么(?:风格|主题)|how many slides|could you (?:provide|specify)|[?？]\s*$)/iu',trim($obs['reply']??''));
             $checks['route']=($obs['tool']??'')===($spec['tool']??'');
             if ($spec['goal']==='slides') {
+                if (empty($spec['delivery'])) {
+                    $checks['plan_only']=($obs['projects']??-1)===0&&empty($obs['project'])&&empty($obs['artifacts'])&&empty($obs['tasks']);
+                }
                 $checks['usable']=trim((string)($plan['title']??''))!=='' && ($plan['pages']??0)>0
                     && isset($plan['images']) && $plan['images']>=0 && !empty($plan['key']);
             }
@@ -32,6 +35,9 @@ final class AgentEvidence
         if (!empty($spec['delivery'])) {
             $p=$obs['project']??[];
             $stages=array_column($p['timeline']??[],'stage');
+            foreach (['pages','images','review_plan'] as $param) {
+                if (isset($spec['params'][$param])) $checks['proposed_'.$param]=($obs['plan'][$param]??null)===$spec['params'][$param];
+            }
             $checks['child_progress']=in_array('compose',$stages,true)&&end($stages)==='done';
             $checks['first_clean']=($p['original_missing']??null)===false;
             foreach (['pages'=>'slides','images'=>'images'] as $key=>$field) {
@@ -41,6 +47,7 @@ final class AgentEvidence
             }
             if (!empty($spec['auto_review'])) {
                 $checks['visual_coverage']=!empty($p['slides'])&&($p['reviewed']??null)===$p['slides']
+                    &&($p['review_pages']??null)===range(1,$p['slides'])
                     &&($p['review_interrupted']??null)===false&&($p['deferred']??null)===0
                     &&($p['quality_revision']??null)===($p['revision']??-1);
             }
@@ -69,7 +76,7 @@ final class AgentEvidence
         $groups=[];
         foreach ($cases as $c) {
             if (!$c['clear']) continue;
-            $mode=$c['tool']==='auto'?'auto':'selected';
+            $mode=($c['expected_tool']??$c['tool'])==='auto'?'auto':'selected';
             $id=$c['scenario'];
             $ok=$c['checks'] && !in_array(false,$c['checks'],true)
                 &&!empty($c['checks']['subject_match'])&&!empty($c['checks']['no_reask'])

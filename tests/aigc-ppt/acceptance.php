@@ -60,16 +60,29 @@ try {
             $projects=Db::name(Projects::BOOK)->where($owner+['request_key'=>$plan['key']])->count();
             $b=Db::name(Projects::BOOK)->where($owner+['request_key'=>$plan['key'],'delete_time'=>0])->find();
             if ($b) {
-                $r=Db::name(Projects::RUN)->where($owner+['project_id'=>$b['id']])->order('id')->find();
-                if (!$r) throw new InvalidArgumentException('missing project run');
-                $pairs[]=['business_table'=>Projects::RUN,'business_id'=>(int)$r['id']];
+                $v2=($spec['schema']??1)===2;
+                // Preserve the old first-run metric. V2 attributes all receipts to the project
+                // while reading current quality only from the exact active child.
+                $rows=Db::name(Projects::RUN)->where($owner+['project_id'=>$b['id']])->order('id')
+                    ->field('id,state,create_time,events')->select()->toArray();
+                if (!$rows) throw new InvalidArgumentException('missing project run');
+                $trail=[];$attempts=[];
+                foreach ($rows as $child) {
+                    $pairs[]=['business_table'=>Projects::RUN,'business_id'=>(int)$child['id']];
+                    $attempts[]=['id'=>(int)$child['id'],'state'=>$child['state']];
+                    array_push($trail,...Store::json($child['events']));
+                    if (!$v2) break;
+                }
+                $childId=$v2?(int)$b['active_run']:(int)$rows[0]['id'];
+                $r=Db::name(Projects::RUN)->where($owner+['project_id'=>$b['id'],'id'=>$childId])->field('state,context')->find();
+                if (!$r) throw new InvalidArgumentException('missing active project run');
                 $slides=Store::json($b['document'])['slides']??[];
                 $images=0;$missing=false;
                 foreach ($slides as $page) {
                     if (Deck::unresolvedCopy($page)) $missing=true;
                     foreach ($page['objects'] as $o) if ($o['kind']==='image') $images++;
                 }
-                $delivery=AgentAcceptance::firstDelivery(Store::json($r['events']),(int)$r['create_time']);
+                $delivery=AgentAcceptance::firstDelivery($trail,(int)$rows[0]['create_time']);
                 $originalMissing=null;
                 if ($delivery) {
                     $first=Db::name(Projects::CHANGE)->where($owner+['project_id'=>$b['id'],'revision'=>$delivery['revision']])
@@ -84,7 +97,17 @@ try {
                 $quality=$ctx['quality']??[];
                 $project+=array_intersect_key($quality['benchmark']??[],array_flip(['reviewed','review_interrupted','deferred']));
                 $project['quality_revision']=$quality['revision']??null;
-                $actual['pages']=count($slides);$actual['images']=$images;
+                if ($v2) {
+                    $numbers=[];
+                    foreach ($ctx['audits']??[] as $audit) if (($audit['stage']??'')==='proof') {
+                        foreach (($audit['pages']??[]) as $page) if (is_int($page)) $numbers[$page]=$page;
+                    }
+                    ksort($numbers);
+                    $project['review_pages']=array_values($numbers);
+                    $project['attempts']=$attempts;
+                } else {
+                    $actual['pages']=count($slides);$actual['images']=$images;
+                }
             }
         } elseif ($steps) {
             $actual=Store::json($steps[0]['prepared'])['params']??[];
@@ -128,7 +151,7 @@ try {
         $checks=AgentAcceptance::grade($spec,$obs);
         $key=hash('sha256',Store::encode([$tool,preg_replace('/\s+/u','',$run['content']),$prefs['_ppt_options']??[]]));
         $scenarioKeys[$key]??=count($scenarioKeys)+1;
-        $cases[$name]=['scenario'=>$scenarioKeys[$key],'clear'=>($spec['clear']??false)===true,'tool'=>$tool,
+        $cases[$name]=(($spec['schema']??1)===2?['expected_tool'=>$spec['tool']??$tool]:[])+['scenario'=>$scenarioKeys[$key],'clear'=>($spec['clear']??false)===true,'tool'=>$tool,
             'status'=>$run['status'],'events'=>array_column($timeline,'event'),'timeline'=>$timeline,'receipts'=>$receipts,
             'seconds'=>max(0,$run['update_time']-$run['create_time']),'points'=>round($points,6),'model_calls'=>$calls,
             'project'=>$project,'checks'=>$checks,'failed'=>array_keys(array_filter($checks,static fn($ok)=>!$ok))];

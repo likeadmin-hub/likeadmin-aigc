@@ -65,7 +65,7 @@ $strict=['schema'=>2,'clear'=>true,'tool'=>'slides','goal'=>'slides','subjects'=
 $valid=['plan'=>['title'=>'培训手册','images'=>0,'pages'=>2,'key'=>'test'],'input'=>'培训手册','reply'=>'将按入职流程组织内容。',
     'actual'=>['images'=>0,'pages'=>2],'tool'=>'slides','projects'=>1,'events'=>['run.started','compose','done','run.completed'],
     'project'=>['images'=>0,'revision'=>3,'quality_revision'=>3,'state'=>'done','slides'=>2,'missing'=>false,'original_missing'=>false,
-        'timeline'=>[['stage'=>'compose'],['stage'=>'done']],'reviewed'=>2,'deferred'=>0,'review_interrupted'=>false],
+        'timeline'=>[['stage'=>'compose'],['stage'=>'done']],'reviewed'=>2,'review_pages'=>[1,2],'deferred'=>0,'review_interrupted'=>false],
     'evidence'=>['reference'=>['id'=>7,'revision'=>2],'changed_copy'=>'下一步行动','export'=>['revision'=>3,'reopened'=>true,'editable'=>true],
         'submissions'=>['action-1'],'visible_events'=>['run.started','compose','done']]]+$obs;
 foreach ([
@@ -92,3 +92,9 @@ $both[1]['checks']['subject_match']=false;
 $results=AgentEvidence::report($both);
 check(!$results['auto']['gate']&&$results['selected']['gate'],'do not pool automatic and explicitly selected samples');
 check(AgentEvidence::report([])['auto']['gate']===null,'no observations cannot pass');
+
+check(!AgentAcceptance::grade($strict,array_replace_recursive($valid,['plan'=>['pages'=>3]]))['proposed_pages'],'a corrected project does not repair an earlier page mismatch');
+check(!AgentAcceptance::grade($strict,array_replace_recursive($valid,['project'=>['review_pages'=>[1,1]]]))['visual_coverage'],'review aggregate is not proof of distinct pages');
+check(!AgentAcceptance::grade(['delivery'=>false]+$strict,$valid)['plan_only'],'a paid child must fail a proposal-only case');
+$labelled=AgentEvidence::report([['expected_tool'=>'auto','tool'=>'slides','clear'=>true,'scenario'=>1,'checks'=>['route'=>false]]]);
+check($labelled['auto']['total']===1&&$labelled['selected']['total']===0,'a routing mistake stays in its intended cohort');
