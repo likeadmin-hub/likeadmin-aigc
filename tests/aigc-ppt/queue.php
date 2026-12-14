@@ -598,3 +598,25 @@ $count=NoCharge::$textCalls;
 $v=sendCommand($t,$u,$v,'finish_review',[]);
 expectTurn($v['state']==='done'&&$v['quality']['review_interrupted']&&$v['quality']['benchmark']['deferred']===2&&
     $v['recovery']['state']==='released'&&!NoCharge::$jobs&&$count===NoCharge::$textCalls,'finish locally with deferred list and original receipt');
+
+// A terminal partial verdict on an otherwise complete deck must not send a second request.
+$b=Projects::book($t,$u,$v['id']);
+$run=Projects::run($b);
+$partialCtx=$draftContext;
+unset($partialCtx['resume'],$partialCtx['recovery'],$partialCtx['uncertain']);
+$partialCtx['reconcile']=['id'=>221,'step'=>$run['step']+1,'checks'=>0,'revision'=>$b['revision'],'role'=>'ppt_vision',
+    'start'=>time(),'partial'=>true,'pending'=>true];
+Db::name('ai_app_task')->insert($owner+['id'=>221,'business_table'=>Projects::RUN,'business_id'=>$run['id']]);
+Db::name('ai_consumption_log')->insert($owner+['id'=>221,'app_task_id'=>221,'action_code'=>'ppt_vision','run_status'=>'failed',
+    'billing_status'=>'settlement_failed','actual_user_price'=>0,'error_code'=>'provider_stream_incomplete']);
+Projects::advance($b,$run,'jury',$partialCtx);
+$job=array_shift(NoCharge::$jobs);
+StudioWorker::runQueue($job);StudioWorker::runQueue($job);
+$v=Projects::detail($t,$u,$b['id']);
+expectTurn($v['state']==='done'&&$v['quality']['review_interrupted']&&$v['recovery']['state']==='partial'&&
+    !$v['retryable']&&!NoCharge::$jobs&&$count===NoCharge::$textCalls,'auto finish after an interrupted jury exactly once without retrying the original charge');
+$run=Projects::run(Projects::book($t,$u,$b['id']));
+$run['state']='jury';
+foreach (['receipt'=>1,'working'=>time(),'redesign'=>true,'generated'=>['x']] as $field=>$value) {
+    expectTurn(!\app\common\service\app\aigc_ppt\StudioCheck::canFinishReview($b,$run,[$field=>$value]+$draftContext),'local review finish excludes '.$field);
+}
