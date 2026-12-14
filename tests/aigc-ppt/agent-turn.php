@@ -146,3 +146,12 @@ invalid(fn()=>$select('使用第1-7页',1,true),'reject more than six references
 invalid(fn()=>$select('读第六至三页'),'reject reversed page ranges');
 invalid(fn()=>$select('读第0页'),'zero is not the first page');
 invalid(fn()=>$select('使用第1到999999页',1,true),'reject huge page ranges before expansion');
+
+foreach (['比较两种布光方式，不出图。','怎么排版更清楚？不要制作文件。','推荐三种开场，不要创作文件。','解释两种运镜的差别，只答文字。'] as $input) {
+    verify(AgentTurn::briefAdvice($input),'short advice needs no write-capable tools');
+}
+foreach (['请详细解释两种运镜的差别，只答文字。','如何使用系统里的工具？只回答。','如何选择模型、算力多少，只回答',
+    '比较两个附件中的数据，不出图','生成三张海报','写一份会议纪要，只答文字。','比较这份方案和上一次，别生成文件',
+    '先比较两种配色，不出图，然后做视频。','给我推荐配色，再直接出图。','总结一下有何差别，按表格形式，只答文字。'] as $input) {
+    verify(!AgentTurn::briefAdvice($input),'retain retrieval, detailed answers and deliberate creation');
+}

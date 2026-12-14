@@ -514,17 +514,18 @@ final class AgentExecutionService
         $scoped=!empty($turn)&&$turn['output']!=='text';
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
         $focus=$fresh?AgentTurn::focus($preferences,$run['content']):'';
+        $advice=$fresh&&AgentTurn::briefAdvice($run['content']);
         $previewCode=$turn['output']??$focus;
-        $preview=!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
+        $preview=!$advice&&!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
             &&(AgentTopicService::state($run)['decision']??'')!=='clarify'
             &&(in_array($focus,['aigc_image','aigc_video'],true)||AgentTurn::directPreview($preferences,$run['content']));
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$focus){
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$focus,$advice){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
-            // Only a constrained first proposal needs the short response path. Reasoning
+            // Constrained proposals and short, stand-alone advice can use the short path. Reasoning
             // settings for complex, multi-tool, guided or resumed requests remain unchanged.
-            if ($focus!=='') $params['enable_thinking']=false;
-            if (($focus!==''||$preview)&&\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) {
+            if ($advice||$focus!=='') $params['enable_thinking']=false;
+            if (($advice||$focus!==''||$preview)&&\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) {
                 $params['_short_agent_proposal']=true;
             }
             if ($preview) {
@@ -732,8 +733,10 @@ final class AgentExecutionService
                 $matching=array_values(array_filter($tools,static fn($tool)=>$tool->getName()===$toolName));
                 if ($matching) {$tools=$matching;$available=[$focus];}
             }
+            if ($advice) { $tools=[];$available=[]; }
             $instructions=AgentTurn::initialPrompt($preferences,(string)($config['config_json']['system_prompt']??''),$available);
             $instructions.=AgentTurn::instructions($preferences);
+            if ($advice) $instructions.=AgentTurn::adviceStyle();
             AgentStore::event($run,'context.initial',['tool_count'=>count($tools)]);
         }
         if ($turn) $tools=array_values(array_filter($tools,static fn($tool)=>AgentTurn::exposes($turn,$tool->getName())));

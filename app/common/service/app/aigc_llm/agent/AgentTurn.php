@@ -128,6 +128,21 @@ final class AgentTurn
         return (bool)preg_match('/(?:纯咨询|只咨询|仅咨询|只讨论|仅讨论|只比较|只回答|仅回答|只解释|只提建议|不要创建任务|不调用工具|只要文字|仅文字回复|只写文案|仅问一下|只答文字|不要做文件|(?:比较|区别|差别).{0,45}不出图)/u',$text);
     }
 
+    /** A short, standalone request for advice cannot authorize a plan, write or generation. */
+    public static function briefAdvice(string $text): bool
+    {
+        if (mb_strlen($text)>120||preg_match('/详细|深入|逐项|逐条|完整|长文|深度|全面|具体方案|脚本|文案|提示词|写一|字数|(?:然后|之后|再|同时|直接).{0,10}(?:做|出图|制作|创作|生成|写|导出|提交)|\d+\s*字|多角度|多维度|附件|资料|结合|这份|具体到|参考|引用|链接|来源|搜索|查找|联网|最新|价格|费用|算力|额度|平台|系统|工具|模型|支持|在哪里|上一|进度|任务|刚才|阅读|读取|对照表|表格形式|技术实现|代码|风险|法律|用药|诊断/u',$text))
+            return false;
+        if (!self::inquiry($text)&&!preg_match('/(?:不要|无需|不必|别)(?:创作|生成|制作|创建|导出|保存)(?:任何)?(?:文件|作品)|不出图|只给建议|只要建议/u',$text))
+            return false;
+        return (bool)preg_match('/怎么|如何|区别|差别|对比|比较|解释|推荐|有何|建议|哪种|适合|选哪|优缺点/u',$text);
+    }
+
+    public static function adviceStyle(): string
+    {
+        return "\n本轮是一个独立的简短咨询，只给答案。先说最有用的结论，用具体做法或一个例子说明。比较时直接点出差异和适用场景。默认两三句，中文约 120 字以内。用户指定条数、语言和格式时照做，一条一句。跳过标题、开场白、重复总结和结尾邀约。有明确格式要求时以用户要求为准。";
+    }
+
     public static function previewOnly(string $text): bool
     {
         return (bool)preg_match('/(?:先.{0,12}方案|只(?:要|出|做|看|给).{0,10}方案|方案.{0,10}(?:确认|再决定)|(?:暂|先|请勿|不要|别).{0,4}提交|确认后.{0,5}(?:生成|制作)|preview (?:the )?plan|before (?:you )?(?:render|submit))/iu',$text);
