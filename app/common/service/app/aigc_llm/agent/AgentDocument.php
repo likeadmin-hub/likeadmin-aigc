@@ -26,8 +26,14 @@ final class AgentDocument
                 implode("\n",[$request,$instructions,$prefs['_turn']['guide']??'',$prefs['_turn']['direction']??'']))) return $text;
 
         $claim='(?:名额有限|席位有限|先到先得|先报先得|额满为止|报满即止|满员即止)';
-        $clean=preg_replace_callback('/(^|[，,。！？；])\h*(?:\*\*)?'.$claim.'(?:[，,、]\h*'.$claim.')*(?:\*\*)?\h*([！!。.]|$)/mu',
-            static fn($m)=>in_array($m[1],['，',','],true)?($m[2]?:'。'):$m[1],$text);
+        // Remove whole unsupported clauses. Keep both the invitation and its closing
+        // sentence whether the model joins them with commas, full stops or line breaks.
+        $clean=preg_replace_callback('/(^|[，,。！？；])\h*(?:\*\*)?'.$claim.'(?:[，,、]\h*'.$claim.')*(?:\*\*)?\h*([！!。.,，；]|$)/mu',
+            static function(array $match): string {
+                [$left,$right]=[$match[1],$match[2]];
+                if (!in_array($left,['，',',','；'],true)) return $left;
+                return in_array($right,['，',',','；'],true)?$left:($right?:'。');
+            },$text);
         if (!is_string($clean)||trim($clean)==='') throw new \InvalidArgumentException('请依据用户提供的报名信息撰写，不要自行添加名额限制。');
         return $clean;
     }

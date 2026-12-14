@@ -285,3 +285,11 @@ verify(AgentRuntime::singleTarget($user,$schemas,'plan_creation'),'first allowed
 foreach ([[$user,[],'plan_creation'],[$user,$schemas,'prepare_presentation'],[$user,$schemas,null],[$user,array_merge($schemas,$schemas),'plan_creation'],
     [[['role'=>'tool']],$schemas,'plan_creation'],[[],$schemas,'plan_creation']] as $i=>$params)
     verify(!AgentRuntime::singleTarget(...$params),"do not force missing, ambiguous or repeated tools $i");
+foreach ([
+    '报名。名额有限，先到先得，欢迎大家参加！'=>'报名。欢迎大家参加！',
+    '席位有限，欢迎参加。'=>'欢迎参加。',
+    '接待来宾，先报先得，请咨询前台。'=>'接待来宾，请咨询前台。',
+    '讨论“先到先得”的利弊。'=>'讨论“先到先得”的利弊。',
+    '如果名额有限，请提前沟通。'=>'如果名额有限，请提前沟通。',
+] as $draft=>$expected) verify(AgentDocument::body($notice,$draft,'')===$expected,'keep unrelated clauses in the invitation');
+verify(str_contains(AgentTurn::adviceStyle(),'不编造统计数字'),'use examples without invented statistics');
