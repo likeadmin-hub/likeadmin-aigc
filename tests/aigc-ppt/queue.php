@@ -744,6 +744,11 @@ $deny(fn()=>AgentGuidance::request($t,$u,['content'=>'blocked-phrase']+$edit),'g
 AgentGuidance::request($t,$u,$edit);
 AgentGuidance::request($t,$u,$edit);
 expectTurn(AgentGuidance::view($active)===['guide_pending'=>true]&&AgentStore::table('event')->where('run_id',95)->count()===1,'one correction on repeated delivery');
+foreach (['failed','needs_review','canceled'] as $status) {
+    expectTurn(AgentGuidance::view(['status'=>$status]+$active)===['unapplied_guide'=>$edit['content']],
+        'preserve unapplied correction without retry after '.$status);
+}
+expectTurn(!AgentGuidance::view(['status'=>'failed','user_id'=>$u+1]+$active),'never expose another owner correction');
 $deny(fn()=>AgentGuidance::request($t,$u,['content'=>'重复指令']+$edit),'reject changed correction payload');
 $deny(fn()=>AgentGuidance::handoff(['lease_token'=>'old']+$active,true),'old worker cannot apply a correction');
 expectTurn(AgentGuidance::handoff($active,true),'discard old action before first tool');
@@ -753,6 +758,7 @@ expectTurn($revised['status']==='queued'&&$revised['lease_token']===''&&$setting
     &&str_ends_with($revised['content'],$edit['content'])&&Db::name('aigc_llm_message')->where('id',81)->value('content')===$revised['content'],'retain original turn, selected tool and amended goal with automatic generation disabled');
 AgentGuidance::request($t,$u,$edit);
 expectTurn(!AgentGuidance::handoff($revised,true)&&AgentStore::table('event')->where('run_id',95)->count()===2,'one replan even after reconnect');
+expectTurn(AgentGuidance::view(['status'=>'failed']+$revised)===['guided_content'=>$revised['content']],'already applied corrections never ask for a duplicate submission');
 $sealed=['id'=>96]+$active;
 AgentStore::table('run')->insert($sealed);
 expectTurn(!AgentGuidance::handoff($sealed,true)&&!AgentGuidance::view($sealed),'first tool decision closes the adjustment window');

@@ -8,6 +8,22 @@ use InvalidArgumentException;
 final class Deck
 {
     public const EMPTY=['schema_version'=>'deck.v2','slides'=>[]];
+
+    /** Check deliverable content only. Asset metadata, object names and source annotations are not copy. */
+    public static function unresolvedCopy(array $slide): array
+    {
+        $parts=[$slide['notes']??''];
+        foreach ($slide['objects'] as $object) {
+            $parts[]=$object['text']??'';
+            foreach ($object['rows']??[] as $row) $parts[]=implode("\n",$row);
+        }
+        $copy=implode("\n",$parts);
+        $risks=[];
+        if (str_contains($copy,'[XX]')) $risks[]='正文、表格或备注有待核实的数字';
+        if (preg_match('/[【\[][^】\]\n]{0,32}(?:待定|待填|待补|待補|待确认|待確認|TBD|TODO)[^】\]\n]{0,32}[】\]]/iu',$copy))
+            $risks[]='存在待填写的占位内容';
+        return $risks;
+    }
     public const SHAPES=['ellipse','triangle','rtTriangle','diamond','parallelogram','hexagon','chevron'];
     private const FIELDS=['points','geometry','box','text','color','fill','fontSize','font','bold','italic','align','rotation','radius','asset_id','crop','fit','rows','chart','group','locked','name','opacity','source'];
     public static function id(): string { return 'o'.bin2hex(random_bytes(9)); }

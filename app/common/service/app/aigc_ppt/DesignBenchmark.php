@@ -9,12 +9,13 @@ final class DesignBenchmark
     {
         $q=$c['quality'];
         $ids=array_flip($q['slides']);
-        $pages=$media=$holes=$weak=$layouts=[];
+        $pages=$media=$holes=$weak=$layouts=$unfinished=[];
         $previous=null;$repeat=$longest=0;
         foreach ($doc['slides'] as $i=>$slide) {
             $n=$i+1;
             if (!isset($ids[$slide['slide_id']])) { $previous=null;continue; }
             $pages[]=$n;
+            if (Deck::unresolvedCopy($slide)) $unfinished[]=$n;
             $profile=DesignDirector::profile($slide);
             // Four short lines in a timeline and four points in a column should not be identical.
             $anchors=[];
@@ -44,7 +45,7 @@ final class DesignBenchmark
         return ['version'=>1,'review_interrupted'=>!empty($q['review_interrupted']),'pages'=>count($pages),'risk_pages'=>array_values(array_intersect($pages,$risks)),
             'image_pages'=>array_keys($media),'missing_media'=>array_keys($holes),
             'reviewed'=>count(array_intersect($pages,array_keys($seen))),'layouts'=>count($layouts),
-            'max_repeat'=>$longest,'weak_hierarchy'=>$weak,'overflow'=>$q['measured']?count($q['unresolved']):null,
+            'max_repeat'=>$longest,'weak_hierarchy'=>$weak,'unfinished_copy'=>$unfinished,'overflow'=>$q['measured']?count($q['unresolved']):null,
             'deferred'=>count(array_intersect($pages,$c['agenda']['deferred']??[]))];
     }
 
@@ -57,6 +58,7 @@ final class DesignBenchmark
         elseif ($now['overflow']) $issues[]='overflow';
         if ($now['missing_media']||count($now['image_pages'])<$images) $issues[]='images';
         if ($review&&$now['reviewed']!==$pages) $issues[]='coverage';
+        if (!empty($now['unfinished_copy'])) $issues[]='unfinished_copy';
         if (!$base) return $issues;
         if (($base['version']??0)!==1||($base['pages']??0)!==$pages) return [...$issues,'incompatible'];
         foreach (['risk_pages','weak_hierarchy'] as $field) {

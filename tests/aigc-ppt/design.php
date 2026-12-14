@@ -556,6 +556,12 @@ check(count($notes)===1&&str_contains($notes[0],'t2, photo')&&!str_contains($not
 
 $pass=array_replace($metrics,['overflow'=>0,'risk_pages'=>[],'missing_media'=>[],'reviewed'=>4,'max_repeat'=>2]);
 check(DesignBenchmark::regressions($pass,null,4,1,true)===[],'establish a measured image case');
+check(DesignBenchmark::regressions(['unfinished_copy'=>[2]]+$pass,null,4,1,true)===['unfinished_copy'],'do not establish a benchmark with unfinished copy');
+check(Deck::unresolvedCopy(['notes'=>'只知道[XX]','objects'=>[]])&&Deck::unresolvedCopy(['objects'=>[['rows'=>[['人次','[XX]']]]]]),'catch speaker notes and table placeholders');
+check(Deck::unresolvedCopy(['objects'=>[['text'=>'本期选书｜【书名待定】']]])&&!Deck::unresolvedCopy(['objects'=>[['text'=>'【夜读】','name'=>'[XX]']]]),'detect unfilled slots without treating labels or metadata as claims');
+check(CreativeDirection::generatedNotes('仅作观察。不要根据[XX]下结论。下次复盘。')==='仅作观察。下次复盘。'
+    &&CreativeDirection::generatedNotes('数字是[XX]。')===''
+    &&CreativeDirection::generatedNotes('增长3.5%。')==='增长3.5%。','discard only the unverified speaker sentence and preserve verified material');
 check(DesignBenchmark::regressions($metrics,$pass,4,1,true)===['overflow','images','coverage','risk_pages'],'gate image coverage and structural regressions');
 check(DesignBenchmark::regressions(array_replace($pass,['overflow'=>null,'max_repeat'=>3,'deferred'=>1]),$pass,4,1,true)===['unmeasured','deferred','repetition'],'unknown measurements or repeated layouts are not a passing comparison');
 check(DesignBenchmark::regressions($pass,['version'=>2],4,0,false)===['incompatible']&&DesignBenchmark::regressions($pass,null,5,0,false)===['incomplete'],'reject dissimilar samples');

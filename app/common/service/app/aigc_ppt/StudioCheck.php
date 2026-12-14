@@ -77,9 +77,7 @@ final class StudioCheck
         foreach ($doc['slides'] as $i=>$s) {
             if (!in_array($s['slide_id'],$pages,true)) continue;
             $risks=DesignReview::signals($s,$perPage[$s['slide_id']]??$constraints);
-            if (str_contains(implode("\n",array_column($s['objects'],'text'))."\n".($s['notes']??''),'[XX]')) {
-                $risks[]='正文或备注有待核实的数字';
-            }
+            $risks=array_merge($risks,Deck::unresolvedCopy($s));
             if ($risks) $issues[]=['page'=>$i+1,'risks'=>array_values(array_unique($risks))];
         }
         return $issues;

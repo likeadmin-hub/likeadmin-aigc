@@ -28,6 +28,16 @@ final class AgentGuidance
     {
         $prefs=AgentStore::json($run['preferences']);
         if (!empty($prefs['_guided'])) return ['guided_content'=>$run['content']];
+        // Never replay a provider call with an unknown outcome. Keep an accepted
+        // change available to its owner even if the worker died before handoff.
+        if (!empty($prefs['_allow_guide'])&&empty($prefs['_workspace'])
+            &&in_array($run['status'],['failed','needs_review','canceled'],true)) {
+            $event=self::events($run)->find();
+            if ($event&&$event['event_type']==='guide.requested') {
+                return ['unapplied_guide'=>AgentStore::json($event['payload'])['text']];
+            }
+            return [];
+        }
         if (!self::active($run)) return [];
         $event=self::events($run)->find();
         if (!$event) return ['can_guide'=>true];
