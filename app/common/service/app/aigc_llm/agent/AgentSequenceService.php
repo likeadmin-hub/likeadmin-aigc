@@ -26,7 +26,7 @@ final class AgentSequenceService
         foreach ($rows as $data) if (!empty(AgentStore::json($data)['file_id'])) return true;
         return false;
     }
-    public static function configure(array $run,array $items,string $first='',bool $preparedPreview=false): array
+    public static function configure(array $run,array $items,string $first='',bool $preparedPreview=false,bool $live=false): array
     {
         AgentTopicService::assertResolved($run);
         $available=AgentCapabilityCatalog::all((int)$run['tenant_id'],(int)$run['user_id']);
@@ -34,8 +34,9 @@ final class AgentSequenceService
         if ($turn) throw new \InvalidArgumentException('请从通用对话发起多工具任务。');
         $allowed=[...array_keys($available),'document'];
         if ($first!==''&&!in_array($first,$allowed,true)) throw new \InvalidArgumentException('当前工具不可用。');
-        $stages=TaskPlanner::continuations($items,$allowed);
-        return Db::transaction(static function()use($run,$stages,$first,$preparedPreview){
+        $creative=\app\common\service\agent\AgentPilot::creative(AgentStore::json($run['preferences']));
+        $stages=TaskPlanner::continuations($items,$allowed,$creative);
+        return Db::transaction(static function()use($run,$stages,$first,$preparedPreview,$live){
             $current=self::lock($run);$preferences=AgentStore::json($current['preferences']);$state=self::state($current);
             if($state){
                 if(($state['original']??[])!==$stages)throw new \InvalidArgumentException('后续安排已保存，请完成当前步骤；调整目标请重新发起请求');
@@ -44,6 +45,7 @@ final class AgentSequenceService
                 // Only the execution mode belongs in the plan. If the private
                 // receipt disappears, the next stage still knows not to pay again.
                 if ($preparedPreview) $preferences['_sequence']['prepared_preview']=true;
+                if ($live && !$preparedPreview) CreativeFlow::seal($current,$preferences,$first);
                 AgentStore::update($run,['preferences'=>AgentStore::encode($preferences)]);
                 AgentStore::event($run,'sequence.planned',['stages'=>array_column($stages,'title')]);
             }
@@ -155,11 +157,13 @@ final class AgentSequenceService
     /** Only actual files collected for this run may become the next stage's inputs. */
     public static function outputs(array $run): array
     {
-        $rows=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->order('id','desc')->limit(16)->select()->toArray();$out=[];
-        $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->where('status','success')->order('id','desc')->select()->toArray();
-        $rows=array_merge(AgentArtifactService::forSteps($run,$steps),$rows);$seen=[];
         $state=self::state($run);
         $inputs=!empty($state['active'])?($state['input_ids']??null):null;
+        $query=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where(['run_id'=>$run['id'],'session_id'=>$run['session_id']]);
+        if ($inputs) $query->whereIn('id',$inputs);
+        $rows=$query->order('id','desc')->limit(16)->select()->toArray();$out=[];
+        $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->where('status','success')->order('id','desc')->select()->toArray();
+        $rows=array_merge(AgentArtifactService::forSteps($run,$steps),$rows);$seen=[];
         foreach($rows as $row){
             if ($inputs!==null&&!in_array((int)$row['id'],$inputs,true)) continue;
             if(isset($seen[$row['id']]))continue;$seen[$row['id']]=true;
@@ -214,6 +218,7 @@ final class AgentSequenceService
                 ->where('id','>',(int)$state['step_floor'])->order('id','desc')->value('title');
             if ($saved) $active=$saved;
         }
-        return ['state'=>$state['state'],'active'=>$active,'progress'=>TaskPlanner::progress($state),'pending'=>array_column($state['pending'],'title'),'completed'=>array_column($state['completed'],'title')];
+        $view=['state'=>$state['state'],'active'=>$active,'progress'=>TaskPlanner::progress($state),'pending'=>array_column($state['pending'],'title'),'completed'=>array_column($state['completed'],'title')];
+        return $view+CreativeFlow::view($run,$state);
     }
 }

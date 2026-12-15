@@ -217,7 +217,7 @@ final class TurnDecision
         if (array_key_exists('then',$object)) {
             if (!in_array($action,['draft','create','document'],true)||!is_array($object['then'])) throw self::invalid();
             $stages=isset($notes['replace'])&&$object['then']===[]
-                ?[]:TaskPlanner::continuations($object['then'],$this->followups);
+                ?[]:TaskPlanner::continuations($object['then'],$this->followups,$this->revising==='' && $this->policy?->explicitExecution===true);
             unset($object['then']);
         }
         if ($action==='draft'||$action==='create') {

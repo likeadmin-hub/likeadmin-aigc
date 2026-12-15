@@ -18,7 +18,8 @@ PROMPT;
         if ($policy->noTools) return '只用已提供的内容回答，不调用工具。';
         if ($policy->readOnly) return '本轮只回答，保留已有方案和作品。';
         if ($policy->draftOnly) return '只准备未提交的方案，不导出文件、不启动制作。明确要保留后续安排时，只在方案内描述依赖，等待用户确认。';
-        return $policy->canSubmit()?'立即执行必须有本轮明确要求直接制作的完整原句，不能引用条件、假设和旧授权。'
+        if ($policy->canSubmit()&&$policy->stageClause!==null) return '本阶段仅在执行用户原定交付时使用 create 或 plan_creation，authorization 原样引用本轮用户要求本步骤的完整分句，不含句末标点。不得扩大数量或变更工具。';
+        return $policy->canSubmit()?'用户明确要直接制作时选 create，authorization 引用本轮要求立即制作该作品的完整原句，不能引用条件、假设和旧授权。'
             :'涉及生成费用只准备待确认方案，不能提前制作。';
     }
 
@@ -30,14 +31,14 @@ PROMPT;
         if (!$policy->readOnly) {
             $lines[]='文字直接回复。需要操作时选择一个函数。长期约束才用 goal，按维度逐字引用用户本轮设定或撤销的原话。';
             if ($menu['actions'] && in_array('draft',$menu['actions'],true)) {
-                $lines[]='制作或修订用目标 draft。parameters 给出完整创作指令，summary 用一两句话向用户说明选定的构图、卖点或节奏。修订时点明保留和改动的部分。固定规格冲突先说明，不声称已制作。';
+                $lines[]='准备方案时用目标 draft。parameters 给出完整创作指令，summary 用一两句话向用户说明选定的构图、卖点或节奏。修订时点明保留和改动的部分。固定规格冲突先说明，不声称已制作。';
             }
             if ($policy->pending) $lines[]='插问直接答，保留待确认方案。明确更换时直接准备新版。仅明确撤销才引用完整最新消息取消。';
             if ($policy->stage!=='') $lines[]='只完成 stage 当前一步，沿用已交付结果。remaining 由系统保留。';
             if ($policy->revising) {
                 $lines[]='按 changes 调整未完成阶段。换工具以 replace 引用更换要求。明确改动后续时才填 then，清空时传空数组。';
             } elseif (!empty($menu['then'])) {
-                $lines[]='用户要连续交付时，把依赖前件真实结果的后续步骤列在首件的 then 里，写明继承内容，不能提前执行。';
+                $lines[]=CreativeFlow::PLAN.'把后续安排写在首件的 then 里，不提前执行。';
             }
             if ($decision->pairedPreview) $lines[]='同时要 Word 和一份有足够资料的媒体预览时，用 save_document.preview，与 then 二选一。';
             if (isset($decision->proposals['presentation'])) $lines[]=AgentPresentation::proposalInstructions();
@@ -60,7 +61,7 @@ PROMPT;
             $lines[]='按需要查工具和规格，读取结果后再动手。只使用已授权的素材标识。要求复用原图时保留引用，不要只用文字替代。选错素材会影响交付时才澄清。';
             $lines[]='媒体用 plan_creation，文档用 create_document，演示文稿用 prepare_presentation，仅可使用本轮实际提供的工具。先核对回执再答复，失败说清已完成和受阻的部分，不重复已成功的操作。';
             if (!$policy->draftOnly && !$turn && $policy->stage==='') {
-                $lines[]='需要按结果继续时先用 plan_creation_followups 记录依赖，再准备当前一步。未来素材不能猜测或提前提交。';
+                $lines[]=CreativeFlow::PLAN.'需要按结果继续时先用 plan_creation_followups 记录依赖，再准备当前一步。未来素材不能猜测或提前提交。';
             }
         }
         if ($tenant!=='') $lines[]='租户创作要求。'.$tenant;

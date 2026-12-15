@@ -41,7 +41,8 @@ final class AgentDialogueDecision
         $latest=$input->current();
         if (AgentPilot::creative($prefs)) {
             return CreativeAccess::policy($input,($prefs['mode']??'ask')==='auto'&&!AgentTurn::previewOnly($latest)
-                &&!AgentTurn::briefAdvice($latest),$visibleDraft&&!empty($prefs['_prior_plan']),$stage,$revising);
+                &&!AgentTurn::briefAdvice($latest),$visibleDraft&&!empty($prefs['_prior_plan']),$stage,$revising,
+                $stage!=='' ? CreativeFlow::clause($run,$prefs) : null);
         }
         $readOnly=($stage===''||$revising) && AgentTurn::inquiry($latest);
         return new TurnPolicy($input,$readOnly,

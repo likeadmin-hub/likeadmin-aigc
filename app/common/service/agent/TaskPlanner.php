@@ -7,7 +7,7 @@ final class TaskPlanner
 {
     /** A continuation is an intention only. Never carry executable parameters,
      * identifiers, quotes or permissions from one stage to another. */
-    public static function continuations(array $items,array $allowed): array
+    public static function continuations(array $items,array $allowed,bool $dependencies=false): array
     {
         if (!array_is_list($items)||!$items||count($items)>3) {
             throw new \InvalidArgumentException('请安排一至三个依赖上一步作品的后续步骤。');
@@ -15,6 +15,17 @@ final class TaskPlanner
         $stages=[];
         foreach ($items as $item) {
             $item=(array)$item;
+            $requires=[];
+            if ($dependencies && array_key_exists('requires',$item)) {
+                $requires=$item['requires'];
+                unset($item['requires']);
+                // Only earlier stages (numbered from 1) can be dependencies.
+                if (!is_array($requires)||!array_is_list($requires)||!$requires||count($requires)>3
+                    ||array_filter($requires,static fn($n)=>!is_int($n)||$n<1||$n>count($stages)+1)
+                    ||count(array_unique($requires))!==count($requires)) {
+                    throw new \InvalidArgumentException('后续步骤只能引用已排在前面的作品。');
+                }
+            }
             if (count($item)!==3||!in_array($item['tool_code']??null,$allowed,true)) {
                 throw new \InvalidArgumentException('此工具不在后续步骤的可用范围内。');
             }
@@ -25,6 +36,7 @@ final class TaskPlanner
                 }
                 $stage[$key]=trim($item[$key]);
             }
+            if ($requires) $stage['requires']=$requires;
             $stages[]=$stage;
         }
         return $stages;
@@ -41,7 +53,7 @@ final class TaskPlanner
             && count($state['input_ids']??[])===1;
     }
 
-    /** Advance only with concrete receipts from the immediately preceding stage. */
+    /** Record only actual receipts. A stage number is never an asset ID. */
     public static function advance(array $state,array $artifactIds): array
     {
         if (($state['state']??'')==='stopped') return $state;
@@ -50,6 +62,21 @@ final class TaskPlanner
         if (!$receipts) {
             $state['state']='needs_input';
             return $state;
+        }
+        $number=$state['active']?count($state['completed'])+2:1;
+        $next=$state['pending'][0]??null;
+        if (isset($state['receipts']) || array_column($state['pending'],'requires')) {
+            $state['receipts'][$number]=$receipts;
+        }
+        if (isset($next['requires'])) {
+            $receipts=[];
+            foreach ($next['requires'] as $source) {
+                $ids=$state['receipts'][$source]??[];
+                if (!$ids) throw new \InvalidArgumentException('缺少前序作品，已停止后续执行。');
+                array_push($receipts,...$ids);
+            }
+            $receipts=array_values(array_unique($receipts));
+            if (count($receipts)>16) throw new \InvalidArgumentException('引用作品过多，请缩小范围。');
         }
         $state['input_ids']=$receipts;
         if ($state['active']) $state['completed'][]=$state['active'];

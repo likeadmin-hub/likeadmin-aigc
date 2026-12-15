@@ -31,6 +31,10 @@ namespace app\common\service\power {
    $run=$S::run($t,$u,(int)$params['business_id']);$active=$Q::state($run)['active']??null;
    $key=$run['id'].':'.($active['tool_code']??'first');$n=count(self::$calls[$key]??[]);self::$calls[$key][]=$params;
    if (isset($params['response_format'])) {
+    if (($S::json($run['preferences'])['_decision_version']??0)===17) {
+     return ['content'=>json_encode(['action'=>'create','authorization'=>'请直接生成一张产品海报','tool'=>'aigc_image',
+       'title'=>'产品图','parameters'=>['prompt'=>'白色包装'],'then'=>[['requires'=>[1]]+self::$followups[0]]])];
+    }
     return ['content'=>json_encode(['action'=>'draft','tool'=>'aigc_image','title'=>'产品图','prompt'=>'白色包装','then'=>self::$followups])];
    }
    if($active&&self::$missing)return ['content'=>'请补充视频时长。'];
@@ -49,7 +53,8 @@ namespace app\common\service\power {
     if(!$active)return ['content'=>$visible,'tool_calls'=>[$call('plan_creation_followups',['stages'=>self::$followups]),$call('plan_creation',['tool_code'=>'aigc_image','title'=>'生成产品图','parameters'=>['prompt'=>'产品图']])]];
     $files=$Q::outputs($run);$file=$files[0]['file_id'];
     if(!str_contains(json_encode($params['messages']),$file))throw new \RuntimeException('Generated image not attached to resumed model');
-    return ['content'=>$visible,'tool_calls'=>[$call('plan_creation',['tool_code'=>$active['tool_code'],'title'=>$active['title'],'parameters'=>['prompt'=>$active['instruction'],'reference_images'=>[$file]]+($active['tool_code']==='aigc_video'?['duration'=>5]:[])])]];
+    $auth=($S::json($run['preferences'])['_decision_version']??0)===17?['authorization'=>'再用海报制作5秒展示视频']:[];
+    return ['content'=>$visible,'tool_calls'=>[$call('plan_creation',$auth+['tool_code'=>$active['tool_code'],'title'=>$active['title'],'parameters'=>['prompt'=>$active['instruction'],'reference_images'=>[$file]]+($active['tool_code']==='aigc_video'?['duration'=>5]:[])])]];
    }
    return ['content'=>$visible];
   }
@@ -66,12 +71,14 @@ namespace {
  function rejects(callable $fn){try{$fn();}catch(\InvalidArgumentException){return;}throw new \RuntimeException('Expected rejection');}
  $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback test only');
  $request=request();$request->tenantId=1;$request->userId=1;$request->userInfo=['tenant_id'=>1,'user_id'=>1];
+ require dirname(__DIR__).'/Support/HomeAgentFixture.php';
+ HomeAgentFixture::isolatedWallets();
  $balances=fn()=>[Db::name('user')->where('id',1)->value('user_money'),Db::name('tenant')->where('id',1)->value('point_balance')];$before=$balances();
  Db::startTrans();try{
-  $fixture=static function(string $mode='auto',?int $budget=null):int{
+  $fixture=static function(string $mode='auto',?int $budget=null,string $text='先生成产品图，再做5秒展示视频'):int{
    $now=time();$session=AigcLlmSession::create(['tenant_id'=>1,'user_id'=>1,'title'=>'offline sequence','model_code'=>'text-preferred','status'=>'streaming','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
    $base=['tenant_id'=>1,'user_id'=>1,'session_id'=>$session['id'],'create_time'=>$now,'update_time'=>$now,'delete_time'=>0,'token_usage_json'=>[],'finish_reason'=>''];
-   $m=AigcLlmMessage::create($base+['role'=>'user','content'=>'先生成产品图，再做5秒展示视频','seq'=>1,'status'=>'done','parent_user_message_id'=>0]);
+   $m=AigcLlmMessage::create($base+['role'=>'user','content'=>$text,'seq'=>1,'status'=>'done','parent_user_message_id'=>0]);
    $a=AigcLlmMessage::create($base+['role'=>'assistant','content'=>'','seq'=>2,'status'=>'streaming','parent_user_message_id'=>$m['id']]);
    return (int)S::table('run')->insertGetId(['tenant_id'=>1,'user_id'=>1,'session_id'=>$session['id'],'message_id'=>$a['id'],'request_id'=>'sequence-'.bin2hex(random_bytes(12)),'payload_hash'=>str_repeat('a',64),'content'=>$m['content'],'preferences'=>S::encode(['mode'=>$mode,'models'=>['text'=>'text-preferred','image'=>'image-preferred','video'=>'video-preferred']]+($budget===null?[]:['budget'=>$budget])),'attachments'=>'[]','status'=>'queued','phase'=>'chat','reply'=>'','create_time'=>$now,'update_time'=>$now]);
   };
@@ -144,6 +151,22 @@ namespace {
   E::confirm(1,1,$id,$next['approval_hash']);$work($id);$done=$work($id);
   check($done['sequence']['state']==='completed'&&count(Fake::$submits)===$start+2,'Pilot sequence incomplete');
   check(Fake::$submits[$start+1]['inputs']['reference_images']===[$input],'Input changed after approval');
+
+  $id=$fixture('auto',null,'请直接生成一张产品海报，再用海报制作5秒展示视频。');
+  $start=count(Fake::$submits);
+  $prefs=S::json(S::run(1,1,$id)['preferences'])+['_task_mode'=>'pilot','_guide_v2'=>true,'_allow_guide'=>true,'_decision_version'=>17];
+  S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+  $draft=$work($id);
+  check($draft['status']==='queued'&&$draft['sequence']['roadmap'][1]['requires']===[1],'Missing one-turn plan '.S::encode([$draft['status'],$draft['error'],$draft['reply']]));
+  $work($id);$work($id);
+  $between=S::run(1,1,$id);
+  $input=Q::outputs($between)[0]['file_id'];
+  $next=$work($id);
+  check($next['status']==='queued'&&$next['phase']==='tools','Explicit second stage was not admitted '.S::encode([$next['status'],$next['error'],$next['reply']]));
+  $work($id);$done=$work($id);
+  check($done['status']==='success' && $done['sequence']['state']==='completed'
+    && count(Fake::$submits)===$start+2 && Fake::$submits[$start+1]['inputs']['reference_images']===[$input],'Unexpected output or replay');
+  echo "PASS explicit one-turn poster to video using the first receipt without manual confirmation\n";
 
   // Native multimodal continuations obey the same revision rules as a
   // document-based decision. Only the original image was ever approved.

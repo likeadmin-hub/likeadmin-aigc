@@ -445,12 +445,25 @@ final class AgentExecutionService
             throw new \RuntimeException('本次执行已结束或要求已改变，未保存旧方案。');
         }
         $prefs=AgentStore::json($current['preferences']);
+        // The same stage cannot authorize a second generation or a batch.
+        $sequence=$prefs['_sequence']??[];
+        if (AgentPilot::creative($prefs)&&!empty($sequence['active'])&&($prefs['mode']??'ask')==='auto') {
+            $reviewOnly=$reviewOnly || !CreativeFlow::clause($current,$prefs)
+                || (int)($prepared['params']['quantity']??1)!==1
+                || AgentStore::owner('step',(int)$current['tenant_id'],(int)$current['user_id'])
+                    ->where('run_id',$current['id'])->where('id','>',(int)$sequence['step_floor'])->count()>0;
+        }
+        if (!$reviewOnly && ($sequence['state']??'')==='planned' && empty($sequence['first'])) {
+            CreativeFlow::seal($current,$prefs,(string)$input['tool_code']);
+            $current['preferences']=AgentStore::encode($prefs);
+            AgentStore::update($current,['preferences'=>$current['preferences']]);
+        }
         if ($reviewOnly&&($prefs['mode']??'ask')==='auto') {
             $prefs['mode']='ask';
             $current['preferences']=AgentStore::encode($prefs);
             AgentStore::update($current,['preferences'=>$current['preferences']]);
         }
-        if ($then) AgentSequenceService::configure($current,$then,(string)$input['tool_code']);
+        if ($then) AgentSequenceService::configure($current,$then,(string)$input['tool_code'],false,!$reviewOnly);
         return self::storeProposal($current,$input,$prepared);
     }
 
@@ -704,7 +717,7 @@ final class AgentExecutionService
             unset($choice['goal']);
             return AgentSequenceService::sealChoice($run,$choice,$decision->menu->menu());
         });
-        return self::applyDecision($run,$choice);
+        return self::applyDecision($run,$choice,$recovery===null);
     }
 
     private static function missingInput(array $run,int $floor): void
@@ -792,7 +805,7 @@ final class AgentExecutionService
     }
 
     /** A sealed decision can finish locally without another model call. */
-    private static function applyDecision(array $run,array $choice): bool
+    private static function applyDecision(array $run,array $choice,bool $live=false): bool
     {
         $preferences=AgentStore::json($run['preferences']);
         $floor=(int)($preferences['_sequence']['step_floor']??0);
@@ -822,7 +835,7 @@ final class AgentExecutionService
             $run=self::checkpoint($run);
             AgentTopicService::assertResolved($run);
             AgentSequenceService::assertTool($run,'document');
-            if (isset($choice['then'])) AgentSequenceService::configure($run,$choice['then'],'document',isset($choice['preview']));
+            if (isset($choice['then'])) AgentSequenceService::configure($run,$choice['then'],'document',isset($choice['preview']),$live);
             $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
             $body=AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');
@@ -1201,7 +1214,7 @@ final class AgentExecutionService
                 if($turn&&$deckKey&&!AgentTurn::usesSlideReference($turn)&&($source=AgentPresentation::mediaSource($run,$deckKey))) $description['presentation_source']=$source;
                 return $description;
             }),
-            new AgentFunctionTool('plan_creation_followups','用户明确要求先生成再使用结果继续创作时，登记最多3个后续阶段。只登记依赖尚未生成素材的步骤；文字分析和文档可以在当前轮直接完成。登记不授权收费，也不执行。首次规划时一次登记完整后续安排。',$object(['stages'=>['type'=>'array','minItems'=>1,'maxItems'=>3,'items'=>$object(['tool_code'=>$string('首页工具编码或 document'),'title'=>$string('简短步骤标题'),'instruction'=>$string('基于用户原始要求的具体目标，必须说明使用上一步结果；不可编造素材标识')],['tool_code','title','instruction'])]],['stages']),function(array $p)use($run){self::checkpoint($run);return AgentSequenceService::configure($run,(array)($p['stages']??[]));}),
+            new AgentFunctionTool('plan_creation_followups','用户明确要求先生成再使用结果继续创作时，登记最多3个后续阶段。只登记依赖尚未生成素材的步骤；文字分析和文档可以在当前轮直接完成。登记不授权收费，也不执行。首次规划时一次登记完整后续安排。',$object(['stages'=>['type'=>'array','minItems'=>1,'maxItems'=>3,'items'=>$object(['tool_code'=>$string('首页工具编码或 document'),'title'=>$string('简短步骤标题'),'instruction'=>$string('基于用户要求的交付目标与所需成果，不可编造素材标识')]+($creative?['requires'=>CreativeFlow::dependencySchema()]:[]),['tool_code','title','instruction'])]],['stages']),function(array $p)use($run){self::checkpoint($run);return AgentSequenceService::configure($run,(array)($p['stages']??[]));}),
             new AgentFunctionTool('plan_creation','校验参数、估价并保存一个创作步骤；不会立即提交生成。素材字段使用用户素材 file_id。',
                 $object($planFields,['tool_code','title','parameters']),function(array $p)use($run,$policy){
                     $current=self::checkpoint($run);
@@ -1291,7 +1304,7 @@ final class AgentExecutionService
             $context['continuity']['stage']=$sequence['active'];
             $context['continuity']['outputs']=$outputs;
             $context['continuity']['previous_replies']=$sequence['replies'];
-            $instructions.="\n当前为同一请求的后续阶段。stage、outputs、previous_replies 是上一步留下的资料。只完成当前阶段，不重做已完成步骤。仍须 plan_creation 才能新增待确认方案。";
+            $instructions.="\n当前为同一请求的后续阶段。stage 是当前交付目标，outputs 是所依赖的真实作品，previous_replies 是前序记录。只完成当前阶段，不重做已完成步骤。仍须 plan_creation 才能新增待确认方案。";
             if ($changes!=='') {
                 $context['continuity']['changes']=$changes;
                 $instructions.="\nchanges 是上一阶段交付后用户补充的要求。需要更换工具时用 plan_creation 的 replace 引用原话，替换尚未完成的计划。明确取消剩余工作时调用 stop_followups。仅讨论或咨询不要变更原计划。";

@@ -20,6 +20,7 @@ final class TurnPolicy
         public readonly bool $draftOnly = false,
         public readonly bool $noTools = false,
         public readonly bool $explicitExecution = false,
+        public readonly ?string $stageClause = null,
     ) {}
 
     public function offers(string $tool): bool
@@ -30,7 +31,8 @@ final class TurnPolicy
 
     public function canSubmit(): bool
     {
-        return $this->automatic && !$this->readOnly && !$this->draftOnly && !$this->noTools && $this->stage==='';
+        return $this->automatic && !$this->readOnly && !$this->draftOnly && !$this->noTools
+            && ($this->stage==='' || ($this->explicitExecution && !$this->revising && $this->stageClause!==null));
     }
 
     /** The extended tool loop must satisfy the same gate as one-shot decisions. */
@@ -38,7 +40,8 @@ final class TurnPolicy
     {
         return $this->canSubmit() && is_string($citation)
             && TurnInput::containsClause($this->input->current(),$citation)
-            && (!$this->explicitExecution || CreativeAccess::executionClause($citation));
+            && ($this->stage!=='' ? preg_replace('/[。！？；，,;!?]+$/u','',trim($citation)) === $this->stageClause
+                : (!$this->explicitExecution || CreativeAccess::executionClause($citation)));
     }
 
     /** A recovered intent has not crossed the durable admission boundary. */
