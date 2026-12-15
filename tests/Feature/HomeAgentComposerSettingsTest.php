@@ -1,6 +1,10 @@
 <?php
 // Local rollback-only acceptance. Never dispatches a worker or provider generation.
 require dirname(__DIR__,2).'/vendor/autoload.php';(new think\App())->initialize();
+set_exception_handler(static function(Throwable $error): void {
+    fwrite(STDERR,$error->getMessage().' at '.$error->getFile().':'.$error->getLine().PHP_EOL);
+    exit(1);
+});
 require dirname(__DIR__).'/Support/HomeAgentFixture.php';
 use think\facade\Db;
 use app\common\service\app\aigc_llm\agent\{AgentStore as S,AgentComposerSettings as Settings,AgentExecutionService as E,AgentCapabilityCatalog as C,AgentSubjectReferences as Subjects};
@@ -9,6 +13,7 @@ function check($ok,$why){if(!$ok)throw new RuntimeException($why);}
 function rejected(callable $call){try{$call();}catch(InvalidArgumentException|\app\common\service\open_platform\OpenException $e){return;}throw new RuntimeException('Invalid input accepted');}
 $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
 request()->tenantId=1;request()->userId=1;request()->userInfo=['tenant_id'=>1,'user_id'=>1];
+HomeAgentFixture::isolatedWallets();
 $before=Db::name('user')->where('id',1)->value('user_money');
 Db::startTrans();try{
  $prefs=HomeAgentFixture::preferences();$configured=Settings::textModel(1);

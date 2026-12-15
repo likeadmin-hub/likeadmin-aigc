@@ -1,6 +1,10 @@
 <?php
 // Local rollback fixtures: no provider requests, paid tasks or physical files.
 require dirname(__DIR__,2).'/vendor/autoload.php';(new think\App())->initialize();
+set_exception_handler(static function(Throwable $error): void {
+    fwrite(STDERR,$error->getMessage().' at '.$error->getFile().':'.$error->getLine().PHP_EOL);
+    exit(1);
+});
 use think\facade\Db;
 use app\common\service\app\aigc_llm\agent\{AgentWorkspaceScope as Scope,AgentStore as S,AgentArtifactService};
 use app\common\service\app\aigc_canvas\{AigcCanvasService as Canvas,CanvasConversationTools as Tools};
@@ -10,6 +14,8 @@ function rejected(callable $call){try{$call();}catch(InvalidArgumentException $e
 $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
 Db::startTrans();try{
  $t=1999999892;$u=$t;
+ check(!Db::name('tenant')->where('id',$t)->count() && !Db::name('aigc_llm_session')->where('tenant_id',$t)->count(),
+     'Canvas scope fixture requires an unused test tenant');
  $project=Canvas::createProject($t,$u,['name'=>'scope fixture','nodes'=>[['id'=>'other','type'=>'text','metadata'=>[]]],'viewport'=>['pages'=>[['id'=>'p1','name'=>'One','nodeIds'=>[]],['id'=>'p2','name'=>'Two','nodeIds'=>['other']]],'currentCanvasId'=>'p2']]);
  $scope=Scope::canvas($t,$u,['project_id'=>$project['id'],'page_id'=>'p1']);
  rejected(fn()=>Scope::canvas($t+1,$u,['project_id'=>$project['id'],'page_id'=>'p1']));
