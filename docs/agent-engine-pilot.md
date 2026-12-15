@@ -46,6 +46,50 @@ quality 的可选数组都用从 1 开始的页码。review_pages 是拿到初�
 - 只传专业阶段、可公开的进度、动作结果、已保存版本和已核实回执。内部调用参数、素材路径、供应商密钥、模型内部推理与个人隐私不得进入任务摘要。
 - 先验证无副作用适配器、只读、未注册、双重归属、越权、撤销、幂等、过期写入、崩溃恢复、重连和账本一致性，再逐步评估受限写入。
 
+## PC 创作试点与框架边界
+
+新 PC 主对话使用现有的 `pc-v2` 协商。仅 `pilot`、无独立工作区且决策版本为 17 的运行启用创作清单。会话和队列仍保留各自冻结的版本。配置 `agent_engine.decision_version=16` 可让后续新请求回到兼容路径，不会替换已持久化的任务或撤回外部提交。SDK 回退须配套还原使用它的代码、锁文件和依赖，并在核账和排空工作进程后按部署流程重载。
+
+- 直接回复与单次决策保留短路径。需要多轮调用工具时，主对话通过 `CreativeAgent` 进入 Neuron AI 4.1.34 的对话节点。自定义工具节点负责整批校验，在可能产生副作用之前检查业务租约、取消、执行权限和幂等记录。框架心跳不会代替业务检查。
+- SDK 级的中断和取消只作用于对应线程内尚未执行的调用。主对话拒绝把要求 SDK 审批的工具注册到业务批量执行路径。已提交的外部任务继续通过原来的任务号查询和对账，不能通过重新运行框架或撤销对话触发重试或退款。
+- 自动执行必须有当前用户对相应成品的明确要求。列举、咨询、待确认、附条件的费用约束、跨类型误选和规格冲突不能扩大授权。多个图片阶段还需按顺序区分交付类型。只要求看方案时沿用询问流程。提供商明确报告截断或过滤时不执行不完整的动作，保留推理用量记录。
+
+### 进度与交付
+
+主对话的 `task.delivery` 扩展字段均可缺省。专业 PPT 子任务继续使用自己的审稿、版本、进度与导出状态。旧客户端可继续读取已有字段。
+
+| 字段 | 解释 |
+| --- | --- |
+| `items[]` | 每项给出 kind、label、tool、count 和 received。以本次要求和可归属的结果核对数量，已移除、已替代、错误或重复的回执不能补数 |
+| `writing[]` | 复合创作中随首次决策保存的独立文字，提供 kind 和 text。仅接受要求内的种类及数量。PC 按纯文本展示，不传给媒体执行器 |
+| `unverified[]` | 以 step_id 和 fields 标记缺少实测的 ratio 或 duration。文件已登记仍可能缺少实测值，不能据此自动再生成 |
+| `phase` | `incomplete` 表示有交付缺项，`needs_input` 表示等待补充。未解决的费用问题优先核对。补项入口只填写可编辑草稿，不发送、不自动重试 |
+
+文件登记与规格比对不能证明画面、文案和品牌语义符合预期。未识别的要求仍需要人工核对。只回复文字且未开始制作时，按对话反馈处理，不用一段文字冒充文件回执。
+
+### 项目图片与幻灯片
+
+同一创作项目可以保留部分成功的作品。后续失败不覆盖已完成的文件，也不会把未成功的要求或旧执行授权写进另一轮。PC 幻灯片请求可传可选的 `presentation_options.project_work_id`，值为当前项目显式选中的一项图片作品编号，和其他上传资料合计最多 8 项。只支持不超过 10 MB 的 JPEG、PNG 或 WebP。
+
+服务端按租户、用户、项目版本、原会话和可用文件校验，保存现有文件的指针。准备方案和创建新演示项目时重新校验，发生失效时要求重新选择。返回的 `presentation.project_source` 只公开 id、title 和 create_time。已经创建的演示项目按原有历史权限读取。限额文字试点不能添加该图片。
+
+### 创作试点离线验收
+
+在已合入任务提交的本地 develop 上使用项目 PHP 8.2 和隔离测试数据，逐个运行下列脚本。需要数据库的脚本必须使用可回滚的本机测试环境，避免并行占用同一事务夹具。九个原始场景使用受控模型响应，不能作为在线模型成功率。
+
+```sh
+php tests/Feature/HomeAgentNeuronApprovalTest.php
+php tests/Feature/HomeAgentOriginalScenariosTest.php
+php tests/Feature/HomeAgentCreativeFlowTest.php
+php tests/Feature/HomeAgentChecklistTest.php
+php tests/Feature/HomeAgentSequenceTest.php
+php tests/Feature/HomeAgentCreativeProjectsTest.php
+php tests/Feature/HomeAgentPlanManagementTest.php
+php tests/Feature/HomeAgentNativeSequenceTest.php
+php tests/Feature/HomeAgentNativeSequenceTest.php creative
+php tests/Feature/HomeAgentIsolatedConcurrencyTest.php
+```
+
 ## 本地验收
 
 遵守仓库的分支与本地集成规则。开发改动先合入本地 develop 再运行。tests/aigc-ppt/engine.php 提供独立适配器与投影校验，agent-turn.php 验证入口与读取范围。tests/Feature/CanvasConversationScopeTest.php 验证真实工作区隔离、只读和重开，HomeAgentDatabaseTest.php 等数据库测试使用本地可回滚环境。PC 相关测试在 web/pc/tests/agent-task-observer.test.cjs 和 studio-deck.test.cjs。
