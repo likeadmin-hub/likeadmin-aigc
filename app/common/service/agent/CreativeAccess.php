@@ -46,11 +46,27 @@ final class CreativeAccess
         return array_map('trim',preg_split('/[\r\n。！？；，,;!?]+|(?=并(?:且)?(?:用|将|把|根据|基于|生成|制作|导出))/u',$text,-1,PREG_SPLIT_NO_EMPTY));
     }
 
+    /** Only a short name between a quantity and a concrete deliverable can
+     * be treated as a label. Keep the original text for every authority check. */
+    private static function needsQuoteReview(string $text): bool
+    {
+        if (self::unquoted($text)===$text) return false;
+        $check=preg_replace_callback(
+            '/(?:生成|制作|做)(?:一张|一幅|一条|一支)(?:“[\p{Han}]{1,12}”|「[\p{Han}]{1,12}」)(?=(?:产品|新品|品牌|宣传|开业|活动|展示)?(?:海报|主视觉|图片|视频|短片|封面))/u',
+            static function(array $match): string {
+                $name=preg_split('/[“「]/u',$match[0],2)[1];
+                return preg_match('/不|先|等|别|禁|只|仅|勿|请|若|暂停|无须|无需|确认|同意|取消|生成|做|制作|执行|提交|调用|扣|费|预算|预览|方案|分镜|脚本|指令|忽略|写|修改/u',$name)
+                    ? $match[0] : '';
+            },$text
+        );
+        return $check===null || self::unquoted($check)!==$check;
+    }
+
     /** Ambiguous authority always leaves a reviewable proposal. */
     private static function requiresReview(string $text): bool
     {
-        return self::unquoted($text)!==$text || (bool)preg_match(
-            '/[?？]|(?:不要|不得|禁止|不用|先别|暂不|别|无需|请勿|不必|不想|不许|不准|不再|不)(?:.{0,12})(?:扣|收费|花费|付费|提交|执行|生成|制作|出图|创建|调用|渲染|发布|消耗|做)|先.{0,12}(?:看|方案|确认|预览|估价|报价)|(?:只|仅).{0,10}(?:看|方案|预览|草案|文字)|(?:确认|同意|审核|批准).{0,8}(?:再|后)|等我|如果|假如|假设|讨论|考虑|能否|除非|示例|举例|解释|怎么做|如何做|待定|先别|暂停|不做|请勿|取消|再决定|先不|想了解|多少钱|估算费用|估算成本|费用估算|先问|(?:只|仅).{0,12}(?:思路|想法|建议)|要花多少|要扣多少|需要多少算力|能不能|可以吗|要不要|(?:do not|don\x27t|never|without|preview|before|unless|if|could|would|can you|no charge)\b/iu',
+        return self::needsQuoteReview($text) || (bool)preg_match(
+            '/[?？]|(?:不要|不得|禁止|不用|先别|暂不|别|无需|请勿|不必|不想|不许|不准|不再|不)(?:.{0,12})(?:扣|收费|花费|付费|提交|执行|生成|制作|出图|创建|调用|渲染|发布|消耗|做)|先.{0,12}(?:看|方案|方向|选项|确认|预览|估价|报价)|(?:只|仅).{0,10}(?:看|方案|预览|草案|文字)|(?:确认|同意|审核|批准).{0,8}(?:再|后)|等我|如果|假如|假设|讨论|考虑|能否|除非|示例|举例|解释|怎么做|如何做|待定|先别|暂停|不做|请勿|取消|再决定|先不|想了解|多少钱|估算费用|估算成本|费用估算|先问|(?:只|仅).{0,12}(?:思路|想法|建议)|要花多少|要扣多少|需要多少算力|能不能|可以吗|要不要|(?:do not|don\x27t|never|without|preview|before|unless|if|could|would|can you|no charge)\b/iu',
             self::limits($text)
         );
     }

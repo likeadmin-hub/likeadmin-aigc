@@ -52,7 +52,7 @@ flowCheck($state['input_ids']===[11,33],'fan-in receipts');
 $state=['first'=>'aigc_image','state'=>'planned','active'=>null,'pending'=>[$video],'original'=>[$video],'completed'=>[]];
 $pilot=['mode'=>'auto','_task_mode'=>'pilot','_decision_version'=>17];
 foreach (['','/product-launch ','/brand-kit，','/storyboard: '] as $prefix) {
-    foreach (['请生成一张产品海报','请做一张产品海报','帮我做一个新品海报'] as $start) {
+    foreach (['请生成一张产品海报','请做一张产品海报','帮我做一个新品海报','请生成一张“春日”产品海报','请做一张「溪谷」开业海报'] as $start) {
         $end='再用海报制作八秒竖屏视频';
         $text=$prefix.$start.'，背景不放文字，'.$end.'。';
         $source=['content'=>$text,'preferences'=>$pilot]+$run;
@@ -69,6 +69,8 @@ foreach (['','/product-launch ','/brand-kit，','/storyboard: '] as $prefix) {
 }
 foreach (['/unknown 请做一张海报','/product-launch 只做方案，先别做一张海报','/storyboard 只写分镜，做一个视频',
     '/brand-kit 如果便宜，请做一张海报','举例，请做一张海报','可以帮我做一张海报吗？','/product-launch 解释“请做一张海报”',
+    '请做一张海报，先给我两个方向','请生成一张“只写分镜”产品海报','请生成一张“暂停”海报','请做一张「不扣费」海报',
+    '请生成一张“春日”产品海报，先别提交','“请做一张海报”','请生成一张“春日”海报，示例“做视频”',
     '请做一张海报，先预览','请做一张海报，暂不扣费','请做一张海报，不要启动任务','请做一张海报文案','请做一张海报，先估算费用','请做一张海报，多少钱',
     '请做一张海报，先问问客户','先给报价，请做一张海报','请做一张海报，等确认再做视频','只需要设计思路，请做一张海报'] as $text) {
     $policy=AgentDialogueDecision::policy(['content'=>$text,'preferences'=>$pilot]+$run,$pilot,false);

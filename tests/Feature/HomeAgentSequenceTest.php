@@ -3,7 +3,7 @@
 namespace app\common\service\app\aigc_llm\agent {
  final class AgentCapabilityCatalog {
   public const TYPES=['aigc_image'=>'image','aigc_video'=>'video'];
-  public static array $submits=[]; public static string $outcome='success'; public static array $measured=[];
+  public static array $submits=[]; public static string $outcome='success'; public static array $measured=[]; public static bool $refunded=false;
   public static function all(int $t,int $u):array{return ['aigc_image'=>['code'=>'aigc_image','name'=>'图片','description'=>'图片'],'aigc_video'=>['code'=>'aigc_video','name'=>'视频','description'=>'视频']];}
   public static function describe(array $run,string $code):array{return ['selected_model'=>['name'=>'用户所选模型'],'code'=>$code,'schema'=>['type'=>'object','properties'=>['prompt'=>['type'=>'string']],'required'=>['prompt']]];}
   public static function prepare(array $run,string $code,array $params):array{
@@ -14,7 +14,7 @@ namespace app\common\service\app\aigc_llm\agent {
   public static function submit(array $p):array{self::$submits[]=$p;return ['task_id'=>$p['step_id'],'status'=>'running'];}
   public static function query(array $run,string $code,int $id):array{
    $field=$code==='aigc_image'?'image_uri':'video_uri';
-   return ['status'=>self::$outcome==='empty'?'success':self::$outcome,'results'=>self::$outcome==='success'?[self::$measured+[$field=>'uploads/sequence-fixture-'.$run['id'].'-'.$id.($code==='aigc_image'?'.png':'.mp4'),'mime'=>$code==='aigc_image'?'image/png':'video/mp4','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]:[]];
+   return (self::$refunded?['billing_status'=>'refunded']:[])+['status'=>self::$outcome==='empty'?'success':self::$outcome,'results'=>self::$outcome==='success'?[self::$measured+[$field=>'uploads/sequence-fixture-'.$run['id'].'-'.$id.($code==='aigc_image'?'.png':'.mp4'),'mime'=>$code==='aigc_image'?'image/png':'video/mp4','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]:[]];
   }
  }
 }
@@ -84,7 +84,7 @@ namespace {
  set_exception_handler(static function(\Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL.$e->getTraceAsString().PHP_EOL);exit(1);});
  use think\facade\Db;
  use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage};
- use app\common\service\app\aigc_llm\agent\{AgentStore as S,AgentExecutionService as E,AgentSequenceService as Q,AgentCapabilityCatalog as Fake};
+ use app\common\service\app\aigc_llm\agent\{AgentStore as S,AgentExecutionService as E,AgentSequenceService as Q,AgentPlanService as P,AgentCapabilityCatalog as Fake};
  use app\common\service\power\MarketTextModelRuntimeService as TextFake;
  function check($value,$message){if(!$value)throw new \RuntimeException($message);}
  function rejects(callable $fn){try{$fn();}catch(\InvalidArgumentException){return;}throw new \RuntimeException('Expected rejection');}
@@ -235,6 +235,31 @@ namespace {
     && !$partial['steps'][1]['retryable'] && $partial['steps'][1]['artifact_ids']
     && count(Fake::$submits)===$start+3,'bad delivery silently completed or retried');
   echo "PASS method execution, first-step and continuation checks, partial file retention without replay\n";
+
+  $id=$fixture('auto',null,'请生成一张“春日”产品海报，再用海报制作5秒展示视频。');
+  $start=count(Fake::$submits);
+  S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+  $work($id);$work($id);$work($id);
+  $input=Q::outputs(S::run(1,1,$id))[0]['file_id'];
+  $work($id);$work($id);
+  Fake::$outcome='failed';
+  $failed=$work($id);
+  $step=$failed['steps'][1];
+  check($failed['status']==='partial_success'&&$step['retryable']&&count(Fake::$submits)===$start+2,'second-stage failure not preserved');
+  $retry=fn()=>P::retry(1,1,$id,$step['id'],$step['version']);
+  rejects($retry);
+  Fake::$refunded=true;
+  $pending=$retry();
+  $repeat=$retry();
+  Fake::$refunded=false;Fake::$outcome='success';
+  check($pending['status']==='awaiting_confirmation'&&$pending['pending_points']==80
+    &&$repeat['approval_hash']===$pending['approval_hash']&&count(Fake::$submits)===$start+2,'retry skipped approval or repeated work');
+  E::confirm(1,1,$id,$pending['approval_hash']);
+  $work($id);$done=$work($id);
+  check($done['status']==='success'&&$done['sequence']['state']==='completed'
+    && $done['steps'][0]['artifact_ids']===$failed['steps'][0]['artifact_ids']
+    && count(Fake::$submits)===$start+3&&Fake::$submits[$start+2]['inputs']['reference_images']===[$input],'retry lost poster or repeated completed work');
+  echo "PASS quoted title, refund gate and isolated video retry with original poster\n";
 
   // Native multimodal continuations obey the same revision rules as a
   // document-based decision. Only the original image was ever approved.

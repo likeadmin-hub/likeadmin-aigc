@@ -8,7 +8,7 @@ use app\common\service\agent\{AgentPilot,CreativeAccess,TurnInput};
  * automatic execution to later media steps. No prompt, quote or file ID is carried. */
 final class CreativeFlow
 {
-    public const PLAN='从用户最终要拿到的成品倒推步骤，核对受众、用途、数量和规格。优先复用已有作品，统一各步的主体、卖点和风格。只缺非关键细节时给出合理默认值。缺必需素材时只问阻塞当前一步的问题。多项交付拆成首件和最多三个后续阶段，一次排完。给每步写清产物、规格和继承要求。requires 为所需前序作品序号（首件为 1），默认仅依赖前一步。比如海报、据海报写 Word、再用海报做视频，两个后续步骤均填 [1]。不重复生成已有素材，不为普通文字强加文档或媒体。任务完成以实际作品为准，已有的保留，只说明缺项和下一步。';
+    public const PLAN='从用户最终要拿到的成品倒推步骤，核对受众、用途、数量和规格。优先复用已有作品，统一各步的主体、卖点和风格。用户只给目标且明确要整套成品时，按受众和渠道列出最少必要的交付项，说明默认范围和依赖，先准备首件供确认。推断的收费项不得直接提交。只咨询策划时直接给建议。只缺非关键细节时给出合理默认值。缺必需素材时只问阻塞当前一步的问题。多项交付拆成首件和最多三个后续阶段，一次排完。给每步写清产物、规格和继承要求。requires 为所需前序作品序号（首件为 1），默认仅依赖前一步。比如海报、据海报写 Word、再用海报做视频，两个后续步骤均填 [1]。不重复生成已有素材，不为普通文字强加文档或媒体。任务完成以实际作品为准，已有的保留，只说明缺项和下一步。';
     public const REVISE='调整后续时保留已完成的编号。current_number 是本步编号，then 中的 requires 引用 roadmap 中前序作品编号，不能用文件标识。更换步骤后核对后续引用。';
 
     public static function dependencySchema(): array
@@ -40,7 +40,7 @@ final class CreativeFlow
             if (!preg_match('/^(?:请|帮我|给我|直接|立即|现在|先|再|然后|并且|并|最后|同时|接着|继续|please\s+|then\s+|and\s+|\h)*(?:(?:用|基于|根据|把|为|将|按).{1,30}?)?(?:'.$action.').{0,50}?(?:'.$target.')(?!脚本|文案|分镜|方案|描述|创意|提示词)/iu',$part)) continue;
             $matches[]=$part;
         }
-        return count($matches)===count($requested)?$matches:[];
+        return count(array_unique($matches))===count($requested)?$matches:[];
     }
 
     /** Check specifications in the same stage, including trailing qualifiers.
