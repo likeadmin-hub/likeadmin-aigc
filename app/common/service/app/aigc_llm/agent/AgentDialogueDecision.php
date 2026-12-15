@@ -208,7 +208,6 @@ TEXT;
         if ($policy) $document=$document && $policy->offers('document');
         $then=$general||$changes!==''?array_keys($offers):[];
         if ($document&&($general||$changes!=='')) $then[]='document';
-        if ($policy?->draftOnly) $then=[];
         // An optional preview must not enlarge the ordinary conversation menu.
         $pair=$native && $general && $document && $offers && $hasMaterials && !$partialHistory
             && !$visibleDraft && empty($prefs['_sequence']) && $policy && !$policy->canSubmit()

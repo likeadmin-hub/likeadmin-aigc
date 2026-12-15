@@ -55,7 +55,9 @@ final class TurnPolicy
     {
         $action=$choice['action']??'';
         if ($this->noTools && (!in_array($action,['reply','clarify'],true) || isset($choice['goal']))) throw self::denied();
-        if ($this->draftOnly && (isset($choice['withdraw']) || isset($choice['replace']) || isset($choice['then'])
+        // A media draft may describe its dependent stages. They only become
+        // runnable after explicit approval and a real result for this draft.
+        if ($this->draftOnly && (isset($choice['withdraw']) || isset($choice['replace']) || (isset($choice['then']) && $action!=='draft')
             || !in_array($action,['reply','clarify','draft','proposal','handoff','redirect'],true))) throw self::denied();
         if ($this->readOnly && (!in_array($action,['reply','clarify','handoff'],true)
             || ($action==='handoff' && ($choice['target']??'')!=='history'))) throw self::denied();
