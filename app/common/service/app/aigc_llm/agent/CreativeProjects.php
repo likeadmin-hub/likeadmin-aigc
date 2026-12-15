@@ -195,6 +195,11 @@ final class CreativeProjects
         }
         $works=self::only($t,$u,$refs,$extended);
         if (array_column($works,'id')!==$ids) throw $error;
+        // only() preserves the requested order by reading an unpinned
+        // subset. Rejoin pin state by identity without moving it to the top.
+        if ($extended) {
+            foreach ($works as $index=>$work) $works[$index]['pinned']=isset($pins[$work['id']]);
+        }
         return $works;
     }
 

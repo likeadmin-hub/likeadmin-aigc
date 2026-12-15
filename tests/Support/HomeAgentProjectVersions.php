@@ -52,7 +52,10 @@ return static function(Closure $manage,Closure $session,array $settings): void {
         $chosen=[$ids[1],$doc,$ids[0]];
         $resolve=static fn(array $ids,int $version=4)=>Store::preferences(1,1,['creative_project'=>[
             'action'=>'resolve','id'=>$id,'version'=>$version,'artifact_ids'=>$ids]])['selection'];
-        projectCheck(array_column($resolve([$ids[2],$ids[0],$doc]),'id')===[$ids[2],$ids[0],$doc],'selection across pages');
+        $interleaved=$resolve([$ids[2],$ids[0],$doc,$ids[1]]);
+        projectCheck(array_column($interleaved,'id')===[$ids[2],$ids[0],$doc,$ids[1]]
+            && array_column($interleaved,'pinned')===[false,true,false,true]
+            && $interleaved[1]['role']==='logo' && $interleaved[3]['label']==='B','selection across pages changed pin states or order');
         denyProject(fn()=>$resolve($chosen,3));
         denyProject(fn()=>$resolve([$ids[2],$ids[2]]));
         denyProject(fn()=>$resolve([$doc,999999999]));
