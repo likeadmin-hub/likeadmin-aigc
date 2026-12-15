@@ -9,6 +9,9 @@ use app\common\service\decorate\agent\DecorationAgentMediaService as M;
 $n=0;function designCheck($ok,$label){global $n;if(!$ok)throw new RuntimeException($label);$n++;}
 $catalog=D::catalog();designCheck(count($catalog)===count(C::summary()['components']),'all components have compact writable contracts');
 foreach(D::digest()['components'] as $component)foreach(['supported','layout','limitations','unsupported_fields'] as $key)designCheck(array_key_exists($key,$component['runtime_capabilities']),$component['name'].' exposes actual runtime '.$key.' in the initial model catalog');
+$copywriting=D::contract('cw-tool-collection');
+designCheck($copywriting['source']['default_key']==='copywriting_tools' && str_contains($copywriting['semantics'],'copywriting_tools'),'copywriting tools retain the actual tenant source');
+designCheck(str_contains($copywriting['runtime_capabilities']['layout'],'show_heading') && in_array('content.data.*.image',array_column($copywriting['image_slots'],'field'),true),'copywriting tools describe the heading switch and manual row image slot');
 $grid=['data'=>[C::create('grid','grid-parent')],'meta'=>[]];$grid['data'][0]['children']=[C::create('title-bar','grid-child')];
 $horizontal=['data'=>[C::create('horizontal-scroll','edge-fixture')],'meta'=>[]];
 foreach([0,1] as $edge)designCheck(O::apply($horizontal,[['type'=>'update_component','widget_id'=>'edge-fixture','fields'=>['content.bleed_end'=>$edge]]],['scope'=>'page'])['candidate']['data'][0]['content']['bleed_end']===$edge,'horizontal edge bleed writes real declared switch');
@@ -39,7 +42,7 @@ designCheck(O::apply($blank,[$op],['scope'=>'page','approved_urls'=>[$url]])['ca
 $synthetic=C::definition('creation-entry-grid');$synthetic['lists']['data']['fields']['icon']=['options'=>[['value'=>'image','label'=>'图片'],['value'=>'video','label'=>'视频']]];
 $named=D::namedIcons([$synthetic]);designCheck($named[0]['options'][0]['value']==='image'&&$named[0]['field']==='content.data.*.icon','named options derive from actual supplied catalog field definitions');
 $batch=D::discover(['names'=>['search','creation-entry-grid','video-player']]);designCheck(count($batch['components'])===3&&$batch['components'][0]['defaults']===C::definition('search')['defaults'],'batch full definitions retain original defaults');
-$part=D::discover(['page'=>2,'limit'=>7]);designCheck($part['total']===46&&count($part['components'])===7,'all component discovery supports pagination');
+$part=D::discover(['page'=>2,'limit'=>7]);designCheck($part['total']===count($catalog)&&count($part['components'])===7,'all component discovery supports pagination');
 $named=D::namedIcons(null,'绘图');$entry=array_values(array_filter($named,fn($group)=>$group['component']==='creation-entry-grid'))[0];designCheck(in_array('photo',array_column($entry['options'],'value'),true)&&!in_array('account',array_column($entry['options'],'value'),true),'semantic icon query selects registered values and excludes unrelated');
 $index=D::iconSummary(D::icons());designCheck(count($index['palettes'])<count($index['bindings']),'automatic icons share palettes rather than repeating enums');
 $cli=M::builtinMaterials();designCheck(str_starts_with($cli[0]['url'],'/resource/')&&!str_contains($cli[0]['url'],'http://resource'),'first-party URI is host independent');

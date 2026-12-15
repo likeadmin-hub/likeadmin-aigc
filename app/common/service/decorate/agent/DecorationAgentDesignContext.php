@@ -158,6 +158,12 @@ final class DecorationAgentDesignContext
             'tutorial-carousel'=>['supported'=>'card_width/show_tag/show_sub_title，row image/title/sub_title/tag/link','layout'=>'卡片宽180–360rpx，公共图高158rpx；共享图片比例不同','limitations'=>'row.description不回退说明；内部固定文字色，不能承诺全内卡主题覆盖','unsupported_fields'=>['content.field_map']],
             'case-feed'=>['supported'=>'content.title实际区块标题；source image_cases等；row image/cover/cover_url/title/link/path','layout'=>'固定2列、封面高宽比1.15、cover','limitations'=>'无columns字段；row description/tag不展示；title空不添加默认区块标题；视频无封面留空','unsupported_fields'=>['content.field_map']],
             'app-collection'=>['supported'=>'title、columns/font_size/icon_size/show_title/show_sub_title/image_fit；row image/icon/title/description/link；styles.item_background/description_color/icon_color及item_padding/item_radius/item_min_height；可选source_graphics按app_code+entry_key覆盖真实来源行的图形','layout'=>'1–5列入口，图标32–160rpx；内卡padding/radius/min_height按rpx；0最小高度为自然高度；图片cover/contain；真实应用源','limitations'=>'未配置内卡参数保留原端默认；icon_color只改变单色named glyph，渐变/复杂图标用授权图片；source_graphics未配置/mode=source沿用来源图形，icon/image只覆盖当前实际元组的图形，不覆盖真实名称/链接/状态；生图仅live app_entries且source/hybrid及mode=image的对应leaf','unsupported_fields'=>['content.field_map']],
+            'cw-tool-collection'=>[
+                'supported'=>'title、show_heading、columns、font_size、icon_size、show_title、show_sub_title、image_fit；手工入口可设 image、title、description、link',
+                'layout'=>'智能文案入口宫格，show_heading 控制区块标题，show_title 和 show_sub_title 控制每行的标题与说明。',
+                'limitations'=>'保留默认来源 copywriting_tools。实际条目按租户和终端过滤，混合模式可使用 fallback_data。不要编造来源、链接或覆盖在线条目。',
+                'unsupported_fields'=>['content.field_map'],
+            ],
             'creation-entry-grid'=>['supported'=>'同上；ai_tools或手工入口','layout'=>'同上；14类finite glyph带label/tags','limitations'=>'show_title指row标题，不是区块title；show_sub_title指row说明；未知token不作图像URL','unsupported_fields'=>['content.field_map']],
             'recent-tasks'=>['supported'=>'title、source recent_tasks、row image/title/description/link','layout'=>'固定紧凑列表，图84rpx方形','limitations'=>'不显示任务专属进度/成本组件；通用row只显示可用文字，没有任务状态机专用呈现','unsupported_fields'=>['content.field_map']],
             'media-card'=>['supported'=>'layout/columns/show_title/show_sub_title/image_fit/image_height/image_width/list_scroll；font_size/sub_font_size逻辑px、font_weight行字重；row image/title/description/link','layout'=>'single/grid/double/scroll保留旧语义；list为单卡内左图右文，list_scroll=1外部横滑且卡宽72%；image_width仅list消费，rpx，0为160rpx且不超过卡宽45%；image_height显式正值按rpx，两端使用同一高度；cover或contain；font_size为0或10–32px，sub_font_size为0或10–24px，显式正值统一两端','limitations'=>'行字号/字重=0或未配置保留共享13/11px及公共26/22rpx旧值与各端旧字重；不控制区块标题。image_height=0或未配置时保留共享4:3/公共210rpx高的历史效果；image_width不控制整个卡宽且其它布局忽略；list不等于scroll，外滑内横排用list+list_scroll；非自定义aspect_ratio；通用tag不展示','unsupported_fields'=>['content.field_map']],
@@ -183,7 +189,7 @@ final class DecorationAgentDesignContext
         $result=[];$name=$definition['name'];
         // Only foreground fields actually consumed by mobile rendering are preferred.
         foreach($definition['content_fields']??[] as $key=>$field)if(($field['type']??'')==='image'&&!($name==='audio-player'&&$key==='cover'))$result[]=['field'=>'content.'.$key,'role'=>$key==='qrcode'?'qrcode':'cover','preferred'=>$key!=='qrcode'];
-        $imageRows=['banner','carousel-search','nav','news','middle-banner','list-nav','image-showcase','my-service','user-banner','button-group','image-nav','magic-grid','tutorial-carousel','case-feed','app-collection','creation-entry-grid','recent-tasks','media-card','user-hero','commerce-entries','user-stats','account-quota','asset-entries','service-grid'];
+        $imageRows=['banner','carousel-search','nav','news','middle-banner','list-nav','image-showcase','my-service','user-banner','button-group','image-nav','magic-grid','tutorial-carousel','case-feed','app-collection','cw-tool-collection','creation-entry-grid','recent-tasks','media-card','user-hero','commerce-entries','user-stats','account-quota','asset-entries','service-grid'];
         if(in_array($name,$imageRows,true)&&isset($definition['lists']['data']['fields']['image']))$result[]=['field'=>'content.data.*.image','role'=>in_array($name,['banner','middle-banner','user-banner'],true)?'hero':'row_image','preferred'=>true,'note'=>'必须先有对应列表行，request_image用实际数字索引，不用*。'];
         if($name==='floating-action')$result[]=['field'=>'content.data.*.icon_image','role'=>'icon','preferred'=>true,'requires'=>['icon_mode'=>'image']];
         if($name==='app-collection'&&isset($definition['lists']['source_graphics']['fields']['image']))$result[]=['field'=>'content.source_graphics.*.image','role'=>'app_icon','preferred'=>true,'requires'=>['mode'=>'image','source_key'=>'app_entries','live_source_tuple'=>true],'note'=>'仅当前实际应用元组匹配且source/hybrid模式的image覆盖行；不能给未显示的入口生图。'];
@@ -293,6 +299,7 @@ final class DecorationAgentDesignContext
             'tutorial-carousel'=>'真实教程横滑；card_width等单位按契约，image为封面，只有确认的AI教程才按教程展示，否则诚实空态。',
             'case-feed'=>'真实媒体案例瀑布流；image是案例封面，跳案例页面，不能伪造用户作品或把文章当媒体案例。',
             'app-collection'=>'已开通应用集合；来源uniapp app_entries，真实名字/图标/合法路径，不能使用PC路径导航移动端。',
+            'cw-tool-collection'=>'智能文案集合，按租户和终端展示可用的文案工具，沿用 copywriting_tools 的实际入口。',
             'creation-entry-grid'=>'创作工具入口宫格；named icon或row.image，columns/字体/图标大小/显隐控制布局，使用真实应用链接。',
             'recent-tasks'=>'当前登录用户最近任务；recent_tasks依赖用户，状态/时间真实，空时不伪造任务。',
             'media-card'=>'媒体内容卡片；真实image封面、标题/说明/link，与来源类型一致，装饰素材要明确身份。',
@@ -345,7 +352,7 @@ final class DecorationAgentDesignContext
             $options[]=['value'=>'/'.$uri,'url'=>'/'.$uri,'uri'=>$uri,'label'=>$label,'type'=>'image','role'=>'system_icon','tags'=>$tags,'width'=>$info[0],'height'=>$info[1]];
         }
         $image=[];
-        foreach(['nav','creation-entry-grid','service-grid','app-collection','asset-entries'] as $name){
+        foreach(['nav','creation-entry-grid','service-grid','app-collection','cw-tool-collection','asset-entries'] as $name){
             try{$definition=DecorationAgentCatalog::definition($name);}catch(\InvalidArgumentException $e){continue;}
             if(!isset($definition['lists']['data']['fields']['image']))continue;
             $image[]=['component'=>$name,'field'=>'content.data.*.image','kind'=>'image_icon','options'=>$options,'description'=>'真实系统PNG图标，URL须来自本轮明确批准列表；不是案例素材。'];
