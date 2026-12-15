@@ -73,6 +73,14 @@ Db::startTrans();
 try {
     $methods=AgentCapabilityCatalog::configuration(1,1)['creative_skills']??[];
     demandCreative(count($methods)===3 && !isset($methods[0]['guide']),'invalid public catalogue');
+    $favorite=static fn(string $id,int $flag)=>Store::preferences(1,1,['favorite_skill'=>['id'=>$id,'favorite'=>$flag]]);
+    $before=Store::preferences(1,1);
+    $other=Store::preferences(1,2);
+    $favorite('brand-kit',1);
+    $saved=$favorite('brand-kit',1);
+    demandCreative(count(array_keys($saved['skill_favorites'],'brand-kit',true))===1
+        && $saved['models']===$before['models'] && $saved['mode']===$before['mode']
+        && Store::preferences(1,2)===$other,'favorite escaped user scope or changed preferences');
     $settings=HomeAgentFixture::preferences();
     $send=static function(string $text,string $expected,int $n,int $sid=0) use ($settings): array {
         $input=['request_id'=>'creative-'.bin2hex(random_bytes(12)),'session_id'=>$sid,'content'=>$text,'task_client'=>'pc-v2',
@@ -103,6 +111,13 @@ try {
         && !$slides['presentation']['project_id'],'missing unsubmitted presentation');
     Config::set(['decision_version'=>16]+$pilot,'agent_engine');
     demandCreative(!isset(AgentCapabilityCatalog::configuration(1,1)['creative_skills']),'roll back did not hide methods');
+    try {
+        $favorite('storyboard',1);
+        throw new RuntimeException('disabled method accepted');
+    } catch (InvalidArgumentException $e) {
+        demandCreative($e->getMessage()==='此技能暂不可收藏','unexpected favorite error');
+    }
+    demandCreative(!in_array('brand-kit',$favorite('brand-kit',0)['skill_favorites'],true),'disabled favorite cannot be removed');
 } finally {
     Db::rollback();
 }

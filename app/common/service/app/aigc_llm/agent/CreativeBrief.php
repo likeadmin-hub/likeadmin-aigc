@@ -30,7 +30,7 @@ PROMPT;
         if (!$policy->readOnly) {
             $lines[]='文字直接回复。需要操作时选择一个函数。长期约束才用 goal，按维度逐字引用用户本轮设定或撤销的原话。';
             if ($menu['actions'] && in_array('draft',$menu['actions'],true)) {
-                $lines[]='制作或修订用目标 draft，给出完整创作指令和具体方案摘要，注明关键选择。固定规格冲突先说明。';
+                $lines[]='制作或修订用目标 draft。parameters 给出完整创作指令，summary 用一两句话向用户说明选定的构图、卖点或节奏。修订时点明保留和改动的部分。固定规格冲突先说明，不声称已制作。';
             }
             if ($policy->pending) $lines[]='插问直接答，保留待确认方案。明确更换时直接准备新版。仅明确撤销才引用完整最新消息取消。';
             if ($policy->stage!=='') $lines[]='只完成 stage 当前一步，沿用已交付结果。remaining 由系统保留。';

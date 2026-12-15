@@ -85,8 +85,10 @@ final class AgentStore
                 if (!is_array($change) || !is_string($change['id'] ?? null) || !in_array($change['favorite'] ?? null, [0,1,'0','1'], true)) throw new \InvalidArgumentException('技能收藏参数无效');
                 $id = $change['id'];
                 if ((int)$change['favorite'] === 1) {
-                    $available = AgentSkillConfigService::forTools($tenant, array_keys(AgentCapabilityCatalog::all($tenant,$user)));
-                    if (!array_filter($available, static fn($skill)=>$skill['id']===$id && $skill['enabled'])) throw new \InvalidArgumentException('此技能暂不可收藏');
+                    if (!in_array($id, array_column(CreativeSkills::catalogue($tenant),'id'), true)) {
+                        $available = AgentSkillConfigService::forTools($tenant, array_keys(AgentCapabilityCatalog::all($tenant,$user)));
+                        if (!array_filter($available, static fn($skill)=>$skill['id']===$id && $skill['enabled'])) throw new \InvalidArgumentException('此技能暂不可收藏');
+                    }
                     $favorites[] = $id;
                 } else $favorites = array_values(array_diff($favorites, [$id]));
                 $favorites = array_values(array_unique($favorites));
