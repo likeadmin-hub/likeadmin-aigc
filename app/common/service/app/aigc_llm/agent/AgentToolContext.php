@@ -52,8 +52,31 @@ final class AgentToolContext
     {
         if((self::$prepared['capability']['code']??'')!=='aigc_music')return;
         self::music($tenant,$user);
-        $changed=AgentStore::owner('step',$tenant,$user)->where(['id'=>self::$prepared['step_id']??0,'run_id'=>self::$prepared['run_id']??0,'status'=>'submitting','task_id'=>0])->update(['task_id'=>$task,'update_time'=>time()]);
-        if(!$changed)throw new \RuntimeException('音乐任务绑定失败，请核对执行状态');
+        self::bind($tenant,$user,'aigc_music',$task);
+    }
+
+    /** The service creates an owned native row before contacting the provider.
+     * Keep this identity even if submission subsequently throws or the process dies. */
+    public static function onCreated(int $tenant,int $user,string $code): \Closure
+    {
+        return static function($row) use($tenant,$user,$code): void {
+            if ($row->getName()!==$code.'_task' || (int)$row['tenant_id']!==$tenant || (int)$row['user_id']!==$user)
+                throw new \RuntimeException('生成任务归属不一致');
+            self::bind($tenant,$user,$code,(int)$row['id']);
+        };
+    }
+
+    private static function bind(int $tenant,int $user,string $code,int $task): void
+    {
+        if ($task<=0 || (self::$prepared['capability']['code']??'')!==$code)
+            throw new \RuntimeException('生成任务类型不一致');
+        $owner=['id'=>self::$prepared['step_id']??0,'run_id'=>self::$prepared['run_id']??0,
+            'tool_code'=>$code,'status'=>'submitting'];
+        $changed=AgentStore::owner('step',$tenant,$user)->where($owner+['task_id'=>0])
+            ->update(['task_id'=>$task,'update_time'=>time()]);
+        // A multi-image parent can be observed once per child. Never rebind it.
+        if(!$changed && !AgentStore::owner('step',$tenant,$user)->where($owner+['task_id'=>$task])->count())
+            throw new \RuntimeException('任务绑定失败，请核对执行状态');
     }
     public static function priceFingerprint(array $quote): string
     {

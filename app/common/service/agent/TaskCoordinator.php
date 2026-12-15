@@ -20,9 +20,17 @@ final class TaskCoordinator
     /** The originating turn is the task identity. A source task is a separate
      * authorization boundary, not another opportunity to charge its receipts. */
     public static function observe(array $root,string $entry,?array $child,array $journal,
-        ?array $charges=null,?array $source=null): array
+        ?array $charges=null,?array $source=null,?array $delivery=null): array
     {
         $task=AgentTask::snapshot($root,$child);
+        if ($delivery!==null && $child===null) {
+            $task['delivery']=$delivery;
+            if ($task['state']==='answered') {
+                $complete=$delivery['phase']==='ready' && $delivery['total']>0 &&
+                    $delivery['completed']===$delivery['total'] && !empty($delivery['artifact_ids']);
+                $task['state']=$complete?'delivered':'attention';
+            }
+        }
         $task['entry']=$entry;
         $task['plan_version']=max($task['plan_version'],(int)($journal['plan_version']??1));
         $task+=array_intersect_key($journal,['cursor'=>true,'commands'=>true]);

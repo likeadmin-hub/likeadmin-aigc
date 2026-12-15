@@ -227,7 +227,8 @@ final class AgentExecutionService
         if (!$steps&&!AgentPilot::active(AgentStore::json($run['preferences']))&&($presentation=AgentPresentation::view($run)))
             $out['presentation']=$presentation;
         $out['readings']=AgentLongReadService::view($run);
-        $out['stages']=AgentReplyService::view($run,$steps);
+        $documents=[];
+        $out['stages']=AgentReplyService::view($run,$steps,$documents);
         if (!empty($preferences['_prior_plan'])&&!in_array($run['status'],['running','queued','waiting_tasks'],true)) {
             $prior=(int)$preferences['_prior_plan'];
             $out['prior_plan']=['id'=>$prior,'status'=>AgentContinuity::priorStatus($run,$prior)];
@@ -253,17 +254,17 @@ final class AgentExecutionService
             }
             $adapter=self::taskAdapter($run,(bool)$steps);
             // A read of a source is not authorization to include its bills in this turn.
-            $charges=null;
+            $charges=$delivery=null;
             if (AgentPilot::active($preferences)&&!$adapter) {
-                $links=['aigc_llm_agent_run'=>[$id]];
+                $links=AgentToolDelivery::links($run,$steps);
+                $delivery=AgentToolDelivery::snapshot($documents,$out['steps'],$steps);
                 $image=AgentImageResult::fromSteps($run,$out['steps'],$steps);
                 if ($image) {
-                    $links['aigc_image_task']=array_column($steps,'task_id');
                     $out['image_result']=$image;
                 }
                 $charges=TaskCharges::read($tenant,$user,$links);
             }
-            $out['task']=TaskCoordinator::observe($run,$preferences['_turn']['id']??'auto',null,[],$charges,$source);
+            $out['task']=TaskCoordinator::observe($run,$preferences['_turn']['id']??'auto',null,[],$charges,$source,$delivery);
             if ($source) $out['task']['reference']=$source;
             // A text receipt under review is not an uncertain submission of a work.
             // Leave the original state, partial reply and ledger intact on historical reads.
@@ -358,6 +359,7 @@ final class AgentExecutionService
             if($run['status']!=='awaiting_confirmation')throw new \InvalidArgumentException('此方案不能执行');
             AgentContinuity::assertIdle($run);
             AgentPresentation::assertSource($run);
+            AgentPlanService::assertAffordable($run);
             AgentStore::update($run,['phase'=>'tools','status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
             AgentStore::event($run,'plan.confirmed',[]);
             AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$tenant,'user_id'=>$user])->update(['status'=>'streaming']);
@@ -1367,6 +1369,7 @@ final class AgentExecutionService
                 $state=self::recordStepOutcome($run,$step,$result);
             }
             if($state===null)return;
+            if ($state==='partial_success') { $failed=$success=true; continue; }
             $waiting=$waiting||$state==='running';$failed=$failed||$state==='failed'||($result['status']??'')==='partial_success';
             $success=$success||$state==='success';$review=$review||$state==='needs_review';
         }
@@ -1411,23 +1414,13 @@ final class AgentExecutionService
                 $error=$submission?($state==='running'?'正在恢复已受理的任务':'提交结果待核对，请勿重复提交'):($state==='needs_review'?'任务状态无法确认，请人工核对':'查询暂不可用，正在恢复');
             }elseif($task<1){$state='needs_review';$error='未收到有效任务标识，请勿重复提交';}
             else{
-                $status=(string)($result['status']??(!empty($result['results'])?'success':'running'));
-                $done=in_array($status,['success','completed','succeeded','partial_success'],true);
-                $failed=in_array($status,['failed','error','canceled','cancelled'],true);
-                $state=$done?'success':($failed?'failed':($status==='needs_review'?'needs_review':'running'));
-                if($done){
-                    try{$result['_agent_artifact_ids']=Db::transaction(static fn()=>AgentArtifactService::collect($current,$saved,$result));unset($result['_agent_collection_pending']);}
-                    catch(\Throwable $e){
-                        $state='running';$error='结果正在保存，稍后自动恢复';
-                        // Invalid ownership/identity must be queried again, never accepted from a cached receipt.
-                        $result['_agent_collection_pending']=!($e instanceof \app\common\service\open_platform\OpenException);
-                    }
-                }elseif($failed)$error='生成未完成，请检查该任务后重试';
+                [$state,$error]=AgentToolDelivery::resolve($current,$saved,$prepared,$result);
             }
             $values=['status'=>$state,'prepared'=>AgentStore::encode($prepared),'error'=>$error,'update_time'=>time()];
             if($result!==null)$values+=['task_id'=>$task,'result'=>AgentStore::encode($result)];
             AgentStore::owner('step',$tenant,$user)->where('id',$saved['id'])->update($values);
             AgentStore::event($current,'task.updated',['step_id'=>$saved['id'],'status'=>$state]);
+            if ($state==='success'&&($result['status']??'')==='partial_success') return 'partial_success';
             return $state;
         });
     }
@@ -1455,6 +1448,13 @@ final class AgentExecutionService
                 AgentStore::update($run,['status'=>'awaiting_confirmation','phase'=>'chat','approval_hash'=>hash('sha256',AgentStore::encode($all)),'lease_token'=>'','lease_until'=>0]);
                 self::finishMessage($run,'done');
                 AgentStore::event($run,'plan.changed',['reason'=>'模型契约或报价变化，请重新确认剩余步骤']);return 'changed';
+            }
+            // Automated turns and changes in available funds since confirmation
+            // must also fail before the irreversible submission boundary.
+            try { AgentPlanService::assertAffordable($run,[$saved]); }
+            catch (\InvalidArgumentException $e) {
+                $query->update(['status'=>'failed','error'=>$e->getMessage(),'update_time'=>time()]);
+                return 'failed';
             }
             $prepared['_execution']=['started_at'=>time()];
             $query->update(['status'=>'submitting','prepared'=>AgentStore::encode($prepared),'update_time'=>time()]);

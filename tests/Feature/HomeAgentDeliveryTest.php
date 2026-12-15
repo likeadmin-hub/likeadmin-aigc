@@ -1,0 +1,27 @@
+<?php
+declare(strict_types=1);
+use app\common\service\agent\{TaskCoordinator,TaskDelivery};
+use app\common\service\app\aigc_llm\agent\AgentToolDelivery;
+require dirname(__DIR__,2).'/vendor/autoload.php';
+
+$root=['id'=>11,'session_id'=>21,'status'=>'success'];
+function expectDelivery(bool $ok): void {
+    if (!$ok) throw new RuntimeException('Delivery invariant failed');
+}
+$view=static fn(array $files,array $documents=[],int $pending=0)=>TaskCoordinator::observe($root,'auto',
+    null,[],['pending'=>$pending],null,TaskDelivery::snapshot($files,$documents));
+$video=['task_id'=>13,'status'=>'success','artifact_ids'=>[45,46]];
+$old=['task_id'=>14,'status'=>'failed','artifact_ids'=>[],'superseded'=>true];
+expectDelivery($view([])['state']==='answered');
+expectDelivery($view([],[7])['state']==='delivered');
+expectDelivery($view([$video,$old],[43])['delivery']===['total'=>2,'completed'=>2,'artifact_ids'=>[43,45,46],'phase'=>'ready']);
+expectDelivery($view([$video],[],1)['state']==='reconcile');
+expectDelivery($view([['artifact_ids'=>[]]+$video])['state']==='attention');
+expectDelivery($view([['task_id'=>0]+$video])['state']==='attention');
+expectDelivery($view([['saving'=>true,'status'=>'running']+$video])['delivery']['phase']==='saving');
+$links=AgentToolDelivery::links($root,[['tool_code'=>'aigc_video']+$video,['tool_code'=>'aigc_image']+$old,
+    ['tool_code'=>'aigc_music','task_id'=>91],['tool_code'=>'aigc_image','task_id'=>0],
+    ['tool_code'=>'speech_synthesis','task_id'=>68,'id'=>12],['tool_code'=>'audio_transcription','task_id'=>52,'id'=>13]]);
+expectDelivery($links===['aigc_llm_agent_run'=>[11],'aigc_video_task'=>[13],'aigc_image_task'=>[14],
+    'aigc_music_task'=>[91],'aigc_llm_agent_step'=>[12,13]]);
+echo "PASS tool-neutral delivery, documents, retired steps, pending charges, scoped billing links\n";

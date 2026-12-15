@@ -28,6 +28,59 @@ namespace {
  check(S::table('run')->whereIn('status',['queued','running','waiting_tasks'])->count()===0,'Active tasks present; abort');
  $req=request();$req->tenantId=1;$req->userId=1;$req->userInfo=['tenant_id'=>1,'user_id'=>1];
  function tracked($id,$steps){S::table('step')->where('id',$steps[0])->update(['status'=>'running','task_id'=>$steps[0]]);S::table('step')->where('id',$steps[1])->update(['status'=>'canceled']);}
+ function pollAgain($id){
+  S::table('run')->where('id',$id)->update(['status'=>'running','lease_token'=>'next','lease_until'=>time()+1500]);
+  invoke('executeSteps',S::run(1,1,$id));
+ }
+ fixture(function($id,$steps){
+  S::table('step')->where('id',$steps[1])->update(['status'=>'canceled']);
+  F::$onSubmit=static function($p){
+   \app\common\service\app\aigc_llm\agent\AgentToolContext::within($p,static function()use($p){
+    $bind=\app\common\service\app\aigc_llm\agent\AgentToolContext::onCreated(1,1,'aigc_image');
+    $row=new \app\common\model\app\aigc_image\AigcImageTask(['tenant_id'=>1,'user_id'=>1,'id'=>$p['step_id']]);
+    $bind($row);$bind($row);
+    $row['id']=$p['step_id']+1;
+    try{$bind($row);throw new \LogicException('task overwritten');}catch(\RuntimeException){}
+    throw new \RuntimeException('provider rejected after local reservation');
+   });
+  };
+  invoke('executeSteps',S::run(1,1,$id));
+  check(S::run(1,1,$id)['status']==='waiting_tasks'&&(int)S::table('step')->where('id',$steps[0])->value('task_id')===$steps[0],'lost bound id after exception');
+  F::$onQuery=static fn($r,$task)=>['id'=>$task,'status'=>'failed','generation_task'=>['schema_version'=>1,'task_ref'=>'app_task:55','app_task_id'=>55,'status'=>'failed','billing_status'=>'refunded']];
+  pollAgain($id);
+  $s=S::table('step')->where('id',$steps[0])->find();
+  check(S::run(1,1,$id)['status']==='failed'&&str_contains($s['error'],'退回')&&F::$submitted===[$steps[0]]&&F::$queried===[$steps[0]],'refunded rejection lost or resubmitted');
+  echo "PASS rejection recovers the bound id and refund without another generation\n";
+ });
+ foreach([true,false] as $late)fixture(function($id,$steps)use($late){
+  tracked($id,$steps);
+  F::$onQuery=static fn($r,$task)=>['id'=>$task,'status'=>'completed','results'=>[],'_agent_artifact_ids'=>[123]];
+  invoke('executeSteps',S::run(1,1,$id));
+  check(S::run(1,1,$id)['status']==='waiting_tasks','empty completion accepted as delivery');
+  pollAgain($id);
+  if ($late) F::$onQuery=null;
+  pollAgain($id);
+  check(S::run(1,1,$id)['status']===($late?'success':'needs_review')&&F::$submitted===[]&&F::$queried===array_fill(0,3,$steps[0]),'receipt recovery did not stop safely');
+  if (!$late) {
+   $s=S::table('step')->where('id',$steps[0])->find();
+   $result=S::json($s['result']);
+   check(empty($result['_agent_artifact_ids']),'untrusted artifact id persisted');
+   $p=S::json($s['prepared']);
+   [$state]=\app\common\service\app\aigc_llm\agent\AgentToolDelivery::resolve(S::run(1,1,$id),$s,$p,$result,true);
+   check($state==='needs_review','manual check delivered an empty result');
+  }
+  echo "PASS bounded empty receipt recovery without submission\n";
+ });
+ fixture(function($id,$steps){
+  $run=S::run(1,1,$id);
+  foreach (['user','tenant'] as $side) {
+   $item=['prepared'=>S::encode(['quote'=>[$side=>100000000]])];
+   try{\app\common\service\app\aigc_llm\agent\AgentPlanService::assertAffordable($run,[$item]);throw new \LogicException('missing preflight');}
+   catch(\InvalidArgumentException $e){check(str_contains($e->getMessage(),'不足')&&str_contains($e->getMessage(),'租户')===($side==='tenant'),'incorrect wallet');}
+  }
+  check(F::$submitted===[],'preflight attempted submission');
+  echo "PASS independent tenant and user preflight\n";
+ });
  foreach(['running','exception','success'] as $late)fixture(function($id,$steps)use($late){tracked($id,$steps);F::$onQuery=static function($r,$task)use($id,$late){F::$onQuery=null;S::table('run')->where('id',$id)->update(['lease_until'=>time()-1]);$next=invoke('claimNextRun');check((int)$next['id']===$id,'Wrong replacement');invoke('executeSteps',$next);check(S::run(1,1,$id)['status']==='success','Replacement did not finish');if($late==='exception')throw new \RuntimeException('late query timeout');return ['task_id'=>$task,'status'=>$late,'results'=>[]];};try{invoke('executeSteps',S::run(1,1,$id));}catch(\RuntimeException $e){check(str_contains($e->getMessage(),'租约'),'Unexpected final error');}check(S::run(1,1,$id)['status']==='success'&&S::table('step')->where('id',$steps[0])->value('status')==='success','Late response overwrote completed step');check(F::$submitted===[]&&S::table('artifact')->where('run_id',$id)->count()===1,'Unexpected submit/lost artifact');echo "PASS stale_query_{$late}: completed step/result preserved\n";});
  fixture(function($id,$steps){tracked($id,$steps);S::table('run')->where('id',$id)->update(['create_time'=>time()-172800]);F::$onQuery=static function(){throw new \RuntimeException('temporary query timeout');};invoke('executeSteps',S::run(1,1,$id));check(S::run(1,1,$id)['status']==='waiting_tasks'&&S::table('step')->where('id',$steps[0])->value('status')==='running'&&F::$submitted===[],'Old plan prematurely expired new task');echo "PASS old_plan_new_task: transient query keeps polling\n";});
  fixture(function($id,$steps){tracked($id,$steps);F::$onQuery=static function(){throw new \RuntimeException('temporary query timeout');};invoke('executeSteps',S::run(1,1,$id));check(S::run(1,1,$id)['status']==='waiting_tasks'&&F::$submitted===[],'Fresh query recovery failed');echo "PASS fresh_run_query_timeout: retains polling\n";});

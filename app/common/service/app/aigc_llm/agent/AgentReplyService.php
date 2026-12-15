@@ -58,7 +58,7 @@ final class AgentReplyService
         AgentStore::update($run,['reply'=>$reply,'preferences'=>AgentStore::encode($preferences)]);
         AgentStore::event($run,'message.snapshot',['content'=>$reply]);
     }
-    public static function view(array $run,array $steps): array
+    public static function view(array $run,array $steps,array &$documents=[]): array
     {
         $rows=self::rows($run);
         $sequence=AgentSequenceService::state($run);
@@ -67,7 +67,10 @@ final class AgentReplyService
             &&!end($rows)['streaming']&&((int)end($rows)['step_floor']<(int)$sequence['step_floor']||(int)end($rows)['artifact_floor']<(int)$sequence['artifact_floor'])){
             $rows[]=['reply'=>'','step_floor'=>(int)$sequence['step_floor'],'artifact_floor'=>(int)$sequence['artifact_floor'],'streaming'=>true];
         }
-        $artifacts=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->field('id')->select()->toArray();
+        $artifacts=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where(['run_id'=>$run['id'],'session_id'=>$run['session_id']])->field('id,kind,step_id')->select()->toArray();
+        foreach ($artifacts as $row)
+            if ((int)$row['step_id']===0 && $row['kind']==='document') $documents[]=(int)$row['id'];
         $out=[];
         foreach($rows as $i=>$row){
             $next=$rows[$i+1]??[];

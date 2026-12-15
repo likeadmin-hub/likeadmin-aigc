@@ -11,6 +11,27 @@ final class AgentPlanService
 {
     private const FIELDS=['prompt','negative_prompt','text','lyrics','style','duration','quantity','ratio','quality','resolution','instrumental'];
 
+    /** Preflight only. Native services remain the sole writers of reservations
+     * and settlements. A rejected confirmation leaves its quote usable. */
+    public static function assertAffordable(array $run,?array $steps=null): void
+    {
+        $tenant=(int)$run['tenant_id'];$user=(int)$run['user_id'];
+        $steps??=AgentStore::owner('step',$tenant,$user)->where(['run_id'=>$run['id'],'status'=>'proposed'])
+            ->field('prepared')->select()->toArray();
+        $cost=$price=0;
+        foreach ($steps as $step) {
+            $prepared=AgentStore::json($step['prepared']);
+            if (!empty($prepared['_removed'])||!empty($prepared['_superseded_by'])) continue;
+            $cost+=(int)round(max(0,(float)($prepared['quote']['tenant']??0))*100);
+            $price+=(int)round(max(0,(float)($prepared['quote']['user']??0))*100);
+        }
+        try { \app\common\service\point\PointService::assertCanConsumeAmounts($tenant,$user,$cost/100,$price/100); }
+        catch (\RuntimeException $e) {
+            if (get_class($e)!==\RuntimeException::class) throw $e;
+            throw new \InvalidArgumentException($e->getMessage(),0,$e);
+        }
+    }
+
     public static function version(array $step): string
     {
         return hash('sha256',AgentStore::encode(array_intersect_key($step,array_flip(['id','status','task_id','prepared','result','error']))));
@@ -131,16 +152,17 @@ final class AgentPlanService
         if(!hash_equals(self::version($step),$version)||!self::actions($snapshot,$step)['checkable'])throw new \InvalidArgumentException('步骤状态已变更，请刷新');
         // Query an existing task only. Never recreate a lost supplier submission.
         $result=AgentCapabilityCatalog::query($snapshot,$step['tool_code'],(int)$step['task_id']);
-        $status=(string)($result['status']??'');$done=in_array($status,['success','completed','succeeded','partial_success'],true);$failed=in_array($status,['failed','error','canceled','cancelled'],true);
-        Db::transaction(static function()use($tenant,$user,$id,$stepId,$version,$result,$done,$failed){
+        Db::transaction(static function()use($tenant,$user,$id,$stepId,$version,$result){
             $run=self::lock($tenant,$user,$id);$step=self::step($run,$stepId);
             if(!hash_equals(self::version($step),$version))return;
-            if($done)$result['_agent_artifact_ids']=AgentArtifactService::collect($run,$step,$result);
-            AgentStore::owner('step',$tenant,$user)->where('id',$stepId)->update(['status'=>$done?'success':($failed?'failed':'needs_review'),'result'=>AgentStore::encode($result),'error'=>$done?'':($failed?'原任务已确认失败':'原任务尚未确认完成，请稍后再核对'),'update_time'=>time()]);
+            $prepared=AgentStore::json($step['prepared']);
+            [$state,$error]=AgentToolDelivery::resolve($run,$step,$prepared,$result,true);
+            AgentStore::owner('step',$tenant,$user)->where('id',$stepId)->update(['status'=>$state,
+                'prepared'=>AgentStore::encode($prepared),'result'=>AgentStore::encode($result),'error'=>$error,'update_time'=>time()]);
             // Resume only polling/continuation through the original worker; no old approval authorizes a new submission.
             $pending=AgentStore::owner('step',$tenant,$user)->where(['run_id'=>$id,'status'=>'proposed'])->count();
             if($pending)self::publish($run,'plan.recovery_checked');
-            elseif($done||$failed){
+            elseif(in_array($state,['success','failed'],true)){
                 AgentStore::update($run,['phase'=>'tools','status'=>'waiting_tasks','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
             }
             AgentStore::event($run,'task.checked',['step_id'=>$stepId]);

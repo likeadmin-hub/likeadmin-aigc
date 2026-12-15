@@ -177,7 +177,15 @@ final class AgentCapabilityCatalog
         $request=request();$code=$prepared['capability']['code'];self::authorize((int)$request->tenantId,(int)$request->userId,$code);
         $scoped=OpenToolRequest::from($request,$prepared['params'],['app_code'=>$code,'route'=>'POST tasks']);
         app()->instance('request',$scoped);
-        try{return AgentToolContext::within($prepared,static fn()=>self::SERVICES[$code]::generate((int)$request->tenantId,(int)$request->userId,$prepared['params']));}
+        try{return AgentToolContext::within($prepared,static function()use($request,$code,$prepared){
+            $tenant=(int)$request->tenantId;$user=(int)$request->userId;
+            $bind=AgentToolContext::onCreated($tenant,$user,$code);
+            return match ($code) {
+                'aigc_image'=>AigcImageService::generateWithBillingOverride($tenant,$user,$prepared['params'],[],$bind),
+                'aigc_video','aigc_fitting'=>self::SERVICES[$code]::generate($tenant,$user,$prepared['params'],$bind),
+                default=>self::SERVICES[$code]::generate($tenant,$user,$prepared['params']),
+            };
+        });}
         finally{app()->instance('request',$request);}
     }
     public static function query(array $run,string $code,int $taskId): array
