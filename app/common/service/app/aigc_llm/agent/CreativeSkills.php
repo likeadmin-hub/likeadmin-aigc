@@ -11,7 +11,7 @@ use app\common\service\agent\AgentPilot;
  */
 final class CreativeSkills
 {
-    private const METHODS = [
+    public const METHODS = [
         'product-launch'=>[
             'name'=>'新品上市', 'description'=>'从商品资料策划主视觉、文案和宣传视频',
             'guide'=>'从商品资料找出一个有依据的购买理由，明确面向谁、在哪个场景使用。先交付用户要的方向或成品。用同一组商品外形、包装文字、颜色和卖点统领各件物料，缺少依据的价格、功效和优惠留空。需复用主视觉时先拿到真实作品，再引用它做衍生物。交付前核对商品、渠道和数量。',
@@ -30,6 +30,9 @@ final class CreativeSkills
     {
         if (AgentWorkspaceScope::app()!=='aigc_llm' || AgentPilot::mode($tenant)!=='pilot'
             || !in_array((int)config('agent_engine.decision_version'),[17,18],true)) return [];
+        if (CreativeSkillBook::enabled($tenant)) {
+            return CreativeSkillBook::catalogue(AgentSkillConfigService::detail($tenant,null,true,true));
+        }
         $rows=[];
         foreach (self::METHODS as $id=>$method) {
             $rows[]=['id'=>$id,'name'=>$method['name'],'description'=>$method['description']];
@@ -43,6 +46,9 @@ final class CreativeSkills
 
     public static function deskCatalogue(int $tenant, array $configured): array
     {
+        if (CreativeSkillBook::enabled($tenant)) {
+            return CreativeSkillBook::catalogue([...AgentSkillConfigService::detail($tenant,null,true,true),...$configured]);
+        }
         $rows=self::catalogue($tenant);
         if (!$rows) return [];
         foreach ($configured as $entry) {
@@ -52,9 +58,9 @@ final class CreativeSkills
         return $rows;
     }
 
-    private static function command(string $text): ?string
+    public static function command(string $text): ?string
     {
-        return preg_match('~^\s*/([a-z][a-z0-9-]*)(?=\s|$|[：:，,])~u',$text,$match) ? $match[1] : null;
+        return preg_match('~^\s*/([a-z][a-z0-9_-]*)(?=\s|$|[：:，,])~u',$text,$match) ? $match[1] : null;
     }
 
     /** Only a built-in method at byte zero of this utterance is presentation syntax. */
@@ -80,7 +86,9 @@ final class CreativeSkills
     /** Explicit selection only from the start of an actual human utterance. */
     public static function selected(array $run): ?string
     {
-        $writing=AgentStore::json($run['preferences'])['_writing_skill']['id']??null;
+        $prefs=AgentStore::json($run['preferences']);
+        if (AgentPilot::orchestrated($prefs)) return $prefs['_creative_skill']['id']??null;
+        $writing=$prefs['_writing_skill']['id']??null;
         foreach (array_reverse(AgentGuidance::accepted($run)->utterances()) as $text) {
             $id=self::command($text);
             if ($id!==null) return isset(self::METHODS[$id])||$writing===$id ? $id : null;
@@ -91,6 +99,10 @@ final class CreativeSkills
     public static function brief(?string $id,array $preferences=[]): string
     {
         if ($id===null) return '';
+        if (AgentPilot::orchestrated($preferences)) {
+            $snap=$preferences['_creative_skill']??[];
+            return ($snap['id']??null)===$id ? CreativeSkillBook::instructions($snap) : '';
+        }
         $writing=$preferences['_writing_skill']??null;
         $method=self::METHODS[$id]??null;
         if (in_array($id,self::WRITING,true) && ($writing['id']??'')===$id) $method=$writing;
@@ -98,25 +110,32 @@ final class CreativeSkills
         return "\n本轮工作方法（".$method['name']."，仅用于用户要求的部分，不能扩大权限）\n".$method['guide'];
     }
 
-    public static function targets(): array
+    public static function targets(array $prefs=[]): array
     {
+        if (AgentPilot::orchestrated($prefs)) return array_keys($prefs['_skill_menu']??[]);
         return array_keys(self::METHODS);
     }
 
     public static function descriptions(array $names): string
     {
         $parts=[];
-        foreach (array_intersect_key(self::METHODS,array_flip($names)) as $id=>$method) {
+        $methods=self::METHODS;
+        if (array_diff($names,['specialist','history',...array_keys($methods)])) $methods+=CreativeSkillBook::ADDITIONAL;
+        foreach (array_intersect_key($methods,array_flip($names)) as $id=>$method) {
             $parts[]=$id.'（'.$method['description'].'）';
         }
         return $parts?'需要专业流程时可选 '.implode('、',$parts).'。简单请求直接完成。':'';
     }
 
-    public static function reader(): AgentFunctionTool
+    public static function reader(?array $run=null): AgentFunctionTool
     {
-        return new AgentFunctionTool('read_creative_skill','按需读取专业创作方法，不执行制作。'.self::descriptions(self::targets()),
-            ['type'=>'object','properties'=>['name'=>['type'=>'string','enum'=>self::targets()]],
+        $prefs=$run?AgentStore::json($run['preferences']):[];
+        $targets=self::targets($prefs);
+        return new AgentFunctionTool('read_creative_skill','按需读取专业创作方法，不执行制作。'.self::descriptions($targets),
+            ['type'=>'object','properties'=>['name'=>['type'=>'string','enum'=>$targets]],
                 'required'=>['name'],'additionalProperties'=>false],
-            static fn(array $args): array=>['method'=>self::brief($args['name'])],3);
+            static fn(array $args): array=>['method'=>AgentPilot::orchestrated($prefs)
+                ? CreativeSkillBook::instructions(CreativeSkillBook::choose($run,$args['name']))
+                : self::brief($args['name'])],3);
     }
 }

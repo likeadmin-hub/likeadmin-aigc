@@ -45,6 +45,16 @@ class AigcLlmService
 
     public static function saveConfig(int $tenantId, array $params): void
     {
+        // A skill edit writes a single JSON column shared with dialogue settings.
+        // Serialize the read/version check/write so an edit cannot lose another row.
+        Db::transaction(static function() use($tenantId,$params) {
+            AigcLlmConfig::where('tenant_id',$tenantId)->lock(true)->find();
+            self::saveLocked($tenantId,$params);
+        });
+    }
+
+    private static function saveLocked(int $tenantId,array $params): void
+    {
         $current = self::config($tenantId);
         $configJson = array_merge((array)($current['config_json'] ?? []), self::normalizeJson($params['config_json'] ?? []));
         $agentModel=trim((string)($configJson['agent_text_model']??''));

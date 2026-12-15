@@ -11,7 +11,13 @@ final class CreativeDelivery
 {
     public static function targets(string $content,bool $extended=false): array
     {
-        return CreativeOrder::requested(substr($content,strlen(CreativeSkills::methodPrefix($content))),$extended);
+        $id=CreativeSkills::command($content);
+        if ($extended && $id && CreativeSkillBook::supports($id)) {
+            $content=preg_replace('~^\s*/[a-z][a-z0-9_-]*\h*[：:，,]?\h*~u','',$content);
+        } else {
+            $content=substr($content,strlen(CreativeSkills::methodPrefix($content)));
+        }
+        return CreativeOrder::requested($content,$extended);
     }
 
     public static function capture(array &$prefs,string $content): void

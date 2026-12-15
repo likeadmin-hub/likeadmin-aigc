@@ -25,7 +25,7 @@ PROMPT;
             if ($item['tool']==='text') $writing=true;
         }
         $hint="\n根据用户原话核对这些交付项，用户最新要求优先。".implode('、',$items).'。漏项或工具不可用时明确说明。';
-        if ($writing) $hint.='独立的文字随首件媒体或文档在 writing 数组里直接交稿，每条含 kind（copy 文案、name 品牌名、script 脚本）和 text。不要等视频，也不把文案作为文档或收费步骤。';
+        if ($writing) $hint.=($policy->extended?'独立的文字随首件媒体、文档或演示方案在 writing 数组里直接交稿，':'独立的文字随首件媒体或文档在 writing 数组里直接交稿，').'每条含 kind（copy 文案、name 品牌名、script 脚本）和 text。不要等视频，也不把文案作为文档或收费步骤。';
         return $hint;
     }
 

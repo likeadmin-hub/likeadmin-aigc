@@ -19,7 +19,7 @@ final class CreativeProjects
 
     public static function enabled(int $tenant): bool
     {
-        return CreativeSkills::catalogue($tenant)!==[]
+        return (CreativeSkillBook::enabled($tenant) || CreativeSkills::catalogue($tenant)!==[])
             && isset(AgentWorkspaceScope::filter('aigc_llm_agent_preference')['workspace_key']);
     }
 

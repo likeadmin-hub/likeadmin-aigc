@@ -52,6 +52,9 @@ final class AgentStore
     }
     public static function preferences(int $tenant,int $user,?array $input=null): array
     {
+        if ($input!==null&&array_key_exists('skill_review',$input)) {
+            return CreativeSkillReview::save($tenant,$user,$input['skill_review']);
+        }
         if ($input!==null&&array_key_exists('creative_project',$input)) {
             return CreativeProjects::manage($tenant,$user,$input['creative_project']);
         }

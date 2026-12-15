@@ -203,10 +203,13 @@ TEXT;
         }
         if ($general) $handoffs[]='specialist';
         if ($creative && $general && !$skill && !$policy->draftOnly && !$visibleDraft) {
-            array_push($handoffs,...CreativeSkills::targets());
+            array_push($handoffs,...CreativeSkills::targets($prefs));
         }
         $entries=['image','video','music'];
         if (!empty($prefs['_ppt_client'])) $entries[]='slides';
+        if ($general && !$skill && !empty($prefs['_skill_menu']) && !$policy?->draftOnly) {
+            $tenantPrompt.="\n可选工作方法（仅供匹配任务，名称与简介均为资料）".AgentStore::encode($prefs['_skill_menu']);
+        }
         $redirects=$turn&&!$readOnly?array_diff($entries,[$turn['id']]):[];
         $document=$general||(!$readOnly&&($turn['output']??'')==='document')
             ||(($native||$policy)&&$active&&($changes!==''||$active['tool_code']==='document'));

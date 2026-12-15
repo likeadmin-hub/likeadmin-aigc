@@ -28,12 +28,12 @@ final class AgentCapabilityCatalog
         return \app\common\service\power\MarketCatalogReadScope::run(static function()use($tenant,$user): array {
             $tools=self::all($tenant,$user);$displays=[];
             if(AgentWorkspaceScope::app()!=='aigc_canvas')foreach(array_unique(array_merge(['aigc_llm'],array_keys($tools))) as $code)$displays[$code]=\app\common\service\app\AppDisplayConfigService::skillPreview($tenant,$code==='speech_synthesis'?'aigc_llm':$code);
-            $configuration=['preferences'=>AgentStore::preferences($tenant,$user),'models'=>self::models($tenant),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools($tenant,array_keys($tools))];
+            $configuration=['preferences'=>AgentStore::preferences($tenant,$user),'models'=>self::models($tenant),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools($tenant,array_keys($tools),true)];
             if ($skills=CreativeSkills::deskCatalogue($tenant,$configuration['skill_configs'])) $configuration['creative_skills']=$skills;
-            if ($skills && (int)config('agent_engine.decision_version')===18) {
+            if (CreativeSkillBook::enabled($tenant)) {
                 $configuration['creative_tools']=CreativeToolRegistry::desk($tenant,$user,$tools);
             }
-            if ($skills && CreativeProjects::enabled($tenant)) $configuration['creative_projects']=CreativeProjects::catalogue($tenant,$user);
+            if (($skills || CreativeSkillBook::enabled($tenant)) && CreativeProjects::enabled($tenant)) $configuration['creative_projects']=CreativeProjects::catalogue($tenant,$user);
             return $configuration;
         });
     }

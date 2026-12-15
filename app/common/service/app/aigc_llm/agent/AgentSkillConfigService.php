@@ -29,10 +29,11 @@ final class AgentSkillConfigService
         return $config->isEmpty() ? [] : (array)($config->config_json['agent_skills'] ?? []);
     }
 
-    public static function detail(int $tenant, ?string $entry=null): array
+    public static function detail(int $tenant, ?string $entry=null, bool $professional=false, bool $methodIndex=false): array
     {
         $saved = self::stored($tenant);
-        $defaults = self::DEFAULTS;
+        $professional=$professional && CreativeSkillBook::enabled($tenant);
+        $defaults = self::DEFAULTS+($professional?CreativeSkillBook::methods():[]);
         foreach ($saved as $id => $value) {
             if (!isset($defaults[$id]) && str_starts_with($id, 'custom_') && isset(self::APPS[$value['app_code'] ?? ''])) {
                 $app = $value['app_code'];
@@ -43,13 +44,14 @@ final class AgentSkillConfigService
         $items = []; $displays = [];
         foreach ($defaults as $id => $default) {
             if ($entry!==null && $entry!==$id) continue;
+            if ($methodIndex && empty($default['method_only'])) continue;
             $value = $saved[$id] ?? [];
             if (!empty($value['deleted'])) continue;
             $app = ($default['tool'] ?? '') === 'speech_synthesis' ? 'aigc_llm' : ($default['tool'] ?? 'aigc_llm');
-            $display = $displays[$app] ??= AgentWorkspaceScope::app() === 'aigc_canvas'
+            $display = $displays[$app] ??= $methodIndex || AgentWorkspaceScope::app() === 'aigc_canvas'
                 ? ['title'=>'','description'=>'','cover_url'=>'','cover_uri'=>'','skill_preview_images'=>[],'skill_preview_videos'=>[]]
                 : Display::detail($tenant, $app);
-            $item = ['id'=>$id,'app_code'=>$app,'builtin'=>isset(self::DEFAULTS[$id]),'enabled'=>1,'sort'=>0] + $default;
+            $item = ['id'=>$id,'app_code'=>$app,'builtin'=>!str_starts_with($id,'custom_'),'enabled'=>1,'sort'=>0] + $default;
             if (isset(self::DEFAULTS[$id]['tool']) && $app !== 'aigc_llm') {
                 $item['name'] = $display['title'] ?: $default['name'];
                 $item['description'] = $display['description'] ?: $default['description'];
@@ -57,6 +59,16 @@ final class AgentSkillConfigService
             foreach (['name','description','prompt','materials','enabled','sort'] as $field) {
                 if (array_key_exists($field, $value)) $item[$field] = $value[$field];
             }
+            if ($professional && CreativeSkillBook::supports($id)) {
+                $item['workflow']=$value['workflow']??CreativeSkillBook::workflow($id,$app);
+                $item['customized']=str_starts_with($id,'custom_') || $item['workflow']!=CreativeSkillBook::workflow($id,$app);
+                foreach (['name','description','prompt','materials'] as $key) {
+                    if ($item[$key]!==$default[$key]) $item['customized']=true;
+                }
+                $item['version']=CreativeSkillBook::snapshot($item)['version'];
+                $item['workflow_tools']=array_map(static fn($code)=>array_intersect_key(CreativeToolRegistry::definition($code),['code'=>true,'name'=>true]),CreativeToolRegistry::codes());
+            }
+            if ($methodIndex) { $items[]=$item;continue; }
             $item['images'] = $value['images'] ?? (isset(self::DEFAULTS[$id]) ? $display['skill_preview_images'] : []);
             $item['videos'] = $value['videos'] ?? (isset(self::DEFAULTS[$id]) ? $display['skill_preview_videos'] : []);
             $item['image_urls'] = array_map(static fn($uri)=>FileService::getFileUrl($uri), $item['images']);
@@ -78,13 +90,14 @@ final class AgentSkillConfigService
         if (array_key_exists('skill_configs', $params)) return self::normalize($tenant, $params['skill_configs']);
         if (array_key_exists('skill_create', $params)) {
             if (!is_array($params['skill_create']) || array_key_exists('id', $params['skill_create'])) throw new \InvalidArgumentException('新增技能格式不正确');
-            if (count(self::detail($tenant)) >= 100) throw new \InvalidArgumentException('最多添加 100 个技能');
+            if (count(self::detail($tenant,null,true)) >= 100) throw new \InvalidArgumentException('最多添加 100 个技能');
             $id = 'custom_' . bin2hex(random_bytes(12));
             return self::normalize($tenant, [['id'=>$id] + $params['skill_create']], $id);
         }
         $id = $params['skill_delete_id'];
-        if (!is_string($id) || !in_array($id, array_column(self::detail($tenant),'id'), true)) throw new \InvalidArgumentException('技能不存在');
+        if (!is_string($id) || !in_array($id, array_column(self::detail($tenant,null,true),'id'), true)) throw new \InvalidArgumentException('技能不存在');
         $result = self::stored($tenant);
+        if (isset(CreativeSkillBook::methods()[$id])) throw new \InvalidArgumentException('内置创作方法可停用，不可删除。');
         if (isset(self::DEFAULTS[$id])) $result[$id] = ['deleted'=>true];
         else unset($result[$id]);
         return $result;
@@ -94,19 +107,32 @@ final class AgentSkillConfigService
     {
         if (!is_array($rows) || count($rows)>100) throw new \InvalidArgumentException('技能配置格式不正确');
         $result = self::stored($tenant);
-        $current = array_column(self::detail($tenant), null, 'id');
-        foreach ($current as $id=>$item) $result[$id] = array_intersect_key($item, array_flip(array_merge(self::EDITABLE,['app_code'])));
+        $professional=CreativeSkillBook::enabled($tenant);
+        $current = array_column(self::detail($tenant,null,$professional), null, 'id');
+        foreach ($current as $id=>$item) {
+            if (!empty($item['method_only'])) continue;
+            $result[$id] = array_intersect_key($item, array_flip(array_merge(self::EDITABLE,['app_code'])))+($result[$id]??[]);
+        }
         $seen = [];
         foreach ($rows as $row) {
             $id = is_array($row) ? ($row['id'] ?? null) : null;
             if (!is_string($id) || (!isset($current[$id]) && $id !== $newId) || isset($seen[$id])) throw new \InvalidArgumentException('技能不存在或重复');
             $seen[$id] = true;
-            if (array_diff(array_keys($row), array_merge(['id','app_code'],self::EDITABLE))) throw new \InvalidArgumentException('不支持修改此技能设置');
+            $method=$professional && CreativeSkillBook::supports($id);
+            if (array_key_exists('expected_version',$row) && (!$method || !is_string($row['expected_version']) || ($current[$id]['version']??null)!==$row['expected_version'])) {
+                throw new \InvalidArgumentException('技能配置已更新，请刷新后再修改。');
+            }
+            if (array_diff(array_keys($row), array_merge(['id','app_code'],self::EDITABLE,$method?['workflow','expected_version']:[]))) throw new \InvalidArgumentException('不支持修改此技能设置');
+            if (!empty($current[$id]['method_only'])) $result[$id]??=[];
             if ($id === $newId) $result[$id] = ['name'=>'','description'=>'','prompt'=>'','materials'=>'','enabled'=>1,'sort'=>0,'images'=>[],'videos'=>[]];
             if (array_key_exists('app_code',$row)) {
                 if (!is_string($row['app_code']) || !isset(self::APPS[$row['app_code']])) throw new \InvalidArgumentException('请选择已接入的应用');
-                if (isset(self::DEFAULTS[$id]) && $row['app_code'] !== $current[$id]['app_code']) throw new \InvalidArgumentException('内置技能关联应用不可修改');
+                if (!empty($current[$id]['builtin']) && $row['app_code'] !== $current[$id]['app_code']) throw new \InvalidArgumentException('内置技能关联应用不可修改');
+                if ($row['app_code']!==($current[$id]['app_code']??null)) unset($result[$id]['workflow']);
                 $result[$id]['app_code'] = $row['app_code'];
+            }
+            if (array_key_exists('workflow',$row)) {
+                $result[$id]['workflow']=CreativeSkillBook::normalize($row['workflow'],$result[$id]['app_code']??'aigc_llm');
             }
             foreach (['name'=>80,'description'=>500,'prompt'=>4000,'materials'=>1000] as $field=>$limit) {
                 if (!array_key_exists($field,$row)) continue;
@@ -161,8 +187,8 @@ final class AgentSkillConfigService
         };
     }
 
-    public static function forTools(int $tenant, array $tools): array
+    public static function forTools(int $tenant, array $tools, bool $professional=false): array
     {
-        return array_values(array_filter(self::detail($tenant), static fn($skill)=>!isset($skill['tool']) || in_array($skill['tool'],$tools,true)));
+        return array_values(array_filter(self::detail($tenant,null,$professional), static fn($skill)=>empty($skill['method_only']) && (!isset($skill['tool']) || in_array($skill['tool'],$tools,true))));
     }
 }
