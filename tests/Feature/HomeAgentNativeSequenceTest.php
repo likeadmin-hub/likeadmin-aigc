@@ -19,7 +19,10 @@ set_exception_handler(static function(Throwable $error){
 function demand(bool $value,string $message): void { if (!$value) throw new RuntimeException($message); }
 $db=config('database.connections.mysql');
 demand(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
-\think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages'],'agent_engine');
+// Exercise the frozen v16 contract and the creative pilot independently of the local default.
+$creative=($argv[1]??'')==='creative';
+\think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages',
+    'decision_version'=>$creative?17:16],'agent_engine');
 request()->tenantId=1;
 request()->userId=1;
 request()->userInfo=['tenant_id'=>1,'user_id'=>1];
@@ -125,7 +128,7 @@ try {
     ScriptedTurn::$next[]=callTurn('save_document',$replacement);
     $changed=workTurn($id,'queued');
     $request=end(ScriptedTurn::$calls);
-    $policy=AgentDialogueDecision::authoringInstructions(['_decision_channel'=>'native','_decision_version'=>6],'');
+    $policy=$creative?'你是用户的创作搭档。':AgentDialogueDecision::authoringInstructions(['_decision_channel'=>'native','_decision_version'=>6],'');
     demand(trim($policy)!==''&&substr_count($request['system_prompt'],$policy)===1,'missing or duplicate authoring guidance');
     demand(AgentDialogueDecision::authoringInstructions(['_decision_channel'=>'native','_decision_version'=>5],'old')==='old'
         &&AgentDialogueDecision::authoringInstructions([],'legacy')==='legacy','changed a prior model request');
@@ -217,23 +220,25 @@ try {
     $old=workTurn($videoId,'awaiting_confirmation');
     $sid=(int)$old['session_id'];
     $change='视频不做了，改为单张插图，先看方案。';
-    $incomplete=submitTurn($change,$sid);
+    // A preview-only turn cannot even offer cancellation on v17.
+    $incomplete=submitTurn($creative?'视频不做了，改为单张插图。':$change,$sid);
     ScriptedTurn::$next[]=callTurn('cancel_draft_only',['withdraw'=>'视频不做了']);
     $refused=workTurn($incomplete,'success');
     $names=nativeNames(end(ScriptedTurn::$calls));
-    demand(end(ScriptedTurn::$calls)['tool_choice']==='required'&&in_array('keep_draft_and_answer',$names,true)
+    demand(end(ScriptedTurn::$calls)['tool_choice']===($creative?'auto':'required')&&in_array('keep_draft_and_answer',$names,true)===!$creative
         &&in_array('cancel_draft_only',$names,true)&&!in_array('withdraw_draft',$names,true)
         &&in_array('draft_aigc_image',$names,true),'incorrect pending-decision contract');
     demand($refused['prior_plan']['status']==='awaiting_confirmation'&&
         E::detail(1,1,$videoId)['approval_hash']===$old['approval_hash'],'partial cancellation destroyed the plan');
     $aside=submitTurn('蓝色为什么适合这次活动？',$sid);
-    ScriptedTurn::$next[]=callTurn('keep_draft_and_answer',['text'=>'它呼应翻开的书浪。']);
+    ScriptedTurn::$next[]=$creative?['finish_reason'=>'stop','content'=>'它呼应翻开的书浪。']:callTurn('keep_draft_and_answer',['text'=>'它呼应翻开的书浪。']);
     $kept=workTurn($aside,'success');
     demand($kept['prior_plan']['status']==='awaiting_confirmation'&&$kept['reply']==='它呼应翻开的书浪。'
         &&E::detail(1,1,$videoId)['approval_hash']===$old['approval_hash'],'reply altered a real pending proposal');
     $swap=submitTurn($change,$sid);
     ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'交流会','parameters'=>['prompt'=>'书页化为海浪']]);
     $replacementPlan=workTurn($swap,'awaiting_confirmation');
+    if ($creative) demand(!in_array('cancel_draft_only',nativeNames(end(ScriptedTurn::$calls)),true),'preview allowed cancellation');
     demand($replacementPlan['prior_plan']['status']==='canceled'&&count($replacementPlan['steps'])===1
         &&$replacementPlan['steps'][0]['tool_code']==='aigc_image'&&!$replacementPlan['steps'][0]['task_id']
         &&!E::detail(1,1,$videoId)['steps'][0]['task_id'],'failed atomic replacement');
