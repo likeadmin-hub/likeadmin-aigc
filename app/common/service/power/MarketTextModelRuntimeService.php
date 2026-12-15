@@ -1474,7 +1474,11 @@ class MarketTextModelRuntimeService
         $receivedSseEvent = false;
         $startedAt = microtime(true);
         $lastHeartbeatAt = $startedAt;
-        if ($protectDispatch) $state['clock_start']=hrtime(true);
+        if ($protectDispatch) {
+            $state['clock_start']=hrtime(true);
+            $state['transport']=['chunks'=>0,'text_chunks'=>0,'text_deltas'=>0,'first_chunk_deltas'=>0];
+            $state['callback_ns']=0;
+        }
         $ch = curl_init();
         curl_setopt_array($ch, [
             CURLOPT_URL => $url,
@@ -1494,17 +1498,22 @@ class MarketTextModelRuntimeService
                 return strlen($line);
             },
             CURLOPT_NOPROGRESS => false,
-            CURLOPT_PROGRESSFUNCTION => static function ($curl, $downloadTotal, $downloadNow, $uploadTotal, $uploadNow) use ($onEvent, $startedAt, &$lastHeartbeatAt): int {
+            CURLOPT_PROGRESSFUNCTION => static function ($curl, $downloadTotal, $downloadNow, $uploadTotal, $uploadNow) use ($onEvent, $startedAt, &$lastHeartbeatAt, &$state): int {
                 $now = microtime(true);
                 if ($now - $lastHeartbeatAt >= 5) {
                     $lastHeartbeatAt = $now;
+                    if (isset($state['clock_start'])) $entered=hrtime(true);
                     $onEvent('heartbeat', ['elapsed_ms' => (int)round(($now - $startedAt) * 1000)]);
+                    if (isset($entered)) $state['callback_ns']+=hrtime(true)-$entered;
                 }
                 return 0;
             },
             CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$buffer, &$body, &$receivedEvent, &$receivedSseEvent, &$state, $onEvent, $key): int {
                 if (isset($state['clock_start']) && $chunk!=='') {
-                    $state['timing_ms']['body']??=self::elapsedMs($state);
+                    $entered=hrtime(true);
+                    $state['chunk_time']=(int)round(($entered-$state['clock_start'])/1000000);
+                    $state['timing_ms']['body']??=$state['chunk_time'];
+                    ++$state['transport']['chunks'];
                 }
                 $body .= $chunk;
                 foreach (self::takeSseBlocks($buffer, $chunk) as $block) {
@@ -1515,6 +1524,7 @@ class MarketTextModelRuntimeService
                         self::receiveStreamEvent($event, $state, $onEvent, $key);
                     }
                 }
+                if (isset($entered)) $state['callback_ns']+=hrtime(true)-$entered;
                 return strlen($chunk);
             },
         ]);
@@ -1754,9 +1764,27 @@ class MarketTextModelRuntimeService
         $state['timing_ms']['event']??=$at;
         // A raw fragment can arrive before safe ordering permits publication.
         // Do not count hidden reasoning, argument fragments or empty events.
-        if (($event['type']??'')==='responses_event' && ($event['payload']['type']??'')==='response.output_text.delta'
-            && is_string($event['payload']['delta']??null) && trim($event['payload']['delta'])!=='') {
+        $native=($event['type']??'')==='responses_event';
+        if ($native && ($event['payload']['type']??'')==='response.output_item.added'
+            && ($event['payload']['item']['type']??'')==='message') $state['timing_ms']['message']??=$at;
+        $fragment=$native&&($event['payload']['type']??'')==='response.output_text.delta'
+            ?($event['payload']['delta']??null)
+            :(($event['type']??'')==='delta'?($event['content']??null):null);
+        if (is_string($fragment) && trim($fragment)!=='') {
             $state['timing_ms']['text_delta']??=$at;
+            // Count cURL callbacks, not network packets. The relevant chunk
+            // is the one that completed the event, even across split UTF-8.
+            $transport=&$state['transport'];
+            $number=$transport['chunks'];
+            if (!$transport['text_deltas']) {
+                $state['timing_ms']['text_chunk']=$state['chunk_time'];
+                $transport['first_text_chunk']=$number;
+                $transport['prior_callback_ms']=(int)round($state['callback_ns']/1000000);
+            }
+            if (($state['last_text_chunk']??0)!==$number) ++$transport['text_chunks'];
+            $state['last_text_chunk']=$number;
+            ++$transport['text_deltas'];
+            if ($transport['first_text_chunk']===$number) ++$transport['first_chunk_deltas'];
         }
         self::applyStreamEvent($event,$state,$onEvent,$key);
         if (!isset($state['timing_ms']['text']) && trim($state['content'])!=='') $state['timing_ms']['text']=$at;
@@ -2060,7 +2088,8 @@ class MarketTextModelRuntimeService
             'output_present' => $responses > 0 && array_key_exists('native_output_present', $state) ? (bool)$state['native_output_present'] : null,
             'usage_event_count' => (int)($state['usage_event_count'] ?? 0),
             'usage_sources' => array_values(array_intersect(['responses_native', 'anthropic_messages', 'compatible_sse'], array_keys($state['usage_sources'] ?? []))),
-        ] + (isset($state['timing_ms']) ? ['timing_ms'=>$state['timing_ms']] : []);
+        ] + (isset($state['timing_ms']) ? ['timing_ms'=>$state['timing_ms']] : [])
+          + (isset($state['transport']) ? ['transport'=>$state['transport']] : []);
     }
 
     private static function assertStreamComplete(array $state, ?string &$validationIssue = null, bool $terminalDecision = false):void

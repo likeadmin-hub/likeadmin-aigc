@@ -7,7 +7,7 @@ namespace app\common\service\update {
     }
 }
 namespace app\common\service\power {
-    final class ResponsesWireFixture { public static array $events = []; public static array $payload = []; public static string $rawBody = ''; }
+    final class ResponsesWireFixture { public static array $events = []; public static array $payload = []; public static string $rawBody = ''; public static int $chunkSize=7; }
     function curl_init() { return new \stdClass(); }
     function curl_setopt_array($handle, array $options) { $handle->options = $options; return true; }
     function curl_exec($handle) {
@@ -15,7 +15,7 @@ namespace app\common\service\power {
         $wire = '';
         foreach (ResponsesWireFixture::$events as $event) $wire .= 'data: '.(is_string($event) ? $event : json_encode($event, JSON_UNESCAPED_UNICODE))."\n\n";
         if (ResponsesWireFixture::$rawBody !== '') $wire = ResponsesWireFixture::$rawBody;
-        foreach (str_split($wire, 7) as $chunk) ($handle->options[CURLOPT_WRITEFUNCTION])($handle, $chunk);
+        foreach (str_split($wire, ResponsesWireFixture::$chunkSize) as $chunk) ($handle->options[CURLOPT_WRITEFUNCTION])($handle, $chunk);
         return true;
     }
     function curl_errno($handle) { return 0; }
@@ -175,8 +175,23 @@ namespace {
         }
     }
     $prose='{"name":"save_document","text":"这是一个示例"}';
-    check(!isset(wire([created(),complete([message($prose)])])['protocol_evidence']['timing_ms']),
+    $other=wire([created(),complete([message($prose)])])['protocol_evidence'];
+    check(!isset($other['timing_ms']) && !isset($other['transport']),
         'Agent diagnostics leaked into another caller');
+    F::$events=[created(),['type'=>'response.reasoning_summary_text.delta','delta'=>'private'],
+        ['type'=>'response.output_item.added','output_index'=>0,'item'=>['status'=>'in_progress','content'=>[]]+message('')],
+        textDelta(0,0,'橙色'),textDelta(0,0,'纸船'),complete([message('橙色纸船')])];
+    foreach ([65536=>1,7=>2] as $size=>$count) {
+        F::$chunkSize=$size;
+        $answer=invoke('curl','https://fixture.invalid','fixture-only',[],null,true,10,true,true);
+        $marks=$answer['protocol_evidence']['timing_ms'];$transport=$answer['protocol_evidence']['transport'];
+        check($answer['content']==='橙色纸船' && $transport['text_deltas']===2
+            && $transport['text_chunks']===$count && $transport['first_chunk_deltas']===3-$count
+            && $transport['first_text_chunk']<=$transport['chunks'] && array_filter($transport,'is_int')===$transport
+            && $marks['message']<=$marks['text_delta'] && $marks['body']<=$marks['text_chunk']
+            && $marks['text_chunk']<=$marks['text_delta'] && $marks['text_delta']<=$marks['text'],
+            'Fragmented or coalesced transport misclassified visible content');
+    }
     $choice=$fixture([created(),complete([message($prose)])],$timeline);
     check($choice===['action'=>'reply','text'=>$prose] && $timeline===[$prose,'complete','sealed'],
         'Ordinary model text was interpreted as a command');
