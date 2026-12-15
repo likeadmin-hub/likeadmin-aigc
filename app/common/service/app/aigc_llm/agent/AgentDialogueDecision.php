@@ -247,7 +247,9 @@ MEDIA;
 
 {"action":"redirect","target":"suggest_only 中的键","text":"给用户的切换建议"} 只在最终交付物确实需要另一种工具时使用。区分讨论的主题与要求交付的内容。任何入口都可交付普通文字、文章、代码、JSON 或建议，遵循用户指定的格式。
 REDIRECT;
-        if ($handoffs) $instructions.=<<<'HANDOFF'
+        if ($handoffs&&$live) {
+            $instructions.="\n选择 handoff 时 target 必须来自本轮 handoffs。".AgentDecisionFunctions::delegation($menu);
+        } elseif ($handoffs) $instructions.=<<<'HANDOFF'
 
 {"action":"handoff","target":"history 或 specialist"} 仅当确需读取摘录外的历史原文用 history。菜单外的专业交付（如演示文稿、配音）需要用 specialist，仅在本轮有此权限时使用。
 HANDOFF;
@@ -270,7 +272,8 @@ PLAN;
 EDIT;
         if ($policy) {
             if ($policy->canSubmit()) $instructions.="\ncreate 必须在 authorization 中逐字引用当前用户要求立即制作的完整分句，历史和附件不能代替授权。";
-            if ($policy->pending&&!$policy->readOnly) $instructions.="\nwithdraw 必须是仅要求取消的完整最新消息。更换工具时用目标 draft，保存后自动撤下旧方案。";
+            if ($policy->pending&&!$policy->readOnly) $instructions.="\nwithdraw 必须是仅要求取消的完整最新消息。"
+                .($proposals?'更换工具时根据目标选择 proposal 或 draft，保存后自动撤下旧方案。':'更换工具时用目标 draft，保存后自动撤下旧方案。');
             if ($readOnly) $instructions.="\n本轮只回答，不撤销或修改已有方案。";
         }
         if ($tenantPrompt!=='') $instructions.="\n租户要求：".$tenantPrompt;
@@ -296,6 +299,17 @@ EDIT;
         $rows=AgentCreationContext::dialogue($recent);
         if (!$rows) throw new InvalidArgumentException('没有可用的本轮对话。');
         $notes=$context['continuity']??[];
+        // A long proposal is also the assistant reply. Preserve the full
+        // text when that reply has fallen outside the recent history.
+        foreach ($notes['pending']??[] as $index=>$proposal) {
+            if (empty($proposal['approach'])) continue;
+            foreach ($rows as $row) {
+                if ($row['role']==='assistant'&&$row['content']===$proposal['approach']) {
+                    unset($notes['pending'][$index]['approach']);
+                    break;
+                }
+            }
+        }
         foreach ($context['summary']['requests']??[] as $row) {
             $notes['earlier'][]=['text'=>$row['excerpt'],'partial'=>$row['truncated']];
         }

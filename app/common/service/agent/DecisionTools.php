@@ -46,11 +46,7 @@ final class DecisionTools
     /** A name appearing in a streamed call can only inform progress. */
     public function activity(string $name): ?string
     {
-        return match ($this->bindings[$name]['action']??'') {
-            'draft', 'create', 'proposal' => 'proposal',
-            'document' => 'document',
-            default => null
-        };
+        return TurnDecision::activityFor($this->bindings[$name]['action']??'');
     }
 
     public function decode(TurnDecision $menu, array $result): array

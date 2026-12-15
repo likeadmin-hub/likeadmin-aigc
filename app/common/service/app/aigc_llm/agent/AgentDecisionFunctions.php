@@ -8,6 +8,16 @@ use app\common\service\agent\{DecisionTools, TurnDecision, TurnPolicy};
 /** Build the wire contract from the SAME filtered offers the executor uses. */
 final class AgentDecisionFunctions
 {
+    public static function delegation(TurnDecision $decision): string
+    {
+        $targets=$decision->menu()['handoffs'];
+        $description=in_array('history',$targets,true)?'确需摘录外的原文选 history。':'';
+        if (!in_array('specialist',$targets,true)) return $description;
+        return $description.($decision->proposals
+            ?'仅当前菜单无法完成的专业操作（如配音、读取旧稿）才选 specialist。'
+            :'需要演示文稿、配音等专业制作选 specialist。');
+    }
+
     public static function forTurn(TurnDecision $decision, bool $revising, bool $pending, bool $cited=false,
         bool $atomicReplacement=false, bool $disposition=false): DecisionTools
     {
@@ -85,9 +95,7 @@ final class AgentDecisionFunctions
             $tools->register('prepare_'.$code,$schema['description'],$schema,['action'=>'proposal','tool'=>$code]);
         }
         if ($menu['handoffs']) {
-            $description=$decision->proposals?'确需摘录外的原文选 history。仅当前函数无法完成的专业操作（如配音、读取旧稿）才选 specialist。'
-                :'确需摘录外的原文选 history。需要演示文稿、配音等专业制作选 specialist。';
-            $tools->register('delegate',$description,
+            $tools->register('delegate',self::delegation($decision),
                 DecisionTools::object(['target'=>$text+['enum'=>$menu['handoffs']]],['target']), ['action'=>'handoff']);
         }
         if ($pending && $atomicReplacement) {

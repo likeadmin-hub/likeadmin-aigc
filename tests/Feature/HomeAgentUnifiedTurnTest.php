@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\agent\{AgentPilot,TaskPlanner,TurnDecision,TurnInput,TurnPolicy};
+use app\common\service\agent\{AgentPilot,DecisionStream,TaskPlanner,TurnDecision,TurnInput,TurnPolicy};
 use app\common\service\app\aigc_llm\agent\{AgentDecisionFunctions,AgentDialogueDecision,AgentMediaOptions};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
@@ -95,6 +95,28 @@ $refuse(fn()=>$proposal->accept((object)($command+$values+['authorization'=>$lat
 $refuse(fn()=>$proposal->accept((object)(['pages'=>'4']+$command+$values)));
 $refuse(fn()=>$proposal->accept((object)(['tool'=>'unknown']+$command+$values)));
 $refuse(fn()=>(new TurnDecision([],policy:$only,proposals:['presentation'=>$schema]))->accept((object)($command+$values)));
+$check(!str_contains(AgentDecisionFunctions::delegation(new TurnDecision([],['history'])),'specialist'),'no absent specialist');
+$check(!str_contains(AgentDecisionFunctions::delegation(new TurnDecision([],['specialist'],proposals:['presentation'=>$schema])),'history'),'no absent reader');
+foreach ([$propose,null] as $transport) {
+    $progress=[];
+    $flow=new DecisionStream($proposal,$transport,static function(){throw new RuntimeException('exposed proposal arguments');},
+        static function(string $kind)use(&$progress){$progress[]=$kind;});
+    if ($transport) {
+        $flow->observeTool('prepare_presentation');
+        $flow->observeTool('prepare_presentation');
+    } else {
+        foreach (['{"action":"pro','posal",','"approach":"not user text'] as $chunk) $flow('delta',['delta'=>$chunk]);
+    }
+    $check($progress===['proposal'],'exactly one proposal status, no submission or raw text');
+}
+$body='明确第一天的联络人、要交的材料，以及第一周的练习安排。';
+$history=['recent'=>[['role'=>'user','content'=>'入职培训'],['role'=>'assistant','content'=>$body],
+    ['role'=>'user','content'=>'重新做一份']],'continuity'=>['pending'=>[['title'=>'第一稿','approach'=>$body,'pages'=>4]]]];
+foreach ([true,false] as $recent) {
+    if (!$recent) $history['recent']=array_slice($history['recent'],-1);
+    $wire=implode("\n",array_column(AgentDialogueDecision::messages($history),'content'));
+    $check(substr_count($wire,$body)===1&&str_contains($wire,'第一稿')&&str_contains($wire,'"pages":4'),'carry one full proposal and its facts');
+}
 $manual=new TurnPolicy($input,false,false,false);
 $paired=new TurnDecision($offers,followups:['aigc_image'],document:true,continuity:true,policy:$manual,pairedPreview:true);
 $functions=AgentDecisionFunctions::forTurn($paired,false,false,true);

@@ -61,9 +61,7 @@ final class DecisionStream implements ModelToolObserver
                 return;
             }
             if (!in_array($this->action,['reply','clarify'],true)) {
-                $this->announce(match ($this->action) {
-                    'document'=>'document', 'draft','create'=>'proposal', default=>null
-                });
+                $this->announce(TurnDecision::activityFor($this->action));
                 $this->buffer = '';
                 return;
             }

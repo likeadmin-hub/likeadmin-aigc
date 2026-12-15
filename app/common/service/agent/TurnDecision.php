@@ -89,6 +89,17 @@ final class TurnDecision
         return in_array($match[1],$this->menu()['actions'],true)?$match[1]:null;
     }
 
+    /** Both transports announce only work declared in the current menu.
+     * This does not publish a draft, grant permission or imply submission. */
+    public static function activityFor(string $action): ?string
+    {
+        return match ($action) {
+            'draft','create','proposal'=>'proposal',
+            'document'=>'document',
+            default=>null,
+        };
+    }
+
     /**
      * Preview only the open text string of an answer or clarification. The JSON decoder
      * handles escaping, split Unicode and control characters. A preview cannot

@@ -40,6 +40,23 @@ final class OfflineProposalTransport
         $tools=array_column(array_column($params['tools']??[],'function'),'name');
         $prompt=$params['system_prompt'];
         $history=Store::encode($params['messages']);
+        if ($n>=6) {
+            verifyFlow(!$tools&&($params['response_format']['type']??'')==='json_object','expected JSON-only transport');
+            if ($n===6||$n===9) {
+                verifyFlow(str_contains($prompt,'本轮只回答'),'expected inquiry without tool grants');
+                return ['content'=>Store::encode(['action'=>'reply','text'=>'这轮只回答，不更改方案。'])];
+            }
+            if ($n===8) {
+                verifyFlow(substr_count($history,'以岗位分工和开店流程为主')===1,'duplicate or missing plan in dialogue');
+                return ['content'=>Store::encode(['action'=>'draft','tool'=>'aigc_image','title'=>'迎新海报',
+                    'parameters'=>['prompt'=>'门店新员工欢迎海报，明亮暖色，留出签名区域。']])];
+            }
+            verifyFlow(in_array($n,[7,10],true)&&str_contains($prompt,'"proposals"')
+                &&!str_contains($prompt,'如演示文稿、配音'),'ambiguous JSON handoff');
+            $tail[0]('delta',['delta'=>'{"action":"proposal",']);
+            return ['content'=>Store::encode(['action'=>'proposal','tool'=>'presentation','title'=>'门店入职培训',
+                'pages'=>4,'images'=>0,'approach'=>$n===7?'以岗位分工和开店流程为主。':'从开门、接待、交接和复盘四个实际场景展开。'])];
+        }
         if ($n===0||$n===3) {
             verifyFlow(!$tools&&str_contains($prompt,'幻灯片')&&str_contains($prompt,'本轮只回答'),'capability scope or facts lost');
             return ['content'=>'模型针对本次咨询的答复 '.$n,'finish_reason'=>'stop'];
@@ -119,6 +136,40 @@ try {
         echo 'PASS turn '.($n+1).' '.$text.PHP_EOL;
     }
     verifyFlow(count(OfflineProposalTransport::$calls)===6,'expected one call per turn');
+    Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'','decision_version'=>16],'agent_engine');
+    $sid=0;
+    foreach ([6=>'你会做ppt吗',7=>'门店入职培训，4页',8=>'换成一张门店迎新海报，先给方案',
+        9=>'你会什么',10=>'改回之前的培训稿，4页，从真实场景讲'] as $n=>$text) {
+        OfflineProposalTransport::$index=$n;
+        $input=['request_id'=>$prefix.$n,'session_id'=>$sid,'content'=>$text,'task_client'=>'pc-v2',
+            'presentation_client'=>'pc-v1','preferences'=>$settings];
+        $r=Engine::submit(1,1,$input);
+        $sid=(int)$r['session_id'];
+        $id=$ids[$n]=(int)$r['id'];
+        verifyFlow(Engine::tick(1,$id)===1,'JSON turn not claimed');
+        $d=Engine::detail(1,1,$id);
+        $events=Store::owner('event',1,1)->where('run_id',$id)->column('event_type');
+        verifyFlow($d['status']===($n===8?'awaiting_confirmation':'success')&&isset(OfflineProposalTransport::$calls[$n])
+            &&!$d['task']['charges']['calls']&&!array_filter(array_column($d['steps'],'task_id'))
+            &&!array_intersect(['topic.resolving','task.reserved','decision.handoff'],$events),
+            'JSON turn '.$n.' '.$d['status'].' '.$d['error'].' '.implode(',',$events));
+        if ($n===7||$n===10) {
+            verifyFlow(in_array('composing.proposal',$events,true)&&$d['presentation']['pages']===4
+                &&!$d['presentation']['project_id']&&!$d['steps'],'missing proposal preview');
+        }
+        if ($n===8) {
+            verifyFlow(count($d['steps'])===1&&$d['steps'][0]['tool_code']==='aigc_image'
+                &&$d['steps'][0]['status']==='proposed','expected a single unsubmitted image plan');
+            rejectOldQuote($ids[7]);
+        }
+        if ($n===9) verifyFlow($d['prior_plan']['status']==='awaiting_confirmation'&&!$d['steps'],'inquiry lost the image plan');
+        if ($n===10) {
+            verifyFlow($d['prior_plan']['status']==='canceled'&&AgentContinuity::pendingPresentation(1,1,$sid)===$id,
+                'replacement did not retire the image plan');
+            rejectOldQuote($ids[7]);
+        }
+        echo 'PASS JSON turn '.$n.' '.$text.PHP_EOL;
+    }
 } finally {
     Db::rollback();
 }
