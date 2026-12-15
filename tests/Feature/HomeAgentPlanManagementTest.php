@@ -18,6 +18,8 @@ namespace {
  function check($ok,$why){if(!$ok)throw new \RuntimeException($why);}
  function denied(callable $f){try{$f();}catch(\InvalidArgumentException|\app\common\service\open_platform\OpenException){return;}throw new \RuntimeException('Expected rejection');}
  $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
+ require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+ HomeAgentFixture::isolatedWallets();
  Db::startTrans();try{
   $now=time();$session=AigcLlmSession::create(['tenant_id'=>1,'user_id'=>1,'title'=>'plan fixture','status'=>'idle','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
   $message=AigcLlmMessage::create(['tenant_id'=>1,'user_id'=>1,'session_id'=>$session['id'],'role'=>'assistant','content'=>'方案','seq'=>1,'status'=>'done','token_usage_json'=>[],'finish_reason'=>'done','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);

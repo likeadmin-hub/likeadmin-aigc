@@ -25,6 +25,8 @@ namespace {
   $f($id,$steps,(int)$s['id']);
  }finally{Db::rollback();}}
  $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
+ require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+ HomeAgentFixture::isolatedWallets();
  check(S::table('run')->whereIn('status',['queued','running','waiting_tasks'])->count()===0,'Active tasks present; abort');
  $req=request();$req->tenantId=1;$req->userId=1;$req->userInfo=['tenant_id'=>1,'user_id'=>1];
  function tracked($id,$steps){S::table('step')->where('id',$steps[0])->update(['status'=>'running','task_id'=>$steps[0]]);S::table('step')->where('id',$steps[1])->update(['status'=>'canceled']);}

@@ -25,6 +25,8 @@ namespace {
   $f($id,$steps,(int)$s['id']);
  }finally{Db::rollback();}}
  $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
+ require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+ HomeAgentFixture::isolatedWallets();
  // Every claim below is scoped to its rollback fixture, so historical user queues remain untouched.
  $existingRuns=S::table('run')->order('id')->select()->toArray();
  $req=request();$req->tenantId=1;$req->userId=1;$req->userInfo=['tenant_id'=>1,'user_id'=>1];

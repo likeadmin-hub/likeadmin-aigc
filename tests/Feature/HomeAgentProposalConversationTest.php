@@ -1,0 +1,126 @@
+<?php
+declare(strict_types=1);
+
+// Keep the complete session, decision, publication and quote paths. Replace
+// only the provider, never confirm generation, and roll back every turn.
+use app\common\service\app\aigc_llm\agent\{
+    AgentExecutionService as Engine, AgentStore as Store, AgentTextAdmission, AgentPresentation, AgentContinuity
+};
+use think\facade\{Config, Db};
+
+require dirname(__DIR__,2).'/vendor/autoload.php';
+(new think\App())->initialize();
+require dirname(__DIR__).'/Support/HomeAgentFixture.php';
+set_exception_handler(static function(Throwable $e) {
+    fwrite(STDERR,$e->getMessage().' at '.$e->getFile().':'.$e->getLine().PHP_EOL);
+    exit(1);
+});
+function verifyFlow(bool $condition,string $failure): void
+{
+    if (!$condition) throw new RuntimeException($failure);
+}
+
+final class OfflineProposalTransport
+{
+    public static int $index=0;
+    public static array $calls=[];
+    private static function tool(string $name,array $payload,array $names): array
+    {
+        verifyFlow(in_array($name,$names,true),'missing '.$name.' on turn '.self::$index);
+        return ['content'=>'','finish_reason'=>'tool_calls','tool_calls'=>[
+            ['id'=>'turn-'.self::$index,'type'=>'function','function'=>['name'=>$name,'arguments'=>Store::encode($payload)]]
+        ]];
+    }
+
+    public static function generate(array $run,array $params,...$tail): array
+    {
+        $n=self::$index;
+        verifyFlow(!isset(self::$calls[$n]),'unexpected additional call on turn '.$n);
+        self::$calls[$n]=$run['id'];
+        $tools=array_column(array_column($params['tools']??[],'function'),'name');
+        $prompt=$params['system_prompt'];
+        $history=Store::encode($params['messages']);
+        if ($n===0||$n===3) {
+            verifyFlow(!$tools&&str_contains($prompt,'幻灯片')&&str_contains($prompt,'本轮只回答'),'capability scope or facts lost');
+            return ['content'=>'模型针对本次咨询的答复 '.$n,'finish_reason'=>'stop'];
+        }
+        if ($n===1||$n===2) {
+            verifyFlow(str_contains($history,'你会做ppt吗'),'lost original question');
+            if ($n===2) verifyFlow(str_contains($history.$prompt,'第一稿')&&str_contains($history,'入职培训'),'lost previous brief');
+            return self::tool('prepare_presentation',[
+                'title'=>$n===1?'第一稿':'新版培训','pages'=>4,'images'=>0,
+                'approach'=>$n===1?'按公司、团队、制度、工作流程展开。':"改为新人行动清单。\n".str_repeat('提供一个可现场练习的情景。',10),
+                'context'=>'新人入职培训，共四页'
+            ],$tools);
+        }
+        if ($n===4) return self::tool('keep_draft_and_answer',['text'=>'建议留出十分钟练习。'],$tools);
+        if ($n===5) return self::tool('cancel_draft_only',['withdraw'=>'不要这份方案了'],$tools);
+        throw new RuntimeException('unplanned call');
+    }
+}
+
+function rejectOldQuote(int $source): void
+{
+    try {
+        AgentPresentation::dispatch(1,1,['agent_run_id'=>$source],false);
+        throw new RuntimeException('stale proposal still quotable');
+    } catch (InvalidArgumentException $e) {
+        verifyFlow(str_contains($e->getMessage(),'要求已更新'),'unexpected denial '.$e->getMessage());
+    }
+}
+
+verifyFlow(!class_exists(AgentTextAdmission::class,false)&&class_alias(OfflineProposalTransport::class,AgentTextAdmission::class),
+    'cannot isolate provider');
+HomeAgentFixture::isolatedWallets();
+Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages',
+    'decision_version'=>16],'agent_engine');
+request()->tenantId=1;
+request()->userId=1;
+request()->userInfo=['tenant_id'=>1,'user_id'=>1];
+$prefix='proposal-fixture-'.bin2hex(random_bytes(8));
+$sid=0;
+$ids=[];
+Db::startTrans();
+try {
+    $settings=HomeAgentFixture::preferences();
+    foreach (['你会做ppt吗','入职培训，4页','重新做一份','你会什么','这样的培训适合多久？','不要这份方案了'] as $n=>$text) {
+        OfflineProposalTransport::$index=$n;
+        $input=['request_id'=>$prefix.$n,'session_id'=>$sid,'content'=>$text,'task_client'=>'pc-v2',
+            'presentation_client'=>'pc-v1','preferences'=>$settings];
+        $r=Engine::submit(1,1,$input);
+        $sid=(int)$r['session_id'];
+        $id=$ids[$n]=(int)$r['id'];
+        verifyFlow(Engine::tick(1,$id)===1,'not claimed');
+        $d=Engine::detail(1,1,$id);
+        $events=Store::owner('event',1,1)->where('run_id',$id)->column('event_type');
+        verifyFlow($d['status']==='success'&&!$d['steps']&&!$d['task']['charges']['calls']&&!$d['task']['charges']['pending']
+            &&isset(OfflineProposalTransport::$calls[$n])&&!array_intersect(['topic.resolving','task.reserved','decision.handoff'],$events),
+            'turn '.$n.' '.$d['status'].' '.$d['error'].' '.implode(',',$events));
+        verifyFlow((int)Engine::submit(1,1,$input)['id']===$id,'duplicate submission');
+        if ($n===0||$n===3) verifyFlow($d['reply']==='模型针对本次咨询的答复 '.$n,'capability text was replaced');
+        if ($n===1||$n===2) {
+            verifyFlow(($d['presentation']['pages']??0)===4&&!$d['presentation']['project_id'],'missing or auto-submitted proposal');
+            if ($n===2) {
+                verifyFlow($d['reply']==="改为新人行动清单。\n".str_repeat('提供一个可现场练习的情景。',10),'rewrote longer response');
+                rejectOldQuote($ids[1]);
+            }
+        } else verifyFlow(empty($d['presentation']),'duplicated proposal card');
+        if ($n===3||$n===4) {
+            verifyFlow(($d['pending_proposal']??null)===['adapter'=>'presentation','id'=>$ids[2]],'lost current proposal');
+            verifyFlow(AgentContinuity::pendingPresentation(1,1,$sid)===$ids[2],'incorrect active proposal');
+            verifyFlow(!empty(AgentPresentation::dispatch(1,1,['agent_run_id'=>$ids[2]],false)['quote_id']),'missing current quote');
+            rejectOldQuote($ids[1]);
+        }
+        if ($n===5) {
+            verifyFlow(in_array('plan.retired',$events,true)&&empty($d['pending_proposal'])
+                &&AgentContinuity::pendingPresentation(1,1,$sid)===null,'withdrawal did not retire proposal');
+            rejectOldQuote($ids[2]);
+        }
+        echo 'PASS turn '.($n+1).' '.$text.PHP_EOL;
+    }
+    verifyFlow(count(OfflineProposalTransport::$calls)===6,'expected one call per turn');
+} finally {
+    Db::rollback();
+}
+verifyFlow(!Store::owner('run',1,1)->whereLike('request_id',$prefix.'%')->count(),'rollback failed');
+echo "PASS conversation, replacement, side questions, withdrawal and rollback\n";

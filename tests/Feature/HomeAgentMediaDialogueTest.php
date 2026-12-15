@@ -14,6 +14,7 @@ if (PHP_SAPI!=='cli'||$db['hostname']!=='127.0.0.1'||!in_array($db['database'],[
 // This fixture emulates a JSON-only model. Native transport is covered separately.
 \think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'','decision_version'=>13],'agent_engine');
 $t=$u=1;
+HomeAgentFixture::isolatedWallets();
 request()->tenantId=$t;
 request()->userId=$u;
 request()->userInfo=['tenant_id'=>$t,'user_id'=>$u];
@@ -42,6 +43,11 @@ class OfflineMediaTransport {
       self::$calls[$turn]=true;
       $messages=array_column($params['messages'],'content');
       $answer=static fn(string $text,string $action='reply')=>['content'=>S::encode(compact('action','text'))];
+      if ($turn<=1) {
+          if (!str_contains($params['system_prompt'],'图片生成')||!str_contains($params['system_prompt'],'本轮只回答'))
+              throw new RuntimeException('missing live capability facts or read-only scope');
+          return $answer('模型答复'.($turn+1));
+      }
       $draft=static fn(string $tool,string $prompt)=>['content'=>S::encode([
           'action'=>'draft','tool'=>$tool,'title'=>'开业活动','prompt'=>$prompt
       ])];
@@ -113,12 +119,14 @@ try {
   echo S::encode(['turn'=>$index+1,'text'=>$text,'status'=>$d['status'],'reply'=>$d['reply'],'error'=>$d['error'],'schemas'=>OfflineMediaTransport::$calls[$index]??null,'events'=>$events,'cost'=>$bill,'steps'=>array_column($d['steps'],'status')]),"\n";
   expectFlow($bill['calls']===0&&!$bill['pending']&&!array_intersect(['topic.resolving','task.reserved'],$events),'unexpected charge or topic model');
   expectFlow($d['status']===($index===3?'awaiting_confirmation':'success'),'expected a reply or a confirmable plan');
+  if ($index<2) expectFlow($d['reply']==='模型答复'.($index+1)&&in_array('capability.requested',$events,true)
+      &&!in_array('capability.answered',$events,true),'capability answer must come from the model');
   if ($index===3) {
    expectFlow(count($d['steps'])===1&&$d['steps'][0]['status']==='proposed'&&!(int)$d['steps'][0]['task_id']&&$d['steps'][0]['tool_code']==='aigc_image','requires explicit confirmation');
    expectFlow((int)E::submit($t,$u,$in)['id']===$id,'replay changed identity');
   }else expectFlow(!$d['steps']&&$d['reply']!=='','non-empty direct answer');
  }
- expectFlow(count(OfflineMediaTransport::$calls)===2,'should need exactly two single calls');
+ expectFlow(count(OfflineMediaTransport::$calls)===4,'one model call per turn including questions');
  // An ordinary second message must keep both sides of the exchange, with one answer call only.
  $creativeSession=$sid;$oldCard=$id;
  $sid=0;
