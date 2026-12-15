@@ -20,6 +20,8 @@ final class RecoveryPoint
             ||($point['scope']??'')!==self::scope($run)) return false;
         return match ($point['kind']??'') {
             'choice','final'=>$run['phase']==='chat',
+            'continuation'=>$run['phase']==='chat' && is_int($point['data']['source']??null)
+                && $point['data']['source']>0,
             'response'=>$run['phase']==='chat'&&(json_decode($run['preferences'],true)['_decision_channel']??'')==='native',
             'cursor','segment'=>$run['phase']==='reading',
             default=>false,

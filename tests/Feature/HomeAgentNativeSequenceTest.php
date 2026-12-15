@@ -394,7 +394,7 @@ try {
     echo "PASS recovered auto choices and unpublished proposals require a fresh confirmation\n";
     \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages',
         'decision_version'=>14],'agent_engine');
-    foreach (['unchanged','revised','source_gone','conflict'] as $path) {
+    foreach (['unchanged','revised','source_gone','conflict','resume','resume_edit','lost_receipt','second_crash'] as $path) {
         $source=submitTurn('保存一份排班 Word。');
         ScriptedTurn::$next[]=callTurn('save_document',$first);
         $sid=(int)workTurn($source,'success')['session_id'];
@@ -425,19 +425,47 @@ try {
                 'mismatched preview was priced, or the delivered document was lost');
             continue;
         }
-        if ($path==='revised') {
-            guideTurn($issued,'海报改用蓝色风筝，画幅 1:1。');
+        if (in_array($path,['resume','resume_edit','lost_receipt','second_crash'],true)) {
+            // Claim and immediately lose the worker, before it reads the
+            // document or seals a choice. No model answer is queued here.
+            $lease=static fn()=>(new ReflectionMethod(E::class,'claimNextRun'))->invoke(null,1,$paired);
+            $worker=$lease();
+            $point=S::json(S::owner('event',1,1)->where(['run_id'=>$paired,'event_type'=>'checkpoint.saved'])
+                ->order('id','desc')->value('payload'));
+            demand($point['kind']==='continuation' && array_keys($point['data'])===['source'],'no local cursor at claim');
+            if ($path==='resume_edit') guideTurn($worker,'海报改用蓝色风筝，画幅 1:1。');
+            S::update($worker,['lease_until'=>time()-2]);
+            if ($path==='lost_receipt') {
+                S::owner('event',1,1)->where(['run_id'=>$paired,'id'=>$point['data']['source']])->delete();
+                $review=workTurn($paired,'needs_review');
+                demand(!$review['steps']&&count(ScriptedTurn::$calls)===$n+1&&E::tick(1,$paired)===0,
+                    'missing receipt triggered a paid retry');
+                continue;
+            }
+            if ($path==='second_crash') {
+                $takeover=$lease();
+                demand(($takeover['_resume']['kind']??null)==='continuation','unexpected recovery');
+                S::update($takeover,['lease_until'=>time()-2]);
+                demand(E::tick(1,$paired)===0&&S::run(1,1,$paired)['status']==='needs_review'
+                    &&count(ScriptedTurn::$calls)===$n+1,'same stage retried repeatedly');
+                continue;
+            }
+        }
+        $edited=in_array($path,['revised','resume_edit'],true);
+        if ($edited) {
+            if ($path==='revised') guideTurn($issued,'海报改用蓝色风筝，画幅 1:1。');
             workTurn($paired,'queued');
             ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'蓝色风筝','summary'=>'海报改用蓝色风筝。',
                 'parameters'=>['prompt'=>'蓝色风筝']]);
         }
         $finished=workTurn($paired,'awaiting_confirmation');
-        demand($finished['steps'][0]['params']['ratio']===($path==='revised'?'1:1':'16:9'),'lost user format when resuming');
-        demand(count(ScriptedTurn::$calls)===$n+($path==='revised'?2:1)
-            &&str_contains($finished['reply'],$path==='revised'?'蓝色风筝':'橙色纸船')
+        demand($finished['steps'][0]['params']['ratio']===($edited?'1:1':'16:9'),'lost user format when resuming');
+        demand(count(ScriptedTurn::$calls)===$n+($edited?2:1)
+            &&str_contains($finished['reply'],$edited?'蓝色风筝':'橙色纸船')
             &&count($finished['steps'])===1&&!$finished['steps'][0]['task_id']&&E::tick(1,$paired)===0
             &&S::owner('artifact',1,1)->where('run_id',$paired)->count()===1,'paired preview duplicated work, ignored an edit or submitted');
     }
+    echo "PASS lease loss before local continuation, edit at takeover, missing receipt and bounded recovery\n";
     echo "PASS one decision for document + review only, edited and missing source fences\n";
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {

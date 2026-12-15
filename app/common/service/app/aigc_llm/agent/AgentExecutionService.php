@@ -569,6 +569,7 @@ final class AgentExecutionService
             $claim=['status'=>$row['status']==='awaiting_confirmation'?'awaiting_confirmation':'running',
                 'lease_token'=>bin2hex(random_bytes(16)),'lease_until'=>$now+1500,'update_time'=>$now];
             AgentStore::table('run')->where('id',$row['id'])->update($claim);
+            if ($row['status']==='queued' && !$row['_resume']) AgentRecovery::bindContinuation($claim+$row);
             return $claim+$row;
         });
     }
@@ -597,21 +598,31 @@ final class AgentExecutionService
         try { AgentReadCache::scope(static fn()=>self::chatInScope($run)); }
         catch (AgentPlanRequeued) { return; }
     }
+    private static function dialogueMenu(array $run,array $preferences,array $context): AgentDialogueDecision
+    {
+        self::checkpoint($run);
+        $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
+        return AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''),
+            !empty($context['summary']['history_partial']),!empty($context['continuity']['pending']),!empty($context['materials']));
+    }
+
+    /** Live and recovered candidates cross the same current permission,
+     * amendment, option and quote checks. This method cannot invoke a model. */
+    private static function commitPreview(array $run,AgentDialogueDecision $decision,?array $resume=null): bool
+    {
+        $draft=AgentRecovery::preparedPreview($run,$decision,$resume);
+        if ($draft===null) return false;
+        if (AgentGuidance::handoff($run,true)) return true;
+        return self::commitDecision($run,$decision,$draft,'document_preview');
+    }
+
     /** One billed response contains the reply, a request for clarification,
      * a draft proposal, or a handoff to an existing specialist. Only a
      * validated handoff can continue to the tool loop in this turn. */
     private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage,?string &$handoff,?array $recovery=null): bool
     {
-        self::checkpoint($run);
-        $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
-        $decision=AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''),
-            !empty($context['summary']['history_partial']),!empty($context['continuity']['pending']),!empty($context['materials']));
-        // A locally prepared draft still crosses the submission fence under
-        // the new lease. An intervening edit wins before anything is shown.
-        if ($recovery===null && ($draft=AgentRecovery::preparedPreview($run,$decision))!==null) {
-            if (AgentGuidance::handoff($run,true)) return true;
-            return self::commitDecision($run,$decision,$draft,'document_preview');
-        }
+        $decision=self::dialogueMenu($run,$preferences,$context);
+        if ($recovery===null && self::commitPreview($run,$decision)) return true;
         try {
             $request=$decision->request($run,$context,$budget);
         } catch (AgentContextCapacityExceeded $e) {
@@ -703,11 +714,14 @@ final class AgentExecutionService
             &&array_diff($prefs['_sequence']['input_ids'],array_column(AgentSequenceService::outputs($run),'artifact_id'))) {
             throw new \InvalidArgumentException('上一步的作品已不可用，请重新选择素材。');
         }
-        if ($point['kind']==='response') {
+        if (in_array($point['kind'],['response','continuation'],true)) {
             $restored=AgentReadCache::scope(static function()use($run,$prefs,$point){
                 $context=AgentContextService::build($run);
                 $assets=!empty($prefs['_sequence']['active'])?AgentSequenceService::outputs($run):$context['focus_assets'];
                 if (!AgentDialogueDecision::prepare($run,$prefs,$context,$assets)) return false;
+                if ($point['kind']==='continuation') {
+                    return self::commitPreview($run,self::dialogueMenu($run,$prefs,$context),$point);
+                }
                 $model=MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)$prefs['models']['text']);
                 $usage=self::priorUsage($run);
                 $handoff=null;

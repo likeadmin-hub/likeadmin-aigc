@@ -36,9 +36,25 @@ final class AgentRecovery
         return RecoveryPoint::scope($run);
     }
 
+    /** Called inside the new worker's claim transaction. The preceding
+     * receipt belongs to a different lease. Bind a reference, never an
+     * executable job, to this lease before the worker can be interrupted. */
+    public static function bindContinuation(array $run): void
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        if (($prefs['_decision_version']??0)<14 || $run['phase']!=='chat' || !AgentPilot::active($prefs)
+            || !empty($run['cancel_requested']) || !TaskPlanner::soleContinuation($prefs['_sequence']??[],'document')) return;
+        $row=self::events($run)->where('event_type','checkpoint.saved')->order('id','desc')->find();
+        if (!$row) return;
+        $parent=AgentStore::json($row['payload']);
+        if (($parent['kind']??'')!=='final' || !isset($parent['data']['preview'],$parent['data']['document'])
+            || ($parent['data']['preview_scope']??null)!==self::previewScope($run)) return;
+        AgentStore::event($run,'checkpoint.saved',RecoveryPoint::make($run,'continuation',['source'=>(int)$row['id']]));
+    }
+
     /** Only a verified document in the immediately preceding stage can
      * supply content. Edits take the normal planning path, even on takeover. */
-    public static function preparedPreview(array $run,AgentDialogueDecision $decision): ?array
+    public static function preparedPreview(array $run,AgentDialogueDecision $decision,?array $resume=null): ?array
     {
         $prefs=AgentStore::json($run['preferences']);
         $state=$prefs['_sequence']??[];
@@ -47,6 +63,13 @@ final class AgentRecovery
         $row=self::events($run)->where('event_type','checkpoint.saved')->order('id','desc')->find();
         if (!$row) return null;
         $point=AgentStore::json($row['payload']);
+        if ($resume!==null && ($resume!==$point || ($point['kind']??'')!=='continuation')) return null;
+        if (($point['kind']??'')==='continuation') {
+            $source=$point['data']['source']??null;
+            if (!is_int($source) || $source<=0 || $source>=(int)$row['id']
+                || ($point['scope']??'')!==RecoveryPoint::scope($run)) return null;
+            $point=AgentStore::json(self::events($run)->where(['id'=>$source,'event_type'=>'checkpoint.saved'])->value('payload'));
+        }
         $data=$point['data']??[];
         $candidate=$data['preview']??null;
         if (($point['kind']??'')!=='final' || !is_array($candidate)
