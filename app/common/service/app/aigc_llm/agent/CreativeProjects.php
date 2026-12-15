@@ -124,6 +124,26 @@ final class CreativeProjects
         $prefs['_creative_project']=['id'=>$id,'version'=>$project['version']];
     }
 
+    /** Resolve one explicitly selected, still visible version. A project
+     * name, a matching title or an old file id is never a grant. */
+    public static function selectedImage(int $t,int $u,array $prefs,int $id): array
+    {
+        $link=$prefs['_creative_project']??null;
+        $error=new InvalidArgumentException('项目图片已变更或不可用，请重新选择。');
+        if (!$link || !AgentPilot::creative($prefs) || $id<1 || !self::enabled($t)) throw $error;
+        $project=self::row($t,$u,$link['id'],true);
+        if (!$project || $project['version']!==$link['version']) throw $error;
+        $ref=$project['works'][$id]??null;
+        if (($project['pinned']['artifact']??null)===$id) $ref=$project['pinned'];
+        if (!$ref) throw $error;
+        $project['works']=[$id=>$ref];
+        unset($project['pinned']);
+        $project['facts']=$project['latest']=[];
+        $work=self::display($t,$u,$project)['works'][0]??null;
+        if (($work['id']??0)!==$id || $work['kind']!=='image') throw $error;
+        return $work;
+    }
+
     public static function context(array $run): array
     {
         $prefs=AgentStore::json($run['preferences']);

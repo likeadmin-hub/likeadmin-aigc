@@ -34,7 +34,7 @@ final class AgentPresentation
     public static function options(int $t,int $u,$input): array
     {
         self::access($t,$u);
-        if (!is_array($input)||array_diff(array_keys($input),['template','pages','review_plan','asset_ids','auto_review']))
+        if (!is_array($input)||array_diff(array_keys($input),['template','pages','review_plan','asset_ids','auto_review','project_work_id']))
             throw new InvalidArgumentException('演示文稿选项无效');
         $template=$input['template']??'';
         $pages=$input['pages']??0;
@@ -49,8 +49,51 @@ final class AgentPresentation
             throw new InvalidArgumentException('请检查演示文稿模板、页数和资料');
         foreach ($ids as $id) if (!is_int($id)||$id<=0) throw new InvalidArgumentException('资料编号无效');
         $ids=array_values(array_unique($ids));
-        Assets::owned($t,$u,$ids);
-        return ['style'=>self::STYLES[$template]??'','template'=>$template,'pages'=>$pages,'review_plan'=>$review,'asset_ids'=>$ids]+array_intersect_key($input,['auto_review'=>true]);
+        foreach (Assets::owned($t,$u,$ids) as $asset) {
+            if (isset($asset['data']['agent_work_id'])) throw new InvalidArgumentException('请从项目中重新选择图片。');
+        }
+        if (array_key_exists('project_work_id',$input)
+            && (!is_int($input['project_work_id']) || $input['project_work_id']<1 || count($ids)>=8)) {
+            throw new InvalidArgumentException('请选择有效的项目图片，演示资料合计最多 8 份。');
+        }
+        return ['style'=>self::STYLES[$template]??'','template'=>$template,'pages'=>$pages,'review_plan'=>$review,'asset_ids'=>$ids]+array_intersect_key($input,['auto_review'=>true,'project_work_id'=>true]);
+    }
+
+    /** Called inside the new request's transaction, after session/project
+     * binding and replay checks. Keep the managed file in place. The PPT
+     * asset is a pointer and never a user supplied file path or URL. */
+    public static function bindProjectImage(int $t,int $u,array &$prefs): void
+    {
+        if (!isset($prefs['_ppt_options']['project_work_id'])) return;
+        if (isset($prefs['_pilot_limit'])) throw new InvalidArgumentException('限额试点仅支持文字和文本文档。');
+        $options=&$prefs['_ppt_options'];
+        $work=CreativeProjects::selectedImage($t,$u,$prefs,$options['project_work_id']);
+        $asset=\app\common\service\open_platform\OpenAssets::detail($t,$u,$work['file_id']);
+        if (!in_array($asset['mime'],['image/jpeg','image/png','image/webp'],true) ||
+            (int)$asset['size']>AgentDocumentReader::MAX_BYTES) {
+            throw new InvalidArgumentException('请选择 10 MB 以内的 JPG、PNG 或 WebP 图片。');
+        }
+        $pointer=Assets::add($t,$u,'image',$work['title']?:'项目图片',
+            ['file_id'=>$work['file_id'],'agent_work_id'=>$work['id']]);
+        $options['asset_ids'][]=$pointer['id'];
+        $options['project_asset_id']=$pointer['id'];
+        $options['project_source']=array_intersect_key($work,array_flip(['id','title','create_time']));
+    }
+
+    /** Check again while preparing a quote or committing a new book. An
+     * existing book remains readable if the original project is forgotten. */
+    private static function checkProjectImage(int $t,int $u,array $prefs): void
+    {
+        $options=$prefs['_ppt_options']??[];
+        if (!isset($options['project_work_id'])) return;
+        $work=CreativeProjects::selectedImage($t,$u,$prefs,$options['project_work_id']);
+        $id=$options['project_asset_id']??0;
+        $pointer=Assets::owned($t,$u,[$id])[$id]??[];
+        if (!in_array($id,$options['asset_ids'],true) || ($pointer['kind']??'')!=='image'
+            || ($pointer['data']['file_id']??null)!==$work['file_id']
+            || ($pointer['data']['agent_work_id']??null)!==$work['id']) {
+            throw new InvalidArgumentException('项目图片已变更或不可用，请重新选择。');
+        }
     }
 
     public static function eligible(array $run): bool
@@ -459,6 +502,7 @@ final class AgentPresentation
                 ||AgentStore::owner('step',$t,$u)->where('run_id',$row['id'])->count()) throw new InvalidArgumentException('本轮无法追加演示文稿');
             $prefs=AgentStore::json($row['preferences']);
             if (!isset($prefs[self::KEY])) {
+                self::checkProjectImage($t,$u,$prefs);
                 $prefs[self::KEY]=$data+['key'=>'home_ppt_'.bin2hex(random_bytes(20))];
                 AgentStore::update($row,['preferences'=>AgentStore::encode($prefs)]);
             }
@@ -476,7 +520,7 @@ final class AgentPresentation
         $options=$prefs['_ppt_options']??[];
         if (!empty($options['pages'])) $plan['pages']=$options['pages'];
         if (!empty($options['review_plan'])) $plan['review_plan']=true;
-        return $plan+array_intersect_key($options,array_flip(['template','asset_ids','style','auto_review']));
+        return $plan+array_intersect_key($options,array_flip(['template','asset_ids','style','auto_review','project_source']));
     }
 
     public static function prepared(array $run): bool
@@ -549,6 +593,7 @@ final class AgentPresentation
         $out['auto_review']=!empty($plan['auto_review']);
         if (!empty($plan['template'])) $out['template']=$plan['template'];
         if (!empty($plan['asset_ids'])) $out['source_count']=count($plan['asset_ids']);
+        if (isset($plan['project_source'])) $out['project_source']=$plan['project_source'];
         if (!empty($book['cover'])) $out['cover']=json_decode($book['cover'],true);
         if (!$book) $out['context']=$plan['context'];
         else $out['state']=Db::name(Projects::RUN)->where(Projects::owner((int)$run['tenant_id'],(int)$run['user_id'])+
@@ -661,6 +706,7 @@ final class AgentPresentation
                 &&AgentContinuity::pendingPresentation($t,$u,(int)$run['session_id'])!==(int)$id)
                 throw new InvalidArgumentException('要求已更新，请使用最新的方案');
             $prefs=AgentStore::json($current['preferences']);
+            self::checkProjectImage($t,$u,$prefs);
             $prompt=self::prompt($current,$plan['context']);
             if (($prefs['_decision_version']??0)>=16&&!empty($plan['approach'])) {
                 // An instruction such as "redo it" is not a standalone brief.

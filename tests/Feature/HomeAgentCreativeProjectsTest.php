@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\app\aigc_llm\agent\{
-    AgentCapabilityCatalog,AgentExecutionService as Engine,AgentStore as Store,AgentTextAdmission,CreativeProjects,AgentArtifactService
+    AgentCapabilityCatalog,AgentExecutionService as Engine,AgentStore as Store,AgentTextAdmission,CreativeProjects,AgentArtifactService,AgentPresentation
 };
 use think\facade\{Config,Db};
 
@@ -25,6 +25,13 @@ final class OfflineProjectTransport
     public static function generate(array $run,array $params,...$tail): array
     {
         self::$messages[]=Store::encode($params['messages']);
+        if (str_contains($run['content'],'招商 PPT')) {
+            $args=['title'=>'招商说明','pages'=>4,'images'=>0,'approach'=>'依次介绍门店定位、品牌形象、开店计划和合作方式。'];
+            if (isset($params['response_format'])) return ['content'=>Store::encode(['action'=>'proposal','tool'=>'presentation']+$args)];
+            return ['content'=>'','finish_reason'=>'tool_calls','tool_calls'=>[
+                ['id'=>'deck','type'=>'function','function'=>['name'=>'prepare_presentation','arguments'=>Store::encode($args)]]
+            ]];
+        }
         if (str_contains($run['content'],'固定主色')) {
             return ['content'=>'','finish_reason'=>'tool_calls','tool_calls'=>[
                 ['id'=>'set-color','type'=>'function','function'=>['name'=>'update_context','arguments'=>Store::encode([
@@ -86,11 +93,46 @@ try {
     $context=CreativeProjects::context(Store::run(1,1,(int)$other['id']));
     projectCheck(!empty($context['works'][0]['pinned'])&&!isset($context['works'][0]['file_id'])&&!isset($context['works'][0]['preview']),'implicit file access');
     projectCheck(!$read()['works'],'cross-project artifact');
+    // Next conversation, same image title, exact selected version. Never
+    // create a presentation or contact a provider.
+    $deckRequest=['request_id'=>'project-deck-'.bin2hex(random_bytes(8)),'session_id'=>0,
+        'content'=>'用选定的门店主视觉做一份四页招商 PPT，先给我方案。','task_client'=>'pc-v2',
+        'presentation_client'=>'pc-v1','creation_intent'=>['id'=>'slides'],'creative_project_id'=>$c['id'],
+        'preferences'=>$settings,'presentation_options'=>['project_work_id'=>(int)$ids[0],'pages'=>4]];
+    $assets=static fn()=>Db::name('aigc_ppt_asset')->where(['tenant_id'=>1,'user_id'=>1])->count();
+    $baseCount=$assets();
+    denyProject(fn()=>Engine::submit(1,1,['creative_project_id'=>$a['id']]+$deckRequest));
+    denyProject(fn()=>Engine::submit(1,1,['creative_project_id'=>null]+$deckRequest));
+    foreach ([0,-1,true,'12',[],(int)max($ids)+100] as $bad) {
+        denyProject(fn()=>Engine::submit(1,1,['presentation_options'=>['project_work_id'=>$bad]]+$deckRequest));
+    }
+    denyProject(fn()=>Engine::submit(1,1,['pilot_limit'=>1]+$deckRequest));
+    projectCheck($assets()===$baseCount,'invalid reference left a PPT pointer');
+    $deck=Engine::submit(1,1,$deckRequest);
+    $did=(int)$deck['id'];
+    projectCheck((int)Engine::submit(1,1,$deckRequest)['id']===$did && $assets()===$baseCount+1,'replay duplicated the selected version');
+    $deckPrefs=Store::json(Store::run(1,1,$did)['preferences']);
+    $pptId=$deckPrefs['_ppt_options']['project_asset_id'];
+    $pointer=\app\common\service\app\aigc_ppt\Assets::owned(1,1,[$pptId])[$pptId];
+    projectCheck($pointer['data']['file_id']===$selected['works'][0]['file_id'],'wrong selected image');
+    denyProject(fn()=>AgentPresentation::options(1,1,['asset_ids'=>[$pptId]]));
+    denyProject(fn()=>CreativeProjects::selectedImage(1,2,$deckPrefs,(int)$ids[0]));
+    projectCheck(Engine::tick(1,$did)===1,'deck not claimed');
+    $draft=Engine::detail(1,1,$did);
+    projectCheck($draft['status']==='success' && !$draft['steps'] && empty($draft['presentation']['project_id'])
+        && ($draft['presentation']['project_source']['id']??0)===$ids[0] && $draft['presentation']['source_count']===1
+        && !str_contains(Store::encode($draft['presentation']),'file_id') && !$draft['task']['charges']['calls'],
+        'missing image version on preview '.Store::encode([$draft['status'],$draft['error'],$draft['reply']]));
+    $quote=static fn()=>AgentPresentation::dispatch(1,1,['agent_run_id'=>$did],false);
+    projectCheck(!empty($quote()['quote_id']),'missing preview estimate');
+    echo "PASS selected project version to slides, single scoped pointer, no media or deck dispatch\n";
     Db::name('aigc_llm_session')->where(['id'=>$origin['session_id'],'tenant_id'=>1,'user_id'=>1])->update(['delete_time'=>time()]);
     projectCheck(!$manage(['action'=>'view','id'=>$c['id']])['works'],'deleted source still offered');
     denyProject(fn()=>$manage(['version'=>2]+$select));
+    denyProject($quote);
     Db::name('aigc_llm_session')->where(['id'=>$origin['session_id'],'tenant_id'=>1,'user_id'=>1])->update(['delete_time'=>0]);
     $cleared=$manage(['action'=>'forget','id'=>$c['id'],'version'=>2]);
+    denyProject($quote);
     CreativeProjects::remember($live);
     projectCheck(!$cleared['works']&&!$manage(['action'=>'view','id'=>$c['id']])['works'],'forgotten version resurfaced');
     echo "PASS scoped project works, explicit version, deletion and no implicit model access\n";
