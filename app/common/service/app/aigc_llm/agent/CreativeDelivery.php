@@ -20,7 +20,7 @@ final class CreativeDelivery
         $extended=AgentPilot::orchestrated($prefs);
         $prefs['_deliverables']=self::targets($content,$extended);
         if ($extended) {
-            $policy=CreativeAccess::policy(TurnInput::fromEvents($content,null,''),false,false,'',false);
+            $policy=CreativeAccess::policy(TurnInput::fromEvents($content,null,''),false,false,'',false,extended:true);
             // A request for advice, options or a draft is fulfilled without production.
             $prefs['_requires_receipt']=!$policy->readOnly && !$policy->draftOnly
                 && !preg_match('/[?？]|方案|报价|估价|大纲|提纲|先看|先给|先聊|确认后|选定后|不要.{0,6}(?:生成|制作)|\b(?:price|draft|outline|advice|before approval)\b/iu',$content)

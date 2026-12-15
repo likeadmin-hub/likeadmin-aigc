@@ -47,6 +47,21 @@ namespace app\common\service\power {
   public static string $change='';
   public static array $calls=[]; public static bool $missing=false; public static array $streamViews=[]; public static bool $interrupt=false;
   public static array $followups=[['tool_code'=>'aigc_video','title'=>'将生成图制作成视频','instruction'=>'使用上一步生成的图片制作5秒视频']];
+  public static function textOptions(int $t): array {
+   // Preserve the locally configured role ids. Model transport remains entirely fake.
+   $options=[];
+   foreach ([0,$t] as $tenant) {
+    $settings=\app\common\service\app\aigc_ppt\ModelPolicy::current($tenant);
+    foreach ($settings['roles'] as $role) {
+     foreach (['model','backup'] as $key) {
+      if (!$id=($role[$key]??'')) continue;
+      $options[$id]=['market_product_id'=>(int)$id,'model_code'=>'fixture','name'=>'Fixture','input'=>[],'output'=>[],
+       'protocol'=>'openai_chat','supports_vision'=>false];
+     }
+    }
+   }
+   return array_values($options);
+  }
   public static function resolveAgentModel(int $t,string $m,bool $vision=false):array{return [];}
   public static function resolveModel(int $t,$m,bool $vision=false):array{throw new \InvalidArgumentException('offline');}
   public static function modelGroups(int $t):array{return [];}
