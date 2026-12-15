@@ -227,11 +227,11 @@ final class AgentArtifactService
         return $out;
     }
     /** Minimal OOXML, with escaped plain paragraphs and no executable or external content. */
-    public static function writeDocx(string $path,string $title,string $content,bool $formatted=false): void
+    public static function writeDocx(string $path,string $title,string $content,bool $formatted=false,bool $interpretMarkup=true): void
     {
         $escape=static fn($s)=>htmlspecialchars($s,ENT_XML1|ENT_QUOTES,'UTF-8');
         $xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>';
-        if ($formatted) $xml.=AgentDocument::paragraphs($title,$content);
+        if ($formatted) $xml.=AgentDocument::paragraphs($title,$content,$interpretMarkup);
         else foreach(array_merge([$title],preg_split('/\r\n|\r|\n/',$content)) as $line)$xml.='<w:p><w:r><w:t xml:space="preserve">'.$escape($line).'</w:t></w:r></w:p>';
         $xml.='<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>';
         $zip=new \ZipArchive();if($zip->open($path,\ZipArchive::CREATE|\ZipArchive::OVERWRITE)!==true)throw new \RuntimeException('无法创建文档');
@@ -268,7 +268,9 @@ final class AgentArtifactService
         }
         $temp=tempnam(sys_get_temp_dir(),'agent_doc_');if($temp===false)throw new \RuntimeException('无法创建临时文件');$path=$temp.'.docx';
         try{
-            self::writeDocx($path,$title,$content,AgentDocument::formatted($run));
+            // Literal text still uses the same document layout on revision.
+            self::writeDocx($path,$title,$content,
+                \app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences'])),AgentDocument::interpretMarkup($run));
             $config=StorageConfigService::getEffectiveConfig((int)$run['tenant_id']);$driver=new Driver($config);$driver->setUploadFileByReal($path);
             $dir='uploads/aigc_llm/documents/'.$run['tenant_id'].'/'.date('Ymd');
             if(!$driver->upload($dir))throw new \RuntimeException('文档保存失败');

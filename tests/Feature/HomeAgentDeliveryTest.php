@@ -2,6 +2,7 @@
 declare(strict_types=1);
 use app\common\service\agent\{TaskCoordinator,TaskDelivery};
 use app\common\service\app\aigc_llm\agent\AgentToolDelivery;
+use app\common\service\app\aigc_llm\agent\AgentDocument;
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
 $root=['id'=>11,'session_id'=>21,'status'=>'success'];
@@ -24,4 +25,9 @@ $links=AgentToolDelivery::links($root,[['tool_code'=>'aigc_video']+$video,['tool
     ['tool_code'=>'speech_synthesis','task_id'=>68,'id'=>12],['tool_code'=>'audio_transcription','task_id'=>52,'id'=>13]]);
 expectDelivery($links===['aigc_llm_agent_run'=>[11],'aigc_video_task'=>[13],'aigc_image_task'=>[14],
     'aigc_music_task'=>[91],'aigc_llm_agent_step'=>[12,13]]);
-echo "PASS tool-neutral delivery, documents, retired steps, pending charges, scoped billing links\n";
+$original=AgentDocument::paragraphs('邀请函','周六见。');
+$revised=AgentDocument::paragraphs('邀请函','周日见。',false);
+expectDelivery($revised===str_replace('六','日',$original));
+$literal=AgentDocument::paragraphs('邀请函',"# 不是标题\n**原样**\n- <内容>",false);
+expectDelivery(str_contains($literal,'# 不是标题')&&str_contains($literal,'**原样**')&&str_contains($literal,'- &lt;内容&gt;'));
+echo "PASS tool-neutral delivery, stable document layout, retired steps, pending charges, scoped billing links\n";

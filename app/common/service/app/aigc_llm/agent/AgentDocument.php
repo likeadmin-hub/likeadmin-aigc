@@ -7,7 +7,7 @@ use app\common\service\agent\AgentPilot;
 /** Formatting and narrow checks for newly authored Word documents, before saving or hashing. */
 final class AgentDocument
 {
-    public static function formatted(array $run): bool
+    public static function interpretMarkup(array $run): bool
     {
         return AgentPilot::active(AgentStore::json($run['preferences']))
             &&!preg_match('/原样|原文|不改|逐字|纯文本|保留.{0,6}(?:格式|标记|星号)|Markdown|verbatim|plain text/iu',$run['content']);
@@ -20,7 +20,7 @@ final class AgentDocument
         $prefs=AgentStore::json($run['preferences']);
         $request=$run['content'];
         $sources=implode("\n",[$request,$instructions,$prefs['_turn']['guide']??'',$prefs['_turn']['direction']??'']);
-        if (!self::formatted($run)
+        if (!self::interpretMarkup($run)
             ||!preg_match('/报名|邀约|招募|招新|邀请|活动通知/u',$request)
             ||preg_match('/引用|原句|改写|整理|翻译|分析|案例|示例|例子|研究/u',$request)
             ||preg_match('/名额|限额|人数|人满|人选|先到|先报|报满|额满|优先(?:录取|报名|参加)|满员|限量|限时|限[^，。]{0,8}[人位名]|录取|席位|容量/u',
@@ -47,11 +47,15 @@ final class AgentDocument
     }
 
     /** Supported subset only. All text, including unsupported markup, is XML-escaped. */
-    public static function paragraphs(string $title,string $content): string
+    public static function paragraphs(string $title,string $content,bool $interpretMarkup=true): string
     {
-        $xml=self::paragraph($title,1);
+        $xml=self::paragraph($title,1,$interpretMarkup);
         $first=true;
         foreach (preg_split('/\r\n?|\n/',$content) as $line) {
+            if (!$interpretMarkup) {
+                $xml.=self::paragraph($line,0,false);
+                continue;
+            }
             $level=0;
             if (preg_match('/^#{1,4}\h+(.+)$/u',$line,$m)) {
                 $line=trim($m[1]);
@@ -69,14 +73,14 @@ final class AgentDocument
         return $xml;
     }
 
-    private static function paragraph(string $text,int $level): string
+    private static function paragraph(string $text,int $level,bool $interpretMarkup=true): string
     {
         $title=$level===1;
         $space=$level?200:80;
         $size=$title?36:($level?28:23);
         $xml='<w:p><w:pPr>'.($level?'<w:keepNext/>':'').'<w:spacing w:after="'.$space.'" w:line="340" w:lineRule="auto"/>'
             .($title?'<w:jc w:val="center"/>':'').'</w:pPr>';
-        $parts=preg_split('/(?<!\*)\*\*([^*\r\n]+)\*\*(?!\*)/u',$text,-1,PREG_SPLIT_DELIM_CAPTURE);
+        $parts=$interpretMarkup?preg_split('/(?<!\*)\*\*([^*\r\n]+)\*\*(?!\*)/u',$text,-1,PREG_SPLIT_DELIM_CAPTURE):[$text];
         foreach ($parts as $index=>$part) {
             if ($part==='') continue;
             $xml.='<w:r><w:rPr>'.(($level||$index%2)?'<w:b/>':'').'<w:sz w:val="'.$size.'"/></w:rPr>'
