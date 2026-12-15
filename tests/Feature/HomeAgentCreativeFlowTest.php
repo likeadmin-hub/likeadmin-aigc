@@ -76,6 +76,48 @@ foreach (['/unknown 请做一张海报','/product-launch 只做方案，先别�
     $policy=AgentDialogueDecision::policy(['content'=>$text,'preferences'=>$pilot]+$run,$pilot,false);
     flowCheck(!$policy->authorized($text,'aigc_image')&&!$policy->authorized('请做一张海报','aigc_image'),'unsafe grant '.$text);
 }
+// Try the whole request and every individual clause. A later condition
+// must still win when a model cites only the unrestricted opening command.
+foreach ([
+    ['请做一张活动海报',true],
+    ['帮我生成一张浅色产品海报，再用它制作5秒视频',true],
+    ['请制作一幅新品插画',true],
+    ['请做一张“雨林”新品海报',true],
+    ['请生成一张横版主视觉，画面不放水印',true],
+    ['/brand-kit 直接做一个宣传图',true],
+    ['/product-launch 请制作一张咖啡店海报，并把海报做成视频',true],
+    ['请做一张竖版海报，背景不加文字',true],
+    ['请生成一张海报并用它制作5秒视频',true],
+    ['帮我做一张主视觉，配色浅绿',true],
+    ['先给我看两个方案再决定',false],
+    ['这个活动要花多少钱才能做好',false],
+    ['请做一张新品海报，先给两个方向',false],
+    ['请做一张海报，等我说可以再下单',false],
+    ['请做一张海报，预算最多10点',false],
+    ['请生成一张海报，费用不要超过20算力',false],
+    ['请生成一张产品海报的提示词',false],
+    ['请生成海报文案',false],
+    ['请做一张海报，先不付款',false],
+    ['请生成一张海报，如果能免费再做',false],
+    ['请做一张海报，先报个价',false],
+    ['请生成一张海报，给我看报价再说',false],
+    ['请做一张海报，先等等',false],
+    ['请生成一张海报，等同事确认',false],
+    ['请生成一张海报，别真的操作',false],
+    ['举例说明“请生成一张海报”',false],
+    ['请生成一张“不要提交”海报',false],
+    ['/product-launch 帮我做一张海报，暂时只看草稿',false],
+    ['请生成一张海报，先发方案让我看看',false],
+    ['请生成一张海报，不用工具',false],
+] as [$text,$expected]) {
+    $policy=AgentDialogueDecision::policy(['content'=>$text,'preferences'=>$pilot]+$run,$pilot,false);
+    $admitted=array_filter([$text,...CreativeAccess::clauses($text)],static fn($part)=>$policy->authorized($part,'aigc_image'));
+    flowCheck((bool)$admitted===$expected,'unexpected media approval '.$text);
+}
+$copy=$pilot+['_sequence'=>$state];
+CreativeFlow::seal(['content'=>'请做一张海报，再用海报制作视频的文案。']+$run,$copy,'aigc_image');
+flowCheck(empty($copy['_sequence']['scope']),'video copy treated as a video order');
+echo "PASS 30 everyday instructions including budget, approvals, holds and writing-only requests\n";
 $words='请生成一张产品海报并用它制作5秒展示视频';
 $plan=$pilot+['_sequence'=>$state];
 $source=['content'=>$words]+$run;

@@ -13,7 +13,7 @@ final class CreativeAccess
     {
         $text=self::unquoted($input->current());
         $all=implode("\n",$input->utterances());
-        $noTools=(bool)preg_match('/(?:不要|不得|别|勿|禁止|不|无需)(?:再|去)?(?:使用|调用|调)?(?:任何)?工具|no tools\b|do not use (?:any )?tools/iu',$all);
+        $noTools=(bool)preg_match('/(?:不要|不得|别|勿|禁止|不|无需)(?:再|去)?(?:使用|调用|调|用)?(?:任何)?工具|no tools\b|do not use (?:any )?tools/iu',$all);
         // Strip negated exclusivity only for the read-only decision. Never use
         // the transformed sentence as a payment citation or a new user message.
         $limits=preg_replace('/(?:不要|不是|不想|不必|不能|不|别|并非|无需|勿|不需要)(?:再|就)?\h*(?:只|仅仅?)/u','',$text);
@@ -65,6 +65,9 @@ final class CreativeAccess
     /** Ambiguous authority always leaves a reviewable proposal. */
     private static function requiresReview(string $text): bool
     {
+        // A price condition, pending approval or hold applies to the whole
+        // request, even when only the first imperative was cited by the model.
+        if (preg_match('/预算|报(?:个|一下)?价|估价|(?:费用|花费|成本|算力|消耗|扣费).{0,10}(?:上限|最多|以内|超过|控制|限制|低于|多少)|(?:不超|最多|上限|低于|以内).{0,10}(?:元|点|算力)|(?:先|再)?等等|等.{0,12}(?:同意|确认|审核|批准|通过|点头)|(?:不|不要|别|禁止|暂缓).{0,8}(?:操作|下单|付款|开工|动手)|\b(?:budget|quote|wait|hold off|at most)\b/iu',$text)) return true;
         return self::needsQuoteReview($text) || (bool)preg_match(
             '/[?？]|(?:不要|不得|禁止|不用|先别|暂不|别|无需|请勿|不必|不想|不许|不准|不再|不)(?:.{0,12})(?:扣|收费|花费|付费|提交|执行|生成|制作|出图|创建|调用|渲染|发布|消耗|做)|先.{0,12}(?:看|方案|方向|选项|确认|预览|估价|报价)|(?:只|仅).{0,10}(?:看|方案|预览|草案|文字)|(?:确认|同意|审核|批准).{0,8}(?:再|后)|等我|如果|假如|假设|讨论|考虑|能否|除非|示例|举例|解释|怎么做|如何做|待定|先别|暂停|不做|请勿|取消|再决定|先不|想了解|多少钱|估算费用|估算成本|费用估算|先问|(?:只|仅).{0,12}(?:思路|想法|建议)|要花多少|要扣多少|需要多少算力|能不能|可以吗|要不要|(?:do not|don\x27t|never|without|preview|before|unless|if|could|would|can you|no charge)\b/iu',
             self::limits($text)
@@ -78,12 +81,20 @@ final class CreativeAccess
         'document'=>'文档|word|docx',
     ];
 
+    /** A request for poster copy or a video script names the subject of the
+     * writing, not a media order. Apply this to follow-up stages as well. */
+    public static function asksForWriting(string $part): bool
+    {
+        return (bool)preg_match('/(?:文案|提示词|脚本|分镜|解说词|旁白|台词|标题|大纲|方案|设计思路|教程|描述|prompt|script|copy|storyboard)(?:吧|即可|就好)?\h*$/iu',$part);
+    }
+
     public static function executionClause(string $citation,string $tool=''): bool
     {
         if (self::requiresReview($citation)) return false;
         // Colloquial requests must name a concrete output of the proposed tool.
         // A method name, a question or a request for a script cannot satisfy this.
         $part=self::clauses($citation)[0]??'';
+        if (self::asksForWriting($part)) return false;
         $casual=preg_match('/^(?:请|帮我|给我|麻烦|现在|直接|\h)*做(?:一|个)/u',$part);
         if ($casual && preg_match('/不|别|文案|方案|脚本|分镜|提示词|描述|建议|可以|吗|教程|预算|估价|报价|或者|草案|预览|仅|只要/u',$part)) return false;
         $targetCode='';
