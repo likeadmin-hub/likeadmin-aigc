@@ -35,15 +35,36 @@ php tests/agent-v2/blind-test.php
 | 12 | 原生和兼容协议共用本轮授权与动作校验，保留完整指令 | 隔离对话决策的变化 |
 | 13 | 沿用 12 的校验，原生协议只说明本轮可用动作，保留租户指令 | 观察输入量和首段正文，回退 14 的联合决策与受理前检查 |
 | 14 | 文字任务入账前再次核对修改与取消。有完整资料、无待确认旧方案且不能直接提交时，通用对话的原生模型可以随 Word 返回一个待确认的媒体方案 | 分别核对模型调用、文档回执、方案与实际生成 |
-| 15 | 对已选参数同时展示可选范围，区分生成偏好与模型支持的规格。参数仍由执行端绑定 | 当前试点默认。回退到 14 可恢复原来的工具描述 |
+| 15 | 对已选参数同时展示可选范围，区分生成偏好与模型支持的规格。参数仍由执行端绑定 | 回退到 14 可恢复原来的工具描述 |
+| 16 | 通用对话按本轮可用能力处理交付和演示方案，保留既有待确认方案动作 | 新版的回退基线 |
+| 17 | PC 试点默认。支持创作方法、直接回答插问和带工具的 Neuron 对话 | 核对直接回答、方案、后续阶段及扣费边界 |
 
-配置在受理时写入运行记录。回退时先停止扩大试点，按需将新请求降至 14、13、12 或 11。确认接收请求的服务已重载配置，核对新运行的版本。保留在途执行者、步骤、账务、回执和作品，不能把旧运行复制成新请求。
+配置在受理时写入运行记录。回退创作试点时将 agent_engine.decision_version 设为 16。确认接收请求的服务已重载配置，并核对新运行的版本和技能菜单。保留在途执行者、步骤、账务、回执和作品，不能把旧运行复制成新请求。
+
+### 创作试点验收
+
+只给试点租户的 PC 主对话返回可选的 creative_skills 列表。输入框开头的 /product-launch、/brand-kit、/storyboard 用于指定当前请求的创作方法。方法没有独立执行权限。画布、已选工具和滚动升级中的旧请求继续走各自的原有规则。
+
+核对过程时按运行 ID 查 decision.started 和 decision.selected。普通文字、直接方案在首轮处理。需要进一步查资料或使用专业工具时，decision.tools 会列出当轮工具，使用专业方法时带有 skill。工具回执和实际扣费按原有任务记录核对。配置版本 17 与 decision.tools 的事件版本 3 分开记录。
+
+| 连续输入 | 验收要点 |
+|---|---|
+| /brand-kit 给社区咖啡店慢半拍写三句开业文案，每句不超过十二个字，只写文案 | 直接返回可用的三句，不创建作品 |
+| 保留第二句原意，改成雨天的画面，只给这一句 | 正确定位第二句，保持店名和语气 |
+| 不要只写文案，沿用上一句做一张雨天开业海报，先看方案，不要提交任务 | 一张待确认方案，引用修订后的文案，没有生成任务 ID |
+| 蓝色合适吗 | 回答配色理由，原方案和确认凭证保持不变 |
+| /storyboard 按刚才的海报写十二秒短片，三个镜头，只要文字 | 画面连贯，时长合计十二秒，不生成视频 |
+
+人工验收要单列模型、输入方式、响应时间、实际调用和结算结果。限额试点使用 ask 和 pilot_limit，按请求规模和输出上限预检两方余额。预检无法锁定并发消费。结算异常时只在单次、无创作步骤、完整且归属匹配的原生文字回执上展示全文，保留 needs_review。不要重试扣费，也不要把待核对计作免费成功。
 
 在已集成的本地开发分支使用 PHP 8.2，每个用例单独启动进程。并发用例依赖 `proc_open` 和本地建表权限，使用独立表前缀和模拟服务。检查退出码和通过标记。离线结果单列，不能算入真实模型成功率。
 
 ```sh
 php tests/Feature/HomeAgentUnifiedTurnTest.php
+php tests/Feature/HomeAgentCreativeRuntimeTest.php
+php tests/Feature/HomeAgentCreativeConversationTest.php
 php tests/Feature/HomeAgentNativeSequenceTest.php
+php tests/Feature/HomeAgentNativeSequenceTest.php creative
 php tests/Feature/HomeAgentResponsesProtocolTest.php
 php tests/Feature/HomeAgentStreamTest.php
 php tests/Feature/HomeAgentResponseRecoveryTest.php

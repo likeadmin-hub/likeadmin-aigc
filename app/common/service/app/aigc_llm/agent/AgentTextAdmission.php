@@ -3,6 +3,8 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\service\agent\{AgentPilot,TaskCharges};
+use app\common\service\point\PointService;
+use app\common\service\power\TextAdmissionRejected;
 use app\common\service\power\MarketTextModelProviderException;
 use app\common\service\power\{MarketTextModelRuntimeService,MarketUsageSettlementService};
 use think\facade\Db;
@@ -100,6 +102,19 @@ final class AgentTextAdmission
             $tokens=min(2048,(int)($params['max_tokens']??2048),$rate>0?(int)floor(($remaining-$input-0.01)/$rate):2048);
             if ($tokens<256||$remaining<$input) throw new \InvalidArgumentException('当前限额不足以执行下一次模型调用');
             $reservation=['ordinal'=>$count+1,'upper'=>ceil(100*($input+$rate*$tokens))/100];
+            if (AgentPilot::creative($prefs)) {
+                // The ordinary text entry check only proves a positive balance.
+                // For a capped trial we already have conservative input and
+                // output bounds. Check both payers before provider admission.
+                $tenantInput=$bytes*max((float)$in['platform_price'],(float)($in['cached_platform_price']??0))
+                    / MarketUsageSettlementService::unitSize($in);
+                $tenantOutput=$tokens*(float)$out['platform_price']/MarketUsageSettlementService::unitSize($out);
+                try {
+                    PointService::assertCanConsumeAmounts($t,$u,ceil(100*($tenantInput+$tenantOutput))/100,$reservation['upper']);
+                } catch (\RuntimeException $e) {
+                    throw new TextAdmissionRejected($e->getMessage(),0,$e);
+                }
+            }
             if (($prefs['_decision_version']??0)<14) AgentStore::event($run,'task.reserved',$reservation);
             return [$tokens,$reservation];
         });

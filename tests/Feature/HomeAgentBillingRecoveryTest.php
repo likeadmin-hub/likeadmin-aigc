@@ -146,6 +146,26 @@ namespace {
   }
  });
  echo "PASS pre-admission correction, cancellation and expired lease create zero obsolete tasks or charges\n";
+ foreach(['tenant','user'] as $side)fixture(function()use($params,$selection,$side){
+  $id=(int)E::submit(1,1,['request_id'=>'capped-review-'.bin2hex(random_bytes(10)),'content'=>'写三句门店开业文案，只要文字。',
+    'task_client'=>'pc-v2','preferences'=>['mode'=>'ask','models'=>['text'=>$selection]]])['id'];
+  $run=S::run(1,1,$id);
+  $prefs=['_task_mode'=>'pilot','_decision_version'=>17,'_pilot_limit'=>1000]+S::json($run['preferences']);
+  S::update($run,['status'=>'running','lease_until'=>time()+180,'lease_token'=>bin2hex(random_bytes(16)),'preferences'=>S::encode($prefs)]);
+  $run=S::run(1,1,$id);
+  // Temporary wallet tables only. A penny passes ordinary text admission.
+  Db::name($side)->where('id',1)->update([$side==='tenant'?'point_balance':'user_money'=>0.01]);
+  $count=AiConsumptionLog::count();$tasks=AiAppTask::count();
+  try{
+   \app\common\service\app\aigc_llm\agent\AgentTextAdmission::generate($run,['business_id'=>$id,'content'=>$run['content']]+$params);
+   throw new RuntimeException('Insufficient trial balance reached the provider');
+  }catch(\app\common\service\power\TextAdmissionRejected $e){
+   check(str_contains($e->getMessage(),'不足'),'Wrong trial shortage reason');
+  }
+  check(!F::$calls&&AiConsumptionLog::count()===$count&&AiAppTask::count()===$tasks
+    &&!S::owner('event',1,1)->where(['run_id'=>$id,'event_type'=>'task.reserved'])->count(),'Rejected trial created a task, charge or reservation');
+ });
+ echo "PASS capped creative trials reject insufficient tenant or user balances before provider I/O\n";
  foreach(['reconnect','offline','correct','cancel','timeout'] as $scenario)fixture(function()use($params,$selection,$scenario,$expected){
   $id=(int)E::submit(1,1,['request_id'=>'connect-fixture-'.bin2hex(random_bytes(10)),'content'=>'先讨论活动方案',
       'task_client'=>'pc-v2','presentation_client'=>'pc-v1','preferences'=>['mode'=>'ask','models'=>['text'=>$selection]]])['id'];
