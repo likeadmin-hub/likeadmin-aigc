@@ -238,6 +238,25 @@ try {
     $cancel=submitTurn('撤销刚才的插图方案。',$sid);
     ScriptedTurn::$next[]=callTurn('cancel_draft_only',['withdraw'=>'撤销刚才的插图方案']);
     demand(workTurn($cancel,'success')['prior_plan']['status']==='canceled','standalone cancellation failed');
+    foreach (['needs_review','failed'] as $failure) {
+        $initial=submitTurn('周末读书会做一张橙色小船的图，先出方案。');
+        ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'读书会','parameters'=>['prompt'=>'橙色纸船']]);
+        $proposal=workTurn($initial,'awaiting_confirmation');
+        $scope=['run_id'=>$initial,'id'=>$proposal['steps'][0]['id']];
+        S::owner('step',1,1)->where($scope)->update(['status'=>$failure]);
+        S::owner('run',1,1)->where('id',$initial)->update(['status'=>$failure,'phase'=>'tools']);
+        $base=count(ScriptedTurn::$calls);
+        $id=submitTurn('先放下图，用刚才选的元素写一份邀请函导出 Word。',(int)$proposal['session_id'],
+            ['creation_intent'=>['id'=>'document'],'preferences'=>array_replace(HomeAgentFixture::preferences(),['mode'=>'ask'])]);
+        ScriptedTurn::$next[]=callTurn('save_document',['title'=>'邀请函','text'=>'橙色的小船邀请你来读书会。']);
+        $doc=workTurn($id,'success');
+        $request=end(ScriptedTurn::$calls);
+        demand(count(ScriptedTurn::$calls)===$base+1&&str_contains(S::encode($request['messages']),'橙色小船')
+            &&!in_array('create_aigc_image',nativeNames($request),true)
+            &&S::owner('step',1,1)->where($scope)->value('status')===$failure
+            &&$doc['task']['state']==='delivered'&&$doc['task']['delivery']['completed']===1,
+            'failed tool poisoned the next turn or granted authority');
+    }
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {
     Db::rollback();

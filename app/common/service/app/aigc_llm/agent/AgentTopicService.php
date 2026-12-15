@@ -96,7 +96,7 @@ final class AgentTopicService
     {
         $prefs=AgentStore::json($run['preferences']);
         if (!AgentDialogueDecision::supports($prefs)) return false;
-        $ids=[];$drafts=[];$roots=[];$substantive=[];$switched=false;
+        $ids=[];$drafts=[];$closed=[];$roots=[];$substantive=[];$switched=false;
         foreach ($history as $row) {
             $p=AgentStore::json($row['preferences']);
             // Canceled plans contain intent only. Never revive their execution state.
@@ -121,12 +121,20 @@ final class AgentTopicService
             if (!AgentDialogueDecision::supports($p)
                 ||($p['_topic']['decision']??'')==='clarify') return false;
             if ((int)$row['id']===(int)$run['id']) continue;
-            if ($row['phase']!=='chat'||empty($p['_topic']['root_run_id'])) return false;
+            if (empty($p['_topic']['root_run_id'])) return false;
+            // An unsuccessful tool turn still has a human brief. Reuse only
+            // dialogue, never a task handle, an executable plan or its consent.
+            // An unresolved submission must never unlock automatic execution.
+            $historyOnly=$row['phase']==='tools' && ($prefs['_decision_version']??0)>=8
+                && ($prefs['_decision_channel']??'')==='native' && ($prefs['mode']??'ask')==='ask'
+                && in_array($row['status'],['failed','needs_review','canceled'],true);
+            if ($row['phase']!=='chat'&&!$historyOnly) return false;
             $switched=$switched||($p['_turn']['id']??'')!==($prefs['_turn']['id']??'');
             $id=(int)$row['id'];
             $root=(int)$p['_topic']['root_run_id'];
             $roots[$root]=true;
-            if (in_array($row['status'],['canceled','awaiting_confirmation'],true)) $drafts[$id]=false;
+            if ($historyOnly) $closed[$id]=false;
+            elseif (in_array($row['status'],['canceled','awaiting_confirmation'],true)) $drafts[$id]=false;
             // Empty, interrupted text turns can supply context for a new
             // message. Any persisted step or artifact still excludes them
             // below. Never resume, resubmit or settle the interrupted run.
@@ -147,19 +155,25 @@ final class AgentTopicService
         }
         $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
         $artifacts=AgentStore::owner('artifact',$t,$u)->whereIn('run_id',$ids)->field('kind,run_id')->limit(2)->select()->toArray();
+        if ($closed && (count($roots)!==1 || ($artifacts&&isset($closed[(int)$artifacts[0]['run_id']])))) return false;
         // A single document in one topic is still a text conversation. The
         // materializer must re-authorize and read it in full before use.
         if ($artifacts&&(($prefs['_decision_channel']??'')!=='native'||count($roots)!==1
             ||count($artifacts)!==1||$artifacts[0]['kind']!=='document')) return false;
         foreach (AgentStore::owner('step',$t,$u)->whereIn('run_id',$ids)->field('run_id,status,task_id,tool_code,prepared')->select() as $step) {
             $id=(int)$step['run_id'];
-            if (!isset($drafts[$id])||$step['status']!=='proposed'||(int)$step['task_id']!==0
-                ||!AgentDialogueDecision::isMedia($step['tool_code'])) return false;
+            if (!AgentDialogueDecision::isMedia($step['tool_code'])) return false;
             $saved=AgentStore::json($step['prepared']);
             if (!empty($saved['inputs']['reference_images'])) return false;
+            if (isset($closed[$id])) {
+                if (!in_array($step['status'],['failed','needs_review','canceled'],true)) return false;
+                $closed[$id]=true;
+                continue;
+            }
+            if (!isset($drafts[$id])||$step['status']!=='proposed'||(int)$step['task_id']!==0) return false;
             $drafts[$id]=true;
         }
-        return !in_array(false,$drafts,true);
+        return !in_array(false,$drafts,true)&&!in_array(false,$closed,true);
     }
 
     public static function information(array $run): array
