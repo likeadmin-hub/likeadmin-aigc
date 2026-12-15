@@ -58,7 +58,9 @@ $policy=CreativeAccess::policy(TurnInput::fromEvents($request,null,''),true,fals
 assertOrder($policy->needsWriting() && $policy->stageLimits()===['aigc_image'=>1],'a project goal cannot expand this turn');
 assertOrder(CreativeToolRegistry::planned($run,$policy,[])===[],'no future task in native menu');
 $offer=['aigc_image'=>['label'=>'图片','fields'=>['prompt'=>'string'],'required'=>['prompt']]];
-$decision=new TurnDecision($offer,followups:['aigc_image'],policy:$policy);
+$offer['aigc_image']['fields']+=['ratio'=>['1:1','9:16'],'quality'=>['1k','2k']];
+$offer['aigc_image']['selected']=['ratio'=>'1:1','quality'=>'1k'];
+$decision=new TurnDecision($offer,followups:['aigc_image'],policy:$policy,explainSelections:true);
 $functions=AgentDecisionFunctions::forTurn($decision,false,false);
 $schema=array_column($functions->schemas(),'function');
 assertOrder($functions->requiresChoice && array_column($schema,'name')===['draft_aigc_image','ask_for_detail'],'explicit confirmation gets a real proposal or clarification');
@@ -72,6 +74,12 @@ $bad=['action'=>'draft','tool'=>'aigc_image','title'=>'云汀书屋标志','para
 rejectOrder(fn()=>$decision->accept((object)$bad));
 $good=$bad+['writing'=>[(object)['kind'=>'name','text'=>'云汀书屋，寓意让人像小船一样靠岸休息。']]];
 assertOrder($decision->accept((object)$good)['writing'][0]['kind']==='name','real copy can ship with the first draft');
+$wire=static fn(array $spec)=>['finish_reason'=>'tool_calls','tool_calls'=>[['id'=>'p','type'=>'function',
+    'function'=>['name'=>'draft_aigc_image','arguments'=>json_encode(['title'=>'标志','parameters'=>$spec+['prompt'=>'纸船'],'writing'=>$good['writing']])]]]];
+assertOrder($functions->decode($decision,$wire(['ratio'=>'1:1','quality'=>'1k']))['action']==='draft','exact preview echo');
+foreach ([['ratio'=>'9:16'],['quality'=>'2k'],['model_id'=>'free'],['quantity'=>9],['quality'=>['1k']]] as $conflict) {
+    rejectOrder(fn()=>$functions->decode($decision,$wire($conflict)));
+}
 $extra=[['tool_code'=>'aigc_image','title'=>'额外海报','instruction'=>'根据项目记录加一张海报']];
 rejectOrder(fn()=>$decision->accept((object)($good+['then'=>[(object)$extra[0]]])));
 rejectOrder(fn()=>CreativeOrder::assertStages($policy->stageLimits(),'',$extra));

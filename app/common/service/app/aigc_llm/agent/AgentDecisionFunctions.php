@@ -87,6 +87,18 @@ final class AgentDecisionFunctions
             $hint = $settings ? AgentStore::encode($settings) : '';
             $purpose=$atomicReplacement?'按最终目标准备'.$title.'方案，保存成功时自动替换旧方案，无需另行撤销。':'准备'.$title.'方案，待用户确认。';
             $schema=DecisionTools::object(['summary'=>$text]+$common, ['title','parameters',...$requiredWriting]);
+            if ($decision->policy?->extended && isset($offer['selected'])) {
+                // Some providers echo fixed settings in an otherwise valid
+                // proposal. Admit only the exact selected scalar. Keep the
+                // executable schema unchanged and recheck the live selection.
+                $params['properties']=clone $params['properties'];
+                foreach ($offer['selected'] as $key=>$value) {
+                    if (!in_array($key,['ratio','quality','resolution','duration','quantity'],true)
+                        || (!is_string($value)&&!is_int($value)) || !in_array($value,$offer['selected_options'][$key]??[],true)) continue;
+                    $params['properties']->$key=['type'=>gettype($value),'enum'=>[$value]];
+                }
+                $schema['properties']->parameters=$params;
+            }
             if ($review===$code) {
                 // Keep only an unsubmitted proposal and an escape for truly
                 // missing information. No save, mutation or payment function.
