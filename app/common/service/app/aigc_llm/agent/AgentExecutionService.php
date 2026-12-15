@@ -232,8 +232,17 @@ final class AgentExecutionService
         }
         if (isset($preferences['_turn'])) $out['creation_intent']=array_diff_key($preferences['_turn'],['guide'=>true,'output'=>true]);
         if ((!empty($preferences['_ppt_client'])||AgentPilot::active($preferences))&&in_array($run['status'],['queued','running','waiting_tasks'],true)) {
-            $event=AgentStore::owner('event',$tenant,$user)->where('run_id',$id)->order('id','desc')->value('event_type');
-            $activity=AgentTurn::activity($run['status'],(string)$event);
+            $latest=AgentStore::owner('event',$tenant,$user)->where('run_id',$id)->order('id','desc')
+                ->fieldRaw("event_type, CASE WHEN event_type='decision.started' THEN payload END AS decision_info")->find();
+            $event=(string)($latest['event_type']??'');
+            $activity=AgentTurn::activity($run['status'],$event);
+            // Only report complete texts actually included in this decision.
+            // Neither the attachment count nor a previous stage proves that.
+            if ($event==='decision.started' && $run['status']==='running' && $run['phase']==='chat'
+                && ($preferences['_decision_version']??0)>=14 && empty($out['guide_pending']) && empty($out['sequence']['active'])) {
+                $sources=AgentStore::json($latest['decision_info'])['sources']??0;
+                if (is_int($sources) && $sources>0) $out['prepared_sources']=$sources;
+            }
             if ($run['phase']==='chat'&&isset($preferences['_sequence']['revision_from'])
                 &&in_array($activity,['queued','working','context'],true)) $activity='replanning';
             $out['activity']=$activity;

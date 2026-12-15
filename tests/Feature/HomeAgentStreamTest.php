@@ -31,5 +31,13 @@ Db::startTrans();try{
  S::owner('run',1,1)->where('id',$id)->update(['status'=>'running']);
  $bounded=[];Stream::follow(1,1,$id,function($e)use(&$bounded){$bounded[]=$e;},static fn()=>true,0);
  check($bounded===['run.snapshot','reconnect'],'Connection must be bounded');
+ S::owner('run',1,1)->where('id',$id)->update(['reply'=>'','preferences'=>S::encode(['_task_mode'=>'pilot','_decision_version'=>14])]);
+ foreach ([['decision.started',2,2],['composing.document',0,null],['decision.started',0,null],['decision.started','2',null]] as [$type,$sources,$expected]){
+  S::event($base,$type,['sources'=>$sources,'internal'=>'private-candidate']);
+  $snapshot=[];
+  Stream::follow(1,1,$id,function($e,$d)use(&$snapshot){if($e==='run.snapshot')$snapshot=$d['run'];},static fn()=>true,0);
+  check(($snapshot['prepared_sources']??null)===$expected&&!str_contains(S::encode($snapshot),'private-candidate'),
+      'source count was stale, fabricated or leaked the underlying event');
+ }
 }finally{Db::rollback();}
 echo "Home Agent stream passed: live/final snapshots, reconnect, ownership, disconnect and bounded connection; rolled back\n";
