@@ -19,6 +19,7 @@ PROMPT;
         if ($policy->noTools) return '只用已提供的内容回答，不调用工具。';
         if ($policy->readOnly) return '本轮只回答，保留已有方案和作品。';
         if ($policy->draftOnly) return '只准备未提交的方案，不导出文件、不启动制作。明确要保留后续安排时，只在方案内描述依赖，等待用户确认。';
+        if ($policy->stage==='document'&&!$policy->revising) return '按本阶段指示保存文档，不重新制作之前的作品。';
         if ($policy->canSubmit()&&$policy->stageClause!==null) return '本阶段仅在执行用户原定交付时使用 create 或 plan_creation，authorization 原样引用本轮用户要求本步骤的完整分句，不含句末标点。不得扩大数量或变更工具。';
         return $policy->canSubmit()?'用户明确要直接制作时选 create，authorization 引用本轮要求立即制作该作品的完整原句，不能引用条件、假设和旧授权。'
             :'涉及生成费用只准备待确认方案，不能提前制作。';

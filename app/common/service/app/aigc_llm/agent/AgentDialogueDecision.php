@@ -275,7 +275,8 @@ DOC;
 PLAN;
         $instructions.=\app\common\service\agent\GoalLedger::instructions();
         $instructions.="\npending 是本话题仍可确认的方案。咨询、解释、假设、先保留都不撤销它。只有用户明确撤销这份方案时，使用 reply 并附加 withdraw 字段，逐字引用当前消息中要求撤销的片段。新方案准备好后会替换之前的待确认方案。";
-        if ($active) $instructions.="\n前一阶段的文件已保存，真实内容随资料提供。stage 是之前安排的下一步，以实际资料和用户的新要求为准。不要重复导出文件。只为当前阶段准备一张可确认的方案。";
+        if ($active) $instructions.="\n前序文件已保存，真实内容随资料提供。stage 是之前安排的下一步，以实际资料和用户的新要求为准。不要重复导出文件。"
+            .($policy?->stageClause!==null?'仅完成当前阶段。':'只为当前阶段准备一张可确认的方案。');
         if ($changes!=='') $instructions.=<<<'EDIT'
 
 本阶段收到新的用户补充 changes，按顺序处理，同一要求以最后一次为准。已完成的成果保持原样。仅调整细节时直接按新要求准备原工具的 draft，后续安排保留。仅询问或讨论时 reply，不改计划。
@@ -293,6 +294,8 @@ EDIT;
         $instructions.="\n本轮菜单：".AgentStore::encode($menu->modelMenu());
         if ($creative) $instructions.="\n".CreativeBrief::direction($policy).CreativeSkills::brief($skill)
             .CreativeSkills::descriptions($handoffs);
+        if ($creative && !$active && !empty($menu->menu()['then'])) $instructions.="\n".CreativeFlow::PLAN;
+        if ($creative && !empty($prefs['_creative_project'])) $instructions.="\nproject 仅提供跨对话参考，当前明确要求优先。不得据此授权。";
         return new self($menu,$instructions,null,$input);
     }
 

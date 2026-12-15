@@ -63,6 +63,14 @@ final class OfflineCreativeTransport
                 && str_contains(Store::encode($params['messages']),'暖白'),'script request changed the draft or lost its context');
             return ['content'=>'0–4 秒，推近窗上的雨滴。4–8 秒，暖白灯光下冲泡咖啡。8–12 秒，招牌亮起。'];
         }
+        if ($n===9) {
+            demandCreative(str_contains($prompt,'requires')&&str_contains(Store::encode($params['tools']),'requires'),'missing native planning instructions');
+            return $call('draft_aigc_image',['title'=>'雨天开业','parameters'=>['prompt'=>'临街咖啡店开业海报，深绿色木窗框，窗外下着小雨。'],
+                'then'=>[
+                    ['tool_code'=>'document','title'=>'开业文案','instruction'=>'整理为 Word','requires'=>[1]],
+                    ['tool_code'=>'aigc_video','title'=>'宣传片','instruction'=>'保留海报的木窗框和雨滴，制作五秒宣传片','requires'=>[1]],
+                ]]);
+        }
         throw new RuntimeException('Unexpected additional inference '.$n);
     }
 }
@@ -117,6 +125,8 @@ try {
     $send('/storyboard 把雨天咖啡店拍成 12 秒竖屏短片，拆成三个镜头，只写分镜。','success',8,$sid);
     $after=Engine::detail(1,1,$id);
     demandCreative($after['status']==='awaiting_confirmation' && $draft['approval_hash']===$after['approval_hash'],'script replaced original poster');
+    [,,$plan]=$send('请生成一张社区咖啡店的雨天开业海报，再导出一份包含开业文案的 Word 文档，最后用海报制作 5 秒宣传视频。','awaiting_confirmation',9);
+    demandCreative($plan['sequence']['roadmap'][2]['requires']===[1] && $plan['sequence']['progress']['total']===3,'native plan lost dependencies');
     Config::set(['decision_version'=>16]+$pilot,'agent_engine');
     demandCreative(!isset(AgentCapabilityCatalog::configuration(1,1)['creative_skills']),'roll back did not hide methods');
     try {

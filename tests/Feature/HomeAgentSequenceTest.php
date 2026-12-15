@@ -47,7 +47,8 @@ namespace app\common\service\power {
      $later=[['requires'=>[1]]+self::$followups[0]];
      if(str_contains($run['content'],'文档'))array_unshift($later,[
       'tool_code'=>'document','title'=>'开业文案','instruction'=>'根据首张海报整理开业宣传文案','requires'=>[1]]);
-     return ['content'=>json_encode(['action'=>'create','authorization'=>'请直接生成一张产品海报','tool'=>'aigc_image',
+     if(!str_contains($params['system_prompt'],'requires'))throw new \RuntimeException('Missing JSON planning instructions');
+     return ['content'=>json_encode(['action'=>'create','authorization'=>explode('，',$run['content'])[0],'tool'=>'aigc_image',
        'title'=>'产品图','parameters'=>['prompt'=>'白色包装'],'then'=>$later])];
     }
     return ['content'=>json_encode(['action'=>'draft','tool'=>'aigc_image','title'=>'产品图','prompt'=>'白色包装','then'=>self::$followups])];
@@ -70,7 +71,8 @@ namespace app\common\service\power {
     if(!str_contains(json_encode($params['messages']),$file))throw new \RuntimeException('Generated image not attached to resumed model');
     if($active['tool_code']==='document')return ['content'=>'','tool_calls'=>[$call('create_document',[
      'title'=>'开业文案','content'=>'雨落窗外，好咖啡值得等。'])]];
-    $auth=($S::json($run['preferences'])['_decision_version']??0)===17?['authorization'=>'再用海报制作5秒展示视频']:[];
+    $clauses=explode('，',$run['content']);
+    $auth=($S::json($run['preferences'])['_decision_version']??0)===17?['authorization'=>end($clauses)]:[];
     return ['content'=>$visible,'tool_calls'=>[$call('plan_creation',$auth+['tool_code'=>$active['tool_code'],'title'=>$active['title'],'parameters'=>['prompt'=>$active['instruction'],'reference_images'=>[$file]]+($active['tool_code']==='aigc_video'?['duration'=>5]:[])])]];
    }
    return ['content'=>$visible];
@@ -184,7 +186,7 @@ namespace {
   check($done['status']==='success' && $done['sequence']['state']==='completed'
     && count(Fake::$submits)===$start+2 && Fake::$submits[$start+1]['inputs']['reference_images']===[$input],'Unexpected output or replay');
   echo "PASS explicit one-turn poster to video using the first receipt without manual confirmation\n";
-  $id=$fixture('auto',null,'请直接生成一张产品海报，然后导出一份宣传文档，再用海报制作5秒展示视频。');
+  $id=$fixture('auto',null,'请生成一张社区咖啡店的雨天开业海报，再导出一份包含开业文案的 Word 文档，最后用海报制作 5 秒宣传视频。');
   $start=count(Fake::$submits);
   S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
   $plan=$work($id);
@@ -201,6 +203,13 @@ namespace {
   check($done['status']==='success'&&$done['sequence']['progress']['completed']===3&&count(Fake::$submits)===$start+2
     && Fake::$submits[$start+1]['inputs']['reference_images']===[$input],'third stage did not use first output');
   echo "PASS poster to Word and video, DOCX reopened and original image bound to video\n";
+  $id=$fixture('auto',null,'请直接生成一张产品海报，再用海报制作8秒展示视频。');
+  $start=count(Fake::$submits);
+  S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+  $work($id);$work($id);$work($id);
+  $wrong=$work($id);
+  check($wrong['status']==='awaiting_confirmation'&&count(Fake::$submits)===$start+1,'mismatched 5s quote executed for an 8s request');
+  echo "PASS differing downstream duration stopped before second dispatch\n";
 
   // Native multimodal continuations obey the same revision rules as a
   // document-based decision. Only the original image was ever approved.
