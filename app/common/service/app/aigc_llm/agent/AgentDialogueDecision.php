@@ -187,7 +187,7 @@ TEXT;
             $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition);
             if ($policy && ($prefs['_decision_version']??0)>=13) {
                 $prompt=AgentDecisionFunctions::turnInstructions($menu,$policy,$disposition,$turn,$tenantPrompt);
-                return new self($menu,$prompt,$functions,$input);
+                return new self($menu,self::authoringInstructions($prefs,$prompt),$functions,$input);
             }
             $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='',$cited);
             if ($disposition) $prompt.="\n".AgentDecisionFunctions::dispositionInstructions();

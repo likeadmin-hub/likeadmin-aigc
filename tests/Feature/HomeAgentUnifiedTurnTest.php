@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\agent\{AgentPilot,TurnDecision,TurnInput,TurnPolicy};
-use app\common\service\app\aigc_llm\agent\AgentDecisionFunctions;
+use app\common\service\app\aigc_llm\agent\{AgentDecisionFunctions,AgentDialogueDecision};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
@@ -52,7 +52,8 @@ $check(!str_contains($plain,'create')&&!str_contains($plain,'draft')&&!str_conta
 $versioned=['_task_mode'=>'pilot'];
 AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['decision_version'=>13]+$flags);
 $check($versioned['_decision_version']===13,'scoped instructions rollout');
-echo 'Prompt bytes (read only) '.strlen($old).' -> '.strlen($plain)."\n";
+echo 'Prompt bytes (read only) '.strlen(AgentDialogueDecision::authoringInstructions($versioned,$old))
+    .' -> '.strlen(AgentDialogueDecision::authoringInstructions($versioned,$plain))."\n";
 foreach (['document','create','draft'] as $action) $refuse(fn()=>$only->validate(['action'=>$action]));
 $refuse(fn()=>$only->validate(['action'=>'reply','withdraw'=>$latest]));
 $pending=new TurnPolicy($input,false,false,true);
