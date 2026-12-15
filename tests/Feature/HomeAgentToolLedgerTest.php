@@ -1,11 +1,11 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\agent\AgentRuntime;
 use app\common\service\app\aigc_llm\agent\{AgentFunctionTool,AgentToolSession,MarketNeuronProvider};
 use NeuronAI\Chat\Messages\UserMessage;
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
+require_once dirname(__DIR__).'/Support/ToolLedgerReplay.php';
 
 function ledgerAssert(bool $ok, string $message): void
 {
@@ -17,8 +17,8 @@ function ledgerRun(array $tools, array $turns, bool $shouldReject=false): array
     $turns[] = ['calls'=>[],'text'=>'delivered'];
     $observed = $seals = [];
     try {
-        $text = AgentRuntime::runTools($tools,
-            static function()use(&$turns){return array_shift($turns);},
+        $text = replayToolBatches($tools,
+            $turns,
             static function($results)use(&$observed){$observed+=$results;},
             static function($seal)use(&$seals){if ($seal) $seals[]=true;});
         ledgerAssert(!$shouldReject,'accepted an invalid turn');

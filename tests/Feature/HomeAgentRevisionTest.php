@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
-use app\common\service\agent\{AgentRuntime,PlanRevision,RecoveryPoint,TaskPlanner,TurnDecision};
+use app\common\service\agent\{PlanRevision,RecoveryPoint,TaskPlanner,TurnDecision};
 use app\common\service\app\aigc_llm\agent\AgentTurn;
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
+require_once dirname(__DIR__).'/Support/ToolLedgerReplay.php';
 
 function checkRevision(bool $ok,string $why): void
 {
@@ -66,7 +67,7 @@ $b=['id'=>'b','input'=>['data'=>['y'=>[1,2],'x'=>1]]]+$a;
 $execute=static function(array $batches,array $config) {
     $observed=[];
     $batches[]=['calls'=>[],'text'=>'done'];
-    AgentRuntime::runTools(['save'=>$config],static function()use(&$batches){return array_shift($batches);},
+    replayToolBatches(['save'=>$config],$batches,
         static function($results)use(&$observed){$observed+=$results;},static fn()=>null);
     return $observed;
 };

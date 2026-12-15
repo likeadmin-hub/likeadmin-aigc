@@ -5,6 +5,7 @@ use app\common\service\agent\{AgentRuntime,DecisionTools,GoalLedger,PlanRevision
 use app\common\service\app\aigc_llm\agent\{AgentDecisionFunctions,AgentDialogueDecision as Decision};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
+require_once dirname(__DIR__).'/Support/ToolLedgerReplay.php';
 
 if (PHP_SAPI!=='cli') exit(1);
 
@@ -253,7 +254,7 @@ final class ContractScenario
                 $read=['id'=>'r','name'=>'read','input'=>[]];
                 $calls=match($fault){'mixed'=>[$write,$read],'pending'=>[$read,$write],default=>[$write,['id'=>'again']+$write]};
                 $turns=[['calls'=>$calls],['calls'=>[],'text'=>'end']];
-                $answer=AgentRuntime::runTools($tools,static function()use(&$turns){return array_shift($turns);},
+                $answer=replayToolBatches($tools,$turns,
                     static fn()=>null,static fn()=>null);
                 checkCase($fault==='duplicate'?($writes===1&&!$reads):(!$writes&&$reads===1),'effect count');
                 checkCase(($answer==='')===($fault==='pending'),'pending did not yield');

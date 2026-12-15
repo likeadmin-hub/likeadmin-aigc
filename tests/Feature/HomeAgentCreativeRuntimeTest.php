@@ -43,7 +43,7 @@ function callCreative(string $name,string $id,array $payload): array
     return ['type'=>'function','id'=>$id,'function'=>['name'=>$name,'arguments'=>json_encode(['payload'=>$payload])]];
 }
 
-foreach (['legacy','neuron'] as $engine) {
+foreach (['compatibility','neuron'] as $engine) {
     $writes=$round=$seals=0;
     $schema=['type'=>'object','properties'=>['title'=>['type'=>'string']],'required'=>['title']];
     $save=new AgentFunctionTool('plan_creation','save',$schema,static function(array $args) use (&$writes) {

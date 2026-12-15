@@ -1,11 +1,12 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\agent\{AgentRuntime,TaskPlanner,TurnDecision};
+use app\common\service\agent\{TaskPlanner,TurnDecision};
 use app\common\service\app\aigc_llm\agent\{AgentToolSession,AgentFunctionTool,MarketNeuronProvider};
 use NeuronAI\Chat\Messages\UserMessage;
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
+require_once dirname(__DIR__).'/Support/ToolLedgerReplay.php';
 
 function expectChain(bool $ok): void
 {
@@ -40,16 +41,16 @@ $writes=0;$registry=['write'=>['read'=>false,'limit'=>3,'invoke'=>static functio
 $write=['name'=>'write','id'=>'c1','input'=>[]];
 $noop=static fn()=>null;
 foreach ([$write,['id'=>'c2','name'=>'forged']+$write] as $other) {
-    rejectChain(fn()=>AgentRuntime::runTools($registry,fn()=>['calls'=>[$write,$other]],$noop,$noop));
+    rejectChain(fn()=>replayToolBatches($registry,[['calls'=>[$write,$other]]],$noop,$noop));
 }
 $registry['read']=['read'=>true,'limit'=>1,'invoke'=>static fn()=>['pending'=>true]];
 $batch=[['id'=>'c0','name'=>'read','input'=>[]],$write];
-expectChain(AgentRuntime::runTools($registry,fn()=>['calls'=>$batch],$noop,$noop)==='');
-expectChain(AgentRuntime::runTools($registry,fn()=>['calls'=>array_reverse($batch)],$noop,$noop)==='');
+expectChain(replayToolBatches($registry,[['calls'=>$batch]],$noop,$noop)==='');
+expectChain(replayToolBatches($registry,[['calls'=>array_reverse($batch)]],$noop,$noop)==='');
 expectChain($writes===0);
 $registry['read']['invoke']=static fn()=>['result'=>'evidence'];
 $turns=[['calls'=>array_reverse($batch)],['calls'=>[],'text'=>'reconsidered']];
-$answer=AgentRuntime::runTools($registry,static function()use(&$turns){return array_shift($turns);},
+$answer=replayToolBatches($registry,$turns,
     static function($results){expectChain(isset($results['c1']['error'])&&$results['c0']['result']==='evidence');},$noop);
 expectChain($answer==='reconsidered'&&$writes===0);
 

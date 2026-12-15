@@ -39,40 +39,6 @@ final class AgentRuntime
         return $choice;
     }
 
-    /**
-     * Model and tools exchange correlated receipts through a transport adapter.
-     * The application controls registration, metering and the atomic seal before
-     * a write. Pending readers yield to their durable worker without inventing
-     * a completion message or consuming another inference.
-     *
-     * @param array<string,array{limit:int,read:bool,invoke:callable,reusable?:bool,validate?:callable,finish?:?callable}> $tools
-     * @param callable():array $model Returns text and a list of id/name/input calls.
-     * @param callable(array):void $observe Appends one complete batch of receipts.
-     * @param callable(bool):void $checkpoint Throws on cancellation or a newer goal.
-     */
-    public static function runTools(array $tools,callable $model,callable $observe,callable $checkpoint): string
-    {
-        $ledger = new ToolCallLedger($tools);
-        for ($round=0; $round<24; $round++) {
-            $checkpoint(false);
-            $turn = $model();
-            if (!is_array($turn['calls']??null)) {
-                throw new InvalidArgumentException('本次模型返回不完整，已停止后续操作。');
-            }
-            if (!$turn['calls']) {
-                if (!is_string($turn['text']??null) || (trim($turn['text'])==='' && !$ledger->hasEffect())) {
-                    throw new InvalidArgumentException('未收到有效的正式回复，已停止后续操作。');
-                }
-                $checkpoint(true);
-                return $turn['text'];
-            }
-            $receipts=$ledger->step($turn['calls'],$checkpoint);
-            if (is_string($receipts)) return $receipts;
-            $observe($receipts);
-        }
-        throw new InvalidArgumentException('本轮已达到执行上限，请缩小处理范围后继续。');
-    }
-
     public function owner(string $stage): ?string
     {
         return $this->routes[$stage]['agent']??null;

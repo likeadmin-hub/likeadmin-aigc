@@ -37,7 +37,16 @@ final class ToolCallLedger
         return $this->wrote;
     }
 
-    /** Both engines share exactly the same effect gate. A string is terminal,
+    public function finishReply(mixed $text, callable $checkpoint): string
+    {
+        if (!is_string($text) || (trim($text)==='' && !$this->hasEffect())) {
+            throw new InvalidArgumentException('未收到有效的正式回复，已停止后续操作。');
+        }
+        $checkpoint(true);
+        return $text;
+    }
+
+    /** A string is terminal,
      * including an empty one when the long reader owns the next step. */
     public function step(array $calls, callable $checkpoint): array|string
     {

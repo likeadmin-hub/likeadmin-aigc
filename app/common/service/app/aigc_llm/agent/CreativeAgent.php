@@ -31,10 +31,6 @@ final class CreativeAgent extends Agent
         $state=$agent->setThreadId($thread)->setAiProvider($provider)->setInstructions($instructions)
             ->setTools($tools)->setContextWindow(PHP_INT_MAX)->chat($messages);
         $text=(string)$state->getMessage()?->getContent();
-        if (!$state->get('creative.finished',false)) {
-            if (trim($text)==='' && !$ledger->hasEffect()) throw new \InvalidArgumentException('未收到有效的正式回复，已停止后续操作。');
-            $checkpoint(true);
-        }
-        return $text;
+        return $state->get('creative.finished',false) ? $text : $ledger->finishReply($text,$checkpoint);
     }
 }

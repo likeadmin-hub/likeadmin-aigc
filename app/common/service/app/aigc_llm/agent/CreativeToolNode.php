@@ -18,6 +18,14 @@ final class CreativeToolNode extends Node implements AgentNodeInterface
 {
     public function __construct(private ToolCallLedger $ledger, private \Closure $checkpoint) {}
 
+    private function guard(bool $seal): void
+    {
+        // Renew the SDK's own workflow lease. Only the business checkpoint
+        // below can validate worker ownership and seal an authorized write.
+        $this->heartbeat();
+        ($this->checkpoint)($seal);
+    }
+
     public function __invoke(ToolCallEvent $event, AgentState $state): AIInferenceEvent|AgentOutputEvent
     {
         $calls=$event->toolCallMessage->getToolCalls();
@@ -26,7 +34,7 @@ final class CreativeToolNode extends Node implements AgentNodeInterface
         $state->set('creative.round',$round);
         $receipts=$this->ledger->step(array_map(static fn(ToolCall $call): array=>[
             'id'=>$call->getCallId(),'name'=>$call->getName(),'input'=>$call->getInputs(),
-        ],$calls),$this->checkpoint);
+        ],$calls),$this->guard(...));
         if (is_string($receipts)) {
             $state->set('creative.finished',true);
             $state->setResponse(new ProviderResponse(new AssistantMessage($receipts)));
@@ -36,7 +44,7 @@ final class CreativeToolNode extends Node implements AgentNodeInterface
             $receipt=$receipts[$call->getCallId()];
             $call->setResult($receipt['result']??ToolOutput::error($receipt['error']));
         }
-        ($this->checkpoint)(false);
+        $this->guard(false);
         $state->request->messages=[$event->toolCallMessage,new ToolResultMessage($calls)];
         return AIInferenceEvent::fromRequest($state->request);
     }

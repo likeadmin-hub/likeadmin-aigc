@@ -1480,9 +1480,8 @@ final class AgentExecutionService
                 self::checkpoint($run);
                 if (AgentGuidance::handoff($run,$seal)) throw new AgentPlanRequeued();
             };
-            $final=$creative
-                ? CreativeAgent::respond('home:'.$run['tenant_id'].':'.$run['user_id'].':'.$run['id'],$provider,$instructions,$tools,$messages,$checkpoint)
-                : AgentToolSession::run($provider,$instructions,$tools,$messages,$checkpoint);
+            $final=CreativeAgent::respond('home:'.$run['tenant_id'].':'.$run['user_id'].':'.$run['id'],
+                $provider,$instructions,$tools,$messages,$checkpoint);
         } else {
             $agent=(new Agent())->setThreadId('home:'.$run['tenant_id'].':'.$run['user_id'].':'.$run['id'])->setAiProvider($provider)->setInstructions($instructions)->setTools($tools)->setContextWindow(PHP_INT_MAX);
             $state=$agent->chat($messages);
