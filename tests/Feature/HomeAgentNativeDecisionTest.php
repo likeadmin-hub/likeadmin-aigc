@@ -142,6 +142,11 @@ foreach ([['quality'=>'1k'],['quantity'=>'1'],['quantity'=>99],['ratio'=>'9:16']
     ['reference_images'=>['private']],['prompt'=>[]],['prompt'=>null]] as $bad) {
     $invalids[]=$result([$call('draft_aigc_image',array_replace_recursive($valid,['parameters'=>$bad]))]);
 }
+foreach (['length','max_tokens','max_output_tokens','incomplete','content_filter','tool_calls'] as $stop) {
+    $selection=['content'=>'{"action":"reply","text":"seems complete"}','finish_reason'=>$stop];
+    refuseNative(fn()=>AgentRuntime::decide($menu,fn()=>$selection,$show,$noEdit),'unverified JSON completion: '.$stop);
+    refuseNative(fn()=>$native->decode($menu,$selection),'unverified text completion: '.$stop);
+}
 foreach ($invalids as $i=>$bad) refuseNative(fn()=>$native->decode($menu,$bad),'bad action passed: '.$i);
 foreach ([false,true] as $edit) {
     $reply=AgentRuntime::decide($menu,fn()=>$result([$image]),$show,static fn($seal)=>$edit===$seal,null,$native);

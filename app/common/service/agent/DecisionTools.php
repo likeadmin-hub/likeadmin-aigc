@@ -49,8 +49,23 @@ final class DecisionTools
         return TurnDecision::activityFor($this->bindings[$name]['action']??'');
     }
 
+    /** Even syntactically valid arguments are provisional if the provider
+     * stopped at an output cap. Never repair or re-send a billed response. */
+    public static function requireComplete(array $result): void
+    {
+        $reason=$result['finish_reason']??'';
+        if (in_array($reason,['length','max_tokens','max_output_tokens'],true)) {
+            throw new InvalidArgumentException('模型回复达到输出上限，本次回复不完整。请缩短要求或分段继续。');
+        }
+        if (!in_array($reason,['','stop','end_turn','stop_sequence','completed','tool_calls','tool_use'],true)
+            || (in_array($reason,['tool_calls','tool_use'],true) && empty($result['tool_calls']))) {
+            throw new InvalidArgumentException('模型没有完整返回本次结果，请核对后再继续。');
+        }
+    }
+
     public function decode(TurnDecision $menu, array $result): array
     {
+        self::requireComplete($result);
         $calls = $result['tool_calls'] ?? [];
         $reason = $result['finish_reason'] ?? '';
         if (!is_array($calls) || !array_is_list($calls) || count($calls)>1) throw self::invalid();

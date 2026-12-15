@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use Generator;
+use app\common\service\agent\DecisionTools;
 use NeuronAI\Providers\{AIProviderInterface, ProviderResponse};
 use NeuronAI\HttpClient\HttpClientInterface;
 use NeuronAI\Chat\Messages\{Message, SystemMessage, AssistantMessage, ToolCallMessage, ToolResultMessage, Usage};
@@ -93,6 +94,7 @@ final class MarketNeuronProvider implements AIProviderInterface
     /** Reasoning-only tool turns are valid, but reasoning is never reply text. */
     public static function visibleResult(array $result): array
     {
+        DecisionTools::requireComplete($result);
         if (($result['content_source'] ?? 'content') === 'reasoning') {
             $result['content'] = '';
             if (empty($result['tool_calls'])) {

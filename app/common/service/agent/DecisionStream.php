@@ -99,6 +99,7 @@ final class DecisionStream implements ModelToolObserver
                 }
                 $choice = $this->native->decode($this->menu,$result);
             } else {
+                DecisionTools::requireComplete($result);
                 if (!empty($result['tool_calls']) || ($result['content_source']??'content')!=='content'
                     || !is_string($result['content']??null)) {
                     throw new \InvalidArgumentException('未收到有效的正式回复，没有执行操作。');

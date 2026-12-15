@@ -154,6 +154,19 @@ try {
     ScriptedTurn::$next[]=$video;
     $preview=workTurn($limited,'awaiting_confirmation');
     demand($preview['can_confirm']===false,'a preview offered to charge for media');
+    demand(str_contains(end(ScriptedTurn::$calls)['system_prompt'],'本轮有输出限额')===$creative
+        && !str_contains($request['system_prompt'],'本轮有输出限额'),'limited prompt escaped the pilot boundary');
+    if ($creative) {
+        $short=submitTurn('请写一份社团活动的文字提纲。',0,['pilot_limit'=>1]);
+        $n=count(ScriptedTurn::$calls);
+        ScriptedTurn::$next[]=static function($run,$params,$listen){
+            $listen('delta',['delta'=>'一、开场，二、']);
+            return ['finish_reason'=>'length','content'=>'一、开场，二、'];
+        };
+        $truncated=workTurn($short,'failed');
+        demand(count(ScriptedTurn::$calls)===$n+1 && empty($truncated['steps'])
+            && $truncated['reply']==='' && str_contains($truncated['error'],'输出上限'),'cut-off text was accepted or retried');
+    }
     try {
         E::confirm(1,1,$limited,$preview['approval_hash']);
         throw new RuntimeException('limited plan was submitted');

@@ -1132,6 +1132,11 @@ final class AgentExecutionService
                 AgentReplyService::publish($run,AgentReplyService::append($stageText,$text));
                 throw $e;
             }
+            $usage[]=['consumption_id'=>$result['consumption_id']??0,'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
+            AgentStore::event($run,'model.completed',['tool_names'=>array_values(array_map(static fn($call)=>(string)($call['function']['name']??''),(array)($result['tool_calls']??[])))]);
+            AigcLlmMessage::where('id',$run['message_id'])->where('tenant_id',$run['tenant_id'])->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
+            // Account for discarded replies before releasing the lease. Never execute obsolete tool calls.
+            if (AgentGuidance::handoff($run,!AgentPilot::active(AgentStore::json($run['preferences'])))) throw new AgentPlanRequeued();
             // Preserve streamed content and final replies. Tool activity has its own UI.
             // The shared transport may substitute reasoning when a tool turn has
             // no final text. Strip that fallback before persisting any snapshot.
@@ -1139,11 +1144,6 @@ final class AgentExecutionService
             $body=(string)($result['content']??'');
             if($text!==''&&str_starts_with($text,$body))$body=$text;
             elseif($text!==''&&!str_starts_with($body,$text))$body=AgentReplyService::append($text,$body);
-            $usage[]=['consumption_id'=>$result['consumption_id']??0,'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
-            AgentStore::event($run,'model.completed',['tool_names'=>array_values(array_map(static fn($call)=>(string)($call['function']['name']??''),(array)($result['tool_calls']??[])))]);
-            AigcLlmMessage::where('id',$run['message_id'])->where('tenant_id',$run['tenant_id'])->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
-            // Account for discarded replies before releasing the lease. Never execute obsolete tool calls.
-            if (AgentGuidance::handoff($run,!AgentPilot::active(AgentStore::json($run['preferences'])))) throw new AgentPlanRequeued();
             if($creative&&!empty($result['tool_calls'])) {
                 // A model preamble must not survive as evidence of delivery.
                 if ($last>0.) AgentReplyService::publish($run,$beforeTurn);

@@ -382,12 +382,17 @@ EDIT;
         }
         $messages=self::messages($context,$this->input);
         $schemas=$this->functions?->schemas()??[];
-        MarketNeuronProvider::fitContext($messages,$this->instructions,$schemas,$budget);
+        $instructions=$this->instructions;
+        if (AgentPilot::creative($prefs) && isset($prefs['_pilot_limit'])) {
+            // Count this before context fitting, hashing the recovery request and reserving its cost.
+            $instructions.="\n本轮有输出限额。先给完整精简版，正文尽量在 350 字以内，逐项覆盖要求，检查末句完整。不复述问题，不附加推销或追问。只给文字方案时说明尚未提交制作，不声称有确认卡或整次对话免费。";
+        }
+        MarketNeuronProvider::fitContext($messages,$instructions,$schemas,$budget);
         $wire=$this->functions ? ($schemas?['tools'=>$schemas,'tool_choice'=>$this->functions->requiresChoice?'required':'auto']
             :['_require_final_content'=>true])
             : ['response_format'=>['type'=>'json_object'],'_require_final_content'=>true];
         return [
-            'content'=>$run['content'],'messages'=>$messages,'system_prompt'=>$this->instructions,
+            'content'=>$run['content'],'messages'=>$messages,'system_prompt'=>$instructions,
             'model_selection'=>$prefs['models']['text'],
             'app_code'=>AgentWorkspaceScope::app(),'source_app_code'=>AgentWorkspaceScope::app(),
             'business_table'=>'aigc_llm_agent_run','business_id'=>$run['id'],'action_code'=>'agent_chat',
