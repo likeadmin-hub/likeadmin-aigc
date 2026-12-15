@@ -37,15 +37,42 @@ php tests/agent-v2/blind-test.php
 | 14 | 文字任务入账前再次核对修改与取消。有完整资料、无待确认旧方案且不能直接提交时，通用对话的原生模型可以随 Word 返回一个待确认的媒体方案 | 分别核对模型调用、文档回执、方案与实际生成 |
 | 15 | 对已选参数同时展示可选范围，区分生成偏好与模型支持的规格。参数仍由执行端绑定 | 回退到 14 可恢复原来的工具描述 |
 | 16 | 通用对话按本轮可用能力处理交付和演示方案，保留既有待确认方案动作 | 新版的回退基线 |
-| 17 | PC 试点默认。支持创作方法、直接回答插问和带工具的 Neuron 对话 | 核对直接回答、方案、后续阶段及扣费边界 |
+| 17 | 保留创作方法、直接回答插问和带工具的 Neuron 对话 | 用作旧版创作协议的回退版本 |
+| 18 | PC 试点默认。任务清单、工具依赖、技能快照、项目版本、本轮限额和交付核验 | 核对未完成项、续做、核价、文件证据和权限 |
 
-配置在受理时写入运行记录。回退创作试点时将 agent_engine.decision_version 设为 16。确认接收请求的服务已重载配置，并核对新运行的版本和技能菜单。保留在途执行者、步骤、账务、回执和作品，不能把旧运行复制成新请求。
+配置在受理时写入运行记录。回退新版任务协议时将 `agent_engine.decision_version` 设为 17。需要停用创作方法时再回退到 16。确认接收请求的服务和常驻工作进程已重载配置，并核对新运行的版本和技能菜单。保留在途执行者、步骤、账务、回执和作品，不能把旧运行复制成新请求。
 
 ### 创作试点验收
 
-只给试点租户的 PC 主对话返回可选的 creative_skills 列表。输入框开头的 /product-launch、/brand-kit、/storyboard 用于指定当前请求的创作方法。方法没有独立执行权限。画布、已选工具和滚动升级中的旧请求继续走各自的原有规则。
+只给试点租户的 PC 主对话返回可选的 creative_skills 列表。输入框开头的 /product-launch、/brand-kit、/storyboard 用于指定当前请求的创作方法。18 还支持 /weekly-report、/brand-pitch 和本租户启用的自定义方法。方法没有独立执行权限。画布、已选工具和滚动升级中的旧请求继续走各自的原有规则。
 
-核对过程时按运行 ID 查 decision.started 和 decision.selected。普通文字、直接方案在首轮处理。需要进一步查资料或使用专业工具时，decision.tools 会列出当轮工具，使用专业方法时带有 skill。工具回执和实际扣费按原有任务记录核对。配置版本 17 与 decision.tools 的事件版本 3 分开记录。
+核对过程时按运行 ID 查 decision.started 和 decision.selected。普通文字、直接方案在首轮处理。需要进一步查资料或使用专业工具时，decision.tools 会列出当轮工具，使用专业方法时带有 skill。工具回执和实际扣费按原有任务记录核对。配置版本与 decision.tools 的事件版本分开记录。
+
+#### 版本 18 的本地验收
+
+先核对[任务协议与回退边界](../../docs/agent-creative-pilot.md)。在已集成的本地 develop、隔离的开发库和具备测试配置的 PHP CLI 环境运行。以下套件会用隔离传输和回滚夹具，不能用于生产。不同版本共用的测试保留无参数入口。
+
+```sh
+set -e
+for test in OriginalScenarios CreativeConversation CreativeFlow Checklist BillingRecovery NativeSequence
+do
+    php "tests/Feature/HomeAgent${test}Test.php"
+    php "tests/Feature/HomeAgent${test}Test.php" v18
+done
+php tests/Feature/HomeAgentNativeSequenceTest.php creative
+for test in Orchestration SkillBook Sequence CreativeProjects ConfigRead CreativeBudget CreativeEstimate ImageReference MediaEvidence
+do
+    php "tests/Feature/HomeAgent${test}Test.php"
+done
+php tests/aigc-ppt/agent-source-layout.php
+php tests/aigc-ppt/agent-turn.php
+```
+
+- `OriginalScenarios` 对照九个入口。首轮建议、无素材追问、可确认提案、待核对和已交付分别断言。固定模型响应只能验证执行边界。
+- `Sequence` 同时运行项目与品牌旅程。核对标志到海报的引用、两条独立文案、只重试失败视频、退款未明时拦截、过期凭据、跨工具文稿来源顺序。
+- `CreativeBudget` 检查禁止推理、单次限额、部分结算和多个报价的总额。已压线、价格无可靠上界和报价变更均需在新提交前处理。
+- `MediaEvidence` 需要 ffmpeg 与 ffprobe。缺少实测的文件必须显示待核实。生成的测试片段用于验证解码和规格，不能代表服务商完成任务。
+- PC 在 web/pc 下运行 Agent 相关的本地 Node 单测，并按本地浏览器脚本说明执行 `tests/agent-project-editions.e2e.mjs` 和 `tests/agent-live-collaboration.e2e.mjs`。回执回放与真实供应商端到端验收分开记录。
 
 | 连续输入 | 验收要点 |
 |---|---|
