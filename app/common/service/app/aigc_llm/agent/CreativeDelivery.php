@@ -3,21 +3,29 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{AgentPilot,CreativeOrder};
+use app\common\service\agent\{AgentPilot,CreativeAccess,CreativeOrder,TurnInput};
 
 /** A user-owned checklist, separate from the model's proposed roadmap.
  * Contains known nouns and counts only, never permission or source material. */
 final class CreativeDelivery
 {
-    public static function targets(string $content): array
+    public static function targets(string $content,bool $extended=false): array
     {
-        return CreativeOrder::requested(substr($content,strlen(CreativeSkills::methodPrefix($content))));
+        return CreativeOrder::requested(substr($content,strlen(CreativeSkills::methodPrefix($content))),$extended);
     }
 
     public static function capture(array &$prefs,string $content): void
     {
         if (!AgentPilot::creative($prefs)) return;
-        $prefs['_deliverables']=self::targets($content);
+        $extended=AgentPilot::orchestrated($prefs);
+        $prefs['_deliverables']=self::targets($content,$extended);
+        if ($extended) {
+            $policy=CreativeAccess::policy(TurnInput::fromEvents($content,null,''),false,false,'',false);
+            // A request for advice, options or a draft is fulfilled without production.
+            $prefs['_requires_receipt']=!$policy->readOnly && !$policy->draftOnly
+                && !preg_match('/[?？]|方案|报价|估价|大纲|提纲|先看|先给|先聊|确认后|选定后|不要.{0,6}(?:生成|制作)|\b(?:price|draft|outline|advice|before approval)\b/iu',$content)
+                && (bool)array_filter($prefs['_deliverables'],static fn($item)=>$item['tool']!=='text');
+        }
     }
 
     /** Apply accepted edits only. A specification-only edit keeps the
@@ -26,7 +34,7 @@ final class CreativeDelivery
     {
         if (!AgentPilot::creative($prefs)) return;
         $prior=$prefs['_deliverables']??self::targets($content);
-        $changes=self::targets($edit);
+        $changes=self::targets($edit,AgentPilot::orchestrated($prefs));
         $remaining=[];
         foreach ($prior as $item) {
             $label=preg_quote($item['label'],'/');
@@ -92,17 +100,33 @@ final class CreativeDelivery
 
     /** Only scoped, registered results can fulfill a file request. Do not
      * count a model promise, an earlier project asset or a retry twice. */
-    public static function review(array $run,array $prefs,?array $delivery,array $documents,array $views,array $steps): ?array
+    public static function review(array $run,array $prefs,?array $delivery,array $documents,array $views,array $steps,?array $studio=null): ?array
     {
         if (!AgentPilot::creative($prefs)) return $delivery;
         $sequence=$prefs['_sequence']??[];
         $waiting=($sequence['state']??'')==='needs_input';
         $writing=$prefs['_delivered_writing']??[];
-        if (!$delivery && !$waiting && !$writing) return null;
+        $extended=AgentPilot::orchestrated($prefs);
+        if (!$delivery && !$waiting && !$writing && !$studio
+            && (!$extended || empty($prefs['_requires_receipt']) || $run['status']!=='success')) return null;
         $delivery??=['total'=>0,'completed'=>0,'artifact_ids'=>[],'phase'=>'pending'];
         $items=$prefs['_deliverables']??(empty($prefs['_guided'])?self::targets($run['content']):[]);
         $imageKinds=array_unique(array_column(array_filter($items,static fn($item)=>$item['tool']==='aigc_image'),'kind'));
         $evidence=$seen=$unknown=[];
+        $studioDone=false;
+        if ($studio) {
+            $studioDone=($studio['state']??'')==='delivered' && !empty($studio['revision'])
+                && $studio['revision']===($studio['verified_revision']??null);
+            ++$delivery['total'];
+            if ($studioDone) {
+                ++$delivery['completed'];
+                $evidence['presentation'][]=1;
+            }
+            $delivery['phase']=$delivery['completed']===$delivery['total']?'ready':'pending';
+            if (!in_array('presentation',array_column($items,'tool'),true)) {
+                $items[]=['kind'=>'slides','count'=>1]+CreativeOrder::describe('slides');
+            }
+        }
         foreach ($documents as $id) {
             if ($id>0 && !isset($seen[$id])) {
                 $evidence['document'][]=1;
@@ -141,12 +165,17 @@ final class CreativeDelivery
                 // Two variations of a poster in one job are not proof that
                 // a second, independent cover job has also been delivered.
                 if ($tool==='aigc_image' && count($imageKinds)>1) $tool.=':'.$item['kind'];
-                $received=empty($evidence[$tool])?0:min($item['count'],array_shift($evidence[$tool]));
+                $received=0;
+                do {
+                    if (empty($evidence[$tool])) break;
+                    $received+=min($item['count']-$received,array_shift($evidence[$tool]));
+                } while ($extended && $received<$item['count']);
             }
             $delivery['items'][]=$item+['received'=>$received];
             $missing=$missing || $received<$item['count'];
         }
         if ($waiting) $delivery['phase']='needs_input';
+        elseif ($studio && !$studioDone) $delivery['phase']='pending';
         elseif ($missing && in_array($run['status'],['success','partial_success'],true)) $delivery['phase']='incomplete';
         elseif (($missing || in_array($sequence['state']??'',['planned','continuing'],true)) && $delivery['phase']==='ready') $delivery['phase']='pending';
         return $delivery;

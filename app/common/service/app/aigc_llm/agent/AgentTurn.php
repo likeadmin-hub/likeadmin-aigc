@@ -193,7 +193,7 @@ final class AgentTurn
         return null;
     }
 
-    private static function counts(string $text): array
+    public static function counts(string $text): array
     {
         // Exclude references to a single page, ranges and page numbers. Do not convert an upload count into a purchase.
         $page=null;$image=null;

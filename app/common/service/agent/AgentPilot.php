@@ -48,14 +48,20 @@ final class AgentPilot
             if ($model['protocol']==='openai_responses') $preferences['_tool_rounds']=2;
         }
         $version=(int)($config['decision_version']??11);
-        if (in_array($version,[12,13,14,15,16,17],true)) $preferences['_decision_version']=$version;
+        if (in_array($version,[12,13,14,15,16,17,18],true)) $preferences['_decision_version']=$version;
     }
 
     /** Frozen at admission. Never infer a rollout from a model name or a client flag. */
     public static function creative(array $preferences): bool
     {
         return ($preferences['_task_mode']??'')==='pilot' && empty($preferences['_workspace'])
-            && ($preferences['_decision_version']??0)===17;
+            && in_array($preferences['_decision_version']??0,[17,18],true);
+    }
+
+    /** This version changes the planner schema. Never upgrade a queued run in place. */
+    public static function orchestrated(array $preferences): bool
+    {
+        return self::creative($preferences) && $preferences['_decision_version']===18;
     }
 
     /** A trial may stop at the remaining hundredth of a point. Never

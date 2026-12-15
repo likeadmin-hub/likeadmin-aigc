@@ -11,7 +11,18 @@ namespace app\common\service\app\aigc_llm\agent {
    foreach($params['reference_images']??[] as $id)\app\common\service\open_platform\OpenAssets::detail((int)$run['tenant_id'],(int)$run['user_id'],$id);
    return ['run_id'=>$run['id'],'capability'=>['code'=>$code,'name'=>$code,'version'=>'fixture'],'params'=>$params+['model_id'=>AgentStore::json($run['preferences'])['models'][self::TYPES[$code]]],'inputs'=>$params,'quote'=>['user'=>$code==='aigc_image'?30:80,'snapshot'=>[]]];
   }
-  public static function submit(array $p):array{self::$submits[]=$p;return ['task_id'=>$p['step_id'],'status'=>'running'];}
+  public static bool $library=false;
+  public static function submit(array $p):array{
+   self::$submits[]=$p;
+   $id=$p['step_id'];
+   if (self::$library && $p['capability']['code']==='aigc_image') {
+    $owner=['tenant_id'=>1,'user_id'=>1,'create_time'=>time()];
+    $id=\think\facade\Db::name('aigc_image_task')->insertGetId($owner+['status'=>'success','prompt'=>'offline studio fixture','quantity'=>1,'ratio'=>'1:1','quality'=>'1k']);
+    \think\facade\Db::name('aigc_image_result')->insert($owner+['task_id'=>$id,'image_uri'=>'uploads/sequence-fixture-'.$p['run_id'].'-'.$id.'.png',
+     'storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']);
+   }
+   return ['task_id'=>$id,'status'=>'running'];
+  }
   public static function query(array $run,string $code,int $id):array{
    $field=$code==='aigc_image'?'image_uri':'video_uri';
    return (self::$refunded?['billing_status'=>'refunded']:[])+['status'=>self::$outcome==='empty'?'success':self::$outcome,'results'=>self::$outcome==='success'?[self::$measured+[$field=>'uploads/sequence-fixture-'.$run['id'].'-'.$id.($code==='aigc_image'?'.png':'.mp4'),'mime'=>$code==='aigc_image'?'image/png':'video/mp4','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]:[]];
@@ -324,6 +335,7 @@ namespace {
   check($balances()===$before,'Offline sequence changed balance');
   (require dirname(__DIR__).'/Support/HomeAgentAcceptanceCases.php')($fixture,$work);
   (require dirname(__DIR__).'/Support/HomeAgentBrandJourney.php')($fixture,$work);
+  (require dirname(__DIR__).'/Support/HomeAgentStudioJourney.php')($fixture,$work);
   echo "Home Agent sequence passed: real Neuron/DB, owned output handoff, ask/auto/retired budget, stale approval, recovery, cancellation, failure, empty result, clarification, limits and isolation; provider adapters mocked\n";
  }finally{Db::rollback();}
  check($balances()===$before,'Rollback failed');

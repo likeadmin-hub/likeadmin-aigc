@@ -29,7 +29,7 @@ final class CreativeSkills
     public static function catalogue(int $tenant): array
     {
         if (AgentWorkspaceScope::app()!=='aigc_llm' || AgentPilot::mode($tenant)!=='pilot'
-            || (int)config('agent_engine.decision_version')!==17) return [];
+            || !in_array((int)config('agent_engine.decision_version'),[17,18],true)) return [];
         $rows=[];
         foreach (self::METHODS as $id=>$method) {
             $rows[]=['id'=>$id,'name'=>$method['name'],'description'=>$method['description']];

@@ -23,6 +23,7 @@ final class TurnPolicy
         public readonly ?string $stageClause = null,
         private readonly string $methodPrefix = '',
         public readonly array $targets = [],
+        public readonly bool $extended = false,
     ) {}
 
     public function offers(string $tool): bool

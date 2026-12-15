@@ -75,8 +75,9 @@ final class CreativeOrder
 
     /** Display targets, never executable parameters. A list may share a
      * verb. It is deliberately more permissive than the spending gate. */
-    public static function requested(string $text): array
+    public static function requested(string $text,bool $extended=false): array
     {
+        if ($extended) return self::checklist($text);
         $items=[];
         foreach (CreativeAccess::clauses($text) as $clause) {
             $parts=preg_split('/(?:以及|和|、|及|并且|还要|并|\h+and\h+)(?=(?:另|再|制作|生成|写|导出|设计|做|取|起|海报|图片|标志|封面|主视觉|视频|配乐|文档|音乐|文案|脚本|logo|[一二两三四五六七八九十\d]|(?:a|an)\h))/iu',$clause);
@@ -93,6 +94,41 @@ final class CreativeOrder
             }
         }
         return $items;
+    }
+
+    /** The richer noun list is for completeness checks only. Never pass the
+     * expanded wording to order authorization, quotation or execution. */
+    private static function checklist(string $text): array
+    {
+        $items=[];
+        $text=preg_replace('/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|《[^》]*》|\x60[^\x60]*\x60/u',' ',$text);
+        $carry=false;
+        foreach (CreativeAccess::clauses($text) as $clause) {
+            if (preg_match('/或者|二选一|任选|还是|或是|或(?=再|另|一|视频|图片|海报|做)|\b(?:or|either|instead of)\b/iu',$clause)) {
+                $carry=false;
+                continue;
+            }
+            $parts=preg_split('/(?:以及|、|并且|同时|还有|还要|\h+and\h+|(?:和|及|并)(?=[^\s，。]{0,14}(?:图|海报|主视觉|片|视频|音乐|配乐|试衣|文案|脚本|品牌名|封面|配音|文档|标志|logo|ppt|幻灯片|分镜)))/iu',$clause,-1,PREG_SPLIT_NO_EMPTY);
+            foreach ($parts as $i=>$part) {
+                $part=trim($part);
+                if (preg_match('/^(?:请|再|但|也|先|并|我|还)*(?:不|别|无需|禁止|不要|取消|去掉|删掉|仅讨论|只讨论|假设|比如|例如|如果|是否|可以|怎么|如何|能否)|^(?:no|without|do not|if|can you|how)\b/iu',$part)) {
+                    $carry=false;
+                    continue;
+                }
+                $part=preg_replace('/^(?:请|帮我|再|然后|最后|并|同时|还|我)*(?:需要|想要|要|来|补上|补齐|加上|另加|整理成|汇总成|打包成|输出|交付|提供|给我一份|做一份)/u','制作',$part);
+                $item=self::order($part);
+                // “设计品牌 Logo、开业海报、15 秒宣传视频、两条社交文案”
+                // A bare noun can only inherit a preceding explicit order.
+                if (!$item && $carry && mb_strlen($part)<=48
+                    && !preg_match('/用于|沿用|使用|依据|参照|作为|引用|基于|同一|参考|共用|没有|需要确认|素材|资料|来自|中的|已有|保持|沿袭|不|别|取消|(?:from|using|same|with|existing)\b/iu',$part)) {
+                    $item=self::order('制作 '.$part);
+                }
+                $carry=$item!==null && $item['count']>0;
+                if ($carry) $items[]=$item;
+            }
+            if (count($items)>32) break;
+        }
+        return array_slice($items,0,32);
     }
 
     /** Independent copy can ship in the first decision while a dependent

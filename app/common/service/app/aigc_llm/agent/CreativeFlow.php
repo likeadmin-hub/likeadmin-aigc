@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{AgentPilot,CreativeAccess,CreativeOrder,TurnInput};
+use app\common\service\agent\{AgentPilot,CreativeAccess,CreativeOrder,TaskPlanner,TurnInput};
 
 /** A model proposes the order. Only a matching live user request can extend
  * automatic execution to later media steps. No prompt, quote or file ID is carried. */
@@ -11,8 +11,19 @@ final class CreativeFlow
     public const PLAN='从用户最终要拿到的成品倒推步骤，核对受众、用途、数量和规格。优先复用已有作品，统一各步的主体、卖点和风格。用户只给目标且明确要整套成品时，按受众和渠道列出最少必要的交付项，说明默认范围和依赖，先准备首件供确认。推断的收费项不得直接提交。只咨询策划时直接给建议。只缺非关键细节时给出合理默认值。缺必需素材时只问阻塞当前一步的问题。多项交付拆成首件和最多三个后续阶段，一次排完。给每步写清产物、规格和继承要求。requires 为所需前序作品序号（首件为 1），默认仅依赖前一步。比如海报、据海报写 Word、再用海报做视频，两个后续步骤均填 [1]。不重复生成已有素材，不为普通文字强加文档或媒体。任务完成以实际作品为准，已有的保留，只说明缺项和下一步。';
     public const REVISE='调整后续时保留已完成的编号。current_number 是本步编号，then 中的 requires 引用 roadmap 中前序作品编号，不能用文件标识。更换步骤后核对后续引用。';
 
-    public static function dependencySchema(): array
+    public static function instructions(bool $extended): string
     {
+        if (!$extended) return self::PLAN;
+        return str_replace('最多三个后续阶段','最多七个后续阶段',self::PLAN)
+            .'不依赖前序作品时明确填 requires: []。多个环节共用一张图时分别引用同一步。'
+            .'演示文稿可作为最后一步 presentation，引用要放进文稿的图片和文档编号，另有报价和用户确认。视频不能作为图片。';
+    }
+
+    public static function dependencySchema(bool $extended=false): array
+    {
+        if ($extended) return ['type'=>'array','maxItems'=>\app\common\service\agent\TaskPlanner::MAX_STAGES-1,
+            'items'=>['type'=>'integer','minimum'=>1,'maximum'=>\app\common\service\agent\TaskPlanner::MAX_STAGES-1],
+            'description'=>'依赖的前序作品编号，从 1 起。无依赖用空数组，省略表示上一步。'];
         return ['type'=>'array','minItems'=>1,'maxItems'=>3,'items'=>['type'=>'integer','enum'=>[1,2,3]],
             'description'=>'依赖的前序作品号，从 1 起。省略表示上一步。不可填素材标识。'];
     }
@@ -28,6 +39,8 @@ final class CreativeFlow
             ||!CreativeAccess::policy(TurnInput::fromEvents($text,null,''),true,false,'',false)->canSubmit()
             ||preg_match('/不|别|勿|禁|仅|只想|了解|咨询|问问|讨论|文案建议|分镜|草案|能否|可以吗|能不能|待定|除非|等我|确认|预览|草稿|方案|建议|报价|预算|假如|假设|若|需要时|视情况|或者|可选|示例|解释|脚本|提示词|[?？]|(?:\b(?:or|draft|after approval|example|not|no|only|maybe)\b)/iu',CreativeAccess::limits($text))) return [];
         $requested=[$first,...array_column($prefs['_sequence']['original'],'tool_code')];
+        // A final studio proposal cannot spend and has a separate quote.
+        if (AgentPilot::orchestrated($prefs) && end($requested)==='presentation') array_pop($requested);
         $counts=array_count_values($requested);
         foreach ($counts as $code=>$n) {
             if ($n>1 && $code!=='aigc_image') return [];
@@ -100,7 +113,7 @@ final class CreativeFlow
     public static function clause(array $run,array $prefs): ?string
     {
         $s=$prefs['_sequence']??[];
-        if (empty($s['scope'])||($s['state']??'')!=='continuing'||empty($s['input_ids'])||empty($s['active'])
+        if (empty($s['scope'])||($s['state']??'')!=='continuing'||!TaskPlanner::started($s)||empty($s['active'])
             ||[...$s['completed'],$s['active'],...$s['pending']]!==$s['original']
             ||!hash_equals($s['scope'],self::fingerprint($run,$prefs))) return null;
         return self::evidence($run,$prefs,$s['first'])[count($s['completed'])+1]??null;
@@ -117,6 +130,20 @@ final class CreativeFlow
         foreach ($stages as $i=>$stage) {
             $roadmap[]=['number'=>$i+1,'tool'=>$stage['tool_code'],'title'=>$stage['title'],
                 'requires'=>$stage['requires']??($i?[$i]:[])];
+        }
+        if (AgentPilot::orchestrated($prefs)) {
+            $progress=TaskPlanner::progress($state);
+            foreach ($roadmap as $i=>&$node) {
+                $number=$node['number'];
+                $node['artifact_ids']=array_values($state['receipts'][$number]??[]);
+                $node['state']=match (true) {
+                    $number<=$progress['completed']=>'completed',
+                    $number!==$progress['current']=>'waiting',
+                    in_array($state['state'],['studio','needs_input'],true)=>$state['state'],
+                    default=>$run['status']??'queued',
+                };
+            }
+            unset($node);
         }
         return ['roadmap'=>$roadmap];
     }

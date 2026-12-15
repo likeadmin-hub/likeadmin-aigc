@@ -65,7 +65,7 @@ CHECKS;
             if ($policy->revising) {
                 $lines[]='按 changes 调整未完成阶段。换工具以 replace 引用更换要求。明确改动后续时才填 then，清空时传空数组。'.CreativeFlow::REVISE;
             } elseif (!empty($menu['then'])) {
-                $lines[]=CreativeFlow::PLAN.'把后续安排写在首件的 then 里，不提前执行。';
+                $lines[]=CreativeFlow::instructions($policy->extended).'把后续安排写在首件的 then 里，不提前执行。';
             }
             if ($decision->pairedPreview) $lines[]='同时要 Word 和一份有足够资料的媒体预览时，用 save_document.preview，与 then 二选一。';
             if (isset($decision->proposals['presentation'])) $lines[]=AgentPresentation::proposalInstructions();
@@ -88,7 +88,7 @@ CHECKS;
             $lines[]='按需要查工具和规格，读取结果后再动手。只使用已授权的素材标识。要求复用原图时保留引用，不要只用文字替代。选错素材会影响交付时才澄清。';
             $lines[]='媒体用 plan_creation，文档用 create_document，演示文稿用 prepare_presentation，仅可使用本轮实际提供的工具。先核对回执再答复，失败说清已完成和受阻的部分，不重复已成功的操作。';
             if (!$policy->draftOnly && !$turn && $policy->stage==='') {
-                $lines[]=CreativeFlow::PLAN.'需要按结果继续时先用 plan_creation_followups 记录依赖，再准备当前一步。未来素材不能猜测或提前提交。';
+                $lines[]=CreativeFlow::instructions($policy->extended).'需要按结果继续时先用 plan_creation_followups 记录依赖，再准备当前一步。未来素材不能猜测或提前提交。';
             }
         }
         if ($tenant!=='') $lines[]='租户创作要求。'.$tenant;

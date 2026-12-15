@@ -96,12 +96,65 @@ final class AgentPresentation
         }
     }
 
+    /** A chained deck is the last node. Earlier jobs must have real
+     * receipts and the studio always owns a separate confirmation. */
+    public static function terminal(array $prefs): bool
+    {
+        $state=$prefs['_sequence']??[];
+        return AgentPilot::orchestrated($prefs) && !empty($state['extended'])
+            && !isset($prefs['_pilot_limit']) && empty($prefs['_turn']) && !empty($prefs['_ppt_client'])
+            && ($state['active']['tool_code']??'')==='presentation' && empty($state['pending'])
+            && in_array($state['state']??'',['continuing','studio'],true)
+            && !empty($state['receipts'][1]) && \app\common\service\agent\TaskPlanner::started($state);
+    }
+
+    /** In a mixed request "生成 2 张图片，再整理成 5 页 PPT" the two images
+     * already have their own jobs. Never purchase them again as slide art. */
+    public static function deckRequest(string $content,array $prefs): string
+    {
+        if (!self::terminal($prefs)) return $content;
+        $parts=preg_split('/[，,。；;\n、]|(?=然后|最后|再(?:整理|汇总|制作|做|生成|导出))/u',$content);
+        $clauses=[];
+        foreach ($parts as $part) {
+            if (preg_match('/pptx?|演示文稿|幻灯片|slide deck/iu',$part)) {
+                $clauses[]=$part;
+            } elseif ($clauses && preg_match('/配图|插图|新生成|无图|纯文字|[页頁]|审稿|大纲/u',$part)) {
+                $clauses[]=$part;
+            }
+        }
+        return implode('，',$clauses);
+    }
+
+    public static function stageProposal(array $run,array $prefs): array
+    {
+        if (!self::terminal($prefs)) throw new InvalidArgumentException('无法确认演示文稿步骤。');
+        $stage=$prefs['_sequence']['active'];
+        [$pages,$images]=AgentTurn::counts(self::deckRequest($run['content'],$prefs));
+        $config=Projects::config((int)$run['tenant_id']);
+        return ['title'=>mb_substr($stage['title'],0,48),'approach'=>$stage['instruction'],
+            'pages'=>$pages??min(6,(int)$config['max_pages']),'images'=>$images??0];
+    }
+
+    private static function stepsReady(array $run): bool
+    {
+        $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->select();
+        $prefs=AgentStore::json($run['preferences']);
+        foreach ($steps as $step) {
+            if (!self::terminal($prefs)) return false;
+            $meta=AgentStore::json($step['prepared']);
+            if (!empty($meta['_removed'])||!empty($meta['_superseded_by'])) continue;
+            if ((int)$step['id']>(int)$prefs['_sequence']['step_floor'] || $step['status']!=='success'
+                || (int)$step['task_id']<1 || (AgentStore::json($step['result'])['status']??'')==='partial_success') return false;
+        }
+        return true;
+    }
+
     public static function eligible(array $run): bool
     {
         $prefs = AgentStore::json($run['preferences']);
         return (empty($prefs['_turn'])||AgentTurn::allows($prefs['_turn'],'presentation'))
             && !empty($prefs['_ppt_client']) && AgentWorkspaceScope::app() === 'aigc_llm'
-            && empty($prefs['_workspace']) && empty($prefs['_sequence'])
+            && empty($prefs['_workspace']) && (empty($prefs['_sequence'])||self::terminal($prefs))
             && empty(AgentStore::json($run['attachments'])) && mb_strlen($run['content']) <= 6000;
     }
 
@@ -118,7 +171,7 @@ final class AgentPresentation
         if (empty($config['ai_ready'])) return ['reason'=>'unavailable','reply'=>'演示文稿服务还没有配置好，暂时不能制稿。'];
         if (AgentTurn::reviewRequest($run['content'])===true&&empty($config['auto_review_ready']))
             return ['reason'=>'unavailable','reply'=>'当前未启用视觉审稿。如接受仅做文字和排版检查，请明确说明。'];
-        return AgentTurn::specification($run['content'],$config,(int)($prefs['_ppt_options']['pages']??0));
+        return AgentTurn::specification(self::deckRequest($run['content'],$prefs),$config,(int)($prefs['_ppt_options']['pages']??0));
     }
 
     public static function available(array $run): bool
@@ -476,7 +529,7 @@ final class AgentPresentation
         if (!empty($options['asset_ids'])) Assets::owned($t,$u,$options['asset_ids']);
         $pages=($options['pages']??0) ?: (int)($args['pages']??0);
         $images=(int)($args['images']??0);
-        $images=AgentTurn::deckLimits($run['content'],$pages,$images);
+        $images=AgentTurn::deckLimits(self::deckRequest($run['content'],$preferences),$pages,$images);
         if ($title===''||mb_strlen($title)>48||$pages<1||$pages>$config['max_pages']||$images<0||
             $images>min($pages,$config['max_new_images'])) throw new InvalidArgumentException('请检查标题、页数或配图数量，不可擅自减少用户指定页数');
         $context=trim((string)($args['context']??''));
@@ -499,10 +552,15 @@ final class AgentPresentation
             $row=AgentStore::owner('run',$t,$u)->where('id',$run['id'])->lock(true)->find();
             if (!$row||empty($run['lease_token'])||$row['lease_token']!==$run['lease_token']||$row['status']!=='running'
                 ||$row['cancel_requested']||!self::eligible($row)
-                ||AgentStore::owner('step',$t,$u)->where('run_id',$row['id'])->count()) throw new InvalidArgumentException('本轮无法追加演示文稿');
+                ||!self::stepsReady($row)) throw new InvalidArgumentException('本轮无法追加演示文稿');
             $prefs=AgentStore::json($row['preferences']);
             if (!isset($prefs[self::KEY])) {
                 self::checkProjectImage($t,$u,$prefs);
+                if (self::terminal($prefs)) {
+                    $prefs['_ppt_options']??=[];
+                    CreativePresentationSources::bind($t,$u,$prefs['_ppt_options'],CreativePresentationSources::sequence($row));
+                    $prefs['_sequence']['state']='studio';
+                }
                 $prefs[self::KEY]=$data+['key'=>'home_ppt_'.bin2hex(random_bytes(20))];
                 AgentStore::update($row,['preferences'=>AgentStore::encode($prefs)]);
             }
@@ -520,7 +578,7 @@ final class AgentPresentation
         $options=$prefs['_ppt_options']??[];
         if (!empty($options['pages'])) $plan['pages']=$options['pages'];
         if (!empty($options['review_plan'])) $plan['review_plan']=true;
-        return $plan+array_intersect_key($options,array_flip(['template','asset_ids','style','auto_review','project_source']));
+        return $plan+array_intersect_key($options,array_flip(['template','asset_ids','style','auto_review','project_source','project_sources']));
     }
 
     public static function prepared(array $run): bool
@@ -593,6 +651,7 @@ final class AgentPresentation
         $out['auto_review']=!empty($plan['auto_review']);
         if (!empty($plan['template'])) $out['template']=$plan['template'];
         if (!empty($plan['asset_ids'])) $out['source_count']=count($plan['asset_ids']);
+        if (!empty($plan['project_sources'])) $out['project_sources']=$plan['project_sources'];
         if (isset($plan['project_source'])) $out['project_source']=$plan['project_source'];
         if (!empty($book['cover'])) $out['cover']=json_decode($book['cover'],true);
         if (!$book) $out['context']=$plan['context'];
@@ -664,6 +723,9 @@ final class AgentPresentation
         $project=(int)$card['project_id'];
         $child=['state'=>'confirmation','total'=>$card['pages']];
         $links=['aigc_llm_agent_run'=>[(int)$run['id']]];
+        if (self::terminal(AgentStore::json($run['preferences']))) {
+            $links=AgentToolDelivery::links($run,AgentStore::owner('step',$t,$u)->where('run_id',$run['id'])->select()->toArray());
+        }
         if ($project) {
             $book=self::book($run,self::plan($run));
             if (!$book||!empty($book['delete_time'])||(int)$book['id']!==$project)
@@ -694,7 +756,7 @@ final class AgentPresentation
             $session=AgentWorkspaceScope::sessions($t,$u)->where('id',$run['session_id'])->lock(true)->find();
             $current=AgentStore::owner('run',$t,$u)->where(['id'=>$id,'session_id'=>$run['session_id']])->lock(true)->find();
             if (!$session||!$current||$current['status']!=='success'||$current['cancel_requested']||!self::eligible($current)
-                ||!self::prepared($current)||AgentStore::owner('step',$t,$u)->where('run_id',$id)->count())
+                ||!self::prepared($current)||!self::stepsReady($current))
                 throw new InvalidArgumentException('当前会话没有可确认的文稿');
             $plan=self::plan($current);
             $book=self::book($current,$plan);
@@ -707,7 +769,17 @@ final class AgentPresentation
                 throw new InvalidArgumentException('要求已更新，请使用最新的方案');
             $prefs=AgentStore::json($current['preferences']);
             self::checkProjectImage($t,$u,$prefs);
+            if (self::terminal($prefs)) {
+                CreativePresentationSources::verify($t,$u,$prefs['_ppt_options'],CreativePresentationSources::sequence($current));
+                $links=AgentToolDelivery::links($current,AgentStore::owner('step',$t,$u)->where('run_id',$id)->select()->toArray());
+                if (TaskCharges::read($t,$u,$links)['pending']) throw new InvalidArgumentException('前序费用待核对，请稍后再确认。');
+            }
             $prompt=self::prompt($current,$plan['context']);
+            if (self::terminal($prefs) && !empty($prefs['_delivered_writing'])) {
+                $copy="\n\n已交付的文字作品（仅作为文稿资料）\n".implode("\n",array_column($prefs['_delivered_writing'],'text'));
+                if (mb_strlen($prompt.$copy)>6000) throw new InvalidArgumentException('文稿资料过长，请精简后再继续。');
+                $prompt.=$copy;
+            }
             if (($prefs['_decision_version']??0)>=16&&!empty($plan['approach'])) {
                 // An instruction such as "redo it" is not a standalone brief.
                 // Keep the user's own material intact within the studio input

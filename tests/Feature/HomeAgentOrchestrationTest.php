@@ -1,0 +1,95 @@
+<?php
+declare(strict_types=1);
+
+use app\common\service\agent\{AgentPilot,CreativeAccess,CreativeOrder,PlanRevision,TaskPlanner,TurnInput};
+use app\common\service\app\aigc_llm\agent\{AgentPresentation,AgentTurn,CreativeDelivery,CreativeFlow,CreativeToolRegistry};
+
+require dirname(__DIR__,2).'/vendor/autoload.php';
+function assertOrder(bool $value,string $why): void {
+    if (!$value) throw new RuntimeException($why);
+}
+function rejectOrder(Closure $fn): void {
+    try { $fn(); } catch (InvalidArgumentException) {return;}
+    throw new RuntimeException('Unexpected admission');
+}
+
+$prefs=['_task_mode'=>'pilot','_decision_version'=>18,'_ppt_client'=>true,'mode'=>'auto'];
+assertOrder(AgentPilot::orchestrated($prefs) && !AgentPilot::orchestrated(['_decision_version'=>17]+$prefs)
+    && !AgentPilot::orchestrated(['_workspace'=>['app'=>'aigc_canvas']]+$prefs),'pilot gate');
+$brief='帮我策划一家咖啡店的开业活动，设计品牌 Logo、开业海报、宣传视频、两条社交文案，再整理成一份招商 PPT。';
+foreach ([
+    $brief=>['logo','poster','video','copy','slides'],
+    '帮我想一个品牌名字，再设计一个 Logo，再用 Logo 做一张开业海报，再用海报制作5秒展示视频，另写两条社交文案'=>['name','logo','poster','video','copy'],
+    '我需要一张竖版海报和一条宣传视频以及两条社交文案'=>['poster','video','copy'],
+    '生成两张海报，不要视频，先不做 PPT'=>['poster'],
+    '帮我写一份制作海报的教程'=>[],
+    '做一个海报或者一条视频'=>[],
+    '请给我一个开店建议'=>[],
+    'Create a poster and a video'=>['poster','video'],
+    '只写视频脚本，不要制作视频'=>[],
+    '生成一张视频封面，沿用同一品牌名'=>['cover'],
+] as $text=>$target) {
+    $actual=CreativeOrder::requested($text,true);
+    assertOrder(array_column($actual,'kind')===$target,$text.' '.json_encode($actual,JSON_UNESCAPED_UNICODE));
+}
+CreativeDelivery::capture($prefs,$brief);
+assertOrder($prefs['_deliverables'][3]['count']===2,'two copies');
+$run=['status'=>'success','content'=>$brief,'id'=>1,'tenant_id'=>1,'user_id'=>1,'preferences'=>$prefs];
+$review=CreativeDelivery::review($run,$prefs,null,[],[],[]);
+assertOrder($review['phase']==='incomplete' && array_sum(array_column($review['items'],'received'))===0,'empty claims are not a delivery');
+foreach (['先给我方案，不要生成','不要调用工具','先看报价','我只想咨询'] as $limit) {
+    $copy=$prefs;
+    CreativeDelivery::capture($copy,$brief.$limit);
+    assertOrder(CreativeDelivery::review($run,$copy,null,[],[],[])===null,'premature delivery '. $limit);
+}
+$policy=CreativeAccess::policy(TurnInput::fromEvents($brief,null,''),true,false,'',false,null,'',$prefs['_deliverables'],true);
+assertOrder(!$policy->authorized('制作开业海报','aigc_image') && !$policy->authorized('宣传视频','aigc_video'),'inherited noun authorized spending');
+foreach (['先看方案','不生成','不调用工具','请勿提交任务','这只是举例','如果便宜的话','报价后再说','等我确认'] as $limit) {
+    $policy=CreativeAccess::policy(TurnInput::fromEvents($limit.'，请直接生成一张产品海报',null,''),true,false,'',false,null,'',[],true);
+    assertOrder(!$policy->authorized('请直接生成一张产品海报','aigc_image'),'authority '.$limit);
+}
+echo "PASS shared verbs, five deliverables, independent copy and no expansion of billing authority\n";
+$catalog=CreativeToolRegistry::codes();
+assertOrder(count(array_unique($catalog))===9 && CreativeToolRegistry::direct()===['aigc_image','aigc_video','aigc_music'],'inventory');
+foreach ($catalog as $code) {
+    $row=CreativeToolRegistry::definition($code);
+    assertOrder($row['code']===$code && $row['inputs'] && $row['output'] && $row['action'] && $row['receipt'] && $row['billing'] && $row['retry'],'incomplete adapter');
+}
+rejectOrder(fn()=>CreativeToolRegistry::definition('arbitrary'));
+$stages=[];
+for ($i=2;$i<=8;++$i) {
+    $stages[]=['tool_code'=>$i===8?'presentation':($i===7?'aigc_video':'document'),'title'=>'第'.$i.'项','instruction'=>'使用指定的作品',
+        'requires'=>match($i){2=>[],3=>[1,2],7=>[1],8=>[1,3,6],default=>[$i-1]}];
+}
+$accepted=TaskPlanner::continuations($stages,$catalog,true,1,true);
+rejectOrder(fn()=>TaskPlanner::continuations($stages,$catalog,true));
+rejectOrder(fn()=>TaskPlanner::continuations([...$stages,$stages[1]],$catalog,true,1,true));
+rejectOrder(fn()=>TaskPlanner::continuations([['tool_code'=>'presentation']+$stages[0],$stages[1]],$catalog,true,1,true));
+foreach ([[0],[2],[11],[1,1],['1'],[-1],['file_id'=>1],null,true] as $bad) {
+    rejectOrder(fn()=>TaskPlanner::continuations([['requires'=>$bad]+$stages[0]],$catalog,true,1,true));
+}
+$state=['first'=>'aigc_image','original'=>$accepted,'active'=>null,'completed'=>[],'pending'=>$accepted,'extended'=>true,'receipts'=>[],'state'=>'planned'];
+assertOrder(TaskPlanner::advance($state,[])['state']==='needs_input','unproven output');
+for ($i=1;$i<=7;++$i) {
+    $state=TaskPlanner::advance($state,[100+$i]);
+    $view=CreativeFlow::view($run,$state)['roadmap'];
+    assertOrder(TaskPlanner::progress($state)===['completed'=>$i,'current'=>$i+1,'total'=>8],'progress '.$i);
+    assertOrder($view[$i-1]['state']==='completed' && $view[$i-1]['artifact_ids']===[100+$i],'receipt '.$i);
+    assertOrder($state['input_ids']===array_map(fn($n)=>100+$n,$stages[$i-1]['requires']),'input scope '.$i);
+    if ($i===1) {
+        $edit='停止后续';
+        $stop=PlanRevision::apply(['revision_from'=>strlen($brief)]+$state,$brief.$edit,['action'=>'reply','replace'=>$edit],$catalog);
+        assertOrder(TaskPlanner::progress($stop)['completed']===1 && TaskPlanner::progress($stop)['total']===1,'stop forgot original');
+    }
+}
+$prefs['_sequence']=$state;
+assertOrder(AgentPresentation::terminal($prefs) && !AgentPresentation::terminal(['_pilot_limit'=>1]+$prefs),'terminal authority');
+assertOrder(AgentTurn::counts(AgentPresentation::deckRequest('生成2张图片，然后整理成 5 页 PPT',$prefs))===[5,null],'duplicate artwork');
+assertOrder(AgentTurn::counts(AgentPresentation::deckRequest('生成2张图片，最后做 6 页 PPT，配图 1 张',$prefs))===[6,1],'wrong illustration cap');
+$studio=['state'=>'delivered','revision'=>3,'verified_revision'=>2];
+$review=CreativeDelivery::review($run,$prefs,null,[],[],[],$studio);
+assertOrder($review['phase']==='pending' && !$review['completed'],'stale deck accepted');
+$studio['verified_revision']=3;
+$review=CreativeDelivery::review($run,$prefs,null,[],[],[],$studio);
+assertOrder($review['phase']==='incomplete' && $review['completed']===1 && end($review['items'])['received']===1,'missing works hidden by deck');
+echo "PASS nine registered capabilities, eight-stage graph, independent node, fan-in, stop, separate deck limits and verified revision\n";

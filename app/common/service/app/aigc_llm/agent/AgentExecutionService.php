@@ -186,7 +186,8 @@ final class AgentExecutionService
     /** Only the server registration maps business cards and writes to a domain adapter. */
     private static function taskAdapter(array $run,bool $hasSteps): ?TaskAdapter
     {
-        if ($hasSteps||$run['status']!=='success'||!AgentPilot::active(AgentStore::json($run['preferences']))) return null;
+        $prefs=AgentStore::json($run['preferences']);
+        if (($hasSteps&&!AgentPresentation::terminal($prefs))||$run['status']!=='success'||!AgentPilot::active($prefs)) return null;
         return TaskAdapter::resolve($run,new TaskAdapter(
             'presentation',
             AgentPresentation::prepared(...),
@@ -316,6 +317,20 @@ final class AgentExecutionService
                     else {
                         $out['task']=$view['task'];
                         $out[$adapter->name]=$view['card'];
+                        if (AgentPresentation::terminal($preferences)
+                            || (AgentPilot::orchestrated($preferences) && !empty($preferences['_delivered_writing']))) {
+                            $receipt=AgentToolDelivery::snapshot($documents,$out['steps'],$steps);
+                            $out['task']['delivery']=CreativeDelivery::review($run,$preferences,$receipt,$documents,$out['steps'],$steps,$out['task']);
+                            if ($out['task']['state']==='delivered' && AgentPresentation::terminal($preferences)) {
+                                $out['sequence']['state']='completed';
+                                $out['sequence']['roadmap'][array_key_last($out['sequence']['roadmap'])]['state']='completed';
+                                $out['sequence']['progress']['completed']=$out['sequence']['progress']['total'];
+                                $out['sequence']['progress']['current']=null;
+                                $out['sequence']['completed'][]=$out['sequence']['active'];
+                                $out['sequence']['active']='';
+                                if ($out['task']['delivery']['phase']!=='ready') $out['task']['state']='attention';
+                            }
+                        }
                     }
                 }
                 catch (\Throwable $e) {
@@ -509,7 +524,7 @@ final class AgentExecutionService
         }
         if(isset($prefs['_turn']['quantity'])&&(clone $query)->count())
             throw new \InvalidArgumentException('已按指定总数量准备图片，请勿重复添加');
-        if($query->count()>=8)throw new \InvalidArgumentException('单次方案最多8个创作步骤');
+        if($query->count()>=TaskPlanner::MAX_STAGES)throw new \InvalidArgumentException('单次方案最多8个创作步骤');
         $id=AgentStore::table('step')->insertGetId(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],'run_id'=>$run['id'],'step_key'=>$key,'title'=>mb_substr((string)($input['title']??$prepared['capability']['name']),0,200),'tool_code'=>$code,'prepared'=>AgentStore::encode($prepared),'result'=>'','create_time'=>time(),'update_time'=>time()]);
         AgentStore::event($run,'plan.updated',['step_id'=>$id]);
         return self::planFeedback($run,(int)$id);
@@ -852,6 +867,7 @@ final class AgentExecutionService
                 $block=AgentPresentation::preflight($run,AgentStore::json($run['preferences']));
                 if ($block) throw new \InvalidArgumentException($block['reply']);
                 Db::transaction(static function()use($run,$choice,$floor) {
+                    if (isset($choice['writing'])) CreativeDelivery::record($run,$choice['writing']);
                     AgentPresentation::prepare($run,$choice['parameters']);
                     $saved=self::checkpoint($run);
                     $reply=AgentPresentation::preparedReply($saved);
@@ -1009,6 +1025,13 @@ final class AgentExecutionService
         $visualAssets=!empty($sequence['active'])?AgentSequenceService::outputs($run):$context['focus_assets'];
         if (!empty($sequence['active'])&&array_diff($sequence['input_ids']??[],array_column($visualAssets,'artifact_id'))) {
             self::missingInput($run,$floor);
+            return;
+        }
+        if (AgentPresentation::terminal($preferences) && empty($sequence['revision_from'])) {
+            // The planner already supplied the brief. Turn that intention into
+            // a reviewable studio proposal, never into an approved project.
+            self::applyDecision($run,['action'=>'proposal','tool'=>'presentation',
+                'parameters'=>AgentPresentation::stageProposal($run,$preferences)]);
             return;
         }
         $beforeTurn=$stageText;
@@ -1180,6 +1203,9 @@ final class AgentExecutionService
         }
         $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
         $changes=\app\common\service\agent\PlanRevision::changes($sequence,$run['content']);
+        $extended=AgentPilot::orchestrated($preferences);
+        $futureCodes=$extended && !$sequence && !$turn && !$policy?->readOnly
+            ? CreativeToolRegistry::followups($run) : [];
         $planFields=['tool_code'=>$string('工具编码'),'title'=>$string('面向用户的步骤说明'),
             'parameters'=>['type'=>'object','additionalProperties'=>true]];
         if ($changes!=='') $planFields['replace']=$string('更换当前工具时，逐字引用本阶段用户要求更换的原话');
@@ -1241,18 +1267,29 @@ final class AgentExecutionService
             },12),
             new AgentFunctionTool('set_creation_focus','根据用户明确的选择记录当前正在编辑的素材和目标。话题切换时传空 file_id 清除；多个候选不明确时先询问，不能擅自选择。此操作不会确认或执行收费任务。',$object(['file_id'=>$string('当前会话素材标识，空字符串清除'),'goal'=>$string('用户当前创作目标；不包含推测的任务状态或费用')],['file_id','goal']),function(array $p)use($run,&$loadedImages){self::checkpoint($run);$focus=AgentContextService::focus($run,(string)$p['file_id'],(string)$p['goal']);$loadedImages=array_intersect_key($loadedImages,array_flip($focus['file_ids']));return $focus;}),
             new AgentFunctionTool('find_creation_tools','按创作需求搜索当前可用工具。返回精简能力；使用前再读取具体工具参数。',$object(['query'=>$string('需求关键词')]),function(array $p)use($run){
-                $all=AgentCapabilityCatalog::all((int)$run['tenant_id'],(int)$run['user_id']);$query=trim((string)($p['query']??''));$rows=[];
+                $query=trim((string)($p['query']??''));
+                if (AgentPilot::orchestrated(AgentStore::json($run['preferences']))) return CreativeToolRegistry::search($run,$query);
+                $all=AgentCapabilityCatalog::all((int)$run['tenant_id'],(int)$run['user_id']);$rows=[];
                 $selected=AgentStore::json($run['preferences'])['_turn']??[];
                 if ($selected) $all=array_intersect_key($all,[$selected['output']=>true]);
                 foreach($all as $cap)if($query===''||mb_stripos($cap['name'].' '.$cap['description'].' '.$cap['code'],$query)!==false)$rows[]=array_intersect_key($cap,array_flip(['code','name','description']));
                 return array_slice($rows?:array_map(static fn($cap)=>['code'=>$cap['code'],'name'=>$cap['name']],array_values($all)),0,24);
             }),
             new AgentFunctionTool('describe_creation_tool','读取当前所选模型的创作参数与限制。',$object(['tool_code'=>$string('工具编码')],['tool_code']),static function(array $p)use($run,$turn,$deckKey){
-                $description=AgentCapabilityCatalog::describe($run,(string)$p['tool_code']);
+                $description=AgentPilot::orchestrated(AgentStore::json($run['preferences']))
+                    ? CreativeToolRegistry::describe($run,(string)$p['tool_code'])
+                    : AgentCapabilityCatalog::describe($run,(string)$p['tool_code']);
                 if($turn&&$deckKey&&!AgentTurn::usesSlideReference($turn)&&($source=AgentPresentation::mediaSource($run,$deckKey))) $description['presentation_source']=$source;
                 return $description;
             }),
-            new AgentFunctionTool('plan_creation_followups','用户明确要求先生成再使用结果继续创作时，登记最多3个后续阶段。只登记依赖尚未生成素材的步骤；文字分析和文档可以在当前轮直接完成。登记不授权收费，也不执行。首次规划时一次登记完整后续安排。',$object(['stages'=>['type'=>'array','minItems'=>1,'maxItems'=>3,'items'=>$object(['tool_code'=>$string('首页工具编码或 document'),'title'=>$string('简短步骤标题'),'instruction'=>$string('基于用户要求的交付目标与所需成果，不可编造素材标识')]+($creative?['requires'=>CreativeFlow::dependencySchema()]:[]),['tool_code','title','instruction'])]],['stages']),function(array $p)use($run){self::checkpoint($run);return AgentSequenceService::configure($run,(array)($p['stages']??[]));}),
+            new AgentFunctionTool('plan_creation_followups',
+                $extended?'多项交付先登记完整后续安排。仅记录依赖关系，不授权、不提交。'
+                    :'用户明确要求先生成再使用结果继续创作时，登记最多3个后续阶段。只登记依赖尚未生成素材的步骤；文字分析和文档可以在当前轮直接完成。登记不授权收费，也不执行。首次规划时一次登记完整后续安排。',
+                $object(['stages'=>['type'=>'array','minItems'=>1,'maxItems'=>$extended?TaskPlanner::MAX_STAGES-1:3,
+                    'items'=>$object(['tool_code'=>$string('当前任务可用的工具编码')+($futureCodes?['enum'=>$futureCodes]:[]),
+                        'title'=>$string('简短步骤标题'),'instruction'=>$string('基于用户要求的交付目标与所需成果，不可编造素材标识')]
+                        +($creative?['requires'=>CreativeFlow::dependencySchema($extended)]:[]),['tool_code','title','instruction'])]],['stages']),
+                function(array $p)use($run){self::checkpoint($run);return AgentSequenceService::configure($run,(array)($p['stages']??[]));}),
             new AgentFunctionTool('plan_creation','校验参数、估价并保存一个创作步骤；不会立即提交生成。素材字段使用用户素材 file_id。',
                 $object($planFields,['tool_code','title','parameters']),function(array $p)use($run,$policy){
                     $current=self::checkpoint($run);
@@ -1355,7 +1392,7 @@ final class AgentExecutionService
                     },1);
             }
         }
-        if (empty($sequence['active'])&&AgentPresentation::eligible($run)) {
+        if ((empty($sequence['active'])||AgentPresentation::terminal($preferences))&&AgentPresentation::eligible($run)) {
             $tools[]=AgentPresentation::tool($run,$fresh&&!$boundProposal);
             $options=AgentStore::json($run['preferences'])['_ppt_options']??[];
             if (!empty($options['asset_ids'])) $instructions.="\n用户已提交文稿资料，确认后由文稿工作室读取。不要声称已读资料，不要要求再次上传。用 prepare_presentation 准备方案。";
@@ -1394,11 +1431,13 @@ final class AgentExecutionService
             AgentStore::event($run,'context.initial',['tool_count'=>count($tools)]);
         }
         if (!empty($sequence['active'])) {
-            $write=$sequence['active']['tool_code']==='document'?'create_document':'plan_creation';
+            $write=$extended?CreativeToolRegistry::definition($sequence['active']['tool_code'])['action']
+                :($sequence['active']['tool_code']==='document'?'create_document':'plan_creation');
             $stageTools=['read_session_context','read_long_asset','describe_creation_tool','read_presentation',$write];
             if ($changes!=='') array_push($stageTools,'plan_creation','stop_followups');
             $tools=array_values(array_filter($tools,static fn($tool)=>in_array($tool->getName(),$stageTools,true)));
         }
+        if ($extended && !$futureCodes) $tools=array_values(array_filter($tools,static fn($tool)=>$tool->getName()!=='plan_creation_followups'));
         if ($turn) $tools=array_values(array_filter($tools,static fn($tool)=>AgentTurn::exposes($turn,$tool->getName())));
         if ($preview) {
             // The selected native adapter is known. Validate its real parameters and quote through

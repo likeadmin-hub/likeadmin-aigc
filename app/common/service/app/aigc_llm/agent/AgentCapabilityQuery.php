@@ -66,15 +66,9 @@ final class AgentCapabilityQuery
                 continue;
             }
             try {
-                $model=[];
-                if ($code==='presentation') {
-                    $enabled=AgentPresentation::available($run);
-                } elseif ($code==='document') {
-                    $enabled=true;
-                } else {
-                    $model=$known[$code]??AgentCapabilityCatalog::describe($run,$code)['selected_model']??[];
-                    $enabled=$code==='audio_transcription'||($model&&($model['available']??true)!==false);
-                }
+                $model=in_array($code,['document','presentation'],true)?[]:
+                    ($known[$code]??AgentCapabilityCatalog::describe($run,$code)['selected_model']??[]);
+                $enabled=CreativeToolRegistry::enabled($run,$code,[$code=>$model]);
                 if ($enabled) {
                     $facts['available'][$code]=$label;
                     if (!empty($model['name'])) $facts['models'][$label]=$model['name'];

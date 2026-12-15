@@ -44,7 +44,7 @@ final class AgentDialogueDecision
                 &&!AgentTurn::briefAdvice($latest),$visibleDraft&&!empty($prefs['_prior_plan']),$stage,$revising,
                 $stage!=='' ? CreativeFlow::clause($run,$prefs) : null,
                 empty($prefs['_turn']) ? CreativeSkills::methodPrefix($latest) : '',
-                $prefs['_deliverables']??CreativeDelivery::targets($latest));
+                $prefs['_deliverables']??CreativeDelivery::targets($latest),AgentPilot::orchestrated($prefs));
         }
         $readOnly=($stage===''||$revising) && AgentTurn::inquiry($latest);
         return new TurnPolicy($input,$readOnly,
@@ -132,7 +132,9 @@ final class AgentDialogueDecision
     private static function offers(array $run,array $turn,?array $active,string $changes,?TurnPolicy $policy,array &$models): array
     {
         $offers=[];
-        foreach (self::MEDIA as $code=>$name) {
+        $codes=$policy?->extended ? CreativeToolRegistry::direct() : array_keys(self::MEDIA);
+        foreach ($codes as $code) {
+            $name=self::MEDIA[$code];
             if (!AgentTurn::allows($turn,$code)) continue;
             if ($policy ? !$policy->offers($code) : ($active&&$changes===''&&$active['tool_code']!==$code)) continue;
             try {
@@ -211,6 +213,11 @@ TEXT;
         if ($policy) $document=$document && $policy->offers('document');
         $then=$general||$changes!==''?array_keys($offers):[];
         if ($document&&($general||$changes!=='')) $then[]='document';
+        if ($policy?->extended && ($general || $changes!=='')) {
+            $preceding=$changes!==''?count($prefs['_sequence']['completed'])+2:1;
+            $then=$preceding<TaskPlanner::MAX_STAGES
+                ?CreativeToolRegistry::followups($run,$live?$facts['available']:null):[];
+        }
         // An optional preview must not enlarge the ordinary conversation menu.
         $pair=$native && $general && $document && $offers && $hasMaterials && !$partialHistory
             && !$visibleDraft && empty($prefs['_sequence']) && $policy && !$policy->canSubmit()
@@ -276,6 +283,7 @@ DOC;
 
 用户明确要求先产出一件作品、再用其结果继续制作时，必须在首件作品的 draft、create 或 document 对象同级附加 "then":[{"tool_code":"then 菜单内的编码","title":"后续作品标题","instruction":"如何使用上一步的真实结果和应保留的约束"}]。按顺序最多三步。只为第一步填写当前的创作参数，不能遗漏后续步骤，也不能提前执行。只提到用途、假设或备选方案时不添加 then。
 PLAN;
+        if ($policy?->extended) $instructions=str_replace('按顺序最多三步。','按后续步骤上限规划。',$instructions);
         $instructions.=\app\common\service\agent\GoalLedger::instructions();
         $instructions.="\npending 是本话题仍可确认的方案。咨询、解释、假设、先保留都不撤销它。只有用户明确撤销这份方案时，使用 reply 并附加 withdraw 字段，逐字引用当前消息中要求撤销的片段。新方案准备好后会替换之前的待确认方案。";
         if ($active) $instructions.="\n前序文件已保存，真实内容随资料提供。stage 是之前安排的下一步，以实际资料和用户的新要求为准。不要重复导出文件。"
@@ -298,7 +306,7 @@ EDIT;
         if ($creative) $instructions.="\n".CreativeBrief::direction($policy).CreativeSkills::brief($skill,$prefs)
             .CreativeSkills::descriptions($handoffs);
         if ($creative && $changes!=='') $instructions.="\n".CreativeFlow::REVISE;
-        if ($creative && !$active && !empty($menu->menu()['then'])) $instructions.="\n".CreativeFlow::PLAN;
+        if ($creative && !$active && !empty($menu->menu()['then'])) $instructions.="\n".CreativeFlow::instructions($policy->extended);
         if ($creative && !empty($prefs['_creative_project'])) $instructions.="\nproject 仅供参考，当前明确要求优先。works 中 pinned 标记选定版本，实际文件需要用户点击引用。不得据此授权。";
         return new self($menu,$instructions,null,$input);
     }

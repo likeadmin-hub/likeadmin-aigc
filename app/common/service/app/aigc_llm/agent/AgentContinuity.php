@@ -117,7 +117,7 @@ final class AgentContinuity
         if ($old['phase']!=='chat' || $old['status']!=='awaiting_confirmation' || !empty($old['cancel_requested'])
             || !AgentPilot::active(AgentStore::json($old['preferences']))) return false;
         $sequence=AgentSequenceService::state($old);
-        $floor=($sequence['state']??'')==='continuing' && !empty($sequence['input_ids']) && !empty($sequence['active'])
+        $floor=($sequence['state']??'')==='continuing' && \app\common\service\agent\TaskPlanner::started($sequence) && !empty($sequence['active'])
             ? (int)$sequence['step_floor'] : 0;
         $steps=AgentStore::owner('step',$tenant,$user)->where('run_id',$id)
             ->field('id,status,task_id,prepared,result')->select()->toArray();

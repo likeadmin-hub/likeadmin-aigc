@@ -44,9 +44,11 @@ final class AgentDecisionFunctions
         if ($writing) $future['writing']=$writing;
         if (!empty($menu['then'])) {
             $dependencies=$decision->policy?->explicitExecution;
-            $future['then'] = ['type'=>'array','maxItems'=>3,'items'=>DecisionTools::object([
+            $extended=$decision->policy?->extended===true;
+            $limit=$extended?\app\common\service\agent\TaskPlanner::MAX_STAGES-$decision->preceding:3;
+            $future['then'] = ['type'=>'array','maxItems'=>$limit,'items'=>DecisionTools::object([
                 'tool_code'=>$text+['enum'=>$menu['then']], 'title'=>$text, 'instruction'=>$text
-            ]+($dependencies?['requires'=>CreativeFlow::dependencySchema()]:[]), ['tool_code','title','instruction'])];
+            ]+($dependencies?['requires'=>CreativeFlow::dependencySchema($extended)]:[]), ['tool_code','title','instruction'])];
         }
         if ($revising) $future['replace'] = $text;
         $parameters=[];
@@ -95,6 +97,7 @@ final class AgentDecisionFunctions
                 ['action'=>'redirect']);
         }
         foreach ($decision->proposals as $code=>$schema) {
+            if ($decision->policy?->extended && $writing) $schema['properties']['writing']=$writing;
             $tools->register('prepare_'.$code,$schema['description'],$schema,['action'=>'proposal','tool'=>$code]);
         }
         if ($menu['handoffs']) {

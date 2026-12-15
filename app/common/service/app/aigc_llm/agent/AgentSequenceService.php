@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use think\facade\Db;
-use app\common\service\agent\{PlanRevision,TaskPlanner};
+use app\common\service\agent\{AgentPilot,PlanRevision,TaskPlanner};
 use app\common\service\open_platform\OpenAssets;
 
 /** Bounded continuations inside one owned run; never submits or authorizes a paid task. */
@@ -19,23 +19,29 @@ final class AgentSequenceService
     public static function hasPriorDelivery(array $run): bool
     {
         $state=self::state($run);
-        if (empty($state['active'])||empty($state['input_ids'])) return false;
+        if (empty($state['active'])) return false;
+        $prior=$state['input_ids']??[];
+        if (!$prior && TaskPlanner::started($state)) $prior=$state['receipts'][1];
+        if (!$prior) return false;
         $rows=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])
             ->where(['session_id'=>$run['session_id'],'run_id'=>$run['id']])
-            ->whereIn('id',$state['input_ids'])->column('data');
+            ->whereIn('id',$prior)->column('data');
         foreach ($rows as $data) if (!empty(AgentStore::json($data)['file_id'])) return true;
         return false;
     }
     public static function configure(array $run,array $items,string $first='',bool $preparedPreview=false,bool $live=false): array
     {
         AgentTopicService::assertResolved($run);
-        $available=AgentCapabilityCatalog::all((int)$run['tenant_id'],(int)$run['user_id']);
-        $turn=AgentStore::json($run['preferences'])['_turn']??[];
+        $prefs=AgentStore::json($run['preferences']);
+        $extended=AgentPilot::orchestrated($prefs);
+        $turn=$prefs['_turn']??[];
         if ($turn) throw new \InvalidArgumentException('请从通用对话发起多工具任务。');
-        $allowed=[...array_keys($available),'document'];
+        $allowed=$extended ? CreativeToolRegistry::followups($run)
+            : [...array_keys(AgentCapabilityCatalog::all((int)$run['tenant_id'],(int)$run['user_id'])),'document'];
         if ($first!==''&&!in_array($first,$allowed,true)) throw new \InvalidArgumentException('当前工具不可用。');
         $creative=\app\common\service\agent\AgentPilot::creative(AgentStore::json($run['preferences']));
-        $stages=TaskPlanner::continuations($items,$allowed,$creative);
+        $stages=TaskPlanner::continuations($items,$allowed,$creative,1,$extended);
+        if ($extended && $first==='presentation') throw new \InvalidArgumentException('演示文稿须放在最后一步。');
         return Db::transaction(static function()use($run,$stages,$first,$preparedPreview,$live){
             $current=self::lock($run);$preferences=AgentStore::json($current['preferences']);$state=self::state($current);
             if($state){
@@ -46,6 +52,7 @@ final class AgentSequenceService
                 if (\app\common\service\agent\AgentPilot::creative($preferences)) $preferences['_sequence']['receipts']=[];
                 // Only the execution mode belongs in the plan. If the private
                 // receipt disappears, the next stage still knows not to pay again.
+                if (AgentPilot::orchestrated($preferences)) $preferences['_sequence']['extended']=true;
                 if ($preparedPreview) $preferences['_sequence']['prepared_preview']=true;
                 if ($live && !$preparedPreview) CreativeFlow::seal($current,$preferences,$first);
                 AgentStore::update($run,['preferences'=>AgentStore::encode($preferences)]);
@@ -69,7 +76,7 @@ final class AgentSequenceService
             return [$run,$choice];
         }
         return Db::transaction(static function()use($run,$choice,$menu){
-            $allowed=array_keys((array)$menu['drafts']);
+            $allowed=$menu['then']??array_keys((array)$menu['drafts']);
             if (in_array('document',$menu['actions']??[],true)) $allowed[]='document';
             $current=self::reviseLocked($run,$choice,$allowed);
             unset($choice['then'],$choice['replace']);
@@ -83,7 +90,8 @@ final class AgentSequenceService
     public static function reviseNative(array $run,array $choice): array
     {
         $tools=AgentCapabilityCatalog::all((int)$run['tenant_id'],(int)$run['user_id']);
-        $allowed=array_values(array_filter(array_keys($tools),[AgentDialogueDecision::class,'isMedia']));
+        $allowed=AgentPilot::orchestrated(AgentStore::json($run['preferences']))?CreativeToolRegistry::followups($run)
+            :array_values(array_filter(array_keys($tools),[AgentDialogueDecision::class,'isMedia']));
         return Db::transaction(static fn()=>self::reviseLocked($run,$choice,$allowed));
     }
 
@@ -136,7 +144,17 @@ final class AgentSequenceService
     public static function bindInputs(array $run,string $code,array $params): array
     {
         $state=self::state($run);
-        if (empty($state['active'])||empty($state['input_ids'])) return $params;
+        if (empty($state['active'])) return $params;
+        if (empty($state['input_ids'])) {
+            if (TaskPlanner::started($state) && !empty($params['reference_images'])) {
+                // Independent jobs may still reference the user's current attachments.
+                $uploads=array_column(AgentStore::json($run['attachments']??[]),'file_id');
+                if (!is_array($params['reference_images'])||array_diff($params['reference_images'],$uploads)) {
+                    throw new \InvalidArgumentException('独立步骤不能引用未指定的前序作品。');
+                }
+            }
+            return $params;
+        }
         $outputs=self::outputs($run);
         if (array_diff($state['input_ids'],array_column($outputs,'artifact_id'))) {
             throw new \InvalidArgumentException('上一步的作品已不可用，请重新选择素材。');
@@ -144,9 +162,12 @@ final class AgentSequenceService
         if (!in_array($code,['aigc_image','aigc_video'],true)) return $params;
         $ids=array_column(array_filter($outputs,static fn($row)=>$row['kind']==='image'),'file_id');
         if (!$ids) return $params;
-        if (empty($params['reference_images'])&&count($ids)===1) $params['reference_images']=$ids;
+        if (empty($params['reference_images'])&&(count($ids)===1||(!empty($state['extended']) && count($ids)<=8))) {
+            $params['reference_images']=$ids;
+        }
         $refs=$params['reference_images']??[];
-        if (!is_array($refs)||!$refs||array_filter($refs,static fn($id)=>!in_array($id,$ids,true))) {
+        if (!is_array($refs)||!$refs||array_filter($refs,static fn($id)=>!in_array($id,$ids,true))
+            || (!empty($state['extended']) && (array_diff($ids,$refs) || count(array_unique($refs))!==count($refs)))) {
             throw new \InvalidArgumentException('后续创作需选择上一步实际生成的图片。');
         }
         return $params;
@@ -162,6 +183,7 @@ final class AgentSequenceService
     {
         $state=self::state($run);
         $inputs=!empty($state['active'])?($state['input_ids']??null):null;
+        if ($inputs===[]) return [];
         $query=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where(['run_id'=>$run['id'],'session_id'=>$run['session_id']]);
         if ($inputs) $query->whereIn('id',$inputs);
         $rows=$query->order('id','desc')->limit(16)->select()->toArray();$out=[];
@@ -195,6 +217,7 @@ final class AgentSequenceService
         return Db::transaction(static function()use($run){
             $current=self::lock($run);$preferences=AgentStore::json($current['preferences']);$state=self::state($current);
             if(!$state||in_array($state['state'],['stopped','completed'],true))return false;
+            if (AgentPresentation::terminal($preferences) && AgentPresentation::prepared($current)) return false;
             $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->where('id','>',(int)$state['step_floor'])->select()->toArray();
             $steps=array_values(array_filter($steps,static fn($step)=>empty(AgentStore::json($step['prepared'])['_superseded_by'])&&empty(AgentStore::json($step['prepared'])['_removed'])));
             foreach($steps as $step)if($step['status']!=='success'||(AgentStore::json($step['result'])['status']??'')==='partial_success')return false;
@@ -205,6 +228,9 @@ final class AgentSequenceService
             $usable=$document?array_filter($artifacts,static fn($a)=>$a['kind']==='document'):AgentArtifactService::forSteps($current,$steps);
             if ($state['active']&&count($steps)===1&&!empty($preferences['_guided'])) {
                 $state['active']['title']=$steps[0]['title'];
+            }
+            if (!empty($state['extended']) && !$state['active'] && !$state['first']) {
+                $state['first']=$document?'document':($steps[0]['tool_code']??'');
             }
             $state=TaskPlanner::advance($state,array_column($usable,'id'));
             if ($state['state']!=='continuing') {

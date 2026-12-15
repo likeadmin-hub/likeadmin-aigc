@@ -5,22 +5,27 @@ namespace app\common\service\agent;
 /** Pick a ready task from trusted nodes. Provider hints never introduce work or bypass dependencies. */
 final class TaskPlanner
 {
+    // A single approval already supports at most eight production jobs.
+    public const MAX_STAGES=8;
+
     /** A continuation is an intention only. Never carry executable parameters,
      * identifiers, quotes or permissions from one stage to another. */
-    public static function continuations(array $items,array $allowed,bool $dependencies=false,int $preceding=1): array
+    public static function continuations(array $items,array $allowed,bool $dependencies=false,int $preceding=1,bool $extended=false): array
     {
-        if (!array_is_list($items)||!$items||$preceding<1||$preceding+count($items)>4) {
+        $limit=$extended?self::MAX_STAGES:4;
+        if (!array_is_list($items)||!$items||$preceding<1||$preceding+count($items)>$limit) {
+            if ($extended) throw new \InvalidArgumentException('单次任务最多安排八步，请在本次作品完成后继续。');
             throw new \InvalidArgumentException('请安排一至三个依赖上一步作品的后续步骤。');
         }
         $stages=[];
         foreach ($items as $item) {
             $item=(array)$item;
-            $requires=[];
+            $requires=null;
             if ($dependencies && array_key_exists('requires',$item)) {
                 $requires=$item['requires'];
                 unset($item['requires']);
                 // Only earlier stages (numbered from 1) can be dependencies.
-                if (!is_array($requires)||!array_is_list($requires)||!$requires||count($requires)>3
+                if (!is_array($requires)||!array_is_list($requires)||(!$extended&&!$requires)||count($requires)>=$limit
                     ||array_filter($requires,static fn($n)=>!is_int($n)||$n<1||$n>count($stages)+$preceding)
                     ||count(array_unique($requires))!==count($requires)) {
                     throw new \InvalidArgumentException('后续步骤只能引用已排在前面的作品。');
@@ -36,10 +41,21 @@ final class TaskPlanner
                 }
                 $stage[$key]=trim($item[$key]);
             }
-            if ($requires) $stage['requires']=$requires;
+            if ($extended && $stage['tool_code']==='presentation' && count($stages)!==count($items)-1) {
+                throw new \InvalidArgumentException('请把需要独立报价和审稿的演示文稿放在最后一步。');
+            }
+            if ($requires!==null) $stage['requires']=$requires;
             $stages[]=$stage;
         }
         return $stages;
+    }
+
+    /** An explicit independent node has no source files. Only a recorded
+     * successful predecessor, not a blank model suggestion, can start it. */
+    public static function started(array $state): bool
+    {
+        return !empty($state['input_ids']) || (!empty($state['extended']) && !empty($state['receipts'][1])
+            && (($state['active']['requires']??null)===[] || ($state['state']??'')==='stopped'));
     }
 
     /** The original brief can describe just one follow-up. Never project
@@ -89,7 +105,7 @@ final class TaskPlanner
      * completed stages only when the executor has recorded an actual output. */
     public static function progress(array $state): array
     {
-        $done = empty($state['input_ids']) ? 0 : count($state['completed']) + 1;
+        $done = !self::started($state) ? 0 : count($state['completed']) + 1;
         $ended = in_array($state['state'], ['completed','stopped'], true);
         $current = $ended ? null : $done + 1;
         return ['completed'=>$done, 'current'=>$current,
@@ -108,7 +124,7 @@ final class TaskPlanner
         } else {
             return [];
         }
-        if (!empty($state['active']) && empty($state['input_ids'])) return [];
+        if (!empty($state['active']) && !self::started($state)) return [];
         $hint = static fn(array $item)=>array_intersect_key($item,array_flip(['tool_code','title','instruction']));
         return [
             'state'=>$pending,
