@@ -43,14 +43,18 @@ final class CreativeOrder
         $action='生成|出图|制作|创建|提交|执行|渲染|创作|导出|保存|做成|做|转成|制成|设计|画|写|取(?!消)|起|想|拟|(?:generate|render|create|submit|make|export|write|design)\b';
         if (!preg_match('/^(?:(?:用|基于|根据|把|为|将|按|以).{1,48}?)?('.$action.')(.*)$/iuD',$part,$m)) return null;
         $verb=$m[1];
+        // The channel/purpose is not a second output, but advice or
+        // metatext about that output is not a generation order either.
+        if (preg_match('/(?:方法|做法|技巧|注意事项|操作步骤|流程|指南|教程|策略|清单|计划书|(?:的|相关|关于).{0,20}(?:说明|要求|要点|报告|总结|评价|分析|文章|笔记|推荐)|(?:教程|提示词|建议|报价|预算)\h*$|\b(?:brief|tutorial|guide|checklist|copywriting|advice|pricing|cost|summary|article|inspiration|how to)\b)/iu',$m[2])) return null;
         $object=trim(preg_split('/用于|用来|用作|作为|发布到|投放到|投放在|发到|\h(?:for|using|based on|to post)\h/iu',$m[2],2)[0]);
         // Even a clearly named artifact can be the subject of requested
         // prose. Never convert the subject of the writing into a media order.
         $object=preg_replace('/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|《[^》]*》/u',' ',$object);
         if (preg_match('/教程|建议|提示词|思路|方案|方向|说明书|设计稿建议|攻略|描述|样例|例子|报价|预算|预览|指令|创意|大纲|是否|可否|或者|二选一|抑或|或是|选一个|任选|还是|(?:^|\h)(?:prompt|tips|suggestions?|ideas?|plan|or|either|vs|outline|instructions?)\b/iu',$object)) return null;
-        if (preg_match('/(?:配音|配乐|文案|脚本|音乐|视频|图片|海报)或/u',$object)) return null;
+        if (preg_match('/(?:配音|配乐|文案|脚本|音乐|视频|图片|海报)或|关于|有关|方案书|调研|研究|评测|说明|对比|举例|的小?报告|的优缺点|的区别|的步骤|(?:的|写一篇)(?:文章|新闻|推文|邮件)|\b(?:about|comparison|review|plan|caption|concept|title|sample|example|template|price|quote|estimate|storyboard only)\b/iu',$object)) return null;
         // A file explicitly containing copy remains a document, not a
         // separate commission to write, render and deliver several files.
+        if (preg_match('/(?:以及|和|、|及|并且|同时|另做|另生成|还有|\hand\h)(?:一|两|[0-9]|封面|主视觉|海报|标志|logo|文案|图片|视频|配乐|文档|音乐)/iu',$object)) return null;
         if (preg_match('/(?:文档|(?<![a-z])(?:word|docx))(?:文件)?\h*$/iu',$object)) return self::item('document',$object);
         if (preg_match('/(?:幻灯片|演示文稿|pptx?|slide deck)\h*$/iu',$object)) return self::item('slides',$object);
         foreach (['script','copy','name'] as $key) {
@@ -63,7 +67,7 @@ final class CreativeOrder
         $object=preg_replace('/(?:视频|短片|音乐|歌曲)(?:的)?封面/u','封面',$object);
         $found=[];
         foreach (self::OUTPUTS as $key=>[$tool,,$pattern]) {
-            if (preg_match('/(?:'.$pattern.')/iu',$object)) $found[$tool]=$key;
+            if (preg_match('/(?:'.$pattern.')/iu',$object)) $found[]=$key;
         }
         if (!$found && $verb==='出图') return self::item('image',$object);
         return count($found)===1?self::item(reset($found),$object):null;
@@ -75,7 +79,7 @@ final class CreativeOrder
     {
         $items=[];
         foreach (CreativeAccess::clauses($text) as $clause) {
-            $parts=preg_split('/(?:以及|和|、|及|并且|还要|并|\h+and\h+)(?=(?:另|再|制作|生成|写|导出|设计|做|取|起|[一二两三四五六七八九十\d]|(?:a|an)\h))/iu',$clause);
+            $parts=preg_split('/(?:以及|和|、|及|并且|还要|并|\h+and\h+)(?=(?:另|再|制作|生成|写|导出|设计|做|取|起|海报|图片|标志|封面|主视觉|视频|配乐|文档|音乐|文案|脚本|logo|[一二两三四五六七八九十\d]|(?:a|an)\h))/iu',$clause);
             $explicit=false;
             foreach ($parts as $i=>$part) {
                 $order=self::order($part);
@@ -130,7 +134,7 @@ final class CreativeOrder
             $text=trim($row['text']);
             $key=preg_replace('/[\s\p{P}]+/u','',mb_strtolower($text));
             if (!$key || mb_strlen($text)>2400 || isset($seen[$key])
-                || preg_match('/^(?:待(?:撰写|生成|补充|定)|稍后提供|占位|todo|tbd|placeholder|文案[一二三\d]+)$/iuD',$key)) throw $invalid;
+                || preg_match('/^(?:待(?:撰写|生成|补充|定)|稍后提供|占位|todo|tbd|placeholder|文案[一二三\d]+|(?:文案|脚本|品牌名)?(?:已生成|已完成|已提交|制作中|准备中|见上文|请稍候)|(?:我会|稍后|稍等|正在|接下来会|将为您)(?:为你|为您)?(?:提供|撰写|生成|准备|整理|制作).{0,12})$/iuD',$key)) throw $invalid;
             --$limits[$kind];
             $seen[$key]=true;
             $out[]=compact('kind','text');
@@ -138,11 +142,32 @@ final class CreativeOrder
         return $out;
     }
 
+    /** Only explicit, distinct image outputs may share a renderer. An
+     * unrecognized or ambiguous title is insufficient to bind two jobs. */
+    public static function imageKind(string $title): ?string
+    {
+        $found=[];
+        foreach (self::OUTPUTS as $kind=>[$tool,,$pattern]) {
+            if ($tool==='aigc_image' && preg_match('/(?:'.$pattern.')/iu',$title)) $found[]=$kind;
+        }
+        return count($found)===1?$found[0]:null;
+    }
+
+    public static function number(string $word): int
+    {
+        if (ctype_digit($word)) return (int)$word;
+        $word=strtr($word,['一'=>'1','二'=>'2','两'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9']);
+        if (preg_match('/^([1-9]?)十([1-9]?)$/uD',$word,$m)) return (int)($m[1]?:1)*10+(int)$m[2];
+        return strlen($word)===1?(int)$word:0;
+    }
+
     private static function item(string $kind,string $object): array
     {
         $count=1;
-        if (preg_match('/([0-9]+|[一二两三四五六七八九十])\h*(?:张|幅|支|个|条|篇|份|首|段|款|版|组)/u',$object,$m)) {
-            $count=(int)strtr($m[1],['一'=>'1','二'=>'2','两'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9','十'=>'10']);
+        if (preg_match('/([\d零一二两三四五六七八九十百千]+)\h*(?:张|幅|支|个|条|篇|份|首|段|款|版|组|套)/u',$object,$m)) {
+            $count=self::number($m[1]);
+        } elseif (preg_match('/\b(\d+)\h+(?:[a-z]+\h+){0,3}(?:posters?|logos?|covers?|images?|videos?|scripts?|songs?)\b/i',$object,$m)) {
+            $count=self::number($m[1]);
         }
         return compact('kind','count')+self::describe($kind);
     }

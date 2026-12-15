@@ -31,7 +31,7 @@ checklist($task['state']==='attention'&&$task['delivery']['phase']==='incomplete
 checklist(array_column($task['delivery']['unverified'],'fields')===[['ratio'],['duration']],'unmeasured is not verified');
 $valid=['kind'=>'copy','text'=>'早上好，街角见。'];
 foreach ([[],[$valid,$valid],[$valid,$valid+['extra'=>'unauthorized']],[['kind'=>'script']+$valid],
-    [['text'=>'待生成']+$valid],[['kind'=>'copy','text'=>['bad']]],[$valid+['tool'=>'fake']]] as $bad) {
+    [['text'=>'待生成']+$valid],[['text'=>'稍后提供文案']+$valid],[['kind'=>'copy','text'=>['bad']]],[$valid+['tool'=>'fake']]] as $bad) {
     try {
         \app\common\service\agent\CreativeOrder::writing($p['_deliverables'],$bad);
         throw new RuntimeException('Unrequested or duplicate text accepted');
@@ -48,6 +48,10 @@ foreach ([['removed'=>true],['superseded'=>true],['artifact_ids'=>[6]],['task_id
 }
 CreativeDelivery::capture($p,'请生成一张海报，再生成一张封面');
 checklist($observe($p,[['artifact_ids'=>[6,9]]+$poster])['state']==='attention','variants counted as a second job');
+checklist(array_column(CreativeDelivery::targets('做一个标志和海报、文案'),'kind')===['logo','poster','copy'],'implicit list');
+checklist(CreativeDelivery::targets('写十二条文案')[0]['count']===12,'two-digit count');
+checklist(!AgentMediaOptions::matchesRequest('aigc_image','Create 3 posters',['quantity'=>1]),'partial quantity');
+checklist(!AgentMediaOptions::matchesRequest('aigc_image','生成三个封面',['quantity'=>1]),'classifier ignored');
 $spec=['ratio'=>'9:16','duration'=>5];
 $measured=['video_uri'=>'ok','width'=>720,'height'=>1280,'duration_seconds'=>5];
 checklist(!AgentMediaOptions::unverified('aigc_video',$spec,[$measured],1),'measured');

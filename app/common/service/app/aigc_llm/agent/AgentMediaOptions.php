@@ -100,7 +100,7 @@ final class AgentMediaOptions
         if (preg_match('/'.$number.'\h*[-~至到.]\h*'.$number.'\h*(?:'.$units.')/u',$clause)) return false;
         if (preg_match_all('/('.$number.')\h*(?:'.$units.')/u',$clause,$values)) {
             foreach ($values[1] as $word) {
-                $value=self::number($word);
+                $value=CreativeOrder::number($word);
                 if ($value<1 || ($video?(int)($params['duration']??0):(int)($params['quantity']??1))!==$value) return false;
             }
         }
@@ -109,26 +109,18 @@ final class AgentMediaOptions
         // merely in a reference such as "用三张原图生成海报".
         $quantity=(int)($params['quantity']??1);
         if ($quantity<1 || ($video && $quantity!==1)) return false;
-        if ($quantity>1) {
+        if (!$video) {
             $counts=[];
             foreach (CreativeAccess::clauses($clause) as $part) {
                 $order=CreativeOrder::order($part);
                 if (($order['tool']??null)===$code) $counts[]=$order['count'];
             }
-            if ($counts!==[$quantity]) return false;
+            if (($quantity>1 || $counts) && $counts!==[$quantity]) return false;
         }
         foreach (self::requested($code,$clause) as $key=>$value) {
             if (strcasecmp((string)$value,(string)($params[$key]??($key==='quantity'?1:'')))!==0) return false;
         }
         return true;
-    }
-
-    private static function number(string $word): int
-    {
-        if (ctype_digit($word)) return (int)$word;
-        $word=strtr($word,['一'=>'1','二'=>'2','两'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9']);
-        if (preg_match('/^([1-9]?)十([1-9]?)$/uD',$word,$m)) return (int)($m[1]?:1)*10+(int)$m[2];
-        return strlen($word)===1?(int)$word:0;
     }
 
     /** Compare registered output metadata only. A task's requested quality,

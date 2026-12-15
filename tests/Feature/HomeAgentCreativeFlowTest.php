@@ -80,6 +80,14 @@ foreach (['/unknown 请做一张海报','/product-launch 只做方案，先别�
 // must still win when a model cites only the unrestricted opening command.
 foreach ([
     ['请做一张活动海报',true],
+    ['请生成一张海报的制作方法',false],
+    ['请生成一张海报，先给点建议',false],
+    ['请生成一份关于海报的报告',false],
+    ['请生成一张海报和一张封面',false],
+    ['Please create an article about posters',false],
+    ['请生成一张海报，未经我同意不得下单',false],
+    ['生成一张海报，费用待定',false],
+    ['请生成一张海报，稍后再决定',false],
     ['帮我生成一张浅色产品海报，再用它制作5秒视频',true],
     ['请制作一幅新品插画',true],
     ['请做一张“雨林”新品海报',true],
@@ -117,7 +125,7 @@ foreach ([
 $copy=$pilot+['_sequence'=>$state];
 CreativeFlow::seal(['content'=>'请做一张海报，再用海报制作视频的文案。']+$run,$copy,'aigc_image');
 flowCheck(empty($copy['_sequence']['scope']),'video copy treated as a video order');
-echo "PASS 30 everyday instructions including budget, approvals, holds and writing-only requests\n";
+echo "PASS everyday instructions including budget, approvals, holds and writing-only requests\n";
 $words='请生成一张产品海报并用它制作5秒展示视频';
 $plan=$pilot+['_sequence'=>$state];
 $source=['content'=>$words]+$run;

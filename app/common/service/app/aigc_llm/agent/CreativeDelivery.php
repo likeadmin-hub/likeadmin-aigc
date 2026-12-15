@@ -101,6 +101,7 @@ final class CreativeDelivery
         if (!$delivery && !$waiting && !$writing) return null;
         $delivery??=['total'=>0,'completed'=>0,'artifact_ids'=>[],'phase'=>'pending'];
         $items=$prefs['_deliverables']??(empty($prefs['_guided'])?self::targets($run['content']):[]);
+        $imageKinds=array_unique(array_column(array_filter($items,static fn($item)=>$item['tool']==='aigc_image'),'kind'));
         $evidence=$seen=$unknown=[];
         foreach ($documents as $id) {
             if ($id>0 && !isset($seen[$id])) {
@@ -115,7 +116,11 @@ final class CreativeDelivery
             if (!$ids) continue;
             $seen+=array_fill_keys($ids,true);
             $code=$step['tool_code'];
-            $evidence[$code][]=count(array_unique($ids));
+            $codeKey=$code;
+            if ($code==='aigc_image' && count($imageKinds)>1) {
+                $codeKey.=':'.CreativeOrder::imageKind((string)($step['title']??''));
+            }
+            $evidence[$codeKey][]=count(array_unique($ids));
             $result=AgentStore::json($steps[$i]['result']??'');
             $checks=AgentMediaOptions::unverified($code,$step['params'],(array)($result['results']??[]),count($ids));
             if ($checks) $unknown[]=['step_id'=>(int)$step['id'],'fields'=>$checks];
@@ -133,6 +138,7 @@ final class CreativeDelivery
             } else {
                 // Two variations of a poster in one job are not proof that
                 // a second, independent cover job has also been delivered.
+                if ($tool==='aigc_image' && count($imageKinds)>1) $tool.=':'.$item['kind'];
                 $received=empty($evidence[$tool])?0:min($item['count'],array_shift($evidence[$tool]));
             }
             $delivery['items'][]=$item+['received'=>$received];

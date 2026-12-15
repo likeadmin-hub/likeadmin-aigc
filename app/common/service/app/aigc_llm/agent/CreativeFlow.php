@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{AgentPilot,CreativeAccess,TurnInput};
+use app\common\service\agent\{AgentPilot,CreativeAccess,CreativeOrder,TurnInput};
 
 /** A model proposes the order. Only a matching live user request can extend
  * automatic execution to later media steps. No prompt, quote or file ID is carried. */
@@ -28,7 +28,11 @@ final class CreativeFlow
             ||!CreativeAccess::policy(TurnInput::fromEvents($text,null,''),true,false,'',false)->canSubmit()
             ||preg_match('/不|别|勿|禁|仅|只想|了解|咨询|问问|讨论|文案建议|分镜|草案|能否|可以吗|能不能|待定|除非|等我|确认|预览|草稿|方案|建议|报价|预算|假如|假设|若|需要时|视情况|或者|可选|示例|解释|脚本|提示词|[?？]|(?:\b(?:or|draft|after approval|example|not|no|only|maybe)\b)/iu',CreativeAccess::limits($text))) return [];
         $requested=[$first,...array_column($prefs['_sequence']['original'],'tool_code')];
-        if (count($requested)!==count(array_unique($requested))) return [];
+        $counts=array_count_values($requested);
+        foreach ($counts as $code=>$n) {
+            if ($n>1 && $code!=='aigc_image') return [];
+        }
+        $images=[];
         $clauses=CreativeAccess::clauses(substr($text,strlen(CreativeSkills::methodPrefix($text))));
         $matches=[];
         foreach ($clauses as $clause) {
@@ -37,6 +41,15 @@ final class CreativeFlow
             if ($tool==='') break;
             if (!CreativeAccess::executionClause($part)) continue;
             if (!CreativeAccess::executionClause($part,$tool)) return [];
+            // A logo and a poster are independent requests even when both
+            // use the same renderer. A second generic image is ambiguous.
+            if ($tool==='aigc_image' && $counts[$tool]>1) {
+                $kind=CreativeOrder::order($part)['kind'];
+                $index=count($matches);
+                if (isset($images[$kind]) || ($index>0 &&
+                    CreativeOrder::imageKind($prefs['_sequence']['original'][$index-1]['title']??'')!==$kind)) return [];
+                $images[$kind]=true;
+            }
             $matches[]=$part;
         }
         return count(array_unique($matches))===count($requested)?$matches:[];
@@ -58,6 +71,15 @@ final class CreativeFlow
         $start=$index?strpos($text,$actions[$index]):0;
         $end=isset($actions[$index+1])?strpos($text,$actions[$index+1]):strlen($text);
         return $end>$start?substr($text,$start,$end-$start):$text;
+    }
+
+    public static function matchesImage(array $run,array $prefs,string $requirements,string $title): bool
+    {
+        $items=$prefs['_deliverables']??CreativeDelivery::targets($run['content']);
+        $images=array_filter($items,static fn($row)=>$row['tool']==='aigc_image');
+        if (count($images)<2) return true;
+        $stage=array_values(array_filter(CreativeDelivery::targets($requirements),static fn($row)=>$row['tool']==='aigc_image'));
+        return count($stage)===1 && CreativeOrder::imageKind($title)===$stage[0]['kind'];
     }
 
     public static function seal(array $run,array &$prefs,string $first): void

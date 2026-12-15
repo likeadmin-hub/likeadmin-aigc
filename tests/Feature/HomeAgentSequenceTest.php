@@ -323,6 +323,7 @@ namespace {
   rejects(fn()=>Q::configure($r,[['tool_code'=>'document','title'=>'changed','instruction'=>'doc']]));
   check($balances()===$before,'Offline sequence changed balance');
   (require dirname(__DIR__).'/Support/HomeAgentAcceptanceCases.php')($fixture,$work);
+  (require dirname(__DIR__).'/Support/HomeAgentBrandJourney.php')($fixture,$work);
   echo "Home Agent sequence passed: real Neuron/DB, owned output handoff, ask/auto/retired budget, stale approval, recovery, cancellation, failure, empty result, clarification, limits and isolation; provider adapters mocked\n";
  }finally{Db::rollback();}
  check($balances()===$before,'Rollback failed');

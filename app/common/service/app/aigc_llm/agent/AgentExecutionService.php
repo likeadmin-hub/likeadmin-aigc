@@ -464,7 +464,8 @@ final class AgentExecutionService
         $creativeAuto=AgentPilot::creative($prefs)&&($prefs['mode']??'ask')==='auto';
         if ($creativeAuto && !$reviewOnly && in_array($input['tool_code'],['aigc_image','aigc_video'],true)) {
             $requirements=CreativeFlow::requirements($current,$prefs,$input['tool_code'],$then);
-            if (!AgentMediaOptions::matchesRequest($input['tool_code'],$requirements,$prepared['params'])) {
+            if (!AgentMediaOptions::matchesRequest($input['tool_code'],$requirements,$prepared['params'])
+                || ($input['tool_code']==='aigc_image' && !CreativeFlow::matchesImage($current,$prefs,$requirements,(string)($input['title']??'')))) {
                 $reviewOnly=true;
                 $prepared['_spec_review']=true;
             }
@@ -500,7 +501,12 @@ final class AgentExecutionService
         $query=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id']);
         $existing=(clone $query)->where('step_key',$key)->find();
         if($existing){if($existing['status']!=='proposed')throw new \InvalidArgumentException('此步骤已提交或完成，请使用已有结果，不要重复生成');return self::planFeedback($run,(int)$existing['id']);}
-        if(isset(AgentStore::json($run['preferences'])['_turn']['quantity'])&&(clone $query)->count())
+        $prefs=AgentStore::json($run['preferences']);
+        if (AgentPilot::creative($prefs) && ($prefs['mode']??'')==='auto' &&
+            (clone $query)->where('id','>',(int)($prefs['_sequence']['step_floor']??0))->count()) {
+            throw new \InvalidArgumentException('本步已有生成任务，请使用现有结果。');
+        }
+        if(isset($prefs['_turn']['quantity'])&&(clone $query)->count())
             throw new \InvalidArgumentException('已按指定总数量准备图片，请勿重复添加');
         if($query->count()>=8)throw new \InvalidArgumentException('单次方案最多8个创作步骤');
         $id=AgentStore::table('step')->insertGetId(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],'run_id'=>$run['id'],'step_key'=>$key,'title'=>mb_substr((string)($input['title']??$prepared['capability']['name']),0,200),'tool_code'=>$code,'prepared'=>AgentStore::encode($prepared),'result'=>'','create_time'=>time(),'update_time'=>time()]);
