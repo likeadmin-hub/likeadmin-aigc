@@ -6,6 +6,15 @@ use app\common\service\app\aigc_llm\agent\{AgentDecisionFunctions,AgentDialogueD
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
+// Standalone contract test: own a request-local catalogue cache without
+// booting ThinkPHP, opening a database or resolving a real model.
+if (!function_exists('request')) {
+    function request(): object {
+        static $request;
+        return $request??=(object)['marketCatalogReadScope'=>null];
+    }
+}
+
 $check=static function(bool $result,string $label): void {
     if (!$result) throw new RuntimeException($label);
 };
@@ -69,6 +78,11 @@ $reply=str_repeat("参数选项会因模型而异。\n",24).'这是用户指定�
 $check($read->functions->decode($read->menu,['content'=>$reply])===['action'=>'reply','text'=>$reply],'unmodified model answer');
 $refuse(fn()=>$read->functions->decode($read->menu,['tool_calls'=>[['id'=>'bad','function'=>['name'=>'prepare_presentation','arguments'=>'{}']]]]));
 $refuse(fn()=>$read->menu->decode('{"action":"reply","text":"撤销","withdraw":"你能生图吗？"}'));
+$jsonScope=$scope;
+unset($jsonScope['_decision_channel']);
+$jsonRead=AgentDialogueDecision::create(['preferences'=>$jsonScope]+$help,$jsonScope,'',false,true);
+$check($jsonRead->functions===null&&$jsonRead->menu->decode(json_encode(['action'=>'reply','text'=>$reply]))['text']===$reply,'JSON full text');
+$refuse(fn()=>$jsonRead->menu->decode('{"action":"handoff","target":"specialist"}'));
 $schema=['description'=>'预览','type'=>'object','properties'=>['title'=>['type'=>'string'],'pages'=>['type'=>'integer']],
     'required'=>['title','pages'],'additionalProperties'=>false];
 $proposal=new TurnDecision([],policy:$policy,proposals:['presentation'=>$schema]);
