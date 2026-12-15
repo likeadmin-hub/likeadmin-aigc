@@ -1086,6 +1086,14 @@ final class AgentExecutionService
         $stageText=AgentReplyService::begin($run);$floor=(int)(AgentSequenceService::state($run)['step_floor']??0);
         $context=AgentContextService::build($run);
         if (!$floor && $query===null && AgentPilot::orchestrated($preferences)) {
+            if ($remaining=$context['continuity']['unfinished']['targets']??[]) {
+                $run=self::checkpoint($run);
+                $preferences=AgentStore::json($run['preferences']);
+                $preferences['_deliverables']=$remaining;
+                $run['preferences']=AgentStore::encode($preferences);
+                if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
+                AgentStore::update($run,['preferences'=>$run['preferences']]);
+            }
             $reference=CreativeImageReference::resolve($run,$preferences,$context);
             if (isset($reference['reason'])) {
                 self::finishBlocked($run,['tool'=>'aigc_image','reason'=>$reference['reason']],$reference['reply']);

@@ -106,7 +106,12 @@ final class AgentContinuity
         $source=$messages[$reply['parent_user_message_id']??0]??[];
         if (($reply['role']??'')!=='assistant' || ($source['role']??'')!=='user'
             || $source['content']!==$previous['content']) return [];
-        return TaskPlanner::openWork($before['_sequence'],$previous['status']);
+        $work=TaskPlanner::openWork($before['_sequence'],$previous['status']);
+        if ($work && AgentPilot::orchestrated($prefs)
+            && ($targets=CreativeDelivery::remaining($prefs,(string)($run['content']??''),$work,$before['_deliverables']??[]))) {
+            $work['targets']=$targets;
+        }
+        return $work;
     }
 
     /** Only the currently offered work must be untouched. An earlier

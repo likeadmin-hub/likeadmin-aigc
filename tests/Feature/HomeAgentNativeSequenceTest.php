@@ -211,6 +211,10 @@ try {
     $priorCalls=count(ScriptedTurn::$calls);
     ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'海报','parameters'=>['prompt'=>'冷蓝色，周五南门'],'then'=>[$later]]);
     $continued=workTurn($resumedId,'awaiting_confirmation');
+    if (($argv[1]??'')==='v18') {
+        $resumedPrefs=S::json(S::run(1,1,$resumedId)['preferences']);
+        demand(array_column($resumedPrefs['_deliverables'],'kind')===['poster','video'],'lost unfinished deliverables or repeated Word');
+    }
     $wire=S::encode(end(ScriptedTurn::$calls)['messages']);
     demand(str_contains($wire,'unfinished'),'lost basis for handoff');
     demand(count(ScriptedTurn::$calls)===$priorCalls+1&&str_contains($wire,'needs_input')&&str_contains($wire,'以第二件作品为准准备片头')

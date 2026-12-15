@@ -34,6 +34,33 @@ final class CreativeDelivery
         }
     }
 
+    /** Only an explicit continuation can carry a prior user's checklist past
+     * a clarification. Never copy a model instruction, file ID, price, quote
+     * or authorization. A changed scope always wins. */
+    public static function remaining(array $prefs,string $content,array $work,array $previous): array
+    {
+        if (!AgentPilot::orchestrated($prefs) || !empty($prefs['_turn']) || !empty($prefs['_guided'])
+            || ($work['state']??'')!=='needs_input' || empty($work['later']) || !$previous) return [];
+        $text=CreativeAccess::unquoted($content);
+        if (CreativeOrder::restricted($text)
+            || preg_match('/别做|不要|取消|去掉|删掉|不做|不再|不用|只做|先不|暂时不|仅做|改为|改成|只讨论|只回答|[?？]|\b(?:only|skip|cancel|instead|without|do not)\b/iu',$text)
+            || !preg_match('/(?:后面|后续|其余|其他|剩下)(?:的)?(?:步骤|安排|部分|计划|任务|流程)?(?:照旧|不变|按原计划|继续)|(?:继续|接着)(?:按|执行|做)?(?:原|之前的|刚才的|上次的)(?:计划|流程|安排)|\b(?:keep the rest (?:unchanged|as planned)|continue (?:the )?(?:original|previous) plan)\b/iu',$text)) return [];
+        $current=$prefs['_deliverables']??[];
+        $next=$work['next']['tool_code']??'';
+        $pending=[$next,...array_column($work['later'],'tool_code')];
+        if (count($current)>1 || ($current && ($current[0]['tool']!==$next || $current[0]['count']!==1))) return [];
+        // Match unambiguous single outputs. A model-invented stage or a
+        // repeated kind cannot enlarge the user's previous order.
+        $remaining=[];
+        foreach ($pending as $code) {
+            $items=array_values(array_filter($previous,static fn($item)=>$item['tool']===$code));
+            if (count($items)!==1 || $items[0]['count']!==1 || isset($remaining[$code])) return [];
+            $remaining[$code]=$items[0];
+        }
+        if ($current && $current[0]['kind']!==$remaining[$next]['kind']) return [];
+        return array_values($remaining);
+    }
+
     /** Apply accepted edits only. A specification-only edit keeps the
      * checklist. Explicit scope changes replace the relevant open targets. */
     public static function amend(array &$prefs,string $content,string $edit): void

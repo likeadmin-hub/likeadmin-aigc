@@ -153,6 +153,10 @@ final class CreativeOrder
                     $carry=false;
                     continue;
                 }
+                // These colloquial forms identify requested results only.
+                // Do not expand them in a payment citation.
+                $part=preg_replace('/^((?:(?:请|帮我|然后|最后|再|继续|接着)\h*)*)拿(?=.{1,32}?(?:做|生成|制作|导出|转成))/u','$1用',$part);
+                $part=preg_replace('/存成(?=.{0,12}(?:Word|docx|文档|pptx?|幻灯片))/iu','保存成',$part);
                 $item=self::order($part);
                 // “设计品牌 Logo、开业海报、15 秒宣传视频、两条社交文案”
                 // A bare noun can only inherit a preceding explicit order.

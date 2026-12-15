@@ -11,6 +11,18 @@ function flowCheck(bool $condition,string $message): void
     if (!$condition) throw new RuntimeException($message);
 }
 
+$orders=\app\common\service\app\aigc_llm\agent\CreativeDelivery::class;
+$pending=['state'=>'needs_input','next'=>['tool_code'=>'aigc_image'],'later'=>[['tool_code'=>'aigc_video']]];
+$original=$orders::targets('把排班存成一份 Word，然后根据它做海报，最后拿海报做视频。',true);
+flowCheck(array_column($original,'kind')===['document','poster','video'],'missing outputs across references');
+$resume=['_task_mode'=>'pilot','_decision_version'=>18,'_deliverables'=>$orders::targets('继续做海报。',true)];
+$keep='用冷蓝色，继续做海报，后面的安排不变。先看方案。';
+flowCheck(array_column($orders::remaining($resume,$keep,$pending,$original),'kind')===['poster','video'],'missing open checklist');
+foreach (['只做海报，后面的安排不变。','取消视频，后续照旧。','标题为“后续不变”。','只讨论，后续不变。','继续做海报。'] as $narrow) {
+    flowCheck(!$orders::remaining($resume,$narrow,$pending,$original),'continuation widened the current order');
+}
+flowCheck(!$orders::remaining($resume,$keep,$pending,array_slice($original,0,2)),'model invented a next step');
+flowCheck(!$orders::remaining($resume,$keep,['state'=>'awaiting_confirmation']+$pending,$original),'pending approval leaked');
 $advice=CreativeAccess::policy(TurnInput::fromEvents('只回答问题，不要调用工具。活动有 80 位顾客，售出 46 件，请分析转化率和失败任务重试。',null,''),true,false,'',false);
 $menu=new TurnDecision([],policy:$advice);
 foreach ([CreativeBrief::direction($advice),CreativeBrief::direct($menu,[],'',[],''),CreativeBrief::tools($advice,'',[],'')] as $instruction) {

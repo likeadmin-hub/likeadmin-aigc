@@ -98,6 +98,8 @@ try {
     $methods=$catalog['creative_skills']??[];
     $entries=array_column($catalog['skill_configs'],null,'id');
     $expected=['product-launch','brand-kit','storyboard'];
+    if ($pilot['decision_version']===18) array_push($expected,'weekly-report','brand-pitch');
+    $methodIds=$expected;
     foreach (['script','plan'] as $key) {
         if (empty($entries[$key]['enabled'])) continue;
         $expected[]=$key;
@@ -107,7 +109,10 @@ try {
     sort($ids);sort($expected);
     demandCreative($ids===$expected && !array_column($methods,'guide') && !array_column($methods,'prompt'),'invalid public catalogue');
     $disabled=CreativeSkills::deskCatalogue(1,[['id'=>'script','enabled'=>0],['id'=>'image','enabled'=>1]]);
-    demandCreative(count($disabled)===3 && !CreativeSkills::writingSelection(1,'示例 /script 只写剧本')
+    $disabledIds=array_column($disabled,'id');
+    sort($methodIds);
+    sort($disabledIds);
+    demandCreative($disabledIds===$methodIds && !CreativeSkills::writingSelection(1,'示例 /script 只写剧本')
         && !CreativeSkills::writingSelection(1,'/scripted') && !CreativeSkills::writingSelection(1,'/image'),'invalid skill source');
     $favorite=static fn(string $id,int $flag)=>Store::preferences(1,1,['favorite_skill'=>['id'=>$id,'favorite'=>$flag]]);
     $before=Store::preferences(1,1);
