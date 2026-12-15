@@ -19,6 +19,8 @@ $repair=file_get_contents($root.$upgrade);
 check($repair===file_get_contents($root.'/public'.$upgrade),'Upgrade paths diverged');
 $expected=[];
 foreach($schema['apis'] as $api){
+    // Descriptions are API documentation, not columns in app_api.
+    unset($api['description']);
     if(str_starts_with($api['api_path'],'app.aigc_llm.agent/'))$expected[$api['api_path']]=$api;
 }
 check(str_contains($install,"UPDATE `la_app` SET current_version='".$manifest['version']."',description='".$manifest['description']."' WHERE code='aigc_llm'"),'Stale Agent install version');
