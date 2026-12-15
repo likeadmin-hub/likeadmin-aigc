@@ -28,6 +28,10 @@ final class OfflineProjectTransport
         if (str_contains($run['content'],'招商 PPT')) {
             $args=['title'=>'招商说明','pages'=>4,'images'=>0,'approach'=>'依次介绍门店定位、品牌形象、开店计划和合作方式。'];
             if (isset($params['response_format'])) return ['content'=>Store::encode(['action'=>'proposal','tool'=>'presentation']+$args)];
+            $defs=array_column(array_column($params['tools']??[],'function'),null,'name');
+            projectCheck(isset($defs['prepare_presentation']),'missing PPT tool');
+            $shape=$defs['prepare_presentation']['parameters']['properties'];
+            if (isset($shape['payload'])) $args=['payload'=>$args];
             return ['content'=>'','finish_reason'=>'tool_calls','tool_calls'=>[
                 ['id'=>'deck','type'=>'function','function'=>['name'=>'prepare_presentation','arguments'=>Store::encode($args)]]
             ]];
