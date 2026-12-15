@@ -206,9 +206,9 @@
             'dev_requirement' => false,
         ),
         'neuron-core/neuron-ai' => array(
-            'pretty_version' => '4.1.9',
-            'version' => '4.1.9.0',
-            'reference' => '5a2188d536323c263f5435715f8df75f4de2b5c9',
+            'pretty_version' => '4.1.33',
+            'version' => '4.1.33.0',
+            'reference' => 'a9fcf596c9681412fd2e51b3250b45670b820824',
             'type' => 'library',
             'install_path' => __DIR__ . '/../neuron-core/neuron-ai',
             'aliases' => array(),

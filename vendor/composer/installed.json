@@ -1572,22 +1572,22 @@
         },
         {
             "name": "neuron-core/neuron-ai",
-            "version": "4.1.9",
-            "version_normalized": "4.1.9.0",
+            "version": "4.1.33",
+            "version_normalized": "4.1.33.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/neuron-core/neuron-ai.git",
-                "reference": "5a2188d536323c263f5435715f8df75f4de2b5c9"
+                "reference": "a9fcf596c9681412fd2e51b3250b45670b820824"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/neuron-core/neuron-ai/zipball/5a2188d536323c263f5435715f8df75f4de2b5c9",
-                "reference": "5a2188d536323c263f5435715f8df75f4de2b5c9",
+                "url": "https://api.github.com/repos/neuron-core/neuron-ai/zipball/a9fcf596c9681412fd2e51b3250b45670b820824",
+                "reference": "a9fcf596c9681412fd2e51b3250b45670b820824",
                 "shasum": ""
             },
             "require": {
-                "ext-curl": "*",
                 "php": "^8.1",
+                "ext-curl": "*",
                 "psr/event-dispatcher": "^1.0"
             },
             "require-dev": {
@@ -1596,6 +1596,7 @@
                 "aws/aws-sdk-php": "^3.209",
                 "elasticsearch/elasticsearch": "^8.19|^9.0",
                 "ext-bcmath": "*",
+                "ext-calendar": "*",
                 "ext-igbinary": "*",
                 "ext-mongodb": "*",
                 "ext-pdo": "*",
@@ -1607,6 +1608,7 @@
                 "guzzlehttp/guzzle": "^7.0|^8.0",
                 "html2text/html2text": "^4.3",
                 "illuminate/database": "^10.21|^11.0|^12.0",
+                "iq-stream/iq-stream-php": "^1.1",
                 "laudis/neo4j-php-client": "^3.4",
                 "mongodb/mongodb": "^2.3",
                 "opensearch-project/opensearch-php": "^2.5",
@@ -1618,21 +1620,25 @@
                 "rector/rector": "^2.0",
                 "spatie/fork": "^1.2",
                 "symfony/mercure": "^0.7|^0.8",
+                "symfony/process": "^5.4|^6.0|^7.0|^8.0",
                 "tomasvotruba/type-coverage": "^2.0",
                 "typesense/typesense-php": "^5.0.2",
                 "vlucas/phpdotenv": "^5.6"
             },
             "suggest": {
                 "ext-bcmath": "Exact integer tools in the Calculator toolkit (factorial, combinations, gcd, mod_pow, primes).",
+                "ext-calendar": "Month lengths in the Calendar toolkit's get_days_in_month tool.",
                 "ext-igbinary": "Smaller/faster durable-step serialization via IgbinarySerializer.",
                 "ext-redis": "Redis workflow persistence via RedisPersistence and Pub/Sub streaming via RedisChannel and RedisChannelReader.",
                 "ext-sodium": "End-to-end encryption for Pusher streaming channels.",
+                "iq-stream/iq-stream-php": "IQ-Stream streaming server channel via IQStreamChannel (^1.1).",
                 "psr/log": "Logging observability events through LogListener.",
                 "pusher/pusher-php-server": "Pusher-compatible streaming channels, including encrypted channels (requires >=7.2.4 for HTTP timeout propagation).",
                 "spatie/fork": "Parallel evaluation runs via the --concurrency option (requires ext-pcntl and ext-posix).",
-                "symfony/mercure": "Mercure streaming channel (^0.8 for hubs speaking Mercure protocol 1.0)."
+                "symfony/mercure": "Mercure streaming channel (^0.8 for hubs speaking Mercure protocol 1.0).",
+                "symfony/process": "PDF text extraction in PdfReader, which runs the pdftotext binary."
             },
-            "time": "2026-10-09T07:05:57+00:00",
+            "time": "2026-12-13T22:33:12+00:00",
             "bin": [
                 "bin/neuron"
             ],
@@ -1650,13 +1656,13 @@
             "authors": [
                 {
                     "name": "Valerio Barbera",
-                    "email": "valerio@inspector.dev"
+                    "email": "valerio@neuron-ai.dev"
                 }
             ],
             "description": "A unified layer for building AI-native applications in PHP.",
             "support": {
                 "issues": "https://github.com/neuron-core/neuron-ai/issues",
-                "source": "https://github.com/neuron-core/neuron-ai/tree/4.1.9"
+                "source": "https://github.com/neuron-core/neuron-ai/tree/4.1.33"
             },
             "funding": [
                 {

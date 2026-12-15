@@ -6,6 +6,7 @@ namespace NeuronAI\Workflow\Executor;
 
 use Closure;
 use Generator;
+use NeuronAI\Exceptions\PersistenceException;
 use NeuronAI\Exceptions\WorkflowException;
 use NeuronAI\Exceptions\WorkflowRefusedException;
 use NeuronAI\Observability\ObservabilityEvent;
@@ -51,8 +52,9 @@ use function time;
  * One admitted execution of a run. From admission until it settles, it owns
  * the run's execution attempt: it replays or runs every step from the run's
  * start event, commits each one fenced by that attempt, and settles the
- * outcome. Whatever fails inside it, building its graph and output included,
- * fails the run before the output reports it.
+ * outcome, which stands in for the commit of the step that ends the run.
+ * Whatever fails inside it, building its graph and output included, fails the
+ * run before the output reports it.
  */
 final class Segment
 {
@@ -84,7 +86,6 @@ final class Segment
         protected WorkflowRunStore $store,
         protected ExecutionContext $context,
         protected WorkflowState $state,
-        protected ?int $leaseTimeout,
         protected bool $retainCompletion,
     ) {
         $this->processId = getmypid();
@@ -168,7 +169,10 @@ final class Segment
         return true;
     }
 
-    /** @phpstan-impure The control record changes as branch generators advance. */
+    /**
+     * @phpstan-impure The control record changes as branch generators advance.
+     * @throws WorkflowException
+     */
     public function shouldPause(): bool
     {
         $active = $this->store->control()->interrupt;
@@ -241,6 +245,9 @@ final class Segment
         }
     }
 
+    /**
+     * @throws WorkflowException
+     */
     protected function fail(Throwable $e): void
     {
         $this->stamp($this->state);
@@ -274,6 +281,9 @@ final class Segment
         return true;
     }
 
+    /**
+     * @throws WorkflowException
+     */
     protected function markControlFailed(): void
     {
         if (!$this->store->hasControl() || $this->store->control()->status === WorkflowStatus::Completed) {
@@ -422,10 +432,17 @@ final class Segment
 
         $result = new StepResult(stepId: $stepId, event: $terminal, state: $state);
 
-        if ($this->leaseTimeout !== null) {
+        // The step that ends the run is settled at once, and settling is the
+        // durable write that follows it: a record of its own would be written
+        // only to be deleted or superseded by the outcome.
+        if ($terminal instanceof StopEvent && $branchId === null) {
+            return $result;
+        }
+
+        if ($this->store->leaseTimeout !== null) {
             // The commit carries the lease renewal for the node that runs
-            // next, so a heartbeat never costs a write of its own.
-            $control = $control->heartbeat(time() + $this->leaseTimeout);
+            // next, in full and at no write of its own.
+            $control = $control->heartbeat(time() + $this->store->leaseTimeout);
         }
 
         $this->store->commitStep($result, $control);
@@ -496,6 +513,10 @@ final class Segment
         }
     }
 
+    /**
+     * @throws PersistenceException
+     * @throws WorkflowException
+     */
     protected function settleInterrupt(WorkflowControl $control): WorkflowControl
     {
         $nextStepId = $control->pendingSteps[0] ?? null;
