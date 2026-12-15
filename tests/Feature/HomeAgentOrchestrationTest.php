@@ -21,6 +21,12 @@ foreach ([
     $brief=>['logo','poster','video','copy','slides'],
     '帮我想一个品牌名字，再设计一个 Logo，再用 Logo 做一张开业海报，再用海报制作5秒展示视频，另写两条社交文案'=>['name','logo','poster','video','copy'],
     '我需要一张竖版海报和一条宣传视频以及两条社交文案'=>['poster','video','copy'],
+    '选 B。制作一张 3:4 竖版主视觉海报，再用海报制作一条 15 秒视频，另写两条小红书文案。海报和视频用同一个产品主视觉。'=>['poster','video','copy'],
+    '请为云汀书屋设计一张竖版主视觉，基于这张主视觉做一张开业海报，用同一张主视觉制作 15 秒视频，写两条小红书文案。'=>['poster','poster','video','copy'],
+    '用同一张图做海报和 15 秒视频。'=>['poster','video'],
+    '先做一张主视觉，再制作海报和宣传片，海报和视频都沿用第一张主视觉。'=>['poster','poster','video'],
+    '生成一张海报。视频下次再考虑。'=>['poster'],
+    '设计一张海报、15 秒视频、两条小红书文案，海报和视频共用同一个主视觉。'=>['poster','video','copy'],
     '生成两张海报，不要视频，先不做 PPT'=>['poster'],
     '帮我写一份制作海报的教程'=>[],
     '做一个海报或者一条视频'=>[],
@@ -110,6 +116,21 @@ assertOrder(!CreativeOrder::restricted('不要只做一张海报，视频也要�
 assertOrder(!CreativeOrder::restricted('画面写“只做一张海报”'),'no restrictions from quoted copy');
 assertOrder(CreativeOrder::order('现在只做一张海报')===null,'a narrowed checklist never rewrites a payment citation');
 echo "PASS scoped planning, name explanation, native and JSON admission, separate stage bounds\n";
+$launch='选 B。制作一张 3:4 竖版主视觉海报，再用海报制作一条 15 秒视频，另写两条小红书文案。海报和视频用同一个产品主视觉。';
+$targets=CreativeOrder::requested($launch,true);
+assertOrder(array_column($targets,'count')===[1,1,2],'shared visual duplicated an order');
+$next=[['tool_code'=>'aigc_video','title'=>'纸船视频','requires'=>[]]];
+$linked=CreativeFlow::linkPoster($launch,$targets,'aigc_image',$next);
+assertOrder($linked[0]['requires']===[1],'forgot explicit poster reference');
+assertOrder(CreativeFlow::linkPoster('制作一张海报，独立做一个视频',$targets,'aigc_image',$next)===$next,'overrode independent source');
+assertOrder(CreativeFlow::linkPoster('制作一张海报，不要用海报制作视频',$targets,'aigc_image',$next)===$next,'negative');
+assertOrder(CreativeFlow::linkPoster('制作一张海报，画面标注“用海报制作视频”',$targets,'aigc_image',$next)===$next,'quoted label as command');
+$afterWord=[['tool_code'=>'document','title'=>'背景说明'],['tool_code'=>'aigc_video','title'=>'纸船视频']];
+assertOrder(CreativeFlow::linkPoster($launch,$targets,'aigc_image',$afterWord)[1]['requires']===[2,1],'lost text dependency');
+$wrong=[['tool_code'=>'aigc_image','title'=>'发布海报'],['tool_code'=>'aigc_video','title'=>'开业短片','requires'=>[1]]];
+rejectOrder(fn()=>CreativeFlow::linkPoster($launch,$targets,'aigc_image',$wrong));
+assertOrder(CreativeOrder::stageLimits('生成一张产品海报，视频之后再说。',CreativeOrder::requested('生成一张产品海报，视频之后再说。',true))===['aigc_image'=>1],'deferred tool still available');
+echo "PASS single shared visual, spaced quantities, explicit user dependency and conflict checks\n";
 $catalog=CreativeToolRegistry::codes();
 assertOrder(count(array_unique($catalog))===9 && CreativeToolRegistry::direct()===['aigc_image','aigc_video','aigc_music'],'inventory');
 foreach ($catalog as $code) {

@@ -28,6 +28,42 @@ final class CreativeFlow
             'description'=>'依赖的前序作品号，从 1 起。省略表示上一步。不可填素材标识。'];
     }
 
+    /**
+     * The user's explicit poster-to-video dependency overrides an omitted
+     * or empty edge. Only bind within this plan. No asset id from the model
+     * is trusted and an independent video keeps its empty dependency list.
+     */
+    public static function linkPoster(string $request,array $targets,string $first,array $stages): array
+    {
+        if ($first==='' || !in_array('aigc_video',array_column($stages,'tool_code'),true)) return $stages;
+        $count=[];
+        foreach ($targets as $item) $count[$item['kind']]=($count[$item['kind']]??0)+$item['count'];
+        if (($count['poster']??0)!==1 || ($count['video']??0)!==1) return $stages;
+        $text=CreativeAccess::unquoted($request);
+        if (preg_match('/(?:不要|不用|别|独立|分别|避免|无需|禁止|仅供|不使用|上传|已有|之前的|原来的|上一轮|附件|参考图|取消|例如|假设|如果|或者|[?？])/u',$text)
+            || !preg_match('/(?:用|根据|基于|将|把)(?:上一步的|这张|该|刚才生成的)?海报(?:来|再|去)?(?:制作|做|生成|转成|变成|生成一条).{0,22}(?:视频|短片|宣传片)|海报(?:和|与|、)(?:视频|宣传片|短片)(?:都|要|必须)?(?:使用|共用|共享|用|沿用)同一(?:个|张|套)?(?:产品)?主视觉/u',$text)) return $stages;
+
+        $codes=[$first,...array_column($stages,'tool_code')];
+        $images=array_keys($codes,'aigc_image',true);
+        if (!$images || count(array_keys($codes,'aigc_video',true))!==1) return $stages;
+        $posters=count($images)===1 ? $images : array_values(array_filter($images,static fn($n)=>
+            $n>0 && CreativeOrder::imageKind($stages[$n-1]['title'])==='poster'));
+        if (count($posters)!==1) return $stages;
+        $video=array_search('aigc_video',$codes,true);
+        $poster=$posters[0];
+        if ($poster>=$video) throw new \InvalidArgumentException('请先完成本轮海报，再用这张海报制作视频。');
+        $links=$stages[$video-1]['requires']??[$video];
+        if (!in_array($poster+1,$links,true)) {
+            // Preserve non-image prerequisites. A competing explicit image
+            // cannot be replaced silently by a different stage.
+            foreach ($links as $step) {
+                if ($codes[$step-1]==='aigc_image') throw new \InvalidArgumentException('请核对视频要使用的海报版本。');
+            }
+            $stages[$video-1]['requires']=[...$links,$poster+1];
+        }
+        return $stages;
+    }
+
     // This only narrows payment authority. The planner independently chooses
     // the tools. Ambiguous briefs remain useful as reviewable proposals.
     private static function evidence(array $run,array $prefs,string $first): array

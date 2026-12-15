@@ -41,6 +41,9 @@ final class AgentSequenceService
         if ($first!==''&&!in_array($first,$allowed,true)) throw new \InvalidArgumentException('当前工具不可用。');
         $creative=\app\common\service\agent\AgentPilot::creative(AgentStore::json($run['preferences']));
         $stages=TaskPlanner::continuations($items,$allowed,$creative,1,$extended);
+        if ($extended && empty($prefs['_guide_version']) && empty($prefs['_prior_plan']) && !AgentStore::json($run['attachments']??[])) {
+            $stages=CreativeFlow::linkPoster($run['content'],$prefs['_deliverables']??[],$first,$stages);
+        }
         if ($extended && empty($prefs['_sequence'])) {
             $limits=AgentDialogueDecision::policy($run,$prefs,!empty($prefs['_prior_plan']))?->stageLimits();
             \app\common\service\agent\CreativeOrder::assertStages($limits,$first,$stages);

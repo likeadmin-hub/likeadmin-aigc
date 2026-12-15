@@ -7,6 +7,10 @@ use app\common\service\power\MarketTextModelRuntimeService as Model;
 // Exercised inside HomeAgentSequenceTest's isolated transaction.
 return static function (Closure $fixture,Closure $work,int $edition): void {
     $brief='帮我想一个品牌名字，再设计一个 Logo，再用 Logo 做一张开业海报，再用海报制作5秒展示视频，另写两条社交文案';
+    $duration=$edition===18?15:5;
+    if ($edition===18) {
+        $brief='帮我想一个品牌名字，再设计一个 Logo，再用 Logo 做一张开业海报，再用海报制作一条 15 秒展示视频，另写两条小红书文案。海报和视频用同一个产品主视觉。';
+    }
     $writing=[['kind'=>'name','text'=>'溪岸'],['kind'=>'copy','text'=>'一杯手冲，认识你的新邻居。'],['kind'=>'copy','text'=>'周六开门，一起喝杯咖啡。']];
     $setup=static function(string $text)use($fixture,$edition):int{
         $id=$fixture('auto',null,$text);
@@ -28,7 +32,7 @@ return static function (Closure $fixture,Closure $work,int $edition): void {
             'preferences'=>S::encode(['id'=>$project,'name'=>'雨天品牌','brief'=>'','version'=>1,'latest'=>[],'facts'=>[]]),
             'create_time'=>time(),'update_time'=>time()]);
         $remembered=static fn()=>S::json(S::owner('preference',1,1)->where('workspace_key',$key)->value('preferences'));
-        Model::$decision=static function(array $run,array $request,?array $active,int $round) use ($writing) {
+        Model::$decision=static function(array $run,array $request,?array $active,int $round) use ($writing,$duration) {
             $clauses=explode('，',$run['content']);
             if ($round) return ['content'=>'已按当前要求准备。','finish_reason'=>'stop'];
             $fn='create_aigc_image';
@@ -36,7 +40,7 @@ return static function (Closure $fixture,Closure $work,int $edition): void {
                 $payload=['title'=>'咖啡店 Logo','parameters'=>['prompt'=>'溪岸咖啡杯标志'],
                     'authorization'=>$clauses[1],'writing'=>$writing,'then'=>[
                         ['tool_code'=>'aigc_image','title'=>'开业海报','instruction'=>'根据标志制作开业海报','requires'=>[1]],
-                        ['tool_code'=>'aigc_video','title'=>'开业视频','instruction'=>'将海报制作成五秒视频','requires'=>[2]],
+                        ['tool_code'=>'aigc_video','title'=>'开业视频','instruction'=>'将海报制作成'.$duration.'秒视频','requires'=>$duration===15?[]:[2]],
                     ]];
             } else {
                 $files=Q::outputs($run);
@@ -45,7 +49,7 @@ return static function (Closure $fixture,Closure $work,int $edition): void {
                 $video=$active['tool_code']==='aigc_video';
                 $payload=['payload'=>['title'=>$active['title'],'tool_code'=>$active['tool_code'],
                     'authorization'=>$clauses[$video?3:2],
-                    'parameters'=>['prompt'=>$active['instruction'],'reference_images'=>[$files[0]['file_id']]]+($video?['duration'=>5]:[])]];
+                    'parameters'=>['prompt'=>$active['instruction'],'reference_images'=>[$files[0]['file_id']]]+($video?['duration'=>$duration]:[])]];
             }
             return ['content'=>'','finish_reason'=>'tool_calls','tool_calls'=>[['id'=>'plan-'.($active['tool_code']??'logo'),
                 'type'=>'function','function'=>['name'=>$fn,'arguments'=>S::encode($payload)]]]];
@@ -57,7 +61,10 @@ return static function (Closure $fixture,Closure $work,int $edition): void {
             $work($id);
             check(count(Fake::$submits)===$start+$index+1,'A stage fired twice');
             if ($index>0) check(Fake::$submits[$start+$index]['inputs']['reference_images']===[$previous],'Wrong reference');
-            if ($index===2) Fake::$outcome='failed';
+            if ($index===2) {
+                check(Fake::$submits[$start+2]['inputs']['duration']===$duration,'Video duration changed');
+                Fake::$outcome='failed';
+            }
             $result=$work($id);
             if ($index<2) $previous=Q::outputs(S::run(1,1,$id))[0]['file_id'];
         }
@@ -78,7 +85,7 @@ return static function (Closure $fixture,Closure $work,int $edition): void {
             && count(Fake::$submits)===$start+3,'Retry bypassed approval');
         Fake::$refunded=false;
         Fake::$outcome='success';
-        Fake::$measured=['duration_seconds'=>5];
+        Fake::$measured=['duration_seconds'=>$duration];
         E::confirm(1,1,$id,$pending['approval_hash']);
         $work($id);
         $done=$work($id);
@@ -87,12 +94,13 @@ return static function (Closure $fixture,Closure $work,int $edition): void {
             && array_column($final['items'],'received')===[1,1,1,1,2]
             && $done['steps'][0]['artifact_ids']===$result['steps'][0]['artifact_ids']
             && $done['steps'][1]['artifact_ids']===$result['steps'][1]['artifact_ids']
-            && count(Fake::$submits)===$start+4 && Fake::$submits[$start+3]['inputs']['reference_images']===[$previous],
+            && count(Fake::$submits)===$start+4 && Fake::$submits[$start+3]['inputs']['duration']===$duration
+            && Fake::$submits[$start+3]['inputs']['reference_images']===[$previous],
             'Retried more than the failed video '.S::encode([$done['task']['state'],$final]));
         $afterRetry=$remembered();
         check(count($afterRetry['works'])===3 && count($afterRetry['latest'])===1,'Retry duplicated project works');
         echo "PASS partial project retained only logo and poster; completed video indexed once after retry\n";
-        echo "PASS name, logo, poster, video and two copies; video-only retry preserves earlier receipts\n";
+        echo "PASS name, logo, poster, {$duration}s video and two copies; video-only retry preserves earlier receipts\n";
 
         $id=$setup('请生成一张开业海报');
         S::table('run')->where('id',$id)->update(['status'=>'running','lease_token'=>'test','lease_until'=>time()+120]);

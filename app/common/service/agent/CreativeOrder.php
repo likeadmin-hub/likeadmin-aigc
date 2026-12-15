@@ -98,26 +98,45 @@ final class CreativeOrder
 
     /** The richer noun list is for completeness checks only. Never pass the
      * expanded wording to order authorization, quotation or execution. */
+    private static function deferred(string $clause): bool
+    {
+        return (bool)preg_match('/(?:之后|以后|下次|稍后|改天|后面|回头|过几天)(?:再说|再议|再考虑|再决定|再安排|再处理)|先(?:搁置|缓一缓|放一放)|暂缓|暂不(?:考虑|安排|制作)|\b(?:some other time|defer for now)\b/iu',$clause);
+    }
+
+    private static function enumeration(string $text): iterable
+    {
+        // A comma can continue a list. Do not carry a verb across sentences
+        // or infer another poster from a direction on visual consistency.
+        foreach (preg_split('/[。；;！？!?\r\n]+|(?<!\d)\.(?=\s|$)/u',$text) as $sentence) {
+            foreach (CreativeAccess::clauses($sentence) as $i=>$clause) {
+                yield [$clause,$i===0];
+            }
+        }
+    }
+
     private static function checklist(string $text): array
     {
         $items=[];
         $text=preg_replace('/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|《[^》]*》|\x60[^\x60]*\x60/u',' ',$text);
         $carry=false;
-        foreach (CreativeAccess::clauses($text) as $clause) {
+        foreach (self::enumeration($text) as [$clause,$start]) {
+            if ($start) $carry=false;
+            if (preg_match('/^(?:这两|两者|两份|所有|海报|主视觉|图片|视频|短片|宣传片|文案|标志|logo|封面|图文|the posters?|the videos?).{0,32}(?:共用|共享|(?:沿用|使用|要用|都用|用)(?:同一|相同|第一[张步]|上述)|保持一致|统一风格|share the same)/iu',$clause)) {
+                $carry=false;
+                continue;
+            }
             if (preg_match('/或者|二选一|任选|还是|或是|或(?=再|另|一|视频|图片|海报|做)|\b(?:or|either|instead of)\b/iu',$clause)) {
                 $carry=false;
                 continue;
             }
-            $parts=preg_split('/(?:以及|、|并且|同时|还有|还要|\h+and\h+|(?:和|及|并)(?=[^\s，。]{0,14}(?:图|海报|主视觉|片|视频|音乐|配乐|试衣|文案|脚本|品牌名|封面|配音|文档|标志|logo|ppt|幻灯片|分镜)))/iu',$clause,-1,PREG_SPLIT_NO_EMPTY);
+            $parts=preg_split('/(?:以及|、|并且|同时|还有|还要|\h+and\h+|(?:和|及|并)(?=[^，。]{0,14}(?:图|海报|主视觉|片|视频|音乐|配乐|试衣|文案|脚本|品牌名|封面|配音|文档|标志|logo|ppt|幻灯片|分镜)))/iu',$clause,-1,PREG_SPLIT_NO_EMPTY);
             foreach ($parts as $i=>$part) {
                 $part=trim($part);
                 if (preg_match('/^(?:请|再|但|也|先|并|我|还)*(?:不|别|无需|禁止|不要|取消|去掉|删掉|仅讨论|只讨论|假设|比如|例如|如果|是否|可以|怎么|如何|能否)|^(?:no|without|do not|if|can you|how)\b/iu',$part)) {
                     $carry=false;
                     continue;
                 }
-                // A noun deferred to another turn cannot inherit the last
-                // order's verb (e.g. "poster now, video some other time").
-                if (preg_match('/(?:之后|以后|下次|稍后|改天|后面|回头|过几天)(?:再说|再议|再考虑|再决定|再安排|再处理)|先(?:搁置|缓一缓|放一放)|暂缓|暂不(?:考虑|安排|制作)|\b(?:some other time|defer for now)\b/iu',$part)) {
+                if (self::deferred($part)) {
                     $carry=false;
                     continue;
                 }
@@ -165,7 +184,7 @@ final class CreativeOrder
     public static function restricted(string $text): bool
     {
         foreach (CreativeAccess::clauses(CreativeAccess::unquoted($text)) as $clause) {
-            if (self::stripRestriction($clause)!==$clause) return true;
+            if (self::stripRestriction($clause)!==$clause || self::deferred($clause)) return true;
         }
         return false;
     }
