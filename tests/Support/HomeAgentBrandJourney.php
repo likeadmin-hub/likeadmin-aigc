@@ -97,6 +97,14 @@ return static function (Closure $fixture,Closure $work,int $edition): void {
             && count(Fake::$submits)===$start+4 && Fake::$submits[$start+3]['inputs']['duration']===$duration
             && Fake::$submits[$start+3]['inputs']['reference_images']===[$previous],
             'Retried more than the failed video '.S::encode([$done['task']['state'],$final]));
+        if (Fake::$render) {
+            $read=$final['measurements']??[];
+            check(empty($final['unverified']) && array_column($read,'width')===[320,360,360]
+                && array_column($read,'height')===[320,640,640] && $read[2]['first_frame']===true
+                && $read[2]['duration_seconds']==15 && $read[2]['step_id']===$done['steps'][2]['id'],
+                'Missing file measurements in the final receipt '.S::encode($read));
+            echo "PASS owned files and 15-second video measured on the same recovered task\n";
+        }
         $afterRetry=$remembered();
         check(count($afterRetry['works'])===3 && count($afterRetry['latest'])===1,'Retry duplicated project works');
         echo "PASS partial project retained only logo and poster; completed video indexed once after retry\n";

@@ -64,6 +64,7 @@ for test in Orchestration SkillBook Sequence CreativeProjects ConfigRead Creativ
 do
     php "tests/Feature/HomeAgent${test}Test.php"
 done
+php tests/Feature/HomeAgentSequenceTest.php files
 php tests/aigc-ppt/agent-source-layout.php
 php tests/aigc-ppt/agent-turn.php
 ```
@@ -71,7 +72,7 @@ php tests/aigc-ppt/agent-turn.php
 - `OriginalScenarios` 对照九个入口。首轮建议、无素材追问、可确认提案、待核对和已交付分别断言。固定模型响应只能验证执行边界。
 - `Sequence` 同时运行项目与品牌旅程。核对标志到海报的引用、两条独立文案、只重试失败视频、退款未明时拦截、过期凭据、跨工具文稿来源顺序。
 - `CreativeBudget` 检查禁止推理、单次限额、部分结算和多个报价的总额。已压线、价格无可靠上界和报价变更均需在新提交前处理。
-- `MediaEvidence` 需要 ffmpeg 与 ffprobe。缺少实测的文件必须显示待核实。生成的测试片段用于验证解码和规格，不能代表服务商完成任务。
+- `MediaEvidence` 和 `Sequence` 的 `files` 模式需要 ffmpeg 与 ffprobe。`files` 模式将两份 PNG 作为真实原件登记，首次视频失败后只重试视频。按海报生成的 15 秒本地视频在交付后应能完整解码 180 帧。缺少实测的文件必须显示待核实。生成的测试片段用于验证解码和规格，不能代表服务商完成任务。
 - PC 在 web/pc 下运行 Agent 相关的本地 Node 单测，并按本地浏览器脚本说明执行 `tests/agent-project-editions.e2e.mjs` 和 `tests/agent-live-collaboration.e2e.mjs`。回执回放与真实供应商端到端验收分开记录。
 
 | 连续输入 | 验收要点 |

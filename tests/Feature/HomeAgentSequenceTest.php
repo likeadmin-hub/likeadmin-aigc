@@ -12,9 +12,10 @@ namespace app\common\service\app\aigc_llm\agent {
    return ['run_id'=>$run['id'],'capability'=>['code'=>$code,'name'=>$code,'version'=>'fixture'],'params'=>$params+['model_id'=>AgentStore::json($run['preferences'])['models'][self::TYPES[$code]]],'inputs'=>$params,'quote'=>['user'=>$code==='aigc_image'?30:80,'snapshot'=>[]]];
   }
   public static bool $library=false;
+  public static ?\Closure $render=null;
   public static function submit(array $p):array{
    self::$submits[]=$p;
-   $id=$p['step_id'];
+   $id=self::$render ? random_int(100000000,300000000) : $p['step_id'];
    if (self::$library && $p['capability']['code']==='aigc_image') {
     $owner=['tenant_id'=>1,'user_id'=>1,'create_time'=>time()];
     $id=\think\facade\Db::name('aigc_image_task')->insertGetId($owner+['status'=>'success','prompt'=>'offline studio fixture','quantity'=>1,'ratio'=>'1:1','quality'=>'1k']);
@@ -24,6 +25,9 @@ namespace app\common\service\app\aigc_llm\agent {
    return ['task_id'=>$id,'status'=>'running'];
   }
   public static function query(array $run,string $code,int $id):array{
+   if(self::$render && self::$outcome==='success') {
+    return ['status'=>'success','task_id'=>$id,'results'=>[(self::$render)($code,$id)]];
+   }
    $field=$code==='aigc_image'?'image_uri':'video_uri';
    return (self::$refunded?['billing_status'=>'refunded']:[])+['status'=>self::$outcome==='empty'?'success':self::$outcome,'results'=>self::$outcome==='success'?[self::$measured+[$field=>'uploads/sequence-fixture-'.$run['id'].'-'.$id.($code==='aigc_image'?'.png':'.mp4'),'mime'=>$code==='aigc_image'?'image/png':'video/mp4','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]:[]];
   }
@@ -351,7 +355,10 @@ namespace {
   foreach ([17,18] as $edition) {
     echo "Offline acceptance v".$edition.PHP_EOL;
     (require dirname(__DIR__).'/Support/HomeAgentAcceptanceCases.php')($fixture,$work,$edition);
-    (require dirname(__DIR__).'/Support/HomeAgentBrandJourney.php')($fixture,$work,$edition);
+    $journey=require dirname(__DIR__).'/Support/HomeAgentBrandJourney.php';
+    if ($edition===18 && ($argv[1]??'')==='files') {
+        (require dirname(__DIR__).'/Support/HomeAgentLocalJourney.php')(static fn()=>$journey($fixture,$work,$edition));
+    } else $journey($fixture,$work,$edition);
   }
   (require dirname(__DIR__).'/Support/HomeAgentStudioJourney.php')($fixture,$work);
   check($balances()===$before,'Extended offline cases changed a real balance');

@@ -36,6 +36,12 @@ try {
     $native=$owner+['video_uri'=>$dir.'/clip.mp4'];
     $native['id']=Db::name('aigc_video_result')->insertGetId($native);
     $original=['status'=>'success','task_id'=>$task,'results'=>[$native]];
+    $noId=$native;
+    unset($noId['id']);
+    $reported=['duration_seconds'=>15,'width'=>360,'height'=>640,'_agent_readable'=>true]+$noId;
+    $unowned=Evidence::inspect($run,$step,['results'=>[$reported]]+$original);
+    evidence(Spec::unverified('aigc_video',$step['params'],$unowned['results'],1)===['readability']
+        && !Evidence::project(5,'aigc_video',$unowned['results'],1),'unowned file marked as verified');
     $result=Evidence::inspect($run,$step,$original);
     $row=$result['results'][0];
     evidence(($row['_agent_readable']??null)===true && $row['width']===360 && $row['height']===640

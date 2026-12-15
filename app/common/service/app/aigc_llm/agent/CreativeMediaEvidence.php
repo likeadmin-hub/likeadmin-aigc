@@ -21,9 +21,11 @@ final class CreativeMediaEvidence
         foreach ($result['results'] as $i=>$row) {
             if (!is_array($row)) continue;
             unset($result['results'][$i]['_agent_readable']);
-            if (empty($row['id']) || ($row['stored']??true)===false) continue;
+            if (($row['stored']??true)===false) continue;
+            // Even a correctly sized supplier response is not proof that
+            // the result file can be opened by its owner.
             $result['results'][$i]['_agent_readable']=false;
-            if (microtime(true)>$end) continue;
+            if (empty($row['id']) || microtime(true)>$end) continue;
             try {
                 $facts=AgentMediaReader::measureOutput((int)$run['tenant_id'],(int)$run['user_id'],$task,$code,$row);
                 if (!$facts) continue;
