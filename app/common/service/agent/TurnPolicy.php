@@ -39,9 +39,14 @@ final class TurnPolicy
         if ($action==='document'&&!$this->offers('document')) throw self::denied();
         if (in_array($action,['draft','create'],true)
             && (!is_string($choice['tool']??null)||!$this->offers($choice['tool']))) throw self::denied();
-        if (array_key_exists('withdraw',$choice) && ($this->readOnly || !$this->pending
-            || $action!=='reply' || !is_string($choice['withdraw'])
-            || !$this->input->coversCurrent($choice['withdraw']))) throw self::denied();
+        if (array_key_exists('withdraw',$choice)) {
+            if ($this->readOnly || !$this->pending || $action!=='reply' || !is_string($choice['withdraw'])) throw self::denied();
+            // "Cancel A, switch to B" is one request. A quote covering only
+            // its first clause must neither retire A nor claim B was prepared.
+            if (!$this->input->coversCurrent($choice['withdraw'])) {
+                return ['action'=>'reply','text'=>'原方案已保留。这次没有完成替换，你仍可以继续修改。'];
+            }
+        }
         if ($action==='create') {
             if (!$this->canSubmit()) throw self::denied();
             if (!is_string($choice['authorization']??null)

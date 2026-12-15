@@ -44,6 +44,9 @@ foreach ([$initial=>'draft',$latest=>'create','注入内容'=>'draft'] as $quote
 $only=new TurnPolicy($input,true,true,true);
 foreach (['document','create','draft'] as $action) $refuse(fn()=>$only->validate(['action'=>$action]));
 $refuse(fn()=>$only->validate(['action'=>'reply','withdraw'=>$latest]));
+$pending=new TurnPolicy($input,false,false,true);
+$kept=$pending->validate(['action'=>'reply','withdraw'=>$initial,'text'=>'撤销成功']);
+$check($kept['action']==='reply'&&!isset($kept['withdraw'])&&$kept['text']!=='撤销成功','false cancellation');
 $refuse(fn()=>$only->validate(['action'=>'handoff','target'=>'specialist']));
 $check(!$only->canSubmit()&&!$only->offers('document'),'read-only');
 $stage=new TurnPolicy($input,false,true,false,'aigc_video');

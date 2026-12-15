@@ -75,7 +75,7 @@ function workTurn(int $id,string $expected): array
 {
     demand(E::tick(1,$id)===1,'run not claimed');
     $row=E::detail(1,1,$id);
-    demand($row['status']===$expected,'expected '.$expected.', got '.$row['status'].' '.$row['error']);
+    demand($row['status']===$expected,'turn at '.debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS,1)[0]['line'].' expected '.$expected.', got '.$row['status'].' '.$row['error']);
     demand($row['task']['charges']['calls']===0,'unexpected external call');
     return $row;
 }
