@@ -10,7 +10,7 @@ use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
 
-use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter,TaskPlanner};
+use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter,TaskPlanner,ToolRound};
 
 final class AgentExecutionService
 {
@@ -107,6 +107,9 @@ final class AgentExecutionService
             $preferences['_decision_channel']='native';
             // Freeze the model schema so a settled call can be replayed across upgrades.
             $preferences['_decision_version']=10;
+            // Only new Responses tool sessions use independent exchanges.
+            // Existing runs retain the native history contract they started with.
+            if ($textModel['protocol']==='openai_responses') $preferences['_tool_rounds']=1;
         }
         if(($preferences['generation']['mode']??'')==='auto'){
             $catalog=AgentCapabilityCatalog::models($tenant);
@@ -950,9 +953,12 @@ final class AgentExecutionService
                 break;
             }
             foreach($params['messages'] as $message)foreach(is_array($message['content'])?$message['content']:[] as $block)if(($block['type']??'')==='image_url')$params['requires_vision']=true;
+            $policy=AgentStore::json($run['preferences']);
+            $independent=AgentPilot::active($policy) && ($policy['_tool_rounds']??0)===1 && !empty($params['tools']);
+            if ($independent) $params=ToolRound::request($params);
             MarketNeuronProvider::fitContext($params['messages'],$params['system_prompt'],$params['tools'],$inputBudget);
             $text='';$last=0.;
-            try{$result=AgentTextAdmission::generate($run,$params+['app_code'=>AgentWorkspaceScope::app(),'source_app_code'=>AgentWorkspaceScope::app(),'business_table'=>'aigc_llm_agent_run','business_id'=>$run['id'],'action_code'=>'agent_chat'],function(string $event,array $data)use($run,&$stageText,&$text,&$last,$scoped){
+            $listen=function(string $event,array $data)use($run,&$stageText,&$text,&$last,$scoped){
                 if($event!=='delta')return;
                 $text.=(string)($data['delta']??'');
                 // Hold short preambles until we know if this turn is just calling a tool.
@@ -960,7 +966,8 @@ final class AgentExecutionService
                 if(AgentCreationContext::unsupportedPlanClaim($text))return;
                 if(microtime(true)-$last<0.15)return;$last=microtime(true);
                 AgentReplyService::publish($run,AgentReplyService::append($stageText,$text));
-            });
+            };
+            try{$result=AgentTextAdmission::generate($run,$params+['app_code'=>AgentWorkspaceScope::app(),'source_app_code'=>AgentWorkspaceScope::app(),'business_table'=>'aigc_llm_agent_run','business_id'=>$run['id'],'action_code'=>'agent_chat'],$independent?new ToolRound($listen):$listen);
             }catch(AgentPlanRequeued $e){
                 throw $e;
             }catch(\Throwable $e){

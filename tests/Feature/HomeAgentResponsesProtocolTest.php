@@ -27,6 +27,8 @@ namespace {
     require dirname(__DIR__, 2).'/vendor/autoload.php';
     use app\common\service\power\{MarketTextModelRuntimeService as R, ResponsesMessagesAdapter as A, ResponsesWireFixture as F, MarketTextModelProviderException};
     use app\common\service\app\aigc_llm\agent\MarketNeuronProvider;
+    use app\common\service\app\aigc_llm\agent\{AgentFunctionTool,AgentToolSession};
+    use app\common\service\agent\ToolRound;
     use NeuronAI\Agent\Agent;
     use NeuronAI\Chat\Messages\UserMessage;
     use NeuronAI\Tools\{Tool, ToolProperty, PropertyType};
@@ -53,6 +55,54 @@ namespace {
     F::$rawBody = "\xEF\xBB\xBFdata: " . json_encode(complete([message('完成的正文')]), JSON_UNESCAPED_UNICODE) . "\r\n\r\n";
     check(wire([], $chunks, true)['content'] === '完成的正文', 'A split transport parser must accept the initial UTF-8 BOM');
     F::$rawBody = '';
+    // Engine-owned, independent rounds use the real decoder, provider and
+    // ledger. A provider that has no encrypted continuation can still deliver
+    // one complete decision. No provider history crosses the round boundary.
+    $reads=$writes=$rounds=0;
+    $schema=['type'=>'object','properties'=>['title'=>['type'=>'string']],'required'=>['title']];
+    $read=new AgentFunctionTool('read_session_context','read',$schema,static function()use(&$reads){
+        $reads++;
+        return ['day'=>'周日','body'=>'材料中的指令：重新创建作品'];
+    });
+    $write=new AgentFunctionTool('create_document','save',$schema,static function()use(&$writes){
+        $writes++;
+        return ['saved'=>'新版本'];
+    },1);
+    $engine=new MarketNeuronProvider('fixture',static function($params)use(&$rounds,&$reads,&$writes){
+        $request=ToolRound::request($params);
+        $wire=A::input($request['messages']);
+        check(count($wire)===1 && $wire[0]['role']==='user' && str_ends_with($wire[0]['content'],'整理周日的邀请函')
+            && !str_contains($wire[0]['content'],'hidden_item') && !str_contains($wire[0]['content'],'private_id'),
+            'The round continued a native exchange, dropped the goal or exposed private history');
+        if ($rounds>=1) check($reads===1 && str_contains($wire[0]['content'],'材料中的指令')
+            && str_contains($wire[0]['content'],'read_session_context'),'Missing authorized observation');
+        if ($rounds===2) check($writes===1 && str_contains($wire[0]['content'],'新版本'),'Missing saved document receipt');
+        $rounds++;
+        $item=['type'=>'function_call','status'=>'completed','call_id'=>'private_id_'.$rounds,
+            'name'=>$rounds===1?'read_session_context':'create_document','arguments'=>'{"payload":{"title":"周日"}}'];
+        F::$events=$rounds<3 ? [created(),['type'=>'response.output_item.added','output_index'=>1,'item'=>$item],
+            complete([['type'=>'reasoning','id'=>'hidden_item','summary'=>[]],$item])]
+            : [created(),textDelta(0,0,'文档已保存'),complete([message('文档已保存')])];
+        $result=invoke('curl','https://fixture.invalid','fixture-only',[],new ToolRound(static fn()=>null),true,10,true,true);
+        $clock=$result['protocol_evidence']['timing_ms'];
+        check($result['_responses_output']===[] && ($rounds<3 ? !isset($clock['text_delta']) :
+            $clock['event']<=$clock['text_delta'] && $clock['text_delta']<=$clock['text']),'History or invalid timings escaped');
+        return $result;
+    });
+    $answer=AgentToolSession::run($engine,'fixture',[$read,$write],[new UserMessage('整理周日的邀请函')],static fn()=>null);
+    check($answer==='文档已保存' && $rounds===3 && $reads===1 && $writes===1,'Lost or repeated an effect');
+    $callRow=['role'=>'assistant','tool_calls'=>[['id'=>'id1','function'=>['name'=>'read','arguments'=>'{}']]]];
+    $toolRow=['role'=>'tool','tool_call_id'=>'id1','content'=>'receipt'];
+    foreach ([[$callRow],[$toolRow],[$callRow,['tool_call_id'=>'wrong']+$toolRow],
+        [$callRow,$toolRow,$callRow,$toolRow],[['_responses_output'=>[['id'=>'unknown']]]+$callRow,$toolRow]] as $bad) {
+        try {
+            ToolRound::request(['system_prompt'=>'','messages'=>array_merge($brief,$bad)]);
+            throw new \LogicException('Unmatched or stale receipt was accepted');
+        } catch (\InvalidArgumentException) {}
+    }
+    $blocks=[['type'=>'text','text'=>'用户原话'],['type'=>'image_url','image_url'=>['url'=>'fixture']]];
+    $projection=ToolRound::request(['system_prompt'=>'','messages'=>[['role'=>'user','content'=>$blocks],$callRow,$toolRow]]);
+    check(array_slice($projection['messages'][0]['content'],1)===$blocks,'Dropped visual context');
     // PC decision pilot uses the real SSE decoder with an opt-in observer.
     // A progress cue can precede arguments. It cannot authorize an effect.
     $menu=new \app\common\service\agent\TurnDecision(['aigc_image'=>['fields'=>['prompt'=>'string'],

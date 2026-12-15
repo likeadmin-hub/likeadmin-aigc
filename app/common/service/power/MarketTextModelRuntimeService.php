@@ -223,6 +223,8 @@ class MarketTextModelRuntimeService
             $generationParams['store'] = false;
             if ($onEvent instanceof ModelToolObserver && $onEvent->isTerminalDecision()) {
                 unset($generationParams['include']);
+                // The decoder can authorize exactly one completed action.
+                if (!empty($params['tools'])) $generationParams['parallel_tool_calls']=false;
             } else {
                 $generationParams['include'] = ['reasoning.encrypted_content'];
             }
@@ -1746,6 +1748,12 @@ class MarketTextModelRuntimeService
         }
         $at=self::elapsedMs($state);
         $state['timing_ms']['event']??=$at;
+        // A raw fragment can arrive before safe ordering permits publication.
+        // Do not count hidden reasoning, argument fragments or empty events.
+        if (($event['type']??'')==='responses_event' && ($event['payload']['type']??'')==='response.output_text.delta'
+            && is_string($event['payload']['delta']??null) && trim($event['payload']['delta'])!=='') {
+            $state['timing_ms']['text_delta']??=$at;
+        }
         self::applyStreamEvent($event,$state,$onEvent,$key);
         if (!isset($state['timing_ms']['text']) && trim($state['content'])!=='') $state['timing_ms']['text']=$at;
         if (!empty($state['responses_tool_starts']) || !empty($state['tool_calls'])) $state['timing_ms']['tool']??=$at;
