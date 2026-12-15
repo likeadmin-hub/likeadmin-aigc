@@ -131,7 +131,7 @@ final class AgentDialogueDecision
 TEXT;
     }
 
-    public static function create(array $run,array $prefs,string $tenantPrompt,bool $partialHistory): self
+    public static function create(array $run,array $prefs,string $tenantPrompt,bool $partialHistory,bool $visibleDraft=false): self
     {
         $turn=$prefs['_turn']??[];
         $active=self::continuation($prefs)?$prefs['_sequence']['active']:null;
@@ -156,9 +156,11 @@ TEXT;
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
             $atomic=($prefs['_decision_version']??0)>=7 && !empty($prefs['_prior_plan']);
-            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']),$cited,$atomic);
+            $disposition=$atomic && $visibleDraft && !$readOnly && !$active && ($prefs['_decision_version']??0)>=8;
+            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']),$cited,$atomic,$disposition);
             $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='',$cited);
-            if ($atomic) $prompt.="\n".AgentDecisionFunctions::pendingInstructions();
+            if ($disposition) $prompt.="\n".AgentDecisionFunctions::dispositionInstructions();
+            elseif ($atomic) $prompt.="\n".AgentDecisionFunctions::pendingInstructions();
             return new self($menu,self::authoringInstructions($prefs,$prompt),$functions,$input);
         }
         // Compatibility channel for existing runs and text-only models.
@@ -262,7 +264,7 @@ EDIT;
         $messages=self::messages($context,$this->input);
         $schemas=$this->functions?->schemas()??[];
         MarketNeuronProvider::fitContext($messages,$this->instructions,$schemas,$budget);
-        $wire=$this->functions ? ['tools'=>$schemas,'tool_choice'=>'auto']
+        $wire=$this->functions ? ['tools'=>$schemas,'tool_choice'=>$this->functions->requiresChoice?'required':'auto']
             : ['response_format'=>['type'=>'json_object'],'_require_final_content'=>true];
         return [
             'content'=>$run['content'],'messages'=>$messages,'system_prompt'=>$this->instructions,

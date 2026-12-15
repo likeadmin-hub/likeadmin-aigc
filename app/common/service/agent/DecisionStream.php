@@ -49,7 +49,7 @@ final class DecisionStream implements ModelToolObserver
             }
             return;
         }
-        if ($event!=='delta' || !empty($data['reasoning']) || !is_string($data['delta']??null)
+        if ($this->native?->requiresChoice || $event!=='delta' || !empty($data['reasoning']) || !is_string($data['delta']??null)
             || !in_array($this->action, [null,'reply','clarify'], true)) return;
         $this->buffer .= $data['delta'];
         if ($this->native) {

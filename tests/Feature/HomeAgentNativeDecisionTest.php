@@ -35,6 +35,12 @@ $offers=[
 ];
 $menu=new TurnDecision($offers,['specialist'],[],false,['aigc_video'],true,true);
 $native=AgentDecisionFunctions::forTurn($menu,false,false);
+$scoped=AgentDecisionFunctions::forTurn($menu,false,true,true,true,true);
+$plain=['content'=>'已改为新的方案。','finish_reason'=>'stop'];
+refuseNative(fn()=>$scoped->decode($menu,$plain),'unbound text acknowledged a mutation');
+verifyNative($native->decode($menu,$plain)['text']===$plain['content'],'free-form replies outside a proposal lost');
+$stream=new \app\common\service\agent\DecisionStream($menu,$scoped,static function(){throw new RuntimeException('unverified change leaked');},null);
+$stream('delta',['delta'=>$plain['content']]);
 $functions=array_column(array_column($native->schemas(),'function'),null,'name');
 verifyNative(!isset($functions['create_aigc_image'])&&!isset($functions['stop_remaining']),'wrong authority');
 $schema=$functions['draft_aigc_image']['parameters']['properties']->parameters;

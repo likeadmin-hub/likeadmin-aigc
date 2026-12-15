@@ -219,10 +219,16 @@ try {
     ScriptedTurn::$next[]=callTurn('cancel_draft_only',['withdraw'=>'视频不做了']);
     $refused=workTurn($incomplete,'success');
     $names=nativeNames(end(ScriptedTurn::$calls));
-    demand(in_array('cancel_draft_only',$names,true)&&!in_array('withdraw_draft',$names,true)
+    demand(end(ScriptedTurn::$calls)['tool_choice']==='required'&&in_array('keep_draft_and_answer',$names,true)
+        &&in_array('cancel_draft_only',$names,true)&&!in_array('withdraw_draft',$names,true)
         &&in_array('draft_aigc_image',$names,true),'incorrect pending-decision contract');
     demand($refused['prior_plan']['status']==='awaiting_confirmation'&&
         E::detail(1,1,$videoId)['approval_hash']===$old['approval_hash'],'partial cancellation destroyed the plan');
+    $aside=submitTurn('蓝色为什么适合这次活动？',$sid);
+    ScriptedTurn::$next[]=callTurn('keep_draft_and_answer',['text'=>'它呼应翻开的书浪。']);
+    $kept=workTurn($aside,'success');
+    demand($kept['prior_plan']['status']==='awaiting_confirmation'&&$kept['reply']==='它呼应翻开的书浪。'
+        &&E::detail(1,1,$videoId)['approval_hash']===$old['approval_hash'],'reply altered a real pending proposal');
     $swap=submitTurn($change,$sid);
     ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'交流会','parameters'=>['prompt'=>'书页化为海浪']]);
     $replacementPlan=workTurn($swap,'awaiting_confirmation');

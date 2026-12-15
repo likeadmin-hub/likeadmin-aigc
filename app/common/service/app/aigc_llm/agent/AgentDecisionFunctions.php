@@ -9,9 +9,9 @@ use app\common\service\agent\{DecisionTools, TurnDecision};
 final class AgentDecisionFunctions
 {
     public static function forTurn(TurnDecision $decision, bool $revising, bool $pending, bool $cited=false,
-        bool $atomicReplacement=false): DecisionTools
+        bool $atomicReplacement=false, bool $disposition=false): DecisionTools
     {
-        $tools = new DecisionTools();
+        $tools = new DecisionTools($disposition);
         $menu = $decision->modelMenu();
         $text = ['type'=>'string'];
         $goal = DecisionTools::object([
@@ -80,7 +80,20 @@ final class AgentDecisionFunctions
                 DecisionTools::object(['withdraw'=>$text+['description'=>'逐字引用最后一条完整用户消息，不能截取其中一段。']],['withdraw']),
                 ['action'=>'reply','text'=>'已撤销待确认方案。']);
         }
+        if ($disposition) {
+            $tools->register('keep_draft_and_answer','只回答问题、讨论假设、写文字或询问必要信息。旧方案原样保留。不能用于提交新方案或说明已更改。',
+                DecisionTools::object(['text'=>$text],['text']),['action'=>'reply']);
+        }
         return $tools;
+    }
+
+    public static function dispositionInstructions(): string
+    {
+        return <<<'TEXT'
+本轮存在可操作的待确认方案，必须选择一次操作，包括答疑。先判断用户希望此轮结束时手中有什么。
+要求改变作品、参数、交付类型或先给确认时，用目标 draft 函数提交完整方案。draft 只保存待确认卡片，不生成作品，不需要制作授权。系统保存新卡后自动撤下旧卡。保留有效要求，删除已被替换的细节。不要用文字代替卡片。
+仅要求撤销且没有新交付物才用 cancel_draft_only。仅咨询、写文字、假设或缺信息时用 keep_draft_and_answer 正常回答。其他明确操作按对应函数执行。
+TEXT;
     }
 
     public static function pendingInstructions(): string

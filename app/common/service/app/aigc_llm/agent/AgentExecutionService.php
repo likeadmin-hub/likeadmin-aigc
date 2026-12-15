@@ -106,7 +106,7 @@ final class AgentExecutionService
         if (AgentPilot::native($preferences,$textModel)) {
             $preferences['_decision_channel']='native';
             // Freeze the model schema so a settled call can be replayed across upgrades.
-            $preferences['_decision_version']=7;
+            $preferences['_decision_version']=8;
         }
         if(($preferences['generation']['mode']??'')==='auto'){
             $catalog=AgentCapabilityCatalog::models($tenant);
@@ -572,7 +572,7 @@ final class AgentExecutionService
         self::checkpoint($run);
         $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
         $decision=AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''),
-            !empty($context['summary']['history_partial']));
+            !empty($context['summary']['history_partial']),!empty($context['continuity']['pending']));
         try {
             $request=$decision->request($run,$context,$budget);
         } catch (AgentContextCapacityExceeded $e) {

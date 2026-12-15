@@ -18,6 +18,8 @@ final class DecisionTools
     private array $bindings = [];
     private array $functions = [];
 
+    public function __construct(public readonly bool $requiresChoice = false) {}
+
     public static function object(array $properties, array $required = []): array
     {
         return ['type'=>'object', 'properties'=>(object)$properties,
@@ -57,6 +59,7 @@ final class DecisionTools
         $reason = $result['finish_reason'] ?? '';
         if (!is_array($calls) || !array_is_list($calls) || count($calls)>1) throw self::invalid();
         if (!$calls) {
+            if ($this->requiresChoice) throw self::invalid();
             $text = $result['content'] ?? '';
             if (($result['content_source']??'content') !== 'content' || !is_string($text) || trim($text)===''
                 || !in_array($reason, ['', 'stop', 'end_turn', 'stop_sequence', 'completed'], true)) {
