@@ -13,6 +13,19 @@ final class AgentSequenceService
     {
         return (array)(AgentStore::json($run['preferences'])['_sequence'] ?? []);
     }
+
+    /** A document is delivered without a media step. Count only a receipt
+     * from this run when a later stage fails, never a referenced older file. */
+    public static function hasPriorDelivery(array $run): bool
+    {
+        $state=self::state($run);
+        if (empty($state['active'])||empty($state['input_ids'])) return false;
+        $rows=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where(['session_id'=>$run['session_id'],'run_id'=>$run['id']])
+            ->whereIn('id',$state['input_ids'])->column('data');
+        foreach ($rows as $data) if (!empty(AgentStore::json($data)['file_id'])) return true;
+        return false;
+    }
     public static function configure(array $run,array $items,string $first=''): array
     {
         AgentTopicService::assertResolved($run);
@@ -86,7 +99,7 @@ final class AgentSequenceService
                 throw new \InvalidArgumentException('这一步已保存，请在下一条消息中调整。');
             }
         }
-        if (($prefs['_decision_channel']??'')==='native') {
+        if (($prefs['_decision_channel']??'')==='native'||AgentDialogueDecision::unified($prefs)) {
             $changes=AgentGuidance::accepted($current)->changes(count($state['completed'])+2);
             if (!array_filter($changes,static fn($text)=>str_contains($text,trim($choice['replace'])))) {
                 throw new \InvalidArgumentException('未找到本阶段的调整依据，已保留之前的作品。');

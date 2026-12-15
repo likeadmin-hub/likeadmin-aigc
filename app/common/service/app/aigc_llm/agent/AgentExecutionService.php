@@ -1537,6 +1537,8 @@ final class AgentExecutionService
     }
     private static function finish(array $run,string $status,string $error=''): void
     {
+        if ($status==='failed' && AgentDialogueDecision::unified(AgentStore::json($run['preferences']))
+            && AgentSequenceService::hasPriorDelivery($run)) $status='partial_success';
         AgentStore::update($run,['status'=>$status,'error'=>mb_substr($error,0,500),'lease_until'=>0,'lease_token'=>'']);
         self::finishMessage($run,in_array($status,['success','partial_success'],true)?'done':($status==='canceled'?'stopped':'error'));
         AgentStore::event($run,'run.completed',['status'=>$status,'message'=>$error]);

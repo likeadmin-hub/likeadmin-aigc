@@ -4,7 +4,7 @@ declare(strict_types=1);
 use app\common\service\agent\{TaskPlanner,TurnInput};
 use app\common\service\app\aigc_llm\agent\{
     AgentExecutionService as E,AgentStore as S,AgentGuidance as G,AgentTextAdmission,
-    AgentDocumentReader,AgentDialogueDecision,AgentContinuity,AgentRecovery
+    AgentDocumentReader,AgentDialogueDecision,AgentContinuity,AgentRecovery,AgentSequenceService
 };
 use app\common\service\storage\Driver;
 use think\facade\Db;
@@ -349,6 +349,24 @@ try {
         &&count(ScriptedTurn::$calls)===$n+5,'lost delivered document or routed through second model');
     demand(S::owner('artifact',1,1)->whereIn('run_id',[$draft,$revision])->count()===2
         &&S::run(1,1,$switch)['status']==='awaiting_confirmation','independent revision changed other work');
+    // A provider refusal while preparing stage two cannot undo a delivered file.
+    $n=count(ScriptedTurn::$calls);
+    $savedCount=count(WordSink::$texts);
+    $mixed=submitTurn('先保存活动通知为 Word，再准备海报。');
+    ScriptedTurn::$next[]=callTurn('save_document',['title'=>'周末活动','text'=>'每人带两本旧书。','then'=>[$stage]]);
+    workTurn($mixed,'queued');
+    $owned=S::run(1,1,$mixed);
+    demand(AgentSequenceService::hasPriorDelivery($owned),'no owned delivery before follow-up');
+    $foreign=$owned;
+    $foreign['id']=$revision;
+    demand(!AgentSequenceService::hasPriorDelivery($foreign),'credited another run for a referenced file');
+    ScriptedTurn::$next[]=static function(){throw new InvalidArgumentException('后续模型暂不可用');};
+    $mixedResult=workTurn($mixed,'partial_success');
+    demand($mixedResult['task']['state']==='attention'&&$mixedResult['error']!==''&&!$mixedResult['steps']
+        &&count(WordSink::$texts)===$savedCount+1&&E::tick(1,$mixed)===0
+        &&count(ScriptedTurn::$calls)===$n+2&&S::owner('artifact',1,1)->where('run_id',$mixed)->count()===1,
+        'provider refusal lost or repeated a document');
+    echo "PASS independent Word preserved once after a failed follow-up; foreign receipts ignored\n";
     // An expired lease between a valid model answer and durable admission
     // must restore one draft, never turn an old citation into a new charge.
     foreach (['choice','final'] as $checkpoint) {
