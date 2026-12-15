@@ -17,7 +17,10 @@ final class CreativeAccess
         // Strip negated exclusivity only for the read-only decision. Never use
         // the transformed sentence as a payment citation or a new user message.
         $limits=preg_replace('/(?:不要|不是|不想|不必|不能|不|别|并非|无需|勿|不需要)(?:再|就)?\h*(?:只|仅仅?)/u','',$text);
-        $conversation=(bool)preg_match('/纯咨询|(?:只|仅)(?:咨询|讨论|比较|回答|解释|提建议|给建议|要文字|文字回复|写文案|问一下|答文字|聊聊|要文案|要建议|给文案)|不要做文件|(?:比较|区别|差别).{0,45}不出图|(?:text|advice|discussion) only\b/iu',$limits);
+        // A request for a script alone can mention videos and camera moves.
+        // Constrain effects only on an explicit restriction, never the topic.
+        $writingOnly=preg_match('/(?:只|仅)(?:需要?|要|给我?|写|输出|提供)\h*(?:文字|文案|(?:视频|分镜)?脚本|分镜(?:头|表)?|旁白|台词)(?=$|[\s，。！？、,.;；!?])|\b(?:storyboard|script|copy) only\b/iu',$limits);
+        $conversation=$writingOnly || preg_match('/纯咨询|(?:只|仅)(?:咨询|讨论|比较|回答|解释|提建议|给建议|要文字|文字回复|写文案|问一下|答文字|聊聊|要文案|要建议|给文案)|不要做文件|(?:比较|区别|差别).{0,45}不出图|(?:text|advice|discussion) only\b/iu',$limits);
         $noSave=(bool)preg_match('/(?:不(?:要|得|用|必)?|别|勿|禁止)(?:再|去)?(?:保存|新建|创建|修改|更改|改动)(?:任何|已有|当前|原有|原|这个)?(?:方案|作品|草案|文件)|do not save/iu',$all);
         $noJob=(bool)preg_match('/(?:不(?:要|得|用|必)?|别|勿|禁止)(?:再|去)?(?:创建|提交|启动|执行|下发)(?:任何|生成|付费)?任务/iu',$all);
         $wantsPreview=(bool)preg_match('/(?:先|只|仅|给|看|出|要|做|准备|提供|拟).{0,12}(?:方案|草案|预览)|preview (?:the )?(?:plan|draft)/iu',$text);

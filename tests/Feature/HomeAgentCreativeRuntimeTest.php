@@ -21,6 +21,10 @@ verifyCreative(AgentPilot::creative($prefs) && !AgentPilot::creative(['_decision
 foreach ([
     ['不要只写文案，帮我做一张咖啡店开业海报，先看方案。',false,true,false],
     ['只写文案，不要出图',true,false,false],
+    ['/storyboard 把雨天咖啡店拍成 12 秒竖屏短片，拆成三个镜头，只写分镜。',true,false,false],
+    ['只给我脚本，沿用海报的配色',true,false,false],
+    ['不要只写分镜，先给视频方案',false,true,false],
+    ['请直接生成一张带有“只写分镜”字样的海报',false,false,false],
     ['只看方案，不要创建任务',false,true,false],
     ['请直接生成一张海报',false,false,true],
     ['如果报价低，直接生成一张海报',false,false,false],

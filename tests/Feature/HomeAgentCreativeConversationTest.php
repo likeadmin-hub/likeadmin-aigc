@@ -58,6 +58,11 @@ final class OfflineCreativeTransport
         if ($n===7) return $call('prepare_presentation',[
             'title'=>'新店培训','pages'=>4,'images'=>0,'approach'=>'按开店、接待、交接、复盘展开。',
         ]);
+        if ($n===8) {
+            demandCreative(!$names && str_contains($prompt,'视频分镜')
+                && str_contains(Store::encode($params['messages']),'暖白'),'script request changed the draft or lost its context');
+            return ['content'=>'0–4 秒，推近窗上的雨滴。4–8 秒，暖白灯光下冲泡咖啡。8–12 秒，招牌亮起。'];
+        }
         throw new RuntimeException('Unexpected additional inference '.$n);
     }
 }
@@ -109,6 +114,9 @@ try {
     [,,$slides]=$send('做一份咖啡店入职培训 PPT，4 页，先看方案','success',7);
     demandCreative(!$slides['steps'] && ($slides['presentation']['pages']??0)===4
         && !$slides['presentation']['project_id'],'missing unsubmitted presentation');
+    $send('/storyboard 把雨天咖啡店拍成 12 秒竖屏短片，拆成三个镜头，只写分镜。','success',8,$sid);
+    $after=Engine::detail(1,1,$id);
+    demandCreative($after['status']==='awaiting_confirmation' && $draft['approval_hash']===$after['approval_hash'],'script replaced original poster');
     Config::set(['decision_version'=>16]+$pilot,'agent_engine');
     demandCreative(!isset(AgentCapabilityCatalog::configuration(1,1)['creative_skills']),'roll back did not hide methods');
     try {
