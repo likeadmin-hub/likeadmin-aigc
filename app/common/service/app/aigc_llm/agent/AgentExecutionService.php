@@ -92,9 +92,6 @@ final class AgentExecutionService
                 AgentCapabilityCatalog::assertEntry($tenant,$user,$tool,(string)($preferences['models'][$type]??''));
             }
             if (AgentTurn::reviewFirst($preferences['_turn'],$content)) $preferences['mode']='ask';
-        } elseif (AgentPilot::creative($preferences) && empty($preferences['_ppt_options'])) {
-            $writing=CreativeSkills::writingSelection($tenant,$content);
-            if ($writing) $preferences['_writing_skill']=$writing;
         }
         if(AgentWorkspaceScope::app()==='aigc_canvas'&&$subjectIds)throw new \InvalidArgumentException('请先将短剧主体导入当前项目，再从 @ 中引用');
         if(AgentWorkspaceScope::app()!=='aigc_canvas'&&$projectReferences)throw new \InvalidArgumentException('项目引用只能用于当前画布');
@@ -113,6 +110,10 @@ final class AgentExecutionService
         $textModel = MarketTextModelRuntimeService::resolveAgentModel($tenant, $preferences['models']['text'], $vision);
         MarketTextModelRuntimeService::assertCanStartTextGeneration($tenant, $user, $textModel);
         AgentPilot::configureDecision($preferences,$textModel);
+        if (!isset($turn) && AgentPilot::creative($preferences) && empty($preferences['_ppt_options'])) {
+            $writing=CreativeSkills::writingSelection($tenant,$content);
+            if ($writing) $preferences['_writing_skill']=$writing;
+        }
         if(($preferences['generation']['mode']??'')==='auto'){
             $catalog=AgentCapabilityCatalog::models($tenant);
             foreach(['image','video'] as $type)$preferences['models'][$type]=(string)($catalog[$type]['defaults']['channel']??$catalog[$type]['defaults']['model']??'');
