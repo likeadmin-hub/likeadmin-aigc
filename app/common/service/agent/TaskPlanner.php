@@ -30,6 +30,17 @@ final class TaskPlanner
         return $stages;
     }
 
+    /** The original brief can describe just one follow-up. Never project
+     * its settings across a replacement or a plan with multiple outputs. */
+    public static function soleContinuation(array $state,string $after): bool
+    {
+        return ($state['state']??'')==='continuing' && ($state['first']??'')===$after
+            && !empty($state['active']) && ($state['original']??[])===[$state['active']]
+            && empty($state['completed']) && empty($state['pending'])
+            && !isset($state['revision_from']) && !isset($state['spec_from'])
+            && count($state['input_ids']??[])===1;
+    }
+
     /** Advance only with concrete receipts from the immediately preceding stage. */
     public static function advance(array $state,array $artifactIds): array
     {

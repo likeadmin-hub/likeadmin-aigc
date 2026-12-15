@@ -42,6 +42,13 @@ final class TurnInput
         return $this->edits ? $this->edits[array_key_last($this->edits)]['text'] : $this->initial;
     }
 
+    /** Ordered, verified user statements only. Quoted separators and
+     * attachment content never create an amendment. */
+    public function utterances(): array
+    {
+        return [$this->initial,...array_column($this->edits,'text')];
+    }
+
     /** A cancellation-only decision must account for the entire last utterance.
      * A clause alone may precede a replacement goal or a condition. */
     public function coversCurrent(string $quote): bool

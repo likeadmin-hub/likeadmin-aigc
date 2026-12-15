@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\agent\{AgentPilot,TurnDecision,TurnInput,TurnPolicy};
-use app\common\service\app\aigc_llm\agent\{AgentDecisionFunctions,AgentDialogueDecision};
+use app\common\service\agent\{AgentPilot,TaskPlanner,TurnDecision,TurnInput,TurnPolicy};
+use app\common\service\app\aigc_llm\agent\{AgentDecisionFunctions,AgentDialogueDecision,AgentMediaOptions};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
@@ -68,6 +68,24 @@ $check($combined['then']===[['tool_code'=>'aigc_image','title'=>'海报','instru
     &&$combined['preview']['action']==='draft','executable fields leaked to plan');
 $verified=$functions->review($paired,$combined['preview']);
 $check($verified===$combined['preview']&&!isset($save([])['preview']),'preview changed');
+$padded=$save(['preview'=>['title'=>' 海报 ','summary'=>" \n".$preview['summary']."\n"]+$preview]);
+$check($padded['preview']===$verified && $padded['then']===$combined['then'],'preview and receipt normalization differ');
+$one=['state'=>'continuing','first'=>'document','active'=>$combined['then'][0],'original'=>$combined['then'],'input_ids'=>[17]];
+$check(TaskPlanner::soleContinuation($one,'document'),'lost sole document follow-up');
+foreach ([['pending'=>$combined['then']],['completed'=>$combined['then']],['spec_from'=>2],['revision_from'=>2],
+          ['input_ids'=>[]],['input_ids'=>[17,18]],['first'=>'aigc_video'],['original'=>[]]] as $other) {
+    $check(!TaskPlanner::soleContinuation($other+$one,'document'),'wrong turn determining settings');
+}
+$utterances=['给我做两张，画幅 9:16，分辨率 1k。','数量改为一张，画幅 16:9。','用蓝色。'];
+$edited=TurnInput::fromEvents(implode("\n",$utterances),['initial'=>$utterances[0],
+    'items'=>[['stage'=>1,'id'=>10,'text'=>$utterances[1]],['stage'=>1,'id'=>11,'text'=>$utterances[2]]]],"\n");
+$channel=['code'=>'aigc_image'];
+$limits=['properties'=>['ratio'=>['enum'=>['1:1','16:9']],'quantity'=>['enum'=>[1]],'quality'=>['enum'=>['1k']]]];
+$effective=AgentMediaOptions::fixed($channel,$limits,$edited);
+ksort($effective);
+$check($effective===['quality'=>'1k','quantity'=>1,'ratio'=>'16:9'],'a superseded constraint survived');
+$refuse(fn()=>AgentMediaOptions::fixed(['generation_preferences'=>['ratio'=>'1:1']]+$channel,$limits,$edited));
+$refuse(fn()=>AgentMediaOptions::reconcile($effective,['quantity'=>2]));
 foreach (['authorization'=>'立即生成','then'=>[],'goal'=>[],'replace'=>'覆盖','withdraw'=>'取消'] as $key=>$bad) {
     $refuse(fn()=>$functions->review($paired,$verified+[$key=>$bad]));
 }

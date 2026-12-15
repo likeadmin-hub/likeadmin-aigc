@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
+use app\common\service\agent\TurnInput;
 use InvalidArgumentException;
 
 /** Project the selected channel's actual options onto a single, reviewable proposal. */
@@ -48,10 +49,27 @@ final class AgentMediaOptions
     }
 
     /** Only pin an unambiguous output spec. Multi-step and reference-based prompts use normal planning. */
-    public static function fixed(array $native,array $schema,string $text): array
+    public static function fixed(array $native,array $schema,string|TurnInput $input): array
     {
         $fixed=$native['generation_preferences']??[];
-        $image=$native['code']==='aigc_image';
+        // An amendment overrides only settings it supplies. Check the
+        // effective request against channel limits, never an obsolete draft.
+        $requested=[];
+        foreach ($input instanceof TurnInput ? $input->utterances() : [$input] as $text) {
+            $requested=self::requested($native['code'],$text)+$requested;
+        }
+        foreach ($requested as $key=>$v) {
+            if (isset($fixed[$key])&&strcasecmp((string)$v,(string)$fixed[$key])!==0)
+                throw new InvalidArgumentException('文字要求与所选'.self::LABELS[$key].'不一致，请统一后再试。');
+            $fixed[$key]=$v;
+        }
+        return self::validate($native,$schema,$fixed);
+    }
+
+    private static function requested(string $code,string $text): array
+    {
+        $requested=[];
+        $image=$code==='aigc_image';
         $patterns=$image?['quality'=>'/(?<![\d.])(\d{1,2}k)(?![a-z0-9])/iu','quantity'=>'/(\d+|[一二两三四五六七八九十])\s*张/u']
             :['resolution'=>'/(?<![\d.])(\d{3,4}p)(?![a-z0-9])/iu','duration'=>'/(?<![\d.])(\d+)\s*秒/u'];
         // "9:30" may be a time. Only bind explicitly named aspect ratios.
@@ -64,12 +82,10 @@ final class AgentMediaOptions
                 if ($key==='ratio') $v=str_replace('：',':',preg_replace('/\s/u','',$v));
                 if (in_array($key,['quantity','duration'],true))
                     $v=(int)strtr($v,['一'=>'1','二'=>'2','两'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9','十'=>'10']);
-                if (isset($fixed[$key])&&strcasecmp((string)$v,(string)$fixed[$key])!==0)
-                    throw new InvalidArgumentException('文字要求与所选'.self::LABELS[$key].'不一致，请统一后再试。');
-                $fixed[$key]=$v;
+                $requested[$key]=$v;
             }
         }
-        return self::validate($native,$schema,$fixed);
+        return $requested;
     }
 
     /** Do not silently price one format while describing another. */

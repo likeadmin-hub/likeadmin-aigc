@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{AgentPilot,RecoveryPoint,TaskCharges};
+use app\common\service\agent\{AgentPilot,RecoveryPoint,TaskCharges,TaskPlanner};
 use think\facade\Db;
 
 /** Consume a verified local action once per durable stage. Multiple
@@ -43,10 +43,7 @@ final class AgentRecovery
         $prefs=AgentStore::json($run['preferences']);
         $state=$prefs['_sequence']??[];
         if (($prefs['_decision_version']??0)<14 || !$decision->functions
-            || ($state['state']??'')!=='continuing' || ($state['first']??'')!=='document'
-            || empty($state['active']) || ($state['original']??[])!==[$state['active']]
-            || !empty($state['completed']) || !empty($state['pending']) || isset($state['revision_from'])
-            || count($state['input_ids']??[])!==1) return null;
+            || !TaskPlanner::soleContinuation($state,'document')) return null;
         $row=self::events($run)->where('event_type','checkpoint.saved')->order('id','desc')->find();
         if (!$row) return null;
         $point=AgentStore::json($row['payload']);

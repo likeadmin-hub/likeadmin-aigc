@@ -394,15 +394,16 @@ try {
     echo "PASS recovered auto choices and unpublished proposals require a fresh confirmation\n";
     \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages',
         'decision_version'=>14],'agent_engine');
-    foreach (['unchanged','revised','source_gone'] as $path) {
+    foreach (['unchanged','revised','source_gone','conflict'] as $path) {
         $source=submitTurn('保存一份排班 Word。');
         ScriptedTurn::$next[]=callTurn('save_document',$first);
         $sid=(int)workTurn($source,'success')['session_id'];
         demand(!str_contains(end(ScriptedTurn::$calls)['system_prompt'],'preview'),'ordinary menu expanded');
         $fid=S::json(S::owner('artifact',1,1)->where('run_id',$source)->value('data'))['file_id'];
         $n=count(ScriptedTurn::$calls);
-        $paired=submitTurn('按这份资料写通知，另存 Word，然后给海报方案。',$sid,['attachments'=>[$fid]]);
-        $preview=['title'=>'纸船海报','summary'=>'周五南门，海报以橙色纸船为主角。','aigc_image'=>['prompt'=>'周五南门的橙色纸船']];
+        $paired=submitTurn('按这份资料写通知，另存 Word，然后给海报方案，画幅 16:9。',$sid,['attachments'=>[$fid]]);
+        $preview=['title'=>' 纸船海报 ','summary'=>"周五南门，海报以橙色纸船为主角。\n",'aigc_image'=>['prompt'=>'周五南门的橙色纸船']];
+        if ($path==='conflict') $preview['aigc_image']['ratio']='1:1';
         ScriptedTurn::$next[]=callTurn('save_document',['title'=>'通知','text'=>'周五南门集合。','preview'=>$preview]);
         $firstStage=workTurn($paired,'queued');
         $issued=S::run(1,1,$paired);
@@ -417,13 +418,21 @@ try {
                 &&count(ScriptedTurn::$calls)===$n+1,'missing document produced preview');
             continue;
         }
+        if ($path==='conflict') {
+            $blocked=workTurn($paired,'success');
+            demand(!$blocked['steps'] && str_contains($blocked['reply'],'16:9') && str_contains($blocked['reply'],'1:1')
+                && S::owner('artifact',1,1)->where('run_id',$paired)->count()===1 && count(ScriptedTurn::$calls)===$n+1,
+                'mismatched preview was priced, or the delivered document was lost');
+            continue;
+        }
         if ($path==='revised') {
-            guideTurn($issued,'海报改用蓝色风筝');
+            guideTurn($issued,'海报改用蓝色风筝，画幅 1:1。');
             workTurn($paired,'queued');
             ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'蓝色风筝','summary'=>'海报改用蓝色风筝。',
                 'parameters'=>['prompt'=>'蓝色风筝']]);
         }
         $finished=workTurn($paired,'awaiting_confirmation');
+        demand($finished['steps'][0]['params']['ratio']===($path==='revised'?'1:1':'16:9'),'lost user format when resuming');
         demand(count(ScriptedTurn::$calls)===$n+($path==='revised'?2:1)
             &&str_contains($finished['reply'],$path==='revised'?'蓝色风筝':'橙色纸船')
             &&count($finished['steps'])===1&&!$finished['steps'][0]['task_id']&&E::tick(1,$paired)===0

@@ -130,8 +130,12 @@ final class TurnDecision
         if (count($draft)!==1 || !is_string($summary) || trim($summary)==='' || mb_strlen($summary)>2000) throw self::invalid();
         $tool=array_key_first($draft);
         if (!in_array($tool,$this->followups,true) || !isset($this->offers[$tool])) throw self::invalid();
-        return $this->accept((object)['action'=>'draft','tool'=>$tool,'title'=>$title,
+        $review=$this->accept((object)['action'=>'draft','tool'=>$tool,'title'=>$title,
             'parameters'=>$draft[$tool],'summary'=>$summary]);
+        // Match the canonical continuation saved by TaskPlanner.
+        $review['title']=trim($review['title']);
+        $review['summary']=trim($review['summary']);
+        return $review;
     }
 
     /** The same action, entry and continuation rules apply to every transport. */

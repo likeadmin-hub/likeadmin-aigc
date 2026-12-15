@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{DecisionTools,PlanRevision,TurnDecision,TurnInput,TurnPolicy};
+use app\common\service\agent\{DecisionTools,PlanRevision,TaskPlanner,TurnDecision,TurnInput,TurnPolicy};
 use app\common\service\open_platform\OpenSchema;
 use app\common\service\power\MarketCatalogReadScope;
 use InvalidArgumentException;
@@ -344,7 +344,14 @@ EDIT;
             // Always reconcile the chosen channel's fixed settings as well.
             $spec=isset($state['spec_from'])?substr($run['content'],$state['spec_from']):PlanRevision::changes($state,$run['content']);
             if ($spec==='') $spec=$state['active']['instruction']??$run['content'];
-            $fixed=AgentMediaOptions::fixed($native,$schema,(string)$spec);
+            // A sole media deliverable uses the user's actual requirements,
+            // even when the model omitted them from the document's summary.
+            // Multi-output plans retain their per-stage instruction scope.
+            if (($prefs['_decision_version']??0)>=14 && empty($choice['then'])
+                && (!$state || (TaskPlanner::soleContinuation($state,'document') && $state['active']['tool_code']===$code))) {
+                $spec=AgentGuidance::accepted($run);
+            }
+            $fixed=AgentMediaOptions::fixed($native,$schema,$spec);
             $params=AgentMediaOptions::validate($native,$schema,AgentMediaOptions::reconcile($fixed,$params));
         }
         OpenSchema::validateRequest($params,$schema,false);
