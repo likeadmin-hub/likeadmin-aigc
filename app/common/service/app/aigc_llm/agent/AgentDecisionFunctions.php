@@ -21,8 +21,10 @@ final class AgentDecisionFunctions
     public static function forTurn(TurnDecision $decision, bool $revising, bool $pending, bool $cited=false,
         bool $atomicReplacement=false, bool $disposition=false): DecisionTools
     {
-        $tools = new DecisionTools($disposition);
         $menu = $decision->modelMenu();
+        $review=$decision->policy?->reviewTool();
+        $review=$review!==null && isset($menu['drafts'][$review]) && !$revising && !$pending ? $review : null;
+        $tools = new DecisionTools($disposition);
         $text = ['type'=>'string'];
         $goal = DecisionTools::object([
             'set'=>['type'=>'object','additionalProperties'=>$text],
@@ -84,9 +86,19 @@ final class AgentDecisionFunctions
                 : array_filter(['固定设置'=>$offer['selected']??[], '限制'=>$offer['constraints']??[]]);
             $hint = $settings ? AgentStore::encode($settings) : '';
             $purpose=$atomicReplacement?'按最终目标准备'.$title.'方案，保存成功时自动替换旧方案，无需另行撤销。':'准备'.$title.'方案，待用户确认。';
+            $schema=DecisionTools::object(['summary'=>$text]+$common, ['title','parameters',...$requiredWriting]);
+            if ($review===$code) {
+                // Keep only an unsubmitted proposal and an escape for truly
+                // missing information. No save, mutation or payment function.
+                $reviewTools=new DecisionTools(true);
+                unset($schema['properties']->goal,$schema['properties']->then);
+                $reviewTools->register('draft_'.$code,'现在保存供用户确认的单件方案。summary 描述设计，独立文字在 writing 中交付。'.$hint,
+                    $schema,['action'=>'draft','tool'=>$code]);
+                $reviewTools->register('ask_for_detail','只在缺少必需素材或无法满足要求时说明原因或提问。',DecisionTools::object(['text'=>$text],['text']),['action'=>'clarify']);
+                return $reviewTools;
+            }
             $tools->register('draft_'.$code, $purpose.'summary 向用户说明设计或改动。'.$hint,
-                DecisionTools::object(['summary'=>$text]+$common, ['title','parameters',...$requiredWriting]),
-                ['action'=>'draft','tool'=>$code]);
+                $schema,['action'=>'draft','tool'=>$code]);
             if (in_array('create',$menu['actions'],true)) {
                 $tools->register('create_'.$code, '仅当用户明确授权现在直接制作'.$title.'时提交。authorization 逐字引用本轮用户要求立即执行的完整分句，不能截掉否定或条件。'.$hint,
                     DecisionTools::object(['authorization'=>$text]+$common,['title','parameters',...$requiredWriting]), ['action'=>'create','tool'=>$code]);

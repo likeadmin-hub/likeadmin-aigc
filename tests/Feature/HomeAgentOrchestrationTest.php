@@ -59,7 +59,13 @@ assertOrder($policy->needsWriting() && $policy->stageLimits()===['aigc_image'=>1
 assertOrder(CreativeToolRegistry::planned($run,$policy,[])===[],'no future task in native menu');
 $offer=['aigc_image'=>['label'=>'图片','fields'=>['prompt'=>'string'],'required'=>['prompt']]];
 $decision=new TurnDecision($offer,followups:['aigc_image'],policy:$policy);
-$schema=array_column(AgentDecisionFunctions::forTurn($decision,false,false)->schemas(),'function');
+$functions=AgentDecisionFunctions::forTurn($decision,false,false);
+$schema=array_column($functions->schemas(),'function');
+assertOrder($functions->requiresChoice && array_column($schema,'name')===['draft_aigc_image','ask_for_detail'],'explicit confirmation gets a real proposal or clarification');
+foreach (['只给文字方向，设计一个 Logo，等我确认再生成','设计一个 Logo，不用保存方案，等我确认再生成','设计一个 Logo，先给建议','如果我请你设计一个 Logo，等我确认再生成呢？'] as $soft) {
+    $advice=CreativeAccess::policy(TurnInput::fromEvents($soft,null,''),true,false,'',false,null,'',CreativeDelivery::targets($soft,true),true);
+    assertOrder($advice->reviewTool()===null,'forced draft on '.$soft);
+}
 $draft=array_column($schema,'parameters','name')['draft_aigc_image'];
 assertOrder(in_array('writing',$draft['required'],true),'native draft must return independent name');
 $bad=['action'=>'draft','tool'=>'aigc_image','title'=>'云汀书屋标志','parameters'=>(object)['prompt'=>'书页与纸船']];

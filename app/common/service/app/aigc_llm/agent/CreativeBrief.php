@@ -19,6 +19,7 @@ PROMPT;
     {
         $limits=$policy->stageLimits();
         $scope=$limits===null?'':"\n本轮只安排用户点名的作品。项目简介、历史和技能举例里的其他作品不得加入本轮，不能擅自增加后续步骤。";
+        if ($policy->reviewTool()) $scope.='用户要求确认后再制作。资料齐全时现在就用 draft 准备可确认的方案，不能只在正文承诺会做。缺必需素材才提问。';
         if (count($policy->targets)<2) return $scope;
         $items=[];
         $writing=false;

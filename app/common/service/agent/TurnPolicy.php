@@ -38,6 +38,19 @@ final class TurnPolicy
             ? CreativeOrder::stageLimits($this->input->current(),$this->targets) : null;
     }
 
+    /** A concrete media order with an explicit approval point needs a real
+     * draft or a question. Never force a call for advice or text-only plans. */
+    public function reviewTool(): ?string
+    {
+        if (!$this->extended || $this->readOnly || $this->noTools || $this->canSubmit()) return null;
+        $limits=$this->stageLimits();
+        if (!$limits || array_sum($limits)!==1 || !in_array(array_key_first($limits),['aigc_image','aigc_video','aigc_music'],true)) return null;
+        $text=CreativeAccess::unquoted($this->input->current());
+        if (preg_match('/[?？]|只(?:要|用|给|看|想看)(?:文字|思路|建议|方向)|(?:不要|不用|不需要|别|无需)(?:出|做|创建|提交|保存|准备|生成)?(?:方案|卡片|任务)|假如|如果|例如|举例|示例|咨询|讨论|\b(?:example|text only|if|advice)\b/iu',$text)) return null;
+        return preg_match('/(?:等我|经我|待我|让我|我来|由我)(?:审核|确认|批准)(?:之后|后|再|完|$|[，。！,.;；])|(?:待确认|可确认)的?(?:制作|生成)?方案|(?:制作|生成)方案卡|\b(?:await my approval|after i confirm)\b/iu',$text)
+            ? array_key_first($limits) : null;
+    }
+
     public function needsWriting(): bool
     {
         return $this->stageLimits()!==null && in_array('name',array_column($this->targets,'kind'),true);
