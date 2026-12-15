@@ -70,9 +70,23 @@ final class DecisionStream implements ModelToolObserver
         $text = $this->native ? $this->buffer : TurnDecision::replyPrefix($this->buffer);
         if ($text===null || trim($text)==='' || !mb_check_encoding($text,'UTF-8')
             || $text===$this->visible || !str_starts_with($text,$this->visible)) return;
+        if ($this->internalReply($text,true)) return;
         $this->last = microtime(true);
         ($this->preview)($text,false);
         $this->visible = $text;
+    }
+
+    /** A provider can return its routing notes as ordinary assistant text.
+     * Suppress these envelopes, not user-requested examples, quotes or code. */
+    private function internalReply(string $text,bool $partial): bool
+    {
+        if (!$this->menu->policy?->extended) return false;
+        $text=ltrim($text);
+        foreach (['【当前阶段指令】','【本轮要求｜仅判断这一步】','【当前工具指令】'] as $prefix) {
+            if (str_contains($this->menu->policy->input->current(),$prefix)) continue;
+            if (str_starts_with($text,$prefix) || ($partial && str_starts_with($prefix,$text))) return true;
+        }
+        return false;
     }
 
     private function announce(?string $kind): void
@@ -105,6 +119,11 @@ final class DecisionStream implements ModelToolObserver
                     throw new \InvalidArgumentException('未收到有效的正式回复，没有执行操作。');
                 }
                 $choice = $this->menu->decode($result['content']);
+            }
+            foreach (['text','summary'] as $field) {
+                if (isset($choice[$field]) && is_string($choice[$field]) && $this->internalReply($choice[$field],false)) {
+                    throw new \InvalidArgumentException('未收到可用的创作结果，本次没有提交制作。');
+                }
             }
         } catch (\InvalidArgumentException $error) {
             $this->clear(true);

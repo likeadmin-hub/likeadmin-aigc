@@ -41,6 +41,7 @@ final class OfflineProjectTransport
             projectCheck(str_contains($params['system_prompt'],'直接绑定给制图工具')
                 && !str_contains(Store::encode($params['messages']),'of_') && !str_contains(Store::encode($params['messages']),'image_url')
                 && !in_array('draft_aigc_video',$names,true),'unexpected image model context');
+            projectCheck(($params['tool_choice']??null)==='required' && $names===['draft_aigc_image','ask_for_detail'],'open approval menu');
             $args=['title'=>'开业海报','parameters'=>['prompt'=>'参考标志的纸船轮廓，深绿书屋开业海报。']];
             if (isset($params['response_format'])) return ['content'=>Store::encode(['action'=>'draft','tool'=>'aigc_image']+$args)];
             projectCheck(in_array('draft_aigc_image',$names,true),'missing draft '.implode(',',$names));

@@ -24,18 +24,24 @@ final class TurnPolicy
         private readonly string $methodPrefix = '',
         public readonly array $targets = [],
         public readonly bool $extended = false,
+        public readonly bool $boundImage = false,
     ) {}
 
     public function offers(string $tool): bool
     {
         return !$this->readOnly && !$this->noTools && (!$this->draftOnly || $tool!=='document')
+            && (!$this->boundImage || $tool==='aigc_image')
             && ($this->stage==='' || $this->revising || $this->stage===$tool);
     }
 
     public function stageLimits(): ?array
     {
-        return $this->extended && !$this->pending && $this->stage==='' && count($this->input->utterances())===1
-            ? CreativeOrder::stageLimits($this->input->current(),$this->targets) : null;
+        if (!$this->extended || $this->pending || $this->stage!=='' || count($this->input->utterances())!==1) return null;
+        // The server has verified one input and one output. Mentioning the
+        // source logo must not make the poster an open-ended commission.
+        if ($this->boundImage && count($this->targets)===1 && $this->targets[0]['tool']==='aigc_image'
+            && $this->targets[0]['count']===1) return ['aigc_image'=>1];
+        return CreativeOrder::stageLimits($this->input->current(),$this->targets);
     }
 
     /** A concrete media order with an explicit approval point needs a real

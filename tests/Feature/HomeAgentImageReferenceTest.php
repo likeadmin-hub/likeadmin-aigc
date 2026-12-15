@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\app\aigc_llm\agent\{CreativeDelivery,CreativeImageReference as Source,CreativeProjectHistory};
-use app\common\service\agent\CreativeOrder;
+use app\common\service\agent\{CreativeOrder,CreativeAccess,TurnInput,DecisionStream,TurnDecision,DecisionTools};
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
 function referenceCheck(bool $ok,string $name): void {
@@ -50,4 +50,15 @@ foreach ([
 referenceCheck(CreativeOrder::requested('把刚才那张图改成竖版',false)===[],'legacy order');
 $history=CreativeProjectHistory::indexes(['_image_input'=>['artifact_id'=>13],'_creative_project'=>['version'=>2]],[],14);
 referenceCheck($history['parents']===[13],'missing link');
+$brief='不要只写文案，我需要一张书屋开业海报。选定的纸船标志仅作参考图，无需解读。等我确认再生成。';
+$policy=CreativeAccess::policy(TurnInput::fromEvents($brief,null,''),false,false,'',false,targets:CreativeDelivery::targets($brief,true),extended:true,boundImage:true);
+referenceCheck($policy->reviewTool()==='aigc_image' && !$policy->offers('aigc_video') && !$policy->canSubmit(),'closed review');
+$seen=[];
+$stream=new DecisionStream(new TurnDecision([],policy:$policy),new DecisionTools(),static function($s)use(&$seen){$seen[]=$s;},null);
+foreach (['【当前','阶段指令】','只调用 draft_aigc_image'] as $part) $stream('delta',['delta'=>$part]);
+try {
+    $stream->resolve(['content'=>'【当前阶段指令】只调用 draft_aigc_image','finish_reason'=>'stop']);
+    throw new RuntimeException('routing notes were returned');
+} catch (InvalidArgumentException) {}
+referenceCheck(!$seen,'routing notes were streamed');
 echo "PASS single original binding, refusal of substitutes, no-charge flat edit clarification and legacy isolation\n";

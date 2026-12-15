@@ -44,7 +44,7 @@ final class AgentDialogueDecision
                 &&!AgentTurn::briefAdvice($latest),$visibleDraft&&!empty($prefs['_prior_plan']),$stage,$revising,
                 $stage!=='' ? CreativeFlow::clause($run,$prefs) : null,
                 empty($prefs['_turn']) ? CreativeSkills::methodPrefix($latest) : '',
-                $prefs['_deliverables']??CreativeDelivery::targets($latest),AgentPilot::orchestrated($prefs));
+                $prefs['_deliverables']??CreativeDelivery::targets($latest),AgentPilot::orchestrated($prefs),isset($prefs['_image_input']));
         }
         $readOnly=($stage===''||$revising) && AgentTurn::inquiry($latest);
         return new TurnPolicy($input,$readOnly,
@@ -205,10 +205,7 @@ TEXT;
         $creative=AgentPilot::creative($prefs);
         $skill=$creative&&!$turn?CreativeSkills::selected($run):null;
         $handoffs=$partialHistory&&!$active&&!($policy?->noTools)?['history']:[];
-        if (isset($prefs['_image_input'])) {
-            $offers=array_intersect_key($offers,['aigc_image'=>true]);
-            $handoffs=[];
-        }
+        if (isset($prefs['_image_input'])) $handoffs=[];
         $general=!$turn&&!$readOnly&&!$active&&empty($prefs['_image_input']);
         $proposals=[];
         if ($general&&(!$hasMaterials||CreativePresentationSources::allowsUploads($run))&&!$partialHistory&&$policy?->offers('presentation')

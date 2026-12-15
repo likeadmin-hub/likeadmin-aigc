@@ -58,6 +58,15 @@ CHECKS;
     {
         $policy=$decision->policy;
         $menu=$decision->menu();
+        if (($tool=$policy->reviewTool()) && isset($menu['drafts']->$tool)) {
+            // Exactly two functions are on offer. Irrelevant catalogue,
+            // planning and persistent-memory instructions can confuse them.
+            $lines=[self::CORE,self::checklist($policy),
+                '资料齐全时调用 draft_'.$tool.'，准备一个未提交的方案。parameters 内仅放该函数列出的制作参数，prompt 是完整创作要求。summary 给出用户可读的设计说明，别复述规则。仅缺必要信息或规格无法满足时调用 ask_for_detail，问题要具体。'];
+            if ($turn) $lines[]='当前选择。'.AgentStore::encode($turn);
+            if ($tenant!=='') $lines[]='租户创作要求。'.$tenant;
+            return implode("\n",$lines).$methodBrief;
+        }
         $lines=[self::CORE,self::direction($policy)];
         if (!$policy->readOnly) {
             $lines[]='文字直接回复。需要操作时选择一个函数。长期约束才用 goal，按维度逐字引用用户本轮设定或撤销的原话。';

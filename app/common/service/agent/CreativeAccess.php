@@ -9,7 +9,7 @@ namespace app\common\service\agent;
  */
 final class CreativeAccess
 {
-    public static function policy(TurnInput $input, bool $auto, bool $pending, string $stage, bool $revising,?string $stageClause=null,string $methodPrefix='',array $targets=[],bool $extended=false): TurnPolicy
+    public static function policy(TurnInput $input, bool $auto, bool $pending, string $stage, bool $revising,?string $stageClause=null,string $methodPrefix='',array $targets=[],bool $extended=false,bool $boundImage=false): TurnPolicy
     {
         $text=self::unquoted($input->current());
         $all=implode("\n",$input->utterances());
@@ -30,7 +30,7 @@ final class CreativeAccess
         $review=self::requiresReview($all);
         $readOnly=$noTools || $noSave || (($stage===''||$revising) && ($conversation || ($noJob&&!$wantsPreview)));
         $draftOnly=!$readOnly && ($noJob || ($wantsPreview && $review && !preg_match('/(?:导出|保存|另存).{0,12}(?:文档|Word|DOCX)/iu',$text)));
-        return new TurnPolicy($input,$readOnly,$auto&&!$review&&!$noJob,$pending,$stage,$revising,$draftOnly,$noTools,true,$stageClause,$methodPrefix,($readOnly||$stage!=='')?[]:$targets,$extended);
+        return new TurnPolicy($input,$readOnly,$auto&&!$review&&!$noJob,$pending,$stage,$revising,$draftOnly,$noTools,true,$stageClause,$methodPrefix,($readOnly||$stage!=='')?[]:$targets,$extended,$extended&&$boundImage);
     }
 
     public static function unquoted(string $text): string
