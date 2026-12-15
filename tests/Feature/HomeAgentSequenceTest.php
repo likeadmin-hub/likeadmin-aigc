@@ -18,6 +18,18 @@ namespace app\common\service\app\aigc_llm\agent {
   }
  }
 }
+namespace app\common\service\storage {
+ final class Driver {
+  private string $path;
+  public static array $texts=[];
+  public function setUploadFileByReal(string $path):void{$this->path=$path;}
+  public function upload(string $dir):bool{
+   self::$texts[]=\app\common\service\app\aigc_llm\agent\AgentDocumentReader::extract($this->path,'result.docx');
+   return true;
+  }
+  public function getFileName():string{return bin2hex(random_bytes(12)).'.docx';}
+ }
+}
 namespace app\common\service\power {
  final class MarketTextModelRuntimeService {
   public static string $change='';
@@ -32,8 +44,11 @@ namespace app\common\service\power {
    $key=$run['id'].':'.($active['tool_code']??'first');$n=count(self::$calls[$key]??[]);self::$calls[$key][]=$params;
    if (isset($params['response_format'])) {
     if (($S::json($run['preferences'])['_decision_version']??0)===17) {
+     $later=[['requires'=>[1]]+self::$followups[0]];
+     if(str_contains($run['content'],'文档'))array_unshift($later,[
+      'tool_code'=>'document','title'=>'开业文案','instruction'=>'根据首张海报整理开业宣传文案','requires'=>[1]]);
      return ['content'=>json_encode(['action'=>'create','authorization'=>'请直接生成一张产品海报','tool'=>'aigc_image',
-       'title'=>'产品图','parameters'=>['prompt'=>'白色包装'],'then'=>[['requires'=>[1]]+self::$followups[0]]])];
+       'title'=>'产品图','parameters'=>['prompt'=>'白色包装'],'then'=>$later])];
     }
     return ['content'=>json_encode(['action'=>'draft','tool'=>'aigc_image','title'=>'产品图','prompt'=>'白色包装','then'=>self::$followups])];
    }
@@ -53,6 +68,8 @@ namespace app\common\service\power {
     if(!$active)return ['content'=>$visible,'tool_calls'=>[$call('plan_creation_followups',['stages'=>self::$followups]),$call('plan_creation',['tool_code'=>'aigc_image','title'=>'生成产品图','parameters'=>['prompt'=>'产品图']])]];
     $files=$Q::outputs($run);$file=$files[0]['file_id'];
     if(!str_contains(json_encode($params['messages']),$file))throw new \RuntimeException('Generated image not attached to resumed model');
+    if($active['tool_code']==='document')return ['content'=>'','tool_calls'=>[$call('create_document',[
+     'title'=>'开业文案','content'=>'雨落窗外，好咖啡值得等。'])]];
     $auth=($S::json($run['preferences'])['_decision_version']??0)===17?['authorization'=>'再用海报制作5秒展示视频']:[];
     return ['content'=>$visible,'tool_calls'=>[$call('plan_creation',$auth+['tool_code'=>$active['tool_code'],'title'=>$active['title'],'parameters'=>['prompt'=>$active['instruction'],'reference_images'=>[$file]]+($active['tool_code']==='aigc_video'?['duration'=>5]:[])])]];
    }
@@ -167,6 +184,23 @@ namespace {
   check($done['status']==='success' && $done['sequence']['state']==='completed'
     && count(Fake::$submits)===$start+2 && Fake::$submits[$start+1]['inputs']['reference_images']===[$input],'Unexpected output or replay');
   echo "PASS explicit one-turn poster to video using the first receipt without manual confirmation\n";
+  $id=$fixture('auto',null,'请直接生成一张产品海报，然后导出一份宣传文档，再用海报制作5秒展示视频。');
+  $start=count(Fake::$submits);
+  S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+  $plan=$work($id);
+  check($plan['sequence']['progress']['total']===3,'wrong plan size');
+  $work($id);$work($id);
+  $input=Q::outputs(S::run(1,1,$id))[0]['file_id'];
+  $afterDocument=$work($id);
+  check($afterDocument['status']==='queued' && $afterDocument['sequence']['progress']['completed']===2
+   && str_contains(implode('',\app\common\service\storage\Driver::$texts),'好咖啡值得等'),'missing document '.S::encode([$afterDocument['status'],$afterDocument['reply']]));
+  check(array_column(Q::outputs(S::run(1,1,$id)),'file_id')===[$input],'video received the document instead of the image');
+  $video=$work($id);
+  check($video['status']==='queued'&&$video['phase']==='tools','missing video proposal');
+  $work($id);$done=$work($id);
+  check($done['status']==='success'&&$done['sequence']['progress']['completed']===3&&count(Fake::$submits)===$start+2
+    && Fake::$submits[$start+1]['inputs']['reference_images']===[$input],'third stage did not use first output');
+  echo "PASS poster to Word and video, DOCX reopened and original image bound to video\n";
 
   // Native multimodal continuations obey the same revision rules as a
   // document-based decision. Only the original image was ever approved.
