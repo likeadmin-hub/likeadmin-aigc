@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{AgentPilot,CreativeAccess,TaskPlanner,TurnInput};
+use app\common\service\agent\{AgentPilot,CreativeAccess,TurnInput};
 
 /** A model proposes the order. Only a matching live user request can extend
  * automatic execution to later media steps. No prompt, quote or file ID is carried. */
@@ -31,7 +31,7 @@ final class CreativeFlow
             ||isset($prefs['_pilot_limit'])||!empty($prefs['_guide_version'])||!empty($prefs['_prior_plan'])
             ||!empty($prefs['_sequence']['prepared_preview'])||!empty($run['cancel_requested'])
             ||!CreativeAccess::policy(TurnInput::fromEvents($text,null,''),true,false,'',false)->canSubmit()
-            ||preg_match('/不|别|勿|禁|等我|确认|预览|草稿|方案|建议|报价|预算|假如|假设|若|需要时|视情况|或者|可选|示例|解释|脚本|提示词|[?？]|(?:\b(?:or|draft|after approval|example|not|no|only|maybe)\b)/iu',$text)) return [];
+            ||preg_match('/不|别|勿|禁|仅|只想|了解|咨询|问问|讨论|等我|确认|预览|草稿|方案|建议|报价|预算|假如|假设|若|需要时|视情况|或者|可选|示例|解释|脚本|提示词|[?？]|(?:\b(?:or|draft|after approval|example|not|no|only|maybe)\b)/iu',$text)) return [];
         $requested=[$first,...array_column($prefs['_sequence']['original'],'tool_code')];
         if (count($requested)!==count(array_unique($requested))) return [];
         $clauses=preg_split('/[\r\n。！？；，,;!?]+/u',$text,-1,PREG_SPLIT_NO_EMPTY);

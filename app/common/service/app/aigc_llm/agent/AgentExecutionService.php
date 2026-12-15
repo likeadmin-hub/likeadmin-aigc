@@ -703,10 +703,10 @@ final class AgentExecutionService
                 unset($choice['withdraw']);
             }
         }
-        return self::commitDecision($run,$decision,$choice);
+        return self::commitDecision($run,$decision,$choice,'',$recovery===null);
     }
 
-    private static function commitDecision(array $run,AgentDialogueDecision $decision,array $choice,string $source=''): bool
+    private static function commitDecision(array $run,AgentDialogueDecision $decision,array $choice,string $source='',bool $live=false): bool
     {
         // The decision, citations, plan change and next local checkpoint
         // are a single commit. A crash cannot duplicate a goal change.
@@ -717,7 +717,7 @@ final class AgentExecutionService
             unset($choice['goal']);
             return AgentSequenceService::sealChoice($run,$choice,$decision->menu->menu());
         });
-        return self::applyDecision($run,$choice,$recovery===null);
+        return self::applyDecision($run,$choice,$live);
     }
 
     private static function missingInput(array $run,int $floor): void
