@@ -7,6 +7,11 @@ use app\common\service\agent\AgentPilot;
 /** Formatting and narrow checks for newly authored Word documents, before saving or hashing. */
 final class AgentDocument
 {
+    public static function instructions(string $body): string
+    {
+        return "保存文档时，title 是文件内唯一的主标题，{$body} 从正文开始，不要补写第二个主标题。修改已有作品时按资料中 title 和 {$body} 的结构保留未要求修改的部分。保留标题时逐字使用原 title。";
+    }
+
     public static function interpretMarkup(array $run): bool
     {
         return AgentPilot::active(AgentStore::json($run['preferences']))

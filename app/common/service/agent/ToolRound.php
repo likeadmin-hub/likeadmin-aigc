@@ -14,13 +14,15 @@ final class ToolRound implements ModelToolObserver
 {
     private bool $choosing = false;
 
-    public function __construct(private \Closure $listener) {}
+    public function __construct(private \Closure $listener, private ?\Closure $activity=null) {}
 
     public function isTerminalDecision(): bool { return true; }
 
     public function observeTool(string $name): void
     {
+        if ($this->choosing) return;
         $this->choosing = true;
+        if ($this->activity) ($this->activity)($name);
     }
 
     public function __invoke(string $event,array $data): void
@@ -57,11 +59,13 @@ final class ToolRound implements ModelToolObserver
             $args=$call['function']['arguments']??null;
             if (!is_string($id) || trim($id)==='' || isset($seen[$id])
                 || !is_string($name) || trim($name)==='' || !is_string($args)
-                || !((json_decode($args, false, 32)) instanceof \stdClass)
+                || !(($input=json_decode($args, false, 32)) instanceof \stdClass)
                 || ($result['role']??'')!=='tool' || ($result['tool_call_id']??null)!==$id
                 || !is_string($result['content']??null)) throw $invalid();
             $seen[$id]=true;
-            $evidence[]=['tool'=>$name,'arguments'=>$args,'output'=>$result['content']];
+            // An unsuccessful attempt must not become evidence of delivery.
+            unset($input->reply_on_success);
+            $evidence[]=['tool'=>$name,'arguments'=>$input,'output'=>$result['content']];
         }
         if (!$evidence) return $params;
         $last=array_key_last($dialogue);

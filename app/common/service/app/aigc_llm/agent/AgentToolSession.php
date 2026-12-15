@@ -22,6 +22,7 @@ final class AgentToolSession
                 'limit'=>$tool->getMaxRuns()??4,
                 'reusable'=>in_array($name,['plan_creation','create_document','plan_creation_followups'],true),
                 'validate'=>$tool->validateCall(...),
+                'finish'=>$tool->finish,
                 'invoke'=>static function(array $args)use($tool,$name): array {
                     $result=$tool($args['payload']);
                     if ($result->isError()) return ['error'=>(string)$result];

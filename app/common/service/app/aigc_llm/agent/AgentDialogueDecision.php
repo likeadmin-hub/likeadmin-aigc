@@ -160,7 +160,7 @@ TEXT;
             if ($disposition) $prompt.="\n".AgentDecisionFunctions::dispositionInstructions();
             elseif ($atomic) $prompt.="\n".AgentDecisionFunctions::pendingInstructions();
             if ($document && ($prefs['_decision_version']??0)>=9) {
-                $prompt.="\n保存文档时，title 是文件内唯一的主标题，text 从正文开始，不要补写第二个主标题。修改已有作品时按资料中 title 和 text 的结构保留未要求修改的部分。保留标题时逐字使用原 title。";
+                $prompt.="\n".AgentDocument::instructions('text');
             }
             return new self($menu,self::authoringInstructions($prefs,$prompt),$functions,$input);
         }

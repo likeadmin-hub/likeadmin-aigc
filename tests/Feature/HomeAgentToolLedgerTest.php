@@ -99,4 +99,37 @@ $provider = new MarketNeuronProvider('fixture',static function($input)use(&$call
 });
 $answer = AgentToolSession::run($provider,'test',[$save],[new UserMessage('question')],static fn()=>null);
 ledgerAssert($writes===1 && $calls===3 && $answer==='saved','correction did not recover');
+
+// A final answer travels outside the effect arguments. A refusal or a read
+// must never release it, even if it sounds like a successful delivery.
+foreach (['ok','rejected','invalid','unverified'] as $scenario) {
+    $writes=$calls=$checks=0;
+    $save=new AgentFunctionTool('create_document','save',[
+        'type'=>'object','properties'=>['title'=>['type'=>'string']],'required'=>['title'],'additionalProperties'=>false
+    ],static function($args)use(&$writes,$scenario){
+        ledgerAssert($args===['title'=>'brief'],'presentation metadata escaped into a write');
+        if ($scenario==='rejected') throw new InvalidArgumentException('denied');
+        $writes++;
+        return ['created'=>true,'file'=>'verified-file'];
+    },finish:static function($result,$answer)use(&$checks,$scenario){
+        $checks++;
+        ledgerAssert(json_decode((string)$result,true)['file']==='verified-file','wrong receipt');
+        return $scenario==='unverified'?null:$answer;
+    });
+    $provider=new MarketNeuronProvider('fixture',static function($input)use(&$calls,$scenario){
+        if (++$calls>1) return ['content'=>'continued'];
+        ledgerAssert(isset($input['tools'][0]['function']['parameters']['properties']['reply_on_success']),'missing option');
+        $args=['payload'=>['title'=>$scenario==='invalid'?false:'brief'],'reply_on_success'=>'ready'];
+        return ['tool_calls'=>[['id'=>'doc','function'=>['name'=>'create_document','arguments'=>json_encode($args)]]]];
+    });
+    $answer=AgentToolSession::run($provider,'test',[$save],[new UserMessage('save it')],static fn()=>null);
+    ledgerAssert($calls===($scenario==='ok'?1:2) && $answer===($scenario==='ok'?'ready':'continued')
+        && $writes===$checks && $checks===(in_array($scenario,['ok','unverified'],true)?1:0),
+        'premature reply, unverified delivery or extra inference');
+}
+$reads=0;
+$readOnly=['read'=>['read'=>true,'limit'=>1,'invoke'=>static fn()=>['result'=>'data'],
+    'finish'=>static function(){throw new RuntimeException('read released an answer');}]];
+[$log,$seals,$answer]=ledgerRun($readOnly,[['calls'=>[['name'=>'read','id'=>'x','input'=>['reply_on_success'=>'not ready']]]]]);
+ledgerAssert($answer!=='not ready' && isset($log['x']),'read-only claim became a final answer');
 echo "Tool call ledger checks passed\n";

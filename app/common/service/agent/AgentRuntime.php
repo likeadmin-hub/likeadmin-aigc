@@ -42,7 +42,7 @@ final class AgentRuntime
      * a write. Pending readers yield to their durable worker without inventing
      * a completion message or consuming another inference.
      *
-     * @param array<string,array{limit:int,read:bool,invoke:callable,reusable?:bool,validate?:callable}> $tools
+     * @param array<string,array{limit:int,read:bool,invoke:callable,reusable?:bool,validate?:callable,finish?:?callable}> $tools
      * @param callable():array $model Returns text and a list of id/name/input calls.
      * @param callable(array):void $observe Appends one complete batch of receipts.
      * @param callable(bool):void $checkpoint Throws on cancellation or a newer goal.
@@ -63,8 +63,23 @@ final class AgentRuntime
                 $checkpoint(true);
                 return $turn['text'];
             }
+            // The reply is presentation metadata, never an input to a write
+            // or its idempotency key. Only a registered verifier can release
+            // it, and only for a single successful, synchronous effect.
+            $call=$turn['calls'][0]??[];
+            $name=$call['name']??null;
+            $tool=is_string($name)?($tools[$name]??[]):[];
+            $reply=$call['input']['reply_on_success']??null;
+            $finish=count($turn['calls'])===1 && empty($tool['read']) && is_callable($tool['finish']??null)
+                && is_string($reply) && trim($reply)!=='';
+            if ($finish) unset($turn['calls'][0]['input']['reply_on_success']);
             $receipts = $ledger->dispatch($turn['calls'],$checkpoint);
             if ($receipts===null) return '';
+            if ($finish && isset($receipts[$call['id']]['result'])) {
+                $checkpoint(true);
+                $answer=$tool['finish']($receipts[$call['id']]['result'],$reply);
+                if (is_string($answer) && trim($answer)!=='') return $answer;
+            }
             $observe($receipts);
         }
         throw new InvalidArgumentException('本轮已达到执行上限，请缩小处理范围后继续。');

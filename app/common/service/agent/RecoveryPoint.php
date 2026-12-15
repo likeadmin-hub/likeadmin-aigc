@@ -48,6 +48,7 @@ final class RecoveryPoint
                 $scope[]=$prefs[$key]??null;
             }
             if (isset($prefs['_decision_version'])) $scope[]=$prefs['_decision_version'];
+            if (isset($prefs['_tool_rounds'])) $scope[]=$prefs['_tool_rounds'];
         }
         return hash('sha256',serialize($scope));
     }
