@@ -554,9 +554,13 @@ final class AgentExecutionService
             }
             if(!$row)return null;
             if ($row['status']==='queued') $row['_resume']=AgentRecovery::claim($row);
-            $row['lease_token']=bin2hex(random_bytes(16));
-            AgentStore::table('run')->where('id',$row['id'])->update(['status'=>$row['status']==='awaiting_confirmation'?'awaiting_confirmation':'running','lease_token'=>$row['lease_token'],'lease_until'=>time()+1500,'update_time'=>time()]);
-            return $row;
+            // Consumers must see the same state as the row they just
+            // claimed. A queued snapshot cannot attest a saved artifact.
+            $now=time();
+            $claim=['status'=>$row['status']==='awaiting_confirmation'?'awaiting_confirmation':'running',
+                'lease_token'=>bin2hex(random_bytes(16)),'lease_until'=>$now+1500,'update_time'=>$now];
+            AgentStore::table('run')->where('id',$row['id'])->update($claim);
+            return $claim+$row;
         });
     }
     private static function releaseConfirmationPoll(array $run): void
