@@ -2,7 +2,7 @@
 namespace app\common\command;
 use think\console\{Command,Input,Output};
 use think\console\input\Option;
-use app\common\service\app\aigc_llm\agent\AgentExecutionService;
+use app\common\service\app\aigc_llm\agent\{AgentExecutionService,AgentWorkerWakeup};
 
 final class HomeAgentWorker extends Command
 {
@@ -26,10 +26,13 @@ final class HomeAgentWorker extends Command
                 catch(\Throwable $e){\think\facade\Log::error('Home Agent speech recovery: '.get_class($e));}
                 $lastReconcile=time();
             }
+            // Read before claiming so a message between the scan and idle
+            // sleep cannot be missed. Only the leased database row can run.
+            $before=AgentWorkerWakeup::marker();
             $count=AgentExecutionService::tick($tenant,$run);
             $health->beat('idle');
             if($input->getOption('once')){$output->writeln('Processed '.$count.' home Agent run(s)');break;}
-            if(!$count&&$running)usleep(1000000);
+            if(!$count&&$running)AgentWorkerWakeup::wait($before,$running);
         }while($running);}catch(\Throwable $e){$info=$e instanceof \think\db\exception\PDOException?($e->getData()['PDO Error Info']??[]):[];\think\facade\Log::error('Home Agent worker: '.get_class($e).' state='.(string)($info['SQLSTATE']??'').' code='.(int)($info['Driver Error Code']??0));$output->writeln('Agent worker stopped; inspect protected diagnostics.');return 1;}finally{if($health)$health->close();}
         return 0;
     }

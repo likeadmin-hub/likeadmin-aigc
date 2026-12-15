@@ -161,6 +161,7 @@ final class AgentExecutionService
             if(!$existing||$existing['payload_hash']!==$hash)throw $e;
             self::assertSubmission($existing,$submissionHash);$id=(int)$existing['id'];
         }
+        AgentWorkerWakeup::notify();
         return self::detail($tenant,$user,(int)$id);
     }
     private static function assertSubmission(array $run,string $hash): void
@@ -364,6 +365,7 @@ final class AgentExecutionService
             AgentStore::event($run,'plan.confirmed',[]);
             AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$tenant,'user_id'=>$user])->update(['status'=>'streaming']);
         });
+        AgentWorkerWakeup::notify();
         return self::detail($tenant,$user,(int)$id);
     }
     public static function stop(int $tenant,int $user,int $id): array
