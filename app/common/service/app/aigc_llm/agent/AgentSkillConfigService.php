@@ -189,6 +189,14 @@ final class AgentSkillConfigService
 
     public static function forTools(int $tenant, array $tools, bool $professional=false): array
     {
-        return array_values(array_filter(self::detail($tenant,null,$professional), static fn($skill)=>empty($skill['method_only']) && (!isset($skill['tool']) || in_array($skill['tool'],$tools,true))));
+        $entries=[];
+        foreach (self::detail($tenant,null,$professional) as $skill) {
+            if (!empty($skill['method_only']) || (isset($skill['tool'])&&!in_array($skill['tool'],$tools,true))) continue;
+            // The tenant editor needs the complete definition list. The PC
+            // app receives only the available registry for this user.
+            unset($skill['workflow_tools']);
+            $entries[]=$skill;
+        }
+        return $entries;
     }
 }

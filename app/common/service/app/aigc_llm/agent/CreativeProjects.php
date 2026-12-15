@@ -89,14 +89,19 @@ final class CreativeProjects
                 }
                 CreativeProjectHistory::pin($project,$input,$ref);
             } elseif ($action==='unpin') {
-                unset($project['pinned']);
+                unset($project['pins'][$project['pinned']['artifact']??0],$project['pinned']);
             } elseif ($action==='pin') {
                 $work=$input['artifact_id']??null;
                 if (!is_int($work) || !isset($project['works'][$work])
                     || !in_array($work,array_column(self::display($t,$u,$project)['works'],'id'),true)) {
                     throw new InvalidArgumentException('作品已不可用，请重新选择');
                 }
-                $project['pinned']=$project['works'][$work];
+                // A rollback client may replace its preferred version, but
+                // cannot silently remove other editions saved on a newer PC.
+                if (isset($project['pins'])&&count($project['pins'])>=CreativeProjectHistory::PAGE&&!isset($project['pins'][$work])) {
+                    throw new InvalidArgumentException('已保留 8 个指定版本，请先取消其他版本。');
+                }
+                $project['pinned']=$project['pins'][$work]??$project['works'][$work];
             } else {
                 if (array_key_exists('brand',$input)) CreativeProjectHistory::editBrand($project,$input['brand']);
                 foreach (['name'=>48,'brief'=>1200] as $key=>$limit) {

@@ -1,7 +1,7 @@
 <?php
 require dirname(__DIR__,2).'/vendor/autoload.php';
 (new think\App())->initialize();
-use app\common\service\app\aigc_llm\agent\{AgentWorkspaceScope as Workspace,AgentCapabilityCatalog as Catalog,AgentStore,AgentSkillConfigService,CreativeProjects,CreativeSkills};
+use app\common\service\app\aigc_llm\agent\{AgentWorkspaceScope as Workspace,AgentCapabilityCatalog as Catalog,AgentStore,AgentSkillConfigService,CreativeProjects,CreativeSkills,CreativeSkillBook,CreativeToolRegistry};
 use app\common\service\app\AppDisplayConfigService;
 use think\facade\Db;
 set_exception_handler(static function(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);});
@@ -19,8 +19,25 @@ foreach([[],['app'=>'aigc_canvas','project_id'=>0,'page_id'=>'entry']] as $scope
         $expected=['preferences'=>AgentStore::preferences(1,1),'models'=>Catalog::models(1),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools(1,array_keys($tools))];
         // Pilot projects and commands are optional on the desk and must never leak into canvas.
         if(Workspace::app()==='aigc_llm'){
+            $professional=CreativeSkillBook::enabled(1);
+            if ($professional) {
+                $legacy=$expected['skill_configs'];
+                $expected['skill_configs']=AgentSkillConfigService::forTools(1,array_keys($tools),true);
+                $base=array_map(static fn($row)=>array_diff_key($row,array_flip(['workflow','version','customized'])),$expected['skill_configs']);
+                verify($base===$legacy,'Pilot changed the legacy skill configuration');
+            }
             $methods=CreativeSkills::deskCatalogue(1,$expected['skill_configs']);
             if($methods)$expected['creative_skills']=$methods;
+            if ($professional) {
+                $expected['creative_tools']=CreativeToolRegistry::desk(1,1,$tools);
+                $expected['project_versions']=true;
+                $codes=array_column($expected['creative_tools'],'code');
+                verify(!array_diff($codes,['text','document','presentation',...array_keys($tools)])
+                    && !array_diff(array_keys($tools),$codes),'Offered an unlicensed tool or lost a licensed tool');
+                foreach ($methods as $method) {
+                    verify(!isset($method['guide'])&&!isset($method['prompt'])&&isset($method['version'],$method['checks']),'Missing public method edition or leaked guidance');
+                }
+            }
             if(CreativeProjects::enabled(1))$expected['creative_projects']=CreativeProjects::catalogue(1,1);
         }
         $baseline=['queries'=>$queries-$before,'ms'=>round((microtime(true)-$started)*1000,1)];
