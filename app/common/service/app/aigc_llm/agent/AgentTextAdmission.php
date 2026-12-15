@@ -22,6 +22,9 @@ final class AgentTextAdmission
         // could repeat a request already accepted upstream.
         $params['_disable_compatibility_retry']=true;
         $params['_disable_model_fallback']=true;
+        $prefs=AgentStore::json($run['preferences']);
+        $params['_agent_native_options']=($prefs['_decision_channel']??'')==='native'
+            && ($prefs['_decision_version']??0)>=10 && empty($prefs['_workspace']);
         $reconnect=static function()use($run,$t,$u): bool {
             AgentStore::access($t,$u);
             return Db::transaction(static function()use($run,$t,$u){
