@@ -210,6 +210,28 @@ try {
     workTurn($reset,'success');
     $wire=S::encode(end(ScriptedTurn::$calls)['messages']);
     demand(!str_contains($wire,'unfinished')&&!str_contains($wire,'冷蓝色')&&!str_contains($wire,'原始排班表'),'new topic inherited unfinished steps');
+    $videoId=submitTurn('为旧书交流会设计一个蓝色海浪短视频，先给我方案。');
+    ScriptedTurn::$next[]=$video;
+    $old=workTurn($videoId,'awaiting_confirmation');
+    $sid=(int)$old['session_id'];
+    $change='视频不做了，改为单张插图，先看方案。';
+    $incomplete=submitTurn($change,$sid);
+    ScriptedTurn::$next[]=callTurn('cancel_draft_only',['withdraw'=>'视频不做了']);
+    $refused=workTurn($incomplete,'success');
+    $names=nativeNames(end(ScriptedTurn::$calls));
+    demand(in_array('cancel_draft_only',$names,true)&&!in_array('withdraw_draft',$names,true)
+        &&in_array('draft_aigc_image',$names,true),'incorrect pending-decision contract');
+    demand($refused['prior_plan']['status']==='awaiting_confirmation'&&
+        E::detail(1,1,$videoId)['approval_hash']===$old['approval_hash'],'partial cancellation destroyed the plan');
+    $swap=submitTurn($change,$sid);
+    ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'交流会','parameters'=>['prompt'=>'书页化为海浪']]);
+    $replacementPlan=workTurn($swap,'awaiting_confirmation');
+    demand($replacementPlan['prior_plan']['status']==='canceled'&&count($replacementPlan['steps'])===1
+        &&$replacementPlan['steps'][0]['tool_code']==='aigc_image'&&!$replacementPlan['steps'][0]['task_id']
+        &&!E::detail(1,1,$videoId)['steps'][0]['task_id'],'failed atomic replacement');
+    $cancel=submitTurn('撤销刚才的插图方案。',$sid);
+    ScriptedTurn::$next[]=callTurn('cancel_draft_only',['withdraw'=>'撤销刚才的插图方案']);
+    demand(workTurn($cancel,'success')['prior_plan']['status']==='canceled','standalone cancellation failed');
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {
     Db::rollback();

@@ -8,7 +8,8 @@ use app\common\service\agent\{DecisionTools, TurnDecision};
 /** Build the wire contract from the SAME filtered offers the executor uses. */
 final class AgentDecisionFunctions
 {
-    public static function forTurn(TurnDecision $decision, bool $revising, bool $pending, bool $cited=false): DecisionTools
+    public static function forTurn(TurnDecision $decision, bool $revising, bool $pending, bool $cited=false,
+        bool $atomicReplacement=false): DecisionTools
     {
         $tools = new DecisionTools();
         $menu = $decision->modelMenu();
@@ -20,7 +21,7 @@ final class AgentDecisionFunctions
         ]);
         $tools->register('update_context', '用户明确设定、纠正或撤销长期要求时，记录变化并回答。普通聊天直接回复。',
             DecisionTools::object(['text'=>$text,'goal'=>$goal], ['text','goal']), ['action'=>'reply']);
-        if ($pending) {
+        if ($pending && !$atomicReplacement) {
             $tools->register('withdraw_draft','用户明确撤销待确认草案。withdraw 逐字引用要求撤销的原话。',
                 DecisionTools::object(['text'=>$text,'withdraw'=>$text], ['text','withdraw']), ['action'=>'reply']);
         }
@@ -54,7 +55,8 @@ final class AgentDecisionFunctions
             $common = ['title'=>$text, 'parameters'=>$params, 'goal'=>$goal]+$future;
             $settings = array_filter(['固定设置'=>$offer['selected']??[], '限制'=>$offer['constraints']??[]]);
             $hint = $settings ? AgentStore::encode($settings) : '';
-            $tools->register('draft_'.$code, '准备'.$title.'方案，待用户确认。summary 向用户说明设计或改动。'.$hint,
+            $purpose=$atomicReplacement?'按最终目标准备'.$title.'方案，保存成功时自动替换旧方案，无需另行撤销。':'准备'.$title.'方案，待用户确认。';
+            $tools->register('draft_'.$code, $purpose.'summary 向用户说明设计或改动。'.$hint,
                 DecisionTools::object(['summary'=>$text]+$common, ['title','parameters']),
                 ['action'=>'draft','tool'=>$code]);
             if (in_array('create',$menu['actions'],true)) {
@@ -71,7 +73,21 @@ final class AgentDecisionFunctions
             $tools->register('delegate','确需摘录外的原文选 history。需要演示文稿、配音等专业制作选 specialist。',
                 DecisionTools::object(['target'=>$text+['enum'=>$menu['handoffs']]],['target']), ['action'=>'handoff']);
         }
+        if ($pending && $atomicReplacement) {
+            // Do not let a cancellation carry a free-form promise of work.
+            // A replacement uses the destination's normal draft/quote transaction.
+            $tools->register('cancel_draft_only','唯一目的为取消当前方案且无新交付要求时使用。更换方案直接用目标工具。',
+                DecisionTools::object(['withdraw'=>$text+['description'=>'逐字引用最后一条完整用户消息，不能截取其中一段。']],['withdraw']),
+                ['action'=>'reply','text'=>'已撤销待确认方案。']);
+        }
         return $tools;
+    }
+
+    public static function pendingInstructions(): string
+    {
+        return <<<'TEXT'
+先确定最新消息要得到的最终成果。更换工具、改做另一种作品或修改内容时，直接调用目标工具创建新方案，系统会在新方案保存后撤下旧方案。不要拆成取消后再制作，也不要只说下一步会做。传入完整的新要求，旧版本冲突值也不要放入负面提示词。单纯取消用 cancel_draft_only。咨询、假设或讨论直接回答，不动原方案。
+TEXT;
     }
 
     public static function instructions(array $turn, string $tenantPrompt, bool $active, bool $revising, bool $cited=false): string

@@ -155,8 +155,10 @@ TEXT;
             $then,$document,true,$changes!==''?$active['tool_code']:'',$latest);
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
-            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']),$cited);
+            $atomic=($prefs['_decision_version']??0)>=7 && !empty($prefs['_prior_plan']);
+            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']),$cited,$atomic);
             $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='',$cited);
+            if ($atomic) $prompt.="\n".AgentDecisionFunctions::pendingInstructions();
             return new self($menu,self::authoringInstructions($prefs,$prompt),$functions,$input);
         }
         // Compatibility channel for existing runs and text-only models.

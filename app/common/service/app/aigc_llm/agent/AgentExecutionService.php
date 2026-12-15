@@ -106,7 +106,7 @@ final class AgentExecutionService
         if (AgentPilot::native($preferences,$textModel)) {
             $preferences['_decision_channel']='native';
             // Freeze the model schema so a settled call can be replayed across upgrades.
-            $preferences['_decision_version']=6;
+            $preferences['_decision_version']=7;
         }
         if(($preferences['generation']['mode']??'')==='auto'){
             $catalog=AgentCapabilityCatalog::models($tenant);
@@ -627,7 +627,10 @@ final class AgentExecutionService
         if ($recovery!==null&&$choice['action']==='create') $choice['action']='draft';
         if (isset($choice['withdraw'])) {
             $quote=trim($choice['withdraw']);
-            if ($decision->input && !\app\common\service\agent\TurnInput::containsClause($decision->input->current(),$quote)) {
+            if (($preferences['_decision_version']??0)>=7 &&
+                (empty($context['continuity']['pending']) || !$decision->input?->coversCurrent($quote))) {
+                $choice=['action'=>'reply','text'=>'没有撤销原方案。你可以保留它继续修改，或在方案卡片上取消。'];
+            } elseif ($decision->input && !\app\common\service\agent\TurnInput::containsClause($decision->input->current(),$quote)) {
                 $choice=['action'=>'reply','text'=>'没有确认到撤回要求，原方案已保留。'];
             } elseif ($quote===''||!str_contains($run['content'],$quote)||empty($context['continuity']['pending'])) {
                 unset($choice['withdraw']);

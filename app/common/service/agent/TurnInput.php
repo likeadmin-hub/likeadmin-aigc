@@ -42,6 +42,15 @@ final class TurnInput
         return $this->edits ? $this->edits[array_key_last($this->edits)]['text'] : $this->initial;
     }
 
+    /** A cancellation-only decision must account for the entire last utterance.
+     * A clause alone may precede a replacement goal or a condition. */
+    public function coversCurrent(string $quote): bool
+    {
+        $normalize = static fn(string $s) => preg_replace('/[。.!！\s]+\z/u', '', trim($s));
+        $text=$normalize($this->current());
+        return is_string($text) && $text!=='' && $normalize($quote)===$text;
+    }
+
     /** Byte coordinates in the stored message, excluding engine separators.
      * Prefer the last occurrence in an actual user utterance. */
     public function locate(string $quote): ?array
