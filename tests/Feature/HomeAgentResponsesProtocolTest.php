@@ -65,6 +65,11 @@ namespace {
             static function($listen)use(&$timeline){
                 $result=invoke('curl','https://fixture.invalid','fixture-only',[],$listen,true,10,true,true);
                 check($result['_responses_output']===[], 'A final decision retained replayable provider history');
+                $clock=$result['protocol_evidence']['timing_ms'];
+                check($clock['body']<=$clock['event']&&$clock['event']<=$clock['end']
+                    &&array_filter($clock,'is_int')===$clock,'non-monotonic or sensitive protocol timings');
+                check(isset($clock['text'])===(trim($result['content'])!=='')
+                    &&isset($clock['tool'])===!empty($result['tool_calls']),'tool arguments counted as a reply');
                 $timeline[]='complete';
                 return $result;
             },static function($text)use(&$timeline){$timeline[]=$text;},
@@ -120,6 +125,8 @@ namespace {
         }
     }
     $prose='{"name":"save_document","text":"这是一个示例"}';
+    check(!isset(wire([created(),complete([message($prose)])])['protocol_evidence']['timing_ms']),
+        'Agent diagnostics leaked into another caller');
     $choice=$fixture([created(),complete([message($prose)])],$timeline);
     check($choice===['action'=>'reply','text'=>$prose] && $timeline===[$prose,'complete','sealed'],
         'Ordinary model text was interpreted as a command');

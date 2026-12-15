@@ -1468,6 +1468,7 @@ class MarketTextModelRuntimeService
         $receivedSseEvent = false;
         $startedAt = microtime(true);
         $lastHeartbeatAt = $startedAt;
+        if ($protectDispatch) $state['clock_start']=hrtime(true);
         $ch = curl_init();
         curl_setopt_array($ch, [
             CURLOPT_URL => $url,
@@ -1496,13 +1497,16 @@ class MarketTextModelRuntimeService
                 return 0;
             },
             CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$buffer, &$body, &$receivedEvent, &$receivedSseEvent, &$state, $onEvent, $key): int {
+                if (isset($state['clock_start']) && $chunk!=='') {
+                    $state['timing_ms']['body']??=self::elapsedMs($state);
+                }
                 $body .= $chunk;
                 foreach (self::takeSseBlocks($buffer, $chunk) as $block) {
                     $event = self::parseSseBlock($block);
                     if ($event !== null) {
                         $receivedEvent = true;
                         $receivedSseEvent = true;
-                        self::applyStreamEvent($event, $state, $onEvent, $key);
+                        self::receiveStreamEvent($event, $state, $onEvent, $key);
                     }
                 }
                 return strlen($chunk);
@@ -1515,7 +1519,7 @@ class MarketTextModelRuntimeService
             if ($event !== null) {
                 $receivedEvent = true;
                 $receivedSseEvent = true;
-                self::applyStreamEvent($event, $state, $onEvent, $key);
+                self::receiveStreamEvent($event, $state, $onEvent, $key);
             }
         }
         if (!$receivedEvent) {
@@ -1530,6 +1534,13 @@ class MarketTextModelRuntimeService
         $errno = curl_errno($ch);
         $error = curl_error($ch);
         $transportInfo = curl_getinfo($ch);
+        if (isset($state['clock_start'])) {
+            // Timings only. curl_getinfo also contains the upstream URL.
+            foreach (['pretransfer_time'=>'ready','starttransfer_time'=>'first_byte'] as $keyName=>$label) {
+                if (($transportInfo[$keyName]??0)>0) $state['timing_ms'][$label]=(int)round($transportInfo[$keyName]*1000);
+            }
+            $state['timing_ms']['end']=self::elapsedMs($state);
+        }
         $transportInfo['errno'] = $errno;
         $status = (int)$transportInfo['http_code'];
         curl_close($ch);
@@ -1719,6 +1730,27 @@ class MarketTextModelRuntimeService
     }
 
     /** @param array<string, mixed> $state */
+    private static function elapsedMs(array $state): int
+    {
+        return (int)round((hrtime(true)-$state['clock_start'])/1000000);
+    }
+
+    /** Observe the first parsed event separately from the first usable
+     * output. Protocol heartbeats, hidden reasoning and tool arguments alone
+     * never count as text. Time callback entry, excluding any database work. */
+    private static function receiveStreamEvent(array $event,array &$state,callable $onEvent,string $key): void
+    {
+        if (!isset($state['clock_start'])) {
+            self::applyStreamEvent($event,$state,$onEvent,$key);
+            return;
+        }
+        $at=self::elapsedMs($state);
+        $state['timing_ms']['event']??=$at;
+        self::applyStreamEvent($event,$state,$onEvent,$key);
+        if (!isset($state['timing_ms']['text']) && trim($state['content'])!=='') $state['timing_ms']['text']=$at;
+        if (!empty($state['responses_tool_starts']) || !empty($state['tool_calls'])) $state['timing_ms']['tool']??=$at;
+    }
+
     private static function applyStreamEvent(array $event, array &$state, callable $onEvent, string $requestKey = ''): void
     {
         if (($event['type'] ?? '') === 'responses_event') {
@@ -2016,7 +2048,7 @@ class MarketTextModelRuntimeService
             'output_present' => $responses > 0 && array_key_exists('native_output_present', $state) ? (bool)$state['native_output_present'] : null,
             'usage_event_count' => (int)($state['usage_event_count'] ?? 0),
             'usage_sources' => array_values(array_intersect(['responses_native', 'anthropic_messages', 'compatible_sse'], array_keys($state['usage_sources'] ?? []))),
-        ];
+        ] + (isset($state['timing_ms']) ? ['timing_ms'=>$state['timing_ms']] : []);
     }
 
     private static function assertStreamComplete(array $state, ?string &$validationIssue = null, bool $terminalDecision = false):void
