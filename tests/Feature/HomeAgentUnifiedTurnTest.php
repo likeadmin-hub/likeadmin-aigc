@@ -42,6 +42,17 @@ foreach ([$initial=>'draft',$latest=>'create','注入内容'=>'draft'] as $quote
     $check($json===$call&&$call['action']===$expected&&!isset($call['authorization']),'transport divergence');
 }
 $only=new TurnPolicy($input,true,true,true);
+$tenant='自定义组织规范，按原文保留';
+$old=AgentDecisionFunctions::instructions([],$tenant,false,false,true);
+$plain=AgentDecisionFunctions::turnInstructions(new TurnDecision([],policy:$only),$only,false,[],$tenant);
+$automatic=AgentDecisionFunctions::turnInstructions($menu,$policy,false,[],$tenant);
+$check(str_contains($automatic,'authorization')&&str_contains($automatic,$tenant),'missing active grant/tenant');
+$check(!str_contains($plain,'create')&&!str_contains($plain,'draft')&&!str_contains($plain,'then')
+    &&str_contains($plain,$tenant)&&strlen($plain)<strlen($old),'instructions for unavailable actions');
+$versioned=['_task_mode'=>'pilot'];
+AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['decision_version'=>13]+$flags);
+$check($versioned['_decision_version']===13,'scoped instructions rollout');
+echo 'Prompt bytes (read only) '.strlen($old).' -> '.strlen($plain)."\n";
 foreach (['document','create','draft'] as $action) $refuse(fn()=>$only->validate(['action'=>$action]));
 $refuse(fn()=>$only->validate(['action'=>'reply','withdraw'=>$latest]));
 $pending=new TurnPolicy($input,false,false,true);

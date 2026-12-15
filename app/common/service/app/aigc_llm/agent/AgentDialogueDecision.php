@@ -185,6 +185,10 @@ TEXT;
             $atomic=($prefs['_decision_version']??0)>=7 && $pending;
             $disposition=$atomic && $visibleDraft && !$readOnly && !$active && ($prefs['_decision_version']??0)>=8;
             $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition);
+            if ($policy && ($prefs['_decision_version']??0)>=13) {
+                $prompt=AgentDecisionFunctions::turnInstructions($menu,$policy,$disposition,$turn,$tenantPrompt);
+                return new self($menu,$prompt,$functions,$input);
+            }
             $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='',$cited);
             if ($disposition) $prompt.="\n".AgentDecisionFunctions::dispositionInstructions();
             elseif ($atomic) $prompt.="\n".AgentDecisionFunctions::pendingInstructions();

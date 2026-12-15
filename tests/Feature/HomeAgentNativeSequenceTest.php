@@ -316,20 +316,24 @@ try {
     // An unanswered question or the replacement of that proposal must not
     // replay the uploads, lose the saved file or revive an old approval.
     \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages',
-        'decision_version'=>12],'agent_engine');
+        'decision_version'=>13],'agent_engine');
     $n=count(ScriptedTurn::$calls);
     $draft=submitTurn('用第二份材料写活动通知另存 Word，然后给我海报方案。',$sid,['attachments'=>$ids]);
     ScriptedTurn::$next[]=callTurn('save_document',['title'=>'交换通知','text'=>'周日两点，每人两本。','then'=>[$stage]]);
     workTurn($draft,'queued');
     $request=end(ScriptedTurn::$calls);
     demand(str_contains(S::encode($request['messages']),'"attachment_order')&&in_array('save_document',nativeNames($request),true),'missing attachments');
+    demand(str_contains($request['system_prompt'],'then') && !str_contains($request['system_prompt'],'authorization'),'wrong first-turn menu');
     ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'海报','parameters'=>['prompt'=>'周日两点，橙色纸船']]);
     $card=workTurn($draft,'awaiting_confirmation');
+    $progress=end(ScriptedTurn::$calls)['system_prompt'];
+    demand(str_contains($progress,'stage')&&!str_contains($progress,'主标题'),'irrelevant document instructions retained');
     $plan=S::run(1,1,$draft);
     demand(S::json($plan['preferences'])['_topic_focus']['source']==='generated_artifact','uploads stole document focus');
     $question=submitTurn('视频会更合适吗？',$sid);
     ScriptedTurn::$next[]=callTurn('keep_draft_and_answer',['text'=>'短视频能展示过程，海报更利于转发。']);
     workTurn($question,'success');
+    demand(str_contains(end(ScriptedTurn::$calls)['system_prompt'],'keep_draft_and_answer'),'prior proposal context lost');
     demand(S::run(1,1,$draft)['status']==='awaiting_confirmation','question canceled draft');
     $switch=submitTurn('改成横屏视频，先看方案。',$sid);
     ScriptedTurn::$next[]=$video;
