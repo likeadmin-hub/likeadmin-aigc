@@ -113,6 +113,7 @@ final class AgentSequenceService
             }
         }
         $next=PlanRevision::apply($state,$current['content'],$choice,$allowed);
+        CreativeDelivery::revise($prefs,$state,$next);
         $prefs['_sequence']=$next;
         $current['preferences']=AgentStore::encode($prefs);
         AgentStore::update($current,['preferences'=>$current['preferences']]);

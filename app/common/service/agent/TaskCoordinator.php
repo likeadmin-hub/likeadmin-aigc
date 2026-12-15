@@ -28,7 +28,7 @@ final class TaskCoordinator
             if ($task['state']==='answered') {
                 $complete=$delivery['phase']==='ready' && $delivery['total']>0 &&
                     $delivery['completed']===$delivery['total'] && !empty($delivery['artifact_ids']);
-                $task['state']=$complete?'delivered':'attention';
+                $task['state']=$delivery['phase']==='needs_input'?'waiting':($complete?'delivered':'attention');
             }
         }
         $task['entry']=$entry;
@@ -39,7 +39,8 @@ final class TaskCoordinator
         if ($charges!==null) {
             $task['charges']=$charges;
             $task['charge_scope']=$child!==null?'task':'turn';
-            if ($charges['pending']&&in_array($task['state'],['delivered','draft','failed','attention','answered'],true)) {
+            if ($charges['pending']&&(in_array($task['state'],['delivered','draft','failed','attention','answered'],true)
+                || ($task['state']==='waiting' && ($delivery['phase']??'')==='needs_input'))) {
                 $task['state']='reconcile';
                 $task['verified_revision']=null;
             }

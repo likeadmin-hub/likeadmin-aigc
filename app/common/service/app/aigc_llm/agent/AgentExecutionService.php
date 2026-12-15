@@ -110,6 +110,7 @@ final class AgentExecutionService
         $textModel = MarketTextModelRuntimeService::resolveAgentModel($tenant, $preferences['models']['text'], $vision);
         MarketTextModelRuntimeService::assertCanStartTextGeneration($tenant, $user, $textModel);
         AgentPilot::configureDecision($preferences,$textModel);
+        CreativeDelivery::capture($preferences,$content);
         if (!isset($turn) && AgentPilot::creative($preferences) && empty($preferences['_ppt_options'])) {
             $writing=CreativeSkills::writingSelection($tenant,$content);
             if ($writing) $preferences['_writing_skill']=$writing;
@@ -285,6 +286,7 @@ final class AgentExecutionService
             if (AgentPilot::active($preferences)&&!$adapter) {
                 $links=AgentToolDelivery::links($run,$steps);
                 $delivery=AgentToolDelivery::snapshot($documents,$out['steps'],$steps);
+                $delivery=CreativeDelivery::review($run,$preferences,$delivery,$documents,$out['steps'],$steps);
                 $image=AgentImageResult::fromSteps($run,$out['steps'],$steps);
                 if ($image) {
                     $out['image_result']=$image;

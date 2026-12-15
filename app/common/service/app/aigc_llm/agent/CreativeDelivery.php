@@ -1,0 +1,120 @@
+<?php
+declare(strict_types=1);
+
+namespace app\common\service\app\aigc_llm\agent;
+
+use app\common\service\agent\{AgentPilot,CreativeOrder};
+
+/** A user-owned checklist, separate from the model's proposed roadmap.
+ * Contains known nouns and counts only, never permission or source material. */
+final class CreativeDelivery
+{
+    public static function targets(string $content): array
+    {
+        return CreativeOrder::requested(substr($content,strlen(CreativeSkills::methodPrefix($content))));
+    }
+
+    public static function capture(array &$prefs,string $content): void
+    {
+        if (!AgentPilot::creative($prefs)) return;
+        $prefs['_deliverables']=self::targets($content);
+    }
+
+    /** Apply accepted edits only. A specification-only edit keeps the
+     * checklist. Explicit scope changes replace the relevant open targets. */
+    public static function amend(array &$prefs,string $content,string $edit): void
+    {
+        if (!AgentPilot::creative($prefs)) return;
+        $prior=$prefs['_deliverables']??self::targets($content);
+        $changes=self::targets($edit);
+        $remaining=[];
+        foreach ($prior as $item) {
+            $label=preg_quote($item['label'],'/');
+            if (preg_match('/(?:取消|不再做|不要|不做|去掉|删掉|不用做)(?:制作|生成)?(?:这张|这条|这个|后续的)?'.$label.'|'.$label.'(?:不做了|取消|不要了)/u',$edit)) continue;
+            $remaining[]=$item;
+        }
+        if ($changes && preg_match('/(?:只要|只做|仅做|全部改为|改成只|换成只)/u',$edit)) $remaining=[];
+        if ($changes && !preg_match('/(?:另|新增|增加|追加|再做|再加|补上|加上)/u',$edit)) {
+            $kinds=array_column($changes,'kind');
+            $remaining=array_filter($remaining,static fn($item)=>!in_array($item['kind'],$kinds,true));
+        }
+        $prefs['_deliverables']=[...$remaining,...$changes];
+    }
+
+    /** Only a user-cited replacement of an active stage can retire it. */
+    public static function revise(array &$prefs,array $old,array $next): void
+    {
+        if (!isset($prefs['_deliverables'])) return;
+        $keep=[];
+        foreach ([$old['first'],...array_column($old['completed'],'tool_code')] as $tool) {
+            $keep[$tool]=($keep[$tool]??0)+1;
+        }
+        $replaced=false;
+        $targets=[];
+        foreach ($prefs['_deliverables'] as $item) {
+            $tool=$item['tool'];
+            if (($keep[$tool]??0)>0) --$keep[$tool];
+            elseif ($next['state']==='stopped' && $tool!=='text') continue;
+            elseif (!$replaced && $tool===($old['active']['tool_code']??'') && $tool!==($next['active']['tool_code']??'')) {
+                $replaced=true;
+                continue;
+            }
+            $targets[]=$item;
+        }
+        $prefs['_deliverables']=$targets;
+    }
+
+    /** Only scoped, registered results can fulfill a file request. Do not
+     * count a model promise, an earlier project asset or a retry twice. */
+    public static function review(array $run,array $prefs,?array $delivery,array $documents,array $views,array $steps): ?array
+    {
+        if (!AgentPilot::creative($prefs)) return $delivery;
+        $sequence=$prefs['_sequence']??[];
+        $waiting=($sequence['state']??'')==='needs_input';
+        $writing=$prefs['_delivered_writing']??[];
+        if (!$delivery && !$waiting && !$writing) return null;
+        $delivery??=['total'=>0,'completed'=>0,'artifact_ids'=>[],'phase'=>'pending'];
+        $items=$prefs['_deliverables']??(empty($prefs['_guided'])?self::targets($run['content']):[]);
+        $evidence=$seen=$unknown=[];
+        foreach ($documents as $id) {
+            if ($id>0 && !isset($seen[$id])) {
+                $evidence['document'][]=1;
+                $seen[$id]=true;
+            }
+        }
+        foreach ($views as $i=>$step) {
+            if (!empty($step['superseded']) || !empty($step['removed']) || $step['status']!=='success'
+                || empty($step['task_id']) || !empty($step['delivery_issue'])) continue;
+            $ids=array_filter($step['artifact_ids'],static fn($id)=>$id>0 && !isset($seen[$id]));
+            if (!$ids) continue;
+            $seen+=array_fill_keys($ids,true);
+            $code=$step['tool_code'];
+            $evidence[$code][]=count(array_unique($ids));
+            $result=AgentStore::json($steps[$i]['result']??'');
+            $checks=AgentMediaOptions::unverified($code,$step['params'],(array)($result['results']??[]),count($ids));
+            if ($checks) $unknown[]=['step_id'=>(int)$step['id'],'fields'=>$checks];
+        }
+        if ($unknown) $delivery['unverified']=$unknown;
+        if ($writing) $delivery['writing']=$writing;
+        $copies=array_count_values(array_column($writing,'kind'));
+        $missing=false;
+        foreach ($items as $item) {
+            $tool=$item['tool'];
+            if ($tool==='text') {
+                $kind=$item['kind'];
+                $received=min($item['count'],$copies[$kind]??0);
+                $copies[$kind]=($copies[$kind]??0)-$received;
+            } else {
+                // Two variations of a poster in one job are not proof that
+                // a second, independent cover job has also been delivered.
+                $received=empty($evidence[$tool])?0:min($item['count'],array_shift($evidence[$tool]));
+            }
+            $delivery['items'][]=$item+['received'=>$received];
+            $missing=$missing || $received<$item['count'];
+        }
+        if ($waiting) $delivery['phase']='needs_input';
+        elseif ($missing && in_array($run['status'],['success','partial_success'],true)) $delivery['phase']='incomplete';
+        elseif (($missing || in_array($sequence['state']??'',['planned','continuing'],true)) && $delivery['phase']==='ready') $delivery['phase']='pending';
+        return $delivery;
+    }
+}

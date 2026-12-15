@@ -184,6 +184,7 @@ final class AgentGuidance
             }
             // Only clear the uncommitted stage, never an earlier delivery.
             $prefs['mode']='ask';
+            CreativeDelivery::amend($prefs,$current['content'],$changes);
             $prefs['_guided']=true;
             $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);
             AgentReplyService::advance($prefs);

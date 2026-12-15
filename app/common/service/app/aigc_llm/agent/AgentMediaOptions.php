@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{CreativeAccess,CreativeBrief,TurnInput};
+use app\common\service\agent\{CreativeAccess,CreativeOrder,TurnInput};
 use InvalidArgumentException;
 
 /** Project the selected channel's actual options onto a single, reviewable proposal. */
@@ -112,7 +112,7 @@ final class AgentMediaOptions
         if ($quantity>1) {
             $counts=[];
             foreach (CreativeAccess::clauses($clause) as $part) {
-                $order=CreativeBrief::order($part);
+                $order=CreativeOrder::order($part);
                 if (($order['tool']??null)===$code) $counts[]=$order['count'];
             }
             if ($counts!==[$quantity]) return false;
@@ -154,6 +154,24 @@ final class AgentMediaOptions
                 && min($w,$h)<(int)$resolution[1]*0.97) return '视频分辨率低于方案要求，已保留原视频。';
         }
         return '';
+    }
+
+    /** A registered file with no measurements is not a mismatch or
+     * permission to retry. Report exactly which checks are outstanding. */
+    public static function unverified(string $code,array $params,array $rows,int $files): array
+    {
+        if (!in_array($code,['aigc_image','aigc_video'],true)) return [];
+        $video=$code==='aigc_video';
+        $duration=$ratio=0;
+        foreach ($rows as $row) {
+            if (!is_array($row) || ($row['stored']??true)===false || empty($row[$video?'video_uri':'image_uri'])) continue;
+            if (is_numeric($row['duration_seconds']??null) && $row['duration_seconds']>0) ++$duration;
+            if ((int)($row['width']??0)>0 && (int)($row['height']??0)>0) ++$ratio;
+        }
+        $missing=[];
+        if ($video && !empty($params['duration']) && $duration<$files) $missing[]='duration';
+        if (preg_match('/^[1-9]\d*[:：][1-9]\d*$/uD',(string)($params['ratio']??'')) && $ratio<$files) $missing[]='ratio';
+        return $missing;
     }
 
     private static function requested(string $code,string $text): array

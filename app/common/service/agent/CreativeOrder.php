@@ -7,7 +7,7 @@ namespace app\common\service\agent;
  * Evidence in the user's own words. The same concrete outputs are used for
  * planning and checking receipts. Recognition alone never permits a tool call.
  */
-final class CreativeBrief
+final class CreativeOrder
 {
     // Kind, producing tool, user-facing noun and recognizable object.
     private const OUTPUTS=[
@@ -67,6 +67,28 @@ final class CreativeBrief
         }
         if (!$found && $verb==='出图') return self::item('image',$object);
         return count($found)===1?self::item(reset($found),$object):null;
+    }
+
+    /** Display targets, never executable parameters. A list may share a
+     * verb. It is deliberately more permissive than the spending gate. */
+    public static function requested(string $text): array
+    {
+        $items=[];
+        foreach (CreativeAccess::clauses($text) as $clause) {
+            $parts=preg_split('/(?:以及|和|、|及|并且|还要|并|\h+and\h+)(?=(?:另|再|制作|生成|写|导出|设计|做|取|起|[一二两三四五六七八九十\d]|(?:a|an)\h))/iu',$clause);
+            $explicit=false;
+            foreach ($parts as $i=>$part) {
+                $order=self::order($part);
+                if (!$order && $i===0 && preg_match('/^(?:我要|我需要|还需要|需要|还要|要|来|补上|补齐|再来|另加|加上)(.+)$/uD',$part,$m)) {
+                    $order=self::order('制作'.$m[1]);
+                }
+                if (!$order && $i>0 && $explicit) $order=self::order('制作'.$part);
+                if (!$order || $order['count']<1) continue;
+                $items[]=$order;
+                $explicit=true;
+            }
+        }
+        return $items;
     }
 
     private static function item(string $kind,string $object): array

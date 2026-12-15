@@ -80,7 +80,7 @@ final class CreativeAccess
     public static function executionClause(string $citation,string $tool=''): bool
     {
         if (self::requiresReview($citation)) return false;
-        $order=CreativeBrief::order(self::clauses($citation)[0]??'');
+        $order=CreativeOrder::order(self::clauses($citation)[0]??'');
         if (!$order || !in_array($order['tool'],['aigc_image','aigc_video','aigc_music','document','speech_synthesis','aigc_fitting'],true)) return false;
         if ($order['count']<1 || ($order['tool']!=='aigc_image' && $order['count']!==1)) return false;
         return $tool==='' || $tool===$order['tool'];
