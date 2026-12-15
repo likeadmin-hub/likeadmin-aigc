@@ -115,6 +115,11 @@ final class CreativeOrder
                     $carry=false;
                     continue;
                 }
+                // Narrowing an earlier campaign is a new scope. Normalize
+                // "only" here, never in order() or the execution citation.
+                $narrow=self::stripRestriction($part);
+                if ($narrow!==$part && preg_match('/^[\d一二两三四五六七八九十]+\h*[张支条幅份篇个款枚]/u',$narrow)) $narrow='制作'.$narrow;
+                $part=preg_replace('/([张幅])\h*图(?=$|\h)/u','$1图片',$narrow);
                 $part=preg_replace('/^(?:请|帮我|再|然后|最后|并|同时|还|我)*(?:需要|想要|要|来|补上|补齐|加上|另加|整理成|汇总成|打包成|输出|交付|提供|给我一份|做一份)/u','制作',$part);
                 // A supplied name is input. Explaining it is a separate
                 // written deliverable, even if the image must contain no text.
@@ -137,6 +142,26 @@ final class CreativeOrder
         }
         if (!$items && self::reframe($text)) $items[]=self::item('image','');
         return array_slice($items,0,32);
+    }
+
+    /** Use only for narrowing a checklist, never for charging against a citation. */
+    private static function stripRestriction(string $clause): string
+    {
+        return preg_replace('/^
+            (?:
+                (?:(?:请|先|我|帮我|给我|现在|目前|这次|本次|这一轮|本轮|暂时|这一步|就)\h*)*+
+                (?:只|仅仅?)(?:先|需要|想要|想|要)?\h*
+                (?=(?:给我|要|需要|制作|做|出图|画|创建|设计|创作|生成|渲染|导出|写|拟|准备|[\d一二两三四五六七八九十]+\h*[张支条幅份篇个款枚]))
+                |(?:for\h+now,?\h+)?(?:please\h+)?only\h+(?=(?:create|make|generate|design|write|render|export)\b)
+            )/iux','',$clause,1);
+    }
+
+    public static function restricted(string $text): bool
+    {
+        foreach (CreativeAccess::clauses(CreativeAccess::unquoted($text)) as $clause) {
+            if (self::stripRestriction($clause)!==$clause) return true;
+        }
+        return false;
     }
 
     /** A request to recompose a specific existing image may name no new
@@ -168,6 +193,7 @@ final class CreativeOrder
             $limits[$item['tool']]=($limits[$item['tool']]??0)+$item['count'];
         }
         if (!$limits) return null;
+        if (self::restricted($text)) return $limits;
         $text=CreativeAccess::unquoted($text);
         if (preg_match('/全套|整套|一套|系列|全案|一组|套装|物料|不限于|自行(?:规划|选择|决定)|你来(?:规划|决定)|动画|动图|图集|播客|旁白|录音|试穿|试衣(?!图)|有声|音频|\b(?:bundle|campaign|materials|animation|podcast|audio)\b/iu',$text)) return null;
         foreach (self::OUTPUTS as $kind=>[$tool,,$pattern]) {

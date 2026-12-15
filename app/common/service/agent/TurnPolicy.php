@@ -29,9 +29,15 @@ final class TurnPolicy
 
     public function offers(string $tool): bool
     {
+        if (($bounds=$this->restrictedOutputs())!==null && !isset($bounds[$tool])) return false;
         return !$this->readOnly && !$this->noTools && (!$this->draftOnly || $tool!=='document')
             && (!$this->boundImage || $tool==='aigc_image')
             && ($this->stage==='' || $this->revising || $this->stage===$tool);
+    }
+
+    public function restrictedOutputs(): ?array
+    {
+        return $this->extended && CreativeOrder::restricted($this->input->current()) ? $this->stageLimits() : null;
     }
 
     public function stageLimits(): ?array

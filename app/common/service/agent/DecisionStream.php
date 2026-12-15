@@ -91,7 +91,17 @@ final class DecisionStream implements ModelToolObserver
             if ($end===false) return '';
             $text=ltrim(substr($text,$end+strlen($closing)));
         }
-        return $streaming && str_starts_with($opening,ltrim($text)) ? '' : $text;
+        if ($streaming && str_starts_with($opening,ltrim($text))) return '';
+        // A model cannot see the settlement for its own response. Correct
+        // explicit first-person claims about the current preview, without
+        // changing quoted copy, examples, or claims about media fees only.
+        if (preg_match('/方案|方向|预览|估价|报价|等我确认/u',CreativeAccess::unquoted($input))) {
+            $text=preg_replace('/(^|[。！？\n])(\h*我(?:没有|尚未|未)(?:提交|启动|执行)(?:任何|本次)?(?:媒体|图片|视频)?(?:生成|制作)(?:任务)?)[，,]\h*(?:也|并且|且)?(?:没有|未)(?:扣费|产生任何费用)(?=[。！\n]|$)/u',
+                '$1$2。对话费用以账单为准',$text);
+            $text=preg_replace('/(^|[。！？\n])\h*(?:本轮对话|本次预览|本轮预览|本条回复|本次对话)(?:完全免费|免费|没有扣费|不收取任何费用|未扣费)(?=[。！\n]|$)/u',
+                '$1对话费用以账单为准',$text);
+        }
+        return $text;
     }
 
     /** A provider can return its routing notes as ordinary assistant text.

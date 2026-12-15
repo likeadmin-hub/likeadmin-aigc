@@ -86,6 +86,27 @@ rejectOrder(fn()=>CreativeOrder::assertStages($policy->stageLimits(),'',$extra))
 rejectOrder(fn()=>CreativeOrder::assertStages(['aigc_image'=>1,'aigc_video'=>1],'aigc_image',$extra));
 CreativeOrder::assertStages(['aigc_image'=>2],'aigc_image',$extra);
 assertOrder(CreativeOrder::stageLimits('自行规划整套物料，先做一张海报',$ordered)===null,'do not constrain an open project');
+// The previous turn discussed a poster, video and two posts. A selection
+// with "only" cannot revive those tasks or infer consent from that history.
+foreach ([
+    '选 B。现在只做一张 3:4 的竖版主视觉海报，沿用刚才说的书签和亲子共读方向，标题“把周末折进书里”。先给可确认的制作方案，等我确认再生成。',
+    '选 B。先只要一张海报，视频之后再说。等我确认再生成。',
+    '本轮仅生成一张图，参考之前的宣传片。等我确认后再生成。',
+    'Only create one poster. Wait for me. After I confirm.'
+] as $limited) {
+    $targets=CreativeDelivery::targets($limited,true);
+    $one=CreativeAccess::policy(TurnInput::fromEvents($limited,null,''),true,false,'',false,null,'',$targets,true);
+    assertOrder($one->restrictedOutputs()===['aigc_image'=>1] && $one->reviewTool()==='aigc_image','narrow selection '.$limited);
+    assertOrder(!$one->canSubmit() && !$one->offers('document') && !$one->offers('aigc_video'),'not an order for another tool');
+    $menu=new TurnDecision($offer,followups:['aigc_video','document'],policy:$one);
+    $steps=AgentDecisionFunctions::forTurn($menu,false,false);
+    assertOrder($steps->requiresChoice && array_column(array_column($steps->schemas(),'function'),'name')===['draft_aigc_image','ask_for_detail'],'native scope');
+    rejectOrder(fn()=>$menu->accept((object)['action'=>'draft','tool'=>'aigc_image','title'=>'主视觉','parameters'=>(object)['prompt'=>'亲子共读'],
+        'then'=>[(object)['tool_code'=>'aigc_video','title'=>'视频','instruction'=>'使用首图']]]));
+}
+assertOrder(!CreativeOrder::restricted('不要只做一张海报，视频也要。'),'negation is not a restriction');
+assertOrder(!CreativeOrder::restricted('画面写“只做一张海报”'),'no restrictions from quoted copy');
+assertOrder(CreativeOrder::order('现在只做一张海报')===null,'a narrowed checklist never rewrites a payment citation');
 echo "PASS scoped planning, name explanation, native and JSON admission, separate stage bounds\n";
 $catalog=CreativeToolRegistry::codes();
 assertOrder(count(array_unique($catalog))===9 && CreativeToolRegistry::direct()===['aigc_image','aigc_video','aigc_music'],'inventory');

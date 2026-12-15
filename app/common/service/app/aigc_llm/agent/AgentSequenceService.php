@@ -142,6 +142,10 @@ final class AgentSequenceService
         $state=self::state($run);
         if (($state['state']??'')==='stopped') throw new \InvalidArgumentException('已停止后续执行');
         $active=$state['active']??null;
+        if (!$active && AgentPilot::orchestrated($prefs)) {
+            $allowed=AgentDialogueDecision::policy($run,$prefs,!empty($prefs['_prior_plan']))?->restrictedOutputs();
+            if ($allowed!==null&&!isset($allowed[$code])) throw new \InvalidArgumentException('该操作超出本轮指定的创作范围。');
+        }
         if (!$active && ($state['state']??'')==='planned' && !empty($state['extended']) && empty($state['first'])) {
             $limits=AgentDialogueDecision::policy($run,$prefs,!empty($prefs['_prior_plan']))?->stageLimits();
             \app\common\service\agent\CreativeOrder::assertStages($limits,$code,$state['original']);

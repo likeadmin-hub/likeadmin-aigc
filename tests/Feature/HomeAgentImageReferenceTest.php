@@ -74,4 +74,8 @@ referenceCheck($clean['text']==='两个方向'&&$seen===['两个方向'],'strip 
 referenceCheck(DecisionStream::body('[上下文摘要] 示例','请展示 [上下文摘要]')==='[上下文摘要] 示例','literal marker in user content');
 referenceCheck(DecisionStream::body('代码 [上下文摘要]','')==='代码 [上下文摘要]','literal marker in body');
 referenceCheck(DecisionStream::body('[上下文摘要]未完成','')==='','unclosed recap');
+$claim='我没有提交任何生成，也没有扣费。你可以选定 A 或 B。';
+referenceCheck(DecisionStream::body($claim,'先看两个方案，不要扣费生成。')==='我没有提交任何生成。对话费用以账单为准。你可以选定 A 或 B。','do not misstate the chat bill');
+referenceCheck(DecisionStream::body('海报写“本次预览完全免费”。','先看方案')==='海报写“本次预览完全免费”。','do not rewrite creative copy');
+referenceCheck(DecisionStream::body('本次预览没有扣费。','只要报价')==='对话费用以账单为准。','preview scope');
 echo "PASS single original binding, refusal of substitutes, no-charge flat edit clarification and legacy isolation\n";

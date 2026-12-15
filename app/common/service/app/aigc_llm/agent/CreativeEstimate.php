@@ -69,6 +69,6 @@ final class CreativeEstimate
     {
         if (empty($prefs['_sample_prices'])||!empty($prefs['_sequence'])||!empty($prefs['_guided'])) return '';
         return "\n当前模型的单项制作费示例（算力，视频 duration 单位为秒）".AgentStore::encode($prefs['_sample_prices'])
-            .'。系统会另列明细。比较方向时说明分别需要多少张图、多少条视频，复用主视觉还是另做。只按示例估算，未列出的项目费用未知，文字费用另计。fixed=false 表示无法承诺最高费用。示例不能授权或触发生产，正式报价以制作方案为准。';
+            .'。系统会另列明细。对话本身可能已经产生费用。你看不到最终扣款，不能声称“没有扣费”或整轮免费，只能说明未提交媒体制作。比较方向时说明分别需要多少张图、多少条视频，复用主视觉还是另做。只按示例估算，未列出的项目费用未知，文字费用另计。fixed=false 表示无法承诺最高费用。示例不能授权或触发生产，正式报价以制作方案为准。';
     }
 }

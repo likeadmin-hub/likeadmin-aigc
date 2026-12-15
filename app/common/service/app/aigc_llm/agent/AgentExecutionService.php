@@ -561,6 +561,17 @@ final class AgentExecutionService
         $existing=(clone $query)->where('step_key',$key)->find();
         if($existing){if($existing['status']!=='proposed')throw new \InvalidArgumentException('此步骤已提交或完成，请使用已有结果，不要重复生成');return self::planFeedback($run,(int)$existing['id']);}
         $prefs=AgentStore::json($run['preferences']);
+        if (AgentPilot::orchestrated($prefs) && empty($prefs['_sequence'])) {
+            $limits=AgentDialogueDecision::policy($run,$prefs,!empty($prefs['_prior_plan']))?->restrictedOutputs();
+            if ($limits!==null) {
+                $units=max(1,(int)($prepared['params']['quantity']??1));
+                foreach ((clone $query)->where(['tool_code'=>$code,'status'=>'proposed'])->column('prepared') as $stored) {
+                    $draft=AgentStore::json($stored);
+                    if (empty($draft['_removed'])&&empty($draft['_superseded_by'])) $units+=max(1,(int)($draft['params']['quantity']??1));
+                }
+                if ($units>($limits[$code]??0)) throw new \InvalidArgumentException('仅可准备本轮点名的作品和数量，请核对生成偏好。');
+            }
+        }
         if (AgentPilot::creative($prefs) && ($prefs['mode']??'')==='auto' &&
             (clone $query)->where('id','>',(int)($prefs['_sequence']['step_floor']??0))->count()) {
             throw new \InvalidArgumentException('本步已有生成任务，请使用现有结果。');
@@ -1559,6 +1570,13 @@ final class AgentExecutionService
             $instructions.="\n本轮只核对历史并回答，不创建方案，不提交任务。".AgentTurn::adviceStyle();
         }
         if ($creative) {
+            if (($limits=$policy->restrictedOutputs())!==null) {
+                $tools=array_values(array_filter($tools,static fn($tool)=>match($tool->getName()) {
+                    'create_document'=>isset($limits['document']),
+                    'prepare_presentation'=>isset($limits['presentation']),
+                    default=>true,
+                }));
+            }
             if ($policy->draftOnly) {
                 $tools=array_values(array_filter($tools,static fn($tool)=>in_array($tool->getName(),[
                     'read_session_context','read_presentation','read_creative_skill','find_creation_tools',
