@@ -10,15 +10,14 @@ use NeuronAI\Tools\ToolOutput;
  * controls scheduling, scope, supersession and when to yield. */
 final class AgentToolSession
 {
-    public static function run(MarketNeuronProvider $provider,string $instructions,array $tools,array $messages,callable $checkpoint): string
+    public static function registry(array $tools): array
     {
-        $provider->systemPrompt($instructions)->setTools($tools);
         $registry=[];
         foreach ($tools as $tool) {
             $name=$tool->getName();
             if (!$tool instanceof AgentFunctionTool||isset($registry[$name])) throw new \LogicException('Invalid agent tool registration');
             $registry[$name]=[
-                'read'=>in_array($name,['read_session_context','read_presentation','read_long_asset','find_creation_tools','describe_creation_tool'],true),
+                'read'=>in_array($name,['read_session_context','read_presentation','read_long_asset','find_creation_tools','describe_creation_tool','read_creative_skill'],true),
                 'limit'=>$tool->getMaxRuns()??4,
                 'reusable'=>in_array($name,['plan_creation','create_document','plan_creation_followups'],true),
                 'validate'=>$tool->validateCall(...),
@@ -30,6 +29,13 @@ final class AgentToolSession
                 }
             ];
         }
+        return $registry;
+    }
+
+    public static function run(MarketNeuronProvider $provider,string $instructions,array $tools,array $messages,callable $checkpoint): string
+    {
+        $provider->systemPrompt($instructions)->setTools($tools);
+        $registry=self::registry($tools);
         $calls=[];
         return AgentRuntime::runTools($registry,
             static function()use($provider,&$messages,&$calls): array {

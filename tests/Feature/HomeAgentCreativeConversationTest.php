@@ -1,0 +1,107 @@
+<?php
+declare(strict_types=1);
+
+use app\common\service\app\aigc_llm\agent\{
+    AgentCapabilityCatalog, AgentExecutionService as Engine, AgentStore as Store, AgentTextAdmission
+};
+use think\facade\{Config,Db};
+
+require dirname(__DIR__,2).'/vendor/autoload.php';
+(new think\App())->initialize();
+require dirname(__DIR__).'/Support/HomeAgentFixture.php';
+set_exception_handler(static function(Throwable $e) {
+    fwrite(STDERR,$e->getMessage().' at '.$e->getFile().':'.$e->getLine().PHP_EOL);
+    exit(1);
+});
+
+function demandCreative(bool $ok,string $message): void
+{
+    if (!$ok) throw new RuntimeException($message);
+}
+
+final class OfflineCreativeTransport
+{
+    public static int $n=0;
+    public static function generate(array $run,array $params,...$tail): array
+    {
+        $n=++self::$n;
+        $names=array_column(array_column($params['tools']??[],'function'),'name');
+        $prompt=$params['system_prompt'];
+        $call=static function(string $tool,array $args) use ($names,$n) {
+            demandCreative(in_array($tool,$names,true),'missing '.$tool.' on call '.$n);
+            return ['content'=>'','finish_reason'=>'tool_calls','tool_calls'=>[
+                ['id'=>'turn-'.$n,'type'=>'function','function'=>['name'=>$tool,'arguments'=>Store::encode($args)]]
+            ]];
+        };
+        if ($n===1) {
+            demandCreative(!in_array('save_document',$names,true),'draft allowed file');
+            return $call('draft_aigc_image',['title'=>'新店开业','parameters'=>['prompt'=>'咖啡店开业海报，暖白色底搭配咖啡色手绘招牌。']]);
+        }
+        if ($n===2) {
+            demandCreative(($params['tool_choice']??'auto')==='auto' && str_contains(Store::encode($params['messages']),'咖啡'),'lost plan or forced action');
+            return ['content'=>'暖白底上用深蓝做小面积点缀，能突出店名。'];
+        }
+        if ($n===3) {
+            demandCreative(!$names && str_contains($prompt,'品牌设计'),'explicit method or read-only restriction lost');
+            return ['content'=>'把今天的第一杯留给自己。'];
+        }
+        if ($n===4) return $call('delegate',['target'=>'product-launch']);
+        if ($n===5) {
+            demandCreative(str_contains($prompt,'新品上市') && in_array('plan_creation',$names,true),'missing Neuron skill handoff');
+            return ['content'=>'主视觉用一只白瓷杯衬托燕麦拿铁的颜色，文案沿用晨光意象。'];
+        }
+        if ($n===6) {
+            demandCreative(!$names && ($params['response_format']['type']??'')==='json_object'
+                && str_contains($prompt,'视频分镜'),'fallback protocol or method');
+            return ['content'=>Store::encode(['action'=>'reply','text'=>'0–3 秒，俯拍咖啡落入杯中。'])];
+        }
+        if ($n===7) return $call('prepare_presentation',[
+            'title'=>'新店培训','pages'=>4,'images'=>0,'approach'=>'按开店、接待、交接、复盘展开。','context'=>'咖啡店新人入职培训，共四页。',
+        ]);
+        throw new RuntimeException('Unexpected additional inference '.$n);
+    }
+}
+
+demandCreative(!class_exists(AgentTextAdmission::class,false)&&class_alias(OfflineCreativeTransport::class,AgentTextAdmission::class),'provider isolation');
+HomeAgentFixture::isolatedWallets();
+$pilot=['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>17];
+Config::set($pilot,'agent_engine');
+request()->tenantId=1;
+request()->userId=1;
+request()->userInfo=['tenant_id'=>1,'user_id'=>1];
+Db::startTrans();
+try {
+    $methods=AgentCapabilityCatalog::configuration(1,1)['creative_skills']??[];
+    demandCreative(count($methods)===3 && !isset($methods[0]['guide']),'invalid public catalogue');
+    $settings=HomeAgentFixture::preferences();
+    $send=static function(string $text,string $expected,int $n,int $sid=0) use ($settings): array {
+        $input=['request_id'=>'creative-'.bin2hex(random_bytes(12)),'session_id'=>$sid,'content'=>$text,'task_client'=>'pc-v2',
+            'presentation_client'=>'pc-v1','preferences'=>$settings];
+        $r=Engine::submit(1,1,$input);
+        $id=(int)$r['id'];
+        demandCreative(Engine::tick(1,$id)===1,'run not claimed');
+        $d=Engine::detail(1,1,$id);
+        demandCreative($d['status']===$expected && OfflineCreativeTransport::$n===$n
+            && !$d['task']['charges']['calls'] && !$d['task']['charges']['pending']
+            && !array_filter(array_column($d['steps'],'task_id')),'turn '.$n.' '.$d['status'].' '.$d['error'].' calls '.OfflineCreativeTransport::$n);
+        demandCreative((int)Engine::submit(1,1,$input)['id']===$id,'duplicate submission');
+        echo 'PASS '.$n.' '.$text.PHP_EOL;
+        return [$id,(int)$r['session_id'],$d];
+    };
+    [$id,$sid,$draft]=$send('不要只写文案，帮我做一张咖啡店开业海报，先看方案。','awaiting_confirmation',1);
+    demandCreative(($draft['steps'][0]['tool_code']??'')==='aigc_image','missing image draft');
+    $send('蓝色合适吗？','success',2,$sid);
+    $after=Engine::detail(1,1,$id);
+    demandCreative($after['status']==='awaiting_confirmation' && $draft['approval_hash']===$after['approval_hash'],'follow-up replaced draft');
+    $send('/brand-kit 晨光咖啡只写文案，不调用工具','success',3);
+    $send('帮我策划一组燕麦拿铁的上市物料','success',5);
+    Config::set(['native_protocols'=>'']+$pilot,'agent_engine');
+    $send('/storyboard 三秒咖啡短片，只要文字','success',6);
+    Config::set($pilot,'agent_engine');
+    [,,$slides]=$send('做一份咖啡店入职培训 PPT，4 页，先看方案','success',7);
+    demandCreative(!$slides['steps'] && !empty($slides['presentation']),'missing unsubmitted presentation');
+    Config::set(['decision_version'=>16]+$pilot,'agent_engine');
+    demandCreative(!isset(AgentCapabilityCatalog::configuration(1,1)['creative_skills']),'roll back did not hide methods');
+} finally {
+    Db::rollback();
+}

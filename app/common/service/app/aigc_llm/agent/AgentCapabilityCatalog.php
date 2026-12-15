@@ -28,7 +28,9 @@ final class AgentCapabilityCatalog
         return \app\common\service\power\MarketCatalogReadScope::run(static function()use($tenant,$user): array {
             $tools=self::all($tenant,$user);$displays=[];
             if(AgentWorkspaceScope::app()!=='aigc_canvas')foreach(array_unique(array_merge(['aigc_llm'],array_keys($tools))) as $code)$displays[$code]=\app\common\service\app\AppDisplayConfigService::skillPreview($tenant,$code==='speech_synthesis'?'aigc_llm':$code);
-            return ['preferences'=>AgentStore::preferences($tenant,$user),'models'=>self::models($tenant),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools($tenant,array_keys($tools))];
+            $configuration=['preferences'=>AgentStore::preferences($tenant,$user),'models'=>self::models($tenant),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools($tenant,array_keys($tools))];
+            if ($skills=CreativeSkills::catalogue($tenant)) $configuration['creative_skills']=$skills;
+            return $configuration;
         });
     }
     /** Opt-in transport shape; retain full catalogues for server-side admission and older clients. */

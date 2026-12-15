@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{DecisionTools,PlanRevision,TaskPlanner,TurnDecision,TurnInput,TurnPolicy};
+use app\common\service\agent\{AgentPilot,CreativeAccess,DecisionTools,PlanRevision,TaskPlanner,TurnDecision,TurnInput,TurnPolicy};
 use app\common\service\open_platform\OpenSchema;
 use app\common\service\power\MarketCatalogReadScope;
 use InvalidArgumentException;
@@ -39,6 +39,10 @@ final class AgentDialogueDecision
         $stage=$prefs['_sequence']['active']['tool_code']??'';
         $revising=$stage!=='' && PlanRevision::changes($prefs['_sequence'],$run['content'])!=='';
         $latest=$input->current();
+        if (AgentPilot::creative($prefs)) {
+            return CreativeAccess::policy($input,($prefs['mode']??'ask')==='auto'&&!AgentTurn::previewOnly($latest)
+                &&!AgentTurn::briefAdvice($latest),$visibleDraft&&!empty($prefs['_prior_plan']),$stage,$revising);
+        }
         $readOnly=($stage===''||$revising) && AgentTurn::inquiry($latest);
         return new TurnPolicy($input,$readOnly,
             ($prefs['mode']??'ask')==='auto'&&!AgentTurn::previewOnly($latest)&&!AgentTurn::briefAdvice($latest),
@@ -183,7 +187,9 @@ TEXT;
             $offers=$readOnly?[]:self::offers($run,$turn,$active,$changes,$policy,$models);
             return [$offers,$live?AgentCapabilityQuery::facts($run,'overview',$models):[]];
         });
-        $handoffs=$partialHistory&&!$active?['history']:[];
+        $creative=AgentPilot::creative($prefs);
+        $skill=$creative&&!$turn?CreativeSkills::selected($run):null;
+        $handoffs=$partialHistory&&!$active&&!($policy?->noTools)?['history']:[];
         $general=!$turn&&!$readOnly&&!$active;
         $proposals=[];
         if ($general&&!$hasMaterials&&!$partialHistory&&$policy?->offers('presentation')
@@ -191,6 +197,9 @@ TEXT;
             $proposals['presentation']=AgentPresentation::proposalSchema($run,($prefs['_topic']['decision']??'')==='new');
         }
         if ($general) $handoffs[]='specialist';
+        if ($creative && $general && !$skill && !$policy->draftOnly && !$visibleDraft) {
+            array_push($handoffs,...CreativeSkills::targets());
+        }
         $entries=['image','video','music'];
         if (!empty($prefs['_ppt_client'])) $entries[]='slides';
         $redirects=$turn&&!$readOnly?array_diff($entries,[$turn['id']]):[];
@@ -199,8 +208,9 @@ TEXT;
         if ($policy) $document=$document && $policy->offers('document');
         $then=$general||$changes!==''?array_keys($offers):[];
         if ($document&&($general||$changes!=='')) $then[]='document';
+        if ($policy?->draftOnly) $then=[];
         // An optional preview must not enlarge the ordinary conversation menu.
-        $pair=$native && $general && $offers && $hasMaterials && !$partialHistory
+        $pair=$native && $general && $document && $offers && $hasMaterials && !$partialHistory
             && !$visibleDraft && empty($prefs['_sequence']) && $policy && !$policy->canSubmit()
             && ($prefs['_decision_version']??0)>=14;
         $menu=new TurnDecision($offers,$handoffs,$redirects,$policy?->canSubmit()??(($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active),
@@ -209,10 +219,12 @@ TEXT;
             $policy,$pair,($prefs['_decision_version']??0)>=15,$proposals);
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
-            $pending=$policy?($policy->pending&&!$readOnly):!empty($prefs['_prior_plan']);
+            $pending=$policy?($policy->pending&&!$readOnly&&!$policy->draftOnly):!empty($prefs['_prior_plan']);
             $atomic=($prefs['_decision_version']??0)>=7 && $pending;
-            $disposition=$atomic && $visibleDraft && !$readOnly && !$active && ($prefs['_decision_version']??0)>=8;
-            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition);
+            $disposition=!$creative && $atomic && $visibleDraft && !$readOnly && !$active && ($prefs['_decision_version']??0)>=8;
+            $functions=$creative && $readOnly && !$handoffs ? new DecisionTools()
+                : AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition);
+            if ($creative) return new self($menu,CreativeBrief::direct($menu,$turn,$tenantPrompt,$facts,$skill),$functions,$input);
             if ($policy && ($prefs['_decision_version']??0)>=13) {
                 $prompt=AgentDecisionFunctions::turnInstructions($menu,$policy,$disposition,$turn,$tenantPrompt);
                 if ($facts) $prompt.="\n".AgentCapabilityQuery::instructions($facts);
@@ -279,6 +291,8 @@ EDIT;
         if ($tenantPrompt!=='') $instructions.="\n租户要求：".$tenantPrompt;
         $instructions.="\n当前入口和用户偏好：".AgentStore::encode($turn?:['id'=>'auto']);
         $instructions.="\n本轮菜单：".AgentStore::encode($menu->modelMenu());
+        if ($creative) $instructions.="\n".CreativeBrief::direction($policy).CreativeSkills::brief($skill)
+            .CreativeSkills::descriptions($handoffs);
         return new self($menu,$instructions,null,$input);
     }
 

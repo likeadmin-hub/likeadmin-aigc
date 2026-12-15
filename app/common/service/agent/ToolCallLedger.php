@@ -37,6 +37,30 @@ final class ToolCallLedger
         return $this->wrote;
     }
 
+    /** Both engines share exactly the same effect gate. A string is terminal,
+     * including an empty one when the long reader owns the next step. */
+    public function step(array $calls, callable $checkpoint): array|string
+    {
+        // The reply is presentation metadata, never an input to a write
+        // or its idempotency key. Only a registered verifier can release
+        // it, and only for a single successful, synchronous effect.
+        $call=$calls[0]??[];
+        $name=$call['name']??null;
+        $tool=is_string($name)?($this->tools[$name]??[]):[];
+        $reply=$call['input']['reply_on_success']??null;
+        $finish=count($calls)===1 && empty($tool['read']) && is_callable($tool['finish']??null)
+            && is_string($reply) && trim($reply)!=='';
+        if ($finish) unset($calls[0]['input']['reply_on_success']);
+        $receipts = $this->dispatch($calls,$checkpoint);
+        if ($receipts===null) return '';
+        if ($finish && isset($receipts[$call['id']]['result'])) {
+            $checkpoint(true);
+            $answer=$tool['finish']($receipts[$call['id']]['result'],$reply);
+            if (is_string($answer) && trim($answer)!=='') return $answer;
+        }
+        return $receipts;
+    }
+
     /** Null means an asynchronous reader took over. Do not infer again. */
     public function dispatch(array $calls, callable $checkpoint): ?array
     {

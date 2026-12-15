@@ -1,0 +1,51 @@
+<?php
+declare(strict_types=1);
+
+namespace app\common\service\agent;
+
+/**
+ * Bound effects, not topics. In particular, discussing a quote cannot grant
+ * authority, and a restriction in an earlier amendment still limits spending.
+ */
+final class CreativeAccess
+{
+    public static function policy(TurnInput $input, bool $auto, bool $pending, string $stage, bool $revising): TurnPolicy
+    {
+        $text=self::unquoted($input->current());
+        $all=implode("\n",$input->utterances());
+        $noTools=(bool)preg_match('/(?:不要|不得|别|勿|禁止|不|无需)(?:再|去)?(?:使用|调用|调)?(?:任何)?工具|no tools\b|do not use (?:any )?tools/iu',$all);
+        // Strip negated exclusivity only for the read-only decision. Never use
+        // the transformed sentence as a payment citation or a new user message.
+        $limits=preg_replace('/(?:不要|不是|不想|不必|不能|不|别|并非|无需|勿|不需要)(?:再|就)?\h*(?:只|仅仅?)/u','',$text);
+        $conversation=(bool)preg_match('/纯咨询|(?:只|仅)(?:咨询|讨论|比较|回答|解释|提建议|给建议|要文字|文字回复|写文案|问一下|答文字|聊聊|要文案|要建议|给文案)|不要做文件|(?:比较|区别|差别).{0,45}不出图|(?:text|advice|discussion) only\b/iu',$limits);
+        $noSave=(bool)preg_match('/(?:不(?:要|得|用|必)?|别|勿|禁止)(?:再|去)?(?:保存|新建|创建|修改|更改|改动)(?:任何|已有|当前|原有|原|这个)?(?:方案|作品|草案|文件)|do not save/iu',$all);
+        $noJob=(bool)preg_match('/(?:不(?:要|得|用|必)?|别|勿|禁止)(?:再|去)?(?:创建|提交|启动|执行|下发)(?:任何|生成|付费)?任务/iu',$all);
+        $wantsPreview=(bool)preg_match('/(?:先|只|仅|给|看|出|要|做|准备|提供|拟).{0,12}(?:方案|草案|预览)|preview (?:the )?(?:plan|draft)/iu',$text);
+        $review=self::requiresReview($all);
+        $readOnly=$noTools || $noSave || (($stage===''||$revising) && ($conversation || ($noJob&&!$wantsPreview)));
+        $draftOnly=!$readOnly && ($noJob || ($wantsPreview && $review && !preg_match('/(?:导出|保存|另存).{0,12}(?:文档|Word|DOCX)/iu',$text)));
+        return new TurnPolicy($input,$readOnly,$auto&&!$review&&!$noJob,$pending,$stage,$revising,$draftOnly,$noTools,true);
+    }
+
+    private static function unquoted(string $text): string
+    {
+        return preg_replace('/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|‘[^’]*’|《[^》]*》|\x60[^\x60]*\x60/u',' ',$text);
+    }
+
+    /** Ambiguous authority always leaves a reviewable proposal. */
+    private static function requiresReview(string $text): bool
+    {
+        return self::unquoted($text)!==$text || (bool)preg_match(
+            '/[?？]|(?:不要|不得|禁止|不用|先别|暂不|别|无需|请勿|不必|不想|不许|不准|不再|不)(?:.{0,12})(?:扣|收费|花费|付费|提交|执行|生成|制作|出图|创建|调用|渲染|发布|消耗)|先.{0,12}(?:看|方案|确认|预览|估价|报价)|(?:只|仅).{0,10}(?:看|方案|预览|草案|文字)|(?:确认|同意|审核|批准).{0,8}(?:再|后)|等我|如果|假如|假设|讨论|考虑|能否|能不能|可以吗|要不要|(?:do not|don\x27t|never|without|preview|before|unless|if|could|would|can you|no charge)\b/iu',
+            $text
+        );
+    }
+
+    public static function executionClause(string $citation): bool
+    {
+        return !self::requiresReview($citation) && (bool)preg_match(
+            '/^(?:请|帮我|给我|麻烦|你|就|按(?:这个|当前|原|上述)方案|现在|立即|直接|\h)*(?:生成|出图|制作|创建|提交|执行|渲染)|^(?:please\s+)?(?:generate|render|create|submit|make)\b/iu',
+            trim($citation)
+        );
+    }
+}

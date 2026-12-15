@@ -13,7 +13,7 @@ final class AgentDecisionFunctions
         $targets=$decision->menu()['handoffs'];
         $description=in_array('history',$targets,true)?'确需摘录外的原文选 history。':'';
         if (!in_array('specialist',$targets,true)) return $description;
-        return $description.($decision->proposals
+        return $description.CreativeSkills::descriptions($targets).($decision->proposals
             ?'仅当前菜单无法完成的专业操作（如配音、读取旧稿）才选 specialist。'
             :'需要演示文稿、配音等专业制作选 specialist。');
     }

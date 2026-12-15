@@ -48,7 +48,14 @@ final class AgentPilot
             if ($model['protocol']==='openai_responses') $preferences['_tool_rounds']=2;
         }
         $version=(int)($config['decision_version']??11);
-        if (in_array($version,[12,13,14,15,16],true)) $preferences['_decision_version']=$version;
+        if (in_array($version,[12,13,14,15,16,17],true)) $preferences['_decision_version']=$version;
+    }
+
+    /** Frozen at admission. Never infer a rollout from a model name or a client flag. */
+    public static function creative(array $preferences): bool
+    {
+        return ($preferences['_task_mode']??'')==='pilot' && empty($preferences['_workspace'])
+            && ($preferences['_decision_version']??0)===17;
     }
 
     /** A trial may stop at the remaining hundredth of a point. Never

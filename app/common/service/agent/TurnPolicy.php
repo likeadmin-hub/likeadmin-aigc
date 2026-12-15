@@ -17,23 +17,28 @@ final class TurnPolicy
         public readonly bool $pending,
         public readonly string $stage = '',
         public readonly bool $revising = false,
+        public readonly bool $draftOnly = false,
+        public readonly bool $noTools = false,
+        public readonly bool $explicitExecution = false,
     ) {}
 
     public function offers(string $tool): bool
     {
-        return !$this->readOnly && ($this->stage==='' || $this->revising || $this->stage===$tool);
+        return !$this->readOnly && !$this->noTools && (!$this->draftOnly || $tool!=='document')
+            && ($this->stage==='' || $this->revising || $this->stage===$tool);
     }
 
     public function canSubmit(): bool
     {
-        return $this->automatic && !$this->readOnly && $this->stage==='';
+        return $this->automatic && !$this->readOnly && !$this->draftOnly && !$this->noTools && $this->stage==='';
     }
 
     /** The extended tool loop must satisfy the same gate as one-shot decisions. */
     public function authorized(mixed $citation): bool
     {
         return $this->canSubmit() && is_string($citation)
-            && TurnInput::containsClause($this->input->current(),$citation);
+            && TurnInput::containsClause($this->input->current(),$citation)
+            && (!$this->explicitExecution || CreativeAccess::executionClause($citation));
     }
 
     /** A recovered intent has not crossed the durable admission boundary. */
@@ -49,6 +54,9 @@ final class TurnPolicy
     public function validate(array $choice): array
     {
         $action=$choice['action']??'';
+        if ($this->noTools && (!in_array($action,['reply','clarify'],true) || isset($choice['goal']))) throw self::denied();
+        if ($this->draftOnly && (isset($choice['withdraw']) || isset($choice['replace']) || isset($choice['then'])
+            || !in_array($action,['reply','clarify','draft','proposal','handoff','redirect'],true))) throw self::denied();
         if ($this->readOnly && (!in_array($action,['reply','clarify','handoff'],true)
             || ($action==='handoff' && ($choice['target']??'')!=='history'))) throw self::denied();
         if ($action==='document'&&!$this->offers('document')) throw self::denied();
