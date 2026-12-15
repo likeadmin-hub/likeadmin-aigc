@@ -13,8 +13,9 @@ require dirname(__DIR__).'/Support/HomeAgentFixture.php';
 function ensureGoal(bool $ok,string $message): void { if (!$ok) throw new RuntimeException($message); }
 $db=config('database.connections.mysql');
 ensureGoal(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
-// This fixture emulates a JSON-only model. Native transport is covered separately.
-\think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>''],'agent_engine');
+// Preserve the old JSON-only contract for queued work. In particular, that
+// version accepted a partial withdrawal quote. V12 parity is checked below.
+\think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'','decision_version'=>11],'agent_engine');
 request()->tenantId=1;
 request()->userId=1;
 request()->userInfo=['tenant_id'=>1,'user_id'=>1];
@@ -176,5 +177,19 @@ try {
     S::update($uncertain,['lease_until'=>time()-1]);
     ensureGoal($tick($uncertain)['status']==='needs_review','in-flight replay');
     ensureGoal($before===LocalDecisionFixture::$calls,'unexpected re-billing');
+    \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'','decision_version'=>12],'agent_engine');
+    $new=$tick($submit($first),['action'=>'draft','tool'=>'aigc_image','title'=>'活动','parameters'=>['prompt'=>'纸船']]);
+    $sid=(int)$new['session_id'];
+    $prefs=S::json(S::run(1,1,(int)$new['id'])['preferences']);
+    ensureGoal(empty($prefs['_decision_channel'])&&$prefs['_decision_version']===12,'wrong JSON contract');
+    $partial=$tick($submit('撤掉这版，改成周日',$sid),['action'=>'reply','text'=>'已撤下。','withdraw'=>'撤掉这版']);
+    ensureGoal($partial['status']==='success'&&$partial['prior_plan']['status']==='awaiting_confirmation'
+        &&!str_contains($partial['reply'],'已撤下'),'partial JSON cancellation lost the draft');
+    $newCard=$tick($submit('还是改成横屏视频，先看方案。',$sid),['action'=>'draft','tool'=>'aigc_video','title'=>'视频',
+        'parameters'=>['prompt'=>'橙色纸船','ratio'=>'16:9']]);
+    ensureGoal($newCard['status']==='awaiting_confirmation'&&$newCard['prior_plan']['status']==='canceled'
+        &&count($newCard['steps'])===1&&!$newCard['steps'][0]['task_id'],'non-atomic JSON replacement');
+    $cancel=$tick($submit('先取消方案',$sid),['action'=>'reply','text'=>'已撤销。','withdraw'=>'先取消方案']);
+    ensureGoal($cancel['status']==='success'&&$cancel['prior_plan']['status']==='canceled','full JSON cancellation');
     echo "PASS goals, plan lock, batch steering, scoped recovery and uncertain call barrier\n";
 } finally { Db::rollback(); }
