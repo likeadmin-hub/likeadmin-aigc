@@ -62,7 +62,7 @@ final class CreativeProjectHistory
             if (!is_string($label)||mb_strlen($label)>32||!in_array($role,self::ROLES,true)) {
                 throw new InvalidArgumentException('请检查版本名称和用途。');
             }
-            $pins[$id]=['label'=>trim($label),'role'=>$role,'pinned_at'=>$p['version']]+$ref;
+            $pins[$id]=['label'=>trim($label),'role'=>$role,'pinned_at'=>$p['version'],'selected_at'=>time()]+$ref;
             if (count($pins)>self::PAGE) throw new InvalidArgumentException('最多保留 8 个指定版本，请先取消其他版本。');
         }
         $p['pins']=$pins;

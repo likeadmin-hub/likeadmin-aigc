@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 use app\common\service\app\aigc_llm\agent\{
     AgentExecutionService as Engine,AgentArtifactService as Artifacts,AgentPresentation,AgentStore as Store,
-    CreativeProjects,CreativeProjectHistory,CreativePresentationSources
+    CreativeProjects,CreativeProjectHistory,CreativePresentationSources,CreativeProjectChoice as Choice
 };
 use app\common\service\app\aigc_ppt\Assets;
 use app\common\service\open_platform\OpenAssets;
@@ -40,8 +40,41 @@ return static function(Closure $manage,Closure $session,array $settings): void {
         $a=$manage(['id'=>$id,'action'=>'pin','artifact_id'=>$ids[0],'version'=>1,'role'=>'logo','label'=>'A']);
         $b=$manage(['id'=>$id,'action'=>'pin','artifact_id'=>$ids[1],'version'=>2,'role'=>'visual','label'=>'B']);
         projectCheck(array_slice(array_column($b['works'],'label'),0,2)===['B','A'] && $b['brand_version']===1,'lost chosen versions');
+        $prev=Choice::request('沿用昨天选的 B，做一份招商 PPT');
+        $pin=['artifact'=>$ids[1],'label'=>'B 版','selected_at'=>strtotime('yesterday noon'),'brand_version'=>1];
+        projectCheck(Choice::select($prev,[$pin],1)===$ids[1],'named edition and selection day');
+        denyProject(fn()=>Choice::select($prev,[$pin,$pin],1));
+        denyProject(fn()=>Choice::select($prev,[['selected_at'=>time()]+$pin],1));
+        denyProject(fn()=>Choice::select($prev,[['selected_at'=>0]+$pin],1));
+        denyProject(fn()=>Choice::select($prev,[$pin],2));
+        denyProject(fn()=>Choice::request('沿用 A 版或 B 版，做一份招商 PPT'));
+        foreach (['不要沿用 B 版，生成四页 PPT','比较 A 和 B 哪一版适合做幻灯片？','“沿用 B 版，做招商 PPT”是个例子',
+            '沿用 B 版，做一张海报','使用 AI 做一份 PPT','使用 PPT 制作招商 PPT','帮我做一份招商 PPT','沿用 B 版，怎么做 PPT？'] as $q) {
+            projectCheck(Choice::request($q)===null,'attached by topic: '.$q);
+        }
+        foreach (['使用项目版本“B”，制作招商幻灯片','Reuse version B to prepare a presentation','沿用 B 版做一份招商 PPT'] as $q) {
+            projectCheck(Choice::select(Choice::request($q),[$pin],1)===$ids[1],'explicit reference: '.$q);
+        }
+        $named=static fn()=>['request_id'=>'pin-v18-'.bin2hex(random_bytes(10)),'session_id'=>0,
+            'task_client'=>'pc-v2','presentation_client'=>'pc-v1','creative_project_id'=>$id,
+            'preferences'=>$settings,'content'=>'沿用 B 版，做一份四页招商 PPT，先给我方案。'];
+        denyProject(fn()=>Engine::submit(1,1,['content'=>'沿用 C 版，做一份招商 PPT']+$named()));
+        $input=$named();
+        $next=Engine::submit(1,1,$input);
+        $runId=(int)$next['id'];
+        projectCheck(Engine::submit(1,1,$input)['id']===$next['id'] && Engine::tick(1,$runId)===1,'named admission or replay');
+        $continued=Engine::detail(1,1,$runId);
+        $bound=$continued['presentation']['project_sources']??[];
+        projectCheck($continued['status']==='success'&&!$continued['steps'] && empty($continued['presentation']['project_id'])
+            && array_column($bound,'id')===[$ids[1]] && $bound[0]['source_session']===$src['session_id']
+            && $bound[0]['label']==='B' && !str_contains(Store::encode($bound),'file_id')
+            && !$continued['task']['charges']['calls'],'named source missing or exposed: '.Store::encode([$continued['error'],$continued['reply'],$bound]));
+        projectCheck(!empty(AgentPresentation::dispatch(1,1,['agent_run_id'=>$runId],false)['quote_id']),'named source quote');
+        echo "PASS named cross-session presentation, exact label, selected day, duplicate, negation, admission, quote and replay\n";
         $rev=$manage(['id'=>$id,'action'=>'edit','version'=>3,'name'=>'新店','brand'=>['palette'=>'暖黄']+$brand]);
         projectCheck($rev['brand_version']===4&&$rev['brand_history'][1]['palette']===$brand['palette'],'brand versions');
+        denyProject(fn()=>Engine::submit(1,1,$named()));
+        denyProject(fn()=>AgentPresentation::dispatch(1,1,['agent_run_id'=>$runId],false));
         $other=$session('沿用刚才的方向，简述风格',$id);
         $ctx=CreativeProjects::context(Store::run(1,1,(int)$other['id']));
         projectCheck($ctx['brand']['palette']==='暖黄'&&$ctx['works'][0]['label']==='B'&&!array_intersect(

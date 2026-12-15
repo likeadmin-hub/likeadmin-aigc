@@ -171,6 +171,24 @@ final class CreativeProjects
         return self::display($t,$u,$data,0,$extended)['works'];
     }
 
+    /** Resolve at admission, after request replay and session binding. The
+     * normal project-source path rechecks ownership at quote and purchase. */
+    public static function namedPresentation(int $t,int $u,array &$prefs,string $request): void
+    {
+        $link=$prefs['_creative_project']??null;
+        $options=$prefs['_ppt_options']??[];
+        if (!$link || !AgentPilot::orchestrated($prefs) || empty($prefs['_ppt_client'])
+            || isset($prefs['_pilot_limit']) || !empty($options['asset_ids']) || isset($options['project_work_id'])
+            || isset($options['project_work_ids']) || (!empty($prefs['_turn']) && !AgentTurn::allows($prefs['_turn'],'presentation'))) return;
+        $choice=CreativeProjectChoice::request($request);
+        if (!$choice) return;
+        $project=self::row($t,$u,$link['id'],true);
+        if (!$project || $project['version']!==$link['version']) throw new InvalidArgumentException('项目已更新，请重新打开');
+        $id=CreativeProjectChoice::select($choice,CreativeProjectHistory::pins($project),$project['brand_version']??0);
+        $prefs['_ppt_options']??=AgentPresentation::options($t,$u,[]);
+        $prefs['_ppt_options']['project_work_ids']=[$id];
+    }
+
     public static function selectedWorks(int $t,int $u,array $prefs,array $ids,bool $multiple=true): array
     {
         $link=$prefs['_creative_project']??null;
