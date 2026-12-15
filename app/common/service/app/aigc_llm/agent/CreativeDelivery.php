@@ -114,8 +114,10 @@ final class CreativeDelivery
                 || empty($step['task_id']) || !empty($step['delivery_issue'])) continue;
             $ids=array_filter($step['artifact_ids'],static fn($id)=>$id>0 && !isset($seen[$id]));
             if (!$ids) continue;
-            $seen+=array_fill_keys($ids,true);
             $code=$step['tool_code'];
+            if ($code==='aigc_image' && count($imageKinds)===1
+                && CreativeOrder::conflictsWithImage(reset($imageKinds),(string)($step['title']??''))) continue;
+            $seen+=array_fill_keys($ids,true);
             $codeKey=$code;
             if ($code==='aigc_image' && count($imageKinds)>1) {
                 $codeKey.=':'.CreativeOrder::imageKind((string)($step['title']??''));

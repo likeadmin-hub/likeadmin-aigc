@@ -153,6 +153,15 @@ final class CreativeOrder
         return count($found)===1?$found[0]:null;
     }
 
+    /** For a single image a neutral title is allowed, but a specifically
+     * different deliverable cannot use another image's authority or receipt. */
+    public static function conflictsWithImage(string $requested,string $title): bool
+    {
+        if ($requested==='image') return false;
+        $actual=self::imageKind($title);
+        return $actual!==null && $actual!=='image' && $actual!==$requested;
+    }
+
     public static function number(string $word): int
     {
         if (ctype_digit($word)) return (int)$word;

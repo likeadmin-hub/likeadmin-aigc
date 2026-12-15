@@ -46,6 +46,9 @@ checklist($observe($p,[$poster,$video])['state']==='delivered','retired goal');
 foreach ([['removed'=>true],['superseded'=>true],['artifact_ids'=>[6]],['task_id'=>0],['delivery_issue'=>true]] as $bad) {
     checklist($observe($p,[$poster,$bad+$video])['state']==='attention','invalid or reused receipt');
 }
+CreativeDelivery::capture($p,'请生成一张海报');
+checklist($observe($p,[['title'=>'新品 Logo']+$poster])['state']==='attention','a logo counted as a poster');
+checklist($observe($p,[['title'=>'新品海报']+$poster])['state']==='delivered','poster not counted');
 CreativeDelivery::capture($p,'请生成一张海报，再生成一张封面');
 checklist($observe($p,[['artifact_ids'=>[6,9]]+$poster])['state']==='attention','variants counted as a second job');
 checklist(array_column(CreativeDelivery::targets('做一个标志和海报、文案'),'kind')===['logo','poster','copy'],'implicit list');

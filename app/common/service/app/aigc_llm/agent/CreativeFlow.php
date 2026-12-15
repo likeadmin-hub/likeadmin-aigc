@@ -77,7 +77,8 @@ final class CreativeFlow
     {
         $items=$prefs['_deliverables']??CreativeDelivery::targets($run['content']);
         $images=array_filter($items,static fn($row)=>$row['tool']==='aigc_image');
-        if (count($images)<2) return true;
+        if (!$images) return true;
+        if (count($images)===1) return !CreativeOrder::conflictsWithImage(reset($images)['kind'],$title);
         $stage=array_values(array_filter(CreativeDelivery::targets($requirements),static fn($row)=>$row['tool']==='aigc_image'));
         return count($stage)===1 && CreativeOrder::imageKind($title)===$stage[0]['kind'];
     }

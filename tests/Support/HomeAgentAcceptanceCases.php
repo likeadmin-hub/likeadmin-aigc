@@ -14,12 +14,12 @@ return static function (Closure $fixture, Closure $work): void {
         if (!$ok) $failures[]=$case;
     };
     $plan=static function(string $text, string $pick, string $channel='native', bool $video=false,
-        string $mode='auto', array $parameters=[],array $writing=[]) use ($fixture,$work): array {
+        string $mode='auto', array $parameters=[],array $writing=[],string $title='新品展示') use ($fixture,$work): array {
         $id=$fixture($mode,null,$text);
         $prefs=S::json(S::run(1,1,$id)['preferences'])+['_task_mode'=>'pilot','_guide_v2'=>true,
             '_allow_guide'=>true,'_decision_channel'=>$channel,'_decision_version'=>17];
         S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
-        Model::$decision=static function(array $run,array $request,?array $active,int $round) use ($pick,$video,$parameters,$writing) {
+        Model::$decision=static function(array $run,array $request,?array $active,int $round) use ($pick,$video,$parameters,$writing,$title) {
             $clauses=explode('，',$run['content']);
             if ($active) {
                 if (Model::$missing || $round) return null;
@@ -29,7 +29,7 @@ return static function (Closure $fixture, Closure $work): void {
                 return ['content'=>'','tool_calls'=>[['id'=>'continuation','function'=>['name'=>'plan_creation',
                     'arguments'=>S::encode(['payload'=>$args])]]]];
             }
-            $args=['title'=>'新品展示','parameters'=>$parameters+['prompt'=>'白色包装']];
+            $args=['title'=>$title,'parameters'=>$parameters+['prompt'=>'白色包装']];
             if ($writing) $args['writing']=$writing;
             if ($video) $args['then']=[['requires'=>[1]]+Model::$followups[0]];
             if (isset($request['response_format'])) {
@@ -57,6 +57,10 @@ return static function (Closure $fixture, Closure $work): void {
     };
     try {
         foreach (['native','json'] as $channel) {
+            foreach (['新品 Logo'=>'awaiting_confirmation','开业海报'=>'queued'] as $title=>$status) {
+                [, $view]=$plan('请生成一张开业海报','aigc_image',$channel,false,'auto',[],[],$title);
+                $expect($view['status']===$status,$channel.' / poster vs '.$title.' / '.$view['status']);
+            }
             foreach ([
                 ['请生成一张产品海报','aigc_video',false],
                 ['请生成一张产品海报用于社媒','aigc_video',false],
