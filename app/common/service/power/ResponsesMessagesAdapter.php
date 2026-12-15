@@ -349,7 +349,7 @@ final class ResponsesMessagesAdapter
         $emit('delta', ['delta' => $text]);
     }
 
-    public static function assertComplete(array $state, ?string &$validationIssue = null): void
+    public static function assertComplete(array $state, ?string &$validationIssue = null, bool $terminalDecision = false): void
     {
         $validationIssue = null;
         if (empty($state['responses'])) return;
@@ -368,12 +368,23 @@ final class ResponsesMessagesAdapter
             if ($validationIssue !== null) throw new \RuntimeException('模型工具参数不完整，未执行本轮工具');
             $ids[$call['id']] = true;
         }
+        // A terminal decision must be a single call from the completed snapshot.
+        // A reconstructed delta or a second call can never authorize an action.
+        if ($terminalDecision && $ids && (count($ids)!==1 || empty($state['native_output_present']))) {
+            $validationIssue = 'ambiguous_terminal_decision';
+            throw new \RuntimeException('未收到唯一完整的操作，未执行本轮工具');
+        }
         foreach ($state['responses_output'] ?? [] as $item) {
             if (in_array($item['status'] ?? '', ['incomplete', 'in_progress'], true)) {
                 $validationIssue = 'incomplete_output_item';
                 throw new \RuntimeException('模型输出尚未完成，未执行本轮工具');
             }
-            if ($ids !== [] && ($item['type'] ?? '') === 'reasoning' && empty($item['encrypted_content'])) {
+            if ($terminalDecision && ($item['type'] ?? '') === 'function_call'
+                && isset($item['status']) && $item['status'] !== 'completed') {
+                $validationIssue = 'incomplete_output_item';
+                throw new \RuntimeException('模型输出尚未完成，未执行本轮工具');
+            }
+            if (!$terminalDecision && $ids !== [] && ($item['type'] ?? '') === 'reasoning' && empty($item['encrypted_content'])) {
                 $validationIssue = 'missing_encrypted_continuation';
                 throw new \RuntimeException('模型未返回工具续接信息，未执行本轮工具');
             }

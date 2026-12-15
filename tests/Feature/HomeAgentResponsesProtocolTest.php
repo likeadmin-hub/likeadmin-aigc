@@ -64,6 +64,7 @@ namespace {
         return \app\common\service\agent\AgentRuntime::decide($menu,
             static function($listen)use(&$timeline){
                 $result=invoke('curl','https://fixture.invalid','fixture-only',[],$listen,true,10,true,true);
+                check($result['_responses_output']===[], 'A final decision retained replayable provider history');
                 $timeline[]='complete';
                 return $result;
             },static function($text)use(&$timeline){$timeline[]=$text;},
@@ -83,6 +84,32 @@ namespace {
         ]),$timeline);
         check($timeline===[$kind,'complete','sealed'] && $choice['action']===($kind==='document'?'document':'draft'),
             'Wrong pilot signal, duplicate activity or early execution');
+        // Same terminal wire response, different consumption contracts. The
+        // provider is allowed to omit continuation material for a final action.
+        $opaque=['type'=>'reasoning','id'=>'transient','summary'=>[]];
+        $snapshot=[created(),['type'=>'response.output_item.added','output_index'=>1,
+            'item'=>['status'=>'in_progress','arguments'=>'']+$item],complete([$opaque,$item])];
+        check($fixture($snapshot,$timeline)===$choice && $timeline===[$kind,'complete','sealed'],
+            'An encrypted continuation was required for a self-contained choice');
+        try { wire($snapshot); throw new \LogicException('Continuation without history accepted'); }
+        catch (MarketTextModelProviderException $e) {
+            check($e->partialResult['protocol_diagnostic']['validation_issue']==='missing_encrypted_continuation',
+                'A real tool loop must still require continuation data');
+        }
+        $missing=complete([]);
+        unset($missing['response']['output']);
+        foreach ([
+            [created(),['type'=>'response.output_item.done','output_index'=>0,'item'=>$item],$missing],
+            [created(),complete([$opaque,['status'=>'failed']+$item])],
+            [created(),complete([$opaque,['arguments'=>'{']+$item])],
+            [created(),complete([$opaque,$item,['call_id'=>'extra']+$item])],
+        ] as $bad) {
+            try { $fixture($bad,$timeline); throw new \LogicException('Unverified terminal decision accepted'); }
+            catch (MarketTextModelProviderException $e) {
+                check(!in_array('sealed',$timeline,true) && !$e->partialResult['tool_calls'],
+                    'Unsafe or partial action escaped validation');
+            }
+        }
         foreach ([$start,[...$start,complete([message('丢失调用')])],
                   [...$start,complete([['call_id'=>'other']+$item])],
                   [...$start,complete([['name'=>'different']+$item])]] as $invalid) {

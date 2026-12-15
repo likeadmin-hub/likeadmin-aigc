@@ -221,7 +221,11 @@ class MarketTextModelRuntimeService
         }
         if (!empty($params['_agent_tool_history']) && self::protocolForModel($model) === 'openai_responses') {
             $generationParams['store'] = false;
-            $generationParams['include'] = ['reasoning.encrypted_content'];
+            if ($onEvent instanceof ModelToolObserver && $onEvent->isTerminalDecision()) {
+                unset($generationParams['include']);
+            } else {
+                $generationParams['include'] = ['reasoning.encrypted_content'];
+            }
             unset($generationParams['previous_response_id'], $generationParams['conversation']);
         }
         // Agent runtimes may supply OpenAI-compatible function schemas. These
@@ -1554,8 +1558,9 @@ class MarketTextModelRuntimeService
             $state['native_error_code'] = 'responses_protocol_mismatch';
             throw self::providerException('模型未返回要求的原生Responses完整回复，未执行本轮工具；费用待核对', false, $state);
         }
+        $terminalDecision = $onEvent instanceof ModelToolObserver && $onEvent->isTerminalDecision();
         try {
-            self::assertStreamComplete($state, $validationIssue);
+            self::assertStreamComplete($state, $validationIssue, $terminalDecision);
         } catch (\RuntimeException $error) {
             // An incomplete tool response must not fall back to a different model.
             if (isset($validationIssue)) $state['native_validation_issue'] = $validationIssue;
@@ -1585,7 +1590,8 @@ class MarketTextModelRuntimeService
             'stream_delta_count' => (int)$state['delta_count'],
             'protocol_evidence' => self::protocolEvidence($state),
             'finish_reason' => (string)($state['finish_reason'] ?? ''),
-            '_responses_output' => (array)($state['responses_output'] ?? []),
+            // This is also the source of persisted crash-recovery receipts.
+            '_responses_output' => $terminalDecision ? [] : (array)($state['responses_output'] ?? []),
         ];
     }
 
@@ -2013,10 +2019,10 @@ class MarketTextModelRuntimeService
         ];
     }
 
-    private static function assertStreamComplete(array $state, ?string &$validationIssue = null):void
+    private static function assertStreamComplete(array $state, ?string &$validationIssue = null, bool $terminalDecision = false):void
     {
         AnthropicMessagesAdapter::assertComplete($state);
-        ResponsesMessagesAdapter::assertComplete($state, $validationIssue);
+        ResponsesMessagesAdapter::assertComplete($state, $validationIssue, $terminalDecision);
         if(empty($state['anthropic'])&&empty($state['responses'])&&empty($state['legacy_terminal_seen'])){
             $state['native_error_code']='legacy_missing_completion';
             throw self::providerException('文本模型响应中断，未收到完成回执；已保留收到的内容，费用待核对',false,$state);

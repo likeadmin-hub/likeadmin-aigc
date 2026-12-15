@@ -21,6 +21,12 @@ final class DecisionStream implements ModelToolObserver
         private ?\Closure $activity
     ) {}
 
+    public function isTerminalDecision(): bool
+    {
+        // A handoff starts an independent exchange from the persisted context.
+        return $this->native !== null;
+    }
+
     public function observeTool(string $name): void
     {
         if (!$this->native) return;
