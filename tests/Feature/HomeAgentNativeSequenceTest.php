@@ -394,7 +394,7 @@ try {
     echo "PASS recovered auto choices and unpublished proposals require a fresh confirmation\n";
     \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages',
         'decision_version'=>14],'agent_engine');
-    foreach (['unchanged','revised','source_gone','conflict','changed_receipt','resume','resume_open','resume_edit','lost_receipt','second_crash'] as $path) {
+    foreach (['unchanged','revised','source_gone','conflict','changed_receipt','lost_before_claim','resume','resume_open','resume_edit','lost_receipt','second_crash'] as $path) {
         $source=submitTurn('保存一份排班 Word。');
         ScriptedTurn::$next[]=callTurn('save_document',$first);
         $sid=(int)workTurn($source,'success')['session_id'];
@@ -425,11 +425,16 @@ try {
                 'mismatched preview was priced, or the delivered document was lost');
             continue;
         }
-        if ($path==='changed_receipt') {
+        if (in_array($path,['changed_receipt','lost_before_claim'],true)) {
             $event=S::owner('event',1,1)->where(['run_id'=>$paired,'event_type'=>'checkpoint.saved'])->order('id','desc')->find();
             $receipt=S::json($event['payload']);
-            $receipt['data']['preview_scope']='stale';
-            S::owner('event',1,1)->where('id',$event['id'])->update(['payload'=>S::encode($receipt)]);
+            demand($receipt['kind']==='final' && isset($receipt['data']['preview']),'missing test receipt');
+            if ($path==='lost_before_claim') {
+                S::owner('event',1,1)->where('id',$event['id'])->delete();
+            } else {
+                $receipt['data']['preview_scope']='stale';
+                S::owner('event',1,1)->where('id',$event['id'])->update(['payload'=>S::encode($receipt)]);
+            }
             $review=workTurn($paired,'needs_review');
             demand(!$review['steps']&&count(ScriptedTurn::$calls)===$n+1&&E::tick(1,$paired)===0
                 &&$review['stages'][0]===$firstStage['stages'][0],'invalid continuation fell back to a new call');

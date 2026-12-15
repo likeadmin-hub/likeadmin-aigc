@@ -26,7 +26,7 @@ final class AgentSequenceService
         foreach ($rows as $data) if (!empty(AgentStore::json($data)['file_id'])) return true;
         return false;
     }
-    public static function configure(array $run,array $items,string $first=''): array
+    public static function configure(array $run,array $items,string $first='',bool $preparedPreview=false): array
     {
         AgentTopicService::assertResolved($run);
         $available=AgentCapabilityCatalog::all((int)$run['tenant_id'],(int)$run['user_id']);
@@ -35,12 +35,15 @@ final class AgentSequenceService
         $allowed=[...array_keys($available),'document'];
         if ($first!==''&&!in_array($first,$allowed,true)) throw new \InvalidArgumentException('当前工具不可用。');
         $stages=TaskPlanner::continuations($items,$allowed);
-        return Db::transaction(static function()use($run,$stages,$first){
+        return Db::transaction(static function()use($run,$stages,$first,$preparedPreview){
             $current=self::lock($run);$preferences=AgentStore::json($current['preferences']);$state=self::state($current);
             if($state){
                 if(($state['original']??[])!==$stages)throw new \InvalidArgumentException('后续安排已保存，请完成当前步骤；调整目标请重新发起请求');
             }else{
                 $preferences['_sequence']=['first'=>$first,'original'=>$stages,'pending'=>$stages,'active'=>null,'completed'=>[],'step_floor'=>0,'artifact_floor'=>0,'replies'=>[],'state'=>'planned'];
+                // Only the execution mode belongs in the plan. If the private
+                // receipt disappears, the next stage still knows not to pay again.
+                if ($preparedPreview) $preferences['_sequence']['prepared_preview']=true;
                 AgentStore::update($run,['preferences'=>AgentStore::encode($preferences)]);
                 AgentStore::event($run,'sequence.planned',['stages'=>array_column($stages,'title')]);
             }

@@ -799,7 +799,7 @@ final class AgentExecutionService
             $run=self::checkpoint($run);
             AgentTopicService::assertResolved($run);
             AgentSequenceService::assertTool($run,'document');
-            if (isset($choice['then'])) AgentSequenceService::configure($run,$choice['then'],'document');
+            if (isset($choice['then'])) AgentSequenceService::configure($run,$choice['then'],'document',isset($choice['preview']));
             $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
             $body=AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');

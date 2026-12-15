@@ -45,12 +45,15 @@ final class AgentRecovery
         if (($prefs['_decision_version']??0)<14 || $run['phase']!=='chat' || !AgentPilot::active($prefs)
             || !empty($run['cancel_requested']) || !TaskPlanner::soleContinuation($prefs['_sequence']??[],'document')) return null;
         $row=self::events($run)->where('event_type','checkpoint.saved')->order('id','desc')->find();
-        if (!$row) return null;
-        $parent=AgentStore::json($row['payload']);
-        if (($parent['kind']??'')!=='final' || !isset($parent['data']['preview'])) return null;
+        if (empty($prefs['_sequence']['prepared_preview'])) {
+            // Older in-flight plans did not yet record the execution mode.
+            if (!$row) return null;
+            $parent=AgentStore::json($row['payload']);
+            if (($parent['kind']??'')!=='final' || !isset($parent['data']['preview'])) return null;
+        }
         // A prepared continuation must never fall back to paid planning,
         // even if its original receipt is no longer usable.
-        $point=RecoveryPoint::make($run,'continuation',['source'=>(int)$row['id']]);
+        $point=RecoveryPoint::make($run,'continuation',['source'=>(int)($row['id']??0)]);
         AgentStore::event($run,'checkpoint.saved',$point);
         return $point;
     }
