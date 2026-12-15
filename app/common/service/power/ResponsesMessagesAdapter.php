@@ -53,23 +53,6 @@ final class ResponsesMessagesAdapter
         return false;
     }
 
-    /** Optional agent behavior only for a catalogue with an explicit opt-out.
-     * Missing capabilities, model settings and caller choices keep their own
-     * defaults. This never changes the response format or the output budget. */
-    public static function agentOptions(array $model,array $params): array
-    {
-        $caps=$model['capabilities']??[];
-        if (($caps['supports_reasoning']??null)!==false || ($caps['supports_thinking']??null)!==false
-            || !preg_match('~(?:^|/)gpt-(?:5|6)(?:[.-]|$)~i',(string)($model['model_code']??''))) return $params;
-        $fields=array_column($model['capability_profile']['fields']??[],null,'key');
-        $field=$fields['supports_reasoning']??[];
-        if (($field['value']??null)!==false || !in_array($field['source']??'',['upstream','override'],true)) return $params;
-        foreach (['reasoning','reasoning_effort','thinking','enable_thinking','thinking_budget','reasoning_budget'] as $key) {
-            if (array_key_exists($key,$params)) return $params;
-        }
-        return $params+['reasoning'=>['effort'=>'none']];
-    }
-
     public static function params(array $params): array
     {
         foreach (['stream_options', 'presence_penalty', 'frequency_penalty', 'enable_thinking'] as $key) unset($params[$key]);

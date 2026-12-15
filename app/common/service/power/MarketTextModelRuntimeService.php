@@ -220,10 +220,6 @@ class MarketTextModelRuntimeService
             $generationParams['thinking'] = ['type' => 'disabled'];
         }
         if (!empty($params['_agent_tool_history']) && self::protocolForModel($model) === 'openai_responses') {
-            if ($beforeReconnect!==null && ($params['source_app_code']??'')==='aigc_llm'
-                && ($params['_agent_native_options']??false)===true) {
-                $generationParams=ResponsesMessagesAdapter::agentOptions($model,$generationParams);
-            }
             $generationParams['store'] = false;
             if ($onEvent instanceof ModelToolObserver && $onEvent->isTerminalDecision()) {
                 unset($generationParams['include']);

@@ -36,13 +36,6 @@ namespace {
         F::$events=$events; $visible=[];
         return invoke('curl','https://fixture.invalid','fixture-only',[],static function($type,$data) use (&$visible) { if($type==='delta')$visible[]=$data['delta']; },true,10,$requireNativeResponses);
     }
-    $disabled=['model_code'=>'gpt-5.6-terra','capabilities'=>['supports_reasoning'=>false,'supports_thinking'=>false],
-        'capability_profile'=>['fields'=>[['key'=>'supports_reasoning','source'=>'upstream','value'=>false]]]];
-    check(A::agentOptions($disabled,[])===['reasoning'=>['effort'=>'none']],'explicit profile ignored');
-    foreach ([['capability_profile'=>[]],['capabilities'=>['supports_reasoning'=>true]],['model_code'=>'other']] as $different)
-        check(A::agentOptions($different+$disabled,[])===[],'overrode a different model or unknown capability');
-    $configured=['reasoning'=>['effort'=>'high'],'max_output_tokens'=>4096];
-    check(A::agentOptions($disabled,$configured)===$configured,'changed generation settings');
     $brief=[['role'=>'user','content'=>'年终汇报']];
     $options=['response_format'=>['type'=>'json_object']];
     $payload=invoke('requestPayload','openai_responses',['model_code'=>'fixture'],$brief,'只输出 JSON',null,$options);
