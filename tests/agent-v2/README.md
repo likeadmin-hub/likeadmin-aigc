@@ -25,6 +25,39 @@ php tests/agent-v2/blind-test.php
 
 完整集成用例见 [原生决策](../Feature/HomeAgentNativeDecisionTest.php)、[连续任务](../Feature/HomeAgentNativeSequenceTest.php)、[工具批处理](../Feature/HomeAgentToolLedgerTest.php)、[队列恢复](../Feature/HomeAgentBillingRecoveryTest.php) 和 [结算后中断](../Support/HomeAgentSettledDecisionCases.php)。其中有数据库事务、临时表、模拟模型和假存储。须在隔离的本地环境使用，不能连接生产数据库。
 
+### V2.1　PC 主对话的连续验收
+
+试点沿用 [引擎方案](../../docs/agent-engine-v2.md) 的权限和预算。只有列入试点的租户、`pc-v2` 主对话新请求才适用。画布、专业工作区和在途请求各自保留原有协议。切换 [决策配置](../../config/agent_engine.php) 的 `agent_engine.decision_version` 可以分开验证两类变化。
+
+| 值 | 新请求的行为 | 对照目的 |
+|---|---|---|
+| 11 | 保留原路由和协议协商 | 复现基线或回退新路由 |
+| 12 | 原生和兼容协议共用本轮授权与动作校验，保留完整指令 | 隔离对话决策的变化 |
+| 13 | 沿用 12 的校验，原生协议只说明本轮可用动作，保留租户指令 | 单独观察输入量和首段正文，当前默认 |
+
+配置在受理时写入运行记录。回退时先停止扩大试点，按需将新请求降至 12 或 11。确认接收请求的服务已重载配置，核对新运行的版本。保留在途执行者、步骤、账务、回执和作品，不能把旧运行复制成新请求。
+
+在已集成的本地开发分支使用 PHP 8.2，每个用例单独启动进程。并发用例依赖 `proc_open` 和本地建表权限，使用独立表前缀和模拟服务。检查退出码和通过标记。离线结果单列，不能算入真实模型成功率。
+
+```sh
+php tests/Feature/HomeAgentUnifiedTurnTest.php
+php tests/Feature/HomeAgentNativeSequenceTest.php
+php tests/Feature/HomeAgentContinuityTest.php
+php tests/Feature/HomeAgentExecutionBoundaryTest.php
+php tests/Feature/HomeAgentWorkerTest.php
+php tests/Feature/HomeAgentIsolatedConcurrencyTest.php
+php tests/Feature/HomeAgentBillingRecoveryTest.php
+```
+
+**同一段对话的对照方法**
+
+1. 固定账号、模型、入口和先询问模式，每组使用独立会话。先询问能否生图，讨论旧书交换用纸船还是落叶，最后只要一份方形海报方案。能力查询单列。对话不能触发媒体提交。
+2. 另开会话，讨论纸船构图。按顺序提供两份同名通知，分别写三本、两本。要求按第二份另存周六通知，再出海报方案。开始决策后、保存前先改为周日上午，再改为周日下午两点和橙色纸船。分开记录两次受理、实际应用、文档保存、方案出现的时间。已交付后才收到的补充另列为新修订。
+3. 先讨论短视频合不合适，再明确要求放下海报，改用横屏视频且只看方案。讨论时保留可确认海报，替换成功后仅视频可确认。检查橙色纸船、时间和数量，核查任务号及原方案所属运行的有效状态。仅看模型回复或单条步骤状态都不足以确认切换。
+4. 刷新并另存周六版，核对两份文件的正文、唯一标识与可打开性。明确引用旧版提问，检查答案来自周日版。刷新的前后对照任务、计费与作品数量。重复点击和断线重试使用隔离用例。
+
+按运行编号核对文字回执和媒体任务。已开始的旧调用可能正常结算，但过期动作不能执行。按模型、入口、冷暖状态分组，无法判定时标为未知。PC 开发环境的 `[agent-turn-ms]` 记录本地回显、请求、受理、真实活动、可见正文与完成。上游按独立起点报告首个文字增量或工具动作。首个协议包、进度和工具参数均不能代替正文。保留失败样本和未测项，报告中不附凭据、真实用户文件或完整供应商回执。
+
 ## 2　真实模型回执回放
 
 [replay.php](replay.php) 仅接受本地 CLI 和明确指定的试点测试账号、请求前缀、运行清单。限定有 pilot_limit 的简单文字或方案样本，数据库事务只读。逐笔匹配应用、任务、用户、计费状态、加密回执和可用的关联标识。多次调用仅接受有对应更新记录的情况。用同一解码器核对最终正文和未提交方案的参数，旧原生协议同时按当前协议解码。不能把回放算作另一次真实生成。恢复原始请求的严格摘要检查由线上恢复路径和独立故障注入用例覆盖。
