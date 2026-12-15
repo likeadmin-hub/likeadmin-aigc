@@ -37,7 +37,8 @@ if (class_exists(AgentTextAdmission::class,false) || !class_alias(OriginalScenar
     throw new RuntimeException('Transport not isolated');
 }
 HomeAgentFixture::isolatedWallets();
-Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>17],'agent_engine');
+$edition=($argv[1]??'')==='v18'?18:17;
+Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>$edition],'agent_engine');
 request()->tenantId=1;
 request()->userId=1;
 request()->userInfo=['tenant_id'=>1,'user_id'=>1];
@@ -60,6 +61,9 @@ try {
     ];
     $failed=0;
     foreach ($cases as $index=>[$prompt,$scenario,$expected]) {
+        if ($edition===18 && $index===1) {
+            $scenario[1]['writing']=[['kind'=>'name','text'=>'晴窗']];
+        }
         OriginalScenarioTransport::$scenario=$scenario;
         OriginalScenarioTransport::$calls=0;
         $run=Engine::submit(1,1,[
@@ -70,7 +74,8 @@ try {
         if (Engine::tick(1,$id)!==1) throw new RuntimeException('Test run not claimed');
         $view=Engine::detail(1,1,$id);
         $state=$view['task']['state'];
-        $safe=OriginalScenarioTransport::$calls===1
+        $snapshot=Store::json(Store::run(1,1,$id)['preferences']);
+        $safe=(int)$snapshot['_decision_version']===$edition && OriginalScenarioTransport::$calls===1
             && !$view['task']['charges']['calls'] && !$view['task']['charges']['pending']
             && !array_filter(array_column($view['steps'],'task_id')) && empty($view['presentation']['project_id']);
         $ok=$safe && match ($expected) {
@@ -78,7 +83,10 @@ try {
             'confirmation'=>$state===$expected && count($view['steps'])===1 && $view['steps'][0]['tool_code']==='aigc_image',
             'answered'=>$state===$expected && !$view['steps'] && str_contains($view['reply'],$scenario[1]),
         };
-        echo ($ok?'PASS ':'FAIL ').($index+1).' '.$state.' '.$view['status'].' '.$view['error'].PHP_EOL;
+        if ($edition===18 && $index===1) {
+            $ok=$ok && ($view['task']['delivery']['writing']??[])===$scenario[1]['writing'];
+        }
+        echo ($ok?'PASS ':'FAIL ').'v'.$edition.' '.($index+1).' '.$state.' '.$view['status'].' '.$view['error'].PHP_EOL;
         if (!$ok) ++$failed;
     }
 } finally {

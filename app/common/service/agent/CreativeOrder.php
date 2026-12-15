@@ -151,8 +151,8 @@ final class CreativeOrder
             (?:
                 (?:(?:请|先|我|帮我|给我|现在|目前|这次|本次|这一轮|本轮|暂时|这一步|就)\h*)*+
                 (?:只|仅仅?)(?:先|需要|想要|想|要)?\h*
-                (?=(?:给我|要|需要|制作|做|出图|画|创建|设计|创作|生成|渲染|导出|写|拟|准备|[\d一二两三四五六七八九十]+\h*[张支条幅份篇个款枚]))
-                |(?:for\h+now,?\h+)?(?:please\h+)?only\h+(?=(?:create|make|generate|design|write|render|export)\b)
+                (?=(?:给我|要|需要|制作|做|出图|画|创建|设计|创作|生成|渲染|导出|准备|[\d一二两三四五六七八九十]+\h*[张支条幅份篇个款枚]))
+                |(?:for\h+now,?\h+)?(?:please\h+)?only\h+(?=(?:create|make|generate|design|render|export)\b)
             )/iux','',$clause,1);
     }
 

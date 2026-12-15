@@ -7,17 +7,18 @@ use app\common\service\power\MarketTextModelRuntimeService as Model;
 /** Runs only inside HomeAgentSequenceTest's rollback transaction. Intentionally
  * return plausible but WRONG tool choices and incomplete plans. A provider
  * returning a valid schema must not be able to self-authorize or self-certify. */
-return static function (Closure $fixture, Closure $work): void {
+return static function (Closure $fixture, Closure $work,int $edition): void {
     $failures=[];
     $expect=static function(bool $ok,string $case) use (&$failures): void {
         echo ($ok?'PASS ':'FAIL ').$case.PHP_EOL;
         if (!$ok) $failures[]=$case;
     };
     $plan=static function(string $text, string $pick, string $channel='native', bool $video=false,
-        string $mode='auto', array $parameters=[],array $writing=[],string $title='新品展示') use ($fixture,$work): array {
+        string $mode='auto', array $parameters=[],array $writing=[],string $title='新品展示') use ($fixture,$work,$edition): array {
         $id=$fixture($mode,null,$text);
         $prefs=S::json(S::run(1,1,$id)['preferences'])+['_task_mode'=>'pilot','_guide_v2'=>true,
-            '_allow_guide'=>true,'_decision_channel'=>$channel,'_decision_version'=>17];
+            '_allow_guide'=>true,'_decision_channel'=>$channel,'_decision_version'=>$edition];
+        if ($edition===18) \app\common\service\app\aigc_llm\agent\CreativeDelivery::capture($prefs,$text);
         S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
         Model::$decision=static function(array $run,array $request,?array $active,int $round) use ($pick,$video,$parameters,$writing,$title) {
             $clauses=explode('，',$run['content']);

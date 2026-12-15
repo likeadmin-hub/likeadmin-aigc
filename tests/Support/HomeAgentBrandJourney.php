@@ -5,13 +5,14 @@ use app\common\service\app\aigc_llm\agent\{AgentStore as S, AgentSequenceService
 use app\common\service\power\MarketTextModelRuntimeService as Model;
 
 // Exercised inside HomeAgentSequenceTest's isolated transaction.
-return static function (Closure $fixture,Closure $work): void {
+return static function (Closure $fixture,Closure $work,int $edition): void {
     $brief='帮我想一个品牌名字，再设计一个 Logo，再用 Logo 做一张开业海报，再用海报制作5秒展示视频，另写两条社交文案';
     $writing=[['kind'=>'name','text'=>'溪岸'],['kind'=>'copy','text'=>'一杯手冲，认识你的新邻居。'],['kind'=>'copy','text'=>'周六开门，一起喝杯咖啡。']];
-    $setup=static function(string $text)use($fixture):int{
+    $setup=static function(string $text)use($fixture,$edition):int{
         $id=$fixture('auto',null,$text);
         $prefs=S::json(S::run(1,1,$id)['preferences'])+['_task_mode'=>'pilot','_guide_v2'=>true,
-            '_allow_guide'=>true,'_decision_channel'=>'native','_decision_version'=>17];
+            '_allow_guide'=>true,'_decision_channel'=>'native','_decision_version'=>$edition];
+        if ($edition===18) \app\common\service\app\aigc_llm\agent\CreativeDelivery::capture($prefs,$text);
         S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
         return $id;
     };
