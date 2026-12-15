@@ -719,9 +719,8 @@ final class AgentExecutionService
             // next reply exists. Never publish over the preceding delivery.
             AgentReplyService::begin($run);
         }
-        foreach ($prefs['_topic_focus']['file_ids']??[] as $file) {
-            AgentContextService::authorizedAsset($run,$file);
-        }
+        // A deleted output can also be the focused asset. Resolve the
+        // missing input before trying to open it for resumed work.
         if (!empty($prefs['_sequence']['input_ids'])
             &&array_diff($prefs['_sequence']['input_ids'],array_column(AgentSequenceService::outputs($run),'artifact_id'))) {
             if ($point['kind']==='continuation') {
@@ -729,6 +728,9 @@ final class AgentExecutionService
                 return;
             }
             throw new \InvalidArgumentException('上一步的作品已不可用，请重新选择素材。');
+        }
+        foreach ($prefs['_topic_focus']['file_ids']??[] as $file) {
+            AgentContextService::authorizedAsset($run,$file);
         }
         if (in_array($point['kind'],['response','continuation'],true)) {
             $restored=AgentReadCache::scope(static function()use($run,$prefs,$point){
