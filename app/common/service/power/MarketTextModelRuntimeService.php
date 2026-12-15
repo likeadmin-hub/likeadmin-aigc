@@ -168,7 +168,7 @@ class MarketTextModelRuntimeService
      * @param array<string, mixed> $params content, system_prompt, model_selection, action_code
      * @return array<string, mixed>
      */
-    public static function generate(int $tenantId, int $userId, array $params, ?callable $onEvent = null, bool $tenantAdminConsumption = false, ?array $operatorCapabilityProbe = null, ?TextModelExecutionPolicy $executionPolicy = null, ?callable $beforeReconnect = null): array
+    public static function generate(int $tenantId, int $userId, array $params, ?callable $onEvent = null, bool $tenantAdminConsumption = false, ?array $operatorCapabilityProbe = null, ?TextModelExecutionPolicy $executionPolicy = null, ?callable $beforeReconnect = null, ?callable $beforeAdmission = null): array
     {
         // Server-only argument for tenant-admin authoring tools; never read from params.
         if ($tenantAdminConsumption && ($tenantId <= 0 || $userId !== 0)) throw new Exception('租户后台调用身份无效');
@@ -272,7 +272,8 @@ class MarketTextModelRuntimeService
         // Token SKU amounts must come from the upstream usage record. Showing a
         // locally guessed total or reserving max_tokens makes the price wrong.
         $reserve = self::quote($model, 0, 0);
-        $context = self::createConsumption($tenantId, $userId, $model, $action, $requestSummary, $reserve, (int)($params['parent_app_task_id'] ?? 0), $appCode, $businessTable, $businessId);
+        if ($beforeAdmission!==null && !$homeAgent) throw new \LogicException('Unexpected text admission callback');
+        $context = self::createConsumption($tenantId, $userId, $model, $action, $requestSummary, $reserve, (int)($params['parent_app_task_id'] ?? 0), $appCode, $businessTable, $businessId, $beforeAdmission);
         $openTextCall = \app\common\service\open_platform\OpenCallContext::id() !== '';
         $result = null;
         $usage = [];
@@ -802,9 +803,12 @@ class MarketTextModelRuntimeService
     }
 
     /** @return array{app_task: AiAppTask, consumption: AiConsumptionLog} */
-    private static function createConsumption(int $tenantId, int $userId, array $model, string $action, array $summary, array $reserve, int $parentTaskId, string $appCode, string $businessTable, int $businessId): array
+    private static function createConsumption(int $tenantId, int $userId, array $model, string $action, array $summary, array $reserve, int $parentTaskId, string $appCode, string $businessTable, int $businessId, ?callable $beforeAdmission = null): array
     {
-        return Db::transaction(function () use ($tenantId, $userId, $model, $action, $summary, $reserve, $parentTaskId, $appCode, $businessTable, $businessId) {
+        return Db::transaction(function () use ($tenantId, $userId, $model, $action, $summary, $reserve, $parentTaskId, $appCode, $businessTable, $businessId, $beforeAdmission) {
+            // Server-owned only. Serialize late corrections with the creation
+            // of the first receipt. No transport or provider work under lock.
+            if ($beforeAdmission!==null) $beforeAdmission($businessId);
             $now = time();
             $appTask = $parentTaskId > 0 ? AiAppTask::lock(true)->findOrEmpty($parentTaskId) : AiAppTask::create([
                 'task_no' => self::no('AT'), 'tenant_id' => $tenantId, 'user_id' => $userId, 'app_code' => $appCode,

@@ -111,6 +111,38 @@ namespace {
  }
  $expected=invoke('quote',$model,F::$tokens,F::$tokens);check($expected['user_charge_points']>0&&$expected['user_charge_points']<balance(),'Fixture needs a priced model within local wallet');
  $params=['content'=>'离线计费验收','model_selection'=>$selection,'source_app_code'=>'aigc_llm','business_table'=>'aigc_llm_agent_run','business_id'=>0,'_disable_model_fallback'=>true,'_disable_transient_retry'=>true,'_agent_tool_history'=>true];
+ foreach(['edit','limit','cancel','lease'] as $scenario)fixture(function()use($params,$selection,$scenario){
+  $id=(int)E::submit(1,1,['request_id'=>'admit-fixture-'.bin2hex(random_bytes(10)),'content'=>'准备一份活动方案',
+     'task_client'=>'pc-v2','preferences'=>['mode'=>'ask','models'=>['text'=>$selection]]])['id'];
+  $run=S::run(1,1,$id);
+  $prefs=['_task_mode'=>'pilot','_guide_v2'=>true,'_decision_version'=>14]+S::json($run['preferences']);
+  if($scenario==='limit')$prefs['_pilot_limit']=1000;
+  $claim=static fn()=>['status'=>'running','lease_until'=>time()+180,'lease_token'=>bin2hex(random_bytes(16))];
+  S::update($run,$claim()+['preferences'=>S::encode($prefs)]);
+  $run=S::run(1,1,$id);
+  $change=in_array($scenario,['edit','limit'],true);
+  if($change) \app\common\service\app\aigc_llm\agent\AgentGuidance::request(1,1,[
+      'run_id'=>$id,'session_id'=>$run['session_id'],'request_id'=>'admission-correction-1','content'=>'改到周日']);
+  else S::update($run,$scenario==='cancel'?['cancel_requested'=>1]:['lease_until'=>time()-1]);
+  $count=AiConsumptionLog::count();$tasks=AiAppTask::count();$before=balance();
+  $reserved=static fn()=>S::owner('event',1,1)->where(['run_id'=>$id,'event_type'=>'task.reserved'])->count();
+  $call=static fn($r)=>\app\common\service\app\aigc_llm\agent\AgentTextAdmission::generate($r,
+      ['business_id'=>$id,'content'=>$r['content']]+$params);
+  try{$call($run);throw new RuntimeException('obsolete call admitted');}
+  catch(\app\common\service\app\aigc_llm\agent\AgentPlanRequeued $e){check($change,'unexpected handoff');}
+  catch(\InvalidArgumentException $e){check(!$change&&str_contains($e->getMessage(),'执行状态已变化'),'unexpected rejection');}
+  check(F::$calls===0&&AiConsumptionLog::count()===$count&&AiAppTask::count()===$tasks&&balance()===$before&&!$reserved(),
+      'admission created a receipt, provider call or budget slot for superseded work');
+  if($change){
+    $next=S::run(1,1,$id);
+    check($next['status']==='queued'&&str_ends_with($next['content'],'改到周日'),'correction rolled back with old charge');
+    S::update($next,$claim());
+    $call(S::run(1,1,$id));
+    check(F::$calls===1&&AiConsumptionLog::count()===$count+1&&$reserved()===($scenario==='limit'?1:0),
+        'replacement could not consume exactly one attempt');
+  }
+ });
+ echo "PASS pre-admission correction, cancellation and expired lease create zero obsolete tasks or charges\n";
  foreach(['reconnect','offline','correct','cancel','timeout'] as $scenario)fixture(function()use($params,$selection,$scenario,$expected){
   $id=(int)E::submit(1,1,['request_id'=>'connect-fixture-'.bin2hex(random_bytes(10)),'content'=>'先讨论活动方案',
       'task_client'=>'pc-v2','presentation_client'=>'pc-v1','preferences'=>['mode'=>'ask','models'=>['text'=>$selection]]])['id'];
