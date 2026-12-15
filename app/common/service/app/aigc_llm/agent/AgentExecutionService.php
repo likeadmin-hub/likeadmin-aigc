@@ -286,7 +286,8 @@ final class AgentExecutionService
             if ($run['status']==='needs_review'&&$run['phase']==='chat'&&!$steps&&!empty($charges['pending'])&&
                 empty($preferences['_presentation_v1'])&&empty($preferences['_sequence'])&&!array_filter($out['readings'],static fn($reading)=>$reading['status']!=='completed')
                 &&!array_filter(array_column($out['stages'],'artifact_ids'))) {
-                $out['text_review']=['answer'=>''];
+                $answer=count($out['stages'])===1?AgentDecisionReceipt::reviewText($run,$charges):null;
+                $out['text_review']=$answer===null?['answer'=>'']:['answer'=>$answer,'complete'=>true];
             }
             if (AgentPilot::active($preferences)&&$run['status']==='success'&&!$steps) {
                 $issue=AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$id,'event_type'=>'plan.unsupported'])->value('payload');

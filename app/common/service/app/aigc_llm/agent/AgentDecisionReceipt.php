@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\TaskCharges;
+use app\common\service\agent\{AgentPilot,DecisionTools,RecoveryPoint,TaskCharges,TurnDecision};
 use think\facade\Db;
 
 /**
@@ -43,6 +43,33 @@ final class AgentDecisionReceipt
         return self::verified($run,$data,$ledger);
     }
 
+    /** Display only. A failed settlement cannot be replayed as a decision,
+     * supply tool arguments, update the conversation or authorize a retry. */
+    public static function reviewText(array $run,array $charges): ?string
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        if (!AgentPilot::creative($prefs)||($prefs['_decision_channel']??'')!=='native'
+            ||$run['status']!=='needs_review'||$run['phase']!=='chat'||!empty($run['cancel_requested'])
+            ||$charges['calls']!==1||$charges['pending']!==1||!empty($prefs['_sequence'])
+            ||!empty($prefs['_long_reads'])||!empty($prefs['_guide_version'])||AgentStore::json($run['attachments'])) return null;
+        try {
+            $point=AgentStore::json(AgentStore::owner('event',(int)$run['tenant_id'],(int)$run['user_id'])
+                ->where(['run_id'=>$run['id'],'event_type'=>'checkpoint.saved'])->order('id','desc')->value('payload'));
+            $id=$point['data']['id']??null;
+            if (($point['kind']??null)!=='response'||($point['scope']??null)!==RecoveryPoint::scope($run)
+                ||!is_string($id)||!preg_match('/^[a-f0-9]{32}$/D',$id)||!empty(AgentGuidance::view($run)['guide_pending'])) return null;
+            $match=self::matchingReceipt($run,$id,'settlement_failed');
+            if (!$match) return null;
+            $result=$match['result'];
+            if (!empty($result['tool_calls'])||!in_array($result['finish_reason']??null,['stop','completed','end_turn','stop_sequence'],true)) return null;
+            $answer=(new DecisionTools())->decode(new TurnDecision([]),$result)['text'];
+            return str_starts_with($answer,(string)$run['reply']) ? $answer : null;
+        } catch (\Throwable) {
+            // Expired, invalid or inaccessible evidence leaves the stored preview intact.
+            return null;
+        }
+    }
+
     private static function verified(array $run,array $data,array $ledger): ?array
     {
         $tenant=(int)$run['tenant_id'];
@@ -61,6 +88,21 @@ final class AgentDecisionReceipt
             $floor=(int)($prefs['_sequence'][$kind.'_floor']??0);
             if (AgentStore::owner($kind,$tenant,$user)->where('run_id',$run['id'])->where('id','>',$floor)->value('id')) return null;
         }
+        $match=self::matchingReceipt($run,$id,'settled');
+        if (!$match) return null;
+        $log=$match['log'];
+        $usage=AgentStore::json($log['usage_snapshot']);
+        unset($usage['settlement_basis']);
+        return $match['result']+['consumption_id'=>(int)$log['id'],'usage'=>$usage,'billing'=>[
+            'billing_status'=>'settled','tenant_cost_points'=>(float)$log['actual_tenant_cost'],
+            'user_charge_points'=>(float)$log['actual_user_price']
+        ]+array_intersect_key($usage,array_flip(['prompt_tokens','completion_tokens']))];
+    }
+
+    private static function matchingReceipt(array $run,string $id,string $billingStatus): ?array
+    {
+        $tenant=(int)$run['tenant_id'];
+        $user=(int)$run['user_id'];
         $owner=['tenant_id'=>$tenant,'user_id'=>$user];
         $task=Db::name('ai_app_task')->where($owner+['business_table'=>'aigc_llm_agent_run','business_id'=>$run['id']])
             ->order('id','desc')->field('id,app_code,action_code,status,request_summary')->find();
@@ -72,20 +114,14 @@ final class AgentDecisionReceipt
         if (count($logs)!==1) return null;
         $log=$logs[0];
         if ($log['app_code']!==$task['app_code']||$log['action_code']!==$task['action_code']
-            ||$log['billing_status']!=='settled'||$log['run_status']!=='success'
+            ||$log['billing_status']!==$billingStatus||$log['run_status']!=='success'
             ||(AgentStore::json($log['request_summary'])['agent_decision_id']??null)!==$id) return null;
         $receipt=AgentTextReceipt::read($tenant,$user,(int)$log['id']);
         if (($receipt['complete']??null)!==true||($receipt['decision_id']??null)!==$id
             ||!empty($receipt['reading_source'])||$receipt['run_id']!==(int)$run['id']) return null;
 
-        $usage=AgentStore::json($log['usage_snapshot']);
-        unset($usage['settlement_basis']);
         // The encrypted evidence can contain non-user output. Only expose
         // the same visible channels the decision decoder would have seen.
-        return array_intersect_key($receipt['result'],array_flip(['content','content_source','tool_calls','finish_reason']))
-            +['consumption_id'=>(int)$log['id'],'usage'=>$usage,'billing'=>[
-                'billing_status'=>'settled','tenant_cost_points'=>(float)$log['actual_tenant_cost'],
-                'user_charge_points'=>(float)$log['actual_user_price']
-            ]+array_intersect_key($usage,array_flip(['prompt_tokens','completion_tokens']))];
+        return ['log'=>$log,'result'=>array_intersect_key($receipt['result'],array_flip(['content','content_source','tool_calls','finish_reason']))];
     }
 }

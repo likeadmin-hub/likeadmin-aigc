@@ -59,6 +59,9 @@ namespace app\common\service\power {
    return true;
   }
   $chunks=[['id'=>'fixture-request','choices'=>[['delta'=>['content'=>'可信正文，已保留。']]]]];
+  if(BillingTransportFixture::$mode==='split_review'){
+   $chunks[]=['choices'=>[['delta'=>['content'=>'最后一句。'],'finish_reason'=>'stop']]];
+  }
   if(!in_array(BillingTransportFixture::$mode,['no_usage','partial_usage'],true))$chunks[]=['choices'=>[],'usage'=>['prompt_tokens'=>BillingTransportFixture::$tokens,'completion_tokens'=>BillingTransportFixture::$tokens,'total_tokens'=>2*BillingTransportFixture::$tokens]];
   foreach($chunks as $chunk)$write($handle,'data: '.json_encode($chunk,JSON_UNESCAPED_UNICODE)."\n\n");
   if(BillingTransportFixture::$mode==='partial_usage')$write($handle,'data: '.json_encode(['choices'=>[],'usage'=>['prompt_tokens'=>BillingTransportFixture::$tokens,'total_tokens'=>2*BillingTransportFixture::$tokens]])."\n\n");
@@ -266,6 +269,27 @@ namespace {
   check($view['status']==='needs_review'&&$view['reply']==='可信正文，已保留。','Agent lost the known reply or offered an unsafe retry');
   check(str_contains($view['error'],'费用结算待核对'),'Agent review reason missing');
   check(E::tick(1,$id)===0&&F::$calls===1,'Worker replayed pending billing');
+ });
+ fixture(function()use($selection){
+  $config=config('agent_engine');
+  \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>17],'agent_engine');
+  try{
+   $view=E::submit(1,1,['request_id'=>'billing-review-'.bin2hex(random_bytes(10)),'content'=>'只要文字，不调用工具，写两句门店文案',
+    'task_client'=>'pc-v2','preferences'=>['mode'=>'ask','models'=>['text'=>$selection]]]);
+   $id=(int)$view['id'];
+   F::$mode='split_review';
+   F::$beforeResponse=static fn()=>UserPointService::consume(1,balance(),'fixture-split-depletion','Rollback-only fixture');
+   E::tick(1,$id);
+   $view=E::detail(1,1,$id);
+   check($view['status']==='needs_review'&&($view['text_review']['complete']??false)
+    &&$view['text_review']['answer']==='可信正文，已保留。最后一句。','Missing complete review text');
+   $run=S::run(1,1,$id);
+   $charges=$view['task']['charges'];
+   foreach([['user_id'=>2],['content'=>'changed'],['reply'=>'different'],['cancel_requested'=>1]] as $diff){
+    check(\app\common\service\app\aigc_llm\agent\AgentDecisionReceipt::reviewText($diff+$run,$charges)===null,'Unmatched text shown');
+   }
+   check($charges['pending']===1&&!$view['steps']&&E::tick(1,$id)===0&&F::$calls===1,'Review changed the ledger or repeated generation');
+  }finally{\think\facade\Config::set($config,'agent_engine');}
  });
  foreach(['tenant','user'] as $side)fixture(function()use($params,$side){
   Db::name($side)->where('id',1)->update([$side==='tenant'?'point_balance':'user_money'=>0]);$before=AiConsumptionLog::count();
