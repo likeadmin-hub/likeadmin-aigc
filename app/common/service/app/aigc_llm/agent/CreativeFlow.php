@@ -34,11 +34,9 @@ final class CreativeFlow
         foreach ($clauses as $clause) {
             $part=trim($clause);
             $tool=$requested[count($matches)]??'';
-            if (!isset(CreativeAccess::TARGETS[$tool])) break;
-            if (CreativeAccess::asksForWriting($part)) continue;
-            $target=CreativeAccess::TARGETS[$tool];
-            $action='生成|制作|创作|导出|保存|写一份|做成|做个|做一|转成|制成|generate\b|create\b|render\b|make\b|export\b';
-            if (!preg_match('/^(?:请|帮我|给我|直接|立即|现在|先|再|然后|并且|并|最后|同时|接着|继续|please\s+|then\s+|and\s+|\h)*(?:(?:用|基于|根据|把|为|将|按).{1,30}?)?(?:'.$action.').{0,50}?(?:'.$target.')(?!脚本|文案|分镜|方案|描述|创意|提示词)/iu',$part)) continue;
+            if ($tool==='') break;
+            if (!CreativeAccess::executionClause($part)) continue;
+            if (!CreativeAccess::executionClause($part,$tool)) return [];
             $matches[]=$part;
         }
         return count(array_unique($matches))===count($requested)?$matches:[];

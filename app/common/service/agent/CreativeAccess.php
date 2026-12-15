@@ -68,44 +68,21 @@ final class CreativeAccess
         // A price condition, pending approval or hold applies to the whole
         // request, even when only the first imperative was cited by the model.
         if (preg_match('/预算|报(?:个|一下)?价|估价|(?:费用|花费|成本|算力|消耗|扣费).{0,10}(?:上限|最多|以内|超过|控制|限制|低于|多少)|(?:不超|最多|上限|低于|以内).{0,10}(?:元|点|算力)|(?:先|再)?等等|等.{0,12}(?:同意|确认|审核|批准|通过|点头)|(?:不|不要|别|禁止|暂缓).{0,8}(?:操作|下单|付款|开工|动手)|\b(?:budget|quote|wait|hold off|at most)\b/iu',$text)) return true;
+        if (preg_match('/或者|还是|任选|二选一|择一|可选|或是|(?:图|报|片|字|乐|频|面|画|档)或|(?:先|只|仅).{0,8}(?:草稿|方向|报价|预览|计划)|限额|封顶|控制在|最多.{0,12}(?:点|算力|元)|\b(?:or|instead|maybe|hold|draft|only if|not yet|no spend)\b/iu',$text)) return true;
         return self::needsQuoteReview($text) || (bool)preg_match(
             '/[?？]|(?:不要|不得|禁止|不用|先别|暂不|别|无需|请勿|不必|不想|不许|不准|不再|不)(?:.{0,12})(?:扣|收费|花费|付费|提交|执行|生成|制作|出图|创建|调用|渲染|发布|消耗|做)|先.{0,12}(?:看|方案|方向|选项|确认|预览|估价|报价)|(?:只|仅).{0,10}(?:看|方案|预览|草案|文字)|(?:确认|同意|审核|批准).{0,8}(?:再|后)|等我|如果|假如|假设|讨论|考虑|能否|除非|示例|举例|解释|怎么做|如何做|待定|先别|暂停|不做|请勿|取消|再决定|先不|想了解|多少钱|估算费用|估算成本|费用估算|先问|(?:只|仅).{0,12}(?:思路|想法|建议)|要花多少|要扣多少|需要多少算力|能不能|可以吗|要不要|(?:do not|don\x27t|never|without|preview|before|unless|if|could|would|can you|no charge)\b/iu',
             self::limits($text)
         );
     }
 
-    public const TARGETS=[
-        'aigc_image'=>'海报|主视觉|宣传图|产品图|商品图|配图|插画|图片|封面|图像|poster|image',
-        'aigc_video'=>'宣传片|短片|视频|video',
-        'aigc_music'=>'音乐|配乐|歌曲|music|song',
-        'document'=>'文档|word|docx',
-    ];
-
-    /** A request for poster copy or a video script names the subject of the
-     * writing, not a media order. Apply this to follow-up stages as well. */
-    public static function asksForWriting(string $part): bool
-    {
-        return (bool)preg_match('/(?:文案|提示词|脚本|分镜|解说词|旁白|台词|标题|大纲|方案|设计思路|教程|描述|prompt|script|copy|storyboard)(?:吧|即可|就好)?\h*$/iu',$part);
-    }
-
+    /** Every automatic effect needs a positively identified object.
+     * Unknown, generic and compound instructions stay reviewable drafts. */
     public static function executionClause(string $citation,string $tool=''): bool
     {
         if (self::requiresReview($citation)) return false;
-        // Colloquial requests must name a concrete output of the proposed tool.
-        // A method name, a question or a request for a script cannot satisfy this.
-        $part=self::clauses($citation)[0]??'';
-        if (self::asksForWriting($part)) return false;
-        $casual=preg_match('/^(?:请|帮我|给我|麻烦|现在|直接|\h)*做(?:一|个)/u',$part);
-        if ($casual && preg_match('/不|别|文案|方案|脚本|分镜|提示词|描述|建议|可以|吗|教程|预算|估价|报价|或者|草案|预览|仅|只要/u',$part)) return false;
-        $targetCode='';
-        foreach (self::TARGETS as $code=>$target) {
-            if (preg_match('/(?:'.$target.')\h*$/iu',$part)) { $targetCode=$code;break; }
-        }
-        if ($tool!==''&&$targetCode!==''&&$tool!==$targetCode) return false;
-        if ($casual) return $targetCode!=='';
-        return (bool)preg_match(
-            '/^(?:请|帮我|给我|麻烦|你|就|按(?:这个|当前|原|上述)方案|现在|立即|直接|\h)*(?:生成|出图|制作|创建|提交|执行|渲染)|^(?:please\s+)?(?:generate|render|create|submit|make)\b/iu',
-            trim($citation)
-        );
+        $order=CreativeBrief::order(self::clauses($citation)[0]??'');
+        if (!$order || !in_array($order['tool'],['aigc_image','aigc_video','aigc_music','document','speech_synthesis','aigc_fitting'],true)) return false;
+        if ($order['count']<1 || ($order['tool']!=='aigc_image' && $order['count']!==1)) return false;
+        return $tool==='' || $tool===$order['tool'];
     }
 }

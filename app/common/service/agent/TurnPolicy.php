@@ -49,8 +49,15 @@ final class TurnPolicy
         $quote=preg_replace('/[。！？；，,;!?]+$/u','',trim($citation));
         if ($quote==='' || (!TurnInput::containsClause($text,$quote)
             && !in_array($quote,CreativeAccess::clauses($text),true))) return false;
-        if ($this->stage!=='') return $quote===$this->stageClause && ($tool===''||$this->stage===$tool);
-        return CreativeAccess::executionClause($quote,$tool);
+        if ($this->stage!=='') return $quote===$this->stageClause && ($tool===''||$this->stage===$tool)
+            && CreativeAccess::executionClause($quote,$this->stage);
+        // Do not let a model skip the first requested artifact and spend
+        // on a dependent stage by citing a later, otherwise valid clause.
+        if (!CreativeAccess::executionClause($quote,$tool)) return false;
+        foreach (CreativeAccess::clauses($text) as $part) {
+            if (CreativeAccess::executionClause($part)) return $part===(CreativeAccess::clauses($quote)[0]??'');
+        }
+        return false;
     }
 
     /** A recovered intent has not crossed the durable admission boundary. */

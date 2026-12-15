@@ -1416,7 +1416,7 @@ final class AgentExecutionService
                     if (AgentPilot::active($preferences)) {
                         $p['parameters']=AgentMediaOptions::validate($native,$schema,AgentMediaOptions::reconcile($fixed,(array)$p['parameters']));
                     }
-                    return self::propose($run,['tool_code'=>$code]+$p);
+                    return self::propose($run,['tool_code'=>$code]+$p,[],true);
                 },2)];
         }
         if ($policy?->readOnly??((!empty($preferences['_ppt_client'])||AgentPilot::active($preferences))&&AgentTurn::inquiry($run['content']))) {

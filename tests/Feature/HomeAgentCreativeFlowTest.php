@@ -136,6 +136,45 @@ flowCheck(AgentMediaOptions::matchesRequest('aigc_image','早上9:30开门，做
 flowCheck(!AgentMediaOptions::matchesRequest('aigc_image','按原图做两张封面',['quantity'=>1]),'ignored reference quantity');
 echo "PASS skill commands, ordinary phrasing, per-tool consent, negative requests and staged specifications\n";
 
+// Use the full current utterance and every possible citation. A source,
+// purpose, vague package or request for writing cannot authorize a job.
+foreach ([
+    '请生成一张产品海报用于社媒'=>'aigc_image',
+    '请制作一张视频封面'=>'aigc_image',
+    '请生成一张海报用于视频宣传'=>'aigc_image',
+    '请用原海报制作一条视频'=>'aigc_video',
+    '请为海报制作一首背景音乐'=>'aigc_music',
+    '请生成一张海报，再用海报制作5秒视频'=>'aigc_image',
+    'Create a poster for social media'=>'aigc_image',
+    'Generate a video using the image'=>'aigc_video',
+    '请生成一套新品上市物料'=>null,
+    '请生成一张海报文案用于投放'=>null,
+    '请生成产品视频的脚本用于短剧'=>null,
+    '请生成一张产品海报的提示词发到群里'=>null,
+    '请生成一张海报或者一段视频'=>null,
+    '请生成一张图或视频'=>null,
+    '请生成一个视频，预算最多 2 点'=>null,
+    '请制作两条广告视频'=>null,
+    '我们正在讨论，请生成一张海报'=>null,
+    '请生成一份海报制作教程'=>null,
+    'Generate a poster or video'=>null,
+    'Create a script for a video'=>null,
+    '请用参考图生成一套推广建议'=>null,
+] as $text=>$expected) {
+    $gate=AgentDialogueDecision::policy(['content'=>$text,'preferences'=>$pilot]+$run,$pilot,false);
+    foreach (['aigc_image','aigc_video','aigc_music','speech_synthesis','forged'] as $code) {
+        $granted=array_filter([$text,...CreativeAccess::clauses($text)],static fn($part)=>$gate->authorized($part,$code));
+        flowCheck((bool)$granted===($code===$expected),"Unexpected $code approval for $text");
+    }
+}
+foreach ([
+    ['请制作海报',2,false],['请生成一张海报',2,false],['请生成两张插画',2,true],
+    ['请生成两幅插画',1,false],['请用三张参考图制作海报',3,false],
+] as [$brief,$n,$ok]) {
+    flowCheck(AgentMediaOptions::matchesRequest('aigc_image',$brief,['quantity'=>$n])===$ok,'batch authority '.$brief);
+}
+echo "PASS explicit target, source vs output, purpose, writing, dependent stage and quantity\n";
+
 // Original linear plan. After #1 is delivered, ask for a different #2 and
 // reuse both #1 and #2 in the new #3, preserving the immutable receipts.
 $next=TaskPlanner::advance(['receipts'=>[]]+$state,[71]);

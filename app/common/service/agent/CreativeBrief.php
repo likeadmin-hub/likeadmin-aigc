@@ -1,0 +1,80 @@
+<?php
+declare(strict_types=1);
+
+namespace app\common\service\agent;
+
+/**
+ * Evidence in the user's own words. The same concrete outputs are used for
+ * planning and checking receipts. Recognition alone never permits a tool call.
+ */
+final class CreativeBrief
+{
+    // Kind, producing tool, user-facing noun and recognizable object.
+    private const OUTPUTS=[
+        'logo'=>['aigc_image','标志','\blogo\b|logo|标志|标识图'],
+        'poster'=>['aigc_image','海报','海报|主视觉|\bposters?\b'],
+        'cover'=>['aigc_image','封面','封面|\bcovers?\b'],
+        'image'=>['aigc_image','图片','宣传图|产品图|商品图|配图|插画|插图|图片|图像|首帧图|效果图|写真|\bimages?\b'],
+        'video'=>['aigc_video','视频','宣传片|短片|视频|\bvideos?\b'],
+        'music'=>['aigc_music','音乐','音乐|配乐|歌曲|\bmusic\b|\bsongs?\b'],
+        'document'=>['document','文档','文档|word|docx'],
+        'slides'=>['presentation','幻灯片','幻灯片|演示文稿|pptx?|\bslide deck\b'],
+        'speech'=>['speech_synthesis','配音','语音|配音|朗读音频'],
+        'fitting'=>['aigc_fitting','试衣图','试衣图|试穿图'],
+        'copy'=>['text','文案','文案|宣传语|广告语|社交帖|\bcopy\b'],
+        'script'=>['text','脚本','脚本|分镜|剧本|\bscript\b|\bstoryboard\b'],
+        'name'=>['text','品牌名','品牌名(?:称|字)?|店名|名字|名称|\bbrand name\b'],
+    ];
+
+    public static function describe(string $kind): ?array
+    {
+        if (!isset(self::OUTPUTS[$kind])) return null;
+        [$tool,$label]=self::OUTPUTS[$kind];
+        return compact('tool','label');
+    }
+
+    /** Identify the object of a direct command. A reference before the
+     * verb and a channel of use after the object are not additional orders. */
+    public static function order(string $clause): ?array
+    {
+        $part=trim($clause);
+        if ($part==='' || mb_strlen($part)>400) return null;
+        $part=preg_replace('/^(?:(?:请|帮我|给我|麻烦|你|就|按(?:这个|当前|原|上述)方案|现在|立即|直接|先|再|然后|并且|并|最后|同时|接着|继续|另外|另|还要|please\h+|then\h+|and\h+|\h)++)/iu','',$part);
+        $action='生成|出图|制作|创建|提交|执行|渲染|创作|导出|保存|做成|做|转成|制成|设计|画|写|取|起|想|拟|(?:generate|render|create|submit|make|export|write|design)\b';
+        if (!preg_match('/^(?:(?:用|基于|根据|把|为|将|按|以).{1,48}?)?('.$action.')(.*)$/iuD',$part,$m)) return null;
+        $verb=$m[1];
+        $object=trim(preg_split('/用于|用来|用作|作为|发布到|投放到|投放在|发到|\h(?:for|using|based on|to post)\h/iu',$m[2],2)[0]);
+        // Even a clearly named artifact can be the subject of requested
+        // prose. Never convert the subject of the writing into a media order.
+        $object=preg_replace('/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|《[^》]*》/u',' ',$object);
+        if (preg_match('/教程|建议|提示词|思路|方案|方向|说明书|设计稿建议|攻略|描述|样例|例子|报价|预算|预览|指令|创意|大纲|是否|可否|或者|二选一|抑或|或是|选一个|任选|还是|(?:^|\h)(?:prompt|tips|suggestions?|ideas?|plan|or|either|vs|outline|instructions?)\b/iu',$object)) return null;
+        if (preg_match('/(?:配音|配乐|文案|脚本|音乐|视频|图片|海报)或/u',$object)) return null;
+        // A file explicitly containing copy remains a document, not a
+        // separate commission to write, render and deliver several files.
+        if (preg_match('/(?:文档|word|docx)(?:文件)?\h*$/iu',$object)) return self::item('document',$object);
+        if (preg_match('/(?:幻灯片|演示文稿|pptx?|slide deck)\h*$/iu',$object)) return self::item('slides',$object);
+        foreach (['script','copy','name'] as $key) {
+            if (preg_match('/(?:'.self::OUTPUTS[$key][2].')/iu',$object)) return self::item($key,$object);
+        }
+        if (preg_match('/^(?:写|取|起|想|拟|write)$/iuD',$verb)
+            ||preg_match('/解说词|旁白|台词|标题|文字|文稿|文案|广告词|歌词|简介|推荐|需求|模板|参考|示例|价格|费用|草案|草稿|预估|构思|分析|介绍|建议|指南|如何|怎样|怎么|可以|吗|[?？]|(?:不|别|勿|禁)(?!放文字|放水印)/u',$object)) return null;
+        // "Video cover" is a single image. Other compound objects are
+        // ambiguous and can only be offered for review.
+        $object=preg_replace('/(?:视频|短片|音乐|歌曲)(?:的)?封面/u','封面',$object);
+        $found=[];
+        foreach (self::OUTPUTS as $key=>[$tool,,$pattern]) {
+            if (preg_match('/(?:'.$pattern.')/iu',$object)) $found[$tool]=$key;
+        }
+        if (!$found && $verb==='出图') return self::item('image',$object);
+        return count($found)===1?self::item(reset($found),$object):null;
+    }
+
+    private static function item(string $kind,string $object): array
+    {
+        $count=1;
+        if (preg_match('/([0-9]+|[一二两三四五六七八九十])\h*(?:张|幅|支|个|条|篇|份|首|段|款|版|组)/u',$object,$m)) {
+            $count=(int)strtr($m[1],['一'=>'1','二'=>'2','两'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9','十'=>'10']);
+        }
+        return compact('kind','count')+self::describe($kind);
+    }
+}

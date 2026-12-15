@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\TurnInput;
+use app\common\service\agent\{CreativeAccess,CreativeBrief,TurnInput};
 use InvalidArgumentException;
 
 /** Project the selected channel's actual options onto a single, reviewable proposal. */
@@ -95,7 +95,7 @@ final class AgentMediaOptions
         if (preg_match_all($video?'/(?<![\d.])(\d{3,4}p)\b/i':'/(?<![\d.])(\d{1,2}k)\b/i',$clause,$values)) {
             foreach ($values[1] as $v) if (strcasecmp($v,(string)($params[$quality]??''))!==0) return false;
         }
-        $units=$video?'秒|[sS](?![a-zA-Z])':'张';
+        $units=$video?'秒|[sS](?![a-zA-Z])':'张|幅|款';
         $number='[\d零一二两三四五六七八九十百]+';
         if (preg_match('/'.$number.'\h*[-~至到.]\h*'.$number.'\h*(?:'.$units.')/u',$clause)) return false;
         if (preg_match_all('/('.$number.')\h*(?:'.$units.')/u',$clause,$values)) {
@@ -103,6 +103,19 @@ final class AgentMediaOptions
                 $value=self::number($word);
                 if ($value<1 || ($video?(int)($params['duration']??0):(int)($params['quantity']??1))!==$value) return false;
             }
+        }
+        // A model default or a previous turn may request a batch. There
+        // must be evidence for that quantity in this stage's output, not
+        // merely in a reference such as "用三张原图生成海报".
+        $quantity=(int)($params['quantity']??1);
+        if ($quantity<1 || ($video && $quantity!==1)) return false;
+        if ($quantity>1) {
+            $counts=[];
+            foreach (CreativeAccess::clauses($clause) as $part) {
+                $order=CreativeBrief::order($part);
+                if (($order['tool']??null)===$code) $counts[]=$order['count'];
+            }
+            if ($counts!==[$quantity]) return false;
         }
         foreach (self::requested($code,$clause) as $key=>$value) {
             if (strcasecmp((string)$value,(string)($params[$key]??($key==='quantity'?1:'')))!==0) return false;
