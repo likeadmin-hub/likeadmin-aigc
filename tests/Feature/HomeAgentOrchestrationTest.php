@@ -92,6 +92,8 @@ foreach ([
     '选 B。现在只做一张 3:4 的竖版主视觉海报，沿用刚才说的书签和亲子共读方向，标题“把周末折进书里”。先给可确认的制作方案，等我确认再生成。',
     '选 B。先只要一张海报，视频之后再说。等我确认再生成。',
     '本轮仅生成一张图，参考之前的宣传片。等我确认后再生成。',
+    'Only create one poster. After I confirm.',
+    '本轮只做一张海报，宣传片下次再考虑，等我确认后再生成。',
     'Only create one poster. Wait for me. After I confirm.'
 ] as $limited) {
     $targets=CreativeDelivery::targets($limited,true);

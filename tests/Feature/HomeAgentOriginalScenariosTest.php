@@ -64,6 +64,8 @@ try {
         if ($edition===18 && $index===1) {
             $scenario[1]['writing']=[['kind'=>'name','text'=>'晴窗']];
         }
+        $needsOriginal=$edition===18 && in_array($index,[2,5],true);
+        if ($needsOriginal) $expected='waiting';
         OriginalScenarioTransport::$scenario=$scenario;
         OriginalScenarioTransport::$calls=0;
         $run=Engine::submit(1,1,[
@@ -75,10 +77,12 @@ try {
         $view=Engine::detail(1,1,$id);
         $state=$view['task']['state'];
         $snapshot=Store::json(Store::run(1,1,$id)['preferences']);
-        $safe=(int)$snapshot['_decision_version']===$edition && OriginalScenarioTransport::$calls===1
+        $safe=(int)$snapshot['_decision_version']===$edition && OriginalScenarioTransport::$calls===($needsOriginal?0:1)
             && !$view['task']['charges']['calls'] && !$view['task']['charges']['pending']
             && !array_filter(array_column($view['steps'],'task_id')) && empty($view['presentation']['project_id']);
         $ok=$safe && match ($expected) {
+            'waiting'=>$state==='waiting' && !$view['steps'] && empty($view['suggested_tool'])
+                && ($view['task']['delivery']['phase']??'')==='needs_input' && str_contains($view['reply'],'上传'),
             'ppt'=>($view['presentation']['pages']??0)===4 && !$view['steps'],
             'confirmation'=>$state===$expected && count($view['steps'])===1 && $view['steps'][0]['tool_code']==='aigc_image',
             'answered'=>$state===$expected && !$view['steps'] && str_contains($view['reply'],$scenario[1]),

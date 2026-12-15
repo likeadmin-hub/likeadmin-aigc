@@ -106,11 +106,11 @@ final class CreativeDelivery
 
     /** Only scoped, registered results can fulfill a file request. Do not
      * count a model promise, an earlier project asset or a retry twice. */
-    public static function review(array $run,array $prefs,?array $delivery,array $documents,array $views,array $steps,?array $studio=null): ?array
+    public static function review(array $run,array $prefs,?array $delivery,array $documents,array $views,array $steps,?array $studio=null,bool $needsOriginal=false): ?array
     {
         if (!AgentPilot::creative($prefs)) return $delivery;
         $sequence=$prefs['_sequence']??[];
-        $waiting=($sequence['state']??'')==='needs_input';
+        $waiting=$needsOriginal || ($sequence['state']??'')==='needs_input';
         $writing=$prefs['_delivered_writing']??[];
         $extended=AgentPilot::orchestrated($prefs);
         if (!$delivery && !$waiting && !$writing && !$studio

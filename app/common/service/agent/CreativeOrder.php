@@ -115,6 +115,12 @@ final class CreativeOrder
                     $carry=false;
                     continue;
                 }
+                // A noun deferred to another turn cannot inherit the last
+                // order's verb (e.g. "poster now, video some other time").
+                if (preg_match('/(?:之后|以后|下次|稍后|改天|后面|回头|过几天)(?:再说|再议|再考虑|再决定|再安排|再处理)|先(?:搁置|缓一缓|放一放)|暂缓|暂不(?:考虑|安排|制作)|\b(?:some other time|defer for now)\b/iu',$part)) {
+                    $carry=false;
+                    continue;
+                }
                 // Narrowing an earlier campaign is a new scope. Normalize
                 // "only" here, never in order() or the execution citation.
                 $narrow=self::stripRestriction($part);

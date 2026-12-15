@@ -321,11 +321,17 @@ final class AgentExecutionService
             }
             $adapter=self::taskAdapter($run,(bool)$steps);
             // A read of a source is not authorization to include its bills in this turn.
+            $needsOriginal=false;
+            if (AgentPilot::active($preferences)&&$run['status']==='success'&&!$steps) {
+                $issue=AgentStore::json(AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$id,'event_type'=>'plan.unsupported'])->value('payload'));
+                $needsOriginal=AgentPilot::orchestrated($preferences) && ($issue['reason']??'')==='select_original';
+                if (!$needsOriginal && !empty($issue['tool'])) $out['suggested_tool']=$issue['tool'];
+            }
             $charges=$delivery=null;
             if (AgentPilot::active($preferences)&&!$adapter) {
                 $links=AgentToolDelivery::links($run,$steps);
                 $delivery=AgentToolDelivery::snapshot($documents,$out['steps'],$steps);
-                $delivery=CreativeDelivery::review($run,$preferences,$delivery,$documents,$out['steps'],$steps);
+                $delivery=CreativeDelivery::review($run,$preferences,$delivery,$documents,$out['steps'],$steps,needsOriginal:$needsOriginal);
                 $image=AgentImageResult::fromSteps($run,$out['steps'],$steps);
                 if ($image) {
                     $out['image_result']=$image;
@@ -341,11 +347,6 @@ final class AgentExecutionService
                 &&!array_filter(array_column($out['stages'],'artifact_ids'))) {
                 $answer=count($out['stages'])===1?AgentDecisionReceipt::reviewText($run,$charges):null;
                 $out['text_review']=$answer===null?['answer'=>'']:['answer'=>$answer,'complete'=>true];
-            }
-            if (AgentPilot::active($preferences)&&$run['status']==='success'&&!$steps) {
-                $issue=AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$id,'event_type'=>'plan.unsupported'])->value('payload');
-                $redirect=AgentStore::json($issue)['tool']??'';
-                if ($redirect!=='') $out['suggested_tool']=$redirect;
             }
             if ($adapter) {
                 try {
