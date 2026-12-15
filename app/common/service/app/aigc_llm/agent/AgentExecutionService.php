@@ -1051,6 +1051,26 @@ final class AgentExecutionService
         $preferences=AgentStore::json($run['preferences']);
         $stageText=AgentReplyService::begin($run);$floor=(int)(AgentSequenceService::state($run)['step_floor']??0);
         $context=AgentContextService::build($run);
+        if (!$floor && $query===null && AgentPilot::orchestrated($preferences)) {
+            $reference=CreativeImageReference::resolve($run,$preferences,$context);
+            if (isset($reference['reason'])) {
+                self::finishBlocked($run,['tool'=>'aigc_image','reason'=>$reference['reason']],$reference['reply']);
+                return;
+            }
+            if (isset($reference['input'])) {
+                // build() can have frozen a new topic focus. Preserve it and
+                // lock the exact source before creating a recoverable request.
+                $run=self::checkpoint($run);
+                $preferences=AgentStore::json($run['preferences']);
+                if (isset($preferences['_image_input']) && $preferences['_image_input']!==$reference['input']) {
+                    throw new \InvalidArgumentException('原图已变更，请重新选择。');
+                }
+                $preferences['_image_input']=$reference['input'];
+                $run['preferences']=AgentStore::encode($preferences);
+                if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
+                AgentStore::update($run,['preferences'=>$run['preferences']]);
+            }
+        }
         AgentStore::event($run,'context.prepared',['recent_messages'=>count($context['recent']),'summary_requests'=>count($context['summary']['requests']??[]),'focused_assets'=>count($context['focus_assets'])]);
         $sequence=AgentSequenceService::state($run);
         $visualAssets=!empty($sequence['active'])?AgentSequenceService::outputs($run):$context['focus_assets'];

@@ -25,6 +25,18 @@ final class OfflineProjectTransport
     public static function generate(array $run,array $params,...$tail): array
     {
         self::$messages[]=Store::encode($params['messages']);
+        if (str_contains($run['content'],'标志仅作参考图')||str_contains($run['content'],'把刚才那张图改成竖版')) {
+            $names=array_column(array_column($params['tools']??[],'function'),'name');
+            projectCheck(str_contains($params['system_prompt'],'直接绑定给制图工具')
+                && !str_contains(Store::encode($params['messages']),'of_') && !str_contains(Store::encode($params['messages']),'image_url')
+                && !in_array('draft_aigc_video',$names,true),'unexpected image model context');
+            $args=['title'=>'开业海报','parameters'=>['prompt'=>'参考标志的纸船轮廓，深绿书屋开业海报。']];
+            if (isset($params['response_format'])) return ['content'=>Store::encode(['action'=>'draft','tool'=>'aigc_image']+$args)];
+            projectCheck(in_array('draft_aigc_image',$names,true),'missing draft '.implode(',',$names));
+            return ['content'=>'','finish_reason'=>'tool_calls','tool_calls'=>[
+                ['id'=>'preview','type'=>'function','function'=>['name'=>'draft_aigc_image','arguments'=>Store::encode($args)]]
+            ]];
+        }
         if (str_contains($run['content'],'招商 PPT')) {
             $args=['title'=>'招商说明','pages'=>4,'images'=>0,'approach'=>'依次介绍门店定位、品牌形象、开店计划和合作方式。'];
             if (isset($params['response_format'])) return ['content'=>Store::encode(['action'=>'proposal','tool'=>'presentation']+$args)];

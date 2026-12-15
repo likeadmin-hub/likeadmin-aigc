@@ -295,6 +295,19 @@ final class AgentContextService
     {
         return self::asset($run,$file)['asset'];
     }
+    /** Resolve through this topic, then check the source library as well.
+     * A URL, a deleted generation or a mere prior upload is not a receipt. */
+    public static function originalImage(array $run,string $file): int
+    {
+        $source=self::asset($run,$file);
+        $row=$source['artifact'];
+        if (!$row || $row['kind']!=='image' || (int)$row['run_id']>=(int)$run['id']
+            || !str_starts_with($source['asset']['mime']??'','image/')
+            || (AgentArtifactService::projectWork($row)['file_id']??'')!==$file) {
+            throw new \InvalidArgumentException('无法使用这张原图，请从作品里重新选择。');
+        }
+        return (int)$row['id'];
+    }
     public static function documentLimit(array $prefs): int
     {
         return (AgentDialogueDecision::unified($prefs)

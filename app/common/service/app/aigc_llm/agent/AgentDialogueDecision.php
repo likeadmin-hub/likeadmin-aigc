@@ -88,6 +88,16 @@ final class AgentDialogueDecision
     public static function prepare(array $run,array $prefs,array &$context,array $assets): bool
     {
         $topic=$prefs['_topic']??[];
+        if (isset($prefs['_image_input'])) {
+            $source=$prefs['_image_input'];
+            if (!self::supports($prefs) || !AgentPilot::orchestrated($prefs) || !empty($context['page_assets'])
+                || ($context['focus']['source']??'')!==$source['source'] || ($topic['decision']??'')==='clarify'
+                || count($assets)!==1 || ($assets[0]['file_id']??'')!==$source['file_id']
+                || !str_starts_with($assets[0]['mime']??'','image/')) {
+                throw new InvalidArgumentException('所选参考图已失效，请重新选择。');
+            }
+            return true;
+        }
         $saved=self::continuation($prefs);
         if ($saved) {
             $ids=$prefs['_sequence']['input_ids'];
@@ -195,7 +205,11 @@ TEXT;
         $creative=AgentPilot::creative($prefs);
         $skill=$creative&&!$turn?CreativeSkills::selected($run):null;
         $handoffs=$partialHistory&&!$active&&!($policy?->noTools)?['history']:[];
-        $general=!$turn&&!$readOnly&&!$active;
+        if (isset($prefs['_image_input'])) {
+            $offers=array_intersect_key($offers,['aigc_image'=>true]);
+            $handoffs=[];
+        }
+        $general=!$turn&&!$readOnly&&!$active&&empty($prefs['_image_input']);
         $proposals=[];
         if ($general&&(!$hasMaterials||CreativePresentationSources::allowsUploads($run))&&!$partialHistory&&$policy?->offers('presentation')
             &&isset($facts['available']['presentation'])) {
@@ -394,6 +408,9 @@ EDIT;
         $messages=self::messages($context,$this->input);
         $schemas=$this->functions?->schemas()??[];
         $instructions=$this->instructions;
+        if (isset($prefs['_image_input'])) {
+            $instructions.="\n用户选定的唯一原图由服务端直接绑定给制图工具。你无法查看图片，不要声称已看图，不要索要重传或输出文件引用。依据文字和本轮要求准备制图方案，明确告诉制图工具要保留原图的哪些内容。参考图重绘可能改变细节，不能承诺精确复制。";
+        }
         if (AgentPilot::creative($prefs) && isset($prefs['_pilot_limit'])) {
             // Count this before context fitting, hashing the recovery request and reserving its cost.
             $instructions.="\n本轮有输出限额。先给完整精简版，正文尽量在 350 字以内，逐项覆盖要求，检查末句完整。不复述问题，不附加推销或追问。只给文字方案时说明尚未提交制作，不声称有确认卡或整次对话免费。";

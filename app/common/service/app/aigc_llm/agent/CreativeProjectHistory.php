@@ -78,7 +78,7 @@ final class CreativeProjectHistory
         foreach ($state['receipts']??[] as $n=>$ids) {
             if (in_array($artifact,$ids,true)) { $stage=(int)$n; break; }
         }
-        $parents=[];
+        $parents=isset($prefs['_image_input']['artifact_id'])?[$prefs['_image_input']['artifact_id']]:[];
         if ($stage>1) {
             $steps=$state['completed']??[];
             if (!empty($state['active'])) $steps[]=$state['active'];
@@ -138,6 +138,7 @@ final class CreativeProjectHistory
     public static function recheck(array $run): void
     {
         $prefs=AgentStore::json($run['preferences']);
+        CreativeImageReference::recheck($run,$prefs);
         $original=$prefs['_project_inputs']??[];
         if (!$original) return;
         $assets=AgentStore::json($run['attachments']);

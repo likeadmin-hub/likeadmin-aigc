@@ -189,6 +189,8 @@ final class AgentGuidance
             }
             // Only clear the uncommitted stage, never an earlier delivery.
             $prefs['mode']='ask';
+            // Never keep a previous automatic file binding after a scope change.
+            unset($prefs['_image_input']);
             CreativeDelivery::amend($prefs,$current['content'],$changes);
             $prefs['_guided']=true;
             $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);

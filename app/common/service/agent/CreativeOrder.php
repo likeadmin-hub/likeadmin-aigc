@@ -135,7 +135,21 @@ final class CreativeOrder
             }
             if (count($items)>32) break;
         }
+        if (!$items && self::reframe($text)) $items[]=self::item('image','');
         return array_slice($items,0,32);
+    }
+
+    /** A request to recompose a specific existing image may name no new
+     * artifact. Do not turn dimensions alone, examples or questions into orders. */
+    public static function reframe(string $text): bool
+    {
+        $text=CreativeAccess::unquoted($text);
+        if (preg_match('/[?？]|(?:怎么|如何|能否|是否|如果|假如|假设|例如|示例|不要改|不用改|别改|不改|或者)|\b(?:if|how|example|do not|instead of|or)\b/iu',$text)) return false;
+        foreach (CreativeAccess::clauses($text) as $clause) {
+            if (preg_match('/^(?:(?:请|帮我|再|把|将)\h*)*(?:(?:刚才|之前|刚刚)(?:生成的|的)?|选定的|上传的)?(?:这张|那张|上一张|这幅|那幅|原)(?:图像|图片|图|照片|海报|封面)\h*(?:重新)?(?:改|调|调整|换|做|转换|裁剪|裁|扩|变)(?:成|为)\h*(?:竖版|竖屏|横版|横屏|方形|正方形|竖构图|横构图|[0-9]{1,4}\h*[:：x×]\h*[0-9]{1,4})[。.!！\s]*$/iuD',$clause)
+                || preg_match('/^(?:please )?(?:make|reframe|change|convert|resize) (?:this|that|the previous|the last) (?:image|picture|poster|photo) (?:to |into )?(?:portrait|landscape|square|vertical|horizontal)(?: format| orientation)?\.?$/iuD',$clause)) return true;
+        }
+        return false;
     }
 
     private static function explainsName(string $part): bool

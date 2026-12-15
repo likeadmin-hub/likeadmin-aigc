@@ -153,7 +153,7 @@ final class AgentSequenceService
     public static function bindInputs(array $run,string $code,array $params): array
     {
         $state=self::state($run);
-        if (empty($state['active'])) return $params;
+        if (empty($state['active'])) return CreativeImageReference::bind($run,$code,$params);
         if (empty($state['input_ids'])) {
             if (TaskPlanner::started($state) && !empty($params['reference_images'])) {
                 // Independent jobs may still reference the user's current attachments.

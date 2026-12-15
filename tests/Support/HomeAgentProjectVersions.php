@@ -98,8 +98,33 @@ return static function(Closure $manage,Closure $session,array $settings): void {
         file_put_contents($file,'换掉的内容');
         denyProject(fn()=>$quote($chat));
         file_put_contents($file,$text);
+        $original=$interleaved[1]['file_id'];
+        $testReference=static function(array $payload) use($original): array {
+            $id=(int)Engine::submit(1,1,$payload)['id'];
+            projectCheck(Engine::tick(1,$id)===1,'image reference not claimed');
+            $d=Engine::detail(1,1,$id);
+            $row=Store::run(1,1,$id);
+            $input=Store::json($row['preferences'])['_image_input']??[];
+            $step=Store::owner('step',1,1)->where('run_id',$id)->find();
+            projectCheck($d['status']==='awaiting_confirmation' && count($d['steps'])===1 && !$step['task_id']
+                && ($input['file_id']??null)===$original
+                && (Store::json($step['prepared'])['inputs']['reference_images']??[])===[$original],
+                'wrong reference '.Store::encode([$d['status'],$d['reply'],$d['error'],$input]));
+            CreativeProjectHistory::recheck($row);
+            return $row;
+        };
+        $poster=$testReference(['content'=>'我需要一张开业海报。选定的标志仅作参考图，无需解读，等我确认再生成。',
+            'attachments'=>[$original],'creative_work_ids'=>[$ids[0]]]+$request());
+        $exact=(int)Engine::submit(1,1,['content'=>'其他都不变，只修改标题','attachments'=>[$original],
+            'creative_work_ids'=>[$ids[0]]]+$request())['id'];
+        $calls=count(OfflineProjectTransport::$messages);
+        projectCheck(Engine::tick(1,$exact)===1,'flat edit not claimed');
+        $response=Engine::detail(1,1,$exact);
+        projectCheck($response['status']==='success' && !$response['steps'] && str_contains($response['reply'],'图层')
+            && $calls===count(OfflineProjectTransport::$messages),'silent redraw or unnecessary model call');
         $sourceSession=Db::name('aigc_llm_session')->where(['tenant_id'=>1,'user_id'=>1,'id'=>$src['session_id']]);
         $sourceSession->update(['delete_time'=>time()]);
+        denyProject(fn()=>CreativeProjectHistory::recheck($poster));
         denyProject(fn()=>$quote($draft));
         denyProject(fn()=>$quote($linked));
         denyProject(fn()=>$resolve($chosen));

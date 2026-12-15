@@ -139,6 +139,7 @@ final class AgentPlanService
         }
         $inputs=$old['inputs']??[];
         if (\app\common\service\agent\AgentPilot::creative(AgentStore::json($snapshot['preferences']))) {
+            CreativeProjectHistory::recheck($snapshot);
             AgentSequenceService::assertTool($snapshot,$step['tool_code']);
             $inputs=AgentSequenceService::bindInputs($snapshot,$step['tool_code'],$inputs);
         }

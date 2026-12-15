@@ -223,7 +223,12 @@ final class AgentTopicService
     }
     private static function imageContinuation(array $run,array $history): ?int
     {
-        if(AgentStore::json($run['attachments'])||!self::refersToImage((string)$run['content']))return null;
+        if (AgentStore::json($run['attachments'])) return null;
+        if (!self::refersToImage((string)$run['content'])) {
+            $prefs=AgentStore::json($run['preferences']);
+            if (!preg_match('/(?:那张|这张|上一张|刚才的)(?:海报|封面)/u',(string)$run['content'])
+                || CreativeImageReference::intent($prefs,(string)$run['content'])==='') return null;
+        }
         foreach($history as $row){
             if((int)$row['id']===(int)$run['id'])continue;
             $preferences=AgentStore::json($row['preferences']);
