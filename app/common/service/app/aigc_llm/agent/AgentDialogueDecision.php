@@ -326,8 +326,10 @@ EDIT;
         foreach ($context['summary']['requests']??[] as $row) {
             $notes['earlier'][]=['text'=>$row['excerpt'],'partial'=>$row['truncated']];
         }
+        $reviewed=array_column($recent,'review_run_id');
         foreach (array_reverse($context['tasks']??[]) as $task) {
             if (in_array($task['status'],['failed','needs_review'],true)) {
+                if (in_array((int)($task['run_id']??0),$reviewed,true)) continue;
                 $notes['unanswered'][]=['text'=>$task['request'],'partial'=>$task['request_truncated']];
                 continue;
             }

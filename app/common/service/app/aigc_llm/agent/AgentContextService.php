@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
+use app\common\service\agent\AgentPilot;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage};
 use app\common\service\open_platform\OpenAssets;
 use app\common\service\app\aigc_canvas\CanvasProjectReferenceService;
@@ -56,6 +57,34 @@ final class AgentContextService
         });
     }
 
+    /** Only inspect gaps in recent, topic-scoped dialogue. Never put failed
+     * messages into the general search index or change the saved message. */
+    private static function recentDialogue(array $run): array
+    {
+        $rows=self::messages($run)->order('id','desc')->limit(self::RECENT_MESSAGES+1)->select()->toArray();
+        $prefs=AgentStore::json($run['preferences']);
+        if (!AgentPilot::creative($prefs)||($prefs['mode']??'ask')!=='ask'||!AgentTopicService::state($run)) return $rows;
+        $parents=[];
+        foreach ($rows as $i=>$row) {
+            if ($row['role']==='user' && ($rows[$i-1]['role']??null)==='user') $parents[(int)$row['id']]=$row['content'];
+        }
+        if (!$parents) return $rows;
+        $answers=AigcLlmMessage::where(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],
+            'session_id'=>$run['session_id'],'delete_time'=>0,'role'=>'assistant','status'=>'error'])
+            ->whereIn('parent_user_message_id',array_keys($parents))->where('id','<',$run['message_id'])
+            ->column('parent_user_message_id','id');
+        if (!$answers) return $rows;
+        $sources=self::owned('run',$run)->where('status','needs_review')->whereIn('message_id',array_keys($answers))->select();
+        foreach ($sources as $source) {
+            $id=(int)$source['message_id'];
+            if ($source['content']!==$parents[$answers[$id]]) continue;
+            $text=AgentDecisionReceipt::historyText($source);
+            if ($text!==null) $rows[]=['id'=>$id,'role'=>'assistant','content'=>$text,'review_run_id'=>(int)$source['id']];
+        }
+        usort($rows,static fn($a,$b)=>$b['id']<=>$a['id']);
+        return $rows;
+    }
+
     public static function build(array $run): array
     {
         $memory=self::ensure($run);
@@ -63,7 +92,7 @@ final class AgentContextService
         $recent=[];$chars=0;$users=0;
         // End at a user boundary, including at least the preceding exchange.
         // Otherwise a short "按这个来" can lose the question/conditions it refers to.
-        foreach(self::messages($run)->order('id','desc')->limit(self::RECENT_MESSAGES+1)->select()->toArray() as $item){
+        foreach(self::recentDialogue($run) as $item){
             $size=mb_strlen((string)$item['content']);
             $recent[]=$item;$chars+=$size;
             if($item['role']==='user'){

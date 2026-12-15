@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\model\app\aigc_llm\AigcLlmSession;
+use app\common\service\agent\AgentPilot;
 
 /** Select a topic from bounded dialogue cues before loading task details or media. */
 final class AgentTopicService
@@ -147,11 +148,13 @@ final class AgentTopicService
             $roots[$root]=true;
             if ($historyOnly) $closed[$id]=false;
             elseif (in_array($row['status'],['canceled','awaiting_confirmation'],true)) $drafts[$id]=false;
-            // Empty, interrupted text turns can supply context for a new
-            // message. Any persisted step or artifact still excludes them
-            // below. Never resume, resubmit or settle the interrupted run.
-            elseif ($row['status']!=='success'
-                && !($row['reply']===''&&in_array($row['status'],['failed','needs_review'],true))) return false;
+            elseif ($row['status']!=='success') {
+                // A verified plain answer can be referenced by a new question.
+                // Empty interruptions still carry only the original user brief.
+                $empty=$row['reply']===''&&in_array($row['status'],['failed','needs_review'],true);
+                if (!$empty && (!AgentPilot::creative($prefs)||($prefs['mode']??'ask')!=='ask'
+                    ||AgentDecisionReceipt::historyText($row)===null)) return false;
+            }
             $ids[]=$id;
             if (count($roots)>1&&$switched) return false;
         }

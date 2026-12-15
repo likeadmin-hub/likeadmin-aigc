@@ -43,8 +43,8 @@ final class AgentDecisionReceipt
         return self::verified($run,$data,$ledger);
     }
 
-    /** Display only. A failed settlement cannot be replayed as a decision,
-     * supply tool arguments, update the conversation or authorize a retry. */
+    /** Only the verified visible answer may be shown or quoted as history.
+     * Never replay the decision, update a ledger or restore authority. */
     public static function reviewText(array $run,array $charges): ?string
     {
         $prefs=AgentStore::json($run['preferences']);
@@ -68,6 +68,21 @@ final class AgentDecisionReceipt
             // Expired, invalid or inaccessible evidence leaves the stored preview intact.
             return null;
         }
+    }
+
+    /** Keep follow-up context aligned with the text the user can actually see.
+     * Fail closed if the receipt represents any other effect or a partial turn. */
+    public static function historyText(array $run): ?string
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        if (!AgentPilot::creative($prefs)||$run['status']!=='needs_review'||$run['phase']!=='chat'
+            ||!empty($prefs['_presentation_v1'])||count($prefs['_reply_stages']??[])!==1) return null;
+        $tenant=(int)$run['tenant_id'];
+        $user=(int)$run['user_id'];
+        foreach (['step','artifact'] as $table) {
+            if (AgentStore::owner($table,$tenant,$user)->where('run_id',$run['id'])->value('id')) return null;
+        }
+        return self::reviewText($run,TaskCharges::read($tenant,$user,['aigc_llm_agent_run'=>[$run['id']]]));
     }
 
     private static function verified(array $run,array $data,array $ledger): ?array

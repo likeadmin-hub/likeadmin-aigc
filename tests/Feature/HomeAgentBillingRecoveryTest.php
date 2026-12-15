@@ -95,6 +95,7 @@ namespace {
  use app\common\service\ai\MarketTaskReconciliationService as Audit;
  use app\common\service\point\{PointService,UserPointService};
  use app\common\service\app\aigc_llm\agent\{AgentStore as S,AgentExecutionService as E};
+ use app\common\service\app\aigc_llm\agent\{AgentContextService,AgentDialogueDecision,AgentTopicService};
  function check($ok,$message){if(!$ok)throw new \RuntimeException($message);}
  function invoke(string $method,...$args){return (new \ReflectionMethod(R::class,$method))->invoke(null,...$args);}
  function balance(){return (float)Db::name('user')->where('id',1)->value('user_money');}
@@ -298,6 +299,7 @@ namespace {
     'task_client'=>'pc-v2','preferences'=>['mode'=>'ask','models'=>['text'=>$selection]]]);
    $id=(int)$view['id'];
    F::$mode='split_review';
+   $testBalance=balance();
    F::$beforeResponse=static fn()=>UserPointService::consume(1,balance(),'fixture-split-depletion','Rollback-only fixture');
    E::tick(1,$id);
    $view=E::detail(1,1,$id);
@@ -309,6 +311,19 @@ namespace {
     check(\app\common\service\app\aigc_llm\agent\AgentDecisionReceipt::reviewText($diff+$run,$charges)===null,'Unmatched text shown');
    }
    check($charges['pending']===1&&!$view['steps']&&E::tick(1,$id)===0&&F::$calls===1,'Review changed the ledger or repeated generation');
+   // Restore only the connection-local fixture so the next user message can be admitted.
+   Db::name('user')->where('id',1)->update(['user_money'=>$testBalance]);
+   F::$beforeResponse=null;
+   $next=E::submit(1,1,['request_id'=>'review-follow-'.bin2hex(random_bytes(10)),'content'=>'改第二句，只要文字',
+    'session_id'=>$run['session_id'],'task_client'=>'pc-v2','preferences'=>['mode'=>'ask','models'=>['text'=>$selection]]]);
+   $follow=AgentTopicService::resolve(S::run(1,1,(int)$next['id']),static fn()=>throw new RuntimeException('Unexpected topic call'));
+   $context=AgentContextService::build($follow);
+   $wire=AgentDialogueDecision::messages($context);
+   check(array_column($wire,'role')===['user','assistant','user']&&$wire[1]['content']===$view['text_review']['answer']
+    &&!str_contains(S::encode($wire),'"unanswered":'),'Visible reply missing or duplicated as unanswered');
+   check(F::$calls===1&&E::detail(1,1,$id)['task']['charges']===$charges,'Follow-up replayed an unsettled turn');
+   Db::name('aigc_llm_message')->where('id',$run['message_id'])->update(['delete_time'=>time()]);
+   check(!str_contains(S::encode(AgentContextService::build($follow)['recent']),'最后一句。'),'Deleted assistant message reappeared');
   }finally{\think\facade\Config::set($config,'agent_engine');}
  });
  foreach(['tenant','user'] as $side)fixture(function()use($params,$side){
