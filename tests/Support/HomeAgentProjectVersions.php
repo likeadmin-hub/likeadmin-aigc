@@ -50,6 +50,12 @@ return static function(Closure $manage,Closure $session,array $settings): void {
             'task_client'=>'pc-v2','presentation_client'=>'pc-v1','creative_project_id'=>$id,'creative_project_version'=>4,
             'preferences'=>$settings,'content'=>'根据这份资料做一份四页招商 PPT，先给我方案。'];
         $chosen=[$ids[1],$doc,$ids[0]];
+        $resolve=static fn(array $ids,int $version=4)=>Store::preferences(1,1,['creative_project'=>[
+            'action'=>'resolve','id'=>$id,'version'=>$version,'artifact_ids'=>$ids]])['selection'];
+        projectCheck(array_column($resolve([$ids[2],$ids[0],$doc]),'id')===[$ids[2],$ids[0],$doc],'selection across pages');
+        denyProject(fn()=>$resolve($chosen,3));
+        denyProject(fn()=>$resolve([$ids[2],$ids[2]]));
+        denyProject(fn()=>$resolve([$doc,999999999]));
         $deck=['creation_intent'=>['id'=>'slides'],'presentation_options'=>['project_work_ids'=>$chosen,'pages'=>4]]+$request();
         foreach ([['project_work_ids'=>[]],['project_work_ids'=>[$doc,$doc]],['project_work_ids'=>[(string)$doc]],
             ['project_work_ids'=>[$doc],'project_work_id'=>$ids[0]],['project_work_ids'=>[999999999]],['project_work_ids'=>range(1,9)]] as $option) {
@@ -91,6 +97,7 @@ return static function(Closure $manage,Closure $session,array $settings): void {
         $sourceSession->update(['delete_time'=>time()]);
         denyProject(fn()=>$quote($draft));
         denyProject(fn()=>$quote($linked));
+        denyProject(fn()=>$resolve($chosen));
         $sourceSession->update(['delete_time'=>0]);
         $unpin=$manage(['id'=>$id,'action'=>'unpin','artifact_id'=>$ids[1],'version'=>4]);
         projectCheck($unpin['works'][0]['id']===$ids[0]&&$unpin['works'][0]['pinned'],'unpin damaged sibling');

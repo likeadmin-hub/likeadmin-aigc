@@ -53,6 +53,7 @@ final class CreativeProjectHistory
         $id=$input['artifact_id']??($p['pinned']['artifact']??0);
         if (!is_int($id)||$id<1) throw new InvalidArgumentException('请选择具体的作品版本。');
         if ($input['action']==='unpin') {
+            if (!isset($pins[$id])) throw new InvalidArgumentException('所选版本已取消。');
             unset($pins[$id]);
         } else {
             if (!$ref) throw new InvalidArgumentException('作品已不可用，请重新选择');

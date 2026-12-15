@@ -53,8 +53,19 @@ final class CreativeProjects
     {
         if (!self::enabled($t)||!is_array($input)) throw new InvalidArgumentException('当前无法使用创作项目');
         $action=$input['action']??'';
-        if (!in_array($action,['create','view','edit','forget','remove','pin','unpin'],true)) throw new InvalidArgumentException('项目操作无效');
+        if (!in_array($action,['create','view','edit','forget','remove','pin','unpin','resolve'],true)) throw new InvalidArgumentException('项目操作无效');
         $extended=CreativeSkillBook::enabled($t);
+        if ($action==='resolve') {
+            if (!$extended || !is_int($input['version']??null)) throw new InvalidArgumentException('请重新选择项目作品。');
+            self::key($input['id']??null);
+            $ids=CreativeProjectHistory::ids($input['artifact_ids']??null);
+            $selection=Db::transaction(static function()use($t,$u,$input,$ids){
+                $project=self::row($t,$u,$input['id'],true);
+                if (!$project || $project['version']!==$input['version']) throw new InvalidArgumentException('项目已更新，请重新打开');
+                return self::resolve($t,$u,$project,$ids,true,true);
+            });
+            return ['creative_projects'=>self::catalogue($t,$u),'selection'=>$selection];
+        }
         $before=$input['before']??0;
         if (!is_int($before)||$before<0||($before&&(!$extended||$action!=='view'))) throw new InvalidArgumentException('作品列表位置无效。');
         if (!$extended&&array_intersect(['brand','role','label'],array_keys($input))) throw new InvalidArgumentException('当前项目不支持版本管理。');
@@ -168,6 +179,12 @@ final class CreativeProjects
         if (!$link || !AgentPilot::creative($prefs) || ($multiple&&!$extended) || !self::enabled($t)) throw $error;
         $project=self::row($t,$u,$link['id'],true);
         if (!$project || $project['version']!==$link['version']) throw $error;
+        return self::resolve($t,$u,$project,$ids,$extended,$multiple);
+    }
+
+    private static function resolve(int $t,int $u,array $project,array $ids,bool $extended,bool $multiple): array
+    {
+        $error=new InvalidArgumentException($multiple?'项目作品已变更或不可用，请重新选择。':'项目图片已变更或不可用，请重新选择。');
         $pins=$extended?CreativeProjectHistory::pins($project):[];
         if ($old=$project['pinned']['artifact']??0) $pins[$old]=$project['pinned'];
         $refs=[];
