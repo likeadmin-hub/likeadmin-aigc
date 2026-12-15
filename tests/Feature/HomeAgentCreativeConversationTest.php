@@ -56,7 +56,7 @@ final class OfflineCreativeTransport
             return ['content'=>Store::encode(['action'=>'reply','text'=>'0–3 秒，俯拍咖啡落入杯中。'])];
         }
         if ($n===7) return $call('prepare_presentation',[
-            'title'=>'新店培训','pages'=>4,'images'=>0,'approach'=>'按开店、接待、交接、复盘展开。','context'=>'咖啡店新人入职培训，共四页。',
+            'title'=>'新店培训','pages'=>4,'images'=>0,'approach'=>'按开店、接待、交接、复盘展开。',
         ]);
         throw new RuntimeException('Unexpected additional inference '.$n);
     }
@@ -99,7 +99,8 @@ try {
     $send('/storyboard 三秒咖啡短片，只要文字','success',6);
     Config::set($pilot,'agent_engine');
     [,,$slides]=$send('做一份咖啡店入职培训 PPT，4 页，先看方案','success',7);
-    demandCreative(!$slides['steps'] && !empty($slides['presentation']),'missing unsubmitted presentation');
+    demandCreative(!$slides['steps'] && ($slides['presentation']['pages']??0)===4
+        && !$slides['presentation']['project_id'],'missing unsubmitted presentation');
     Config::set(['decision_version'=>16]+$pilot,'agent_engine');
     demandCreative(!isset(AgentCapabilityCatalog::configuration(1,1)['creative_skills']),'roll back did not hide methods');
 } finally {
