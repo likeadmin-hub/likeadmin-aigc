@@ -106,8 +106,11 @@ namespace {
   for($i=0;$i<3;$i++)$launch();check($wait()===[0,0,0],'Restart recovery failed');
   check(S::table('run')->whereIn('id',$ids)->where('status','success')->count()===6,'Restart did not recover all results');
   check($calls('submit')===$submitted&&$calls('query')===$submitted,'Recovery replayed generation or queried a different task');
-  $artifacts=S::table('artifact')->order('run_id')->column('run_id');
-  check(array_map('intval',$artifacts)===$ids,'Missing or duplicate artifact after recovery');
+  // PDO may return insert IDs as strings while the fetched column is numeric.
+  $artifacts=array_map('intval',S::table('artifact')->order('run_id')->column('run_id'));
+  $expected=array_map('intval',$ids);
+  check($artifacts===$expected,'Unexpected output owners '.json_encode([$artifacts,$expected]));
+  check(S::table('event')->where('event_type','artifact.created')->count()===6,'Duplicate delivery event');
   // A real child exits immediately after submission begins, before receiving/binding a result.
   $crash=$create();
   E::confirm(1,1,$crash,hash('sha256','fixture-'.$crash));
