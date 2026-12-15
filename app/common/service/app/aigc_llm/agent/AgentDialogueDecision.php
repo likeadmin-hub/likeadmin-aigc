@@ -197,7 +197,7 @@ TEXT;
         $handoffs=$partialHistory&&!$active&&!($policy?->noTools)?['history']:[];
         $general=!$turn&&!$readOnly&&!$active;
         $proposals=[];
-        if ($general&&!$hasMaterials&&!$partialHistory&&$policy?->offers('presentation')
+        if ($general&&(!$hasMaterials||CreativePresentationSources::allowsUploads($run))&&!$partialHistory&&$policy?->offers('presentation')
             &&isset($facts['available']['presentation'])) {
             $proposals['presentation']=AgentPresentation::proposalSchema($run,($prefs['_topic']['decision']??'')==='new');
         }

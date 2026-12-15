@@ -170,4 +170,5 @@ try {
     denyProject($read);
     projectCheck(Store::preferences(1,1)===$before,'model or favorite changed');
     echo "PASS project context, citations, new conversations, isolation, deletion, updates, forgetting, stale writes and defaults\n";
+    (require dirname(__DIR__).'/Support/HomeAgentProjectVersions.php')($manage,$session,$settings);
 } finally { Db::rollback(); }

@@ -54,7 +54,11 @@ final class CreativeProjects
         if (!self::enabled($t)||!is_array($input)) throw new InvalidArgumentException('当前无法使用创作项目');
         $action=$input['action']??'';
         if (!in_array($action,['create','view','edit','forget','remove','pin','unpin'],true)) throw new InvalidArgumentException('项目操作无效');
-        $project=Db::transaction(static function()use($t,$u,$input,$action){
+        $extended=CreativeSkillBook::enabled($t);
+        $before=$input['before']??0;
+        if (!is_int($before)||$before<0||($before&&(!$extended||$action!=='view'))) throw new InvalidArgumentException('作品列表位置无效。');
+        if (!$extended&&array_intersect(['brand','role','label'],array_keys($input))) throw new InvalidArgumentException('当前项目不支持版本管理。');
+        $project=Db::transaction(static function()use($t,$u,$input,$action,$extended){
             if ($action==='create') {
                 // Serialize only project creation for this owner.
                 Db::name('user')->where(['id'=>$u,'tenant_id'=>$t])->lock(true)->value('id');
@@ -75,7 +79,15 @@ final class CreativeProjects
             }
             if ($action==='forget') {
                 $project['facts']=$project['latest']=$project['works']=[];
-                unset($project['pinned']);
+                unset($project['pinned'],$project['pins'],$project['brand_history']);
+            } elseif ($extended && in_array($action,['pin','unpin'],true)) {
+                $work=$input['artifact_id']??null;
+                $ref=null;
+                if ($action==='pin' && is_int($work)) {
+                    $ref=CreativeProjectHistory::pins($project)[$work]??$project['works'][$work]??null;
+                    if ($ref && !self::only($t,$u,[$work=>$ref],true)) $ref=null;
+                }
+                CreativeProjectHistory::pin($project,$input,$ref);
             } elseif ($action==='unpin') {
                 unset($project['pinned']);
             } elseif ($action==='pin') {
@@ -86,6 +98,7 @@ final class CreativeProjects
                 }
                 $project['pinned']=$project['works'][$work];
             } else {
+                if (array_key_exists('brand',$input)) CreativeProjectHistory::editBrand($project,$input['brand']);
                 foreach (['name'=>48,'brief'=>1200] as $key=>$limit) {
                     $value=$input[$key]??'';
                     if (!is_string($value)||mb_strlen($value)>$limit||($key==='name'&&trim($value)===''))
@@ -99,12 +112,13 @@ final class CreativeProjects
             } else self::save($t,$u,$project);
             return $project;
         });
-        return ['creative_projects'=>self::catalogue($t,$u),'project'=>$project?self::display($t,$u,$project):null];
+        return ['creative_projects'=>self::catalogue($t,$u),'project'=>$project?self::display($t,$u,$project,0,$extended,$before):null];
     }
 
     /** Called after locking the session. Never move its history into another project. */
-    public static function bind(int $t,int $u,int $session,?string $id,array &$prefs): void
+    public static function bind(int $t,int $u,int $session,?string $id,array &$prefs,?int $expected=null): void
     {
+        if ($expected!==null && (!AgentPilot::orchestrated($prefs)||!$id)) throw new InvalidArgumentException('请先选择创作项目。');
         if (!AgentPilot::creative($prefs)) {
             if ($id!==null) throw new InvalidArgumentException('当前会话不支持创作项目');
             return;
@@ -116,32 +130,62 @@ final class CreativeProjects
             $id=$bound;
         }
         if ($id===null) return;
-        $project=self::enabled($t)?self::row($t,$u,$id):[];
+        $project=self::enabled($t)?self::row($t,$u,$id,$expected!==null):[];
+        if ($expected!==null && ($project['version']??0)!==$expected) throw new InvalidArgumentException('项目已更新，请重新打开');
         if (!$project) {
             if (!$session) throw new InvalidArgumentException('项目不存在或已移除');
             return;
         }
         $prefs['_creative_project']=['id'=>$id,'version'=>$project['version']];
+        if (AgentPilot::orchestrated($prefs)) $prefs['_creative_project']['brand_version']=$project['brand_version']??0;
     }
 
     /** Resolve one explicitly selected, still visible version. A project
      * name, a matching title or an old file id is never a grant. */
     public static function selectedImage(int $t,int $u,array $prefs,int $id): array
     {
+        $work=self::selectedWorks($t,$u,$prefs,[$id],false)[0];
+        if ($work['kind']!=='image') throw new InvalidArgumentException('项目图片已变更或不可用，请重新选择。');
+        return $work;
+    }
+
+    private static function only(int $t,int $u,array $refs,bool $extended): array
+    {
+        $data=['works'=>$refs,'facts'=>[],'latest'=>[]];
+        return self::display($t,$u,$data,0,$extended)['works'];
+    }
+
+    public static function selectedWorks(int $t,int $u,array $prefs,array $ids,bool $multiple=true): array
+    {
         $link=$prefs['_creative_project']??null;
-        $error=new InvalidArgumentException('项目图片已变更或不可用，请重新选择。');
-        if (!$link || !AgentPilot::creative($prefs) || $id<1 || !self::enabled($t)) throw $error;
+        $error=new InvalidArgumentException($multiple?'项目作品已变更或不可用，请重新选择。':'项目图片已变更或不可用，请重新选择。');
+        $extended=AgentPilot::orchestrated($prefs);
+        if (!$link || !AgentPilot::creative($prefs) || ($multiple&&!$extended) || !self::enabled($t)) throw $error;
         $project=self::row($t,$u,$link['id'],true);
         if (!$project || $project['version']!==$link['version']) throw $error;
-        $ref=$project['works'][$id]??null;
-        if (($project['pinned']['artifact']??null)===$id) $ref=$project['pinned'];
-        if (!$ref) throw $error;
-        $project['works']=[$id=>$ref];
-        unset($project['pinned']);
-        $project['facts']=$project['latest']=[];
-        $work=self::display($t,$u,$project)['works'][0]??null;
-        if (($work['id']??0)!==$id || $work['kind']!=='image') throw $error;
-        return $work;
+        $pins=$extended?CreativeProjectHistory::pins($project):[];
+        if ($old=$project['pinned']['artifact']??0) $pins[$old]=$project['pinned'];
+        $refs=[];
+        foreach (CreativeProjectHistory::ids($ids) as $id) {
+            $ref=$pins[$id]??$project['works'][$id]??null;
+            if (!$ref) throw $error;
+            $refs[$id]=$ref;
+        }
+        $works=self::only($t,$u,$refs,$extended);
+        if (array_column($works,'id')!==$ids) throw $error;
+        return $works;
+    }
+
+    /** A studio proposal may carry only the owner-edited brief. Re-read
+     * the version on quote and creation, without copying private history. */
+    public static function studioBrief(array $run): array
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        $link=$prefs['_creative_project']??null;
+        if (!$link||!AgentPilot::orchestrated($prefs)) return [];
+        $project=self::row((int)$run['tenant_id'],(int)$run['user_id'],$link['id'],true);
+        if (!$project||$project['version']!==$link['version']) throw new InvalidArgumentException('项目已更新，请重新确认演示资料。');
+        return array_filter(array_intersect_key($project,array_flip(['brief','brand'])),static fn($v)=>$v!==''&&$v!==[]);
     }
 
     public static function context(array $run): array
@@ -152,18 +196,23 @@ final class CreativeProjects
         $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
         $project=self::row($t,$u,$link['id']);
         if (!$project||$project['version']!==$link['version']) return [];
-        $data=self::display($t,$u,$project,(int)$run['session_id']);
+        $data=self::display($t,$u,$project,(int)$run['session_id'],AgentPilot::orchestrated($prefs));
+        unset($data['before'],$data['brand_history']);
+        foreach (['facts','recent'] as $part) {
+            foreach ($data[$part] as &$item) unset($item['source_run'],$item['source_session']);
+            unset($item);
+        }
         unset($data['version'],$data['id']);
         // The model gets a catalogue, never a file capability or an implicit attachment.
         $data['works']=array_map(static fn($work)=>array_intersect_key($work,
-            array_flip(['title','kind','create_time','pinned'])),$data['works']);
+            array_flip(['title','kind','create_time','pinned','label','role','brand_version','project_version'])),$data['works']);
         return $data;
     }
 
     /** A later failure must not discard an earlier, independently delivered
      * work. Only index receipts owned by this run; reopening the actual file
      * still requires a visible, live asset and the user's explicit choice. */
-    private static function completedWorks(int $t,int $u,array $source,bool $finished): array
+    private static function completedWorks(int $t,int $u,array $source,bool $finished,int $limit): array
     {
         $receipts=[];
         $steps=AgentStore::owner('step',$t,$u)->where(['run_id'=>$source['run'],'status'=>'success'])
@@ -184,7 +233,7 @@ final class CreativeProjects
             // Documents and older inline results have no generation step.
             if ($step===0 ? (!$finished && $row['kind']!=='document') : ($receipts[$row['id']]??null)!==$step) continue;
             $works[]=(int)$row['id'];
-            if (count($works)>=self::WORK_LIMIT) break;
+            if (count($works)>=$limit) break;
         }
         return $works;
     }
@@ -206,9 +255,11 @@ final class CreativeProjects
             ->order('id')->column('payload'):[];
         $source=['run'=>$id,'session'=>(int)$live['session_id'],'answer'=>(int)$live['message_id']];
         $link=$prefs['_creative_project'];
-        $works=self::completedWorks($t,$u,$source,$finished);
+        $extended=AgentPilot::orchestrated($prefs);
+        $limit=$extended?CreativeProjectHistory::KEEP:self::WORK_LIMIT;
+        $works=self::completedWorks($t,$u,$source,$finished,$limit);
         if (!$finished && !$works) return;
-        Db::transaction(static function()use($t,$u,$id,$source,$events,$link,$live,$works,$finished){
+        Db::transaction(static function()use($t,$u,$id,$source,$events,$link,$live,$works,$finished,$limit,$extended,$prefs){
             $p=self::row($t,$u,$link['id'],true);
             if (!$p||$p['version']!==$link['version']) return;
             foreach ($events as $payload) {
@@ -230,20 +281,31 @@ final class CreativeProjects
             krsort($p['latest'],SORT_NUMERIC);
             $p['latest']=array_slice($p['latest'],0,3,true);
             // Keep exact source versions. Chat-only turns cannot evict a finished work.
-            foreach ($works as $artifact) $p['works'][$artifact]=$source+['artifact'=>(int)$artifact];
+            foreach ($works as $artifact) {
+                $p['works'][$artifact]=$extended?CreativeProjectHistory::indexes($prefs,$source,(int)$artifact):$source+['artifact'=>(int)$artifact];
+            }
             if ($works) {
                 krsort($p['works'],SORT_NUMERIC);
-                $p['works']=array_slice($p['works'],0,self::WORK_LIMIT,true);
+                $p['works']=array_slice($p['works'],0,$limit,true);
             }
             self::save($t,$u,$p);
         });
     }
 
-    private static function display(int $t,int $u,array $project,int $excludeSession=0): array
+    private static function display(int $t,int $u,array $project,int $excludeSession=0,bool $extended=false,int $before=0): array
     {
         $view=array_intersect_key($project,array_flip(['id','name','brief','version']))+['facts'=>[],'recent'=>[],'works'=>[]];
         $pinned=$project['pinned']['artifact']??0;
         $works=($pinned?[$pinned=>$project['pinned']]:[])+($project['works']??[]);
+        if ($extended) {
+            $view+=array_intersect_key($project,array_flip(['brand','brand_version','brand_history']));
+            $pins=CreativeProjectHistory::pins($project);
+            $available=array_diff_key($project['works']??[],$pins);
+            if ($before) $available=array_filter($available,static fn($id)=>$id<$before,ARRAY_FILTER_USE_KEY);
+            $page=array_slice($available,0,CreativeProjectHistory::PAGE,true);
+            if (count($available)>count($page)) $view['before']=array_key_last($page);
+            $works=($before?[]:$pins)+$page;
+        }
         $refs=array_merge(array_values($project['facts']),array_values($project['latest']),array_values($works));
         if (!$refs) return $view;
         $owner=['tenant_id'=>$t,'user_id'=>$u,'delete_time'=>0];
@@ -271,17 +333,19 @@ final class CreativeProjects
                 $row=$rows[$key]??null;
                 if (!$row || (int)$row['session_id']!==$ref['session'] || (int)$row['run_id']!==$ref['run']) continue;
                 $work=AgentArtifactService::projectWork($row);
-                if ($work) $view['works'][]=$work+['pinned'=>$pinned===(int)$key];
+                if (!$work) continue;
+                if ($extended) $work+=['pinned'=>isset($pins[$key])]+CreativeProjectHistory::metadata($ref);
+                $view['works'][]=$work+['pinned'=>$pinned===(int)$key];
             }
         }
         foreach ($project['facts'] as $key=>$ref) {
             if (!$ref['range']||!($pair=$read($ref))) continue;
             if (hash('sha256',substr($pair[0],0,$ref['bytes']))!==$ref['digest']) continue;
-            $view['facts'][]=['name'=>str_starts_with($key,'note:')?'项目备注':$key,'text'=>substr($pair[0],...$ref['range'])];
+            $view['facts'][]=['name'=>str_starts_with($key,'note:')?'项目备注':$key,'text'=>substr($pair[0],...$ref['range'])]+($extended?CreativeProjectHistory::metadata($ref):[]);
         }
         foreach ($project['latest'] as $ref) {
             if ($ref['session']===$excludeSession||!($pair=$read($ref))) continue;
-            $view['recent'][]=['request'=>mb_substr($pair[0],0,120),'reply'=>mb_substr($pair[1],0,260)];
+            $view['recent'][]=['request'=>mb_substr($pair[0],0,120),'reply'=>mb_substr($pair[1],0,260)]+($extended?CreativeProjectHistory::metadata($ref):[]);
         }
         return $view;
     }

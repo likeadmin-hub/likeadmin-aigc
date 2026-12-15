@@ -32,6 +32,7 @@ final class AgentCapabilityCatalog
             if ($skills=CreativeSkills::deskCatalogue($tenant,$configuration['skill_configs'])) $configuration['creative_skills']=$skills;
             if (CreativeSkillBook::enabled($tenant)) {
                 $configuration['creative_tools']=CreativeToolRegistry::desk($tenant,$user,$tools);
+                $configuration['project_versions']=true;
             }
             if (($skills || CreativeSkillBook::enabled($tenant)) && CreativeProjects::enabled($tenant)) $configuration['creative_projects']=CreativeProjects::catalogue($tenant,$user);
             return $configuration;

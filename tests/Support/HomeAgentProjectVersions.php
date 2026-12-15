@@ -1,0 +1,106 @@
+<?php
+declare(strict_types=1);
+
+use app\common\service\app\aigc_llm\agent\{
+    AgentExecutionService as Engine,AgentArtifactService as Artifacts,AgentPresentation,AgentStore as Store,
+    CreativeProjects,CreativeProjectHistory,CreativePresentationSources
+};
+use app\common\service\app\aigc_ppt\Assets;
+use app\common\service\open_platform\OpenAssets;
+use think\facade\{Config,Db};
+
+/** Run with isolated text transport in HomeAgentCreativeProjectsTest's rollback transaction. */
+return static function(Closure $manage,Closure $session,array $settings): void {
+    Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>18],'agent_engine');
+    $brand=['name'=>'栗子书房','tone'=>'轻松','palette'=>'琥珀色','direction'=>'B 版，阅读角'];
+    denyProject(fn()=>$manage(['action'=>'create','name'=>'无效字段','brand'=>['budget'=>5000]]));
+    $p=$manage(['action'=>'create','name'=>'书房','brand'=>$brand]);
+    $id=$p['id'];
+    $view=static fn(array $extra=[])=>$manage(['action'=>'view','id'=>$id]+$extra);
+    $src=$session('请记住，招牌是木头的。',$id);
+    $live=Store::run(1,1,(int)$src['id']);
+    $storage=['storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>''];
+    $ids=Artifacts::collect($live,['id'=>0,'tool_code'=>'aigc_image','title'=>'同名封面'],[
+        'results'=>array_map(static fn($n)=>['image_uri'=>'uploads/offline-cover-'.$live['id'].'-'.$n.'.png','mime'=>'image/png']+$storage,range(1,11))]);
+    $dir=public_path().'uploads/agent-v18-'.bin2hex(random_bytes(12));
+    if (!mkdir($dir,0700,true)) throw new RuntimeException('Missing local test folder');
+    $file=$dir.'/store.txt';
+    $text='书房在下个月开业，提供二十个阅览位。';
+    try {
+        file_put_contents($file,$text);
+        $fid=OpenAssets::registerResult(1,1,'aigc_llm',['file_uri'=>substr($file,strlen(public_path())),
+            'mime'=>'text/plain','size'=>strlen($text)]+$storage);
+        $doc=(new ReflectionMethod(Artifacts::class,'save'))->invoke(null,$live,0,'门店说明','document',$fid,$storage,['content'=>$text]);
+        CreativeProjects::remember($live);
+        $first=$view();
+        $second=$view(['before'=>$first['before']]);
+        $all=[...$first['works'],...$second['works']];
+        projectCheck(count($first['works'])===8&&count(array_unique(array_column($all,'id')))===12,'unstable project pagination');
+        projectCheck($first['facts'][0]['source_session']===$src['session_id']&&$first['works'][0]['source_run']===$src['id'],'source trace');
+        $a=$manage(['id'=>$id,'action'=>'pin','artifact_id'=>$ids[0],'version'=>1,'role'=>'logo','label'=>'A']);
+        $b=$manage(['id'=>$id,'action'=>'pin','artifact_id'=>$ids[1],'version'=>2,'role'=>'visual','label'=>'B']);
+        projectCheck(array_slice(array_column($b['works'],'label'),0,2)===['B','A'] && $b['brand_version']===1,'lost chosen versions');
+        $rev=$manage(['id'=>$id,'action'=>'edit','version'=>3,'name'=>'新店','brand'=>['palette'=>'暖黄']+$brand]);
+        projectCheck($rev['brand_version']===4&&$rev['brand_history'][1]['palette']===$brand['palette'],'brand versions');
+        $other=$session('沿用刚才的方向，简述风格',$id);
+        $ctx=CreativeProjects::context(Store::run(1,1,(int)$other['id']));
+        projectCheck($ctx['brand']['palette']==='暖黄'&&$ctx['works'][0]['label']==='B'&&!array_intersect(
+            ['source_run','source_session','brand_history','file_id','preview','parents'],array_keys($ctx+$ctx['works'][0]+$ctx['facts'][0])),'model authority');
+        $request=static fn()=>['request_id'=>'project-v18-'.bin2hex(random_bytes(10)),'session_id'=>0,
+            'task_client'=>'pc-v2','presentation_client'=>'pc-v1','creative_project_id'=>$id,'creative_project_version'=>4,
+            'preferences'=>$settings,'content'=>'根据这份资料做一份四页招商 PPT，先给我方案。'];
+        $chosen=[$ids[1],$doc,$ids[0]];
+        $deck=['creation_intent'=>['id'=>'slides'],'presentation_options'=>['project_work_ids'=>$chosen,'pages'=>4]]+$request();
+        foreach ([['project_work_ids'=>[]],['project_work_ids'=>[$doc,$doc]],['project_work_ids'=>[(string)$doc]],
+            ['project_work_ids'=>[$doc],'project_work_id'=>$ids[0]],['project_work_ids'=>[999999999]],['project_work_ids'=>range(1,9)]] as $option) {
+            denyProject(fn()=>Engine::submit(1,1,['presentation_options'=>$option]+$deck));
+        }
+        denyProject(fn()=>Engine::submit(1,1,['creative_project_version'=>3]+$deck));
+        $prepare=static function(array $input): array {
+            $result=Engine::submit(1,1,$input);
+            $run=(int)$result['id'];
+            projectCheck((int)Engine::submit(1,1,$input)['id']===$run,'project replay');
+            projectCheck(Engine::tick(1,$run)===1,'proposal not claimed');
+            $d=Engine::detail(1,1,$run);
+            projectCheck($d['status']==='success' && !$d['steps']&&!empty($d['presentation'])&&empty($d['presentation']['project_id'])
+                && !$d['task']['charges']['calls'],'missing proposal '.Store::encode([$d['status'],$d['error'],$d['reply']]));
+            projectCheck(!str_contains(Store::encode($d['presentation']),'file_id'),'file id in public proposal');
+            return $d;
+        };
+        $draft=$prepare($deck);
+        $options=Store::json(Store::run(1,1,(int)$draft['id'])['preferences'])['_ppt_options'];
+        $pointers=Assets::owned(1,1,$options['source_assets']);
+        $source=$draft['presentation']['project_sources'];
+        projectCheck(array_column($source,'id')===$chosen && $source[0]['label']==='B'&&$source[0]['brand_version']===1
+            &&$draft['brand_version']===4 &&$pointers[$options['source_assets'][1]]['data']['text']===$text,'wrong input order / text');
+        $quote=static fn($d)=>AgentPresentation::dispatch(1,1,['agent_run_id'=>$d['id']],false);
+        projectCheck(!empty($quote($draft)['quote_id']),'missing project quote');
+        echo "PASS project pagination, same-title A/B selection, two brand versions, three ordered PPT inputs and repeat submit\n";
+        $upload=['attachments'=>[$fid]]+$request();
+        $chat=$prepare($upload);
+        projectCheck($chat['presentation']['project_sources'][0]['attachment_order']===1&&!empty($quote($chat)['quote_id']),'chat attachment');
+        $linked=$prepare(['attachments'=>[$fid],'creative_work_ids'=>[$doc]]+$request());
+        projectCheck($linked['project_inputs'][0]['id']===$doc&&!isset($linked['project_inputs'][0]['file_id']),'explicit live project attachment');
+        denyProject(fn()=>Engine::submit(1,1,['attachments'=>[$fid],'creative_work_ids'=>[$ids[0]]]+$request()));
+        $snapshot=Store::run(1,1,$chat['id']);
+        projectCheck(!CreativePresentationSources::allowsUploads(['content'=>'不要使用附件做 PPT']+$snapshot),'ignored exclusion');
+        file_put_contents($file,'换掉的内容');
+        denyProject(fn()=>$quote($chat));
+        file_put_contents($file,$text);
+        $sourceSession=Db::name('aigc_llm_session')->where(['tenant_id'=>1,'user_id'=>1,'id'=>$src['session_id']]);
+        $sourceSession->update(['delete_time'=>time()]);
+        denyProject(fn()=>$quote($draft));
+        denyProject(fn()=>$quote($linked));
+        $sourceSession->update(['delete_time'=>0]);
+        $unpin=$manage(['id'=>$id,'action'=>'unpin','artifact_id'=>$ids[1],'version'=>4]);
+        projectCheck($unpin['works'][0]['id']===$ids[0]&&$unpin['works'][0]['pinned'],'unpin damaged sibling');
+        denyProject(fn()=>$quote($draft));
+        $forget=$manage(['id'=>$id,'action'=>'forget','version'=>5]);
+        CreativeProjects::remember($live);
+        projectCheck(!$view()['works']&&!$forget['facts']&&empty($forget['brand_history'])&&$forget['brand']['tone']==='轻松','forget resurrected private history');
+        echo "PASS regular chat + document to PPT, explicit source, exclusion, replacement, revocation, forget, no jobs charged\n";
+    } finally {
+        if (is_file($file)) unlink($file);
+        rmdir($dir);
+    }
+};

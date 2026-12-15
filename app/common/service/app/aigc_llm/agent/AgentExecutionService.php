@@ -67,6 +67,13 @@ final class AgentExecutionService
                 throw new \InvalidArgumentException('项目标识无效');
             $identity[]=['creative_project_id'=>$creativeProject];
         }
+        $projectVersion=$params['creative_project_version']??null;
+        $workIds=array_key_exists('creative_work_ids',$params)?CreativeProjectHistory::ids($params['creative_work_ids']):[];
+        if ($projectVersion!==null) {
+            if (!is_int($projectVersion)||$projectVersion<1) throw new \InvalidArgumentException('项目版本无效。');
+            $identity[]=['creative_project_version'=>$projectVersion];
+        }
+        if ($workIds) $identity[]=['creative_work_ids'=>$workIds];
         if(AgentWorkspaceScope::current())$identity[]=AgentWorkspaceScope::current();
         if($subjectIds)$identity[]=$subjectIds;
         if(isset($preferences['_ppt_options']))$identity[]=['presentation_options'=>$preferences['_ppt_options']];
@@ -124,12 +131,13 @@ final class AgentExecutionService
         // Freeze server-owned audio routing for new runs; never rewrite an existing plan.
         $preferences=AgentCapabilityCatalog::withAudioDefaults($tenant,$preferences);
         $preferences['_submission_hash']=$submissionHash;
-        try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember,$creativeProject){
+        try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember,$creativeProject,$projectVersion,$workIds){
             if(!AgentWorkspaceScope::activeRunWorkspace(['tenant_id'=>$tenant,'user_id'=>$user,'preferences'=>$preferences],true))throw new \InvalidArgumentException('项目或页面已删除');
             if($sessionId){$session=AigcLlmSession::where(['tenant_id'=>$tenant,'user_id'=>$user,'id'=>$sessionId,'delete_time'=>0])->lock(true)->findOrEmpty();if($session->isEmpty())throw new \InvalidArgumentException('会话不存在');}
             else $session=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>mb_substr($content,0,30),'model_code'=>$preferences['models']['text'],'status'=>'idle','last_message_at'=>time(),'message_count'=>0,'create_time'=>time(),'update_time'=>time(),'delete_time'=>0]+AgentWorkspaceScope::filter('aigc_llm_session'));
             if((string)$session['status']==='streaming')throw new \InvalidArgumentException('请等待当前回复完成');
-            CreativeProjects::bind($tenant,$user,$sessionId,$creativeProject,$preferences);
+            CreativeProjects::bind($tenant,$user,$sessionId,$creativeProject,$preferences,$projectVersion);
+            CreativeProjectHistory::bindInputs($tenant,$user,$preferences,$workIds,$assets);
             AgentPresentation::bindProjectImage($tenant,$user,$preferences);
             $active=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])->whereIn('status',['queued','running','waiting_tasks'])->find();
             if($active)throw new \InvalidArgumentException('当前会话任务仍在执行，可先停止或新建会话');
@@ -225,7 +233,14 @@ final class AgentExecutionService
         if ($thread) $out['guide_thread']=$thread;
         $preferences=AgentStore::json($run['preferences']);
         if (!empty($preferences['_guide_v2'])) $out['reply_version']=(int)($preferences['_reply_version']??0);
-        if (isset($preferences['_creative_project'])) $out['creative_project_id']=$preferences['_creative_project']['id'];
+        if (isset($preferences['_creative_project'])) {
+            $out['creative_project_id']=$preferences['_creative_project']['id'];
+            if (AgentPilot::orchestrated($preferences)) {
+                $out['creative_project_version']=$preferences['_creative_project']['version'];
+                $out['brand_version']=$preferences['_creative_project']['brand_version']??0;
+                $out['project_inputs']=array_map([CreativeProjectHistory::class,'publicInfo'],$preferences['_project_inputs']??[]);
+            }
+        }
         if (!empty($preferences['_authored_reply'])) {
             // Show only the authored summary of this exact pending quote.
             // The client still suppresses the generic confirmation boilerplate.
@@ -402,6 +417,7 @@ final class AgentExecutionService
             if($run['phase']==='tools'&&in_array($run['status'],['queued','running','waiting_tasks','success','partial_success'],true))return;
             if($run['status']!=='awaiting_confirmation')throw new \InvalidArgumentException('此方案不能执行');
             AgentContinuity::assertIdle($run);
+            CreativeProjectHistory::recheck($run);
             AgentPresentation::assertSource($run);
             AgentPlanService::assertAffordable($run);
             AgentStore::update($run,['phase'=>'tools','status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
@@ -969,6 +985,7 @@ final class AgentExecutionService
 
     private static function chatInScope(array $run): void
     {
+        CreativeProjectHistory::recheck($run);
         AgentStore::event($run,'run.started',[]);
         $preferences=AgentStore::json($run['preferences']);
         $turn=$preferences['_turn']??[];
@@ -1624,6 +1641,7 @@ final class AgentExecutionService
                     // Quotes may be slow. Do not hold database locks over preparation or provider I/O.
                     try {
                         AgentStore::access((int)$run['tenant_id'],(int)$run['user_id']);
+                        CreativeProjectHistory::recheck($current);
                         AgentPresentation::assertSource($run);
                         $inputs=AgentSequenceService::bindInputs($run,$step['tool_code'],$prepared['inputs']??[]);
                         $fresh=AgentCapabilityCatalog::prepare($run,$step['tool_code'],$inputs);
@@ -1740,7 +1758,10 @@ final class AgentExecutionService
             }
             // Automated turns and changes in available funds since confirmation
             // must also fail before the irreversible submission boundary.
-            try { AgentPlanService::assertAffordable($run,[$saved]); }
+            try {
+                CreativeProjectHistory::recheck($run);
+                AgentPlanService::assertAffordable($run,[$saved]);
+            }
             catch (\InvalidArgumentException $e) {
                 $query->update(['status'=>'failed','error'=>$e->getMessage(),'update_time'=>time()]);
                 return 'failed';
