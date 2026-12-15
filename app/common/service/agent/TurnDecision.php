@@ -17,7 +17,7 @@ final class TurnDecision
         private array $followups = [], private bool $document = false, private bool $continuity = false,
         private string $revising = '', private ?string $userRequest = null, public readonly bool $documentReply = false,
         public readonly ?TurnPolicy $policy = null, public readonly bool $pairedPreview = false,
-        private readonly bool $explainSelections = false) {}
+        private readonly bool $explainSelections = false, public readonly array $proposals = []) {}
 
     /**
      * Supporting evidence for an automatic action, never a grant on its own.
@@ -38,9 +38,11 @@ final class TurnDecision
         if ($this->handoffs) $actions[]='handoff';
         if ($this->redirects) $actions[]='redirect';
         if ($this->document) $actions[]='document';
+        if ($this->proposals) $actions[]='proposal';
         return ['actions'=>$actions,'drafts'=>(object)$this->offers, 'handoffs'=>array_values($this->handoffs),
             'suggest_only'=>array_values($this->redirects),'automatic'=>$this->automatic]
-            +($this->followups?['then'=>$this->followups]:[])+($this->document?['document'=>true]:[]);
+            +($this->followups?['then'=>$this->followups]:[])+($this->document?['document'=>true]:[])
+            +($this->proposals?['proposals'=>$this->proposals]:[]);
     }
 
     /** The executor, not the model, binds the selected channel's settings. */
@@ -151,6 +153,15 @@ final class TurnDecision
         $object=$this->policy?->validate((array)$value)??(array)$value;
         $action=$object['action']??null;
         if (!in_array($action,$this->menu()['actions'],true)) throw self::invalid();
+        if ($action==='proposal') {
+            // A proposal is an unsubmitted artifact. Its schema cannot carry
+            // execution authority, a cancellation or additional stages.
+            $tool=$object['tool']??null;
+            if (!is_string($tool)||!isset($this->proposals[$tool])||$this->revising!=='') throw self::invalid();
+            unset($object['action'],$object['tool']);
+            DecisionTools::validate((object)$object,$this->proposals[$tool]);
+            return ['action'=>'proposal','tool'=>$tool,'parameters'=>$object];
+        }
         $notes=[];
         if ($this->revising!=='') {
             if (array_key_exists('replace',$object)) {

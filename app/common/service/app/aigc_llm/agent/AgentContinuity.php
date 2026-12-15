@@ -52,6 +52,13 @@ final class AgentContinuity
             $data['goals']=GoalLedger::project($changes,$sources);
         }
         $prior=(int)($prefs['_prior_plan']??0);
+        if ($prior&&in_array($prior,$ids,true)&&($prefs['_decision_version']??0)>=16) {
+            $source=AgentStore::owner('run',$t,$u)->where(['session_id'=>$run['session_id'],'id'=>$prior])->find();
+            if ($source&&AgentPresentation::unsubmitted($source)) {
+                $data['pending'][]=AgentPresentation::proposalContext($source);
+                return array_filter($data);
+            }
+        }
         if ($prior&&in_array($prior,$ids,true)&&self::priorStatus($run,$prior)==='awaiting_confirmation') {
             $steps=AgentStore::owner('step',$t,$u)->where(['run_id'=>$prior,'status'=>'proposed','task_id'=>0])->order('id')->select();
             foreach ($steps as $step) {
@@ -129,6 +136,38 @@ final class AgentContinuity
         return $offered;
     }
 
+    /** One unsubmitted proposal can survive a conversation. Only a pointer
+     * written while holding the session lock can carry it to another turn.
+     * Older chats had no pointer. Cross only proven read-only catalogue events.
+     * Never walk past a different task, a submission or a withdrawal. */
+    public static function pendingPresentation(int $tenant,int $user,int $session,?int $headId=null): ?int
+    {
+        $runs=static fn()=>AgentStore::owner('run',$tenant,$user)->where('session_id',$session);
+        $head=$runs()->order('id','desc')->find();
+        if (!$head||($headId!==null&&(int)$head['id']!==$headId)
+            ||in_array($head['status'],['queued','running','waiting_tasks','awaiting_confirmation'],true)) return null;
+        $has=static fn(int $id,string $event)=>AgentStore::owner('event',$tenant,$user)
+            ->where(['run_id'=>$id,'event_type'=>$event])->count()>0;
+        $source=$head;
+        while (!AgentPresentation::prepared($source)) {
+            $prefs=AgentStore::json($source['preferences']);
+            if (!AgentPilot::active($prefs)||!empty($prefs['_workspace'])) return null;
+            $id=(int)$source['id'];
+            if (($prefs['_decision_version']??0)>=16) {
+                $prior=(int)($prefs['_prior_plan']??0);
+                if (!$prior||$prior>=$id||$has($id,'plan.retired')) return null;
+                $source=$runs()->where('id',$prior)->find();
+                break;
+            }
+            if ($source['status']!=='success'||$source['phase']!=='chat'||!$has($id,'capability.answered')) return null;
+            $source=$runs()->where('id','<',$id)->order('id','desc')->find();
+            if (!$source) return null;
+        }
+        if (!$source||!AgentPresentation::unsubmitted($source)||
+            AgentStore::owner('step',$tenant,$user)->where('run_id',$source['id'])->count()) return null;
+        return (int)$source['id'];
+    }
+
     public static function priorStatus(array $run,int $id): string
     {
         return (string)AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
@@ -142,7 +181,11 @@ final class AgentContinuity
         $changed=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
             ->where(['session_id'=>$run['session_id'],'id'=>$prior,'status'=>'awaiting_confirmation'])
             ->update(['status'=>'canceled','cancel_requested'=>1,'update_time'=>time()]);
-        if ($changed) AgentStore::event($run,'plan.retired',['previous'=>$prior]);
+        if ($changed || self::priorStatus($run,$prior)==='success') {
+            // A prepared presentation is a successful chat, not a running
+            // task. Retire its pointer without rewriting a historical reply.
+            AgentStore::event($run,'plan.retired',['previous'=>$prior]);
+        }
     }
 
     public static function assertIdle(array $plan): void

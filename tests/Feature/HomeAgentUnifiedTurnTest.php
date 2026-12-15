@@ -59,6 +59,28 @@ AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['deci
 $check($versioned['_decision_version']===14,'preview rollout');
 AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['decision_version'=>15]+$flags);
 $check($versioned['_decision_version']===15,'selection explanation rollout');
+AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['decision_version'=>16]+$flags);
+$check($versioned['_decision_version']===16,'model capability and proposal rollout');
+$scope=['_turn'=>['id'=>'slides','output'=>'presentation'],'_ppt_client'=>true,'mode'=>'auto']+$versioned;
+$help=['preferences'=>$scope,'content'=>'你能生图吗？','attachments'=>[]];
+$read=AgentDialogueDecision::create($help,$scope,'',false,true);
+$check($read->menu->policy->readOnly&&$read->functions->schemas()===[],'capability answer has no action grants');
+$reply=str_repeat("参数选项会因模型而异。\n",24).'这是用户指定的结尾。';
+$check($read->functions->decode($read->menu,['content'=>$reply])===['action'=>'reply','text'=>$reply],'unmodified model answer');
+$refuse(fn()=>$read->functions->decode($read->menu,['tool_calls'=>[['id'=>'bad','function'=>['name'=>'prepare_presentation','arguments'=>'{}']]]]));
+$refuse(fn()=>$read->menu->decode('{"action":"reply","text":"撤销","withdraw":"你能生图吗？"}'));
+$schema=['description'=>'预览','type'=>'object','properties'=>['title'=>['type'=>'string'],'pages'=>['type'=>'integer']],
+    'required'=>['title','pages'],'additionalProperties'=>false];
+$proposal=new TurnDecision([],policy:$policy,proposals:['presentation'=>$schema]);
+$propose=AgentDecisionFunctions::forTurn($proposal,false,false);
+$values=['title'=>'培训','pages'=>4];
+$nativeChoice=$propose->decode($proposal,['tool_calls'=>[['id'=>'demo','function'=>['name'=>'prepare_presentation','arguments'=>json_encode($values)]]]]);
+$command=['action'=>'proposal','tool'=>'presentation'];
+$check($nativeChoice===$proposal->decode(json_encode($command+$values))&&$nativeChoice===$command+['parameters'=>$values],'same unsubmitted proposal across protocols');
+$refuse(fn()=>$proposal->accept((object)($command+$values+['authorization'=>$latest])));
+$refuse(fn()=>$proposal->accept((object)(['pages'=>'4']+$command+$values)));
+$refuse(fn()=>$proposal->accept((object)(['tool'=>'unknown']+$command+$values)));
+$refuse(fn()=>(new TurnDecision([],policy:$only,proposals:['presentation'=>$schema]))->accept((object)($command+$values)));
 $manual=new TurnPolicy($input,false,false,false);
 $paired=new TurnDecision($offers,followups:['aigc_image'],document:true,continuity:true,policy:$manual,pairedPreview:true);
 $functions=AgentDecisionFunctions::forTurn($paired,false,false,true);

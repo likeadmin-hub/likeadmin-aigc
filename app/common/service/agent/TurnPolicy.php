@@ -52,7 +52,7 @@ final class TurnPolicy
         if ($this->readOnly && (!in_array($action,['reply','clarify','handoff'],true)
             || ($action==='handoff' && ($choice['target']??'')!=='history'))) throw self::denied();
         if ($action==='document'&&!$this->offers('document')) throw self::denied();
-        if (in_array($action,['draft','create'],true)
+        if (in_array($action,['draft','create','proposal'],true)
             && (!is_string($choice['tool']??null)||!$this->offers($choice['tool']))) throw self::denied();
         if (array_key_exists('withdraw',$choice)) {
             if ($this->readOnly || !$this->pending || $action!=='reply' || !is_string($choice['withdraw'])) throw self::denied();

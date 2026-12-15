@@ -81,8 +81,13 @@ final class AgentDecisionFunctions
                 DecisionTools::object(['text'=>$text,'target'=>$text+['enum'=>$menu['suggest_only']]],['text','target']),
                 ['action'=>'redirect']);
         }
+        foreach ($decision->proposals as $code=>$schema) {
+            $tools->register('prepare_'.$code,$schema['description'],$schema,['action'=>'proposal','tool'=>$code]);
+        }
         if ($menu['handoffs']) {
-            $tools->register('delegate','确需摘录外的原文选 history。需要演示文稿、配音等专业制作选 specialist。',
+            $description=$decision->proposals?'确需摘录外的原文选 history。仅当前函数无法完成的专业操作（如配音、读取旧稿）才选 specialist。'
+                :'确需摘录外的原文选 history。需要演示文稿、配音等专业制作选 specialist。';
+            $tools->register('delegate',$description,
                 DecisionTools::object(['target'=>$text+['enum'=>$menu['handoffs']]],['target']), ['action'=>'handoff']);
         }
         if ($pending && $atomicReplacement) {
@@ -113,6 +118,7 @@ final class AgentDecisionFunctions
         if (in_array('draft',$menu['actions'],true)) {
             $instructions[]='用户要制作、改方案或换工具时用目标 draft 交付可确认的完整方案。传入指定规格，固定设置冲突时先说明。保留相关事实，移除废弃要求和其他工具的参数。';
         }
+        if (isset($decision->proposals['presentation'])) $instructions[]=AgentPresentation::proposalInstructions();
         if (in_array('create',$menu['actions'],true)) {
             $instructions[]='仅明确要求本轮立即制作才用 create，authorization 逐字引用当前用户要求立即制作的完整分句。';
         }

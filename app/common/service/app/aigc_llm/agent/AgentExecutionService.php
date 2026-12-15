@@ -127,6 +127,9 @@ final class AgentExecutionService
                 $preferences['_prior_plan']=(int)$pending[0];
             } elseif ($pending) {
                 AgentStore::owner('run',$tenant,$user)->whereIn('id',$pending)->update(['status'=>'canceled','cancel_requested'=>1,'update_time'=>time()]);
+            } elseif ($sessionId&&($preferences['_decision_version']??0)>=16&&AgentPilot::active($preferences)
+                &&($prior=AgentContinuity::pendingPresentation($tenant,$user,(int)$session['id']))) {
+                $preferences['_prior_plan']=$prior;
             }
             $seq=(int)AigcLlmMessage::where(['tenant_id'=>$tenant,'session_id'=>$session['id']])->max('seq');
             $base=['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'create_time'=>time(),'update_time'=>time(),'delete_time'=>0,'token_usage_json'=>[],'finish_reason'=>''];
@@ -230,6 +233,12 @@ final class AgentExecutionService
             $prior=(int)$preferences['_prior_plan'];
             $out['prior_plan']=['id'=>$prior,'status'=>AgentContinuity::priorStatus($run,$prior)];
         }
+        if (AgentPilot::active($preferences)&&!AgentPresentation::prepared($run)&&
+            (($out['prior_plan']['status']??'')==='success'||(($preferences['_decision_version']??0)<16
+                &&$run['status']==='success'&&AgentCapabilityQuery::intent($run['content'])!==null))
+            &&($pending=AgentContinuity::pendingPresentation($tenant,$user,(int)$run['session_id'],(int)$id))) {
+            $out['pending_proposal']=['adapter'=>'presentation','id'=>$pending];
+        }
         if (isset($preferences['_turn'])) $out['creation_intent']=array_diff_key($preferences['_turn'],['guide'=>true,'output'=>true]);
         if ((!empty($preferences['_ppt_client'])||AgentPilot::active($preferences))&&in_array($run['status'],['queued','running','waiting_tasks'],true)) {
             $latest=AgentStore::owner('event',$tenant,$user)->where('run_id',$id)->order('id','desc')
@@ -278,11 +287,6 @@ final class AgentExecutionService
                 empty($preferences['_presentation_v1'])&&empty($preferences['_sequence'])&&!array_filter($out['readings'],static fn($reading)=>$reading['status']!=='completed')
                 &&!array_filter(array_column($out['stages'],'artifact_ids'))) {
                 $out['text_review']=['answer'=>''];
-                if (trim($run['reply'])===''&&AgentCapabilityQuery::intent($run['content'])!==null
-                    &&($query=AgentCapabilityQuery::target($run))!==null) {
-                    try { $out['text_review']['answer']=AgentCapabilityQuery::answer($run,$query); }
-                    catch (\Throwable) { /* A service outage must not hide conversation history. */ }
-                }
             }
             if (AgentPilot::active($preferences)&&$run['status']==='success'&&!$steps) {
                 $issue=AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$id,'event_type'=>'plan.unsupported'])->value('payload');
@@ -736,7 +740,7 @@ final class AgentExecutionService
             $restored=AgentReadCache::scope(static function()use($run,$prefs,$point){
                 $context=AgentContextService::build($run);
                 $assets=!empty($prefs['_sequence']['active'])?AgentSequenceService::outputs($run):$context['focus_assets'];
-                if (!AgentDialogueDecision::prepare($run,$prefs,$context,$assets)) return false;
+                if (AgentCapabilityQuery::target($run)===null&&!AgentDialogueDecision::prepare($run,$prefs,$context,$assets)) return false;
                 if ($point['kind']==='continuation') {
                     return self::commitPreview($run,self::dialogueMenu($run,$prefs,$context),$point);
                 }
@@ -793,6 +797,24 @@ final class AgentExecutionService
         $floor=(int)($preferences['_sequence']['step_floor']??0);
         if ($choice['action']==='redirect') {
             self::finishBlocked($run,['tool'=>$choice['target'],'reason'=>'tool_scope'],$choice['text']);
+            return true;
+        }
+        if ($choice['action']==='proposal') {
+            $run=self::checkpoint($run);
+            if ($choice['tool']!=='presentation') throw new \InvalidArgumentException('当前没有可用的方案工具');
+            try {
+                $block=AgentPresentation::preflight($run,AgentStore::json($run['preferences']));
+                if ($block) throw new \InvalidArgumentException($block['reply']);
+                Db::transaction(static function()use($run,$choice,$floor) {
+                    AgentPresentation::prepare($run,$choice['parameters']);
+                    $saved=self::checkpoint($run);
+                    $reply=AgentPresentation::preparedReply($saved);
+                    AgentReplyService::publish($saved,$reply,true);
+                    self::completeChat($saved,$floor,$reply);
+                });
+            } catch (\InvalidArgumentException $e) {
+                self::finishBlocked($run,['parameter'=>'presentation'],$e->getMessage());
+            }
             return true;
         }
         if ($choice['action']==='document') {
@@ -880,18 +902,13 @@ final class AgentExecutionService
         AgentStore::event($run,'run.started',[]);
         $preferences=AgentStore::json($run['preferences']);
         $turn=$preferences['_turn']??[];
-        if (AgentPilot::active($preferences)) {
-            $query=AgentCapabilityQuery::target($run);
-            if ($query!==null) {
-                $answer=AgentCapabilityQuery::answer($run,$query);
-                if (AgentGuidance::handoff($run,true)) return;
-                $run=AgentTopicService::information($run);
-                AgentReplyService::begin($run);
-                AgentStore::event($run,'capability.answered',['target'=>$query]);
-                AgentReplyService::publish($run,$answer,true);
-                self::finish($run,'success');
-                return;
-            }
+        $query=AgentCapabilityQuery::target($run);
+        if ($query!==null) {
+            // A catalogue question removes authority. The normal dialogue
+            // gateway still owns streaming, billing, recovery and the answer.
+            $run=AgentTopicService::information($run);
+            AgentStore::event($run,'capability.requested',['target'=>$query]);
+        } elseif (AgentPilot::active($preferences)) {
             // Scope restricts actions, never discussion topics.
             $block=($turn['id']??'')==='slides'?AgentTurn::mismatch($turn,$run['content']):null;
             if (!$block&&!AgentDialogueDecision::supports($preferences)&&AgentPresentation::eligible($run)&&
@@ -905,7 +922,7 @@ final class AgentExecutionService
                 return;
             }
         }
-        if (($turn['output']??'')==='aigc_image'&&AgentTurn::directPreview($preferences,$run['content'])) {
+        if ($query===null&&($turn['output']??'')==='aigc_image'&&AgentTurn::directPreview($preferences,$run['content'])) {
             $native=AgentCapabilityCatalog::describe($run,'aigc_image');
             $conflict=AgentTurn::quantityConflict($native['selected_model'],$native['generation_preferences']['quantity']??null);
             if ($conflict!==null) {
@@ -956,8 +973,8 @@ final class AgentExecutionService
         $handoff=null;
         // The bounded decision can consume full texts or a verified document
         // receipt. Paginated sources and native tools use the same runtime below.
-        if ((!$floor||!empty($preferences['_sequence']['active']))&&($turn||$focus!=='presentation')
-            &&AgentDialogueDecision::prepare($run,$preferences,$context,$visualAssets)
+        if (($query!==null||((!$floor||!empty($preferences['_sequence']['active']))&&($turn||$focus!=='presentation')
+            &&AgentDialogueDecision::prepare($run,$preferences,$context,$visualAssets)))
             &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage,$handoff)) return;
         if ($fresh&&$native&&!$unified&&$handoff===null) $focus=AgentTurn::focus($preferences,$run['content']);
         $policy=$unified?AgentDialogueDecision::policy($run,$preferences,!empty($context['continuity']['pending'])):null;
@@ -1410,6 +1427,13 @@ final class AgentExecutionService
         $pending=array_values(array_filter($steps,static fn($s)=>$s['status']==='proposed'&&(int)$s['id']>$floor));
         if(!$pending){
             if(AgentSequenceService::advance($run))return;
+            if (!empty(AgentStore::json($run['preferences'])['_prior_plan'])&&AgentPresentation::prepared(self::checkpoint($run))) {
+                Db::transaction(static function()use($run) {
+                    AgentContinuity::retire($run);
+                    self::finish($run,'success');
+                });
+                return;
+            }
             self::finish($run,'success');return;
         }
         $hash=hash('sha256',AgentStore::encode(array_column($steps,'prepared')));

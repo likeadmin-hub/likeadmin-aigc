@@ -47,7 +47,7 @@ final class DecisionTools
     public function activity(string $name): ?string
     {
         return match ($this->bindings[$name]['action']??'') {
-            'draft', 'create' => 'proposal',
+            'draft', 'create', 'proposal' => 'proposal',
             'document' => 'document',
             default => null
         };
@@ -112,7 +112,7 @@ final class DecisionTools
     /** Strict subset used by our native functions. No coercion from model
      * strings, no undeclared field, and no assumption of vendor enforcement.
      * Domain validators separately re-check prices, options and ownership. */
-    private static function validate(mixed $value, array $rule): void
+    public static function validate(mixed $value, array $rule): void
     {
         $matches = match ($rule['type']??'') {
             'object' => $value instanceof stdClass,

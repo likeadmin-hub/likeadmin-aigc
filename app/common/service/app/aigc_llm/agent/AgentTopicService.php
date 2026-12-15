@@ -104,6 +104,11 @@ final class AgentTopicService
             // Project prior finished stages as history only. Below we still
             // verify every step, artifact, topic and attachment independently.
             if (AgentDialogueDecision::unified($prefs)&&(int)$row['id']!==(int)$run['id']) {
+                // A draft has no generated material to read. Its user brief
+                // remains conversation history, never a grant to create.
+                if (($prefs['_decision_version']??0)>=16&&isset($p['_presentation_v1'])&&AgentPresentation::unsubmitted($row)) {
+                    unset($p['_presentation_v1']);
+                }
                 $state=$p['_sequence']['state']??'';
                 if (($row['status']==='canceled'&&$state==='continuing')
                     ||($row['status']==='success'&&in_array($state,['completed','stopped'],true))) unset($p['_sequence']);

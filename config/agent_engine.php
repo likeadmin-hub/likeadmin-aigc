@@ -5,6 +5,6 @@ return [
     'observe'=>env('agent_engine.observe_tenants',''),
     // Existing pilot tenants, PC only. Empty disables native decisions for new turns.
     'native_protocols'=>env('agent_engine.native_protocols','openai_chat openai_responses anthropic_messages'),
-    // Frozen per turn. 14 hides alternative settings, 13 disables paired previews.
-    'decision_version'=>env('agent_engine.decision_version',15),
+    // Frozen per turn. 16 adds scoped capability facts and unsubmitted proposals.
+    'decision_version'=>env('agent_engine.decision_version',16),
 ];
