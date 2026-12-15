@@ -153,5 +153,5 @@ namespace {
   foreach(['tenant_id','user_id','session_id'] as $field){$foreign=$other;$foreign[$field]+=999999;check(\app\common\service\app\aigc_llm\agent\AgentArtifactService::forSteps($foreign,[$two])===[],'Foreign link exposed: '.$field);}
   check(count(\app\common\service\app\aigc_llm\agent\AgentArtifactService::forSteps($r,[$one]))===1,'Legacy step association lost');echo "PASS output_links: cross-run reuse, legacy, favorite, tenant/user/session isolation\n";
  });
- echo "Home Agent response recovery passed: 18 rollback scenarios; supplier mocked.\n";
+ echo "Home Agent response recovery passed (rollback scenarios, supplier mocked).\n";
 }

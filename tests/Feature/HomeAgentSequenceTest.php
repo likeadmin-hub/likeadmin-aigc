@@ -181,7 +181,18 @@ namespace {
   foreach(['failed','empty','stop','partial_success'] as $outcome){
    $id=$fixture();$start=count(Fake::$submits);$work($id);$work($id);
    if($outcome==='stop')E::stop(1,1,$id);else Fake::$outcome=$outcome;
-   $view=$work($id);check(!in_array($view['status'],['queued','waiting_tasks'],true),'Failure/empty/cancel advanced');check(count(Fake::$submits)===$start+1,'Failure/cancel submitted downstream');
+   $view=$work($id);
+   if(in_array($outcome,['empty','partial_success'],true)){
+    $original=$view['steps'][0]['task_id'];
+    for($poll=1;$poll<3;++$poll){
+     check($view['status']==='waiting_tasks'&&$view['phase']==='tools'&&count($view['steps'])===1
+        &&$view['steps'][0]['task_id']===$original&&count(Fake::$submits)===$start+1,'Empty result started another task');
+     $view=$work($id);
+    }
+    check($view['status']==='needs_review'&&$view['steps'][0]['checkable']&&!$view['steps'][0]['retryable']
+        &&!Q::outputs(S::run(1,1,$id)),'Empty receipt did not stop at the recovery limit');
+   }
+   check(!in_array($view['status'],['queued','waiting_tasks'],true),'Failure/empty/cancel advanced');check(count(Fake::$submits)===$start+1,'Failure/cancel submitted downstream');
    if($outcome==='stop')check(count(Q::outputs(S::run(1,1,$id)))===1,'Stop discarded known output');Fake::$outcome='success';
   }
   $id=$fixture();$work($id);$work($id);$work($id);TextFake::$missing=true;$view=$work($id);TextFake::$missing=false;
