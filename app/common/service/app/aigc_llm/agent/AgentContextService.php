@@ -261,6 +261,36 @@ final class AgentContextService
     {
         return self::asset($run,$file)['asset'];
     }
+    public static function documentLimit(array $prefs): int
+    {
+        return ($prefs['_decision_channel']??'')==='native' && ($prefs['_decision_version']??0)>=10 ? 8 : 1;
+    }
+
+    /** Refuse a partial set, including records hidden by a failed access check.
+     * Recheck live ownership and total size before using any of their text. */
+    public static function dialogueDocuments(array $run,array $context,array $assets): ?array
+    {
+        $items=$context['artifacts']??[];
+        $limit=self::documentLimit(AgentStore::json($run['preferences']));
+        if (!$items || count($items)>$limit || count($assets)!==1) return null;
+        $focus=$context['focus']['file_ids']??[];
+        $files=array_column($items,'file_id');
+        if ($focus!==[$assets[0]['file_id']] || !in_array($focus[0],$files,true)
+            || count(array_unique($files))!==count($items)) return null;
+        foreach ($items as $item) {
+            if ($item['kind']!=='document'||empty($item['readable_text'])) return null;
+        }
+        $ids=self::owned('artifact',$run)->where('run_id','<=',$run['id'])->order('id','desc')->limit($limit+1)->column('id');
+        if (array_map('intval',$ids)!==array_column($items,'artifact_id')) return null;
+        $ordered=array_reverse($items);
+        $materials=self::dialogueSources($run,$context,$ordered,true);
+        if (!$materials || count($materials)!==count($items)) return null;
+        if (count($materials)>1) {
+            foreach ($ordered as $index=>$item) $materials[$index]['focused']=$item['file_id']===$focus[0];
+        }
+        return $materials;
+    }
+
     /** Select original user uploads only inside this topic's visible dialogue.
      * New uploads supplement earlier ones; assistants cannot introduce a file.
      * Return null when the reader tools must resolve selection or pagination. */

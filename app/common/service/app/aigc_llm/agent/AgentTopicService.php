@@ -91,7 +91,7 @@ final class AgentTopicService
 
     /** A single ordinary conversation needs no paid routing pass. Tool
      * selection changes the permissions for this turn, not the user's words.
-     * Only text, one saved document and unsubmitted drafts travel as context. */
+     * Only text, bounded saved documents and unsubmitted drafts travel as context. */
     private static function plainConversation(array $run,array $history): bool
     {
         $prefs=AgentStore::json($run['preferences']);
@@ -103,7 +103,7 @@ final class AgentTopicService
             if ($row['status']==='canceled'&&($p['_sequence']['state']??'')==='planned') unset($p['_sequence']);
             // A paused text chain is context, never a runnable plan. The
             // document count, ownership, live tools and topic checks below
-            // still exclude multiple results, active jobs and non-text input.
+            // still exclude unbounded results, active jobs and non-text input.
             if (($prefs['_decision_version']??0)>=6 && (int)$row['id']!==(int)$run['id']
                 && (($row['status']==='success'&&($p['_sequence']['state']??'')==='needs_input')
                     ||($row['status']==='awaiting_confirmation'&&!empty($p['_sequence'])))) {
@@ -154,12 +154,17 @@ final class AgentTopicService
             }
         }
         $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
-        $artifacts=AgentStore::owner('artifact',$t,$u)->whereIn('run_id',$ids)->field('kind,run_id')->limit(2)->select()->toArray();
-        if ($closed && (count($roots)!==1 || ($artifacts&&isset($closed[(int)$artifacts[0]['run_id']])))) return false;
-        // A single document in one topic is still a text conversation. The
-        // materializer must re-authorize and read it in full before use.
+        $limit=AgentContextService::documentLimit($prefs);
+        $artifacts=AgentStore::owner('artifact',$t,$u)->where('session_id',$run['session_id'])->whereIn('run_id',$ids)
+            ->field('kind,run_id')->limit($limit+1)->select()->toArray();
+        if ($closed && count($roots)!==1) return false;
+        // One thread can include several editable versions. The reader must
+        // verify the complete set and the current focus before using them.
         if ($artifacts&&(($prefs['_decision_channel']??'')!=='native'||count($roots)!==1
-            ||count($artifacts)!==1||$artifacts[0]['kind']!=='document')) return false;
+            ||count($artifacts)>$limit)) return false;
+        foreach ($artifacts as $item) {
+            if ($item['kind']!=='document'||isset($closed[(int)$item['run_id']])) return false;
+        }
         foreach (AgentStore::owner('step',$t,$u)->whereIn('run_id',$ids)->field('run_id,status,task_id,tool_code,prepared')->select() as $step) {
             $id=(int)$step['run_id'];
             if (!AgentDialogueDecision::isMedia($step['tool_code'])) return false;

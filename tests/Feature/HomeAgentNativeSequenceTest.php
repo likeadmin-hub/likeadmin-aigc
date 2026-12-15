@@ -259,6 +259,33 @@ try {
             &&$doc['task']['state']==='delivered'&&$doc['task']['delivery']['completed']===1,
             'failed tool poisoned the next turn or granted authority');
     }
+    // Two versions in one topic must not force a separate topic call or
+    // discard the older source when the next request names it.
+    $id=submitTurn('排班表另存为 Word。');
+    ScriptedTurn::$next[]=callTurn('save_document',$first);
+    $sid=(int)workTurn($id,'success')['session_id'];
+    $id=submitTurn('集合时间改为周日，保留标题，另存。',$sid);
+    $second=['title'=>$first['title'],'text'=>'改期排班表。周日在南门。'];
+    ScriptedTurn::$next[]=callTurn('save_document',$second);
+    workTurn($id,'success');
+    $n=count(ScriptedTurn::$calls);
+    $id=submitTurn('用原版的时间准备方形海报，先给我方案。',$sid,['creation_intent'=>['id'=>'image']]);
+    ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'海报','parameters'=>['prompt'=>'周五南门']]);
+    $row=workTurn($id,'awaiting_confirmation');
+    $req=end(ScriptedTurn::$calls);
+    $text=implode("\n",array_column($req['messages'],'content'));
+    $versions=[['kind'=>'document']+$first+['focused'=>false],['kind'=>'document']+$second+['focused'=>true]];
+    demand(count(ScriptedTurn::$calls)===$n+1&&str_contains($text,S::encode($versions))
+        &&!str_contains($text,'of_')&&!in_array('save_document',nativeNames($req),true)
+        &&count($row['steps'])===1&&!$row['steps'][0]['task_id'],'wrong source order, leaked file credentials or granted authority');
+    $r=S::run(1,1,$id);
+    $c=\app\common\service\app\aigc_llm\agent\AgentContextService::build($r);
+    $prefs=S::json($r['preferences']);
+    $legacy=$r;
+    $legacy['preferences']=S::encode(['_decision_version'=>9]+$prefs);
+    demand(!AgentDialogueDecision::prepare($legacy,S::json($legacy['preferences']),$c,$c['focus_assets']),'changed the protocol of an older run');
+    array_pop($c['artifacts']);
+    demand(!AgentDialogueDecision::prepare($r,$prefs,$c,$c['focus_assets']),'used a partial version list');
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {
     Db::rollback();
