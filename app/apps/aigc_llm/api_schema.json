@@ -218,6 +218,22 @@
       "need_role_permission": 0
     },
     {
+      "api_path": "app.aigc_llm.agent/guide",
+      "api_method": "POST",
+      "permission_key": "aigc_llm:agent:guide:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_llm.agent/taskCommand",
+      "api_method": "POST",
+      "permission_key": "aigc_llm:agent:taskCommand:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
       "api_path": "app.aigc_llm.agent/confirm",
       "api_method": "POST",
       "permission_key": "aigc_llm:agent:confirm:user",

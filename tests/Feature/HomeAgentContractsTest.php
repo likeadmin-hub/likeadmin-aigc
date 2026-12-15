@@ -5,6 +5,28 @@ use app\common\service\open_platform\OpenSchema;
 use NeuronAI\Agent\Agent;
 use NeuronAI\Chat\Messages\UserMessage;
 function check($ok,$message){if(!$ok)throw new RuntimeException($message);}
+
+// Check the same action names and case the PC client sends to ThinkPHP.
+$controller=new ReflectionClass(\app\api\controller\app\aigc_llm\AgentController::class);
+$schema=json_decode(file_get_contents(dirname(__DIR__,2).'/app/apps/aigc_llm/api_schema.json'),true,512,JSON_THROW_ON_ERROR);
+$prefix='app.aigc_llm.agent/';
+$actions=[];
+foreach($schema['apis'] as $api){
+    if(!str_starts_with($api['api_path'],$prefix))continue;
+    $name=substr($api['api_path'],strlen($prefix));
+    check(!isset($actions[$name]),"Duplicate Agent action $name");
+    check($api['scene']==='user' && $api['need_login']===1 && $api['need_role_permission']===0,"Unexpected Agent access policy for $name");
+    check($api['permission_key']==="aigc_llm:agent:$name:user","Invalid Agent permission key for $name");
+    $actions[$name]=$api['api_method'];
+}
+$reads=['config','detail','events','runs','artifacts','subjects','planEditor','sessions','messages'];
+foreach($controller->getMethods(ReflectionMethod::IS_PUBLIC) as $method){
+    if($method->getDeclaringClass()->name!==$controller->name)continue;
+    $name=$method->name;
+    check(($actions[$name]??null)===(in_array($name,$reads,true)?'GET':'POST'),"Missing or misregistered Agent action $name");
+    unset($actions[$name]);
+}
+check(!$actions,'Unimplemented Agent API entries: '.implode(', ',array_keys($actions)));
 foreach([['mode'=>'unknown'],['mode'=>'']] as $input){try{AgentStore::validatePreferences($input);throw new RuntimeException('Invalid preferences accepted');}catch(InvalidArgumentException){}}
 $p=AgentStore::validatePreferences(['mode'=>'auto','budget'=>12.34,'models'=>['text'=>'market:1','image'=>'channel:2']]);check($p['models']['image']==='channel:2','preference identity');
 foreach([[],['budget'=>0],['budget'=>1],['budget'=>-1],['budget'=>INF]] as $legacy){$auto=AgentStore::validatePreferences(['mode'=>'auto']+$legacy);check(!array_key_exists('budget',$auto),'Retired budget leaked into new run');foreach([0,30,110,1000001] as $total)check(!AgentStore::requiresConfirmation($auto,$total),'Direct generation requires a budget');}
