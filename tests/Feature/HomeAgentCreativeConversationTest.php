@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\app\aigc_llm\agent\{
-    AgentCapabilityCatalog, AgentExecutionService as Engine, AgentStore as Store, AgentTextAdmission
+    AgentCapabilityCatalog, AgentSkillConfigService, CreativeSkills, AgentExecutionService as Engine, AgentStore as Store, AgentTextAdmission
 };
 use think\facade\{Config,Db};
 
@@ -22,6 +22,7 @@ function demandCreative(bool $ok,string $message): void
 final class OfflineCreativeTransport
 {
     public static int $n=0;
+    public static array $guides=[];
     public static function generate(array $run,array $params,...$tail): array
     {
         $n=++self::$n;
@@ -71,6 +72,15 @@ final class OfflineCreativeTransport
                     ['tool_code'=>'aigc_video','title'=>'宣传片','instruction'=>'保留海报的木窗框和雨滴，制作五秒宣传片','requires'=>[1]],
                 ]]);
         }
+        if ($n===10) {
+            demandCreative(!$names && str_contains($prompt,self::$guides['script']),'script method failed to respect read-only instructions');
+            return ['content'=>'顾客在雨天走进咖啡馆，店员递来一杯热拿铁。'];
+        }
+        if ($n===11) {
+            demandCreative(str_contains($prompt,self::$guides['plan']) && !str_contains($prompt,self::$guides['script'])
+                && in_array('draft_aigc_image',$names,true),'writing skill pinned the tool or leaked between turns');
+            return $call('draft_aigc_image',['title'=>'市集招贴','parameters'=>['prompt'=>'午后的咖啡市集，暖黄色招贴。']]);
+        }
         throw new RuntimeException('Unexpected additional inference '.$n);
     }
 }
@@ -84,8 +94,21 @@ request()->userId=1;
 request()->userInfo=['tenant_id'=>1,'user_id'=>1];
 Db::startTrans();
 try {
-    $methods=AgentCapabilityCatalog::configuration(1,1)['creative_skills']??[];
-    demandCreative(count($methods)===3 && !isset($methods[0]['guide']),'invalid public catalogue');
+    $catalog=AgentCapabilityCatalog::configuration(1,1);
+    $methods=$catalog['creative_skills']??[];
+    $entries=array_column($catalog['skill_configs'],null,'id');
+    $expected=['product-launch','brand-kit','storyboard'];
+    foreach (['script','plan'] as $key) {
+        if (empty($entries[$key]['enabled'])) continue;
+        $expected[]=$key;
+        OfflineCreativeTransport::$guides[$key]=AgentSkillConfigService::guide($entries[$key]);
+    }
+    $ids=array_column($methods,'id');
+    sort($ids);sort($expected);
+    demandCreative($ids===$expected && !array_column($methods,'guide') && !array_column($methods,'prompt'),'invalid public catalogue');
+    $disabled=CreativeSkills::deskCatalogue(1,[['id'=>'script','enabled'=>0],['id'=>'image','enabled'=>1]]);
+    demandCreative(count($disabled)===3 && !CreativeSkills::writingSelection(1,'示例 /script 只写剧本')
+        && !CreativeSkills::writingSelection(1,'/scripted') && !CreativeSkills::writingSelection(1,'/image'),'invalid skill source');
     $favorite=static fn(string $id,int $flag)=>Store::preferences(1,1,['favorite_skill'=>['id'=>$id,'favorite'=>$flag]]);
     $before=Store::preferences(1,1);
     $other=Store::preferences(1,2);
@@ -127,6 +150,12 @@ try {
     demandCreative($after['status']==='awaiting_confirmation' && $draft['approval_hash']===$after['approval_hash'],'script replaced original poster');
     [,,$plan]=$send('请生成一张社区咖啡店的雨天开业海报，再导出一份包含开业文案的 Word 文档，最后用海报制作 5 秒宣传视频。','awaiting_confirmation',9);
     demandCreative($plan['sequence']['roadmap'][2]['requires']===[1] && $plan['sequence']['progress']['total']===3,'native plan lost dependencies');
+    if (isset(OfflineCreativeTransport::$guides['script'],OfflineCreativeTransport::$guides['plan'])) {
+        [,,$script]=$send('/script 写一段雨天咖啡店的剧本，只写文字，不调用工具','success',10);
+        [,,$draft]=$send('/plan 为咖啡市集策划宣传海报，做一张主视觉，先看方案。','awaiting_confirmation',11);
+        demandCreative(!isset($script['creation_intent']) && !isset($draft['creation_intent'])
+            && ($draft['steps'][0]['tool_code']??'')==='aigc_image','a writing method must not act as a tool lock');
+    }
     Config::set(['decision_version'=>16]+$pilot,'agent_engine');
     demandCreative(!isset(AgentCapabilityCatalog::configuration(1,1)['creative_skills']),'roll back did not hide methods');
     try {

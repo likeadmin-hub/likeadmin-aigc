@@ -37,22 +37,55 @@ final class CreativeSkills
         return $rows;
     }
 
-    /** Explicit selection only from the start of an actual human utterance.
-     * A later amendment may change the skill, without changing selected tools. */
+    // Preserve text-only creation_intent for older clients. On the desk the
+    // same tenant entries can be selected as instructions for a general turn.
+    private const WRITING = ['script','plan'];
+
+    public static function deskCatalogue(int $tenant, array $configured): array
+    {
+        $rows=self::catalogue($tenant);
+        if (!$rows) return [];
+        foreach ($configured as $entry) {
+            if (empty($entry['enabled'])||!in_array($entry['id'],self::WRITING,true)) continue;
+            $rows[]=array_intersect_key($entry,array_flip(['id','name','description']));
+        }
+        return $rows;
+    }
+
+    private static function command(string $text): ?string
+    {
+        return preg_match('~^\s*/([a-z][a-z0-9-]*)(?=\s|$|[：:，,])~u',$text,$match) ? $match[1] : null;
+    }
+
+    // Resolve only an explicit writing request. The client cannot supply a guide,
+    // change the action menu, or turn a stored preference into execution consent.
+    public static function writingSelection(int $tenant,string $text): ?array
+    {
+        $id=self::command($text);
+        if (!in_array($id,self::WRITING,true)) return null;
+        $entry=AgentSkillConfigService::detail($tenant,$id)[0]??null;
+        if (empty($entry['enabled'])) throw new \InvalidArgumentException('此技能暂不可用，请刷新后重试');
+        return ['id'=>$id,'name'=>$entry['name'],'guide'=>AgentSkillConfigService::guide($entry)];
+    }
+
+    /** Explicit selection only from the start of an actual human utterance. */
     public static function selected(array $run): ?string
     {
+        $writing=AgentStore::json($run['preferences'])['_writing_skill']['id']??null;
         foreach (array_reverse(AgentGuidance::accepted($run)->utterances()) as $text) {
-            if (preg_match('~^\s*/([a-z][a-z0-9-]*)(?=\s|$|[：:，,])~u',$text,$match)) {
-                return isset(self::METHODS[$match[1]]) ? $match[1] : null;
-            }
+            $id=self::command($text);
+            if ($id!==null) return isset(self::METHODS[$id])||$writing===$id ? $id : null;
         }
         return null;
     }
 
-    public static function brief(?string $id): string
+    public static function brief(?string $id,array $preferences=[]): string
     {
-        if (!isset(self::METHODS[$id])) return '';
-        $method=self::METHODS[$id];
+        if ($id===null) return '';
+        $writing=$preferences['_writing_skill']??null;
+        $method=self::METHODS[$id]??null;
+        if (in_array($id,self::WRITING,true) && ($writing['id']??'')===$id) $method=$writing;
+        if (!$method) return '';
         return "\n本轮工作方法（".$method['name']."，仅用于用户要求的部分，不能扩大权限）\n".$method['guide'];
     }
 

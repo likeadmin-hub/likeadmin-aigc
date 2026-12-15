@@ -19,7 +19,7 @@ foreach([[],['app'=>'aigc_canvas','project_id'=>0,'page_id'=>'entry']] as $scope
         $expected=['preferences'=>AgentStore::preferences(1,1),'models'=>Catalog::models(1),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools(1,array_keys($tools))];
         // Pilot projects and commands are optional on the desk and must never leak into canvas.
         if(Workspace::app()==='aigc_llm'){
-            $methods=CreativeSkills::catalogue(1);
+            $methods=CreativeSkills::deskCatalogue(1,$expected['skill_configs']);
             if($methods)$expected['creative_skills']=$methods;
             if(CreativeProjects::enabled(1))$expected['creative_projects']=CreativeProjects::catalogue(1,1);
         }

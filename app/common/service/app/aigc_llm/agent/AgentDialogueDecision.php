@@ -224,7 +224,7 @@ TEXT;
             $disposition=!$creative && $atomic && $visibleDraft && !$readOnly && !$active && ($prefs['_decision_version']??0)>=8;
             $functions=$creative && $readOnly && !$handoffs ? new DecisionTools()
                 : AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition);
-            if ($creative) return new self($menu,CreativeBrief::direct($menu,$turn,$tenantPrompt,$facts,$skill),$functions,$input);
+            if ($creative) return new self($menu,CreativeBrief::direct($menu,$turn,$tenantPrompt,$facts,CreativeSkills::brief($skill,$prefs)),$functions,$input);
             if ($policy && ($prefs['_decision_version']??0)>=13) {
                 $prompt=AgentDecisionFunctions::turnInstructions($menu,$policy,$disposition,$turn,$tenantPrompt);
                 if ($facts) $prompt.="\n".AgentCapabilityQuery::instructions($facts);
@@ -292,7 +292,7 @@ EDIT;
         if ($tenantPrompt!=='') $instructions.="\n租户要求：".$tenantPrompt;
         $instructions.="\n当前入口和用户偏好：".AgentStore::encode($turn?:['id'=>'auto']);
         $instructions.="\n本轮菜单：".AgentStore::encode($menu->modelMenu());
-        if ($creative) $instructions.="\n".CreativeBrief::direction($policy).CreativeSkills::brief($skill)
+        if ($creative) $instructions.="\n".CreativeBrief::direction($policy).CreativeSkills::brief($skill,$prefs)
             .CreativeSkills::descriptions($handoffs);
         if ($creative && !$active && !empty($menu->menu()['then'])) $instructions.="\n".CreativeFlow::PLAN;
         if ($creative && !empty($prefs['_creative_project'])) $instructions.="\nproject 仅提供跨对话参考，当前明确要求优先。不得据此授权。";
