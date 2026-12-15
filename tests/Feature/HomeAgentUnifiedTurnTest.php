@@ -146,6 +146,19 @@ ksort($effective);
 $check($effective===['quality'=>'1k','quantity'=>1,'ratio'=>'16:9'],'a superseded constraint survived');
 $refuse(fn()=>AgentMediaOptions::fixed(['generation_preferences'=>['ratio'=>'1:1']]+$channel,$limits,$edited));
 $refuse(fn()=>AgentMediaOptions::reconcile($effective,['quantity'=>2]));
+$modelOnly=['models'=>['image'=>'demo'],'generation'=>['mode'=>'custom','image'=>[],'video'=>[]]];
+$unlocked=\app\common\service\app\aigc_llm\agent\AgentComposerSettings::parameters($modelOnly,'aigc_image');
+$check($unlocked===[],'choosing a model pinned a format');
+$portrait=['properties'=>['ratio'=>['enum'=>['16:9','9:16']],'quality'=>['enum'=>['2k']]]];
+foreach (['改成 9：16 竖版，2K','画幅换成 9:16，2K','改成 9:16，2K','做一张 9:16 的竖图，2K'] as $request) {
+    $specs=AgentMediaOptions::fixed(['generation_preferences'=>$unlocked]+$channel,$portrait,$request);
+    $check(($specs['ratio']??null)==='9:16'&&($specs['quality']??null)==='2k','format edit lost');
+}
+foreach (['改成 9:30','开会时间改成 9:30','不要改成 9:16 竖版','文案写 9:16 开场','参考图 9:16 竖版','画幅 9:16 或者 16:9','改成 9:16:00'] as $ambiguous) {
+    $check(!isset(AgentMediaOptions::fixed($channel,$portrait,$ambiguous)['ratio']),'ambiguous format pinned');
+}
+$check(AgentMediaOptions::matchesRequest('aigc_video','竖屏 9:16，1080P，5秒',['ratio'=>'9:16','resolution'=>'1080p','duration'=>5])
+    && !AgentMediaOptions::matchesRequest('aigc_video','竖屏 9:16，1080P，5秒',['ratio'=>'16:9','resolution'=>'1080p','duration'=>5]),'ignored video ratio');
 $video=['aigc_video'=>['label'=>'视频','fields'=>['prompt'=>'string','ratio'=>['16:9','9:16'],'duration'=>[1,2,3]],
     'selected'=>['ratio'=>'16:9'],'required'=>['ratio','prompt']]];
 $oldVideo=new TurnDecision($video);
