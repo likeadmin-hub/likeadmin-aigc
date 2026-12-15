@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\agent\{AgentPilot,CreativeAccess,CreativeOrder,PlanRevision,TaskPlanner,TurnInput};
-use app\common\service\app\aigc_llm\agent\{AgentPresentation,AgentTurn,CreativeDelivery,CreativeFlow,CreativeToolRegistry};
+use app\common\service\agent\{AgentPilot,CreativeAccess,CreativeOrder,PlanRevision,TaskPlanner,TurnDecision,TurnInput};
+use app\common\service\app\aigc_llm\agent\{AgentDecisionFunctions,AgentPresentation,AgentTurn,CreativeDelivery,CreativeFlow,CreativeToolRegistry};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 function assertOrder(bool $value,string $why): void {
@@ -49,6 +49,30 @@ foreach (['先看方案','不生成','不调用工具','请勿提交任务','这
     assertOrder(!$policy->authorized('请直接生成一张产品海报','aigc_image'),'authority '.$limit);
 }
 echo "PASS shared verbs, five deliverables, independent copy and no expansion of billing authority\n";
+$request='/brand-kit 为这家社区书屋确定品牌名“云汀书屋”，用一句话解释名称，再设计一枚方形 Logo。图形是深青色单线条的纸船从米白色的书页里升起，极简，不要在图里写字。请给出名称说明和一张图的制作方案，等我确认再生成。';
+$ordered=CreativeDelivery::targets($request,true);
+assertOrder(array_column($ordered,'kind')===['name','logo'],'deliver the explanation exactly once');
+assertOrder(array_column(CreativeDelivery::targets('先想一个品牌名，然后解释名称，再设计一个 Logo',true),'kind')===['name','logo'],'explanation belongs with name');
+assertOrder(array_column(CreativeDelivery::targets('设计一个 Logo，沿用原来的名字，不用解释名称。',true),'kind')===['logo'],'given name is not an order');
+$policy=CreativeAccess::policy(TurnInput::fromEvents($request,null,''),true,false,'',false,null,'',$ordered,true);
+assertOrder($policy->needsWriting() && $policy->stageLimits()===['aigc_image'=>1],'a project goal cannot expand this turn');
+assertOrder(CreativeToolRegistry::planned($run,$policy,[])===[],'no future task in native menu');
+$offer=['aigc_image'=>['label'=>'图片','fields'=>['prompt'=>'string'],'required'=>['prompt']]];
+$decision=new TurnDecision($offer,followups:['aigc_image'],policy:$policy);
+$schema=array_column(AgentDecisionFunctions::forTurn($decision,false,false)->schemas(),'function');
+$draft=array_column($schema,'parameters','name')['draft_aigc_image'];
+assertOrder(in_array('writing',$draft['required'],true),'native draft must return independent name');
+$bad=['action'=>'draft','tool'=>'aigc_image','title'=>'云汀书屋标志','parameters'=>(object)['prompt'=>'书页与纸船']];
+rejectOrder(fn()=>$decision->accept((object)$bad));
+$good=$bad+['writing'=>[(object)['kind'=>'name','text'=>'云汀书屋，寓意让人像小船一样靠岸休息。']]];
+assertOrder($decision->accept((object)$good)['writing'][0]['kind']==='name','real copy can ship with the first draft');
+$extra=[['tool_code'=>'aigc_image','title'=>'额外海报','instruction'=>'根据项目记录加一张海报']];
+rejectOrder(fn()=>$decision->accept((object)($good+['then'=>[(object)$extra[0]]])));
+rejectOrder(fn()=>CreativeOrder::assertStages($policy->stageLimits(),'',$extra));
+rejectOrder(fn()=>CreativeOrder::assertStages(['aigc_image'=>1,'aigc_video'=>1],'aigc_image',$extra));
+CreativeOrder::assertStages(['aigc_image'=>2],'aigc_image',$extra);
+assertOrder(CreativeOrder::stageLimits('自行规划整套物料，先做一张海报',$ordered)===null,'do not constrain an open project');
+echo "PASS scoped planning, name explanation, native and JSON admission, separate stage bounds\n";
 $catalog=CreativeToolRegistry::codes();
 assertOrder(count(array_unique($catalog))===9 && CreativeToolRegistry::direct()===['aigc_image','aigc_video','aigc_music'],'inventory');
 foreach ($catalog as $code) {

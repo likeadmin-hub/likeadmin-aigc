@@ -228,6 +228,7 @@ final class TurnDecision
             if (!in_array($action,['draft','create','document'],true)||!is_array($object['then'])) throw self::invalid();
             $stages=isset($notes['replace'])&&$object['then']===[]
                 ?[]:TaskPlanner::continuations($object['then'],$this->followups,$this->policy?->explicitExecution===true,$this->preceding,$this->policy?->extended===true);
+            CreativeOrder::assertStages($this->policy?->stageLimits(),$action==='document'?'document':(string)($object['tool']??''),$stages);
             unset($object['then']);
         }
         if ($action==='draft'||$action==='create') {

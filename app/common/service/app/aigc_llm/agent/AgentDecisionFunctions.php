@@ -42,6 +42,7 @@ final class AgentDecisionFunctions
         $future = [];
         $writing=\app\common\service\agent\CreativeOrder::writingSchema($decision->policy?->targets??[]);
         if ($writing) $future['writing']=$writing;
+        $requiredWriting=$decision->policy?->needsWriting()?['writing']:[];
         if (!empty($menu['then'])) {
             $dependencies=$decision->policy?->explicitExecution;
             $extended=$decision->policy?->extended===true;
@@ -70,7 +71,7 @@ final class AgentDecisionFunctions
                     +['description'=>'仅当用户还要一份待确认方案时填写。选且只选一个工具字段填入完整参数，summary 说明具体方案。与 then 互斥。'];
             }
             $tools->register('save_document','用户明确要求导出 Word 文件时保存。text 是完整正文，标题单独显示。',
-                DecisionTools::object(['title'=>$text,'text'=>$text,'goal'=>$goal]+$future+$reply, ['title','text']),
+                DecisionTools::object(['title'=>$text,'text'=>$text,'goal'=>$goal]+$future+$reply, ['title','text',...$requiredWriting]),
                 ['action'=>'document']);
         }
         foreach ($menu['drafts'] as $code=>$offer) {
@@ -84,11 +85,11 @@ final class AgentDecisionFunctions
             $hint = $settings ? AgentStore::encode($settings) : '';
             $purpose=$atomicReplacement?'按最终目标准备'.$title.'方案，保存成功时自动替换旧方案，无需另行撤销。':'准备'.$title.'方案，待用户确认。';
             $tools->register('draft_'.$code, $purpose.'summary 向用户说明设计或改动。'.$hint,
-                DecisionTools::object(['summary'=>$text]+$common, ['title','parameters']),
+                DecisionTools::object(['summary'=>$text]+$common, ['title','parameters',...$requiredWriting]),
                 ['action'=>'draft','tool'=>$code]);
             if (in_array('create',$menu['actions'],true)) {
                 $tools->register('create_'.$code, '仅当用户明确授权现在直接制作'.$title.'时提交。authorization 逐字引用本轮用户要求立即执行的完整分句，不能截掉否定或条件。'.$hint,
-                    DecisionTools::object(['authorization'=>$text]+$common,['title','parameters']), ['action'=>'create','tool'=>$code]);
+                    DecisionTools::object(['authorization'=>$text]+$common,['title','parameters',...$requiredWriting]), ['action'=>'create','tool'=>$code]);
             }
         }
         if ($menu['suggest_only']) {
@@ -98,6 +99,7 @@ final class AgentDecisionFunctions
         }
         foreach ($decision->proposals as $code=>$schema) {
             if ($decision->policy?->extended && $writing) $schema['properties']['writing']=$writing;
+            if ($requiredWriting) $schema['required'][]='writing';
             $tools->register('prepare_'.$code,$schema['description'],$schema,['action'=>'proposal','tool'=>$code]);
         }
         if ($menu['handoffs']) {

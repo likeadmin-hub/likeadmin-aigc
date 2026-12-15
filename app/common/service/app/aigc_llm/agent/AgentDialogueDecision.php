@@ -219,7 +219,7 @@ TEXT;
         if ($policy?->extended && ($general || $changes!=='')) {
             $preceding=$changes!==''?count($prefs['_sequence']['completed'])+2:1;
             $then=$preceding<TaskPlanner::MAX_STAGES
-                ?CreativeToolRegistry::followups($run,$live?$facts['available']:null):[];
+                ?CreativeToolRegistry::planned($run,$policy,$live?$facts['available']:null):[];
         }
         // An optional preview must not enlarge the ordinary conversation menu.
         $pair=$native && $general && $document && $offers && $hasMaterials && !$partialHistory

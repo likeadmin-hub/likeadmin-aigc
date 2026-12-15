@@ -116,6 +116,13 @@ final class CreativeOrder
                     continue;
                 }
                 $part=preg_replace('/^(?:请|帮我|再|然后|最后|并|同时|还|我)*(?:需要|想要|要|来|补上|补齐|加上|另加|整理成|汇总成|打包成|输出|交付|提供|给我一份|做一份)/u','制作',$part);
+                // A supplied name is input. Explaining it is a separate
+                // written deliverable, even if the image must contain no text.
+                if (self::explainsName($part)) {
+                    if (!in_array('name',array_column($items,'kind'),true)) $items[]=self::item('name','');
+                    $carry=false;
+                    continue;
+                }
                 $item=self::order($part);
                 // “设计品牌 Logo、开业海报、15 秒宣传视频、两条社交文案”
                 // A bare noun can only inherit a preceding explicit order.
@@ -129,6 +136,48 @@ final class CreativeOrder
             if (count($items)>32) break;
         }
         return array_slice($items,0,32);
+    }
+
+    private static function explainsName(string $part): bool
+    {
+        return (bool)preg_match('/^(?:请|再|并|给我|帮我|然后|用(?:一|两|几|\d+)句(?:话)?|\h)*(?:(?:解释|说明|阐释|讲讲)(?:一下)?(?:这个|该|其|品牌的?)?(?:名称|名字|店名|品牌名|命名)|(?:给出|写出|附上|附带|提供|制作)(?:一句话|一段|一份)?(?:名称|名字|店名|命名|品牌名)(?:说明|寓意|解释|含义))|\bexplain (?:the |this )?(?:brand )?name\b/iu',$part);
+    }
+
+    /** Only restrict a closed list. Unknown or open-ended briefs still get
+     * the normal planner, and this function never grants payment authority. */
+    public static function stageLimits(string $text,array $targets): ?array
+    {
+        $limits=$kinds=[];
+        foreach ($targets as $item) {
+            if ($item['tool']==='text') continue;
+            $kinds[$item['kind']]=true;
+            $limits[$item['tool']]=($limits[$item['tool']]??0)+$item['count'];
+        }
+        if (!$limits) return null;
+        $text=CreativeAccess::unquoted($text);
+        if (preg_match('/全套|整套|一套|系列|全案|一组|套装|物料|不限于|自行(?:规划|选择|决定)|你来(?:规划|决定)|动画|动图|图集|播客|旁白|录音|试穿|试衣(?!图)|有声|音频|\b(?:bundle|campaign|materials|animation|podcast|audio)\b/iu',$text)) return null;
+        foreach (self::OUTPUTS as $kind=>[$tool,,$pattern]) {
+            if ($tool==='text' || isset($kinds[$kind])) continue;
+            // A noun we did not recognize as a direct command can still
+            // indicate another intended stage. Let the user review it.
+            if (preg_match('/(?:'.$pattern.')/iu',$text)) return null;
+        }
+        return $limits;
+    }
+
+    public static function assertStages(?array $limits,string $first,array $stages): void
+    {
+        if ($limits===null || !$stages) return;
+        // A native tool can schedule the future before naming stage one.
+        if (count($stages)<array_sum($limits)) {
+            $codes=array_column($stages,'tool_code');
+            if ($first!=='') $codes[]=$first;
+            foreach (array_count_values($codes) as $tool=>$count) {
+                if (($limits[$tool]??0)<$count) throw new \InvalidArgumentException('请仅安排本轮用户要求的创作工具。');
+            }
+            return;
+        }
+        throw new \InvalidArgumentException('后续安排超出了本轮用户要求的作品数量。');
     }
 
     /** Independent copy can ship in the first decision while a dependent

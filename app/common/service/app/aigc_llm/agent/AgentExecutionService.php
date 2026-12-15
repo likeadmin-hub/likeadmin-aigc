@@ -1242,7 +1242,7 @@ final class AgentExecutionService
         $changes=\app\common\service\agent\PlanRevision::changes($sequence,$run['content']);
         $extended=AgentPilot::orchestrated($preferences);
         $futureCodes=$extended && !$sequence && !$turn && !$policy?->readOnly
-            ? CreativeToolRegistry::followups($run) : [];
+            ? CreativeToolRegistry::planned($run,$policy) : [];
         $planFields=['tool_code'=>$string('工具编码'),'title'=>$string('面向用户的步骤说明'),
             'parameters'=>['type'=>'object','additionalProperties'=>true]];
         if ($changes!=='') $planFields['replace']=$string('更换当前工具时，逐字引用本阶段用户要求更换的原话');
@@ -1250,6 +1250,7 @@ final class AgentExecutionService
         $writing=\app\common\service\agent\CreativeOrder::writingSchema($policy?->targets??[]);
         $extra=$writing ? ['writing'=>$writing] : [];
         $planFields+=$extra;
+        $requiredWriting=$policy?->needsWriting()?['writing']:[];
         $documentReceipt=null;
         $finishDocument=null;
         if (($preferences['_tool_rounds']??0)>=2 && ($turn['output']??'')==='document' && !$sequence) {
@@ -1328,7 +1329,7 @@ final class AgentExecutionService
                         +($creative?['requires'=>CreativeFlow::dependencySchema($extended)]:[]),['tool_code','title','instruction'])]],['stages']),
                 function(array $p)use($run){self::checkpoint($run);return AgentSequenceService::configure($run,(array)($p['stages']??[]));}),
             new AgentFunctionTool('plan_creation','校验参数、估价并保存一个创作步骤；不会立即提交生成。素材字段使用用户素材 file_id。',
-                $object($planFields,['tool_code','title','parameters']),function(array $p)use($run,$policy){
+                $object($planFields,['tool_code','title','parameters',...$requiredWriting]),function(array $p)use($run,$policy){
                     $current=self::checkpoint($run);
                     $reviewOnly=$policy&&!$policy->authorized($p['authorization']??null,(string)$p['tool_code']);
                     unset($p['authorization']);
@@ -1341,7 +1342,7 @@ final class AgentExecutionService
                 }),
             new AgentFunctionTool('create_document','将已经创作的内容导出 DOCX 并保存为当前会话作品。正文使用段落或简单 Markdown。'
                 .(($preferences['_tool_rounds']??0)>=2?AgentDocument::instructions('content'):''),
-                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文')]+$extra,['title','content']),function(array $p)use($run,$focus,$config){
+                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文')]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
                 AgentTopicService::assertResolved($run);
                 AgentSequenceService::assertTool(self::checkpoint($run),'document');
                 if (isset($p['writing'])) CreativeDelivery::record($run,$p['writing']);

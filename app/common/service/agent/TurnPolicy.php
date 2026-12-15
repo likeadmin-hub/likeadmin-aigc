@@ -32,6 +32,17 @@ final class TurnPolicy
             && ($this->stage==='' || $this->revising || $this->stage===$tool);
     }
 
+    public function stageLimits(): ?array
+    {
+        return $this->extended && !$this->pending && $this->stage==='' && count($this->input->utterances())===1
+            ? CreativeOrder::stageLimits($this->input->current(),$this->targets) : null;
+    }
+
+    public function needsWriting(): bool
+    {
+        return $this->stageLimits()!==null && in_array('name',array_column($this->targets,'kind'),true);
+    }
+
     public function canSubmit(): bool
     {
         return $this->automatic && !$this->readOnly && !$this->draftOnly && !$this->noTools
@@ -85,6 +96,10 @@ final class TurnPolicy
         if ($action==='document'&&!$this->offers('document')) throw self::denied();
         if (in_array($action,['draft','create','proposal'],true)
             && (!is_string($choice['tool']??null)||!$this->offers($choice['tool']))) throw self::denied();
+        if ($this->needsWriting() && in_array($action,['draft','create','document','proposal'],true)
+            && (!is_array($choice['writing']??null) || !in_array('name',array_column($choice['writing'],'kind'),true))) {
+            throw new \InvalidArgumentException('请随方案一并提供用户要求的名称或命名说明。');
+        }
         if (array_key_exists('withdraw',$choice)) {
             if ($this->readOnly || !$this->pending || $action!=='reply' || !is_string($choice['withdraw'])) throw self::denied();
             // "Cancel A, switch to B" is one request. A quote covering only

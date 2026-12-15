@@ -96,6 +96,14 @@ final class CreativeToolRegistry
         return $codes;
     }
 
+    public static function planned(array $run,?\app\common\service\agent\TurnPolicy $policy,?array $available=null): array
+    {
+        $limits=$policy?->stageLimits();
+        if ($limits!==null && array_sum($limits)<=1) return [];
+        $allowed=self::followups($run,$available);
+        return $limits===null?$allowed:array_values(array_intersect($allowed,array_keys($limits)));
+    }
+
     public static function search(array $run,string $query): array
     {
         $prefs=AgentStore::json($run['preferences']);

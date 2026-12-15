@@ -41,6 +41,10 @@ final class AgentSequenceService
         if ($first!==''&&!in_array($first,$allowed,true)) throw new \InvalidArgumentException('当前工具不可用。');
         $creative=\app\common\service\agent\AgentPilot::creative(AgentStore::json($run['preferences']));
         $stages=TaskPlanner::continuations($items,$allowed,$creative,1,$extended);
+        if ($extended && empty($prefs['_sequence'])) {
+            $limits=AgentDialogueDecision::policy($run,$prefs,!empty($prefs['_prior_plan']))?->stageLimits();
+            \app\common\service\agent\CreativeOrder::assertStages($limits,$first,$stages);
+        }
         if ($extended && $first==='presentation') throw new \InvalidArgumentException('演示文稿须放在最后一步。');
         return Db::transaction(static function()use($run,$stages,$first,$preparedPreview,$live){
             $current=self::lock($run);$preferences=AgentStore::json($current['preferences']);$state=self::state($current);
@@ -132,11 +136,16 @@ final class AgentSequenceService
 
     public static function assertTool(array $run,string $code): void
     {
-        $turn=AgentStore::json($run['preferences'])['_turn']??[];
+        $prefs=AgentStore::json($run['preferences']);
+        $turn=$prefs['_turn']??[];
         if ($turn&&!AgentTurn::allows($turn,$code)) throw new \InvalidArgumentException('此操作与本轮选定的创作方式不符');
         $state=self::state($run);
         if (($state['state']??'')==='stopped') throw new \InvalidArgumentException('已停止后续执行');
         $active=$state['active']??null;
+        if (!$active && ($state['state']??'')==='planned' && !empty($state['extended']) && empty($state['first'])) {
+            $limits=AgentDialogueDecision::policy($run,$prefs,!empty($prefs['_prior_plan']))?->stageLimits();
+            \app\common\service\agent\CreativeOrder::assertStages($limits,$code,$state['original']);
+        }
         if($active&&$active['tool_code']!==$code)throw new \InvalidArgumentException('当前后续步骤只允许执行'.$active['title'].'，不能新增其他收费工具');
     }
     /** Recheck live ownership at the point of use. A dependent generation
