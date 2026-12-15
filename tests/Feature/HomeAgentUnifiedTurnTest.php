@@ -76,7 +76,7 @@ $read=AgentDialogueDecision::create($help,$scope,'',false,true);
 $check($read->menu->policy->readOnly&&$read->functions->schemas()===[],'capability answer has no action grants');
 $reply=str_repeat("参数选项会因模型而异。\n",24).'这是用户指定的结尾。';
 $check($read->functions->decode($read->menu,['content'=>$reply])===['action'=>'reply','text'=>$reply],'unmodified model answer');
-$refuse(fn()=>$read->functions->decode($read->menu,['tool_calls'=>[['id'=>'bad','function'=>['name'=>'prepare_presentation','arguments'=>'{}']]]]));
+$refuse(fn()=>$read->functions->decode($read->menu,['finish_reason'=>'tool_calls','tool_calls'=>[['id'=>'bad','function'=>['name'=>'prepare_presentation','arguments'=>'{}']]]]));
 $refuse(fn()=>$read->menu->decode('{"action":"reply","text":"撤销","withdraw":"你能生图吗？"}'));
 $jsonScope=$scope;
 unset($jsonScope['_decision_channel']);
@@ -88,7 +88,7 @@ $schema=['description'=>'预览','type'=>'object','properties'=>['title'=>['type
 $proposal=new TurnDecision([],policy:$policy,proposals:['presentation'=>$schema]);
 $propose=AgentDecisionFunctions::forTurn($proposal,false,false);
 $values=['title'=>'培训','pages'=>4];
-$nativeChoice=$propose->decode($proposal,['tool_calls'=>[['id'=>'demo','function'=>['name'=>'prepare_presentation','arguments'=>json_encode($values)]]]]);
+$nativeChoice=$propose->decode($proposal,['finish_reason'=>'tool_calls','tool_calls'=>[['id'=>'demo','function'=>['name'=>'prepare_presentation','arguments'=>json_encode($values)]]]]);
 $command=['action'=>'proposal','tool'=>'presentation'];
 $check($nativeChoice===$proposal->decode(json_encode($command+$values))&&$nativeChoice===$command+['parameters'=>$values],'same unsubmitted proposal across protocols');
 $refuse(fn()=>$proposal->accept((object)($command+$values+['authorization'=>$latest])));
