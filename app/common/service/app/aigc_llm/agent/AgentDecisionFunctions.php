@@ -23,7 +23,7 @@ final class AgentDecisionFunctions
     {
         $menu = $decision->modelMenu();
         $review=$decision->policy?->reviewTool();
-        $review=$review!==null && isset($menu['drafts'][$review]) && !$revising && !$pending ? $review : null;
+        $review=$review!==null && isset(((array)$menu['drafts'])[$review]) && !$revising && !$pending ? $review : null;
         $tools = new DecisionTools($disposition);
         $text = ['type'=>'string'];
         $goal = DecisionTools::object([
