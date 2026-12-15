@@ -169,7 +169,7 @@ try {
     $request=end(ScriptedTurn::$calls);
     demand(count(ScriptedTurn::$calls)===$n+1&&$answer['reply']==='周五。'
         &&str_contains(S::encode($request['messages']),'原始排班表'),'single saved Word forced routing or lost body');
-    demand(str_contains(S::encode($request['messages']),'"kind":"document","title":'.S::encode($first['title'])),
+    demand(str_contains(implode("\n",array_column($request['messages'],'content')),S::encode(['kind'=>'document']+$first)),
         'a saved document lost the distinction between title and body');
     $newId=submitTurn('换个话题，解释一下什么是留白。',$sid);
     ScriptedTurn::$next[]=['finish_reason'=>'stop','content'=>'留白让主体更清晰。'];
