@@ -378,6 +378,7 @@ final class AgentExecutionService
             $out['can_confirm']=AgentStore::confirmationAllowed($preferences);
             if ($out['can_confirm'] && isset($preferences['_task_limit'])) {
                 $out+=CreativeBudget::review($run,array_filter($steps,static fn($step)=>$step['status']==='proposed'));
+                if (isset($out['task_limit_issue'])) $out['can_confirm']=false;
             }
         }
         $out['confirmation_reason']=$run['status']==='awaiting_confirmation'&&$out['mode']==='auto'

@@ -31,6 +31,7 @@ foreach([[],['app'=>'aigc_canvas','project_id'=>0,'page_id'=>'entry']] as $scope
             if ($professional) {
                 $expected['creative_tools']=CreativeToolRegistry::desk(1,1,$tools);
                 $expected['project_versions']=true;
+                $expected['task_budget']=true;
                 $codes=array_column($expected['creative_tools'],'code');
                 verify(!array_diff($codes,['text','document','presentation',...array_keys($tools)])
                     && !array_diff(array_keys($tools),$codes),'Offered an unlicensed tool or lost a licensed tool');

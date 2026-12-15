@@ -86,7 +86,7 @@ try {
         'prepared'=>$proposal['prepared'],'status'=>'proposed','task_id'=>0,'result'=>'','error'=>'',
         'step_key'=>hash('sha256','budget-next-'.$id),'create_time'=>time(),'update_time'=>time()]);
     $card=Engine::detail(1,1,$id);
-    checkCap($card['task_limit_remaining']===2.0&&$card['task_limit_issue']==='insufficient','blocking reason on the actual approval card');
+    checkCap($card['can_confirm']===false&&$card['task_limit_remaining']===2.0&&$card['task_limit_issue']==='insufficient','blocking reason on the actual approval card');
     checkCap(!Db::name('ai_app_task')->where(['business_table'=>'aigc_llm_agent_run','business_id'=>$id])->count(),'no upstream work');
     echo "PASS per-request budget, immutable approval, zero-spend entry, metered rejection, partial charges, replay and prior holds\n";
 } finally {
