@@ -13,7 +13,7 @@ use app\common\enum\FileEnum;
 
 final class AgentArtifactService
 {
-    public static function lists(int $tenant,int $user,int $session,int $before=0,bool $all=false,string $kind=''): array
+    public static function lists(int $tenant,int $user,int $session,int $before=0,bool $all=false,string $kind='',string $search=''): array
     {
         if(!$all && $session<1)return [];
         $query=AgentWorkspaceScope::artifacts(AgentStore::owner('artifact',$tenant,$user),$tenant,$user);
@@ -23,6 +23,10 @@ final class AgentArtifactService
             if(!in_array($kind,['image','video','audio','document'],true))throw new \InvalidArgumentException('作品类型无效');
             $query->where('kind',$kind);
         }
+        // Match literal titles before pagination and asset resolution. Keep %, _ and quotes literal.
+        $search=trim($search);
+        if(mb_strlen($search)>100)throw new \InvalidArgumentException('作品搜索内容不能超过100个字符');
+        if($search!=='')$query->whereRaw('LOCATE(?, `title`) > 0',[$search]);
         $output=[];$cursor=$before;
         do {
             $batch=clone $query;

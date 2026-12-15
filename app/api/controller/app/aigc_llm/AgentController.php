@@ -120,7 +120,17 @@ class AgentController extends BaseApiController
         $ids=AgentStore::owner('run',$t,$u)->where('session_id',(int)$this->request->get('session_id',0))->order('id','desc')->limit(30)->column('id');
         return array_map(fn($id)=>AgentExecutionService::detail($t,$u,(int)$id),$ids);
     });}
-    public function artifacts(){return $this->handle(fn($t,$u)=>AgentArtifactService::lists($t,$u,(int)$this->request->get('session_id',0),(int)$this->request->get('before_id',0),$this->request->get('scope','')==='all',(string)$this->request->get('kind','')));}
+    public function artifacts()
+    {
+        return $this->handle(function($t,$u){
+            $search=$this->request->get('search','',null);
+            if(!is_string($search))throw new \InvalidArgumentException('作品搜索内容无效');
+            return AgentArtifactService::lists(
+                $t,$u,(int)$this->request->get('session_id',0),(int)$this->request->get('before_id',0),
+                $this->request->get('scope','')==='all',(string)$this->request->get('kind',''),$search
+            );
+        });
+    }
     public function favorite(){return $this->handle(function($t,$u){AgentArtifactService::favorite($t,$u,(int)$this->request->post('id',0),(bool)\app\common\service\WorkspaceAssetService::normalizeFavorite($this->request->post('favorite',null,null)));return [];});}
     public function upload(){return $this->handle(function($t,$u){
         $assetId=$this->request->post('asset_id',null);
