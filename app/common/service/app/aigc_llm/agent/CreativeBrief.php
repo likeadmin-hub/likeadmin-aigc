@@ -31,6 +31,16 @@ PROMPT;
 
     public static function direction(TurnPolicy $policy): string
     {
+        // Keep the same evidence standard for direct, JSON and multi-tool
+        // turns. This never grants permission to look up or retry a task.
+        return self::scope($policy)."\n".<<<'CHECKS'
+区分事实与假设，建议阈值标明是试验目标，不断言成败。计算先核对单位、统计对象和分母，不能用销量或次数代替去重人数推算转化率。缺数据时只给有依据的指标和单位，指出缺什么。
+重试时先核对可用的原任务和回执，保留已成功的作品。无法定位时先请用户选原任务。只追问缺失的必需资料，可选参数给出默认建议。
+CHECKS;
+    }
+
+    private static function scope(TurnPolicy $policy): string
+    {
         if ($policy->noTools) return '只用已提供的内容回答，不调用工具。';
         if ($policy->readOnly) return '本轮只回答，保留已有方案和作品。';
         if ($policy->draftOnly) return '只准备未提交的方案，不导出文件、不启动制作。明确要保留后续安排时，只在方案内描述依赖，等待用户确认。'.self::checklist($policy);

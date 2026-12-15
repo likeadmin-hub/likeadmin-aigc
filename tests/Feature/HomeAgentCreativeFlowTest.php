@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\agent\{TaskPlanner,TurnInput,CreativeAccess,PlanRevision,TurnDecision};
-use app\common\service\app\aigc_llm\agent\{CreativeFlow,AgentMediaOptions,AgentDialogueDecision};
+use app\common\service\app\aigc_llm\agent\{CreativeBrief,CreativeFlow,AgentMediaOptions,AgentDialogueDecision};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
@@ -10,6 +10,14 @@ function flowCheck(bool $condition,string $message): void
 {
     if (!$condition) throw new RuntimeException($message);
 }
+
+$advice=CreativeAccess::policy(TurnInput::fromEvents('只回答问题，不要调用工具。活动有 80 位顾客，售出 46 件，请分析转化率和失败任务重试。',null,''),true,false,'',false);
+$menu=new TurnDecision([],policy:$advice);
+foreach ([CreativeBrief::direction($advice),CreativeBrief::direct($menu,[],'',[],''),CreativeBrief::tools($advice,'',[],'')] as $instruction) {
+    flowCheck(str_contains($instruction,'去重人数') && str_contains($instruction,'原任务和回执')
+        && str_contains($instruction,'不调用工具') && !$advice->canSubmit(),'evidence checks must not expand authority');
+}
+echo "PASS shared metric and retry guidance in answer-only, direct and tool instructions\n";
 
 $video=['tool_code'=>'aigc_video','title'=>'短片','instruction'=>'使用真实主视觉','requires'=>[1]];
 $doc=['tool_code'=>'document','title'=>'发布说明','instruction'=>'将海报内容写入文档','requires'=>[1]];
