@@ -1,0 +1,60 @@
+<?php
+declare(strict_types=1);
+
+namespace app\common\service\agent;
+
+/**
+ * Grants for one decision, not an intent classifier. Only the host can supply
+ * these values. Transports and skill handoffs cannot widen them with a prompt,
+ * previous receipt, attachment, pending approval or a second model call.
+ */
+final class TurnPolicy
+{
+    public function __construct(
+        public readonly TurnInput $input,
+        public readonly bool $readOnly,
+        public readonly bool $automatic,
+        public readonly bool $pending,
+        public readonly string $stage = '',
+        public readonly bool $revising = false,
+    ) {}
+
+    public function offers(string $tool): bool
+    {
+        return !$this->readOnly && ($this->stage==='' || $this->revising || $this->stage===$tool);
+    }
+
+    public function canSubmit(): bool
+    {
+        return $this->automatic && !$this->readOnly && $this->stage==='';
+    }
+
+    /** Both JSON and native actions must cite the current human turn. A
+     * missing citation leaves a reviewable draft, never a paid submission. */
+    public function validate(array $choice): array
+    {
+        $action=$choice['action']??'';
+        if ($this->readOnly && (!in_array($action,['reply','clarify','handoff'],true)
+            || ($action==='handoff' && ($choice['target']??'')!=='history'))) throw self::denied();
+        if ($action==='document'&&!$this->offers('document')) throw self::denied();
+        if (in_array($action,['draft','create'],true)
+            && (!is_string($choice['tool']??null)||!$this->offers($choice['tool']))) throw self::denied();
+        if (array_key_exists('withdraw',$choice) && ($this->readOnly || !$this->pending
+            || $action!=='reply' || !is_string($choice['withdraw'])
+            || !$this->input->coversCurrent($choice['withdraw']))) throw self::denied();
+        if ($action==='create') {
+            if (!$this->canSubmit()) throw self::denied();
+            if (!is_string($choice['authorization']??null)
+                || !TurnInput::containsClause($this->input->current(),$choice['authorization'])) {
+                $choice['action']='draft';
+            }
+            unset($choice['authorization']);
+        }
+        return $choice;
+    }
+
+    private static function denied(): \InvalidArgumentException
+    {
+        return new \InvalidArgumentException('这次操作超出了当前请求的权限，未执行。');
+    }
+}

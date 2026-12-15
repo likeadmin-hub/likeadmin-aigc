@@ -84,7 +84,7 @@ final class DecisionTools
         }
         self::validate($args, $this->functions[$name]['parameters']);
         $decision=$this->bindings[$name] + (array)$args;
-        if ($decision['action']==='create') {
+        if ($decision['action']==='create' && !$menu->policy) {
             // An incomplete or unsupported authorization can still yield an
             // editable proposal. Never pass a citation to a media provider.
             if (!$menu->citesRequest($decision['authorization']??'')) $decision['action']='draft';

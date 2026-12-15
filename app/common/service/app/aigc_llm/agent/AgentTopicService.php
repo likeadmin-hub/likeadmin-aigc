@@ -101,6 +101,13 @@ final class AgentTopicService
             $p=AgentStore::json($row['preferences']);
             // Canceled plans contain intent only. Never revive their execution state.
             if ($row['status']==='canceled'&&($p['_sequence']['state']??'')==='planned') unset($p['_sequence']);
+            // Project prior finished stages as history only. Below we still
+            // verify every step, artifact, topic and attachment independently.
+            if (AgentDialogueDecision::unified($prefs)&&(int)$row['id']!==(int)$run['id']) {
+                $state=$p['_sequence']['state']??'';
+                if (($row['status']==='canceled'&&$state==='continuing')
+                    ||($row['status']==='success'&&in_array($state,['completed','stopped'],true))) unset($p['_sequence']);
+            }
             // A paused text chain is context, never a runnable plan. The
             // document count, ownership, live tools and topic checks below
             // still exclude unbounded results, active jobs and non-text input.
@@ -160,7 +167,7 @@ final class AgentTopicService
         if ($closed && count($roots)!==1) return false;
         // One thread can include several editable versions. The reader must
         // verify the complete set and the current focus before using them.
-        if ($artifacts&&(($prefs['_decision_channel']??'')!=='native'||count($roots)!==1
+        if ($artifacts&&((!AgentDialogueDecision::unified($prefs)&&($prefs['_decision_channel']??'')!=='native')||count($roots)!==1
             ||count($artifacts)>$limit)) return false;
         foreach ($artifacts as $item) {
             if ($item['kind']!=='document'||isset($closed[(int)$item['run_id']])) return false;

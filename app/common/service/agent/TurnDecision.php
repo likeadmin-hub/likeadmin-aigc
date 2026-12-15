@@ -15,7 +15,8 @@ final class TurnDecision
 {
     public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false,
         private array $followups = [], private bool $document = false, private bool $continuity = false,
-        private string $revising = '', private ?string $userRequest = null, public readonly bool $documentReply = false) {}
+        private string $revising = '', private ?string $userRequest = null, public readonly bool $documentReply = false,
+        public readonly ?TurnPolicy $policy = null) {}
 
     /**
      * Supporting evidence for an automatic action, never a grant on its own.
@@ -118,7 +119,7 @@ final class TurnDecision
     /** The same action, entry and continuation rules apply to every transport. */
     public function accept(\stdClass $value): array
     {
-        $object=(array)$value;
+        $object=$this->policy?->validate((array)$value)??(array)$value;
         $action=$object['action']??null;
         if (!in_array($action,$this->menu()['actions'],true)) throw self::invalid();
         $notes=[];

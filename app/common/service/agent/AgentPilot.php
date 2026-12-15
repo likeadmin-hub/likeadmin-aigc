@@ -37,6 +37,19 @@ final class AgentPilot
             && in_array($protocol,$protocols,true);
     }
 
+    /** Transport and behavior are independent. Never recompute either on resume. */
+    public static function configureDecision(array &$preferences,array $model,?array $config=null): void
+    {
+        if (($preferences['_task_mode']??'')!=='pilot'||!empty($preferences['_workspace'])) return;
+        $config??=(array)config('agent_engine');
+        if (self::native($preferences,$model,$config)) {
+            $preferences['_decision_channel']='native';
+            $preferences['_decision_version']=11;
+            if ($model['protocol']==='openai_responses') $preferences['_tool_rounds']=2;
+        }
+        if ((int)($config['decision_version']??11)===12) $preferences['_decision_version']=12;
+    }
+
     /** A trial may stop at the remaining hundredth of a point. Never
      * round an authorization up. This is not a quote or a wallet credit. */
     public static function validLimit(mixed $limit): bool

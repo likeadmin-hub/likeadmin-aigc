@@ -100,7 +100,11 @@ final class AgentContextService
         $summary['retrieval_instruction']='历史摘记与关键词候选不是全部需求。继续、确认或修改旧任务时，先核对相关原消息及前后文；可用 search_messages 的 before 游标继续浏览，read_message 按 next_offset 读取全文。不同对象的条件不能混用；不得因摘记未提及而忽略限制。';
         $currentAssets=AgentExecutionService::displayAttachments((int)$run['tenant_id'],(int)$run['user_id'],AgentStore::json($run['attachments']));
         $currentAssets=array_values(array_filter($currentAssets,static fn($a)=>!empty($a['url'])));
-        if($currentAssets){
+        // A run keeps its original attachments through every continuation.
+        // They must not take focus back from a delivered work on the next stage.
+        $prefs=AgentStore::json($run['preferences']);
+        $continued=AgentDialogueDecision::unified($prefs)&&!empty($prefs['_sequence']['active']);
+        if($currentAssets&&!$continued){
             $focus=['file_ids'=>array_column($currentAssets,'file_id'),'source'=>'current_attachments','goal'=>(string)$run['content']];
             self::storeFocus($run,$focus);
         }elseif($topic){
@@ -263,7 +267,8 @@ final class AgentContextService
     }
     public static function documentLimit(array $prefs): int
     {
-        return ($prefs['_decision_channel']??'')==='native' && ($prefs['_decision_version']??0)>=10 ? 8 : 1;
+        return (AgentDialogueDecision::unified($prefs)
+            || (($prefs['_decision_channel']??'')==='native' && ($prefs['_decision_version']??0)>=10)) ? 8 : 1;
     }
 
     /** Refuse a partial set, including records hidden by a failed access check.
@@ -279,19 +284,23 @@ final class AgentContextService
         if ($focus!==array_column($assets,'file_id') || count($focus)!==count($assets)
             || count(array_unique($files))!==count($items)) return null;
         $uploads=AgentStore::json($run['attachments']);
+        $unified=AgentDialogueDecision::unified($prefs);
+        // Older runs may point at source uploads after saving a document.
+        // Treat them as historical inputs, never as fresh attachment choices.
+        $historical=$unified&&!$uploads&&($context['focus']['source']??'')==='current_attachments';
         if ($uploads) {
             // A failed or partial selection must not silently change the brief.
-            if (($prefs['_decision_channel']??'')!=='native' || ($prefs['_decision_version']??0)<11
+            if ((!$unified&&($prefs['_decision_channel']??'')!=='native') || ($prefs['_decision_version']??0)<11
                 || ($context['focus']['source']??'')!=='current_attachments'
                 || $focus!==array_column($uploads,'file_id') || count(array_unique($focus))!==count($uploads)) return null;
-        } elseif (count($focus)!==1 || !in_array($focus[0],$files,true)) return null;
+        } elseif (!$historical && ((!$unified&&count($focus)!==1)||array_diff($focus,$files))) return null;
         foreach ($items as $item) {
             if ($item['kind']!=='document'||empty($item['readable_text'])) return null;
         }
         $ids=self::owned('artifact',$run)->where('run_id','<=',$run['id'])->order('id','desc')->limit($limit+1)->column('id');
         if (array_map('intval',$ids)!==array_column($items,'artifact_id')) return null;
         $ordered=array_reverse($items);
-        if ($uploads) {
+        if ($uploads||$historical) {
             // Resolve saved versions and uploads in one bounded, deduplicated
             // set. A reattached document keeps the exact title/body snapshot.
             $materials=self::dialogueSources($run,$context,$assets,false,array_column($ordered,'file_id'));
@@ -300,7 +309,7 @@ final class AgentContextService
         $materials=self::dialogueSources($run,$context,$ordered,true);
         if (!$materials || count($materials)!==count($items)) return null;
         if (count($materials)>1) {
-            foreach ($ordered as $index=>$item) $materials[$index]['focused']=$item['file_id']===$focus[0];
+            foreach ($ordered as $index=>$item) $materials[$index]['focused']=in_array($item['file_id'],$focus,true);
         }
         return $materials;
     }
@@ -311,7 +320,10 @@ final class AgentContextService
     public static function dialogueSources(array $run,array $context,array $assets,bool $continuing,array $versions=[]): ?array
     {
         $files=array_fill_keys($versions,true);
-        $attached=array_flip(array_column($assets,'file_id'));
+        $prefs=AgentStore::json($run['preferences']);
+        $unified=AgentDialogueDecision::unified($prefs);
+        $attached=array_flip(array_column($unified?AgentStore::json($run['attachments']):$assets,'file_id'));
+        if ($unified&&!$continuing && array_diff_key($attached,array_flip(array_column($assets,'file_id')))) return null;
         if (!$continuing) {
             $users=array_column(array_filter($context['recent'],static fn($r)=>$r['role']==='user'),'id');
             $answers=AigcLlmMessage::where(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],
@@ -343,9 +355,9 @@ final class AgentContextService
                 $remaining-=mb_strlen($text);
                 // A stored work has a separate authored title. An upload's
                 // filename has no authority to replace a heading in its body.
-                $typed=$saved && (AgentStore::json($run['preferences'])['_decision_version']??0)>=9;
+                $typed=$saved && ($prefs['_decision_version']??0)>=9;
                 $material=$typed?['kind'=>'document','title'=>$name,'text'=>$text]:['name'=>$name,'text'=>$text];
-                if ($versions) $material['attachment_order']=isset($attached[$file])?$attached[$file]+1:null;
+                if ($versions||($unified&&!$continuing)) $material['attachment_order']=isset($attached[$file])?$attached[$file]+1:null;
                 $materials[]=$material;
             }
         } catch (\InvalidArgumentException|\app\common\service\open_platform\OpenException) {

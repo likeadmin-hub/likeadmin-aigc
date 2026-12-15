@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{DecisionTools,PlanRevision,TurnDecision,TurnInput};
+use app\common\service\agent\{DecisionTools,PlanRevision,TurnDecision,TurnInput,TurnPolicy};
 use app\common\service\open_platform\OpenSchema;
 use app\common\service\power\MarketCatalogReadScope;
 use InvalidArgumentException;
@@ -24,6 +24,27 @@ final class AgentDialogueDecision
         return isset(self::MEDIA[$code]);
     }
 
+    public static function unified(array $prefs): bool
+    {
+        return ($prefs['_task_mode']??'')==='pilot' && empty($prefs['_workspace'])
+            && ($prefs['_decision_version']??0)>=12;
+    }
+
+    /** Preserve explicit restrictions on effects, never guess the desired tool
+     * from a noun, response length, or the last card in the conversation. */
+    public static function policy(array $run,array $prefs,bool $visibleDraft): ?TurnPolicy
+    {
+        if (!self::unified($prefs)) return null;
+        $input=AgentGuidance::accepted($run);
+        $stage=$prefs['_sequence']['active']['tool_code']??'';
+        $revising=$stage!=='' && PlanRevision::changes($prefs['_sequence'],$run['content'])!=='';
+        $latest=$input->current();
+        $readOnly=($stage===''||$revising) && AgentTurn::inquiry($latest);
+        return new TurnPolicy($input,$readOnly,
+            ($prefs['mode']??'ask')==='auto'&&!AgentTurn::previewOnly($latest)&&!AgentTurn::briefAdvice($latest),
+            $visibleDraft&&!empty($prefs['_prior_plan']),$stage,$revising);
+    }
+
     public static function supports(array $prefs): bool
     {
         $turn=$prefs['_turn']??[];
@@ -38,8 +59,10 @@ final class AgentDialogueDecision
     private static function savedText(array $prefs): bool
     {
         $focus=$prefs['_topic_focus']??[];
-        return ($prefs['_decision_channel']??'')==='native'
-            &&($focus['source']??'')==='generated_artifact'&&count($focus['file_ids']??[])===1;
+        $count=count($focus['file_ids']??[]);
+        return (($prefs['_decision_channel']??'')==='native'||self::unified($prefs))
+            &&($focus['source']??'')==='generated_artifact'&&$count>0
+            &&$count<=(self::unified($prefs)?AgentContextService::documentLimit($prefs):1);
     }
 
     /** A document receipt can supply text to the next stage, never a file
@@ -50,7 +73,7 @@ final class AgentDialogueDecision
         return ($prefs['_task_mode']??'')==='pilot'&&empty($prefs['_workspace'])&&empty($prefs['_turn'])
             &&!empty($sequence['input_ids'])&&$sequence['state']==='continuing'
             &&empty($prefs['_long_reads'])&&(isset(self::MEDIA[$sequence['active']['tool_code']])
-                ||(($prefs['_decision_channel']??'')==='native'&&$sequence['active']['tool_code']==='document'));
+                ||((($prefs['_decision_channel']??'')==='native'||self::unified($prefs))&&$sequence['active']['tool_code']==='document'));
     }
 
     /** Materialize only complete, live, topic-authorized texts. All other
@@ -70,7 +93,8 @@ final class AgentDialogueDecision
             $focus=$context['focus']??[];
             $uploads=AgentStore::json($run['attachments']);
             if (!empty($context['artifacts'])||($focus['source']??'')==='generated_artifact') {
-                if (!$uploads&&!self::savedText(['_topic_focus'=>$focus]+$prefs)) return false;
+                if (!$uploads&&!self::savedText(['_topic_focus'=>$focus]+$prefs)
+                    &&!(self::unified($prefs)&&($focus['source']??'')==='current_attachments')) return false;
                 $materials=AgentContextService::dialogueDocuments($run,$context,$assets);
                 if (!$materials) return false;
                 $context['materials']=$materials;
@@ -98,11 +122,12 @@ final class AgentDialogueDecision
 
     /** Only the read-only projection may share a catalogue snapshot.
      * Permission checks run for each tool. Admission and pricing stay fresh. */
-    private static function offers(array $run,array $turn,?array $active,string $changes): array
+    private static function offers(array $run,array $turn,?array $active,string $changes,?TurnPolicy $policy): array
     {
         $offers=[];
         foreach (self::MEDIA as $code=>$name) {
-            if (!AgentTurn::allows($turn,$code)||($active&&$changes===''&&$active['tool_code']!==$code)) continue;
+            if (!AgentTurn::allows($turn,$code)) continue;
+            if ($policy ? !$policy->offers($code) : ($active&&$changes===''&&$active['tool_code']!==$code)) continue;
             try {
                 [$native,$schema]=self::native($run,$code);
             } catch (InvalidArgumentException) {
@@ -135,10 +160,11 @@ TEXT;
         $active=self::continuation($prefs)?$prefs['_sequence']['active']:null;
         $changes=$active?PlanRevision::changes($prefs['_sequence'],$run['content']):'';
         $native=($prefs['_decision_channel']??'')==='native';
-        $input=$native?AgentGuidance::accepted($run):null;
+        $policy=self::policy($run,$prefs,$visibleDraft);
+        $input=$policy?->input??($native?AgentGuidance::accepted($run):null);
         $latest=$input?->current()??$run['content'];
-        $readOnly=!$active&&(AgentTurn::inquiry($latest)||AgentTurn::briefAdvice($latest));
-        $offers=$readOnly?[]:MarketCatalogReadScope::run(static fn()=>self::offers($run,$turn,$active,$changes));
+        $readOnly=$policy?->readOnly??(!$active&&(AgentTurn::inquiry($latest)||AgentTurn::briefAdvice($latest)));
+        $offers=$readOnly?[]:MarketCatalogReadScope::run(static fn()=>self::offers($run,$turn,$active,$changes,$policy));
         $handoffs=$partialHistory&&!$active?['history']:[];
         $general=!$turn&&!$readOnly&&!$active;
         if ($general) $handoffs[]='specialist';
@@ -146,17 +172,19 @@ TEXT;
         if (!empty($prefs['_ppt_client'])) $entries[]='slides';
         $redirects=$turn&&!$readOnly?array_diff($entries,[$turn['id']]):[];
         $document=$general||(!$readOnly&&($turn['output']??'')==='document')
-            ||($native&&$active&&($changes!==''||$active['tool_code']==='document'));
+            ||(($native||$policy)&&$active&&($changes!==''||$active['tool_code']==='document'));
+        if ($policy) $document=$document && $policy->offers('document');
         $then=$general||$changes!==''?array_keys($offers):[];
         if ($document&&($general||$changes!=='')) $then[]='document';
-        $menu=new TurnDecision($offers,$handoffs,$redirects,($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active,
+        $menu=new TurnDecision($offers,$handoffs,$redirects,$policy?->canSubmit()??(($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active),
             $then,$document,true,$changes!==''?$active['tool_code']:'',$latest,
-            $native && ($prefs['_decision_version']??0)>=11 && ($turn['output']??'')==='document' && !$active);
+            $native && ($prefs['_decision_version']??0)>=11 && ($turn['output']??'')==='document' && !$active,$policy);
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
-            $atomic=($prefs['_decision_version']??0)>=7 && !empty($prefs['_prior_plan']);
+            $pending=$policy?($policy->pending&&!$readOnly):!empty($prefs['_prior_plan']);
+            $atomic=($prefs['_decision_version']??0)>=7 && $pending;
             $disposition=$atomic && $visibleDraft && !$readOnly && !$active && ($prefs['_decision_version']??0)>=8;
-            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',!empty($prefs['_prior_plan']),$cited,$atomic,$disposition);
+            $functions=AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition);
             $prompt=AgentDecisionFunctions::instructions($turn,$tenantPrompt,(bool)$active,$changes!=='',$cited);
             if ($disposition) $prompt.="\n".AgentDecisionFunctions::dispositionInstructions();
             elseif ($atomic) $prompt.="\n".AgentDecisionFunctions::pendingInstructions();
@@ -204,10 +232,15 @@ PLAN;
 用户明确更换交付类型时，必须使用新工具的 draft，并在同一对象中加 "replace":"逐字引用 changes 中要求更换的连续原话"。默认只替换当前阶段，保留 remaining 里没有被更改的后续安排。如果更换后仍有需要调整或新增的依赖步骤，在同级写 "then":[{"tool_code":"then 菜单内的编码","title":"标题","instruction":"如何使用上一步的成果"}]。明确不要再做后续步骤时写 "then":[]，其余情况省略 then。更换工具后不要沿用旧工具专属规格。已交付的文档里如有旧值，使用用户更正后的值。
 明确取消所有剩余步骤时使用 reply 并附加 "replace":"逐字引用 changes 中要求取消的连续原话"，说明保留的成果。仅问意见或缺少必要信息时不要加 replace。
 EDIT;
+        if ($policy) {
+            if ($policy->canSubmit()) $instructions.="\ncreate 必须在 authorization 中逐字引用当前用户要求立即制作的完整分句，历史和附件不能代替授权。";
+            if ($policy->pending&&!$policy->readOnly) $instructions.="\nwithdraw 必须是仅要求取消的完整最新消息。更换工具时用目标 draft，保存后自动撤下旧方案。";
+            if ($readOnly) $instructions.="\n本轮只回答，不撤销或修改已有方案。";
+        }
         if ($tenantPrompt!=='') $instructions.="\n租户要求：".$tenantPrompt;
         $instructions.="\n当前入口和用户偏好：".AgentStore::encode($turn?:['id'=>'auto']);
         $instructions.="\n本轮菜单：".AgentStore::encode($menu->modelMenu());
-        return new self($menu,$instructions);
+        return new self($menu,$instructions,null,$input);
     }
 
     /** Supply original dialogue in order, with only the active topic's older

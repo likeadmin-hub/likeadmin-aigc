@@ -103,14 +103,7 @@ final class AgentExecutionService
         );
         $textModel = MarketTextModelRuntimeService::resolveAgentModel($tenant, $preferences['models']['text'], $vision);
         MarketTextModelRuntimeService::assertCanStartTextGeneration($tenant, $user, $textModel);
-        if (AgentPilot::native($preferences,$textModel)) {
-            $preferences['_decision_channel']='native';
-            // Freeze the model schema so a settled call can be replayed across upgrades.
-            $preferences['_decision_version']=11;
-            // Only new Responses tool sessions use independent exchanges.
-            // Existing runs retain the native history contract they started with.
-            if ($textModel['protocol']==='openai_responses') $preferences['_tool_rounds']=2;
-        }
+        AgentPilot::configureDecision($preferences,$textModel);
         if(($preferences['generation']['mode']??'')==='auto'){
             $catalog=AgentCapabilityCatalog::models($tenant);
             foreach(['image','video'] as $type)$preferences['models'][$type]=(string)($catalog[$type]['defaults']['channel']??$catalog[$type]['defaults']['model']??'');
@@ -600,7 +593,8 @@ final class AgentExecutionService
             $channel['_authored_reply']=true;
             AgentStore::update($run,['preferences'=>AgentStore::encode($channel)]);
             if ($decision->functions) $request=AgentDecisionReceipt::start($current,$request);
-            AgentStore::event($run,'decision.started',['version'=>$decision->functions?($channel['_decision_version']??5):4,'sources'=>count($context['materials']??[])]);
+            AgentStore::event($run,'decision.started',['version'=>$channel['_decision_version']??($decision->functions?5:4),
+                'channel'=>$decision->functions?'native':'json','sources'=>count($context['materials']??[])]);
             $generate=static function(callable $listen)use($run,$request,&$usage): array {
                 return self::generateDecision($run,$request,$listen,$usage);
             };
@@ -883,14 +877,17 @@ final class AgentExecutionService
         $scoped=!empty($turn)&&$turn['output']!=='text';
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
         $native=($preferences['_decision_channel']??'')==='native';
-        $focus=$fresh&&!$native?AgentTurn::focus($preferences,$run['content']):'';
+        $unified=AgentDialogueDecision::unified($preferences)&&($turn['id']??'')!=='slides'
+            &&empty($preferences['_ppt_options'])&&empty($preferences['_presentation_v1']);
+        $focus=$fresh&&!$native&&!$unified?AgentTurn::focus($preferences,$run['content']):'';
         $handoff=null;
         // The bounded decision can consume full texts or a verified document
         // receipt. Paginated sources and native tools use the same runtime below.
         if ((!$floor||!empty($preferences['_sequence']['active']))&&($turn||$focus!=='presentation')
             &&AgentDialogueDecision::prepare($run,$preferences,$context,$visualAssets)
             &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage,$handoff)) return;
-        if ($fresh&&$native&&$handoff===null) $focus=AgentTurn::focus($preferences,$run['content']);
+        if ($fresh&&$native&&!$unified&&$handoff===null) $focus=AgentTurn::focus($preferences,$run['content']);
+        $policy=$unified?AgentDialogueDecision::policy($run,$preferences,!empty($context['continuity']['pending'])):null;
         // Only native tools can consume visual input. Text decisions above
         // never pay for a second, vision-specific model resolution.
         $vision=true;try{MarketTextModelRuntimeService::resolveAgentModel((int)$run['tenant_id'],(string)$preferences['models']['text'],true);}catch(\Exception){$vision=false;}
@@ -898,13 +895,13 @@ final class AgentExecutionService
         if($vision)foreach($visualAssets as $asset)if(str_starts_with($asset['mime']??'','image/'))$loadedImages[$asset['file_id']]=$asset['url'];
         $loadedImages=array_slice($loadedImages,0,8,true);
         $boundProposal=$fresh&&$focus==='presentation'&&!empty($preferences['_ppt_options']['asset_ids'])&&AgentPresentation::eligible($run);
-        $advice=$fresh&&!$boundProposal&&AgentTurn::briefAdvice($run['content']);
+        $advice=!$unified&&$fresh&&!$boundProposal&&AgentTurn::briefAdvice($run['content']);
         $previewCode=$turn['output']??$focus;
-        $preview=$handoff===null&&!$advice&&!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
+        $preview=!$unified&&$handoff===null&&!$advice&&!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
             &&(AgentTopicService::state($run)['decision']??'')!=='clarify'
             &&(in_array($focus,['aigc_image','aigc_video'],true)||AgentTurn::directPreview($preferences,$run['content']));
         $explicitPreview=$preview;
-        if ($handoff===null&&!$preview&&!$advice&&!$floor&&!$visualAssets&&!AgentStore::json($run['attachments'])
+        if (!$unified&&$handoff===null&&!$preview&&!$advice&&!$floor&&!$visualAssets&&!AgentStore::json($run['attachments'])
             &&($fresh||!empty($preferences['_topic']['recent_text']))) {
             $hint=AgentTurn::mediaDialogue($preferences,$run['content'],$context['recent']);
             if ($hint!=='') { $preview=true; $previewCode=$hint; }
@@ -1263,7 +1260,7 @@ final class AgentExecutionService
                     return self::propose($run,['tool_code'=>$code]+$p);
                 },2)];
         }
-        if ((!empty($preferences['_ppt_client'])||AgentPilot::active($preferences))&&AgentTurn::inquiry($run['content'])) {
+        if ($policy?->readOnly??((!empty($preferences['_ppt_client'])||AgentPilot::active($preferences))&&AgentTurn::inquiry($run['content']))) {
             $tools=array_values(array_filter($tools,static fn($tool)=>in_array($tool->getName(),['read_session_context','read_presentation','find_creation_tools','describe_creation_tool'],true)));
             $instructions.="\n本轮仅回答咨询，不创建作品或提交方案。";
         }

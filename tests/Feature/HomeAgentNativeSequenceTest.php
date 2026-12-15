@@ -312,6 +312,39 @@ try {
     array_pop($c['focus_assets']);
     array_pop($c['focus']['file_ids']);
     demand(!AgentDialogueDecision::prepare($r,$prefs,$c,$c['focus_assets']),'served an incomplete attachment list');
+    // One attached turn can deliver a file AND stop on a later proposal.
+    // An unanswered question or the replacement of that proposal must not
+    // replay the uploads, lose the saved file or revive an old approval.
+    \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages',
+        'decision_version'=>12],'agent_engine');
+    $n=count(ScriptedTurn::$calls);
+    $draft=submitTurn('用第二份材料写活动通知另存 Word，然后给我海报方案。',$sid,['attachments'=>$ids]);
+    ScriptedTurn::$next[]=callTurn('save_document',['title'=>'交换通知','text'=>'周日两点，每人两本。','then'=>[$stage]]);
+    workTurn($draft,'queued');
+    $request=end(ScriptedTurn::$calls);
+    demand(str_contains(S::encode($request['messages']),'"attachment_order')&&in_array('save_document',nativeNames($request),true),'missing attachments');
+    ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'海报','parameters'=>['prompt'=>'周日两点，橙色纸船']]);
+    $card=workTurn($draft,'awaiting_confirmation');
+    $plan=S::run(1,1,$draft);
+    demand(S::json($plan['preferences'])['_topic_focus']['source']==='generated_artifact','uploads stole document focus');
+    $question=submitTurn('视频会更合适吗？',$sid);
+    ScriptedTurn::$next[]=callTurn('keep_draft_and_answer',['text'=>'短视频能展示过程，海报更利于转发。']);
+    workTurn($question,'success');
+    demand(S::run(1,1,$draft)['status']==='awaiting_confirmation','question canceled draft');
+    $switch=submitTurn('改成横屏视频，先看方案。',$sid);
+    ScriptedTurn::$next[]=$video;
+    $card2=workTurn($switch,'awaiting_confirmation');
+    demand(S::run(1,1,$draft)['status']==='canceled'&&count($card2['steps'])===1
+        &&$card2['steps'][0]['tool_code']==='aigc_video'&&!$card2['steps'][0]['task_id'],'old plan remained actionable');
+    try { E::confirm(1,1,$draft,$card['approval_hash']); } catch (InvalidArgumentException) {}
+    demand(S::run(1,1,$draft)['status']==='canceled'&&!S::owner('step',1,1)->where('run_id',$draft)->value('task_id'),'stale approval');
+    $revision=submitTurn('通知另存一份，换回周六。',$sid);
+    ScriptedTurn::$next[]=callTurn('save_document',['title'=>'交换通知','text'=>'周六两点，每人两本。']);
+    workTurn($revision,'success');
+    demand(str_contains(S::encode(end(ScriptedTurn::$calls)['messages']),'周日两点，每人两本')
+        &&count(ScriptedTurn::$calls)===$n+5,'lost delivered document or routed through second model');
+    demand(S::owner('artifact',1,1)->whereIn('run_id',[$draft,$revision])->count()===2
+        &&S::run(1,1,$switch)['status']==='awaiting_confirmation','independent revision changed other work');
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {
     Db::rollback();

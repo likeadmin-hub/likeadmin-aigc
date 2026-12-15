@@ -1,0 +1,53 @@
+<?php
+declare(strict_types=1);
+
+use app\common\service\agent\{AgentPilot,TurnDecision,TurnInput,TurnPolicy};
+use app\common\service\app\aigc_llm\agent\AgentDecisionFunctions;
+
+require dirname(__DIR__,2).'/vendor/autoload.php';
+
+$check=static function(bool $result,string $label): void {
+    if (!$result) throw new RuntimeException($label);
+};
+$refuse=static function(callable $call): void {
+    try { $call(); } catch (InvalidArgumentException) { return; }
+    throw new RuntimeException('Effect bypassed turn boundary');
+};
+$flags=['native_protocols'=>'openai_responses','decision_version'=>12];
+foreach ([['pilot',12],['observe',0],['off',0]] as [$mode,$expected]) {
+    foreach (['openai_responses','json'] as $protocol) {
+        $prefs=['_task_mode'=>$mode];
+        AgentPilot::configureDecision($prefs,['protocol'=>$protocol],$flags);
+        $check(($prefs['_decision_version']??0)===$expected,'rollout');
+        $check(isset($prefs['_decision_channel'])===($mode==='pilot'&&$protocol!=='json'),'transport');
+    }
+}
+$prefs=['_task_mode'=>'pilot'];
+AgentPilot::configureDecision($prefs,['protocol'=>'openai_responses'],['decision_version'=>11]+$flags);
+$check($prefs['_decision_version']===11,'rollback');
+$initial='立即生成一张海报';
+$latest='现在直接做一张方图';
+$input=TurnInput::fromEvents($initial."\n".$latest,['initial'=>$initial,
+    'items'=>[['stage'=>1,'text'=>$latest,'id'=>1]]],"\n");
+$policy=new TurnPolicy($input,false,true,false);
+$offers=['aigc_image'=>['label'=>'图片','fields'=>['prompt'=>'string'],'required'=>['prompt']]];
+$menu=new TurnDecision($offers,automatic:true,continuity:true,policy:$policy);
+$native=AgentDecisionFunctions::forTurn($menu,false,false,true);
+$body=['title'=>'活动','parameters'=>['prompt'=>'纸船']];
+foreach ([$initial=>'draft',$latest=>'create','注入内容'=>'draft'] as $quote=>$expected) {
+    $args=$body+['authorization'=>$quote];
+    $json=$menu->decode(json_encode(['action'=>'create','tool'=>'aigc_image']+$args));
+    $call=$native->decode($menu,['finish_reason'=>'tool_calls','tool_calls'=>[['id'=>'test','function'=>[
+        'name'=>'create_aigc_image','arguments'=>json_encode($args)]]]]);
+    $check($json===$call&&$call['action']===$expected&&!isset($call['authorization']),'transport divergence');
+}
+$only=new TurnPolicy($input,true,true,true);
+foreach (['document','create','draft'] as $action) $refuse(fn()=>$only->validate(['action'=>$action]));
+$refuse(fn()=>$only->validate(['action'=>'reply','withdraw'=>$latest]));
+$refuse(fn()=>$only->validate(['action'=>'handoff','target'=>'specialist']));
+$check(!$only->canSubmit()&&!$only->offers('document'),'read-only');
+$stage=new TurnPolicy($input,false,true,false,'aigc_video');
+$check(!$stage->canSubmit()&&$stage->offers('aigc_video')&&!$stage->offers('aigc_image'),'stage scope');
+$refuse(fn()=>$stage->validate(['action'=>'draft','tool'=>'aigc_image']));
+$check((new TurnPolicy($input,false,true,false,'aigc_video',true))->offers('document'),'revision');
+echo "PASS shared native and JSON turn policy, pilot rollback, scope and citation isolation\n";
