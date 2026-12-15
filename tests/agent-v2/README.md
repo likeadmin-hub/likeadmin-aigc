@@ -25,23 +25,27 @@ php tests/agent-v2/blind-test.php
 
 完整集成用例见 [原生决策](../Feature/HomeAgentNativeDecisionTest.php)、[连续任务](../Feature/HomeAgentNativeSequenceTest.php)、[工具批处理](../Feature/HomeAgentToolLedgerTest.php)、[队列恢复](../Feature/HomeAgentBillingRecoveryTest.php) 和 [结算后中断](../Support/HomeAgentSettledDecisionCases.php)。其中有数据库事务、临时表、模拟模型和假存储。须在隔离的本地环境使用，不能连接生产数据库。
 
-### V2.1　PC 主对话的连续验收
+### V2.1–V2.2　PC 主对话的连续验收
 
-试点沿用 [引擎方案](../../docs/agent-engine-v2.md) 的权限和预算。只有列入试点的租户、`pc-v2` 主对话新请求才适用。画布、专业工作区和在途请求各自保留原有协议。切换 [决策配置](../../config/agent_engine.php) 的 `agent_engine.decision_version` 可以分开验证两类变化。
+试点沿用 [引擎方案](../../docs/agent-engine-v2.md) 的权限和预算。只有列入试点的租户、`pc-v2` 主对话新请求才适用。画布、专业工作区和在途请求各自保留原有协议。切换 [决策配置](../../config/agent_engine.php) 的 `agent_engine.decision_version` 可以分开验证各阶段变化。
 
 | 值 | 新请求的行为 | 对照目的 |
 |---|---|---|
 | 11 | 保留原路由和协议协商 | 复现基线或回退新路由 |
 | 12 | 原生和兼容协议共用本轮授权与动作校验，保留完整指令 | 隔离对话决策的变化 |
-| 13 | 沿用 12 的校验，原生协议只说明本轮可用动作，保留租户指令 | 单独观察输入量和首段正文，当前默认 |
+| 13 | 沿用 12 的校验，原生协议只说明本轮可用动作，保留租户指令 | 观察输入量和首段正文，回退 14 的联合决策与受理前检查 |
+| 14 | 文字任务入账前再次核对修改与取消。有完整资料、无待确认旧方案且不能直接提交时，通用对话的原生模型可以随 Word 返回一个待确认的媒体方案 | 当前试点默认。分别核对模型调用、文档回执、方案与实际生成 |
 
-配置在受理时写入运行记录。回退时先停止扩大试点，按需将新请求降至 12 或 11。确认接收请求的服务已重载配置，核对新运行的版本。保留在途执行者、步骤、账务、回执和作品，不能把旧运行复制成新请求。
+配置在受理时写入运行记录。回退时先停止扩大试点，按需将新请求降至 13、12 或 11。确认接收请求的服务已重载配置，核对新运行的版本。保留在途执行者、步骤、账务、回执和作品，不能把旧运行复制成新请求。
 
 在已集成的本地开发分支使用 PHP 8.2，每个用例单独启动进程。并发用例依赖 `proc_open` 和本地建表权限，使用独立表前缀和模拟服务。检查退出码和通过标记。离线结果单列，不能算入真实模型成功率。
 
 ```sh
 php tests/Feature/HomeAgentUnifiedTurnTest.php
 php tests/Feature/HomeAgentNativeSequenceTest.php
+php tests/Feature/HomeAgentResponsesProtocolTest.php
+php tests/Feature/HomeAgentStreamTest.php
+php tests/Feature/HomeAgentResponseRecoveryTest.php
 php tests/Feature/HomeAgentContinuityTest.php
 php tests/Feature/HomeAgentExecutionBoundaryTest.php
 php tests/Feature/HomeAgentWorkerTest.php
@@ -57,6 +61,16 @@ php tests/Feature/HomeAgentBillingRecoveryTest.php
 4. 刷新并另存周六版，核对两份文件的正文、唯一标识与可打开性。明确引用旧版提问，检查答案来自周日版。刷新的前后对照任务、计费与作品数量。重复点击和断线重试使用隔离用例。
 
 按运行编号核对文字回执和媒体任务。已开始的旧调用可能正常结算，但过期动作不能执行。按模型、入口、冷暖状态分组，无法判定时标为未知。PC 开发环境的 `[agent-turn-ms]` 记录本地回显、请求、受理、真实活动、可见正文与完成。上游按独立起点报告首个文字增量或工具动作。首个协议包、进度和工具参数均不能代替正文。保留失败样本和未测项，报告中不附凭据、真实用户文件或完整供应商回执。
+
+**区分调用和交付**
+
+- 同一输入分两组。第一组在首个文字任务创建前补充要求，旧请求不得产生计费任务或占用试点预算。第二组等模型已经受理再补充，单列已发出但作废的调用及其结算。以发送为起点，记录修改被接收、修改实际生效、文档保存、方案就绪和本轮完成的时间。过期回复不得创建作品。不能把两种时机混在一起宣称提速。
+- 模型可选用 `save_document.preview`。核对 Word 可以重开，后续 `decision.selected.source` 为 `document_preview`，仍按最新权限、参数、报价创建一份待确认方案。确认前媒体任务号必须为 0。没有预填方案的常规后续任务仍按计划执行。再用第一份资料及另一工具对照，避免只通过一个样例。
+- 在本地隔离测试中分别在领取前丢失回执、领取后尚未打开第二段回复、打开后未发布、接手时补充修改、连续两次中断。检查 `stages` 的第一段回复及文档 ID 保持不变，第二段只关联新的方案。丢失回执或无法核实的旧方案不得重新外呼，用户已修改时只重排未交付部分。确认普通的文档后续任务和旧版本仍可执行。
+- PC 仅在当前决策已包含完整资料时读取可选字段 `prepared_sources`。用同一任务分别让事件流和补充请求先返回。检查未收到真实依据时不显示读入数量，文档一旦可用就能打开，不必等完后续计划。刷新、重连不会重复创建任务。
+- 对带传输证据的文字调用，单独查看 `protocol_evidence.timing_ms` 中的 `first_byte`、`body`、`event`、`text_chunk`、`text_delta` 与 `end`。`transport.first_chunk_deltas` 是首个含有效正文的 cURL 回调中解出的文字增量数。一次回调可携带多段，不能据此确定由哪个上游环节缓冲。工具请求单列 `tool`。缓存命中量与进程冷热分开记录。
+
+真实生图需另验。只读核对原通道是否恢复、两侧可用额度和当前报价。明确拒绝或余额不足时停止，已退款任务不重发。通道恢复且满足授权与预算时，仅提交一次最小规格，检查任务号、作品登记、打开和实际结算。模拟用例、历史作品和待确认方案均不计为本次真实媒体交付。
 
 ## 2　真实模型回执回放
 
