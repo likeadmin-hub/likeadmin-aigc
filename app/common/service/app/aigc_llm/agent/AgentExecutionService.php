@@ -388,7 +388,7 @@ final class AgentExecutionService
             }
         }
         $out['confirmation_reason']=$run['status']==='awaiting_confirmation'&&$out['mode']==='auto'
-            ? (AgentStore::requiresConfirmation($preferences,(float)$out['estimated_points'])?'budget_exceeded':'plan_changed') : '';
+            ? (isset($out['task_limit_issue']) || AgentStore::requiresConfirmation($preferences,(float)$out['estimated_points'])?'budget_exceeded':'plan_changed') : '';
         $workspace=AgentWorkspaceScope::fromRun($run);
         if(($workspace['app']??'')==='aigc_canvas'){
             $viewport=\app\common\model\app\aigc_canvas\AigcCanvasProject::where(['tenant_id'=>$tenant,'user_id'=>$user,'id'=>$workspace['project_id'],'delete_time'=>0])->value('viewport_json');
@@ -587,14 +587,19 @@ final class AgentExecutionService
     }
     private static function planFeedback(array $run,int $id): array
     {
-        $prepared=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->column('prepared');
+        $items=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])
+            ->field('status,prepared')->select()->toArray();
+        $prepared=array_column($items,'prepared');
+        $pending=array_filter($items,static fn($step)=>$step['status']==='proposed');
+        $blocked=isset(CreativeBudget::review($run,$pending)['task_limit_issue']);
         $total=array_sum(array_map(static fn($value)=>(!empty(AgentStore::json($value)['_superseded_by'])||!empty(AgentStore::json($value)['_removed']))?0:(float)(AgentStore::json($value)['quote']['user']??0),$prepared));
-        $confirmation=AgentStore::requiresConfirmation(AgentStore::json($run['preferences']),$total);
+        $confirmation=$blocked || AgentStore::requiresConfirmation(AgentStore::json($run['preferences']),$total);
         $current=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->where('id',$id)->find();
         $constraints=AgentStore::json($current['prepared'])['constraints']??AgentExtendedTools::constraints($current['tool_code']);
         return ['planned'=>true,'step_id'=>$id,'estimated_points'=>$total,'requires_confirmation'=>$confirmation,
             'constraints'=>$constraints,
-            'instruction'=>$confirmation?'方案已保存。向用户说明创作内容，用户将通过界面按钮确认；不要要求用户输入确认文字。':'方案已保存，回复结束后系统将自动执行。说明准备生成的内容，不要再次询问或要求确认，也不能声称已生成成功。'];
+            'instruction'=>$blocked?'本轮限额无法覆盖这批制作，已保留可编辑的方案。请说明尚未提交，不能要求用户直接确认。'
+                : ($confirmation?'方案已保存。向用户说明创作内容，用户将通过界面按钮确认；不要要求用户输入确认文字。':'方案已保存，回复结束后系统将自动执行。说明准备生成的内容，不要再次询问或要求确认，也不能声称已生成成功。')];
     }
     public static function tick(int $tenantId = 0, int $runId = 0): int
     {
@@ -1673,9 +1678,17 @@ final class AgentExecutionService
             $preferences['mode']='ask';
             AgentStore::update($current,['preferences'=>AgentStore::encode($preferences)]);
         }
-        $automatic=!AgentStore::requiresConfirmation($preferences,$total);
+        // Price the complete proposed batch before allowing any automatic
+        // step to run. Individual, fresh native quotes are still required at
+        // admission. A blocked draft can be reduced without buying anything.
+        $blocked=isset(CreativeBudget::review($current,$pending)['task_limit_issue']);
+        $automatic=!$blocked && !AgentStore::requiresConfirmation($preferences,$total);
         // Execution facts come from saved steps, not a model's prose or old conversation.
-        if(trim($stageText)==='')AgentReplyService::publish($run,'已准备好生成方案。'.($automatic?'接下来将自动执行。':'请在下方方案卡片确认后执行。'),true);
+        if(trim($stageText)==='') {
+            $notice=$blocked?'本轮限额无法覆盖这批制作，已保留方案供调整。'
+                :'已准备好生成方案。'.($automatic?'接下来将自动执行。':'请在下方方案卡片确认后执行。');
+            AgentReplyService::publish($run,$notice,true);
+        }
         Db::transaction(static function() use ($run,$hash,$automatic,$total,$summary) {
             if ($summary&&!$automatic) {
                 $latest=self::checkpoint($run);

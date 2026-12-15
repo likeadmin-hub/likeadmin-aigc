@@ -30,9 +30,14 @@ function priceCap(float $value,string $mode='reserved',string $unit='per_call'):
 checkCap(Budget::instruction('先看方案，不要扣费生成图片')===null,'media restriction vs text');
 checkCap(Budget::instruction('海报标题用“本次不要扣费”，预算 50 元')===null,'quoted prices are creative copy');
 checkCap(Budget::instruction('本次预算为 8 算力，最多花 4.29 算力')===4.29,'smallest ceiling');
-foreach (['文字也不要扣费','这次不收费','任何算力都不许消耗，不要消耗任何算力','不扣费，帮我看看','请不要扣费。'] as $text)
+foreach (['总预算 30 点算力，最多花 3.21 个算力','預算 3.21 點算力','at most 3.21 credits','budget: 3.21 credits'] as $amount) {
+    checkCap(Budget::instruction($amount)===3.21,'localized ceiling');
+}
+checkCap(Budget::instruction('最多花三十算力')===30.0,'written amount');
+checkCap(Budget::instruction('海报印上“预算 2 点算力”，文字是“no credits”')===null,'quoted numeric copy');
+foreach (['一分算力也不花','不要花一点算力','no credits','文字也不要扣费','这次不收费','任何算力都不许消耗，不要消耗任何算力','不扣费，帮我看看','请不要扣费。'] as $text)
     rejectCap(fn()=>Budget::instruction($text),'文字推理');
-foreach (['本次预算 0 算力','上限 1.001 算力'] as $text) rejectCap(fn()=>Budget::instruction($text),'未提交');
+foreach (['本次预算 0 算力','上限 1.001 算力','limit: 0 credits','预算 -2 算力','上限 2-4 算力','预算一百零五算力'] as $text) rejectCap(fn()=>Budget::instruction($text),'未提交');
 checkCap(Budget::fixed(priceCap(3.21))===3.21,'fixed quote');
 $meter=priceCap(1);
 $meter['quote']['snapshot']['quote']['market_snapshot']['billing_meter']=['unit'=>'token'];
@@ -88,6 +93,34 @@ try {
     $card=Engine::detail(1,1,$id);
     checkCap($card['can_confirm']===false&&$card['task_limit_remaining']===2.0&&$card['task_limit_issue']==='insufficient','blocking reason on the actual approval card');
     checkCap(!Db::name('ai_app_task')->where(['business_table'=>'aigc_llm_agent_run','business_id'=>$id])->count(),'no upstream work');
+    // At automatic admission each item could fit on its own. Reserve no
+    // item at all if the batch is too expensive, or has any unbounded price.
+    foreach ([['fixed',2.4,2.3,'insufficient'],['metered',1,1,'unbounded'],['fits',2,1.8,'']] as [$type,$one,$two,$why]) {
+        $input=['request_id'=>'cap-auto-'.bin2hex(random_bytes(9)),
+            'preferences'=>['mode'=>'auto']+$submit['preferences'],'content'=>'做两张海报','task_limit'=>4]+$submit;
+        $auto=Engine::submit(1,1,$input);
+        $rid=$auto['id'];
+        S::table('run')->where('id',$rid)->update(['status'=>'running','phase'=>'chat','lease_token'=>bin2hex(random_bytes(12)),'lease_until'=>time()+45]);
+        $running=S::run(1,1,$rid);
+        foreach ([priceCap($one),$why==='unbounded'?$meter:priceCap($two)] as $order=>$prepared) {
+            $step=S::table('step')->insertGetId(['tenant_id'=>1,'user_id'=>1,'run_id'=>$rid,'title'=>'海报','tool_code'=>'aigc_image',
+                'prepared'=>S::encode($prepared),'status'=>'proposed','task_id'=>0,'result'=>'','error'=>'',
+                'step_key'=>hash('sha256','budget-auto-'.$rid.'-'.$order),'create_time'=>time(),'update_time'=>time()]);
+        }
+        $feedback=(new ReflectionMethod(Engine::class,'planFeedback'))->invoke(null,$running,(int)$step);
+        checkCap($feedback['requires_confirmation']===($why!==''),'incorrect planner notification '.$type);
+        (new ReflectionMethod(Engine::class,'completeChat'))->invoke(null,$running,0,'');
+        $batch=Engine::detail(1,1,$rid);
+        checkCap($batch['mode']==='auto' && empty(array_filter(array_column($batch['steps'],'task_id'))),'unexpected native submission');
+        if ($why==='') {
+            checkCap($batch['status']==='queued' && $batch['phase']==='tools','bounded automatic batch');
+        } else {
+            checkCap($batch['status']==='awaiting_confirmation' && $batch['task_limit_issue']===$why && !$batch['can_confirm']
+                && $batch['confirmation_reason']==='budget_exceeded' && count(array_filter(array_column($batch['steps'],'editable')))===2,'lost adjustable batch '.$type);
+            rejectCap(fn()=>Engine::confirm(1,1,$rid,$batch['approval_hash']),$why==='unbounded'?'无法确定':'超过本轮');
+        }
+    }
+    echo "PASS automatic batch checks fixed total and metered items before queue admission\n";
     echo "PASS per-request budget, immutable approval, zero-spend entry, metered rejection, partial charges, replay and prior holds\n";
 } finally {
     Db::rollback();

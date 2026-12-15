@@ -32,13 +32,31 @@ final class CreativeBudget
      * discuss a marketing budget, a free offer or a price printed on a poster. */
     public static function instruction(string $content): ?float
     {
-        $text=CreativeAccess::unquoted($content);
-        if (preg_match('/(?:连|包括|包含)?(?:本次|本轮|这次|本条|任何|文字|文本|思考|推理|对话|回复|回答)(?:也|都)?(?:不要|不得|不能|禁止|不许|别|不准|不)(?:有任何|再|产生|进行)?(?:收费|扣费|付费|花费|扣除|消耗)(?!生成|制作|出图|媒体)|(?:不要|不许|禁止|不得|不能|不准|别|不)(?:再|额外)?(?:消耗|使用|扣除|扣|花费|花)(?:任何|一点|我的|一分)?算力|(?:^|[，,。；;\n])\s*(?:请)?(?:不要扣费|不要收费|不要花钱|不扣费|零费用|零算力|免费回答|no charge|do not spend any credits)\s*(?=$|[，,。！；;\n])/iu',$text)) {
+        $text=strtr(CreativeAccess::unquoted($content),[
+            '預算'=>'预算','總'=>'总','本輪'=>'本轮','點'=>'点','個'=>'个','費'=>'费','僅'=>'仅','過'=>'过','額'=>'额','對話'=>'对话',
+        ]);
+        if (preg_match('/(?:不花|不扣|不用|不能花|不要花)(?:一[点分]|任何|我的)?(?:算力)|(?:任何|一点|一分)算力(?:也|都)?(?:不|别)|\b(?:no credits|do not (?:spend|use) any credits|zero credits)\b/iu',$text)
+            || preg_match('/(?:连|包括|包含)?(?:本次|本轮|这次|本条|任何|文字|文本|思考|推理|对话|回复|回答)(?:也|都)?(?:不要|不得|不能|禁止|不许|别|不准|不)(?:有任何|再|产生|进行)?(?:收费|扣费|付费|花费|扣除|消耗)(?!生成|制作|出图|媒体)|(?:不要|不许|禁止|不得|不能|不准|别|不)(?:再|额外)?(?:消耗|使用|扣除|扣|花费|花)(?:任何|一点|我的|一分)?算力|(?:^|[，,。；;\n])\s*(?:请)?(?:不要扣费|不要收费|不要花钱|不扣费|零费用|零算力|免费回答|no charge|do not spend any credits)\s*(?=$|[，,。！；;\n])/iu',$text)) {
             throw new InvalidArgumentException('文字推理也会消耗算力。本次未调用模型，也未提交制作。');
         }
-        if (!preg_match_all('/(?:总预算|本轮预算|本次预算|预算|最多(?:使用|花费|花|消耗|扣除|扣|用)?|上限|不超过|限额|封顶|控制在)\s*(?:为|是|不超过|最多|[：:])?\s*(\d+(?:\.\d+)?)\s*算力/u',$text,$m)) return null;
-        $limit=min(array_map('floatval',$m[1]));
-        if (!AgentPilot::validLimit($limit)) throw new InvalidArgumentException('本轮算力上限需在 1 到 10000 之间，最多两位小数。未提交任务。');
+        // A clearly stated cap must not disappear because of a unit word
+        // ("点算力"), Chinese digits or an unsupported numeric format.
+        $pattern='/(?:
+            (?:总预算|本轮预算|本次预算|预算|最多(?:使用|花费|花|消耗|扣除|扣|用)?|上限|不超过|限额|封顶|控制在)
+            \h*(?:为|是|不超过|最多|[：:=])?\h*
+            ([+\-\d.,，零一二两三四五六七八九十百千万亿〇]+)\h*(?:点|个)?算力
+            |\b(?:budget(?:\h+of)?|limit(?:ed)?\h+to|limit|at\h+most|no\h+more\h+than|up\h+to|max(?:imum)?)\h*[:=]?\h*
+            ([+\-\d.,]+)\h*credits?\b
+        )/iux';
+        if (!preg_match_all($pattern,$text,$matches,PREG_SET_ORDER)) return null;
+        $limit=10000.0;
+        foreach ($matches as $m) {
+            $raw=$m[1]!==''?$m[1]:$m[2];
+            $amount=preg_match('/^\d+(?:\.\d+)?$/D',$raw)?(float)$raw
+                :(float)\app\common\service\agent\CreativeOrder::number($raw);
+            if (!AgentPilot::validLimit($amount)) throw new InvalidArgumentException('本轮算力上限需在 1 到 10000 之间，最多两位小数。未提交任务。');
+            $limit=min($limit,$amount);
+        }
         return $limit;
     }
 
