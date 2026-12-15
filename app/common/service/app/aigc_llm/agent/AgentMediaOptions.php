@@ -88,16 +88,8 @@ final class AgentMediaOptions
         $image=$code==='aigc_image';
         $patterns=$image?['quality'=>'/(?<![\d.])(\d{1,2}k)(?![a-z0-9])/iu','quantity'=>'/(\d+|[一二两三四五六七八九十])\s*张/u']
             :['resolution'=>'/(?<![\d.])(\d{3,4}p)(?![a-z0-9])/iu','duration'=>'/(?<![\d.])(\d+)\s*秒/u'];
-        // A clock time or an alternative in a brief is not an output constraint.
-        // Accept a named format, a portrait/landscape cue, or a standalone edit.
-        $ratio='(?<![\d:：])\d{1,3}\s*[:：]\s*\d{1,3}(?![\d:：])';
-        $orientation='(?:横|竖)(?:屏|版|图|向|构图)';
-        $change='(?:改成|改为|换成|换为|调整为|切换到|设为)';
-        $named=preg_match('/(?:比例|画幅|尺寸|'.$orientation.')\s*(?:为|是|用|'.$change.'|[:：])?\s*'.$ratio.'/u',$text)
-            || preg_match('/'.$ratio.'\s*的?\s*'.$orientation.'/u',$text);
-        $edit=preg_match('/^(?:请|帮我)?'.$change.'(?:1:1|2:3|3:2|3:4|4:3|4:5|5:4|9:16|16:9|21:9|9:21)(?:[，,。！!]|$)/u',
-            str_replace(['：',' '],[':',''],trim($text)));
-        if (($named||$edit)&&!preg_match('/(?:不要|别|并非|不是|取消|不想要).{0,12}'.$ratio.'/u',$text))
+        // "9:30" may be a time. Only bind explicitly named aspect ratios.
+        if (preg_match('/(?:比例|画幅)\s*(?:为|是|用|设为|[:：])?\s*\d+\s*[:：]\s*\d+/u',$text))
             $patterns['ratio']='/([0-9]{1,3}\s*[:：]\s*[0-9]{1,3})/u';
         if (!preg_match('/参考图|底图|原图|素材|已有|分别|或者|任选|不要用|不用|不需要|不想|避免|不要\s*[一二两三四五六七八九十\d]|[一二三四五六七八九十]十|十[一二三四五六七八九]|不要.{0,6}秒|[0-9]\s*[-~至到]\s*[0-9]/u',$text)) {
             foreach ($patterns as $key=>$pattern) {
