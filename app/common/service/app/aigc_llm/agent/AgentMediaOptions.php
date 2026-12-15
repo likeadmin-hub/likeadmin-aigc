@@ -58,12 +58,18 @@ final class AgentMediaOptions
         foreach ($input instanceof TurnInput ? $input->utterances() : [$input] as $text) {
             $requested=self::requested($native['code'],$text)+$requested;
         }
-        foreach ($requested as $key=>$v) {
-            if (isset($fixed[$key])&&strcasecmp((string)$v,(string)$fixed[$key])!==0)
-                throw new InvalidArgumentException('文字要求与所选'.self::LABELS[$key].'不一致，请统一后再试。');
-            $fixed[$key]=$v;
+        // Validate the requested combination separately from the permission
+        // to use it. An unsupported format and a saved choice have different
+        // remedies. Neither case can silently change the quote.
+        $effective=self::validate($native,$schema,$requested+$fixed);
+        $conflicts=[];
+        foreach (array_intersect_key($requested,$fixed) as $key=>$value) {
+            if (strcasecmp((string)$value,(string)$fixed[$key])!==0) {
+                $conflicts[]=self::LABELS[$key].'要求为 '.$value.'，当前选的是 '.$fixed[$key];
+            }
         }
-        return self::validate($native,$schema,$fixed);
+        if ($conflicts) throw new InvalidArgumentException(implode('。',$conflicts).'。请调整生成设置后继续，或告诉我沿用当前设置。');
+        return $effective;
     }
 
     private static function requested(string $code,string $text): array

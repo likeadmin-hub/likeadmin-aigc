@@ -62,7 +62,10 @@ final class AgentDecisionFunctions
             $params=$parameters[$code];
             $title = $offer['label'];
             $common = ['title'=>$text, 'parameters'=>$params, 'goal'=>$goal]+$future;
-            $settings = array_filter(['固定设置'=>$offer['selected']??[], '限制'=>$offer['constraints']??[]]);
+            $settings = isset($offer['selected_options'])
+                ? array_filter(['本轮用户已选，禁止覆盖'=>$offer['selected'],'可改选的规格'=>$offer['selected_options'],
+                    '限制'=>$offer['constraints']??[]])
+                : array_filter(['固定设置'=>$offer['selected']??[], '限制'=>$offer['constraints']??[]]);
             $hint = $settings ? AgentStore::encode($settings) : '';
             $purpose=$atomicReplacement?'按最终目标准备'.$title.'方案，保存成功时自动替换旧方案，无需另行撤销。':'准备'.$title.'方案，待用户确认。';
             $tools->register('draft_'.$code, $purpose.'summary 向用户说明设计或改动。'.$hint,

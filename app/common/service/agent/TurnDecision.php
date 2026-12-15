@@ -16,7 +16,8 @@ final class TurnDecision
     public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false,
         private array $followups = [], private bool $document = false, private bool $continuity = false,
         private string $revising = '', private ?string $userRequest = null, public readonly bool $documentReply = false,
-        public readonly ?TurnPolicy $policy = null, public readonly bool $pairedPreview = false) {}
+        public readonly ?TurnPolicy $policy = null, public readonly bool $pairedPreview = false,
+        private readonly bool $explainSelections = false) {}
 
     /**
      * Supporting evidence for an automatic action, never a grant on its own.
@@ -50,6 +51,12 @@ final class TurnDecision
         foreach ($drafts as $key=>$offer) {
             $fixed=$offer['selected']??[];
             if (!$fixed) continue;
+            // The selected values must remain read-only. Omitting their
+            // catalogue choices altogether made a preference look like a
+            // capability limit. Do not invent alternatives for free text.
+            if ($this->explainSelections) {
+                $drafts[$key]['selected_options']=array_filter(array_intersect_key($offer['fields'],$fixed),'is_array');
+            }
             $drafts[$key]['fields']=array_diff_key($offer['fields'],$fixed);
             $drafts[$key]['required']=array_values(array_diff($offer['required']??[],array_keys($fixed)));
         }

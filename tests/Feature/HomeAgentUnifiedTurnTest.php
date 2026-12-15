@@ -57,6 +57,8 @@ AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['deci
 $check($versioned['_decision_version']===13,'scoped instructions rollout');
 AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['decision_version'=>14]+$flags);
 $check($versioned['_decision_version']===14,'preview rollout');
+AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['decision_version'=>15]+$flags);
+$check($versioned['_decision_version']===15,'selection explanation rollout');
 $manual=new TurnPolicy($input,false,false,false);
 $paired=new TurnDecision($offers,followups:['aigc_image'],document:true,continuity:true,policy:$manual,pairedPreview:true);
 $functions=AgentDecisionFunctions::forTurn($paired,false,false,true);
@@ -86,6 +88,36 @@ ksort($effective);
 $check($effective===['quality'=>'1k','quantity'=>1,'ratio'=>'16:9'],'a superseded constraint survived');
 $refuse(fn()=>AgentMediaOptions::fixed(['generation_preferences'=>['ratio'=>'1:1']]+$channel,$limits,$edited));
 $refuse(fn()=>AgentMediaOptions::reconcile($effective,['quantity'=>2]));
+$video=['aigc_video'=>['label'=>'视频','fields'=>['prompt'=>'string','ratio'=>['16:9','9:16'],'duration'=>[1,2,3]],
+    'selected'=>['ratio'=>'16:9'],'required'=>['ratio','prompt']]];
+$oldVideo=new TurnDecision($video);
+$newVideo=new TurnDecision($video,explainSelections:true);
+$projection=$newVideo->modelMenu()['drafts']->aigc_video;
+$check(!isset($oldVideo->modelMenu()['drafts']->aigc_video['selected_options'])
+    && $projection['selected_options']===['ratio'=>['16:9','9:16']] && $projection['selected']===['ratio'=>'16:9']
+    && !isset($projection['fields']['ratio']) && $projection['required']===['prompt'],'choice became a write permission');
+$tools=AgentDecisionFunctions::forTurn($newVideo,false,false)->schemas();
+$draft=array_column(array_column($tools,'function'),null,'name')['draft_aigc_video'];
+$check(str_contains($draft['description'],'16:9')&&str_contains($draft['description'],'9:16')
+    && !isset($draft['parameters']['properties']->parameters['properties']->ratio),'missing read-only choices or writable fixed setting');
+$pinned=['generation_preferences'=>['ratio'=>'16:9'],'code'=>'aigc_video'];
+$format=['properties'=>['ratio'=>['enum'=>['16:9','9:16']],'duration'=>['enum'=>[1,2,3]]]];
+try {
+    AgentMediaOptions::fixed($pinned,$format,'1 秒，画幅 9:16。');
+    throw new RuntimeException('silently replaced a selected format');
+} catch (InvalidArgumentException $e) {
+    $check(str_contains($e->getMessage(),'9:16') && str_contains($e->getMessage(),'16:9')
+        && str_contains($e->getMessage(),'继续') && !str_contains($e->getMessage(),'不支持'),'wrong remedy for a preference');
+}
+try {
+    AgentMediaOptions::fixed($pinned,$format,'画幅 4:3。');
+    throw new RuntimeException('allowed an unsupported format');
+} catch (InvalidArgumentException $e) {
+    $check(str_contains($e->getMessage(),'当前模型支持') && !str_contains($e->getMessage(),'当前选的'),'mistook a limit for a preference');
+}
+$pinned['generation_preferences']['ratio']='9:16';
+$continued=AgentMediaOptions::fixed($pinned,$format,'1 秒，画幅 9:16。');
+$check($continued['ratio']==='9:16' && $continued['duration']===1,'adjusting the selection lost duration');
 foreach (['authorization'=>'立即生成','then'=>[],'goal'=>[],'replace'=>'覆盖','withdraw'=>'取消'] as $key=>$bad) {
     $refuse(fn()=>$functions->review($paired,$verified+[$key=>$bad]));
 }

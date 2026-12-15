@@ -183,7 +183,8 @@ TEXT;
             && ($prefs['_decision_version']??0)>=14;
         $menu=new TurnDecision($offers,$handoffs,$redirects,$policy?->canSubmit()??(($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active),
             $then,$document,true,$changes!==''?$active['tool_code']:'',$latest,
-            $native && ($prefs['_decision_version']??0)>=11 && ($turn['output']??'')==='document' && !$active,$policy,$pair);
+            $native && ($prefs['_decision_version']??0)>=11 && ($turn['output']??'')==='document' && !$active,
+            $policy,$pair,($prefs['_decision_version']??0)>=15);
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
             $pending=$policy?($policy->pending&&!$readOnly):!empty($prefs['_prior_plan']);
