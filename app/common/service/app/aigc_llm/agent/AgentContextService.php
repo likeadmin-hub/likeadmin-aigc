@@ -164,6 +164,7 @@ final class AgentContextService
         $previous=null;
         $state=self::taskState($run,false,$previous);
         $continuity=AgentContinuity::context($run);
+        if ($project=CreativeProjects::context($run)) $continuity['project']=$project;
         if ($previous && ($work=AgentContinuity::openWork($run,$previous,$recent))) {
             $continuity['unfinished']=$work;
             $continuity['unfinished_note']='上次任务的进度，仅供参考。已交付的部分不要重做。用户补齐信息并要求继续时，从 next 开始，沿用仍有效的 later 安排。咨询不推进或撤销计划。先前的权限、价格和执行许可均不沿用。';

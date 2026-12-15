@@ -1,0 +1,96 @@
+<?php
+declare(strict_types=1);
+
+use app\common\service\app\aigc_llm\agent\{
+    AgentCapabilityCatalog,AgentExecutionService as Engine,AgentStore as Store,AgentTextAdmission,CreativeProjects
+};
+use think\facade\{Config,Db};
+
+require dirname(__DIR__,2).'/vendor/autoload.php';
+(new think\App())->initialize();
+require dirname(__DIR__).'/Support/HomeAgentFixture.php';
+
+function projectCheck(bool $ok,string $message): void
+{
+    if (!$ok) throw new RuntimeException($message);
+}
+function denyProject(callable $fn): void
+{
+    try { $fn(); } catch (InvalidArgumentException) { return; }
+    throw new RuntimeException('Project scope was not enforced');
+}
+final class OfflineProjectTransport
+{
+    public static array $messages=[];
+    public static function generate(array $run,array $params,...$tail): array
+    {
+        self::$messages[]=Store::encode($params['messages']);
+        if (str_contains($run['content'],'固定主色')) {
+            return ['content'=>'','finish_reason'=>'tool_calls','tool_calls'=>[
+                ['id'=>'set-color','type'=>'function','function'=>['name'=>'update_context','arguments'=>Store::encode([
+                    'text'=>'主色沿用琥珀色。','goal'=>['set'=>['主色'=>'固定主色是琥珀色']]])]]
+            ]];
+        }
+        return ['content'=>'门口的暖灯，留给晚归的你。'];
+    }
+}
+set_exception_handler(static function(Throwable $e) {
+    fwrite(STDERR,$e->getMessage().' at '.$e->getFile().':'.$e->getLine().PHP_EOL);
+    exit(1);
+});
+projectCheck(!class_exists(AgentTextAdmission::class,false)&&class_alias(OfflineProjectTransport::class,AgentTextAdmission::class),'provider isolation');
+HomeAgentFixture::isolatedWallets();
+Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>17],'agent_engine');
+request()->tenantId=1;
+request()->userId=1;
+request()->userInfo=['tenant_id'=>1,'user_id'=>1];
+Db::startTrans();
+try {
+    $manage=static fn(array $params)=>Store::preferences(1,1,['creative_project'=>$params])['project'];
+    $settings=HomeAgentFixture::preferences();
+    $before=Store::preferences(1,1);
+    $a=$manage(['action'=>'create','name'=>'雨天开业','brief'=>'深绿窗框']);
+    $b=$manage(['action'=>'create','name'=>'另一家店','brief'=>'蓝色桌布']);
+    $read=static fn()=>$manage(['action'=>'view','id'=>$a['id']]);
+    $session=static function(string $text,?string $project,int $sid=0)use($settings){
+        $input=['request_id'=>'project-'.bin2hex(random_bytes(12)),'session_id'=>$sid,'content'=>$text,'task_client'=>'pc-v2','preferences'=>$settings];
+        if ($project!==null) $input['creative_project_id']=$project;
+        $r=Engine::submit(1,1,$input);
+        $id=(int)$r['id'];
+        projectCheck(Engine::tick(1,$id)===1,'not claimed');
+        $d=Engine::detail(1,1,$id);
+        projectCheck($d['status']==='success'&&!$d['steps']&&!$d['task']['charges']['calls'],'unexpected result '.Store::encode([$d['status'],$d['error'],$d['reply']]));
+        projectCheck((int)Engine::submit(1,1,$input)['id']===$id,'not idempotent');
+        return $d;
+    };
+    projectCheck(in_array($a['id'],array_column(AgentCapabilityCatalog::configuration(1,1)['creative_projects'],'id'),true),'catalogue');
+    denyProject(fn()=>CreativeProjects::manage(1,2,['action'=>'view','id'=>$a['id']]));
+    denyProject(fn()=>$session('其他项目',str_repeat('f',24)));
+    $d=$session('请记住，所有杯子保留白色。',$a['id']);
+    $sid=(int)$d['session_id'];
+    projectCheck($d['creative_project_id']===$a['id']&&str_contains(Store::encode($read()['facts']),'所有杯子保留白色'),'no explicit source');
+    denyProject(fn()=>$session('不能换项目',$b['id'],$sid));
+    $next=$session('写一条开业文案，只要文字',$a['id']);
+    $messages=end(OfflineProjectTransport::$messages);
+    projectCheck(str_contains($messages,'所有杯子保留白色')&&str_contains($messages,'深绿窗框')&&str_contains($messages,'门口的暖灯'),'missing cross-session facts');
+    $session('请接着写一句，只要文字',$b['id']);
+    $messages=end(OfflineProjectTransport::$messages);
+    projectCheck(str_contains($messages,'蓝色桌布')&&!str_contains($messages,'深绿窗框')&&!str_contains($messages,'白色'),'cross-project leak');
+    $session('普通对话，只要文字',null);
+    projectCheck(!str_contains(end(OfflineProjectTransport::$messages),'深绿窗框'),'non-project leak');
+    Db::name('aigc_llm_session')->where(['id'=>$sid,'tenant_id'=>1,'user_id'=>1])->update(['delete_time'=>time()]);
+    projectCheck(!$read()['facts']&&!str_contains(Store::encode($read()),'白色'),'deleted source');
+    $d=$session('固定主色是琥珀色，请记下来。',$a['id']);
+    projectCheck(str_contains(Store::encode($read()['facts']),'琥珀色'),'cited goal missing');
+    $edited=$manage(['action'=>'edit','name'=>'开业','id'=>$a['id'],'version'=>1,'brief'=>'窗框改成暖色']);
+    denyProject(fn()=>$manage(['action'=>'forget','id'=>$a['id'],'version'=>1]));
+    $clean=$manage(['action'=>'forget','id'=>$a['id'],'version'=>$edited['version']]);
+    CreativeProjects::remember(Store::run(1,1,(int)$d['id']));
+    projectCheck(!$read()['facts']&&!$read()['recent']&&$read()['brief']==='窗框改成暖色','forgotten source revived');
+    $continued=$session('换一句，只要文字',null,(int)$next['session_id']);
+    projectCheck($continued['creative_project_id']===$a['id']&&str_contains(end(OfflineProjectTransport::$messages),'窗框改成暖色'),'lost binding');
+    $manage(['action'=>'remove','id'=>$a['id'],'version'=>$clean['version']]);
+    denyProject($read);
+    projectCheck(Store::preferences(1,1)===$before,'model or favorite changed');
+    echo "PASS project context, citations, new conversations, isolation, deletion, updates, forgetting, stale writes and defaults\n";
+} finally { Db::rollback(); }

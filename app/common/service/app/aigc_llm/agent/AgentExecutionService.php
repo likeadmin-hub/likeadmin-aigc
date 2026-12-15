@@ -61,6 +61,12 @@ final class AgentExecutionService
         $sessionId=(int)($params['session_id']??0);
         if($sessionId)AgentWorkspaceScope::assertSession($tenant,$user,$sessionId);
         $identity=[$sessionId,$content,$attachments];
+        $creativeProject=$params['creative_project_id']??null;
+        if ($creativeProject!==null) {
+            if (!is_string($creativeProject)||!preg_match('/^[a-f0-9]{24}$/D',$creativeProject))
+                throw new \InvalidArgumentException('项目标识无效');
+            $identity[]=['creative_project_id'=>$creativeProject];
+        }
         if(AgentWorkspaceScope::current())$identity[]=AgentWorkspaceScope::current();
         if($subjectIds)$identity[]=$subjectIds;
         if(isset($preferences['_ppt_options']))$identity[]=['presentation_options'=>$preferences['_ppt_options']];
@@ -111,11 +117,12 @@ final class AgentExecutionService
         // Freeze server-owned audio routing for new runs; never rewrite an existing plan.
         $preferences=AgentCapabilityCatalog::withAudioDefaults($tenant,$preferences);
         $preferences['_submission_hash']=$submissionHash;
-        try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember){
+        try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember,$creativeProject){
             if(!AgentWorkspaceScope::activeRunWorkspace(['tenant_id'=>$tenant,'user_id'=>$user,'preferences'=>$preferences],true))throw new \InvalidArgumentException('项目或页面已删除');
             if($sessionId){$session=AigcLlmSession::where(['tenant_id'=>$tenant,'user_id'=>$user,'id'=>$sessionId,'delete_time'=>0])->lock(true)->findOrEmpty();if($session->isEmpty())throw new \InvalidArgumentException('会话不存在');}
             else $session=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>mb_substr($content,0,30),'model_code'=>$preferences['models']['text'],'status'=>'idle','last_message_at'=>time(),'message_count'=>0,'create_time'=>time(),'update_time'=>time(),'delete_time'=>0]+AgentWorkspaceScope::filter('aigc_llm_session'));
             if((string)$session['status']==='streaming')throw new \InvalidArgumentException('请等待当前回复完成');
+            CreativeProjects::bind($tenant,$user,$sessionId,$creativeProject,$preferences);
             $active=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])->whereIn('status',['queued','running','waiting_tasks'])->find();
             if($active)throw new \InvalidArgumentException('当前会话任务仍在执行，可先停止或新建会话');
             $pending=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])->where('status','awaiting_confirmation')->lock(true)->column('id');
@@ -209,6 +216,7 @@ final class AgentExecutionService
         if ($thread) $out['guide_thread']=$thread;
         $preferences=AgentStore::json($run['preferences']);
         if (!empty($preferences['_guide_v2'])) $out['reply_version']=(int)($preferences['_reply_version']??0);
+        if (isset($preferences['_creative_project'])) $out['creative_project_id']=$preferences['_creative_project']['id'];
         if (!empty($preferences['_authored_reply'])) {
             // Show only the authored summary of this exact pending quote.
             // The client still suppresses the generic confirmation boilerplate.
@@ -1679,6 +1687,13 @@ final class AgentExecutionService
         AgentStore::update($run,['status'=>$status,'error'=>mb_substr($error,0,500),'lease_until'=>0,'lease_token'=>'']);
         self::finishMessage($run,in_array($status,['success','partial_success'],true)?'done':($status==='canceled'?'stopped':'error'));
         AgentStore::event($run,'run.completed',['status'=>$status,'message'=>$error]);
+        if ($status==='success' && !empty(AgentStore::json($run['preferences'])['_creative_project'])) {
+            try { CreativeProjects::remember($run); }
+            catch (\Throwable $e) {
+                // Indexing must never cause a completed delivery to be repeated.
+                Log::warning('Agent project indexing failed for run '.(int)$run['id'].' '.get_class($e));
+            }
+        }
     }
     private static function finishMessage(array $run,string $status): void
     {

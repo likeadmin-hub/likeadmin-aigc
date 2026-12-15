@@ -52,6 +52,9 @@ final class AgentStore
     }
     public static function preferences(int $tenant,int $user,?array $input=null): array
     {
+        if ($input!==null&&array_key_exists('creative_project',$input)) {
+            return CreativeProjects::manage($tenant,$user,$input['creative_project']);
+        }
         $filter=AgentWorkspaceScope::filter('aigc_llm_agent_preference');
         if ($input!==null&&array_key_exists('image_choice',$input)) {
             $code=$input['image_choice'];
