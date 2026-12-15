@@ -271,18 +271,32 @@ final class AgentContextService
     public static function dialogueDocuments(array $run,array $context,array $assets): ?array
     {
         $items=$context['artifacts']??[];
-        $limit=self::documentLimit(AgentStore::json($run['preferences']));
-        if (!$items || count($items)>$limit || count($assets)!==1) return null;
+        $prefs=AgentStore::json($run['preferences']);
+        $limit=self::documentLimit($prefs);
+        if (!$items || count($items)>$limit || !$assets) return null;
         $focus=$context['focus']['file_ids']??[];
         $files=array_column($items,'file_id');
-        if ($focus!==[$assets[0]['file_id']] || !in_array($focus[0],$files,true)
+        if ($focus!==array_column($assets,'file_id') || count($focus)!==count($assets)
             || count(array_unique($files))!==count($items)) return null;
+        $uploads=AgentStore::json($run['attachments']);
+        if ($uploads) {
+            // A failed or partial selection must not silently change the brief.
+            if (($prefs['_decision_channel']??'')!=='native' || ($prefs['_decision_version']??0)<11
+                || ($context['focus']['source']??'')!=='current_attachments'
+                || $focus!==array_column($uploads,'file_id') || count(array_unique($focus))!==count($uploads)) return null;
+        } elseif (count($focus)!==1 || !in_array($focus[0],$files,true)) return null;
         foreach ($items as $item) {
             if ($item['kind']!=='document'||empty($item['readable_text'])) return null;
         }
         $ids=self::owned('artifact',$run)->where('run_id','<=',$run['id'])->order('id','desc')->limit($limit+1)->column('id');
         if (array_map('intval',$ids)!==array_column($items,'artifact_id')) return null;
         $ordered=array_reverse($items);
+        if ($uploads) {
+            // Resolve saved versions and uploads in one bounded, deduplicated
+            // set. A reattached document keeps the exact title/body snapshot.
+            $materials=self::dialogueSources($run,$context,$assets,false,array_column($ordered,'file_id'));
+            return $materials?:null;
+        }
         $materials=self::dialogueSources($run,$context,$ordered,true);
         if (!$materials || count($materials)!==count($items)) return null;
         if (count($materials)>1) {
@@ -294,9 +308,10 @@ final class AgentContextService
     /** Select original user uploads only inside this topic's visible dialogue.
      * New uploads supplement earlier ones; assistants cannot introduce a file.
      * Return null when the reader tools must resolve selection or pagination. */
-    public static function dialogueSources(array $run,array $context,array $assets,bool $continuing): ?array
+    public static function dialogueSources(array $run,array $context,array $assets,bool $continuing,array $versions=[]): ?array
     {
-        $files=[];
+        $files=array_fill_keys($versions,true);
+        $attached=array_flip(array_column($assets,'file_id'));
         if (!$continuing) {
             $users=array_column(array_filter($context['recent'],static fn($r)=>$r['role']==='user'),'id');
             $answers=AigcLlmMessage::where(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],
@@ -313,7 +328,8 @@ final class AgentContextService
             foreach (array_keys($files) as $file) {
                 $found=self::asset($run,$file);
                 $asset=$found['asset'];
-                if ($continuing) {
+                $saved=$continuing || in_array($file,$versions,true);
+                if ($saved) {
                     if (($found['artifact']['kind']??'')!=='document') return null;
                     $text=AgentStore::json($found['artifact']['data'])['content']??null;
                     $name=$found['artifact']['title'];
@@ -327,8 +343,10 @@ final class AgentContextService
                 $remaining-=mb_strlen($text);
                 // A stored work has a separate authored title. An upload's
                 // filename has no authority to replace a heading in its body.
-                $typed=$continuing && (AgentStore::json($run['preferences'])['_decision_version']??0)>=9;
-                $materials[]=$typed?['kind'=>'document','title'=>$name,'text'=>$text]:['name'=>$name,'text'=>$text];
+                $typed=$saved && (AgentStore::json($run['preferences'])['_decision_version']??0)>=9;
+                $material=$typed?['kind'=>'document','title'=>$name,'text'=>$text]:['name'=>$name,'text'=>$text];
+                if ($versions) $material['attachment_order']=isset($attached[$file])?$attached[$file]+1:null;
+                $materials[]=$material;
             }
         } catch (\InvalidArgumentException|\app\common\service\open_platform\OpenException) {
             return null;

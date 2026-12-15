@@ -106,7 +106,7 @@ final class AgentExecutionService
         if (AgentPilot::native($preferences,$textModel)) {
             $preferences['_decision_channel']='native';
             // Freeze the model schema so a settled call can be replayed across upgrades.
-            $preferences['_decision_version']=10;
+            $preferences['_decision_version']=11;
             // Only new Responses tool sessions use independent exchanges.
             // Existing runs retain the native history contract they started with.
             if ($textModel['protocol']==='openai_responses') $preferences['_tool_rounds']=2;
@@ -690,8 +690,9 @@ final class AgentExecutionService
         } else throw new \RuntimeException('没有可恢复的执行记录');
     }
 
-    private static function documentReply(array $receipt): string
+    private static function documentReply(array $receipt,string $answer=''): string
     {
+        if (trim($answer)!=='' && !AgentCreationContext::unsupportedPlanClaim($answer)) return $answer;
         return '已保存 Word 文件「'.$receipt['title'].'」。';
     }
 
@@ -730,11 +731,12 @@ final class AgentExecutionService
             $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
             $body=AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');
-            $receipt=AgentArtifactService::document($run,$choice['title'],$body,static function(array $receipt)use($run,$floor){
+            $answer=$choice['reply_on_success']??'';
+            $receipt=AgentArtifactService::document($run,$choice['title'],$body,static function(array $receipt)use($run,$floor,$answer){
                 if (!AgentArtifactService::savedDocument($run,$receipt)) throw new \RuntimeException('未找到已保存的文档。');
-                AgentRecovery::mark($run,'final',['text'=>self::documentReply($receipt),'floor'=>$floor,'document'=>$receipt]);
+                AgentRecovery::mark($run,'final',['text'=>self::documentReply($receipt,$answer),'floor'=>$floor,'document'=>$receipt]);
             });
-            $reply=self::documentReply($receipt);
+            $reply=self::documentReply($receipt,$answer);
             AgentReplyService::publish($run,$reply,true);
             self::completeChat($run,$preferences,$floor,$reply);
             return true;
@@ -1047,7 +1049,7 @@ final class AgentExecutionService
                 $live=self::checkpoint($run);
                 if (!AgentArtifactService::savedDocument($live,$receipt)) throw new \RuntimeException('未找到已保存的文档。');
                 $documentReceipt=$receipt;
-                return AgentCreationContext::unsupportedPlanClaim($answer)?self::documentReply($receipt):$answer;
+                return self::documentReply($receipt,$answer);
             };
         }
         $tools=[

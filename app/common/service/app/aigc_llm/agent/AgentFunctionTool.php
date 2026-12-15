@@ -15,8 +15,7 @@ final class AgentFunctionTool extends Tool
     public function getInputSchema(): array
     {
         $properties=['payload'=>$this->schema];
-        if ($this->finish) $properties['reply_on_success']=['type'=>'string','minLength'=>1,
-            'description'=>'这是最后一步且成功后就能完整答复用户时，在此写给用户的自然回复。还有其他操作或需要先查看结果时省略。'];
+        if ($this->finish) $properties['reply_on_success']=\app\common\service\agent\ToolRound::replySchema();
         return ['type'=>'object','properties'=>$properties,'required'=>['payload'],'additionalProperties'=>false];
     }
     /** Schema-only pass. Never run the handler while validating a batch. */

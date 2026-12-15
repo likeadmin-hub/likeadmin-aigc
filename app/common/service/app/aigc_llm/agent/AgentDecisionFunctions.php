@@ -37,8 +37,9 @@ final class AgentDecisionFunctions
         }
         if ($revising) $future['replace'] = $text;
         if (in_array('document', $menu['actions'], true)) {
+            $reply=$decision->documentReply?['reply_on_success'=>\app\common\service\agent\ToolRound::replySchema()]:[];
             $tools->register('save_document','用户明确要求导出 Word 文件时保存。text 是完整正文，标题单独显示。',
-                DecisionTools::object(['title'=>$text,'text'=>$text,'goal'=>$goal]+$future, ['title','text']),
+                DecisionTools::object(['title'=>$text,'text'=>$text,'goal'=>$goal]+$future+$reply, ['title','text']),
                 ['action'=>'document']);
         }
         foreach ($menu['drafts'] as $code=>$offer) {

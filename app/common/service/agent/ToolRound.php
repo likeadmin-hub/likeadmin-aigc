@@ -18,6 +18,12 @@ final class ToolRound implements ModelToolObserver
 
     public function isTerminalDecision(): bool { return true; }
 
+    public static function replySchema(): array
+    {
+        return ['type'=>'string','minLength'=>1,
+            'description'=>'这是最后一步且成功后就能完整答复用户时，在此写给用户的自然回复。还有其他操作或需要先查看结果时省略。'];
+    }
+
     public function observeTool(string $name): void
     {
         if ($this->choosing) return;

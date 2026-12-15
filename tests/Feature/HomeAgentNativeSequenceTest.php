@@ -286,6 +286,32 @@ try {
     demand(!AgentDialogueDecision::prepare($legacy,S::json($legacy['preferences']),$c,$c['focus_assets']),'changed the protocol of an older run');
     array_pop($c['artifacts']);
     demand(!AgentDialogueDecision::prepare($r,$prefs,$c,$c['focus_assets']),'used a partial version list');
+    // The order in the composer can differ from the storage order. Keep one
+    // copy of each text, associate it with the right selection and grant no
+    // file or media authority to the document turn.
+    $sources=S::owner('artifact',1,1)->where('session_id',$sid)->order('id','desc')->column('data');
+    $ids=array_map(static fn($row)=>S::json($row)['file_id'],$sources);
+    $n=count(ScriptedTurn::$calls);
+    $id=submitTurn('按第二个附件写一份活动单，另存为 Word。',$sid,[
+        'creation_intent'=>['id'=>'document'],'attachments'=>$ids]);
+    $words=['title'=>'活动单','text'=>'周五在南门。','reply_on_success'=>'活动单已另存，沿用第二份的周五场次。'];
+    ScriptedTurn::$next[]=callTurn('save_document',$words);
+    $row=workTurn($id,'success');
+    $req=end(ScriptedTurn::$calls);
+    $text=implode("\n",array_column($req['messages'],'content'));
+    $ordered=[['kind'=>'document']+$first+['attachment_order'=>2],['kind'=>'document']+$second+['attachment_order'=>1]];
+    demand(count(ScriptedTurn::$calls)===$n+1 && str_contains($text,S::encode($ordered)) && !str_contains($text,'of_')
+        && !in_array('draft_aigc_image',nativeNames($req),true) && $row['reply']===$words['reply_on_success']
+        && $row['task']['delivery']['completed']===1,'reattachment changed the order, scope or verified answer');
+    $r=S::run(1,1,$id);
+    $c=\app\common\service\app\aigc_llm\agent\AgentContextService::build($r);
+    $prefs=S::json($r['preferences']);
+    $old=$r;
+    $old['preferences']=S::encode(['_decision_version'=>10]+$prefs);
+    demand(!AgentDialogueDecision::prepare($old,S::json($old['preferences']),$c,$c['focus_assets']),'legacy request changed');
+    array_pop($c['focus_assets']);
+    array_pop($c['focus']['file_ids']);
+    demand(!AgentDialogueDecision::prepare($r,$prefs,$c,$c['focus_assets']),'served an incomplete attachment list');
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {
     Db::rollback();

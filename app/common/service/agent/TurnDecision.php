@@ -15,7 +15,7 @@ final class TurnDecision
 {
     public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false,
         private array $followups = [], private bool $document = false, private bool $continuity = false,
-        private string $revising = '', private ?string $userRequest = null) {}
+        private string $revising = '', private ?string $userRequest = null, public readonly bool $documentReply = false) {}
 
     /**
      * Supporting evidence for an automatic action, never a grant on its own.
@@ -141,6 +141,10 @@ final class TurnDecision
             if ($action==='draft'&&is_string($object['summary']??null)) {
                 $notes['summary']=trim($object['summary']);
                 unset($object['summary']);
+            }
+            if ($this->documentReply && $action==='document' && !isset($object['then']) && is_string($object['reply_on_success']??null)) {
+                $notes['reply_on_success']=$object['reply_on_success'];
+                unset($object['reply_on_success']);
             }
         }
         $keys=match ($action) {
