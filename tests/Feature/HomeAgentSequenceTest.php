@@ -32,6 +32,7 @@ namespace app\common\service\storage {
 }
 namespace app\common\service\power {
  final class MarketTextModelRuntimeService {
+  public static ?\Closure $decision = null;
   public static string $change='';
   public static array $calls=[]; public static bool $missing=false; public static array $streamViews=[]; public static bool $interrupt=false;
   public static array $followups=[['tool_code'=>'aigc_video','title'=>'将生成图制作成视频','instruction'=>'使用上一步生成的图片制作5秒视频']];
@@ -42,6 +43,7 @@ namespace app\common\service\power {
    $S=\app\common\service\app\aigc_llm\agent\AgentStore::class;$Q=\app\common\service\app\aigc_llm\agent\AgentSequenceService::class;
    $run=$S::run($t,$u,(int)$params['business_id']);$active=$Q::state($run)['active']??null;
    $key=$run['id'].':'.($active['tool_code']??'first');$n=count(self::$calls[$key]??[]);self::$calls[$key][]=$params;
+   if (self::$decision && ($answer=(self::$decision)($run,$params,$active,$n))!==null) return $answer;
    if (isset($params['response_format'])) {
     if (($S::json($run['preferences'])['_decision_version']??0)===17) {
      $later=[['requires'=>[1]]+self::$followups[0]];
@@ -320,6 +322,7 @@ namespace {
   Q::configure($r,[['tool_code'=>'aigc_video','title'=>'one','instruction'=>'video']]);
   rejects(fn()=>Q::configure($r,[['tool_code'=>'document','title'=>'changed','instruction'=>'doc']]));
   check($balances()===$before,'Offline sequence changed balance');
+  (require dirname(__DIR__).'/Support/HomeAgentAcceptanceCases.php')($fixture,$work);
   echo "Home Agent sequence passed: real Neuron/DB, owned output handoff, ask/auto/retired budget, stale approval, recovery, cancellation, failure, empty result, clarification, limits and isolation; provider adapters mocked\n";
  }finally{Db::rollback();}
  check($balances()===$before,'Rollback failed');
