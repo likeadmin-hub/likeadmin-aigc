@@ -40,6 +40,8 @@ final class AgentDecisionFunctions
                 DecisionTools::object(['text'=>$text,'replace'=>$text], ['text','replace']), ['action'=>'reply']);
         }
         $future = [];
+        $writing=\app\common\service\agent\CreativeOrder::writingSchema($decision->policy?->targets??[]);
+        if ($writing) $future['writing']=$writing;
         if (!empty($menu['then'])) {
             $dependencies=$decision->policy?->explicitExecution;
             $future['then'] = ['type'=>'array','maxItems'=>3,'items'=>DecisionTools::object([

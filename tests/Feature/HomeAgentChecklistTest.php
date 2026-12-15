@@ -29,6 +29,14 @@ $task=$observe($p,[$poster,$video]);
 checklist($task['state']==='attention'&&$task['delivery']['phase']==='incomplete'
     &&array_column($task['delivery']['items'],'received')===[1,1,0],'lost text not caught');
 checklist(array_column($task['delivery']['unverified'],'fields')===[['ratio'],['duration']],'unmeasured is not verified');
+$valid=['kind'=>'copy','text'=>'早上好，街角见。'];
+foreach ([[],[$valid,$valid],[$valid,$valid+['extra'=>'unauthorized']],[['kind'=>'script']+$valid],
+    [['text'=>'待生成']+$valid],[['kind'=>'copy','text'=>['bad']]],[$valid+['tool'=>'fake']]] as $bad) {
+    try {
+        \app\common\service\agent\CreativeOrder::writing($p['_deliverables'],$bad);
+        throw new RuntimeException('Unrequested or duplicate text accepted');
+    } catch (InvalidArgumentException) {}
+}
 $partial=$p;
 $partial['_sequence']=['state'=>'needs_input'];
 checklist($observe($partial,[$poster])['state']==='waiting' && $observe($partial,[$poster],1)['state']==='reconcile','progress precedence');

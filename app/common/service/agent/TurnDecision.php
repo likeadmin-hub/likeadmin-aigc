@@ -174,6 +174,11 @@ final class TurnDecision
             return ['action'=>'proposal','tool'=>$tool,'parameters'=>$object];
         }
         $notes=[];
+        if (array_key_exists('writing',$object)) {
+            if (!$this->policy?->explicitExecution || !in_array($action,['draft','create','document'],true)) throw self::invalid();
+            $notes['writing']=CreativeOrder::writing($this->policy->targets,$object['writing']);
+            unset($object['writing']);
+        }
         if ($this->revising!=='') {
             if (array_key_exists('replace',$object)) {
                 if (!in_array($action,['reply','draft','document'],true)||!is_string($object['replace'])||trim($object['replace'])==='') throw self::invalid();

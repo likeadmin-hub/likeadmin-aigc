@@ -15,15 +15,29 @@ final class CreativeBrief
 有 project 时，参考该项目的 brief 和 facts。recent 是其他对话的节选，可能不完整。works 为可用作品目录，pinned 标出用户选定的版本。未附原文件时不能声称看过内容，需要原件时提示在项目记忆中点“引用”。当前明确要求优先，记忆不授予操作或素材访问权限。
 PROMPT;
 
+    private static function checklist(TurnPolicy $policy): string
+    {
+        if (count($policy->targets)<2) return '';
+        $items=[];
+        $writing=false;
+        foreach ($policy->targets as $item) {
+            $items[]=$item['label'].'×'.$item['count'];
+            if ($item['tool']==='text') $writing=true;
+        }
+        $hint="\n根据用户原话核对这些交付项，用户最新要求优先。".implode('、',$items).'。漏项或工具不可用时明确说明。';
+        if ($writing) $hint.='独立的文字随首件媒体或文档在 writing 数组里直接交稿，每条含 kind（copy 文案、name 品牌名、script 脚本）和 text。不要等视频，也不把文案作为文档或收费步骤。';
+        return $hint;
+    }
+
     public static function direction(TurnPolicy $policy): string
     {
         if ($policy->noTools) return '只用已提供的内容回答，不调用工具。';
         if ($policy->readOnly) return '本轮只回答，保留已有方案和作品。';
-        if ($policy->draftOnly) return '只准备未提交的方案，不导出文件、不启动制作。明确要保留后续安排时，只在方案内描述依赖，等待用户确认。';
+        if ($policy->draftOnly) return '只准备未提交的方案，不导出文件、不启动制作。明确要保留后续安排时，只在方案内描述依赖，等待用户确认。'.self::checklist($policy);
         if ($policy->stage==='document'&&!$policy->revising) return '按本阶段指示保存文档，不重新制作之前的作品。';
         if ($policy->canSubmit()&&$policy->stageClause!==null) return '本阶段仅在执行用户原定交付时使用 create 或 plan_creation，authorization 原样引用本轮用户要求本步骤的完整分句，不含句末标点。不得扩大数量或变更工具。';
-        return $policy->canSubmit()?'用户明确要直接制作时选 create，authorization 引用本轮要求立即制作该作品的完整原句，不能引用条件、假设和旧授权。'
-            :'涉及生成费用只准备待确认方案，不能提前制作。';
+        return self::checklist($policy).($policy->canSubmit()?'用户明确要直接制作时选 create，authorization 引用本轮要求立即制作该作品的完整原句，不能引用条件、假设和旧授权。'
+            :'涉及生成费用只准备待确认方案，不能提前制作。');
     }
 
     public static function direct(TurnDecision $decision, array $turn, string $tenant, array $facts, string $methodBrief): string

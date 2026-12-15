@@ -11,13 +11,13 @@ final class CreativeOrder
 {
     // Kind, producing tool, user-facing noun and recognizable object.
     private const OUTPUTS=[
-        'logo'=>['aigc_image','标志','\blogo\b|logo|标志|标识图'],
+        'logo'=>['aigc_image','标志','(?<![a-z])logo(?![a-z])|标志|标识图'],
         'poster'=>['aigc_image','海报','海报|主视觉|\bposters?\b'],
         'cover'=>['aigc_image','封面','封面|\bcovers?\b'],
         'image'=>['aigc_image','图片','宣传图|产品图|商品图|配图|插画|插图|图片|图像|首帧图|效果图|写真|\bimages?\b'],
         'video'=>['aigc_video','视频','宣传片|短片|视频|\bvideos?\b'],
         'music'=>['aigc_music','音乐','音乐|配乐|歌曲|\bmusic\b|\bsongs?\b'],
-        'document'=>['document','文档','文档|word|docx'],
+        'document'=>['document','文档','文档|(?<![a-z])(?:word|docx)(?![a-z])'],
         'slides'=>['presentation','幻灯片','幻灯片|演示文稿|pptx?|\bslide deck\b'],
         'speech'=>['speech_synthesis','配音','语音|配音|朗读音频'],
         'fitting'=>['aigc_fitting','试衣图','试衣图|试穿图'],
@@ -40,7 +40,7 @@ final class CreativeOrder
         $part=trim($clause);
         if ($part==='' || mb_strlen($part)>400) return null;
         $part=preg_replace('/^(?:(?:请|帮我|给我|麻烦|你|就|按(?:这个|当前|原|上述)方案|现在|立即|直接|先|再|然后|并且|并|最后|同时|接着|继续|另外|另|还要|please\h+|then\h+|and\h+|\h)++)/iu','',$part);
-        $action='生成|出图|制作|创建|提交|执行|渲染|创作|导出|保存|做成|做|转成|制成|设计|画|写|取|起|想|拟|(?:generate|render|create|submit|make|export|write|design)\b';
+        $action='生成|出图|制作|创建|提交|执行|渲染|创作|导出|保存|做成|做|转成|制成|设计|画|写|取(?!消)|起|想|拟|(?:generate|render|create|submit|make|export|write|design)\b';
         if (!preg_match('/^(?:(?:用|基于|根据|把|为|将|按|以).{1,48}?)?('.$action.')(.*)$/iuD',$part,$m)) return null;
         $verb=$m[1];
         $object=trim(preg_split('/用于|用来|用作|作为|发布到|投放到|投放在|发到|\h(?:for|using|based on|to post)\h/iu',$m[2],2)[0]);
@@ -51,7 +51,7 @@ final class CreativeOrder
         if (preg_match('/(?:配音|配乐|文案|脚本|音乐|视频|图片|海报)或/u',$object)) return null;
         // A file explicitly containing copy remains a document, not a
         // separate commission to write, render and deliver several files.
-        if (preg_match('/(?:文档|word|docx)(?:文件)?\h*$/iu',$object)) return self::item('document',$object);
+        if (preg_match('/(?:文档|(?<![a-z])(?:word|docx))(?:文件)?\h*$/iu',$object)) return self::item('document',$object);
         if (preg_match('/(?:幻灯片|演示文稿|pptx?|slide deck)\h*$/iu',$object)) return self::item('slides',$object);
         foreach (['script','copy','name'] as $key) {
             if (preg_match('/(?:'.self::OUTPUTS[$key][2].')/iu',$object)) return self::item($key,$object);
@@ -89,6 +89,53 @@ final class CreativeOrder
             }
         }
         return $items;
+    }
+
+    /** Independent copy can ship in the first decision while a dependent
+     * video is waiting. Never turn a writing request into another paid task. */
+    public static function writingSchema(array $targets): ?array
+    {
+        $limits=self::writingLimits($targets);
+        if (!$limits) return null;
+        return ['type'=>'array','maxItems'=>min(12,array_sum($limits)),
+            'description'=>'用户另外要求的文字成品。每项一条完整正文，不能填写制作承诺或进度。',
+            'items'=>DecisionTools::object([
+                'kind'=>['type'=>'string','enum'=>array_keys($limits)],
+                'text'=>['type'=>'string','minLength'=>1,'maxLength'=>2400],
+            ],['kind','text'])];
+    }
+
+    private static function writingLimits(array $targets): array
+    {
+        $limits=[];
+        $files=false;
+        foreach ($targets as $item) {
+            if ($item['tool']!=='text') { $files=true;continue; }
+            $kind=$item['kind'];
+            $limits[$kind]=($limits[$kind]??0)+min(12,$item['count']);
+        }
+        return $files?$limits:[];
+    }
+
+    public static function writing(array $targets,mixed $rows): array
+    {
+        $limits=self::writingLimits($targets);
+        $invalid=new \InvalidArgumentException('请按用户要求提供独立的文字成品。');
+        if (!$limits || !is_array($rows) || !array_is_list($rows) || !$rows || count($rows)>12) throw $invalid;
+        $out=$seen=[];
+        foreach ($rows as $row) {
+            $row=(array)$row;
+            $kind=$row['kind']??null;
+            if (count($row)!==2 || !is_string($kind) || ($limits[$kind]??0)<1 || !is_string($row['text']??null)) throw $invalid;
+            $text=trim($row['text']);
+            $key=preg_replace('/[\s\p{P}]+/u','',mb_strtolower($text));
+            if (!$key || mb_strlen($text)>2400 || isset($seen[$key])
+                || preg_match('/^(?:待(?:撰写|生成|补充|定)|稍后提供|占位|todo|tbd|placeholder|文案[一二三\d]+)$/iuD',$key)) throw $invalid;
+            --$limits[$kind];
+            $seen[$key]=true;
+            $out[]=compact('kind','text');
+        }
+        return $out;
     }
 
     private static function item(string $kind,string $object): array

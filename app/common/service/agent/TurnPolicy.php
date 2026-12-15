@@ -22,6 +22,7 @@ final class TurnPolicy
         public readonly bool $explicitExecution = false,
         public readonly ?string $stageClause = null,
         private readonly string $methodPrefix = '',
+        public readonly array $targets = [],
     ) {}
 
     public function offers(string $tool): bool

@@ -43,7 +43,8 @@ final class AgentDialogueDecision
             return CreativeAccess::policy($input,($prefs['mode']??'ask')==='auto'&&!AgentTurn::previewOnly($latest)
                 &&!AgentTurn::briefAdvice($latest),$visibleDraft&&!empty($prefs['_prior_plan']),$stage,$revising,
                 $stage!=='' ? CreativeFlow::clause($run,$prefs) : null,
-                empty($prefs['_turn']) ? CreativeSkills::methodPrefix($latest) : '');
+                empty($prefs['_turn']) ? CreativeSkills::methodPrefix($latest) : '',
+                $prefs['_deliverables']??CreativeDelivery::targets($latest));
         }
         $readOnly=($stage===''||$revising) && AgentTurn::inquiry($latest);
         return new TurnPolicy($input,$readOnly,

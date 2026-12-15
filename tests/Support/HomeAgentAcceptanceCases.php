@@ -14,12 +14,12 @@ return static function (Closure $fixture, Closure $work): void {
         if (!$ok) $failures[]=$case;
     };
     $plan=static function(string $text, string $pick, string $channel='native', bool $video=false,
-        string $mode='auto', array $parameters=[]) use ($fixture,$work): array {
+        string $mode='auto', array $parameters=[],array $writing=[]) use ($fixture,$work): array {
         $id=$fixture($mode,null,$text);
         $prefs=S::json(S::run(1,1,$id)['preferences'])+['_task_mode'=>'pilot','_guide_v2'=>true,
             '_allow_guide'=>true,'_decision_channel'=>$channel,'_decision_version'=>17];
         S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
-        Model::$decision=static function(array $run,array $request,?array $active,int $round) use ($pick,$video,$parameters) {
+        Model::$decision=static function(array $run,array $request,?array $active,int $round) use ($pick,$video,$parameters,$writing) {
             $clauses=explode('，',$run['content']);
             if ($active) {
                 if (Model::$missing || $round) return null;
@@ -30,6 +30,7 @@ return static function (Closure $fixture, Closure $work): void {
                     'arguments'=>S::encode(['payload'=>$args])]]]];
             }
             $args=['title'=>'新品展示','parameters'=>$parameters+['prompt'=>'白色包装']];
+            if ($writing) $args['writing']=$writing;
             if ($video) $args['then']=[['requires'=>[1]]+Model::$followups[0]];
             if (isset($request['response_format'])) {
                 return ['content'=>S::encode(['action'=>'create','authorization'=>$clauses[0],'tool'=>$pick]+$args)];
@@ -85,6 +86,20 @@ return static function (Closure $fixture, Closure $work): void {
                 $task['state']===$state && ($delivery['phase']==='ready')===($state==='delivered') &&
                 (!$missing || ($view['sequence']['state']==='needs_input' && str_contains($view['reply'],'请补充视频时长'))),
                 "$key / ".$task['state'].' / '.$delivery['phase']);
+        }
+        Model::$missing=false;
+        $writing=[['kind'=>'copy','text'=>'这杯手冲，留给周六路过的你。'],['kind'=>'copy','text'=>'街角开了一家新店，来听咖啡滴落的声音。']];
+        foreach (['native','json'] as $channel) {
+            $before=count(Fake::$submits);
+            $job=$plan($brief.'，另写两条社交文案','aigc_image',$channel,true,'auto',[],$writing);
+            $expect(($job[1]['task']['delivery']['writing']??[])===$writing && $job[1]['status']==='queued',
+                $channel.' / both copies are readable before media dispatch');
+            $view=$finish(...$job);
+            $check=$view['task']['delivery']??[];
+            $expect($view['task']['state']==='delivered' && array_column($check['items']??[],'received')===[1,1,2]
+                && ($check['writing']??[])===$writing && count(Fake::$submits)===$before+2
+                && !str_contains(S::encode(array_slice(Fake::$submits,$before)),'这杯手冲'),
+                $channel.' / all four outputs delivered and copy excluded from provider arguments');
         }
     } finally {
         Model::$decision=null;

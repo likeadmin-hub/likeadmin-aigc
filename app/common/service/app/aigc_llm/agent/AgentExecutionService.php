@@ -487,7 +487,9 @@ final class AgentExecutionService
             AgentStore::update($current,['preferences'=>$current['preferences']]);
         }
         if ($then) AgentSequenceService::configure($current,$then,(string)$input['tool_code'],false,!$reviewOnly);
-        return self::storeProposal($current,$input,$prepared);
+        $receipt=self::storeProposal($current,$input,$prepared);
+        if (!empty($input['writing'])) CreativeDelivery::record($current,$input['writing']);
+        return $receipt;
     }
 
     private static function storeProposal(array $run,array $input,array $prepared): array
@@ -860,6 +862,7 @@ final class AgentExecutionService
             AgentSequenceService::assertTool($run,'document');
             if (isset($choice['then'])) AgentSequenceService::configure($run,$choice['then'],'document',isset($choice['preview']),$live);
             $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
+            if (isset($choice['writing'])) CreativeDelivery::record($run,$choice['writing']);
             $body=AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');
             $answer=$choice['reply_on_success']??'';
@@ -878,6 +881,7 @@ final class AgentExecutionService
             $run=self::checkpoint($run);
             try {
                 $payload=AgentDialogueDecision::proposal($run,$choice);
+                if (isset($choice['writing'])) $payload['writing']=$choice['writing'];
                 $prepared=self::prepareProposal($run,$payload);
                 Db::transaction(static function()use($run,$payload,$prepared,$choice,$floor) {
                     $reviewOnly=$choice['action']==='draft';
@@ -1173,6 +1177,9 @@ final class AgentExecutionService
             'parameters'=>['type'=>'object','additionalProperties'=>true]];
         if ($changes!=='') $planFields['replace']=$string('更换当前工具时，逐字引用本阶段用户要求更换的原话');
         if ($policy?->canSubmit()) $planFields['authorization']=$string('仅本轮要求直接制作时，逐字引用该要求的完整分句。其余只保存方案。');
+        $writing=\app\common\service\agent\CreativeOrder::writingSchema($policy?->targets??[]);
+        $extra=$writing ? ['writing'=>$writing] : [];
+        $planFields+=$extra;
         $documentReceipt=null;
         $finishDocument=null;
         if (($preferences['_tool_rounds']??0)>=2 && ($turn['output']??'')==='document' && !$sequence) {
@@ -1253,9 +1260,10 @@ final class AgentExecutionService
                 }),
             new AgentFunctionTool('create_document','将已经创作的内容导出 DOCX 并保存为当前会话作品。正文使用段落或简单 Markdown。'
                 .(($preferences['_tool_rounds']??0)>=2?AgentDocument::instructions('content'):''),
-                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文')],['title','content']),function(array $p)use($run,$focus,$config){
+                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文')]+$extra,['title','content']),function(array $p)use($run,$focus,$config){
                 AgentTopicService::assertResolved($run);
                 AgentSequenceService::assertTool(self::checkpoint($run),'document');
+                if (isset($p['writing'])) CreativeDelivery::record($run,$p['writing']);
                 $body=(string)$p['content'];
                 if ($focus==='document') $body=AgentDocument::body($run,$body,(string)($config['config_json']['system_prompt']??''));
                 return AgentArtifactService::document($run,(string)$p['title'],$body);

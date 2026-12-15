@@ -64,6 +64,32 @@ final class CreativeDelivery
         $prefs['_deliverables']=$targets;
     }
 
+    /** Independent text is an output of the existing inference. It can
+     * survive a later media failure. It can never grant an extra effect. */
+    public static function record(array $run,array $rows): void
+    {
+        if (!$rows) return;
+        \think\facade\Db::transaction(static function()use($run,$rows){
+            $current=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
+                ->where(['id'=>$run['id'],'session_id'=>$run['session_id']])->lock(true)->find();
+            $prefs=AgentStore::json($current['preferences']??'');
+            if (!AgentPilot::creative($prefs) || $current['status']!=='running' || $current['phase']!=='chat'
+                || empty($run['lease_token']) || $run['lease_token']!==$current['lease_token']
+                || $current['cancel_requested'] || (int)$current['lease_until']<=time()
+                || $current['content']!==$run['content'] || !empty($prefs['_sequence']['active'])) {
+                throw new \InvalidArgumentException('创作要求已变化，未保存旧文案。');
+            }
+            $rows=CreativeOrder::writing($prefs['_deliverables']??self::targets($current['content']),$rows);
+            if (isset($prefs['_delivered_writing'])) {
+                if ($prefs['_delivered_writing']!==$rows) throw new \InvalidArgumentException('当前文字已保存，请在下一轮修改。');
+                return;
+            }
+            $prefs['_delivered_writing']=$rows;
+            AgentStore::update($current,['preferences'=>AgentStore::encode($prefs)]);
+            AgentStore::event($current,'writing.saved',['count'=>count($rows)]);
+        });
+    }
+
     /** Only scoped, registered results can fulfill a file request. Do not
      * count a model promise, an earlier project asset or a retry twice. */
     public static function review(array $run,array $prefs,?array $delivery,array $documents,array $views,array $steps): ?array
