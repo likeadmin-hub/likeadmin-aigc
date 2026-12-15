@@ -9,7 +9,7 @@ namespace app\common\service\agent;
  */
 final class CreativeAccess
 {
-    public static function policy(TurnInput $input, bool $auto, bool $pending, string $stage, bool $revising,?string $stageClause=null): TurnPolicy
+    public static function policy(TurnInput $input, bool $auto, bool $pending, string $stage, bool $revising,?string $stageClause=null,string $methodPrefix=''): TurnPolicy
     {
         $text=self::unquoted($input->current());
         $all=implode("\n",$input->utterances());
@@ -27,7 +27,7 @@ final class CreativeAccess
         $review=self::requiresReview($all);
         $readOnly=$noTools || $noSave || (($stage===''||$revising) && ($conversation || ($noJob&&!$wantsPreview)));
         $draftOnly=!$readOnly && ($noJob || ($wantsPreview && $review && !preg_match('/(?:导出|保存|另存).{0,12}(?:文档|Word|DOCX)/iu',$text)));
-        return new TurnPolicy($input,$readOnly,$auto&&!$review&&!$noJob,$pending,$stage,$revising,$draftOnly,$noTools,true,$stageClause);
+        return new TurnPolicy($input,$readOnly,$auto&&!$review&&!$noJob,$pending,$stage,$revising,$draftOnly,$noTools,true,$stageClause,$methodPrefix);
     }
 
     private static function unquoted(string $text): string
@@ -35,18 +35,48 @@ final class CreativeAccess
         return preg_replace('/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|‘[^’]*’|《[^》]*》|\x60[^\x60]*\x60/u',' ',$text);
     }
 
+    // A formatting constraint in its own clause is not a refusal to generate.
+    public static function limits(string $text): string
+    {
+        return preg_replace('/(?:^|(?<=[，,；;。\n]))\h*(?:背景|画面)(?:不放|不加|不含)(?:文字|水印|字幕)\h*(?=[，,；;。\n]|$)/u','',$text);
+    }
+
+    public static function clauses(string $text): array
+    {
+        return array_map('trim',preg_split('/[\r\n。！？；，,;!?]+|(?=并(?:且)?(?:用|将|把|根据|基于|生成|制作|导出))/u',$text,-1,PREG_SPLIT_NO_EMPTY));
+    }
+
     /** Ambiguous authority always leaves a reviewable proposal. */
     private static function requiresReview(string $text): bool
     {
         return self::unquoted($text)!==$text || (bool)preg_match(
-            '/[?？]|(?:不要|不得|禁止|不用|先别|暂不|别|无需|请勿|不必|不想|不许|不准|不再|不)(?:.{0,12})(?:扣|收费|花费|付费|提交|执行|生成|制作|出图|创建|调用|渲染|发布|消耗)|先.{0,12}(?:看|方案|确认|预览|估价|报价)|(?:只|仅).{0,10}(?:看|方案|预览|草案|文字)|(?:确认|同意|审核|批准).{0,8}(?:再|后)|等我|如果|假如|假设|讨论|考虑|能否|能不能|可以吗|要不要|(?:do not|don\x27t|never|without|preview|before|unless|if|could|would|can you|no charge)\b/iu',
-            $text
+            '/[?？]|(?:不要|不得|禁止|不用|先别|暂不|别|无需|请勿|不必|不想|不许|不准|不再|不)(?:.{0,12})(?:扣|收费|花费|付费|提交|执行|生成|制作|出图|创建|调用|渲染|发布|消耗|做)|先.{0,12}(?:看|方案|确认|预览|估价|报价)|(?:只|仅).{0,10}(?:看|方案|预览|草案|文字)|(?:确认|同意|审核|批准).{0,8}(?:再|后)|等我|如果|假如|假设|讨论|考虑|能否|除非|示例|举例|解释|怎么做|如何做|待定|先别|暂停|不做|请勿|取消|再决定|先不|想了解|能不能|可以吗|要不要|(?:do not|don\x27t|never|without|preview|before|unless|if|could|would|can you|no charge)\b/iu',
+            self::limits($text)
         );
     }
 
-    public static function executionClause(string $citation): bool
+    public const TARGETS=[
+        'aigc_image'=>'海报|主视觉|宣传图|产品图|商品图|配图|插画|图片|封面|图像|poster|image',
+        'aigc_video'=>'宣传片|短片|视频|video',
+        'aigc_music'=>'音乐|配乐|歌曲|music|song',
+        'document'=>'文档|word|docx',
+    ];
+
+    public static function executionClause(string $citation,string $tool=''): bool
     {
-        return !self::requiresReview($citation) && (bool)preg_match(
+        if (self::requiresReview($citation)) return false;
+        // Colloquial requests must name a concrete output of the proposed tool.
+        // A method name, a question or a request for a script cannot satisfy this.
+        $part=self::clauses($citation)[0]??'';
+        $casual=preg_match('/^(?:请|帮我|给我|麻烦|现在|直接|\h)*做(?:一|个)/u',$part);
+        if ($casual && preg_match('/不|别|文案|方案|脚本|分镜|提示词|描述|建议|可以|吗|教程|预算|估价|报价|或者|草案|预览|仅|只要/u',$part)) return false;
+        $targetCode='';
+        foreach (self::TARGETS as $code=>$target) {
+            if (preg_match('/(?:'.$target.')\h*$/iu',$part)) { $targetCode=$code;break; }
+        }
+        if ($tool!==''&&$targetCode!==''&&$tool!==$targetCode) return false;
+        if ($casual) return $targetCode!=='';
+        return (bool)preg_match(
             '/^(?:请|帮我|给我|麻烦|你|就|按(?:这个|当前|原|上述)方案|现在|立即|直接|\h)*(?:生成|出图|制作|创建|提交|执行|渲染)|^(?:please\s+)?(?:generate|render|create|submit|make)\b/iu',
             trim($citation)
         );

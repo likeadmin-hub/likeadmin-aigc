@@ -3,7 +3,7 @@
 namespace app\common\service\app\aigc_llm\agent {
  final class AgentCapabilityCatalog {
   public const TYPES=['aigc_image'=>'image','aigc_video'=>'video'];
-  public static array $submits=[]; public static string $outcome='success';
+  public static array $submits=[]; public static string $outcome='success'; public static array $measured=[];
   public static function all(int $t,int $u):array{return ['aigc_image'=>['code'=>'aigc_image','name'=>'图片','description'=>'图片'],'aigc_video'=>['code'=>'aigc_video','name'=>'视频','description'=>'视频']];}
   public static function describe(array $run,string $code):array{return ['selected_model'=>['name'=>'用户所选模型'],'code'=>$code,'schema'=>['type'=>'object','properties'=>['prompt'=>['type'=>'string']],'required'=>['prompt']]];}
   public static function prepare(array $run,string $code,array $params):array{
@@ -14,7 +14,7 @@ namespace app\common\service\app\aigc_llm\agent {
   public static function submit(array $p):array{self::$submits[]=$p;return ['task_id'=>$p['step_id'],'status'=>'running'];}
   public static function query(array $run,string $code,int $id):array{
    $field=$code==='aigc_image'?'image_uri':'video_uri';
-   return ['status'=>self::$outcome==='empty'?'success':self::$outcome,'results'=>self::$outcome==='success'?[[$field=>'uploads/sequence-fixture-'.$run['id'].'-'.$id.($code==='aigc_image'?'.png':'.mp4'),'mime'=>$code==='aigc_image'?'image/png':'video/mp4','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]:[]];
+   return ['status'=>self::$outcome==='empty'?'success':self::$outcome,'results'=>self::$outcome==='success'?[self::$measured+[$field=>'uploads/sequence-fixture-'.$run['id'].'-'.$id.($code==='aigc_image'?'.png':'.mp4'),'mime'=>$code==='aigc_image'?'image/png':'video/mp4','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]:[]];
   }
  }
 }
@@ -210,6 +210,31 @@ namespace {
   $wrong=$work($id);
   check($wrong['status']==='awaiting_confirmation'&&count(Fake::$submits)===$start+1,'mismatched 5s quote executed for an 8s request');
   echo "PASS differing downstream duration stopped before second dispatch\n";
+
+  check(end($wrong['steps'])['spec_review'],'missing review reason');
+  $id=$fixture('auto',null,'/product-launch 请做一张产品海报，再用海报制作八秒竖屏视频。');
+  $start=count(Fake::$submits);
+  S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+  $work($id);$work($id);$work($id);
+  $wrong=$work($id);
+  check($wrong['status']==='awaiting_confirmation'&&end($wrong['steps'])['spec_review']
+    &&count(Fake::$submits)===$start+1,'method or Chinese quote handling failed');
+  $id=$fixture('auto',null,'请生成一张竖屏产品海报，再用海报制作5秒视频。');
+  S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+  $first=$work($id);
+  check($first['status']==='awaiting_confirmation'&&$first['steps'][0]['spec_review']
+    && count(Fake::$submits)===$start+1,'unverified first stage was charged');
+
+  $id=$fixture('auto',null,'/brand-kit 请做一张产品海报，再用海报制作5秒展示视频。');
+  S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+  $work($id);$work($id);$work($id);$work($id);$work($id);
+  Fake::$measured=['duration_seconds'=>9];
+  $partial=$work($id);
+  Fake::$measured=[];
+  check($partial['status']==='partial_success' && $partial['steps'][1]['delivery_issue']
+    && !$partial['steps'][1]['retryable'] && $partial['steps'][1]['artifact_ids']
+    && count(Fake::$submits)===$start+3,'bad delivery silently completed or retried');
+  echo "PASS method execution, first-step and continuation checks, partial file retention without replay\n";
 
   // Native multimodal continuations obey the same revision rules as a
   // document-based decision. Only the original image was ever approved.

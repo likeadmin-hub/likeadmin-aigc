@@ -81,6 +81,11 @@ final class AgentPlanService
     {
         $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->order('id')->select()->toArray();
         $p=AgentStore::json($run['preferences']);$p['_plan_revision']=(int)($p['_plan_revision']??0)+1;
+        if (!empty($p['_sequence']) && \app\common\service\agent\AgentPilot::creative($p)) {
+            // A manually edited or retried step cannot carry the original automatic grant forward.
+            unset($p['_sequence']['scope']);
+            $p['mode']='ask';
+        }
         $hash=hash('sha256',AgentStore::encode([$p['_plan_revision'],array_map(static fn($s)=>[$s['id'],$s['status'],$s['prepared']],$steps)]));
         AgentStore::update($run,['preferences'=>AgentStore::encode($p),'status'=>'awaiting_confirmation','phase'=>'chat','approval_hash'=>$hash,'cancel_requested'=>0,'error'=>'','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
         AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id']])->update(['status'=>'idle']);
@@ -131,7 +136,12 @@ final class AgentPlanService
         }else{
             foreach(AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$id,'event_type'=>'tool.started'])->column('payload') as $payload)if((int)(AgentStore::json($payload)['step_id']??0)===$stepId)throw new \InvalidArgumentException('此步骤已有提交记录，请先核对，不能重复提交');
         }
-        $fresh=AgentCapabilityCatalog::prepare($snapshot,$step['tool_code'],$old['inputs']??[]);
+        $inputs=$old['inputs']??[];
+        if (\app\common\service\agent\AgentPilot::creative(AgentStore::json($snapshot['preferences']))) {
+            AgentSequenceService::assertTool($snapshot,$step['tool_code']);
+            $inputs=AgentSequenceService::bindInputs($snapshot,$step['tool_code'],$inputs);
+        }
+        $fresh=AgentCapabilityCatalog::prepare($snapshot,$step['tool_code'],$inputs);
         $fresh['_attempts']=array_merge($old['_attempts']??[],[['task_id'=>(int)$step['task_id'],'status'=>$step['status'],'result'=>AgentStore::json($step['result']),'prepared'=>array_diff_key($old,['_attempts'=>true]),'time'=>time()]]);
         $fresh['_retry_source_version']=$version;
         Db::transaction(static function()use($tenant,$user,$id,$stepId,$version,$fresh){

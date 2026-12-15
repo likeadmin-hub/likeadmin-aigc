@@ -57,6 +57,15 @@ final class CreativeSkills
         return preg_match('~^\s*/([a-z][a-z0-9-]*)(?=\s|$|[：:，,])~u',$text,$match) ? $match[1] : null;
     }
 
+    /** Only a built-in method at byte zero of this utterance is presentation syntax. */
+    public static function methodPrefix(string $text): string
+    {
+        $id=self::command($text);
+        if ($id===null || !isset(self::METHODS[$id])) return '';
+        preg_match('~^\s*/[a-z][a-z0-9-]*\h*[：:，,]?\h*~u',$text,$match);
+        return $match[0]??'';
+    }
+
     // Resolve only an explicit writing request. The client cannot supply a guide,
     // change the action menu, or turn a stored preference into execution consent.
     public static function writingSelection(int $tenant,string $text): ?array

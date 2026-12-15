@@ -42,6 +42,8 @@ final class AgentSequenceService
                 if(($state['original']??[])!==$stages)throw new \InvalidArgumentException('后续安排已保存，请完成当前步骤；调整目标请重新发起请求');
             }else{
                 $preferences['_sequence']=['first'=>$first,'original'=>$stages,'pending'=>$stages,'active'=>null,'completed'=>[],'step_floor'=>0,'artifact_floor'=>0,'replies'=>[],'state'=>'planned'];
+                // A later revision may need an earlier file even for an initially linear plan.
+                if (\app\common\service\agent\AgentPilot::creative($preferences)) $preferences['_sequence']['receipts']=[];
                 // Only the execution mode belongs in the plan. If the private
                 // receipt disappears, the next stage still knows not to pay again.
                 if ($preparedPreview) $preferences['_sequence']['prepared_preview']=true;

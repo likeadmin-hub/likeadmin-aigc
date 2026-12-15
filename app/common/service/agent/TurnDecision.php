@@ -17,7 +17,7 @@ final class TurnDecision
         private array $followups = [], private bool $document = false, private bool $continuity = false,
         private string $revising = '', private ?string $userRequest = null, public readonly bool $documentReply = false,
         public readonly ?TurnPolicy $policy = null, public readonly bool $pairedPreview = false,
-        private readonly bool $explainSelections = false, public readonly array $proposals = []) {}
+        private readonly bool $explainSelections = false, public readonly array $proposals = [], private readonly int $preceding = 1) {}
 
     /**
      * Supporting evidence for an automatic action, never a grant on its own.
@@ -217,7 +217,7 @@ final class TurnDecision
         if (array_key_exists('then',$object)) {
             if (!in_array($action,['draft','create','document'],true)||!is_array($object['then'])) throw self::invalid();
             $stages=isset($notes['replace'])&&$object['then']===[]
-                ?[]:TaskPlanner::continuations($object['then'],$this->followups,$this->revising==='' && $this->policy?->explicitExecution===true);
+                ?[]:TaskPlanner::continuations($object['then'],$this->followups,$this->policy?->explicitExecution===true,$this->preceding);
             unset($object['then']);
         }
         if ($action==='draft'||$action==='create') {

@@ -15,6 +15,7 @@ final class CreativeProjects
 {
     private const PREFIX='creative:';
     private const LIMIT=30;
+    private const WORK_LIMIT=6;
 
     public static function enabled(int $tenant): bool
     {
@@ -52,7 +53,7 @@ final class CreativeProjects
     {
         if (!self::enabled($t)||!is_array($input)) throw new InvalidArgumentException('当前无法使用创作项目');
         $action=$input['action']??'';
-        if (!in_array($action,['create','view','edit','forget','remove'],true)) throw new InvalidArgumentException('项目操作无效');
+        if (!in_array($action,['create','view','edit','forget','remove','pin','unpin'],true)) throw new InvalidArgumentException('项目操作无效');
         $project=Db::transaction(static function()use($t,$u,$input,$action){
             if ($action==='create') {
                 // Serialize only project creation for this owner.
@@ -73,7 +74,17 @@ final class CreativeProjects
                 return [];
             }
             if ($action==='forget') {
-                $project['facts']=$project['latest']=[];
+                $project['facts']=$project['latest']=$project['works']=[];
+                unset($project['pinned']);
+            } elseif ($action==='unpin') {
+                unset($project['pinned']);
+            } elseif ($action==='pin') {
+                $work=$input['artifact_id']??null;
+                if (!is_int($work) || !isset($project['works'][$work])
+                    || !in_array($work,array_column(self::display($t,$u,$project)['works'],'id'),true)) {
+                    throw new InvalidArgumentException('作品已不可用，请重新选择');
+                }
+                $project['pinned']=$project['works'][$work];
             } else {
                 foreach (['name'=>48,'brief'=>1200] as $key=>$limit) {
                     $value=$input[$key]??'';
@@ -123,6 +134,9 @@ final class CreativeProjects
         if (!$project||$project['version']!==$link['version']) return [];
         $data=self::display($t,$u,$project,(int)$run['session_id']);
         unset($data['version'],$data['id']);
+        // The model gets a catalogue, never a file capability or an implicit attachment.
+        $data['works']=array_map(static fn($work)=>array_intersect_key($work,
+            array_flip(['title','kind','create_time','pinned'])),$data['works']);
         return $data;
     }
 
@@ -140,7 +154,9 @@ final class CreativeProjects
             ->order('id')->column('payload');
         $source=['run'=>$id,'session'=>(int)$live['session_id'],'answer'=>(int)$live['message_id']];
         $link=$prefs['_creative_project'];
-        Db::transaction(static function()use($t,$u,$id,$source,$events,$link,$live){
+        $works=AgentStore::owner('artifact',$t,$u)->where(['run_id'=>$id,'session_id'=>$source['session']])
+            ->order('id','desc')->limit(self::WORK_LIMIT)->column('id');
+        Db::transaction(static function()use($t,$u,$id,$source,$events,$link,$live,$works){
             $p=self::row($t,$u,$link['id'],true);
             if (!$p||$p['version']!==$link['version']) return;
             foreach ($events as $payload) {
@@ -161,14 +177,22 @@ final class CreativeProjects
             $p['latest'][$id]=$source;
             krsort($p['latest'],SORT_NUMERIC);
             $p['latest']=array_slice($p['latest'],0,3,true);
+            // Keep exact source versions. Chat-only turns cannot evict a finished work.
+            foreach ($works as $artifact) $p['works'][$artifact]=$source+['artifact'=>(int)$artifact];
+            if ($works) {
+                krsort($p['works'],SORT_NUMERIC);
+                $p['works']=array_slice($p['works'],0,self::WORK_LIMIT,true);
+            }
             self::save($t,$u,$p);
         });
     }
 
     private static function display(int $t,int $u,array $project,int $excludeSession=0): array
     {
-        $view=array_intersect_key($project,array_flip(['id','name','brief','version']))+['facts'=>[],'recent'=>[]];
-        $refs=array_merge(array_values($project['facts']),array_values($project['latest']));
+        $view=array_intersect_key($project,array_flip(['id','name','brief','version']))+['facts'=>[],'recent'=>[],'works'=>[]];
+        $pinned=$project['pinned']['artifact']??0;
+        $works=($pinned?[$pinned=>$project['pinned']]:[])+($project['works']??[]);
+        $refs=array_merge(array_values($project['facts']),array_values($project['latest']),array_values($works));
         if (!$refs) return $view;
         $owner=['tenant_id'=>$t,'user_id'=>$u,'delete_time'=>0];
         $sessions=Db::name('aigc_llm_session')->where($owner+['workspace_key'=>'home'])
@@ -187,6 +211,17 @@ final class CreativeProjects
             if (!$a||!$q||(int)$a['session_id']!==$ref['session']||(int)$q['session_id']!==$ref['session']) return null;
             return [$q['content'],$a['content']];
         };
+        $works=array_filter($works,static fn($ref)=>$read($ref)!==null);
+        if ($works) {
+            $rows=AgentStore::owner('artifact',$t,$u)->whereIn('id',array_keys($works))->select()->toArray();
+            $rows=array_column($rows,null,'id');
+            foreach ($works as $key=>$ref) {
+                $row=$rows[$key]??null;
+                if (!$row || (int)$row['session_id']!==$ref['session'] || (int)$row['run_id']!==$ref['run']) continue;
+                $work=AgentArtifactService::projectWork($row);
+                if ($work) $view['works'][]=$work+['pinned'=>$pinned===(int)$key];
+            }
+        }
         foreach ($project['facts'] as $key=>$ref) {
             if (!$ref['range']||!($pair=$read($ref))) continue;
             if (hash('sha256',substr($pair[0],0,$ref['bytes']))!==$ref['digest']) continue;

@@ -7,9 +7,9 @@ final class TaskPlanner
 {
     /** A continuation is an intention only. Never carry executable parameters,
      * identifiers, quotes or permissions from one stage to another. */
-    public static function continuations(array $items,array $allowed,bool $dependencies=false): array
+    public static function continuations(array $items,array $allowed,bool $dependencies=false,int $preceding=1): array
     {
-        if (!array_is_list($items)||!$items||count($items)>3) {
+        if (!array_is_list($items)||!$items||$preceding<1||$preceding+count($items)>4) {
             throw new \InvalidArgumentException('请安排一至三个依赖上一步作品的后续步骤。');
         }
         $stages=[];
@@ -21,7 +21,7 @@ final class TaskPlanner
                 unset($item['requires']);
                 // Only earlier stages (numbered from 1) can be dependencies.
                 if (!is_array($requires)||!array_is_list($requires)||!$requires||count($requires)>3
-                    ||array_filter($requires,static fn($n)=>!is_int($n)||$n<1||$n>count($stages)+1)
+                    ||array_filter($requires,static fn($n)=>!is_int($n)||$n<1||$n>count($stages)+$preceding)
                     ||count(array_unique($requires))!==count($requires)) {
                     throw new \InvalidArgumentException('后续步骤只能引用已排在前面的作品。');
                 }

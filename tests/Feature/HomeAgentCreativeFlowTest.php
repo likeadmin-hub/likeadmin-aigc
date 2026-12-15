@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\agent\{TaskPlanner,TurnInput,CreativeAccess};
-use app\common\service\app\aigc_llm\agent\{CreativeFlow,AgentMediaOptions};
+use app\common\service\agent\{TaskPlanner,TurnInput,CreativeAccess,PlanRevision,TurnDecision};
+use app\common\service\app\aigc_llm\agent\{CreativeFlow,AgentMediaOptions,AgentDialogueDecision};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
@@ -49,4 +49,69 @@ flowCheck(CreativeFlow::clause($run,$copy)===null,'edited action');
 $state['pending'][1]['requires']=[1,2];
 $state=TaskPlanner::advance(TaskPlanner::advance($state,[11]),[33]);
 flowCheck($state['input_ids']===[11,33],'fan-in receipts');
+$pilot=['mode'=>'auto','_task_mode'=>'pilot','_decision_version'=>17];
+foreach (['','/product-launch ','/brand-kit，','/storyboard: '] as $prefix) {
+    foreach (['请生成一张产品海报','请做一张产品海报','帮我做一个新品海报'] as $start) {
+        $end='再用海报制作八秒竖屏视频';
+        $text=$prefix.$start.'，背景不放文字，'.$end.'。';
+        $source=['content'=>$text,'preferences'=>$pilot]+$run;
+        $policy=AgentDialogueDecision::policy($source,$pilot,false);
+        flowCheck($policy->authorized($start,'aigc_image')&&$policy->authorized($prefix.$start,'aigc_image')
+            && !$policy->authorized($start,'aigc_video') && !$policy->authorized('请做','aigc_image'),'bad target '.$text);
+        $plan=$pilot+['_sequence'=>['pending'=>[$video],'original'=>[$video]]+$state];
+        CreativeFlow::seal($source,$plan,'aigc_image');
+        $plan['_sequence']=TaskPlanner::advance($plan['_sequence'],[7]);
+        $source['preferences']=$plan;
+        flowCheck(AgentDialogueDecision::policy($source,$plan,false)->authorized($end,'aigc_video'),'bad continuation '.$text);
+        flowCheck(!str_contains(CreativeFlow::requirements($source,$pilot,'aigc_image',[$video]),'竖屏'),'video spec leaked into image');
+    }
+}
+foreach (['/unknown 请做一张海报','/product-launch 只做方案，先别做一张海报','/storyboard 只写分镜，做一个视频',
+    '/brand-kit 如果便宜，请做一张海报','举例，请做一张海报','可以帮我做一张海报吗？','/product-launch 解释“请做一张海报”',
+    '请做一张海报，先预览','请做一张海报，暂不扣费','请做一张海报，不要启动任务','请做一张海报文案'] as $text) {
+    $policy=AgentDialogueDecision::policy(['content'=>$text,'preferences'=>$pilot]+$run,$pilot,false);
+    flowCheck(!$policy->authorized($text,'aigc_image')&&!$policy->authorized('请做一张海报','aigc_image'),'unsafe grant '.$text);
+}
+$words='请生成一张产品海报并用它制作5秒展示视频';
+$plan=$pilot+['_sequence'=>['pending'=>[$video],'original'=>[$video]]+$state];
+$source=['content'=>$words]+$run;
+CreativeFlow::seal($source,$plan,'aigc_image');
+$plan['_sequence']=TaskPlanner::advance($plan['_sequence'],[7]);
+$second=AgentDialogueDecision::policy($source+['preferences'=>$plan],$plan,false);
+flowCheck($second->authorized('并用它制作5秒展示视频','aigc_video')&&!$second->authorized($words),'conjoined actions');
+$videoQuote=['duration'=>8,'ratio'=>'9:16','resolution'=>'1080p'];
+foreach (['用原图制作八秒竖屏视频','做8秒9：16视频','8s 1080p 视频','请做一条 8 秒竖版短片'] as $text) {
+    flowCheck(AgentMediaOptions::matchesRequest('aigc_video',$text,$videoQuote),'valid spec '.$text);
+}
+foreach (['横屏','16:9','十二秒','用原图做五秒视频','720p','三至八秒','5秒或8秒','正方形','横屏竖屏各一条'] as $text) {
+    flowCheck(!AgentMediaOptions::matchesRequest('aigc_video',$text,$videoQuote),'bad spec '.$text);
+}
+flowCheck(AgentMediaOptions::matchesRequest('aigc_image','早上9:30开门，做一张海报',[]),'clock interpreted as ratio');
+flowCheck(!AgentMediaOptions::matchesRequest('aigc_image','按原图做两张封面',['quantity'=>1]),'ignored reference quantity');
+echo "PASS skill commands, ordinary phrasing, per-tool consent, negative requests and staged specifications\n";
+
+// Original linear plan. After #1 is delivered, ask for a different #2 and
+// reuse both #1 and #2 in the new #3, preserving the immutable receipts.
+$next=TaskPlanner::advance(['receipts'=>[],'pending'=>[$video]]+$state,[71]);
+$next['revision_from']=strlen('首稿');
+$next['scope']='old';
+$revision='改写文档，再用第一步海报和文档制作短片';
+$choice=['action'=>'document','title'=>'开业说明','text'=>'开业说明正文','replace'=>$revision,'then'=>[['requires'=>[1,2]]+$video]];
+$policy=CreativeAccess::policy(TurnInput::fromEvents($revision,null,''),true,false,'aigc_video',true);
+$menu=new TurnDecision([],followups:$tools,document:true,revising:'aigc_video',policy:$policy,preceding:2);
+$choice=$menu->accept((object)$choice);
+$revised=PlanRevision::apply($next,'首稿'.$revision,$choice,$tools);
+flowCheck(!isset($revised['scope'])&&$revised['active']['requires']===[1]&&$revised['input_ids']===[71],'lost scope boundary');
+flowCheck(TaskPlanner::advance($revised,[85])['input_ids']===[71,85],'wrong revised inputs');
+foreach ([[3],[1,1],[4],['2']] as $invalid) {
+    try {
+        PlanRevision::apply($next,'首稿'.$revision,['then'=>[['requires'=>$invalid]+$video]]+$choice,$tools);
+        throw new RuntimeException('invalid revised edge accepted');
+    } catch (InvalidArgumentException) {}
+}
+try {
+    PlanRevision::apply(['receipts'=>[]]+$next,'首稿'.$revision,$choice,$tools);
+    throw new RuntimeException('missing receipt accepted');
+} catch (InvalidArgumentException) {}
+echo "PASS plan revision with absolute dependency numbers, validation and receipt retention\n";
 echo "PASS dependency validation, multiple sources, exact stage authorization, stale changes and missing outputs\n";

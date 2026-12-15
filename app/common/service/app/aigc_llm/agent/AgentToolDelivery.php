@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\TaskDelivery;
+use app\common\service\agent\{AgentPilot,TaskDelivery};
 use app\common\service\open_platform\OpenException;
 use think\facade\Db;
 
@@ -53,7 +53,7 @@ final class AgentToolDelivery
         $task=(int)$step['task_id'];
         $reported=(int)($result['task_id']??$result['id']??$task);
         if ($task>0 && $reported!==$task) throw new \InvalidArgumentException('返回的任务与原任务不匹配');
-        unset($result['_agent_artifact_ids'],$result['_agent_collection_pending']);
+        unset($result['_agent_artifact_ids'],$result['_agent_collection_pending'],$result['_agent_delivery_issue']);
         $state=TaskDelivery::status($result);
         if ($state==='failed') {
             $receipt=$result['generation_task']??$result;
@@ -68,6 +68,16 @@ final class AgentToolDelivery
             $ids=Db::transaction(static fn()=>AgentArtifactService::collect($run,$step,$result));
             if ($ids) {
                 $result['_agent_artifact_ids']=$ids;
+                if (AgentPilot::creative(AgentStore::json($run['preferences']??''))) {
+                    $issue=AgentMediaOptions::deliveryIssue($step['tool_code'],$prepared['params']??[],
+                        (array)($result['results']??[]),count($ids));
+                    if ($issue!=='') {
+                        // Keep the successful supplier receipt to prevent an automatic retry.
+                        $result['status']='partial_success';
+                        $result['_agent_delivery_issue']=true;
+                        return ['success',$issue];
+                    }
+                }
                 $quantity=(int)($prepared['params']['quantity']??1);
                 if (count($ids)<$quantity) $result['status']='partial_success';
                 return ['success',''];

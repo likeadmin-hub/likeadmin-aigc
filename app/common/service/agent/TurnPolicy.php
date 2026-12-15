@@ -21,6 +21,7 @@ final class TurnPolicy
         public readonly bool $noTools = false,
         public readonly bool $explicitExecution = false,
         public readonly ?string $stageClause = null,
+        private readonly string $methodPrefix = '',
     ) {}
 
     public function offers(string $tool): bool
@@ -36,12 +37,20 @@ final class TurnPolicy
     }
 
     /** The extended tool loop must satisfy the same gate as one-shot decisions. */
-    public function authorized(mixed $citation): bool
+    public function authorized(mixed $citation,string $tool=''): bool
     {
-        return $this->canSubmit() && is_string($citation)
-            && TurnInput::containsClause($this->input->current(),$citation)
-            && ($this->stage!=='' ? preg_replace('/[。！？；，,;!?]+$/u','',trim($citation)) === $this->stageClause
-                : (!$this->explicitExecution || CreativeAccess::executionClause($citation)));
+        if (!$this->canSubmit()||!is_string($citation)) return false;
+        $text=$this->input->current();
+        if (!$this->explicitExecution) return TurnInput::containsClause($text,$citation);
+        if ($this->methodPrefix!=='' && str_starts_with($text,$this->methodPrefix)) {
+            if (str_starts_with($citation,$this->methodPrefix)) $citation=substr($citation,strlen($this->methodPrefix));
+            $text=substr($text,strlen($this->methodPrefix));
+        }
+        $quote=preg_replace('/[。！？；，,;!?]+$/u','',trim($citation));
+        if ($quote==='' || (!TurnInput::containsClause($text,$quote)
+            && !in_array($quote,CreativeAccess::clauses($text),true))) return false;
+        if ($this->stage!=='') return $quote===$this->stageClause && ($tool===''||$this->stage===$tool);
+        return CreativeAccess::executionClause($quote,$tool);
     }
 
     /** A recovered intent has not crossed the durable admission boundary. */
@@ -77,7 +86,7 @@ final class TurnPolicy
         }
         if ($action==='create') {
             if (!$this->canSubmit()) throw self::denied();
-            if (!$this->authorized($choice['authorization']??null)) {
+            if (!$this->authorized($choice['authorization']??null,$choice['tool'])) {
                 $choice['action']='draft';
             }
             unset($choice['authorization']);

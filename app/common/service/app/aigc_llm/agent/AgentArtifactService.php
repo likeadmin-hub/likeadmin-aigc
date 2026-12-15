@@ -157,6 +157,27 @@ final class AgentArtifactService
             if(WorkspaceAssetService::isVisible($tenant,$user,$ref))WorkspaceAssetService::update($tenant,$user,['refs'=>[$ref],'favorite'=>1]);
         }
     }
+    /** Project memory is stricter than the history gallery: a missing original
+     * result must not be offered for reuse. Never copy a signed URL into memory. */
+    public static function projectWork(array $row): ?array
+    {
+        $t=(int)$row['tenant_id'];$u=(int)$row['user_id'];
+        $ref=self::libraryReference($row);
+        if (!$ref || !WorkspaceAssetService::isVisible($t,$u,$ref)) return null;
+        $file=AgentStore::json($row['data'])['file_id']??'';
+        if (!$file) return null;
+        try {
+            $asset=OpenAssets::detail($t,$u,$file);
+        } catch (\app\common\service\open_platform\OpenException $e) {
+            if ($e->errorType==='not_found') return null;
+            throw $e;
+        }
+        $work=['id'=>(int)$row['id'],'kind'=>$row['kind'],'title'=>mb_substr($row['title'],0,100),
+            'create_time'=>(int)$row['create_time'],'file_id'=>$asset['file_id']];
+        if ($row['kind']==='image') $work['preview']=$asset['url'];
+        return $work;
+    }
+
     /** Resolve the original owned generation record, including artifacts saved before library linking. */
     private static function libraryReference(array $artifact,bool $includeDeleted=false): ?string
     {

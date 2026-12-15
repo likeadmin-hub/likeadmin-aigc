@@ -41,7 +41,7 @@ final class AgentDecisionFunctions
         }
         $future = [];
         if (!empty($menu['then'])) {
-            $dependencies=!$revising && $decision->policy?->explicitExecution;
+            $dependencies=$decision->policy?->explicitExecution;
             $future['then'] = ['type'=>'array','maxItems'=>3,'items'=>DecisionTools::object([
                 'tool_code'=>$text+['enum'=>$menu['then']], 'title'=>$text, 'instruction'=>$text
             ]+($dependencies?['requires'=>CreativeFlow::dependencySchema()]:[]), ['tool_code','title','instruction'])];

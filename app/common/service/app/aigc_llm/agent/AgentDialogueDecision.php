@@ -42,7 +42,8 @@ final class AgentDialogueDecision
         if (AgentPilot::creative($prefs)) {
             return CreativeAccess::policy($input,($prefs['mode']??'ask')==='auto'&&!AgentTurn::previewOnly($latest)
                 &&!AgentTurn::briefAdvice($latest),$visibleDraft&&!empty($prefs['_prior_plan']),$stage,$revising,
-                $stage!=='' ? CreativeFlow::clause($run,$prefs) : null);
+                $stage!=='' ? CreativeFlow::clause($run,$prefs) : null,
+                empty($prefs['_turn']) ? CreativeSkills::methodPrefix($latest) : '');
         }
         $readOnly=($stage===''||$revising) && AgentTurn::inquiry($latest);
         return new TurnPolicy($input,$readOnly,
@@ -216,7 +217,8 @@ TEXT;
         $menu=new TurnDecision($offers,$handoffs,$redirects,$policy?->canSubmit()??(($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active),
             $then,$document,true,$changes!==''?$active['tool_code']:'',$latest,
             $native && ($prefs['_decision_version']??0)>=11 && ($turn['output']??'')==='document' && !$active,
-            $policy,$pair,($prefs['_decision_version']??0)>=15,$proposals);
+            $policy,$pair,($prefs['_decision_version']??0)>=15,$proposals,
+            $creative && $changes!=='' ? count($prefs['_sequence']['completed'])+2 : 1);
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
             $pending=$policy?($policy->pending&&!$readOnly&&!$policy->draftOnly):!empty($prefs['_prior_plan']);
@@ -294,8 +296,9 @@ EDIT;
         $instructions.="\n本轮菜单：".AgentStore::encode($menu->modelMenu());
         if ($creative) $instructions.="\n".CreativeBrief::direction($policy).CreativeSkills::brief($skill,$prefs)
             .CreativeSkills::descriptions($handoffs);
+        if ($creative && $changes!=='') $instructions.="\n".CreativeFlow::REVISE;
         if ($creative && !$active && !empty($menu->menu()['then'])) $instructions.="\n".CreativeFlow::PLAN;
-        if ($creative && !empty($prefs['_creative_project'])) $instructions.="\nproject 仅提供跨对话参考，当前明确要求优先。不得据此授权。";
+        if ($creative && !empty($prefs['_creative_project'])) $instructions.="\nproject 仅供参考，当前明确要求优先。works 中 pinned 标记选定版本，实际文件需要用户点击引用。不得据此授权。";
         return new self($menu,$instructions,null,$input);
     }
 
@@ -368,6 +371,10 @@ EDIT;
         if (self::continuation($prefs)) {
             $state=$prefs['_sequence'];
             $context['continuity']['stage']=$state['active'];
+            if (AgentPilot::creative($prefs)) {
+                $context['continuity']['roadmap']=CreativeFlow::view($run,$state)['roadmap'];
+                $context['continuity']['current_number']=count($state['completed'])+2;
+            }
             $context['continuity']['remaining']=$state['pending'];
             $context['continuity']['changes']=$this->input
                 ?$this->input->changes(count($state['completed'])+2):PlanRevision::changes($state,$run['content']);

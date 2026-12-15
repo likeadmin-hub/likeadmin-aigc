@@ -32,7 +32,7 @@ final class TaskDelivery
             ++$total;
             $saving=$saving||!empty($file['saving']);
             if ($file['status']!=='success'||empty($file['artifact_ids'])||empty($file['task_id'])) continue;
-            ++$ready;
+            if (empty($file['delivery_issue'])) ++$ready;
             array_push($ids,...$file['artifact_ids']);
         }
         if (!$total) return null;

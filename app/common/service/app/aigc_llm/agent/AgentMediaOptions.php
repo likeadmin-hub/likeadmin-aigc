@@ -76,10 +76,71 @@ final class AgentMediaOptions
     public static function matchesRequest(string $code,string $clause,array $params): bool
     {
         if (!in_array($code,['aigc_image','aigc_video'],true)) return true;
+        // Compare only. Never write inferred settings back to user preferences.
+        $ratio=str_replace('：',':',(string)($params['ratio']??''));
+        $clause=str_replace('：',':',$clause);
+        if (preg_match_all('/(?<!\d)(\d{1,3})\h*:\h*(\d{1,3})(?!\d)/u',$clause,$ratios,PREG_SET_ORDER)) {
+            foreach ($ratios as [, $x,$y]) {
+                $pair=$x.':'.$y;
+                if (in_array($pair,['1:1','2:3','3:2','3:4','4:3','4:5','5:4','9:16','16:9','21:9','9:21'],true)
+                    && $ratio!==$pair) return false;
+            }
+        }
+        foreach (['竖屏|竖版|纵向'=>-1,'横屏|横版|横向'=>1,'方形画幅|正方形'=>0] as $pattern=>$direction) {
+            if (!preg_match('/(?:'.$pattern.')/u',$clause)) continue;
+            if (!preg_match('/^([1-9]\d*):([1-9]\d*)$/D',$ratio,$xy) || ((int)$xy[1]<=>(int)$xy[2])!==$direction) return false;
+        }
+        $video=$code==='aigc_video';
+        $quality=$video?'resolution':'quality';
+        if (preg_match_all($video?'/(?<![\d.])(\d{3,4}p)\b/i':'/(?<![\d.])(\d{1,2}k)\b/i',$clause,$values)) {
+            foreach ($values[1] as $v) if (strcasecmp($v,(string)($params[$quality]??''))!==0) return false;
+        }
+        $units=$video?'秒|[sS](?![a-zA-Z])':'张';
+        $number='[\d零一二两三四五六七八九十百]+';
+        if (preg_match('/'.$number.'\h*[-~至到.]\h*'.$number.'\h*(?:'.$units.')/u',$clause)) return false;
+        if (preg_match_all('/('.$number.')\h*(?:'.$units.')/u',$clause,$values)) {
+            foreach ($values[1] as $word) {
+                $value=self::number($word);
+                if ($value<1 || ($video?(int)($params['duration']??0):(int)($params['quantity']??1))!==$value) return false;
+            }
+        }
         foreach (self::requested($code,$clause) as $key=>$value) {
             if (strcasecmp((string)$value,(string)($params[$key]??($key==='quantity'?1:'')))!==0) return false;
         }
         return true;
+    }
+
+    private static function number(string $word): int
+    {
+        if (ctype_digit($word)) return (int)$word;
+        $word=strtr($word,['一'=>'1','二'=>'2','两'=>'2','三'=>'3','四'=>'4','五'=>'5','六'=>'6','七'=>'7','八'=>'8','九'=>'9']);
+        if (preg_match('/^([1-9]?)十([1-9]?)$/uD',$word,$m)) return (int)($m[1]?:1)*10+(int)$m[2];
+        return strlen($word)===1?(int)$word:0;
+    }
+
+    /** Compare registered output metadata only. A task's requested quality,
+     * prompt or target duration is not a measurement of the resulting file. */
+    public static function deliveryIssue(string $code,array $params,array $rows,int $files): string
+    {
+        if ($files<(int)($params['quantity']??1)) return '作品数量不足，已保留收到的作品。';
+        if (!in_array($code,['aigc_image','aigc_video'],true)) return '';
+        $video=$code==='aigc_video';
+        foreach ($rows as $row) {
+            if (!is_array($row)||($row['stored']??true)===false) continue;
+            if (empty($row[$video?'video_uri':'image_uri'])) return '返回的作品类型与方案不符，已保留原文件。';
+            $seconds=$row['duration_seconds']??null;
+            if ($video && is_numeric($seconds) && $seconds>0 && !empty($params['duration'])
+                && abs((float)$seconds-(float)$params['duration'])>0.5) return '视频时长与方案不符，已保留原视频。';
+            $w=(int)($row['width']??0);
+            $h=(int)($row['height']??0);
+            if ($w<1||$h<1) continue;
+            // Encoders and image models may round dimensions to block boundaries.
+            if (preg_match('/^([1-9]\d*)[:：]([1-9]\d*)$/uD',(string)($params['ratio']??''),$ratio)
+                && abs(($w/$h)/($ratio[1]/$ratio[2])-1)>0.03) return '作品比例与方案不符，已保留原文件。';
+            if ($video && preg_match('/^(\d{3,4})p$/iD',(string)($params['resolution']??''),$resolution)
+                && min($w,$h)<(int)$resolution[1]*0.97) return '视频分辨率低于方案要求，已保留原视频。';
+        }
+        return '';
     }
 
     private static function requested(string $code,string $text): array

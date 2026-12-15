@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\app\aigc_llm\agent\{
-    AgentCapabilityCatalog,AgentExecutionService as Engine,AgentStore as Store,AgentTextAdmission,CreativeProjects
+    AgentCapabilityCatalog,AgentExecutionService as Engine,AgentStore as Store,AgentTextAdmission,CreativeProjects,AgentArtifactService
 };
 use think\facade\{Config,Db};
 
@@ -66,6 +66,35 @@ try {
     projectCheck(in_array($a['id'],array_column(AgentCapabilityCatalog::configuration(1,1)['creative_projects'],'id'),true),'catalogue');
     denyProject(fn()=>CreativeProjects::manage(1,2,['action'=>'view','id'=>$a['id']]));
     denyProject(fn()=>$session('其他项目',str_repeat('f',24)));
+    // Register only a local fixture in the same rollback transaction. No provider call.
+    $c=$manage(['action'=>'create','name'=>'版本测试']);
+    $origin=$session('门店资料，仅文字',$c['id']);
+    $live=Store::run(1,1,(int)$origin['id']);
+    $ids=AgentArtifactService::collect($live,['id'=>0,'tool_code'=>'aigc_image','title'=>'门店主视觉'],[
+        'results'=>array_map(static fn($name)=>['image_uri'=>'uploads/offline-project-'.$live['id'].'-'.$name.'.png',
+            'storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'','mime'=>'image/png'],['a','b'])]);
+    CreativeProjects::remember($live);
+    $view=$manage(['action'=>'view','id'=>$c['id']]);
+    projectCheck(count($view['works'])===2&&count(array_unique(array_column($view['works'],'file_id')))===2,'same title lost version');
+    $select=['action'=>'pin','id'=>$c['id'],'version'=>1,'artifact_id'=>$ids[0]];
+    denyProject(fn()=>$manage(['id'=>$a['id']]+$select));
+    denyProject(fn()=>$manage(['artifact_id'=>0]+$select));
+    $selected=$manage($select);
+    projectCheck($selected['works'][0]['pinned']&&$selected['works'][0]['id']===$ids[0],'did not preserve exact version');
+    denyProject(fn()=>$manage($select));
+    $other=$session('只用文字回忆项目',$c['id']);
+    $context=CreativeProjects::context(Store::run(1,1,(int)$other['id']));
+    projectCheck(!empty($context['works'][0]['pinned'])&&!isset($context['works'][0]['file_id'])&&!isset($context['works'][0]['preview']),'implicit file access');
+    projectCheck(!$read()['works'],'cross-project artifact');
+    Db::name('aigc_llm_session')->where(['id'=>$origin['session_id'],'tenant_id'=>1,'user_id'=>1])->update(['delete_time'=>time()]);
+    projectCheck(!$manage(['action'=>'view','id'=>$c['id']])['works'],'deleted source still offered');
+    denyProject(fn()=>$manage(['version'=>2]+$select));
+    Db::name('aigc_llm_session')->where(['id'=>$origin['session_id'],'tenant_id'=>1,'user_id'=>1])->update(['delete_time'=>0]);
+    $cleared=$manage(['action'=>'forget','id'=>$c['id'],'version'=>2]);
+    CreativeProjects::remember($live);
+    projectCheck(!$cleared['works']&&!$manage(['action'=>'view','id'=>$c['id']])['works'],'forgotten version resurfaced');
+    echo "PASS scoped project works, explicit version, deletion and no implicit model access\n";
+
     $d=$session('请记住，所有杯子保留白色。',$a['id']);
     $sid=(int)$d['session_id'];
     projectCheck($d['creative_project_id']===$a['id']&&str_contains(Store::encode($read()['facts']),'所有杯子保留白色'),'no explicit source');

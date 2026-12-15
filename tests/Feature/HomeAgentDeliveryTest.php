@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 use app\common\service\agent\{TaskCoordinator,TaskDelivery};
-use app\common\service\app\aigc_llm\agent\AgentToolDelivery;
+use app\common\service\app\aigc_llm\agent\{AgentToolDelivery,AgentMediaOptions};
 use app\common\service\app\aigc_llm\agent\AgentDocument;
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
@@ -20,6 +20,16 @@ expectDelivery($view([$video],[],1)['state']==='reconcile');
 expectDelivery($view([['artifact_ids'=>[]]+$video])['state']==='attention');
 expectDelivery($view([['task_id'=>0]+$video])['state']==='attention');
 expectDelivery($view([['saving'=>true,'status'=>'running']+$video])['delivery']['phase']==='saving');
+$mismatch=$view([['delivery_issue'=>true]+$video]);
+expectDelivery($mismatch['state']==='attention'&&$mismatch['delivery']['completed']===0&&$mismatch['delivery']['artifact_ids']===[45,46]);
+$spec=['ratio'=>'9:16','resolution'=>'1080p','duration'=>8];
+$native=['video_uri'=>'fixture.mp4','width'=>1080,'height'=>1920,'duration_seconds'=>8];
+$issue=static fn(array $override)=>AgentMediaOptions::deliveryIssue('aigc_video',$spec,[$override+$native],1);
+expectDelivery($issue([])===''&&$issue(['height'=>1918])===''&&$issue(['width'=>0,'height'=>0])==='');
+expectDelivery($issue(['duration_seconds'=>5])!==''&&$issue(['width'=>1920,'height'=>1080])!=='');
+expectDelivery($issue(['width'=>720,'height'=>1280])!==''&&$issue(['video_uri'=>'','image_uri'=>'x.png'])!=='');
+expectDelivery(AgentMediaOptions::deliveryIssue('aigc_image',['quantity'=>2],[['image_uri'=>'a.png']],1)!=='');
+expectDelivery(AgentMediaOptions::deliveryIssue('aigc_video',$spec,[['video_uri'=>'x.mp4','quality'=>'5s','ratio'=>'16:9']],1)==='');
 $links=AgentToolDelivery::links($root,[['tool_code'=>'aigc_video']+$video,['tool_code'=>'aigc_image']+$old,
     ['tool_code'=>'aigc_music','task_id'=>91],['tool_code'=>'aigc_image','task_id'=>0],
     ['tool_code'=>'speech_synthesis','task_id'=>68,'id'=>12],['tool_code'=>'audio_transcription','task_id'=>52,'id'=>13]]);

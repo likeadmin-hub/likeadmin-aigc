@@ -232,7 +232,7 @@ final class AgentExecutionService
         $linked=[];
         if(array_filter($steps,static fn($step)=>!empty(AgentStore::json($step['result'])['_agent_artifact_ids'])))
             foreach(AgentArtifactService::forSteps($run,$steps) as $artifact)$linked[(int)$artifact['step_id']][]=(int)$artifact['id'];
-        $out['steps']=array_map(static function($step)use($run,$linked){$prepared=AgentStore::json($step['prepared']);return ['id'=>$step['id'],'title'=>$step['title'],'tool_code'=>$step['tool_code'],'status'=>$step['status'],'task_id'=>$step['task_id'],'artifact_ids'=>$linked[(int)$step['id']]??[],'error'=>$step['error'],'params'=>OpenPolicy::publicData($prepared['params']??[]),'constraints'=>$prepared['constraints']??AgentExtendedTools::constraints($step['tool_code']),'billing_details'=>$prepared['quote']['snapshot']['quote']['billing_details']??null,'estimated_points'=>!empty($prepared['_superseded_by'])||!empty($prepared['_removed'])?0:($prepared['quote']['user']??0),'superseded'=>!empty($prepared['_superseded_by']),'removed'=>!empty($prepared['_removed'])]+AgentPlanService::actions($run,$step);},$steps);
+        $out['steps']=array_map(static function($step)use($run,$linked){$prepared=AgentStore::json($step['prepared']);return ['id'=>$step['id'],'title'=>$step['title'],'tool_code'=>$step['tool_code'],'status'=>$step['status'],'task_id'=>$step['task_id'],'artifact_ids'=>$linked[(int)$step['id']]??[],'error'=>$step['error'],'spec_review'=>$step['status']==='proposed'&&!empty($prepared['_spec_review']),'delivery_issue'=>!empty(AgentStore::json($step['result'])['_agent_delivery_issue']),'params'=>OpenPolicy::publicData($prepared['params']??[]),'constraints'=>$prepared['constraints']??AgentExtendedTools::constraints($step['tool_code']),'billing_details'=>$prepared['quote']['snapshot']['quote']['billing_details']??null,'estimated_points'=>!empty($prepared['_superseded_by'])||!empty($prepared['_removed'])?0:($prepared['quote']['user']??0),'superseded'=>!empty($prepared['_superseded_by']),'removed'=>!empty($prepared['_removed'])]+AgentPlanService::actions($run,$step);},$steps);
         $out['estimated_points']=array_sum(array_column($out['steps'],'estimated_points'));
         $out['pending_points']=array_sum(array_column(array_filter($out['steps'],static fn($s)=>$s['status']==='proposed'),'estimated_points'));
         $out['sequence']=AgentSequenceService::view($run);
@@ -459,10 +459,17 @@ final class AgentExecutionService
         $prefs=AgentStore::json($current['preferences']);
         // The same stage cannot authorize a second generation or a batch.
         $sequence=$prefs['_sequence']??[];
-        if (AgentPilot::creative($prefs)&&!empty($sequence['active'])&&($prefs['mode']??'ask')==='auto') {
+        $creativeAuto=AgentPilot::creative($prefs)&&($prefs['mode']??'ask')==='auto';
+        if ($creativeAuto && !$reviewOnly && in_array($input['tool_code'],['aigc_image','aigc_video'],true)) {
+            $requirements=CreativeFlow::requirements($current,$prefs,$input['tool_code'],$then);
+            if (!AgentMediaOptions::matchesRequest($input['tool_code'],$requirements,$prepared['params'])) {
+                $reviewOnly=true;
+                $prepared['_spec_review']=true;
+            }
+        }
+        if ($creativeAuto&&!empty($sequence['active'])) {
             $clause=CreativeFlow::clause($current,$prefs);
             $reviewOnly=$reviewOnly || !$clause
-                || !AgentMediaOptions::matchesRequest((string)$input['tool_code'],$clause,$prepared['params'])
                 || (int)($prepared['params']['quantity']??1)!==1
                 || AgentStore::owner('step',(int)$current['tenant_id'],(int)$current['user_id'])
                     ->where('run_id',$current['id'])->where('id','>',(int)$sequence['step_floor'])->count()>0;
@@ -1233,7 +1240,7 @@ final class AgentExecutionService
             new AgentFunctionTool('plan_creation','校验参数、估价并保存一个创作步骤；不会立即提交生成。素材字段使用用户素材 file_id。',
                 $object($planFields,['tool_code','title','parameters']),function(array $p)use($run,$policy){
                     $current=self::checkpoint($run);
-                    $reviewOnly=$policy&&!$policy->authorized($p['authorization']??null);
+                    $reviewOnly=$policy&&!$policy->authorized($p['authorization']??null,(string)$p['tool_code']);
                     unset($p['authorization']);
                     if (isset($p['replace'])) {
                         $current=AgentSequenceService::reviseNative($current,['action'=>'draft','tool'=>$p['tool_code'],
