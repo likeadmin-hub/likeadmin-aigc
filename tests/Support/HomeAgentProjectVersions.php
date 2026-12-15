@@ -99,7 +99,8 @@ return static function(Closure $manage,Closure $session,array $settings): void {
         denyProject(fn()=>$quote($chat));
         file_put_contents($file,$text);
         $original=$interleaved[1]['file_id'];
-        $testReference=static function(array $payload) use($original): array {
+        $testReference=static function(array $payload,string $original): array {
+            OfflineProjectNetwork::$expected=OpenAssets::detail(1,1,$original)['url'];
             $id=(int)Engine::submit(1,1,$payload)['id'];
             projectCheck(Engine::tick(1,$id)===1,'image reference not claimed');
             $d=Engine::detail(1,1,$id);
@@ -114,7 +115,17 @@ return static function(Closure $manage,Closure $session,array $settings): void {
             return $row;
         };
         $poster=$testReference(['content'=>'我需要一张开业海报。选定的标志仅作参考图，无需解读，等我确认再生成。',
-            'attachments'=>[$original],'creative_work_ids'=>[$ids[0]]]+$request());
+            'attachments'=>[$original],'creative_work_ids'=>[$ids[0]]]+$request(),$original);
+        $single=$session('纸船标志设计说明。',$id);
+        $previous=Store::run(1,1,(int)$single['id']);
+        $receipt=Artifacts::collect($previous,['id'=>0,'tool_code'=>'aigc_image','title'=>'纸船标志'],[
+            'results'=>[['image_uri'=>'uploads/offline-cover-'.$previous['id'].'-1.png','mime'=>'image/png']+$storage]])[0];
+        $row=Store::owner('artifact',1,1)->where('id',$receipt)->find();
+        $fileId=Store::json($row['data'])['file_id'];
+        $portrait=$testReference(['session_id'=>$single['session_id'],'content'=>'把刚才那张图改成竖版，先给制作方案，等我确认后再生成。']+$request(),$fileId);
+        projectCheck(Store::json($portrait['preferences'])['_image_input']['artifact_id']===$receipt,'follow-up used the wrong previous file');
+        denyProject(fn()=>CreativeProjectHistory::recheck(['session_id'=>$src['session_id']]+$portrait));
+        echo "PASS selected and same-topic references, immutable originals, no vision/asset IDs in planner calls\n";
         $exact=(int)Engine::submit(1,1,['content'=>'其他都不变，只修改标题','attachments'=>[$original],
             'creative_work_ids'=>[$ids[0]]]+$request())['id'];
         $calls=count(OfflineProjectTransport::$messages);

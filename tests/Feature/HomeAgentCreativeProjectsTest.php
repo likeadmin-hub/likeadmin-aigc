@@ -19,6 +19,17 @@ function denyProject(callable $fn): void
     try { $fn(); } catch (InvalidArgumentException) { return; }
     throw new RuntimeException('Project scope was not enforced');
 }
+// The fixture only has a local, non-routable storage domain. Stop at
+// URL projection and assert the exact registered file, without HTTP or DNS.
+final class OfflineProjectNetwork
+{
+    public static string $expected='';
+    public static function checkInputs(array $params,string $context='',?callable $ownedMedia=null): void {
+        projectCheck(self::$expected!=='' && ($params['reference_images']??[])===[self::$expected]
+            && str_contains(self::$expected,'/uploads/offline-cover-'),'unexpected storage input');
+    }
+}
+projectCheck(class_alias(OfflineProjectNetwork::class,\app\common\service\open_platform\OpenSafeHttp::class),'network isolation');
 final class OfflineProjectTransport
 {
     public static array $messages=[];
