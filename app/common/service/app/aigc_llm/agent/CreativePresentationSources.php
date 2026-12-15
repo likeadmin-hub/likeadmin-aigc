@@ -75,14 +75,38 @@ final class CreativePresentationSources
         return array_map(static fn($work)=>self::material($t,$u,$work),$works);
     }
 
+    /** Only a unique, explicitly selected project mark may occupy the cover.
+     * Never read placement instructions from project memory, files or the model. */
+    public static function coverLogo(string $request,array $works): ?int
+    {
+        $marks=array_values(array_filter($works,static fn($w)=>($w['role']??'')==='logo'&&$w['kind']==='image'));
+        if (count($marks)!==1 || empty($marks[0]['id'])) return null;
+        if (preg_match('/(?:不要|不放|不加|不用|别用|去掉|去除|移除|取消|禁止|忽略|不需要|无需|不使用|不要再|不出现在).{0,18}(?:封面|首页|第[一1]页|商标|标志|标识|logo)|\b(?:no|never|not|omit|remove|without)\b.{0,25}(?:logo|cover)/iu',$request)) return null;
+        $cover='(?:封面|首页|第\s*[一1]\s*页|\bcover\b|first slide)';
+        $logo='(?:标志|商标|标识|标誌|標誌|標識|logo)';
+        $place='(?:放|使用|沿用|复用|放入|加入|加上|嵌入|保留|展示|加到|印上|显示|作为|用作|放在|放到|置于|put|use|keep|place|include|show)';
+        foreach (preg_split('/[。！？；\n!?;]/u',$request) as $part) {
+            if (preg_match('/(?:不|勿|别|除外|除去|仅作参考|如果|假如|是否)/u',$part)) continue;
+            if (preg_match("/$cover.{0,28}$place.{0,28}$logo|$logo.{0,16}$place.{0,12}$cover|$place.{0,18}$logo.{0,12}$cover/iu",$part)) {
+                return (int)$marks[0]['id'];
+            }
+        }
+        return null;
+    }
+
     /** Run under the caller's owner lock. Never duplicate a file or a signed URL. */
-    public static function bind(int $t,int $u,array &$options,array $works,array $materials=[]): void
+    public static function bind(int $t,int $u,array &$options,array $works,array $materials=[],string $request=''): void
     {
         $ids=$options['asset_ids']??[];
         if (count($ids)+count($works)>8) throw new InvalidArgumentException('演示资料合计最多 8 份，请减少引用。');
+        $cover=self::coverLogo($request,$works);
         foreach ($works as $i=>$work) {
             if (!in_array($work['kind'],['image','document'],true)) throw new InvalidArgumentException('演示资料只支持图片和文档。');
             $data=$materials[$i]??self::material($t,$u,$work);
+            if ($work['kind']==='image'&&($work['role']??'')==='logo'&&!empty($work['id'])) {
+                $data['agent_logo']=$cover===$work['id']?'cover':'original';
+                $options['logo_placements'][$i]=$data['agent_logo'];
+            }
             $pointer=Assets::add($t,$u,$work['kind'],$work['title'],$data);
             $ids[]=$pointer['id'];
             $options['source_assets'][]=$pointer['id'];
@@ -103,7 +127,12 @@ final class CreativePresentationSources
         }
         foreach ($works as $i=>$work) {
             $row=$rows[$ids[$i]];
-            if ($row['kind']!==$work['kind'] || !self::exact($row['data'],self::material($t,$u,$work))
+            $expected=self::material($t,$u,$work);
+            // Earlier immutable proposals have no placement metadata.
+            if (isset($options['logo_placements'][$i]) && ($work['role']??'')==='logo') {
+                $expected['agent_logo']=$options['logo_placements'][$i];
+            }
+            if ($row['kind']!==$work['kind'] || !self::exact($row['data'],$expected)
                 || !self::exact($options['project_sources'][$i]??[],self::publicInfo($work))) {
                 throw new InvalidArgumentException('演示资料已变化，请重新确认。');
             }

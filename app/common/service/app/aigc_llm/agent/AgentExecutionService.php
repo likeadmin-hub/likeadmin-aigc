@@ -145,7 +145,7 @@ final class AgentExecutionService
             if((string)$session['status']==='streaming')throw new \InvalidArgumentException('请等待当前回复完成');
             CreativeProjects::bind($tenant,$user,$sessionId,$creativeProject,$preferences,$projectVersion);
             CreativeProjectHistory::bindInputs($tenant,$user,$preferences,$workIds,$assets);
-            AgentPresentation::bindProjectImage($tenant,$user,$preferences);
+            AgentPresentation::bindProjectImage($tenant,$user,$preferences,$content);
             $active=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])->whereIn('status',['queued','running','waiting_tasks'])->find();
             if($active)throw new \InvalidArgumentException('当前会话任务仍在执行，可先停止或新建会话');
             $pending=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])->where('status','awaiting_confirmation')->lock(true)->column('id');

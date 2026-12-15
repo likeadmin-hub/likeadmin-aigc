@@ -66,14 +66,14 @@ final class AgentPresentation
     /** Called inside the new request's transaction, after session/project
      * binding and replay checks. Keep the managed file in place. The PPT
      * asset is a pointer and never a user supplied file path or URL. */
-    public static function bindProjectImage(int $t,int $u,array &$prefs): void
+    public static function bindProjectImage(int $t,int $u,array &$prefs,string $request=''): void
     {
         if (!isset($prefs['_ppt_options']['project_work_id'])&&!isset($prefs['_ppt_options']['project_work_ids'])) return;
         if (isset($prefs['_pilot_limit'])) throw new InvalidArgumentException('限额试点仅支持文字和文本文档。');
         $options=&$prefs['_ppt_options'];
         if (isset($options['project_work_ids'])) {
             $works=CreativeProjects::selectedWorks($t,$u,$prefs,$options['project_work_ids']);
-            CreativePresentationSources::bind($t,$u,$options,$works);
+            CreativePresentationSources::bind($t,$u,$options,$works,[],$request);
             return;
         }
         $work=CreativeProjects::selectedImage($t,$u,$prefs,$options['project_work_id']);
@@ -580,12 +580,12 @@ final class AgentPresentation
                 if ($uploads) {
                     if (CreativePresentationSources::uploads($row)!==$uploads) throw new InvalidArgumentException('本轮资料已变更，请重新选择。');
                     $prefs['_ppt_options']??=[];
-                    CreativePresentationSources::bind($t,$u,$prefs['_ppt_options'],$uploads,$materials);
+                    CreativePresentationSources::bind($t,$u,$prefs['_ppt_options'],$uploads,$materials,$row['content']);
                     $prefs['_ppt_options']['chat_sources']=true;
                 }
                 if (self::terminal($prefs)) {
                     $prefs['_ppt_options']??=[];
-                    CreativePresentationSources::bind($t,$u,$prefs['_ppt_options'],CreativePresentationSources::sequence($row));
+                    CreativePresentationSources::bind($t,$u,$prefs['_ppt_options'],CreativePresentationSources::sequence($row),[],$row['content']);
                     $prefs['_sequence']['state']='studio';
                 }
                 $prefs[self::KEY]=$data+['key'=>'home_ppt_'.bin2hex(random_bytes(20))];

@@ -299,6 +299,23 @@ final class ArtDirection
         $o['fontSize']=$lo;
     }
 
+    /** Inset instead of cropping or stretching a selected project mark. The
+     * same box and asset are used by the editor, visual checks and PPTX. */
+    public static function fitProjectLogo(array &$slide,int $asset,float $aspect): void
+    {
+        if ($aspect<=0 || !is_finite($aspect)) throw new InvalidArgumentException('标志尺寸无效');
+        foreach ($slide['objects'] as &$item) {
+            if ($item['kind']!=='image'||($item['asset_id']??0)!==$asset||!empty($item['locked'])||!empty($item['manual_fields'])) continue;
+            [$x,$y,$w,$h]=$item['box'];
+            $height=min($h,$w/$aspect);
+            $width=$height*$aspect;
+            if (min($width,$height)<1) throw new InvalidArgumentException('请为标志预留足够的版面');
+            $item['box']=[$x+($w-$width)/2,$y+($h-$height)/2,$width,$height];
+            $item['crop']=[0,0,0,0];
+            unset($item['fit']);
+        }
+    }
+
     /** A second incomplete design may not discard an approved page or start a third charge. */
     public static function recover(array $page,bool $photo,int $image,array $direction): array
     {

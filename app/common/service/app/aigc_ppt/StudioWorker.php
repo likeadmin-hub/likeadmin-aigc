@@ -272,7 +272,7 @@ final class StudioWorker
         Db::name(Projects::RUN)->where('id',$r['id'])->update(['context'=>Deck::encode($c),'update_time'=>time()]);
     }
 
-    private static function ask(array $r,string $role,string $system,array $data,int $limit,array $images=[],array $tools=[],array $proofs=[]): array
+    private static function ask(array $r,string $role,string $system,array $data,int $limit,array $images=[],array $tools=[],array $proofs=[],?array &$aspects=null): array
     {
         $r['runtime']->authorize($r['state'],$role);
         $m=$r['policy']['models'][$role]??null;
@@ -299,7 +299,9 @@ final class StudioWorker
         else $args['response_format']=['type'=>'json_object'];
         foreach ($images as $id) {
             $raw=Assets::image($t,$u,(int)$id);
-            $args['reference_images'][]='data:'.getimagesizefromstring($raw)['mime'].';base64,'.base64_encode($raw);
+            $size=getimagesizefromstring($raw);
+            if ($aspects!==null) $aspects[$id]=$size[0]/$size[1];
+            $args['reference_images'][]='data:'.$size['mime'].';base64,'.base64_encode($raw);
         }
         foreach ($proofs as $raw) $args['reference_images'][]='data:image/jpeg;base64,'.base64_encode($raw);
         $call=static function($model) use($t,$u,$r,$args,$limit) {
@@ -360,14 +362,28 @@ final class StudioWorker
             'prepare'=>static function() use($brief,$count,$p,$r,$t,$u,&$c): string {
                 $c['constraints']=DesignReview::constraints($brief['style']??'');
                 $c['facts']=$brief['prompt'];$c['images']=[];
-                foreach (Assets::owned($t,$u,$brief['asset_ids']) as $a) {
-                    if ($a['kind']==='image') $c['images'][]=(int)$a['id'];
-                    else $c['facts'].="\n[".$a['kind'].' '.$a['name']."]\n".$a['data']['text'];
+                $assets=Assets::owned($t,$u,$brief['asset_ids']);
+                $c['marks']=$c['mark_aspects']=$aspects=[];
+                // SQL IN has no ordering guarantee. Number the supplied images
+                // in the exact order the author approved in the conversation.
+                foreach (array_unique($brief['asset_ids']) as $id) {
+                    $a=$assets[$id];
+                    if ($a['kind']==='image') {
+                        $c['images'][]=(int)$a['id'];
+                        if (isset($a['data']['agent_logo'])) $c['marks'][$id]=$a['data']['agent_logo'];
+                    } else $c['facts'].="\n[".$a['kind'].' '.$a['name']."]\n".$a['data']['text'];
                 }
                 if (mb_strlen($c['facts'])>64000) throw new InvalidArgumentException('请将资料精简到六万四千字以内');
                 if ($c['images']&&isset($p['models']['document'])) {
-                    $read=self::ask($r,'document','按顺序识别画面可见文字和品牌风格。返回 {"facts":"可核对内容"}。',[],2500,$c['images']);
+                    $read=self::ask($r,'document','按顺序识别画面可见文字和品牌风格。返回 {"facts":"可核对内容"}。',[],2500,$c['images'],aspects:$aspects);
                     $c['facts'].="\n".Deck::text($read['facts']??'',5000);
+                }
+                foreach ($c['marks'] as $id=>$placement) {
+                    if (!isset($aspects[$id])) {
+                        $size=getimagesizefromstring(Assets::image($t,$u,$id));
+                        $aspects[$id]=$size[0]/$size[1];
+                    }
+                    $c['mark_aspects'][$id]=$aspects[$id];
                 }
                 if (empty($p['auto_pages'])&&empty($c['replan'])&&empty($c['active_update'])&&
                     ($copy=WorkPlan::supplied($brief['prompt'],$count))!==null) {
@@ -489,6 +505,9 @@ final class StudioWorker
                     'uploaded_images'=>count($images),'material'=>mb_substr($c['facts']??'',0,2500)
                 ],min(12000,1400+220*count($story)));
                 $c['design']=CreativeDirection::select($out,count($story),$budget,$images);
+                if (empty($c['replan'])&&empty($c['active_update'])) {
+                    CreativeDirection::placeCover($c['design'],$images,$c['marks']??[]);
+                }
                 $c['direction']=$c['design']['direction'];
                 PptPlanner::init($c,$out);
                 $c['director']=DesignDirector::map($c,$out);
@@ -580,21 +599,14 @@ final class StudioWorker
                 if ($first=$c['first_layout']??null) {
                     if (DesignReview::rank([$first['slide'],$layout['slide']],$rules,1)===0) $layout=$first;
                 }
-                // Both model attempts can agree on a layout that still clips the approved text.
-                // Compare one local editable alternative; never send a third layout request.
-                if (isset($c['correction'])&&array_intersect(ArtDirection::inspect($layout['slide']),
-                    ['文字可能溢出','内容可能重叠','前景图形可能遮挡文字'])) {
-                    try {
-                        $safe=ArtDirection::recover($page,(bool)$scene,$image,$c['direction']??[]);
-                        $safe['repairs']=DesignReview::style($safe['slide'],$rules)+StudioCheck::repair($safe['slide'],$rules);
-                        $safe['warnings']=ArtDirection::inspect($safe['slide']);
-                        if (!$safe['warnings']&&DesignReview::rank([$layout['slide'],$safe['slide']],$rules,0)===1) {
-                            $layout=$safe;
-                            $c['warnings'][]='第'.($i+1).'页存在遮挡风险，已改用可编辑版式保留原文和素材。';
-                        }
-                    } catch (InvalidArgumentException) {
-                        // Keep the checked candidate and its warnings when recovery cannot fit all copy.
-                    }
+                $candidate=StudioCheck::alternative($layout['slide'],$rules,$page,$scene,$c['direction']??[],
+                    isset($c['correction']),!empty($task['layout_updates'])?'':$brief['prompt'].' '.$style);
+                if ($candidate) {
+                    $layout=$candidate;
+                    $c['warnings'][]='第'.($i+1).'页'.$candidate['reason'].'，已改用可编辑版式保留原文和素材。';
+                }
+                if ($image&&isset($c['mark_aspects'][$image])) {
+                    ArtDirection::fitProjectLogo($layout['slide'],$image,$c['mark_aspects'][$image]);
                 }
                 PptPlanner::observe($c,$i+1,isset($c['correction']));
                 unset($c['first_layout'],$c['correction']);

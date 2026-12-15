@@ -71,6 +71,29 @@ final class StudioCheck
         return $count;
     }
 
+    /** A final comparison of local layouts only. Never start a third layout call.
+     * A supplied layout or an explicit card design takes precedence over style hints. */
+    public static function alternative(array $slide,array $rules,array $page,?array $scene,
+        array $direction,bool $retried,string $request): ?array
+    {
+        $risks=DesignReview::signals($slide,$rules);
+        $crowded=trim($request)!==''&&empty($rules['fixed_size'])&&empty($rules['fixed_column'])&&empty($rules['requested_style'])
+            &&!preg_match('/卡片|分栏|分欄|cards?|columns?/iu',$request)
+            &&in_array('多个近似等大的文字卡片',$risks,true)&&in_array('多处正文过小',$risks,true);
+        if (!$crowded && (!$retried||!array_intersect($risks,['文字可能溢出','内容可能重叠','前景图形可能遮挡文字']))) return null;
+        try {
+            $safe=ArtDirection::recover($page,(bool)$scene,$scene['asset']??0,$direction);
+            $safe['repairs']=DesignReview::style($safe['slide'],$rules)+self::repair($safe['slide'],$rules);
+            $safe['warnings']=ArtDirection::inspect($safe['slide']);
+            if ($safe['warnings']||DesignReview::rank([$slide,$safe['slide']],$rules,0)!==1) return null;
+            if ($crowded&&DesignReview::signals($safe['slide'],$rules)) return null;
+            return $safe+['reason'=>$crowded?'正文过小':'存在遮挡风险'];
+        } catch (InvalidArgumentException) {
+            // Preserve the original, checked candidate and its warnings if it is safer.
+            return null;
+        }
+    }
+
     public static function issues(array $doc,array $pages,array $constraints,array $perPage=[]): array
     {
         $issues=[];

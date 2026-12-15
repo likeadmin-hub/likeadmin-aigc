@@ -199,6 +199,18 @@ TEXT;
         if (preg_match('/模板|範本|占位|佔位|待填|留空|填空|\[XX\]|\btemplate\b/iu',$facts)||Deck::hasUnfilledSlot($facts)) return [];
         $changes=[];
         foreach ($plan as $i=>&$page) {
+            // A writer sometimes repeats both cover lines as body keys. Fix
+            // the generated outline before allocating layout slots. Do not
+            // discard any unique line or explicit repetition request.
+            if ($i===0&&!empty($page['title'])&&!empty($page['summary'])&&empty($page['rows'])
+                &&!preg_match('/(?:重复|重複|逐字|原样|原樣|照抄|repeat|verbatim)/iu',$facts)) {
+                $cover=[trim($page['title']),trim($page['summary'])];
+                $blocks=array_values(array_filter($page['blocks'],static fn($s)=>!in_array(trim($s),$cover,true)));
+                if ($blocks!==$page['blocks']) {
+                    $page['blocks']=$blocks;
+                    $changes[1][]='已合并封面中重复的标题文字';
+                }
+            }
             if (ConversionEvidence::repair($page,$facts)) $changes[$i+1][]='根据原始人数重新核算比例';
             if (!empty($page['worksheet'])&&$page['blocks']===$page['rows'][0]) {
                 $page['blocks']=[];
@@ -240,6 +252,14 @@ TEXT;
         if (!str_contains($text,'[XX]')) return $text;
         $sentences=preg_split('/(?<=[。！？\n])|(?<=[.!?])(?=\s)/u',$text);
         return trim(implode('',array_filter($sentences,static fn($line)=>!str_contains($line,'[XX]'))));
+    }
+
+    /** A selected mark can replace a proposed shot, never add a paid shot. */
+    public static function placeCover(array &$design,array $available,array $marks): void
+    {
+        $covers=array_keys(array_filter($marks,static fn($v)=>$v==='cover'));
+        if (count($covers)!==1 || !in_array($covers[0],$available,true)) return;
+        $design['scenes'][1]=['asset'=>$covers[0],'scene'=>'使用选定的标志原图，完整呈现，保留原比例。'];
     }
 
     public static function copy(array $page): array

@@ -79,6 +79,8 @@ return static function(Closure $manage,Closure $session,array $settings): void {
         $draft=$prepare($deck);
         $options=Store::json(Store::run(1,1,(int)$draft['id'])['preferences'])['_ppt_options'];
         $pointers=Assets::owned(1,1,$options['source_assets']);
+        projectCheck(($pointers[$options['source_assets'][2]]['data']['agent_logo']??'')==='original'
+            &&!isset($pointers[$options['source_assets'][0]]['data']['agent_logo']),'lost role or used name instead of identity');
         $source=$draft['presentation']['project_sources'];
         projectCheck(array_column($source,'id')===$chosen && $source[0]['label']==='B'&&$source[0]['brand_version']===1
             &&$draft['brand_version']===4 &&$pointers[$options['source_assets'][1]]['data']['text']===$text,'wrong input order / text');
