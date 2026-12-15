@@ -12,7 +12,7 @@ set_exception_handler(static function(Throwable $error){fwrite(STDERR,$error->ge
 $db=config('database.connections.mysql');
 if (PHP_SAPI!=='cli'||$db['hostname']!=='127.0.0.1'||!in_array($db['database'],['x_cn','z_cn'],true)) throw new RuntimeException('Local rollback only');
 // This fixture emulates a JSON-only model. Native transport is covered separately.
-\think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>''],'agent_engine');
+\think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'','decision_version'=>13],'agent_engine');
 $t=$u=1;
 request()->tenantId=$t;
 request()->userId=$u;
@@ -76,15 +76,20 @@ class OfflineMediaTransport {
           return $answer('开业灵感');
       }
       if ($turn===13) return $answer(str_repeat("有层次的解释和示例。\n",40)."\n    return data;\n");
-      if ($turn>=14&&$turn<=20) {
+      if ($turn>=14&&$turn<=22) {
           $menu=json_decode(explode('本轮菜单：',$params['system_prompt'])[1],true,32,JSON_THROW_ON_ERROR);
           if (in_array('slides',$menu['suggest_only'],true)) throw new RuntimeException('slide client assumed');
-          if ($menu['automatic']!==in_array($turn,[14,15,17,18],true)) throw new RuntimeException('wrong execution scope');
+          if ($menu['automatic']!==in_array($turn,[14,15,17,18,21,22],true)) throw new RuntimeException('wrong execution scope');
           if ($turn===14) return $answer('短视频是以较短时长讲述内容的视频形式。');
           if ($turn===17) return ['content'=>S::encode(['action'=>'redirect','target'=>'video','text'=>'请切换到视频生成。'])];
           if ($turn===20) return $answer('{"城市":"贵阳","活动":"开业"}');
           $result=$draft('aigc_image','黑胶唱片，红色圆心，米白底');
-          if ($turn===18||$turn===19) $result['content']=str_replace('"action":"draft"','"action":"create"',$result['content']);
+          if (in_array($turn,[18,19,21,22],true)) {
+              $choice=S::json($result['content']);
+              $choice['action']='create';
+              if ($turn===18) $choice['authorization']='直接生成一张黑胶唱片海报';
+              $result['content']=S::encode($choice);
+          }
           return $result;
       }
       throw new RuntimeException('unexpected provider request');
@@ -172,17 +177,20 @@ try {
    17=>['做一条进店的视频','success'],
    18=>['直接生成一张黑胶唱片海报','queued'],
    19=>['给唱片店做海报，先看方案','failed'],
-   20=>['只输出一个 JSON，城市贵阳，活动开业','success']
+   20=>['只输出一个 JSON，城市贵阳，活动开业','success'],
+   21=>['直接生成一张黑胶唱片海报','awaiting_confirmation'], // v13, missing evidence
+   22=>['直接生成一张黑胶唱片海报','queued'] // v11 compatibility
  ] as $i=>[$text,$expected]) {
+    if ($i===22) \think\facade\Config::set(['decision_version'=>11],'agent_engine');
     OfflineMediaTransport::$index=$i;
     $in=['request_id'=>$prefix.$i,'task_client'=>'pc-v2','content'=>$text,'creation_intent'=>['id'=>'image'],
         'preferences'=>['mode'=>$i===20?'ask':'auto']+$settings];
     $id=(int)E::submit($t,$u,$in)['id'];
     expectFlow(E::tick($t,$id)===1,'task-only decision not ticked');
     $d=E::detail($t,$u,$id);
-    expectFlow($d['status']===$expected&&isset(OfflineMediaTransport::$calls[$i]),'task-only case '.$i.' failed: '.($d['error']??''));
+    expectFlow($d['status']===$expected&&isset(OfflineMediaTransport::$calls[$i]),'task-only case '.$i.' got '.$d['status'].' expected '.$expected.': '.($d['error']??''));
     expectFlow(!$d['task']['charges']['calls']&&!array_filter(array_column($d['steps'],'task_id')),'side effect before execution');
-    $planned=in_array($i,[15,16,18],true);
+    $planned=in_array($i,[15,16,18,21,22],true);
     expectFlow(count($d['steps'])===($planned?1:0),'unexpected proposal');
     if ($planned) expectFlow($d['steps'][0]['tool_code']==='aigc_image'&&$d['steps'][0]['status']==='proposed','wrong delivery target');
     if ($i===17) expectFlow(($d['suggested_tool']??null)==='video','no redirect');
