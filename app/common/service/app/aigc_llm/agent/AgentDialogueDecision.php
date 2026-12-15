@@ -404,7 +404,7 @@ EDIT;
         }
         $messages=self::messages($context,$this->input);
         $schemas=$this->functions?->schemas()??[];
-        $instructions=$this->instructions;
+        $instructions=$this->instructions.CreativeEstimate::guidance($prefs);
         if (isset($prefs['_image_input'])) {
             $instructions.="\n用户选定的唯一原图由服务端直接绑定给制图工具。你无法查看图片，不要声称已看图，不要索要重传或输出文件引用。依据文字和本轮要求准备制图方案，明确告诉制图工具要保留原图的哪些内容。参考图重绘可能改变细节，不能承诺精确复制。";
         }

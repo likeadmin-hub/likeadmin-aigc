@@ -137,6 +137,7 @@ final class AgentExecutionService
         }
         // Freeze server-owned audio routing for new runs; never rewrite an existing plan.
         $preferences=AgentCapabilityCatalog::withAudioDefaults($tenant,$preferences);
+        CreativeEstimate::capture($tenant,$user,$preferences,$content);
         $preferences['_submission_hash']=$submissionHash;
         try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember,$creativeProject,$projectVersion,$workIds){
             if(!AgentWorkspaceScope::activeRunWorkspace(['tenant_id'=>$tenant,'user_id'=>$user,'preferences'=>$preferences],true))throw new \InvalidArgumentException('项目或页面已删除');
@@ -240,6 +241,9 @@ final class AgentExecutionService
         if ($thread) $out['guide_thread']=$thread;
         $preferences=AgentStore::json($run['preferences']);
         if (isset($preferences['_task_limit'])) $out['task_limit']=$preferences['_task_limit'];
+        if (!empty($preferences['_sample_prices']) && !$steps && $run['status']==='success' && empty($preferences['_presentation_v1'])) {
+            $out['sample_prices']=$preferences['_sample_prices'];
+        }
         if (!empty($preferences['_guide_v2'])) $out['reply_version']=(int)($preferences['_reply_version']??0);
         if (isset($preferences['_creative_project'])) {
             $out['creative_project_id']=$preferences['_creative_project']['id'];
@@ -1564,6 +1568,7 @@ final class AgentExecutionService
             if ($policy->noTools) $tools=[];
         }
         $rows=[];$attachments=self::conversationAttachments($run);
+        if ($creative && !$readOnly) $instructions.=CreativeEstimate::guidance($preferences);
         $history=$context['recent'];
         foreach($history as $item){
             $text=(string)$item['content'];$assets=$attachments[$item['id']]??[];
