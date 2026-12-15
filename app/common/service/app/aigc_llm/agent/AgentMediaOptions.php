@@ -139,6 +139,8 @@ final class AgentMediaOptions
             $w=(int)($row['width']??0);
             $h=(int)($row['height']??0);
             if ($w<1||$h<1) continue;
+            if (!$video && preg_match('/^([1-9]\d{1,4})\h*[x×]\h*([1-9]\d{1,4})$/iuD',(string)($params['size']??$params['quality']??''),$size)
+                && ($w!==(int)$size[1] || $h!==(int)$size[2])) return '图片尺寸与方案不符，已保留原图。';
             // Encoders and image models may round dimensions to block boundaries.
             if (preg_match('/^([1-9]\d*)[:：]([1-9]\d*)$/uD',(string)($params['ratio']??''),$ratio)
                 && abs(($w/$h)/($ratio[1]/$ratio[2])-1)>0.03) return '作品比例与方案不符，已保留原文件。';
@@ -163,6 +165,9 @@ final class AgentMediaOptions
         $missing=[];
         if ($video && !empty($params['duration']) && $duration<$files) $missing[]='duration';
         if (preg_match('/^[1-9]\d*[:：][1-9]\d*$/uD',(string)($params['ratio']??'')) && $ratio<$files) $missing[]='ratio';
+        if ($video && preg_match('/^\d{3,4}p$/iD',(string)($params['resolution']??'')) && $ratio<$files) $missing[]='resolution';
+        if (!$video && preg_match('/^[1-9]\d{1,4}\h*[x×]\h*[1-9]\d{1,4}$/iuD',(string)($params['size']??$params['quality']??'')) && $ratio<$files) $missing[]='dimensions';
+        if (in_array(false,array_column($rows,'_agent_readable'),true)) $missing[]='readability';
         return $missing;
     }
 

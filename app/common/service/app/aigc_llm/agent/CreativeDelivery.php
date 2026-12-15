@@ -154,7 +154,13 @@ final class CreativeDelivery
             }
             $evidence[$codeKey][]=count(array_unique($ids));
             $result=AgentStore::json($steps[$i]['result']??'');
-            $checks=AgentMediaOptions::unverified($code,$step['params'],(array)($result['results']??[]),count($ids));
+            $rows=(array)($result['results']??[]);
+            if ($extended) {
+                foreach (CreativeMediaEvidence::project((int)$step['id'],$code,$rows,count($ids)) as $measurement) {
+                    $delivery['measurements'][]=$measurement;
+                }
+            }
+            $checks=AgentMediaOptions::unverified($code,$step['params'],$rows,count($ids));
             if ($checks) $unknown[]=['step_id'=>(int)$step['id'],'fields'=>$checks];
         }
         if ($unknown) $delivery['unverified']=$unknown;

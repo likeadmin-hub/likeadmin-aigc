@@ -1718,6 +1718,7 @@ final class AgentExecutionService
     /** Fence every response, including failures. Native query/submit never holds these locks. */
     private static function recordStepOutcome(array $run,array $step,?array $result,bool $submission=false): ?string
     {
+        if ($result!==null) $result=CreativeMediaEvidence::inspect($run,$step,$result);
         return Db::transaction(static function()use($run,$step,$result,$submission){
             AgentWorkspaceScope::activeRunWorkspace($run,true);
             $tenant=(int)$run['tenant_id'];$user=(int)$run['user_id'];

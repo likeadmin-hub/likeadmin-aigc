@@ -15,6 +15,10 @@ final class AgentMediaReader
     {
         $row=OpenStore::owner('file',$tenant,$user)->where('file_id',$file)->find();
         if(!$row||(int)$row['size']>self::MAX_BYTES)throw new \InvalidArgumentException('素材不存在或超过50MB');
+        return self::withStorage($tenant,$row,$read);
+    }
+    private static function withStorage(int $tenant,array $row,callable $read,bool $output=false): mixed
+    {
         $dir=sys_get_temp_dir().'/agent-media-'.bin2hex(random_bytes(12));
         if(!mkdir($dir,0700))throw new \RuntimeException('无法准备素材');
         try{
@@ -24,11 +28,54 @@ final class AgentMediaReader
                 if(!$root||!$local||!str_starts_with($local,$root.DIRECTORY_SEPARATOR)||!is_file($local)||filesize($local)>self::MAX_BYTES)throw new \InvalidArgumentException('素材不可读取');
                 if(!copy($local,$path))throw new \RuntimeException('素材读取失败');
             }else{
-                $body=ManagedStorageReader::readCloud($row,$tenant,self::MAX_BYTES,30);
+                $body=$output?ManagedStorageReader::read($row,$tenant,self::MAX_BYTES,6)
+                    :ManagedStorageReader::readCloud($row,$tenant,self::MAX_BYTES,30);
                 if(file_put_contents($path,$body)!==strlen($body))throw new \RuntimeException('素材下载失败');
             }
+            unset($body);
             return $read($path,$dir,$row);
         }finally{foreach(glob($dir.'/*')?:[] as $path)@unlink($path);@rmdir($dir);}
+    }
+    /** A claimed URL or a task's requested resolution is not evidence.
+     * Resolve only an exact, live native result owned by this task and user. */
+    public static function measureOutput(int $tenant,int $user,int $task,string $code,array $item): array
+    {
+        if (!in_array($code,['aigc_image','aigc_video'],true) || min($tenant,$user,$task,(int)($item['id']??0))<1) return [];
+        $video=$code==='aigc_video';
+        $uri=$video?'video_uri':'image_uri';
+        $row=\think\facade\Db::name($code.'_result')->where(['tenant_id'=>$tenant,'user_id'=>$user,
+            'task_id'=>$task,'id'=>(int)$item['id'],'delete_time'=>0])->find();
+        if (!$row || empty($row[$uri])) return [];
+        foreach ([$uri,'storage_scope','storage_engine','storage_domain'] as $key) {
+            if ((string)($row[$key]??'')!==(string)($item[$key]??'')) return [];
+        }
+        $row['uri']=$row[$uri];
+        return self::withStorage($tenant,$row,static function(string $path) use($video): array {
+            if (!$video) {
+                $size=@getimagesize($path);
+                if (!$size || $size[0]<1 || $size[1]<1 || $size[0]*$size[1]>16000000
+                    || !in_array($size[2],[IMAGETYPE_PNG,IMAGETYPE_JPEG,IMAGETYPE_WEBP],true)) return [];
+                $img=@imagecreatefromstring(file_get_contents($path));
+                if (!$img) return [];
+                return ['width'=>imagesx($img),'height'=>imagesy($img)];
+            }
+            $args=['-v','error','-protocol_whitelist','file','-format_whitelist',self::FORMATS];
+            $raw=self::command(['/usr/bin/ffprobe',...$args,'-select_streams','V:0','-show_entries',
+                'stream=width,height,duration:stream_side_data=rotation:format=duration','-of','json',$path],4,65536);
+            $parsed=json_decode($raw,true,32,JSON_THROW_ON_ERROR);
+            $v=$parsed['streams'][0]??[];
+            $duration=(float)(is_numeric($v['duration']??null)?$v['duration']:($parsed['format']['duration']??0));
+            $w=(int)($v['width']??0);$h=(int)($v['height']??0);
+            if (!is_finite($duration) || $duration<=0 || $duration>self::MAX_SECONDS || $w<1 || $h<1 || $w*$h>16000000) return [];
+            foreach ($v['side_data_list']??[] as $side) {
+                if (abs((int)($side['rotation']??0))%180===90) { [$w,$h]=[$h,$w]; break; }
+            }
+            // A container header alone cannot prove even one frame decodes.
+            $frame=self::command(['/usr/bin/ffmpeg',...$args,'-nostdin','-threads','1','-i',$path,
+                '-map','0:V:0','-frames:v','1','-vf','scale=2:2','-pix_fmt','rgb24','-threads','1','-f','rawvideo','pipe:1'],5,64);
+            if (strlen($frame)!==12) return [];
+            return ['width'=>$w,'height'=>$h,'duration_seconds'=>round($duration,3)];
+        },true);
     }
     public static function command(array $args,int $timeout=30,int $max=4194304): string
     {

@@ -164,6 +164,7 @@ final class AgentPlanService
         if(!hash_equals(self::version($step),$version)||!self::actions($snapshot,$step)['checkable'])throw new \InvalidArgumentException('步骤状态已变更，请刷新');
         // Query an existing task only. Never recreate a lost supplier submission.
         $result=AgentCapabilityCatalog::query($snapshot,$step['tool_code'],(int)$step['task_id']);
+        $result=CreativeMediaEvidence::inspect($snapshot,$step,$result);
         Db::transaction(static function()use($tenant,$user,$id,$stepId,$version,$result){
             $run=self::lock($tenant,$user,$id);$step=self::step($run,$stepId);
             if(!hash_equals(self::version($step),$version))return;
