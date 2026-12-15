@@ -91,17 +91,42 @@ final class CreativeBudget
         return $balance;
     }
 
-    public static function checkMedia(array $run,array $proposed): void
+    /**
+     * Shared by the approval card and the transactional submission check.
+     * Read only our own ledger and the captured quote. Never reprice, reserve
+     * or change the plan while rendering a conversation.
+     */
+    public static function review(array $run,array $steps): array
     {
         $prefs=AgentStore::json($run['preferences']);
-        if (!isset($prefs['_task_limit'])) return;
+        if (!isset($prefs['_task_limit'])) return [];
+        try {
+            $remaining=self::remaining($run,$prefs);
+        } catch (InvalidArgumentException) {
+            return ['task_limit_issue'=>'unavailable'];
+        }
+        $view=['task_limit_remaining'=>$remaining];
         $required=0;
-        foreach ($proposed as $step) {
+        foreach ($steps as $step) {
             $prepared=AgentStore::json($step['prepared']);
-            if (empty($prepared['_removed'])&&empty($prepared['_superseded_by'])) $required+=self::fixed($prepared);
+            if (!empty($prepared['_removed'])||!empty($prepared['_superseded_by'])) continue;
+            try {
+                $required+=self::fixed($prepared);
+            } catch (InvalidArgumentException) {
+                return $view+['task_limit_issue'=>'unbounded'];
+            }
         }
-        if (round($required,6)>self::remaining($run,$prefs)) {
-            throw new InvalidArgumentException('当前方案超过本轮剩余算力，未提交。请调整规格或减少数量。');
-        }
+        if (round($required,6)>$remaining) $view['task_limit_issue']='insufficient';
+        return $view;
+    }
+
+    public static function checkMedia(array $run,array $proposed): void
+    {
+        $issue=self::review($run,$proposed)['task_limit_issue']??null;
+        if ($issue!==null) throw new InvalidArgumentException(match ($issue) {
+            'unbounded'=>'无法确定该规格的费用上限。请改用按次计费的图片或视频规格。',
+            'insufficient'=>'当前方案超过本轮剩余算力，未提交。请调整规格或减少数量。',
+            default=>'费用待核对或已达到任务上限，请检查账单',
+        });
     }
 }

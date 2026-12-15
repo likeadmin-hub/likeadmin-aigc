@@ -23,7 +23,7 @@ final class CreativeImageReference
                 && ($prefs['_turn']['id']??'')!=='chat')) return '';
         $text=CreativeAccess::unquoted($content);
         if (preg_match('/[?？]|(?:怎么|如何|如果|假设|是否|示例|例如|教程|为什么|能否|幻灯片|演示文稿|文档|脚本|画布)|\b(?:pptx?|slides?|how to|example|if|explain|why|can i)\b/iu',$text)) return '';
-        if (preg_match('/(?:只|仅|单独)(?:想|要|需|需要)?(?:把|将)?[^，,。；;\n]{0,28}(?:改|更换|换|替换|修改|调整)(?:一下)?(?:这张|那张|刚才那张|上一张)?(?:海报的?|图片的?)?(?:标题|主标题|副标题|文字)|(?:只|仅)(?:把|将)[^，,。；;\n]{0,24}(?:标题|文字)(?:改|换|替换)|\bonly (?:change|replace|edit) (?:the )?(?:title|headline|text)\b/iu',$text)
+        if (preg_match('/(?:只|仅|单独)(?:想|要|需|需要)?(?:把|将)?[^，,。；;\n]{0,28}(?:改|更换|换|替换|修改|调整)(?:一下)?(?:这张|那张|刚才那张|上一张)?(?:(?:海报|图片|图)上?的?)?(?:标题|主标题|副标题|文字|(?:活动|开业|海报)?日期|活动时间)|(?:只|仅)(?:把|将)[^，,。；;\n]{0,24}(?:标题|文字|日期|活动时间)(?:改|换|替换|修改)|\bonly (?:change|replace|edit) (?:the )?(?:title|headline|text|(?:event )?date)\b/iu',$text)
             && !preg_match('/(?:不要|不用|别|不能|不想|不必|无需)(?:只|仅|改|修改)|(?:允许|可以|接受|同意).{0,6}(?:重绘|重画|重新生成)|(?:只|仅)(?:要|给|写|想看)(?:纯)?文[字案]|[写拟]个?标题/iu',$text)) {
             return 'exact';
         }
@@ -47,7 +47,7 @@ final class CreativeImageReference
         $images=array_values(array_filter($assets,static fn($a)=>str_starts_with($a['mime']??'','image/')));
         if ($intent==='exact') {
             if (count($images)!==1 || count($assets)!==1) return [];
-            return ['reason'=>'flat_artwork','reply'=>'这张图的标题已和画面合成，无法单独替换文字并保证其他像素完全不变。可以在有文字图层的原稿中修改标题，或同意以原图为参考重新出图。重绘可能改变细节，也会产生制图费用。本次没有提交制图。'];
+            return ['reason'=>'flat_artwork','reply'=>'这张图的文字已和画面合成，无法单独替换文字并保证其他像素完全不变。可以在有文字图层的原稿中修改对应文字，或同意以原图为参考重新出图。重绘可能改变细节，也会产生制图费用。本次没有提交制图。'];
         }
         $file=$images[0]['file_id']??'';
         $current=($focus['source']??'')==='current_attachments';

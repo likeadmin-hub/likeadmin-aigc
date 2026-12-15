@@ -10,7 +10,7 @@ use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
 
-use app\common\service\agent\{AgentPilot,AgentRuntime,TaskCoordinator,TaskCharges,TaskAdapter,TaskPlanner,ToolRound,TurnPolicy};
+use app\common\service\agent\{AgentPilot,AgentRuntime,DecisionStream,TaskCoordinator,TaskCharges,TaskAdapter,TaskPlanner,ToolRound,TurnPolicy};
 
 final class AgentExecutionService
 {
@@ -269,6 +269,14 @@ final class AgentExecutionService
         $out['readings']=AgentLongReadService::view($run);
         $documents=[];
         $out['stages']=AgentReplyService::view($run,$steps,$documents);
+        if (AgentPilot::orchestrated($preferences)) {
+            // Serve previous replies with the same boundaries as new streams.
+            // Preserve the original model receipt for audit and replay.
+            $out['reply']=DecisionStream::body((string)$out['reply'],(string)$run['content']);
+            foreach ($out['stages'] as $index=>$stage) {
+                $out['stages'][$index]['reply']=DecisionStream::body((string)$stage['reply'],(string)$run['content']);
+            }
+        }
         if (!empty($preferences['_prior_plan'])&&!in_array($run['status'],['running','queued','waiting_tasks'],true)) {
             $prior=(int)$preferences['_prior_plan'];
             $out['prior_plan']=['id'=>$prior,'status'=>AgentContinuity::priorStatus($run,$prior)];
@@ -368,6 +376,9 @@ final class AgentExecutionService
         $out['mode']=$preferences['mode']??'ask';
         if ($run['status']==='awaiting_confirmation') {
             $out['can_confirm']=AgentStore::confirmationAllowed($preferences);
+            if ($out['can_confirm'] && isset($preferences['_task_limit'])) {
+                $out+=CreativeBudget::review($run,array_filter($steps,static fn($step)=>$step['status']==='proposed'));
+            }
         }
         $out['confirmation_reason']=$run['status']==='awaiting_confirmation'&&$out['mode']==='auto'
             ? (AgentStore::requiresConfirmation($preferences,(float)$out['estimated_points'])?'budget_exceeded':'plan_changed') : '';

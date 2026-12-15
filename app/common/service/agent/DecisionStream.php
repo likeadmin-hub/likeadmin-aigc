@@ -68,12 +68,30 @@ final class DecisionStream implements ModelToolObserver
         }
         if (microtime(true)-$this->last < 0.15) return;
         $text = $this->native ? $this->buffer : TurnDecision::replyPrefix($this->buffer);
+        if ($text!==null && $this->menu->policy?->extended) {
+            $text=self::body($text,$this->menu->policy->input->current(),true);
+        }
         if ($text===null || trim($text)==='' || !mb_check_encoding($text,'UTF-8')
             || $text===$this->visible || !str_starts_with($text,$this->visible)) return;
         if ($this->internalReply($text,true)) return;
         $this->last = microtime(true);
         ($this->preview)($text,false);
         $this->visible = $text;
+    }
+
+    /** Some providers prepend a context recap as ordinary content. Keep
+     * examples intact, withhold split markers, and never expose a partial recap. */
+    public static function body(string $text,string $input,bool $streaming=false): string
+    {
+        $opening='[上下文摘要]';
+        $closing='[/上下文摘要]';
+        if (str_contains($input,$opening)) return $text;
+        while (str_starts_with(ltrim($text),$opening)) {
+            $end=strpos($text,$closing);
+            if ($end===false) return '';
+            $text=ltrim(substr($text,$end+strlen($closing)));
+        }
+        return $streaming && str_starts_with($opening,ltrim($text)) ? '' : $text;
     }
 
     /** A provider can return its routing notes as ordinary assistant text.
@@ -121,7 +139,12 @@ final class DecisionStream implements ModelToolObserver
                 $choice = $this->menu->decode($result['content']);
             }
             foreach (['text','summary'] as $field) {
-                if (isset($choice[$field]) && is_string($choice[$field]) && $this->internalReply($choice[$field],false)) {
+                if (!isset($choice[$field]) || !is_string($choice[$field])) continue;
+                $value=$choice[$field];
+                if ($this->menu->policy?->extended) {
+                    $choice[$field]=self::body($value,$this->menu->policy->input->current());
+                }
+                if (($value!=='' && $choice[$field]==='') || $this->internalReply($choice[$field],false)) {
                     throw new \InvalidArgumentException('未收到可用的创作结果，本次没有提交制作。');
                 }
             }

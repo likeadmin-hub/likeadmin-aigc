@@ -19,6 +19,10 @@ foreach ([
     '请把上一张海报改成横版'=>'reference','Make this image portrait.'=>'reference',
     '其他都不变，只把刚才那张海报的标题改成“周末，来读书”。'=>'exact',
     '其他都不变，只修改标题'=>'exact',
+    '只改海报上的活动日期，其他都不变。'=>'exact',
+    '只把海报活动日期换成周五'=>'exact',
+    'Only change the event date on this poster.'=>'exact',
+    '活动日期怎么修改？'=>'','只改幻灯片活动日期'=>'','只改日期，允许重绘'=>'',
     '其他都不变，只修改标题，允许重绘'=>'',
     '帮我解释一下怎么把刚才那张图改成竖版'=>'','不要把刚才那张图改成竖版'=>'','只改标题是什么意思？'=>'',
     '用这个 Logo 做一张开业海报，先识别图里的文字'=>'','把前一张幻灯片只改标题'=>'',
@@ -61,4 +65,13 @@ try {
     throw new RuntimeException('routing notes were returned');
 } catch (InvalidArgumentException) {}
 referenceCheck(!$seen,'routing notes were streamed');
+$stream=new DecisionStream(new TurnDecision([],policy:$policy),new DecisionTools(),static function($s)use(&$seen){$seen[]=$s;},null);
+foreach (['[','上下文摘','要]',"分段内容\n",'[/上下文','摘要]'] as $part) $stream('delta',['delta'=>$part]);
+referenceCheck(!$seen,'partial context should stay hidden');
+$stream('delta',['delta'=>"\n两个方向"]);
+$clean=$stream->resolve(['content'=>"[上下文摘要]分段内容\n[/上下文摘要]\n两个方向",'finish_reason'=>'stop']);
+referenceCheck($clean['text']==='两个方向'&&$seen===['两个方向'],'strip only the hidden preamble');
+referenceCheck(DecisionStream::body('[上下文摘要] 示例','请展示 [上下文摘要]')==='[上下文摘要] 示例','literal marker in user content');
+referenceCheck(DecisionStream::body('代码 [上下文摘要]','')==='代码 [上下文摘要]','literal marker in body');
+referenceCheck(DecisionStream::body('[上下文摘要]未完成','')==='','unclosed recap');
 echo "PASS single original binding, refusal of substitutes, no-charge flat edit clarification and legacy isolation\n";

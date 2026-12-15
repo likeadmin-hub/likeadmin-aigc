@@ -67,6 +67,13 @@ try {
     $copy=$run;$copy['preferences']=S::encode(['_task_limit'=>6]+$prefs);
     checkCap(RecoveryPoint::scope($run)!==RecoveryPoint::scope($copy),'replay ceiling frozen');
     $proposal=['prepared'=>S::encode(priceCap(2.2))];
+    checkCap(Budget::review($run,[$proposal])===['task_limit_remaining'=>4.2],'card shows available spend');
+    checkCap(Budget::review($run,[$proposal,$proposal])['task_limit_issue']==='insufficient','over-limit card');
+    checkCap(Budget::review($run,[['prepared'=>S::encode($meter)]])['task_limit_issue']==='unbounded','no metered approval');
+    checkCap(Budget::review($run,[$proposal,['prepared'=>S::encode(['_removed'=>true])],
+        ['prepared'=>S::encode(['_superseded_by'=>2])]])===['task_limit_remaining'=>4.2],'no double counting');
+    rejectCap(fn()=>AgentPlanService::assertAffordable($run,[['status'=>'approved','prepared'=>S::encode($meter)]]),'无法确定');
+    checkCap(Budget::review(['preferences'=>'{}'],[$proposal])===[],'no new fields without ceiling');
     AgentPlanService::assertAffordable($run,[$proposal]);
     rejectCap(fn()=>AgentPlanService::assertAffordable($run,[$proposal,$proposal]),'超过本轮');
     S::table('step')->insertGetId(['tenant_id'=>1,'user_id'=>1,'run_id'=>$id,'title'=>'海报','tool_code'=>'aigc_image',
@@ -74,6 +81,12 @@ try {
         'task_id'=>0,'result'=>'','error'=>'','step_key'=>hash('sha256','budget-'.$id),'create_time'=>time(),'update_time'=>time()]);
     checkCap(Budget::remaining($run,$prefs,$ledger)===0.95,'charge admitted but no task id visible yet');
     rejectCap(fn()=>AgentPlanService::assertAffordable($run,[$proposal]),'超过本轮');
+    S::table('run')->where('id',$id)->update(['status'=>'awaiting_confirmation']);
+    S::table('step')->insertGetId(['tenant_id'=>1,'user_id'=>1,'run_id'=>$id,'title'=>'海报','tool_code'=>'aigc_image',
+        'prepared'=>$proposal['prepared'],'status'=>'proposed','task_id'=>0,'result'=>'','error'=>'',
+        'step_key'=>hash('sha256','budget-next-'.$id),'create_time'=>time(),'update_time'=>time()]);
+    $card=Engine::detail(1,1,$id);
+    checkCap($card['task_limit_remaining']===2.0&&$card['task_limit_issue']==='insufficient','blocking reason on the actual approval card');
     checkCap(!Db::name('ai_app_task')->where(['business_table'=>'aigc_llm_agent_run','business_id'=>$id])->count(),'no upstream work');
     echo "PASS per-request budget, immutable approval, zero-spend entry, metered rejection, partial charges, replay and prior holds\n";
 } finally {
