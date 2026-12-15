@@ -1,6 +1,6 @@
 # 短剧 Agent 的 Neuron PHP 运行时
 
-本次替换只覆盖原 Deep Agents 的对话决策桥接。原桥接调用一次平台计费 Provider，再通过终止工具提交经过校验的决策；没有启用 Python 文件工具、Shell、子代理或自动摘要。本实现使用真实 `neuron-core/neuron-ai` 4.1.33 SDK 的有限 Workflow：预检构建并校验图，运行一个 Node，返回 StopEvent。
+本次替换只覆盖原 Deep Agents 的对话决策桥接。原桥接调用一次平台计费 Provider，再通过终止工具提交经过校验的决策；没有启用 Python 文件工具、Shell、子代理或自动摘要。本实现使用真实 `neuron-core/neuron-ai` 4.1.34 SDK 的有限 Workflow：预检构建并校验图，运行一个 Node，返回 StopEvent。
 
 ## 请求、业务及历史兼容
 
@@ -15,7 +15,7 @@
 
 PHP 最低版本为 8.1；实际验证环境为 PHP 8.2.34、MySQL 8。首次隔离验证时 `bt` 仍为 PHP 8.0.26，无法加载本分支。现已为本项目单独安装并切换 PHP 8.2.34，网站、进程和迁移状态见 [本地运行记录](php82-local-runtime.md)。其他项目仍使用 PHP 8.0，不能通过忽略 Composer 平台要求加载本分支。
 
-本次只将 `neuron-core/neuron-ai` 从 4.1.9 升至 4.1.33，保留 `psr/event-dispatcher` 1.0.0 和其他锁定版本。部署时须将锁文件及匹配的 vendor 一起发布，并在目标 PHP 8.1+ 环境执行：
+本次只将 `neuron-core/neuron-ai` 从 4.1.9 升至 4.1.34，保留 `psr/event-dispatcher` 1.0.0 和其他锁定版本。部署时须将锁文件及匹配的 vendor 一起发布，并在目标 PHP 8.1+ 环境执行：
 
 ```sh
 composer check-platform-reqs

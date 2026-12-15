@@ -15,8 +15,6 @@ use NeuronAI\Exceptions\ProviderException;
 use NeuronAI\HttpClient\HttpRequest;
 use NeuronAI\Providers\ProviderResponse;
 
-use function count;
-
 trait HandleChat
 {
     /**
@@ -27,12 +25,6 @@ trait HandleChat
     public function chat(Message ...$messages): ProviderResponse
     {
         $json = $this->requestBody($messages);
-
-        // Add cache_control to last tool
-        /*if (!empty($this->tools)) {
-            $last = count($json['tools']) - 1;
-            $json['tools'][$last]['cache_control'] = ['type' => 'ephemeral'];
-        }*/
 
         $response = $this->httpClient->request(
             HttpRequest::post(
