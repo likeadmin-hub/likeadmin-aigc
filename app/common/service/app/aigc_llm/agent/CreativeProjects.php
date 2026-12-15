@@ -140,7 +140,37 @@ final class CreativeProjects
         return $data;
     }
 
-    /** Never index draft choices, partial results, failed or superseded attempts. */
+    /** A later failure must not discard an earlier, independently delivered
+     * work. Only index receipts owned by this run; reopening the actual file
+     * still requires a visible, live asset and the user's explicit choice. */
+    private static function completedWorks(int $t,int $u,array $source,bool $finished): array
+    {
+        $receipts=[];
+        $steps=AgentStore::owner('step',$t,$u)->where(['run_id'=>$source['run'],'status'=>'success'])
+            ->where('task_id','>',0)->field('id,prepared,result')->select()->toArray();
+        foreach ($steps as $step) {
+            $prepared=AgentStore::json($step['prepared']);
+            $result=AgentStore::json($step['result']);
+            if (!empty($prepared['_superseded_by']) || !empty($prepared['_removed'])
+                || !empty($result['_agent_collection_pending']) || !empty($result['_agent_delivery_issue'])
+                || ($result['status']??'')!=='success') continue;
+            foreach ($result['_agent_artifact_ids']??[] as $artifact) $receipts[(int)$artifact]=(int)$step['id'];
+        }
+        $rows=AgentStore::owner('artifact',$t,$u)->where(['run_id'=>$source['run'],'session_id'=>$source['session']])
+            ->field('id,kind,step_id')->order('id','desc')->select()->toArray();
+        $works=[];
+        foreach ($rows as $row) {
+            $step=(int)$row['step_id'];
+            // Documents and older inline results have no generation step.
+            if ($step===0 ? (!$finished && $row['kind']!=='document') : ($receipts[$row['id']]??null)!==$step) continue;
+            $works[]=(int)$row['id'];
+            if (count($works)>=self::WORK_LIMIT) break;
+        }
+        return $works;
+    }
+
+    /** A partially completed run contributes work pointers only. Do not
+     * propagate an unfinished answer, goals or a previous authorization. */
     public static function remember(array $run): void
     {
         $prefs=AgentStore::json($run['preferences']);
@@ -148,15 +178,17 @@ final class CreativeProjects
         $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];$id=(int)$run['id'];
         $live=AgentStore::run($t,$u,$id);
         $prefs=AgentStore::json($live['preferences']);
-        if ($live['status']!=='success'||($prefs['_topic']['decision']??'')==='clarify'
-            ||($prefs['_sequence']['state']??'completed')!=='completed') return;
-        $events=AgentStore::owner('event',$t,$u)->where(['run_id'=>$id,'event_type'=>'goal.delta'])
-            ->order('id')->column('payload');
+        if (!AgentPilot::creative($prefs) || empty($prefs['_creative_project'])
+            || !in_array($live['status'],['success','partial_success'],true)
+            || ($prefs['_topic']['decision']??'')==='clarify') return;
+        $finished=$live['status']==='success' && ($prefs['_sequence']['state']??'completed')==='completed';
+        $events=$finished?AgentStore::owner('event',$t,$u)->where(['run_id'=>$id,'event_type'=>'goal.delta'])
+            ->order('id')->column('payload'):[];
         $source=['run'=>$id,'session'=>(int)$live['session_id'],'answer'=>(int)$live['message_id']];
         $link=$prefs['_creative_project'];
-        $works=AgentStore::owner('artifact',$t,$u)->where(['run_id'=>$id,'session_id'=>$source['session']])
-            ->order('id','desc')->limit(self::WORK_LIMIT)->column('id');
-        Db::transaction(static function()use($t,$u,$id,$source,$events,$link,$live,$works){
+        $works=self::completedWorks($t,$u,$source,$finished);
+        if (!$finished && !$works) return;
+        Db::transaction(static function()use($t,$u,$id,$source,$events,$link,$live,$works,$finished){
             $p=self::row($t,$u,$link['id'],true);
             if (!$p||$p['version']!==$link['version']) return;
             foreach ($events as $payload) {
@@ -168,13 +200,13 @@ final class CreativeProjects
             }
             // A direct "记住…" statement is also usable when a plain text
             // completion omitted goal metadata. Never infer this from an answer.
-            if (!$events && preg_match('/^(?:请)?记住[：:，, ]?(.{1,200})$/uD',$live['content'],$match)) {
+            if ($finished && !$events && preg_match('/^(?:请)?记住[：:，, ]?(.{1,200})$/uD',$live['content'],$match)) {
                 $delta=GoalLedger::cite(['set'=>['项目备注'=>$match[1]]],$live['content']);
                 if ($delta) $p['facts']['note:'.$id]=$source+['range'=>$delta['patch']['项目备注'],'digest'=>$delta['digest'],'bytes'=>$delta['bytes']];
             }
             uasort($p['facts'],static fn($a,$b)=>$b['run']<=>$a['run']);
             $p['facts']=array_slice($p['facts'],0,16,true);
-            $p['latest'][$id]=$source;
+            if ($finished) $p['latest'][$id]=$source;
             krsort($p['latest'],SORT_NUMERIC);
             $p['latest']=array_slice($p['latest'],0,3,true);
             // Keep exact source versions. Chat-only turns cannot evict a finished work.

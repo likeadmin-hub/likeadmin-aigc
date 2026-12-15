@@ -18,6 +18,15 @@ return static function (Closure $fixture,Closure $work): void {
     $start=count(Fake::$submits);
     try {
         $id=$setup($brief);
+        $project=bin2hex(random_bytes(12));
+        $key='creative:'.$project;
+        $prefs=S::json(S::run(1,1,$id)['preferences']);
+        $prefs['_creative_project']=['id'=>$project,'version'=>1];
+        S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+        S::table('preference')->insert(['tenant_id'=>1,'user_id'=>1,'workspace_key'=>$key,
+            'preferences'=>S::encode(['id'=>$project,'name'=>'雨天品牌','brief'=>'','version'=>1,'latest'=>[],'facts'=>[]]),
+            'create_time'=>time(),'update_time'=>time()]);
+        $remembered=static fn()=>S::json(S::owner('preference',1,1)->where('workspace_key',$key)->value('preferences'));
         Model::$decision=static function(array $run,array $request,?array $active,int $round) use ($writing) {
             $clauses=explode('，',$run['content']);
             if ($round) return ['content'=>'已按当前要求准备。','finish_reason'=>'stop'];
@@ -56,6 +65,9 @@ return static function (Closure $fixture,Closure $work): void {
         check($result['status']==='partial_success' && $result['task']['state']==='attention'
             && $delivery['writing']===$writing && array_column($delivery['items'],'received')===[1,1,1,0,2],
             'Failure lost earlier results '.S::encode($delivery));
+        $afterFailure=$remembered();
+        check(array_keys($afterFailure['works']??[])===[$result['steps'][1]['artifact_ids'][0],$result['steps'][0]['artifact_ids'][0]]
+            && !$afterFailure['latest'] && !$afterFailure['facts'],'Partial job lost good receipts or leaked unfinished goals');
         $failed=$result['steps'][2];
         $retry=static fn()=>P::retry(1,1,$id,$failed['id'],$failed['version']);
         rejects($retry);
@@ -76,6 +88,9 @@ return static function (Closure $fixture,Closure $work): void {
             && $done['steps'][1]['artifact_ids']===$result['steps'][1]['artifact_ids']
             && count(Fake::$submits)===$start+4 && Fake::$submits[$start+3]['inputs']['reference_images']===[$previous],
             'Retried more than the failed video '.S::encode([$done['task']['state'],$final]));
+        $afterRetry=$remembered();
+        check(count($afterRetry['works'])===3 && count($afterRetry['latest'])===1,'Retry duplicated project works');
+        echo "PASS partial project retained only logo and poster; completed video indexed once after retry\n";
         echo "PASS name, logo, poster, video and two copies; video-only retry preserves earlier receipts\n";
 
         $id=$setup('请生成一张开业海报');

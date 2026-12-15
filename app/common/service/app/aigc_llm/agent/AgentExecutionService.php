@@ -1716,7 +1716,7 @@ final class AgentExecutionService
         AgentStore::update($run,['status'=>$status,'error'=>mb_substr($error,0,500),'lease_until'=>0,'lease_token'=>'']);
         self::finishMessage($run,in_array($status,['success','partial_success'],true)?'done':($status==='canceled'?'stopped':'error'));
         AgentStore::event($run,'run.completed',['status'=>$status,'message'=>$error]);
-        if ($status==='success' && !empty(AgentStore::json($run['preferences'])['_creative_project'])) {
+        if (in_array($status,['success','partial_success'],true) && !empty(AgentStore::json($run['preferences'])['_creative_project'])) {
             try { CreativeProjects::remember($run); }
             catch (\Throwable $e) {
                 // Indexing must never cause a completed delivery to be repeated.
