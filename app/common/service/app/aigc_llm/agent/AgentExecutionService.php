@@ -106,7 +106,7 @@ final class AgentExecutionService
         if (AgentPilot::native($preferences,$textModel)) {
             $preferences['_decision_channel']='native';
             // Freeze the model schema so a settled call can be replayed across upgrades.
-            $preferences['_decision_version']=8;
+            $preferences['_decision_version']=9;
         }
         if(($preferences['generation']['mode']??'')==='auto'){
             $catalog=AgentCapabilityCatalog::models($tenant);

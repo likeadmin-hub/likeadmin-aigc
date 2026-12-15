@@ -295,7 +295,10 @@ final class AgentContextService
                 }
                 if (!is_string($text)||trim($text)===''||mb_strlen($text)>$remaining) return null;
                 $remaining-=mb_strlen($text);
-                $materials[]=['name'=>$name,'text'=>$text];
+                // A stored work has a separate authored title. An upload's
+                // filename has no authority to replace a heading in its body.
+                $typed=$continuing && (AgentStore::json($run['preferences'])['_decision_version']??0)>=9;
+                $materials[]=$typed?['kind'=>'document','title'=>$name,'text'=>$text]:['name'=>$name,'text'=>$text];
             }
         } catch (\InvalidArgumentException|\app\common\service\open_platform\OpenException) {
             return null;
