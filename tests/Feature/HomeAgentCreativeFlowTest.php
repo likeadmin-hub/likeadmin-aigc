@@ -49,6 +49,7 @@ flowCheck(CreativeFlow::clause($run,$copy)===null,'edited action');
 $state['pending'][1]['requires']=[1,2];
 $state=TaskPlanner::advance(TaskPlanner::advance($state,[11]),[33]);
 flowCheck($state['input_ids']===[11,33],'fan-in receipts');
+$state=['first'=>'aigc_image','state'=>'planned','active'=>null,'pending'=>[$video],'original'=>[$video],'completed'=>[]];
 $pilot=['mode'=>'auto','_task_mode'=>'pilot','_decision_version'=>17];
 foreach (['','/product-launch ','/brand-kit，','/storyboard: '] as $prefix) {
     foreach (['请生成一张产品海报','请做一张产品海报','帮我做一个新品海报'] as $start) {
@@ -58,7 +59,7 @@ foreach (['','/product-launch ','/brand-kit，','/storyboard: '] as $prefix) {
         $policy=AgentDialogueDecision::policy($source,$pilot,false);
         flowCheck($policy->authorized($start,'aigc_image')&&$policy->authorized($prefix.$start,'aigc_image')
             && !$policy->authorized($start,'aigc_video') && !$policy->authorized('请做','aigc_image'),'bad target '.$text);
-        $plan=$pilot+['_sequence'=>['pending'=>[$video],'original'=>[$video]]+$state];
+        $plan=$pilot+['_sequence'=>$state];
         CreativeFlow::seal($source,$plan,'aigc_image');
         $plan['_sequence']=TaskPlanner::advance($plan['_sequence'],[7]);
         $source['preferences']=$plan;
@@ -68,12 +69,13 @@ foreach (['','/product-launch ','/brand-kit，','/storyboard: '] as $prefix) {
 }
 foreach (['/unknown 请做一张海报','/product-launch 只做方案，先别做一张海报','/storyboard 只写分镜，做一个视频',
     '/brand-kit 如果便宜，请做一张海报','举例，请做一张海报','可以帮我做一张海报吗？','/product-launch 解释“请做一张海报”',
-    '请做一张海报，先预览','请做一张海报，暂不扣费','请做一张海报，不要启动任务','请做一张海报文案'] as $text) {
+    '请做一张海报，先预览','请做一张海报，暂不扣费','请做一张海报，不要启动任务','请做一张海报文案','请做一张海报，先估算费用','请做一张海报，多少钱',
+    '请做一张海报，先问问客户','先给报价，请做一张海报','请做一张海报，等确认再做视频','只需要设计思路，请做一张海报'] as $text) {
     $policy=AgentDialogueDecision::policy(['content'=>$text,'preferences'=>$pilot]+$run,$pilot,false);
     flowCheck(!$policy->authorized($text,'aigc_image')&&!$policy->authorized('请做一张海报','aigc_image'),'unsafe grant '.$text);
 }
 $words='请生成一张产品海报并用它制作5秒展示视频';
-$plan=$pilot+['_sequence'=>['pending'=>[$video],'original'=>[$video]]+$state];
+$plan=$pilot+['_sequence'=>$state];
 $source=['content'=>$words]+$run;
 CreativeFlow::seal($source,$plan,'aigc_image');
 $plan['_sequence']=TaskPlanner::advance($plan['_sequence'],[7]);
@@ -92,7 +94,7 @@ echo "PASS skill commands, ordinary phrasing, per-tool consent, negative request
 
 // Original linear plan. After #1 is delivered, ask for a different #2 and
 // reuse both #1 and #2 in the new #3, preserving the immutable receipts.
-$next=TaskPlanner::advance(['receipts'=>[],'pending'=>[$video]]+$state,[71]);
+$next=TaskPlanner::advance(['receipts'=>[]]+$state,[71]);
 $next['revision_from']=strlen('首稿');
 $next['scope']='old';
 $revision='改写文档，再用第一步海报和文档制作短片';
