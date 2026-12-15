@@ -1,9 +1,10 @@
 <?php
 require dirname(__DIR__,2).'/vendor/autoload.php';
 (new think\App())->initialize();
-use app\common\service\app\aigc_llm\agent\{AgentWorkspaceScope as Workspace,AgentCapabilityCatalog as Catalog,AgentStore,AgentSkillConfigService};
+use app\common\service\app\aigc_llm\agent\{AgentWorkspaceScope as Workspace,AgentCapabilityCatalog as Catalog,AgentStore,AgentSkillConfigService,CreativeProjects,CreativeSkills};
 use app\common\service\app\AppDisplayConfigService;
 use think\facade\Db;
+set_exception_handler(static function(Throwable $e){fwrite(STDERR,$e->getMessage().PHP_EOL);exit(1);});
 function verify($condition,string $message): void { if(!$condition)throw new RuntimeException($message); }
 $db=config('database.connections.mysql');
 verify(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local read-only test only');
@@ -16,6 +17,12 @@ foreach([[],['app'=>'aigc_canvas','project_id'=>0,'page_id'=>'entry']] as $scope
         $tools=Catalog::all(1,1);$displays=[];
         if(Workspace::app()!=='aigc_canvas')foreach(array_unique(array_merge(['aigc_llm'],array_keys($tools))) as $code)$displays[$code]=AppDisplayConfigService::skillPreview(1,$code==='speech_synthesis'?'aigc_llm':$code);
         $expected=['preferences'=>AgentStore::preferences(1,1),'models'=>Catalog::models(1),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools(1,array_keys($tools))];
+        // Pilot projects and commands are optional on the desk and must never leak into canvas.
+        if(Workspace::app()==='aigc_llm'){
+            $methods=CreativeSkills::catalogue(1);
+            if($methods)$expected['creative_skills']=$methods;
+            if(CreativeProjects::enabled(1))$expected['creative_projects']=CreativeProjects::catalogue(1,1);
+        }
         $baseline=['queries'=>$queries-$before,'ms'=>round((microtime(true)-$started)*1000,1)];
         $before=$queries;$started=microtime(true);$actual=Catalog::configuration(1,1);
         $optimized=['queries'=>$queries-$before,'ms'=>round((microtime(true)-$started)*1000,1)];
