@@ -29,6 +29,21 @@ final class TurnPolicy
         return $this->automatic && !$this->readOnly && $this->stage==='';
     }
 
+    /** The extended tool loop must satisfy the same gate as one-shot decisions. */
+    public function authorized(mixed $citation): bool
+    {
+        return $this->canSubmit() && is_string($citation)
+            && TurnInput::containsClause($this->input->current(),$citation);
+    }
+
+    /** A recovered intent has not crossed the durable admission boundary. */
+    public static function recovered(array $choice): array
+    {
+        if (($choice['action']??'')==='create') $choice['action']='draft';
+        unset($choice['authorization']);
+        return $choice;
+    }
+
     /** Both JSON and native actions must cite the current human turn. A
      * missing citation leaves a reviewable draft, never a paid submission. */
     public function validate(array $choice): array
@@ -49,8 +64,7 @@ final class TurnPolicy
         }
         if ($action==='create') {
             if (!$this->canSubmit()) throw self::denied();
-            if (!is_string($choice['authorization']??null)
-                || !TurnInput::containsClause($this->input->current(),$choice['authorization'])) {
+            if (!$this->authorized($choice['authorization']??null)) {
                 $choice['action']='draft';
             }
             unset($choice['authorization']);

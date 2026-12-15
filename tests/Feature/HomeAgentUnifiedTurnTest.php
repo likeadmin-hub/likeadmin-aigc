@@ -30,6 +30,9 @@ $latest='现在直接做一张方图';
 $input=TurnInput::fromEvents($initial."\n".$latest,['initial'=>$initial,
     'items'=>[['stage'=>1,'text'=>$latest,'id'=>1]]],"\n");
 $policy=new TurnPolicy($input,false,true,false);
+$check($policy->authorized($latest)&&!$policy->authorized($initial)&&!$policy->authorized(null),'handoff authorization');
+$check(TurnPolicy::recovered(['action'=>'create','authorization'=>$latest])===['action'=>'draft'],'recovered charge');
+$check(TurnPolicy::recovered(['action'=>'document','text'=>'通知'])===['action'=>'document','text'=>'通知'],'recovered Word');
 $offers=['aigc_image'=>['label'=>'图片','fields'=>['prompt'=>'string'],'required'=>['prompt']]];
 $menu=new TurnDecision($offers,automatic:true,continuity:true,policy:$policy);
 $native=AgentDecisionFunctions::forTurn($menu,false,false,true);

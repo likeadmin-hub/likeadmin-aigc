@@ -29,6 +29,9 @@ final class AgentRuntime
         ?callable $activity = null, ?DecisionTools $native = null
     ): ?array {
         $stream = new DecisionStream($menu, $native, $preview(...), $activity ? $activity(...) : null);
+        // Attachments, quoting and receipt setup may have taken long enough
+        // for an amendment to arrive. Never spend on a known obsolete turn.
+        if ($superseded(false)) return null;
         $result = $generate($stream);
         if ($superseded(false)) return null;
         $choice = $stream->resolve($result);

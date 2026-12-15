@@ -51,6 +51,18 @@ namespace {
  fixture(function($id,$steps){S::table('run')->where('id',$id)->update(['status'=>'awaiting_confirmation','lease_token'=>'','lease_until'=>0]);S::table('step')->where('id',$steps[0])->update(['status'=>'submitting']);$sid=(int)S::run(1,1,$id)['session_id'];try{E::submit(1,1,['session_id'=>$sid,'content'=>'新方案','request_id'=>'unknown-'.bin2hex(random_bytes(12)),'preferences'=>['mode'=>'ask','models'=>[]]]);throw new \LogicException('Unknown submission superseded');}catch(\InvalidArgumentException){}check(S::run(1,1,$id)['status']==='awaiting_confirmation'&&F::$submitted===[],'Unknown state changed');echo "PASS unbound_submission_not_superseded\n";});
  fixture(function($id,$steps){$r=S::run(1,1,$id);$s=S::table('step')->where('id',$steps[0])->find();$p=S::json($s['prepared']);$p['quote']['user']=20;E::stop(1,1,$id);check(invoke('admitStep',$r,$s,$p)==='canceled'&&S::run(1,1,$id)['approval_hash']==='probe','Cancellation published new approval');echo "PASS cancel_wins_over_quote_change\n";});
  fixture(function($id,$steps){F::$onPrepare=static function($r){S::table('run')->where('id',$r['id'])->update(['lease_until'=>time()-1]);};invoke('executeSteps',S::run(1,1,$id));check(F::$submitted===[]&&S::table('step')->where('id',$steps[0])->value('status')==='proposed','Expired lease admitted');echo "PASS expired_lease_during_prepare\n";});
+ fixture(function($id,$steps){
+  foreach($steps as $i=>$step)S::table('step')->where('id',$step)->update(['status'=>'running','task_id'=>765470+$i]);
+  F::$onQuery=static function($run,$task){
+   if($task===765470)return ['task_id'=>$task,'status'=>'failed','billing_status'=>'refunded','results'=>[]];
+   return ['task_id'=>$task,'status'=>'success','billing_status'=>'settled','results'=>[
+    ['image_uri'=>'uploads/lifecycle-independent-'.$task.'.png','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]];
+  };
+  invoke('executeSteps',S::run(1,1,$id));
+  check(F::$submitted===[]&&F::$queried===[765470,765471]&&S::run(1,1,$id)['status']==='partial_success'
+   &&S::table('artifact')->where('run_id',$id)->column('step_id')==[$steps[1]],'Failed sibling lost independent output');
+  echo "PASS rejected and refunded sibling: independent output collected, zero resubmission\n";
+ });
  check(S::table('run')->order('id')->select()->toArray()===$existingRuns,'An unrelated run was changed');
  echo "Home Agent execution boundaries passed: 17 offline scenarios; all fixtures rolled back.\n";
 }

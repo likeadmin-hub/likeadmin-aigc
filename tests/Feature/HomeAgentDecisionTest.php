@@ -157,14 +157,15 @@ $generate=static function(callable $listen)use($create):array{
 };
 verifyDecision(AgentRuntime::decide($auto,$generate,$show,$alwaysCurrent)['action']==='create');
 verifyDecision(!$preview);
-foreach ([true,false] as $editedAtSeal) {
-    $checks=[];
-    $changed=static function(bool $seal)use(&$checks,$editedAtSeal){
+foreach ([[false],[false,false],[false,false,true]] as $untilEdit) {
+    $checks=[];$calls=0;
+    $changed=static function(bool $seal)use(&$checks,$untilEdit){
         $checks[]=$seal;
-        return $seal===$editedAtSeal;
+        return count($checks)===count($untilEdit);
     };
-    verifyDecision(AgentRuntime::decide($auto,$generate,$show,$changed)===null);
-    verifyDecision($checks===($editedAtSeal?[false,true]:[false]));
+    $counted=static function($listen)use(&$calls,$generate){$calls++;return $generate($listen);};
+    verifyDecision(AgentRuntime::decide($auto,$counted,$show,$changed)===null);
+    verifyDecision($checks===$untilEdit && $calls===(int)(count($untilEdit)>1));
 }
 foreach ([['content_source'=>'reasoning','content'=>$create],['content'=>$create,'tool_calls'=>[['id'=>'extra']]],
     ['content'=>substr($create,0,-2)],['content'=>['action'=>'create']]] as $bad) {

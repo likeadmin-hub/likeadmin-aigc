@@ -4,7 +4,7 @@ declare(strict_types=1);
 use app\common\service\agent\{TaskPlanner,TurnInput};
 use app\common\service\app\aigc_llm\agent\{
     AgentExecutionService as E,AgentStore as S,AgentGuidance as G,AgentTextAdmission,
-    AgentDocumentReader,AgentDialogueDecision,AgentContinuity
+    AgentDocumentReader,AgentDialogueDecision,AgentContinuity,AgentRecovery
 };
 use app\common\service\storage\Driver;
 use think\facade\Db;
@@ -349,6 +349,31 @@ try {
         &&count(ScriptedTurn::$calls)===$n+5,'lost delivered document or routed through second model');
     demand(S::owner('artifact',1,1)->whereIn('run_id',[$draft,$revision])->count()===2
         &&S::run(1,1,$switch)['status']==='awaiting_confirmation','independent revision changed other work');
+    // An expired lease between a valid model answer and durable admission
+    // must restore one draft, never turn an old citation into a new charge.
+    foreach (['choice','final'] as $checkpoint) {
+        $n=count(ScriptedTurn::$calls);
+        $auto=submitTurn('立即生成一张手绘纸船。',0,['preferences'=>['mode'=>'auto']+HomeAgentFixture::preferences()]);
+        ScriptedTurn::$next[]=static function(array $run)use($checkpoint){
+            $r=S::run(1,1,(int)$run['id']);
+            demand(S::json($r['preferences'])['mode']==='auto','missing automatic fixture');
+            G::handoff($r,true);
+            $choice=['action'=>'create','tool'=>'aigc_image','title'=>'手绘纸船','parameters'=>['prompt'=>'手绘一只纸船']];
+            if ($checkpoint==='choice') AgentRecovery::mark($r,'choice',['choice'=>$choice]);
+            else {
+                E::propose($r,AgentDialogueDecision::proposal($r,$choice));
+                AgentRecovery::mark($r,'final',['text'=>'纸船创作方案','floor'=>0]);
+            }
+            S::update($r,['lease_until'=>time()-1]);
+            demand(AgentRecovery::requeue(S::run(1,1,(int)$r['id'])),'lost crash marker');
+            throw new RuntimeException('Simulate an interrupted worker after requeue');
+        };
+        workTurn($auto,'queued');
+        $view=workTurn($auto,'awaiting_confirmation');
+        demand($view['mode']==='ask'&&count($view['steps'])===1&&!$view['steps'][0]['task_id']
+            &&count(ScriptedTurn::$calls)===$n+1,'recovery repeated a call or submitted a draft');
+    }
+    echo "PASS recovered auto choices and unpublished proposals require a fresh confirmation\n";
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {
     Db::rollback();

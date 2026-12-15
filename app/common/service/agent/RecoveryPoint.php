@@ -42,7 +42,7 @@ final class RecoveryPoint
             $prefs['_topic']['root_run_id']??0,$prefs['_sequence']??null,$prefs['_long_reads']??null];
         // Extra authority belongs to the new channel only. Legacy checkpoints
         // have to keep matching while the worker fleet rolls forward.
-        if (($prefs['_decision_channel']??'')==='native') {
+        if (($prefs['_decision_channel']??'')==='native'||($prefs['_decision_version']??0)>=12) {
             foreach (['_decision_channel','_workspace','_task_mode','mode','models','generation',
                 '_turn','_topic_focus','_pilot_limit','_ppt_client','_prior_plan'] as $key) {
                 $scope[]=$prefs[$key]??null;
