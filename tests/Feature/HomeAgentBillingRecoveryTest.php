@@ -293,7 +293,7 @@ namespace {
  });
  fixture(function()use($selection){
   $config=config('agent_engine');
-  \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>17],'agent_engine');
+  \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>($argv[1]??'')==='v18'?18:17],'agent_engine');
   try{
    $view=E::submit(1,1,['request_id'=>'billing-review-'.bin2hex(random_bytes(10)),'content'=>'只要文字，不调用工具，写两句门店文案',
     'task_client'=>'pc-v2','preferences'=>['mode'=>'ask','models'=>['text'=>$selection]]]);

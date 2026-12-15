@@ -20,9 +20,9 @@ function demand(bool $value,string $message): void { if (!$value) throw new Runt
 $db=config('database.connections.mysql');
 demand(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
 // Exercise the frozen v16 contract and the creative pilot independently of the local default.
-$creative=($argv[1]??'')==='creative';
+$creative=in_array($argv[1]??'',['creative','v18'],true);
 \think\facade\Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages',
-    'decision_version'=>$creative?17:16],'agent_engine');
+    'decision_version'=>($argv[1]??'')==='v18'?18:($creative?17:16)],'agent_engine');
 request()->tenantId=1;
 request()->userId=1;
 request()->userInfo=['tenant_id'=>1,'user_id'=>1];

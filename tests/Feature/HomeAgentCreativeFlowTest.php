@@ -31,7 +31,7 @@ foreach ([[0],[2],['1'],[1,1],[-1],[],[1,'asset'],true] as $invalid) {
 $stages=TaskPlanner::continuations([$doc,$video],$tools,true);
 $state=['first'=>'aigc_image','state'=>'planned','active'=>null,'pending'=>$stages,'original'=>$stages,'completed'=>[]];
 $run=['id'=>100,'tenant_id'=>3,'user_id'=>5,'content'=>'请直接生成一张产品海报，然后导出一份文档，再用海报制作5秒展示视频。'];
-$prefs=['mode'=>'auto','_task_mode'=>'pilot','_decision_version'=>17,'_sequence'=>$state];
+$prefs=['mode'=>'auto','_task_mode'=>'pilot','_decision_version'=>($argv[1]??'')==='v18'?18:17,'_sequence'=>$state];
 CreativeFlow::seal($run,$prefs,$state['first']);
 $after=TaskPlanner::advance($prefs['_sequence'],[17]);
 flowCheck(TaskPlanner::advance($after,[])['state']==='needs_input','missing document');
@@ -58,7 +58,7 @@ $state['pending'][1]['requires']=[1,2];
 $state=TaskPlanner::advance(TaskPlanner::advance($state,[11]),[33]);
 flowCheck($state['input_ids']===[11,33],'fan-in receipts');
 $state=['first'=>'aigc_image','state'=>'planned','active'=>null,'pending'=>[$video],'original'=>[$video],'completed'=>[]];
-$pilot=['mode'=>'auto','_task_mode'=>'pilot','_decision_version'=>17];
+$pilot=['mode'=>'auto','_task_mode'=>'pilot','_decision_version'=>($argv[1]??'')==='v18'?18:17];
 foreach (['','/product-launch ','/brand-kit，','/storyboard: '] as $prefix) {
     foreach (['请生成一张产品海报','请做一张产品海报','帮我做一个新品海报','请生成一张“春日”产品海报','请做一张「溪谷」开业海报'] as $start) {
         $end='再用海报制作八秒竖屏视频';

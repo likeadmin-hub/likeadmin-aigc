@@ -87,7 +87,7 @@ final class OfflineCreativeTransport
 
 demandCreative(!class_exists(AgentTextAdmission::class,false)&&class_alias(OfflineCreativeTransport::class,AgentTextAdmission::class),'provider isolation');
 HomeAgentFixture::isolatedWallets();
-$pilot=['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>17];
+$pilot=['pilot'=>'1','observe'=>'','native_protocols'=>'openai_chat openai_responses anthropic_messages','decision_version'=>($argv[1]??'')==='v18'?18:17];
 Config::set($pilot,'agent_engine');
 request()->tenantId=1;
 request()->userId=1;

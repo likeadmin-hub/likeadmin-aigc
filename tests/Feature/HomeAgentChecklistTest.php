@@ -11,7 +11,7 @@ function checklist(bool $ok,string $label): void
     if (!$ok) throw new RuntimeException($label);
 }
 
-$p=['_task_mode'=>'pilot','_decision_version'=>17,'mode'=>'auto'];
+$p=['_task_mode'=>'pilot','_decision_version'=>($argv[1]??'')==='v18'?18:17,'mode'=>'auto'];
 $run=['id'=>12,'session_id'=>41,'status'=>'success','content'=>'请生成一张产品海报，再用它制作5秒展示视频，另写两条社交文案'];
 CreativeDelivery::capture($p,$run['content']);
 checklist(array_column($p['_deliverables'],'kind')===['poster','video','copy'] && $p['_deliverables'][2]['count']===2,'wrong goals');

@@ -102,6 +102,7 @@ try {
         $rid=$auto['id'];
         S::table('run')->where('id',$rid)->update(['status'=>'running','phase'=>'chat','lease_token'=>bin2hex(random_bytes(12)),'lease_until'=>time()+45]);
         $running=S::run(1,1,$rid);
+        \app\common\service\app\aigc_llm\agent\AgentReplyService::begin($running);
         foreach ([priceCap($one),$why==='unbounded'?$meter:priceCap($two)] as $order=>$prepared) {
             $step=S::table('step')->insertGetId(['tenant_id'=>1,'user_id'=>1,'run_id'=>$rid,'title'=>'海报','tool_code'=>'aigc_image',
                 'prepared'=>S::encode($prepared),'status'=>'proposed','task_id'=>0,'result'=>'','error'=>'',
