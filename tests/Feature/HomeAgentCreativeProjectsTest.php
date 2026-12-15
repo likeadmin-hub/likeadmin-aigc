@@ -73,13 +73,15 @@ try {
     $next=$session('写一条开业文案，只要文字',$a['id']);
     $messages=end(OfflineProjectTransport::$messages);
     projectCheck(str_contains($messages,'所有杯子保留白色')&&str_contains($messages,'深绿窗框')&&str_contains($messages,'门口的暖灯'),'missing cross-session facts');
+    $session('记住，海报留出右下角放标志。',$a['id']);
+    projectCheck(count($read()['facts'])===2,'explicit notes overwrote distinct earlier requirements');
     $session('请接着写一句，只要文字',$b['id']);
     $messages=end(OfflineProjectTransport::$messages);
     projectCheck(str_contains($messages,'蓝色桌布')&&!str_contains($messages,'深绿窗框')&&!str_contains($messages,'白色'),'cross-project leak');
     $session('普通对话，只要文字',null);
     projectCheck(!str_contains(end(OfflineProjectTransport::$messages),'深绿窗框'),'non-project leak');
     Db::name('aigc_llm_session')->where(['id'=>$sid,'tenant_id'=>1,'user_id'=>1])->update(['delete_time'=>time()]);
-    projectCheck(!$read()['facts']&&!str_contains(Store::encode($read()),'白色'),'deleted source');
+    projectCheck(count($read()['facts'])===1&&!str_contains(Store::encode($read()),'白色'),'deleted source');
     $d=$session('固定主色是琥珀色，请记下来。',$a['id']);
     projectCheck(str_contains(Store::encode($read()['facts']),'琥珀色'),'cited goal missing');
     $edited=$manage(['action'=>'edit','name'=>'开业','id'=>$a['id'],'version'=>1,'brief'=>'窗框改成暖色']);

@@ -171,6 +171,19 @@ final class AgentSequenceService
             catch(\app\common\service\open_platform\OpenException){continue;}
             $out[]=['artifact_id'=>(int)$row['id'],'step_id'=>(int)$row['step_id'],'title'=>$row['title'],'kind'=>$row['kind']]+array_intersect_key($asset,array_flip(['file_id','mime','url']));
         }
+        if ($inputs && !empty($state['receipts'])) {
+            $positions=array_flip($inputs);
+            usort($out,static fn($a,$b)=>$positions[$a['artifact_id']]<=>$positions[$b['artifact_id']]);
+            foreach ($out as &$asset) {
+                foreach ($state['active']['requires']??[] as $n) {
+                    if (in_array($asset['artifact_id'],$state['receipts'][$n]??[],true)) {
+                        $asset['source_stage']=$n;
+                        break;
+                    }
+                }
+            }
+            unset($asset);
+        }
         return array_slice($out,0,16);
     }
     /** Called only after this stage's jobs have finished. Atomic with phase/lease advancement. */

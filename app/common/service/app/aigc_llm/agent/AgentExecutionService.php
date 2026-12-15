@@ -456,7 +456,9 @@ final class AgentExecutionService
         // The same stage cannot authorize a second generation or a batch.
         $sequence=$prefs['_sequence']??[];
         if (AgentPilot::creative($prefs)&&!empty($sequence['active'])&&($prefs['mode']??'ask')==='auto') {
-            $reviewOnly=$reviewOnly || !CreativeFlow::clause($current,$prefs)
+            $clause=CreativeFlow::clause($current,$prefs);
+            $reviewOnly=$reviewOnly || !$clause
+                || !AgentMediaOptions::matchesRequest((string)$input['tool_code'],$clause,$prepared['params'])
                 || (int)($prepared['params']['quantity']??1)!==1
                 || AgentStore::owner('step',(int)$current['tenant_id'],(int)$current['user_id'])
                     ->where('run_id',$current['id'])->where('id','>',(int)$sequence['step_floor'])->count()>0;

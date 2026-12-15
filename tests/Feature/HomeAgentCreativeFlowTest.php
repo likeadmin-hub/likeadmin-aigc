@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\agent\{TaskPlanner,TurnInput,CreativeAccess};
-use app\common\service\app\aigc_llm\agent\CreativeFlow;
+use app\common\service\app\aigc_llm\agent\{CreativeFlow,AgentMediaOptions};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
@@ -32,6 +32,8 @@ flowCheck($prefs['_sequence']['input_ids']===[17],'wrong upstream source');
 $clause=CreativeFlow::clause($run,$prefs);
 $gate=CreativeAccess::policy(TurnInput::fromEvents($run['content'],null,''),true,false,'aigc_video',false,$clause);
 flowCheck($gate->authorized('再用海报制作5秒展示视频')&&!$gate->authorized('请直接生成一张产品海报'),'wrong authorization');
+flowCheck(AgentMediaOptions::matchesRequest('aigc_video',$clause,['duration'=>5])
+    && !AgentMediaOptions::matchesRequest('aigc_video',$clause,['duration'=>10]),'unexpected video duration');
 foreach ([['mode'=>'ask'],['_guide_version'=>1],['_pilot_limit'=>1],['_workspace'=>['app'=>'aigc_canvas']],['_decision_version'=>16]] as $override) {
     flowCheck(CreativeFlow::clause($run,$override+$prefs)===null,'stale approval');
 }

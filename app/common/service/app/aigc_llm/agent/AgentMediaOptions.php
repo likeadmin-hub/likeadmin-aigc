@@ -72,6 +72,16 @@ final class AgentMediaOptions
         return $effective;
     }
 
+    /** A model default cannot silently override a concrete downstream spec. */
+    public static function matchesRequest(string $code,string $clause,array $params): bool
+    {
+        if (!in_array($code,['aigc_image','aigc_video'],true)) return true;
+        foreach (self::requested($code,$clause) as $key=>$value) {
+            if (strcasecmp((string)$value,(string)($params[$key]??($key==='quantity'?1:'')))!==0) return false;
+        }
+        return true;
+    }
+
     private static function requested(string $code,string $text): array
     {
         $requested=[];

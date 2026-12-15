@@ -65,7 +65,7 @@ final class CreativeProjects
                 $project=self::row($t,$u,$id,true);
                 if (!$project) throw new InvalidArgumentException('项目不存在或已移除');
                 if ($action==='view') return $project;
-                if (($input['version']??null)!==$project['version']) throw new InvalidArgumentException('项目已更新，请重新打开');
+                if (!in_array($input['version']??null,[$project['version'],(string)$project['version']],true)) throw new InvalidArgumentException('项目已更新，请重新打开');
                 ++$project['version'];
             }
             if ($action==='remove') {
@@ -152,10 +152,9 @@ final class CreativeProjects
             }
             // A direct "记住…" statement is also usable when a plain text
             // completion omitted goal metadata. Never infer this from an answer.
-            if (!$events && preg_match('/^(?:请)?记住[：:，, ]?(.{1,200})$/uD',$live['content'],$match)
-                && ($p['facts']['项目备注']['run']??0)<=$id) {
+            if (!$events && preg_match('/^(?:请)?记住[：:，, ]?(.{1,200})$/uD',$live['content'],$match)) {
                 $delta=GoalLedger::cite(['set'=>['项目备注'=>$match[1]]],$live['content']);
-                if ($delta) $p['facts']['项目备注']=$source+['range'=>$delta['patch']['项目备注'],'digest'=>$delta['digest'],'bytes'=>$delta['bytes']];
+                if ($delta) $p['facts']['note:'.$id]=$source+['range'=>$delta['patch']['项目备注'],'digest'=>$delta['digest'],'bytes'=>$delta['bytes']];
             }
             uasort($p['facts'],static fn($a,$b)=>$b['run']<=>$a['run']);
             $p['facts']=array_slice($p['facts'],0,16,true);
@@ -191,7 +190,7 @@ final class CreativeProjects
         foreach ($project['facts'] as $key=>$ref) {
             if (!$ref['range']||!($pair=$read($ref))) continue;
             if (hash('sha256',substr($pair[0],0,$ref['bytes']))!==$ref['digest']) continue;
-            $view['facts'][]=['name'=>$key,'text'=>substr($pair[0],...$ref['range'])];
+            $view['facts'][]=['name'=>str_starts_with($key,'note:')?'项目备注':$key,'text'=>substr($pair[0],...$ref['range'])];
         }
         foreach ($project['latest'] as $ref) {
             if ($ref['session']===$excludeSession||!($pair=$read($ref))) continue;
