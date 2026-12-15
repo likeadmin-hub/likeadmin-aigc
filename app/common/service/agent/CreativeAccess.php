@@ -33,7 +33,7 @@ final class CreativeAccess
         return new TurnPolicy($input,$readOnly,$auto&&!$review&&!$noJob,$pending,$stage,$revising,$draftOnly,$noTools,true,$stageClause,$methodPrefix,($readOnly||$stage!=='')?[]:$targets,$extended);
     }
 
-    private static function unquoted(string $text): string
+    public static function unquoted(string $text): string
     {
         return preg_replace('/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|‘[^’]*’|《[^》]*》|\x60[^\x60]*\x60/u',' ',$text);
     }

@@ -79,6 +79,12 @@ final class AgentExecutionService
         if(isset($preferences['_ppt_options']))$identity[]=['presentation_options'=>$preferences['_ppt_options']];
         if(isset($turn))$identity[]=['creation_intent'=>$turn];
         if($projectReferences)$identity[]=['project_references'=>$projectReferences];
+        if (array_key_exists('task_limit',$params)) {
+            if (!AgentPilot::validLimit($params['task_limit'])||array_key_exists('pilot_limit',$params)) {
+                throw new \InvalidArgumentException('请指定单一有效的本轮算力上限。');
+            }
+            $identity[]=['task_limit'=>$params['task_limit']];
+        }
         if (array_key_exists('pilot_limit',$params)) {
             if (!AgentPilot::active($preferences)||$subjectIds||$projectReferences||
                 ($preferences['mode']??'ask')!=='ask'||!AgentPilot::validLimit($params['pilot_limit']))
@@ -117,6 +123,7 @@ final class AgentExecutionService
         $textModel = MarketTextModelRuntimeService::resolveAgentModel($tenant, $preferences['models']['text'], $vision);
         MarketTextModelRuntimeService::assertCanStartTextGeneration($tenant, $user, $textModel);
         AgentPilot::configureDecision($preferences,$textModel);
+        CreativeBudget::capture($preferences,$content,$params['task_limit']??null);
         CreativeDelivery::capture($preferences,$content);
         if (AgentPilot::orchestrated($preferences)) {
             CreativeSkillBook::capture($tenant,$preferences,$content);
@@ -232,6 +239,7 @@ final class AgentExecutionService
         $thread=AgentGuidance::timeline($run,$out);
         if ($thread) $out['guide_thread']=$thread;
         $preferences=AgentStore::json($run['preferences']);
+        if (isset($preferences['_task_limit'])) $out['task_limit']=$preferences['_task_limit'];
         if (!empty($preferences['_guide_v2'])) $out['reply_version']=(int)($preferences['_reply_version']??0);
         if (isset($preferences['_creative_project'])) {
             $out['creative_project_id']=$preferences['_creative_project']['id'];

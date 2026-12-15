@@ -126,6 +126,11 @@ final class AgentGuidance
                 if ($old['text']===$text) return;
                 throw new InvalidArgumentException('请求标识重复');
             }
+            if (\app\common\service\agent\AgentPilot::orchestrated(AgentStore::json($run['preferences']))) {
+                try { $limit=CreativeBudget::instruction($text); }
+                catch (InvalidArgumentException) { $limit=0; }
+                if ($limit!==null) throw new InvalidArgumentException('执行中不能更换算力上限。请先停止当前任务，核对已用算力后再发送。');
+            }
             // A retry of an accepted edit above stays idempotent even after
             // the next artifact has been saved. A new edit from an old view
             // must never silently target the following stage.

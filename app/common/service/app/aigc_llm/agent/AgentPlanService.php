@@ -18,6 +18,7 @@ final class AgentPlanService
         $tenant=(int)$run['tenant_id'];$user=(int)$run['user_id'];
         $steps??=AgentStore::owner('step',$tenant,$user)->where(['run_id'=>$run['id'],'status'=>'proposed'])
             ->field('prepared')->select()->toArray();
+        CreativeBudget::checkMedia($run,$steps);
         $cost=$price=0;
         foreach ($steps as $step) {
             $prepared=AgentStore::json($step['prepared']);

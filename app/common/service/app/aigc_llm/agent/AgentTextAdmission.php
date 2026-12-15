@@ -81,22 +81,30 @@ final class AgentTextAdmission
     {
         $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
         $prefs=AgentStore::json($run['preferences']);
-        if (!isset($prefs['_pilot_limit'])) return self::dispatch($run,$params,$listen);
-        if (!empty($params['requires_vision'])||!empty($params['reference_images'])) throw new \InvalidArgumentException('当前限额仅支持文字对话');
-        $model=MarketTextModelRuntimeService::resolveAgentModel($t,$params['model_selection'],false);
+        $limit=CreativeBudget::textLimit($prefs);
+        if ($limit===null) return self::dispatch($run,$params,$listen);
+        $vision=!empty($params['requires_vision'])||!empty($params['reference_images']);
+        if ($vision && isset($prefs['_pilot_limit'])) throw new \InvalidArgumentException('当前限额仅支持文字对话');
+        $model=MarketTextModelRuntimeService::resolveAgentModel($t,$params['model_selection'],$vision);
         $count=0;
-        [$cap,$reservation]=Db::transaction(static function()use($run,$t,$u,$prefs,$params,$model,&$count){
+        [$cap,$reservation]=Db::transaction(static function()use($run,$t,$u,$prefs,$params,$model,$vision,&$count){
             $current=AgentStore::owner('run',$t,$u)->where('id',$run['id'])->lock(true)->find();
             if (!$current||empty($run['lease_token'])||$run['lease_token']!==$current['lease_token']||$current['cancel_requested'])
                 throw new \InvalidArgumentException('执行状态已变化');
             $ledger=TaskCharges::read($t,$u,['aigc_llm_agent_run'=>[$run['id']]]);
-            $remaining=TaskCharges::remaining($ledger,(float)$prefs['_pilot_limit']);
+            $remaining=CreativeBudget::remaining($current,$prefs,$ledger);
             $count=AgentStore::owner('event',$t,$u)->where(['run_id'=>$run['id'],'event_type'=>'task.reserved'])->count();
             // A prior lease may have stopped after handoff but before the receipt became visible.
             if ($count!==$ledger['calls']) throw new \InvalidArgumentException('上一次调用结果待核对');
             $in=$model['input'];$out=$model['output'];
             if (!isset($in['tenant_price'],$out['tenant_price'])) throw new \InvalidArgumentException('模型缺少文本计价信息');
             $bytes=strlen(AgentStore::encode($params))+4096;
+            if ($vision) {
+                // URLs are not an upper bound on visual token usage.
+                $capacity=(int)($model['capabilities']['max_input_tokens']??$model['capabilities']['context_window']??0);
+                if ($capacity<1) throw new \InvalidArgumentException('视觉输入缺少可核实的算力上限。');
+                $bytes=max($bytes,$capacity);
+            }
             $input=$bytes*max((float)$in['tenant_price'],(float)($in['cached_tenant_price']??0))/MarketUsageSettlementService::unitSize($in);
             $rate=(float)$out['tenant_price']/MarketUsageSettlementService::unitSize($out);
             $tokens=min(2048,(int)($params['max_tokens']??2048),$rate>0?(int)floor(($remaining-$input-0.01)/$rate):2048);
@@ -124,7 +132,7 @@ final class AgentTextAdmission
         $params['_disable_transient_retry']=true;
         $result=self::dispatch($run,$params,$listen,$reservation);
         $receipt=TaskCharges::read($t,$u,['aigc_llm_agent_run'=>[$run['id']]]);
-        if ($receipt['calls']!==$count+1||$receipt['pending']||$receipt['points']>$prefs['_pilot_limit'])
+        if ($receipt['calls']!==$count+1||$receipt['pending']||$receipt['points']>$limit)
             throw new \InvalidArgumentException('费用待核对或已达到任务上限，请检查账单');
         return $result;
     }

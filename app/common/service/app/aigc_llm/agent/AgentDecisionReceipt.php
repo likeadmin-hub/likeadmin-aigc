@@ -95,9 +95,10 @@ final class AgentDecisionReceipt
             ||($prefs['_decision_channel']??'')!=='native'||!empty($prefs['_workspace'])
             ||$run['phase']!=='chat'||!empty($run['cancel_requested'])
             ||!empty($ledger['pending'])||!empty($ledger['reserved'])) return null;
-        if (isset($prefs['_pilot_limit'])) {
+        $limit=CreativeBudget::textLimit($prefs);
+        if ($limit!==null) {
             $count=AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$run['id'],'event_type'=>'task.reserved'])->count();
-            if ($count!==$ledger['calls']||$ledger['points']>$prefs['_pilot_limit']) return null;
+            if ($count!==$ledger['calls']||$ledger['points']>$limit) return null;
         }
         foreach (['step','artifact'] as $kind) {
             $floor=(int)($prefs['_sequence'][$kind.'_floor']??0);

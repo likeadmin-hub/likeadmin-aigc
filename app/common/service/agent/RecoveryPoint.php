@@ -51,6 +51,7 @@ final class RecoveryPoint
             }
             if (isset($prefs['_decision_version'])) $scope[]=$prefs['_decision_version'];
             if (isset($prefs['_tool_rounds'])) $scope[]=$prefs['_tool_rounds'];
+            if (isset($prefs['_task_limit'])) $scope[]=['task_limit'=>$prefs['_task_limit']];
         }
         return hash('sha256',serialize($scope));
     }
