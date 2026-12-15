@@ -48,7 +48,7 @@ final class AgentPilot
             if ($model['protocol']==='openai_responses') $preferences['_tool_rounds']=2;
         }
         $version=(int)($config['decision_version']??11);
-        if (in_array($version,[12,13],true)) $preferences['_decision_version']=$version;
+        if (in_array($version,[12,13,14],true)) $preferences['_decision_version']=$version;
     }
 
     /** A trial may stop at the remaining hundredth of a point. Never

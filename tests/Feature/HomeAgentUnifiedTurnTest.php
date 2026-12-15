@@ -55,6 +55,28 @@ $check(!str_contains($plain,'create')&&!str_contains($plain,'draft')&&!str_conta
 $versioned=['_task_mode'=>'pilot'];
 AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['decision_version'=>13]+$flags);
 $check($versioned['_decision_version']===13,'scoped instructions rollout');
+AgentPilot::configureDecision($versioned,['protocol'=>'openai_responses'],['decision_version'=>14]+$flags);
+$check($versioned['_decision_version']===14,'preview rollout');
+$manual=new TurnPolicy($input,false,false,false);
+$paired=new TurnDecision($offers,followups:['aigc_image'],document:true,continuity:true,policy:$manual,pairedPreview:true);
+$functions=AgentDecisionFunctions::forTurn($paired,false,false,true);
+$save=static fn(array $args)=>$functions->decode($paired,['finish_reason'=>'tool_calls','tool_calls'=>[['id'=>'test','function'=>[
+    'name'=>'save_document','arguments'=>json_encode(['title'=>'通知','text'=>'明天集合。']+$args)]]]]);
+$preview=['title'=>'海报','summary'=>'海报用一只橙色小船。','aigc_image'=>['prompt'=>'橙色纸船']];
+$combined=$save(['preview'=>$preview]);
+$check($combined['then']===[['tool_code'=>'aigc_image','title'=>'海报','instruction'=>$preview['summary']]]
+    &&$combined['preview']['action']==='draft','executable fields leaked to plan');
+$verified=$functions->review($paired,$combined['preview']);
+$check($verified===$combined['preview']&&!isset($save([])['preview']),'preview changed');
+foreach (['authorization'=>'立即生成','then'=>[],'goal'=>[],'replace'=>'覆盖','withdraw'=>'取消'] as $key=>$bad) {
+    $refuse(fn()=>$functions->review($paired,$verified+[$key=>$bad]));
+}
+$refuse(fn()=>$functions->review($paired,['action'=>'create']+$verified));
+$refuse(fn()=>$save(['preview'=>$preview,'then'=>$combined['then']]));
+$refuse(fn()=>$save(['preview'=>$preview+['aigc_video'=>['prompt'=>'越界']]]));
+$refuse(fn()=>$save(['preview'=>['aigc_image'=>['prompt'=>'橙色','file_id'=>'foreign']]+$preview]));
+$refuse(fn()=>$save(['preview'=>['title'=>'空','summary'=>'无工具']]));
+$refuse(fn()=>$menu->accept((object)['action'=>'document','title'=>'通知','text'=>'正文','preview'=>(object)$preview]));
 echo 'Prompt bytes (read only) '.strlen(AgentDialogueDecision::authoringInstructions($versioned,$old))
     .' -> '.strlen(AgentDialogueDecision::authoringInstructions($versioned,$plain))."\n";
 foreach (['document','create','draft'] as $action) $refuse(fn()=>$only->validate(['action'=>$action]));

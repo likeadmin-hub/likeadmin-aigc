@@ -392,6 +392,44 @@ try {
             &&count(ScriptedTurn::$calls)===$n+1,'recovery repeated a call or submitted a draft');
     }
     echo "PASS recovered auto choices and unpublished proposals require a fresh confirmation\n";
+    \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages',
+        'decision_version'=>14],'agent_engine');
+    foreach (['unchanged','revised','source_gone'] as $path) {
+        $source=submitTurn('保存一份排班 Word。');
+        ScriptedTurn::$next[]=callTurn('save_document',$first);
+        $sid=(int)workTurn($source,'success')['session_id'];
+        demand(!str_contains(end(ScriptedTurn::$calls)['system_prompt'],'preview'),'ordinary menu expanded');
+        $fid=S::json(S::owner('artifact',1,1)->where('run_id',$source)->value('data'))['file_id'];
+        $n=count(ScriptedTurn::$calls);
+        $paired=submitTurn('按这份资料写通知，另存 Word，然后给海报方案。',$sid,['attachments'=>[$fid]]);
+        $preview=['title'=>'纸船海报','summary'=>'周五南门，海报以橙色纸船为主角。','aigc_image'=>['prompt'=>'周五南门的橙色纸船']];
+        ScriptedTurn::$next[]=callTurn('save_document',['title'=>'通知','text'=>'周五南门集合。','preview'=>$preview]);
+        $firstStage=workTurn($paired,'queued');
+        $issued=S::run(1,1,$paired);
+        demand($firstStage['sequence']['progress']===['completed'=>1,'current'=>2,'total'=>2]
+            &&!$firstStage['steps']&&AgentSequenceService::hasPriorDelivery($issued)
+            &&!str_contains(S::encode(AgentSequenceService::state($issued)),'parameters'),'draft before receipt');
+        demand(!str_contains(S::encode(E::events(1,1,$paired,0)),'周五南门的橙色纸船'),'private preview leaked');
+        if ($path==='source_gone') {
+            S::owner('artifact',1,1)->where('run_id',$paired)->delete();
+            $unavailable=workTurn($paired,'success');
+            demand(!$unavailable['steps']&&str_contains($unavailable['reply'],'不可用')
+                &&count(ScriptedTurn::$calls)===$n+1,'missing document produced preview');
+            continue;
+        }
+        if ($path==='revised') {
+            guideTurn($issued,'海报改用蓝色风筝');
+            workTurn($paired,'queued');
+            ScriptedTurn::$next[]=callTurn('draft_aigc_image',['title'=>'蓝色风筝','summary'=>'海报改用蓝色风筝。',
+                'parameters'=>['prompt'=>'蓝色风筝']]);
+        }
+        $finished=workTurn($paired,'awaiting_confirmation');
+        demand(count(ScriptedTurn::$calls)===$n+($path==='revised'?2:1)
+            &&str_contains($finished['reply'],$path==='revised'?'蓝色风筝':'橙色纸船')
+            &&count($finished['steps'])===1&&!$finished['steps'][0]['task_id']&&E::tick(1,$paired)===0
+            &&S::owner('artifact',1,1)->where('run_id',$paired)->count()===1,'paired preview duplicated work, ignored an edit or submitted');
+    }
+    echo "PASS one decision for document + review only, edited and missing source fences\n";
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {
     Db::rollback();

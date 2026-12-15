@@ -21,8 +21,51 @@ final class AgentRecovery
             $current=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])->where('id',$run['id'])->lock(true)->find();
             if (!$current||!$run['lease_token']||$current['lease_token']!==$run['lease_token']
                 ||$current['status']!=='running'||(int)$current['lease_until']<time()) throw new \RuntimeException('执行租约已变更');
+            if ($kind==='final' && isset($data['preview'])) $data['preview_scope']=self::previewScope($current);
             AgentStore::event($current,'checkpoint.saved',RecoveryPoint::make($current,$kind,$data));
         });
+    }
+
+    /** Advancing a stage changes its cursor, not the approved source context.
+     * Bind the candidate to the original plan and every other scope field. */
+    private static function previewScope(array $run): string
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        $prefs['_sequence']=$prefs['_sequence']['original']??null;
+        $run['preferences']=AgentStore::encode($prefs);
+        return RecoveryPoint::scope($run);
+    }
+
+    /** Only a verified document in the immediately preceding stage can
+     * supply content. Edits take the normal planning path, even on takeover. */
+    public static function preparedPreview(array $run,AgentDialogueDecision $decision): ?array
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        $state=$prefs['_sequence']??[];
+        if (($prefs['_decision_version']??0)<14 || !$decision->functions
+            || ($state['state']??'')!=='continuing' || ($state['first']??'')!=='document'
+            || empty($state['active']) || ($state['original']??[])!==[$state['active']]
+            || !empty($state['completed']) || !empty($state['pending']) || isset($state['revision_from'])
+            || count($state['input_ids']??[])!==1) return null;
+        $row=self::events($run)->where('event_type','checkpoint.saved')->order('id','desc')->find();
+        if (!$row) return null;
+        $point=AgentStore::json($row['payload']);
+        $data=$point['data']??[];
+        $candidate=$data['preview']??null;
+        if (($point['kind']??'')!=='final' || !is_array($candidate)
+            || ($data['preview_scope']??null)!==self::previewScope($run)
+            || ($candidate['tool']??null)!==$state['active']['tool_code']
+            || ($candidate['title']??null)!==$state['active']['title']
+            || ($candidate['summary']??null)!==$state['active']['instruction']) return null;
+        $receipt=$data['document']??[];
+        if (!AgentArtifactService::savedDocument($run,$receipt)
+            || array_column(AgentSequenceService::outputs($run),'file_id')!==[$receipt['file_id']]) return null;
+        try {
+            return $decision->functions->review($decision->menu,$candidate);
+        } catch (\InvalidArgumentException) {
+            // The live catalogue can change between worker claims.
+            return null;
+        }
     }
 
     /** Called under the stale run's row lock, before replacing its lease. */

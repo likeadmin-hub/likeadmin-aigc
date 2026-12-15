@@ -93,6 +93,22 @@ final class DecisionTools
         return $menu->accept((object)$decision);
     }
 
+    /** Re-admit a locally prepared preview through today's draft schema.
+     * An old choice can never restore authority, goals or more steps. */
+    public function review(TurnDecision $menu, array $candidate): array
+    {
+        if (($candidate['action']??null)!=='draft' || !is_array($candidate['parameters']??null)
+            || array_diff_key($candidate,array_flip(['action','tool','title','parameters','summary']))) throw self::invalid();
+        foreach ($this->bindings as $name=>$binding) {
+            if ($binding['action']!=='draft' || ($candidate['tool']??null)!==$binding['tool']) continue;
+            $args=['title'=>$candidate['title']??null,'parameters'=>(object)$candidate['parameters'],
+                'summary'=>$candidate['summary']??null];
+            self::validate((object)$args,$this->functions[$name]['parameters']);
+            return $menu->accept((object)($binding+$args));
+        }
+        throw self::invalid();
+    }
+
     /** Strict subset used by our native functions. No coercion from model
      * strings, no undeclared field, and no assumption of vendor enforcement.
      * Domain validators separately re-check prices, options and ownership. */

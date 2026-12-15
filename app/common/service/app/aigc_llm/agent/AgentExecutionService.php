@@ -592,7 +592,13 @@ final class AgentExecutionService
         self::checkpoint($run);
         $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
         $decision=AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''),
-            !empty($context['summary']['history_partial']),!empty($context['continuity']['pending']));
+            !empty($context['summary']['history_partial']),!empty($context['continuity']['pending']),!empty($context['materials']));
+        // A locally prepared draft still crosses the submission fence under
+        // the new lease. An intervening edit wins before anything is shown.
+        if ($recovery===null && ($draft=AgentRecovery::preparedPreview($run,$decision))!==null) {
+            if (AgentGuidance::handoff($run,true)) return true;
+            return self::commitDecision($run,$decision,$draft,'document_preview');
+        }
         try {
             $request=$decision->request($run,$context,$budget);
         } catch (AgentContextCapacityExceeded $e) {
@@ -656,10 +662,16 @@ final class AgentExecutionService
                 unset($choice['withdraw']);
             }
         }
+        return self::commitDecision($run,$decision,$choice);
+    }
+
+    private static function commitDecision(array $run,AgentDialogueDecision $decision,array $choice,string $source=''): bool
+    {
         // The decision, citations, plan change and next local checkpoint
         // are a single commit. A crash cannot duplicate a goal change.
-        [$run,$choice]=Db::transaction(static function()use($run,$choice,$decision){
-            AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']);
+        [$run,$choice]=Db::transaction(static function()use($run,$choice,$decision,$source){
+            AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']
+                +($source!==''?['source'=>$source]:[]));
             AgentContinuity::record($run,$choice['goal']??[],$decision->input);
             unset($choice['goal']);
             return AgentSequenceService::sealChoice($run,$choice,$decision->menu->menu());
@@ -745,9 +757,10 @@ final class AgentExecutionService
             $body=AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');
             $answer=$choice['reply_on_success']??'';
-            $receipt=AgentArtifactService::document($run,$choice['title'],$body,static function(array $receipt)use($run,$floor,$answer){
+            $preview=isset($choice['preview'])?['preview'=>$choice['preview']]:[];
+            $receipt=AgentArtifactService::document($run,$choice['title'],$body,static function(array $receipt)use($run,$floor,$answer,$preview){
                 if (!AgentArtifactService::savedDocument($run,$receipt)) throw new \RuntimeException('未找到已保存的文档。');
-                AgentRecovery::mark($run,'final',['text'=>self::documentReply($receipt,$answer),'floor'=>$floor,'document'=>$receipt]);
+                AgentRecovery::mark($run,'final',['text'=>self::documentReply($receipt,$answer),'floor'=>$floor,'document'=>$receipt]+$preview);
             });
             $reply=self::documentReply($receipt,$answer);
             AgentReplyService::publish($run,$reply,true);

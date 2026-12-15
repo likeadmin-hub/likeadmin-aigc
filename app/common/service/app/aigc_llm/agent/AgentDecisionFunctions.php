@@ -36,12 +36,7 @@ final class AgentDecisionFunctions
             ], ['tool_code','title','instruction'])];
         }
         if ($revising) $future['replace'] = $text;
-        if (in_array('document', $menu['actions'], true)) {
-            $reply=$decision->documentReply?['reply_on_success'=>\app\common\service\agent\ToolRound::replySchema()]:[];
-            $tools->register('save_document','用户明确要求导出 Word 文件时保存。text 是完整正文，标题单独显示。',
-                DecisionTools::object(['title'=>$text,'text'=>$text,'goal'=>$goal]+$future+$reply, ['title','text']),
-                ['action'=>'document']);
-        }
+        $parameters=[];
         foreach ($menu['drafts'] as $code=>$offer) {
             $fields = [];
             foreach ($offer['fields'] as $key=>$spec) {
@@ -51,7 +46,20 @@ final class AgentDecisionFunctions
                 if ($key==='prompt') $fields[$key]['description']='给创作模型的完整指令，不含答复、说明或参数表。';
                 if ($key==='ratio') $fields[$key]['description']='有画幅要求时必须填，如方形 1:1。';
             }
-            $params = DecisionTools::object($fields, $offer['required']??[]);
+            $parameters[$code]=DecisionTools::object($fields, $offer['required']??[]);
+        }
+        if (in_array('document', $menu['actions'], true)) {
+            $reply=$decision->documentReply?['reply_on_success'=>\app\common\service\agent\ToolRound::replySchema()]:[];
+            if ($decision->pairedPreview) {
+                $reply['preview']=DecisionTools::object(['title'=>$text,'summary'=>$text]+$parameters,['title','summary'])
+                    +['description'=>'仅当用户还要一份待确认方案时填写。选且只选一个工具字段填入完整参数，summary 说明具体方案。与 then 互斥。'];
+            }
+            $tools->register('save_document','用户明确要求导出 Word 文件时保存。text 是完整正文，标题单独显示。',
+                DecisionTools::object(['title'=>$text,'text'=>$text,'goal'=>$goal]+$future+$reply, ['title','text']),
+                ['action'=>'document']);
+        }
+        foreach ($menu['drafts'] as $code=>$offer) {
+            $params=$parameters[$code];
             $title = $offer['label'];
             $common = ['title'=>$text, 'parameters'=>$params, 'goal'=>$goal]+$future;
             $settings = array_filter(['固定设置'=>$offer['selected']??[], '限制'=>$offer['constraints']??[]]);
@@ -113,6 +121,8 @@ final class AgentDecisionFunctions
         }
         if ($policy->revising) {
             $instructions[]='changes 依次生效。仅调整未完成的步骤。换类型时 replace 逐字引用新要求。只有明确改动后续时才写 then，清空时写空数组。';
+        } elseif ($decision->pairedPreview) {
+            $instructions[]='用户要求保存 Word 后再看一份媒体方案、且现有资料和本次正文足以完成时，调用 save_document 一并填写 preview，省去重复读稿。不要同时写 then。仅要文档时省略 preview。其他多步任务或仍需取得前序结果时用 then。';
         } elseif (!empty($menu['then'])) {
             $instructions[]='明确要求多个作品时，在首件的 then 中依次安排后续阶段和所需的前序成果，不提前执行。';
         }

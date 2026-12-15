@@ -16,7 +16,7 @@ final class TurnDecision
     public function __construct(private array $offers, private array $handoffs = [], private array $redirects = [], private bool $automatic = false,
         private array $followups = [], private bool $document = false, private bool $continuity = false,
         private string $revising = '', private ?string $userRequest = null, public readonly bool $documentReply = false,
-        public readonly ?TurnPolicy $policy = null) {}
+        public readonly ?TurnPolicy $policy = null, public readonly bool $pairedPreview = false) {}
 
     /**
      * Supporting evidence for an automatic action, never a grant on its own.
@@ -116,6 +116,24 @@ final class TurnDecision
         return $this->accept($value);
     }
 
+    /** A second deliverable can be prepared as content only. Its typed
+     * parameters stay in the private receipt, never in the task plan. */
+    private function preview(mixed $value): array
+    {
+        if (!$this->pairedPreview || !$value instanceof \stdClass || !$this->policy
+            || $this->policy->pending || $this->policy->stage!=='' || $this->policy->canSubmit()
+            || $this->revising!=='' || !$this->continuity) throw self::invalid();
+        $draft=(array)$value;
+        $title=$draft['title']??null;
+        $summary=$draft['summary']??null;
+        unset($draft['title'],$draft['summary']);
+        if (count($draft)!==1 || !is_string($summary) || trim($summary)==='' || mb_strlen($summary)>2000) throw self::invalid();
+        $tool=array_key_first($draft);
+        if (!in_array($tool,$this->followups,true) || !isset($this->offers[$tool])) throw self::invalid();
+        return $this->accept((object)['action'=>'draft','tool'=>$tool,'title'=>$title,
+            'parameters'=>$draft[$tool],'summary'=>$summary]);
+    }
+
     /** The same action, entry and continuation rules apply to every transport. */
     public function accept(\stdClass $value): array
     {
@@ -147,6 +165,13 @@ final class TurnDecision
                 $notes['reply_on_success']=$object['reply_on_success'];
                 unset($object['reply_on_success']);
             }
+        }
+        if (array_key_exists('preview',$object)) {
+            if ($action!=='document' || array_key_exists('then',$object)) throw self::invalid();
+            $draft=$this->preview($object['preview']);
+            unset($object['preview']);
+            $object['then']=[['tool_code'=>$draft['tool'],'title'=>$draft['title'],'instruction'=>$draft['summary']]];
+            $notes['preview']=$draft;
         }
         $keys=match ($action) {
             'reply','clarify'=>['action','text'],

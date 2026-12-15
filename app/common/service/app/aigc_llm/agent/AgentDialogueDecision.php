@@ -154,7 +154,8 @@ final class AgentDialogueDecision
 TEXT;
     }
 
-    public static function create(array $run,array $prefs,string $tenantPrompt,bool $partialHistory,bool $visibleDraft=false): self
+    public static function create(array $run,array $prefs,string $tenantPrompt,bool $partialHistory,bool $visibleDraft=false,
+        bool $hasMaterials=false): self
     {
         $turn=$prefs['_turn']??[];
         $active=self::continuation($prefs)?$prefs['_sequence']['active']:null;
@@ -176,9 +177,13 @@ TEXT;
         if ($policy) $document=$document && $policy->offers('document');
         $then=$general||$changes!==''?array_keys($offers):[];
         if ($document&&($general||$changes!=='')) $then[]='document';
+        // An optional preview must not enlarge the ordinary conversation menu.
+        $pair=$native && $general && $offers && $hasMaterials && !$partialHistory
+            && !$visibleDraft && empty($prefs['_sequence']) && $policy && !$policy->canSubmit()
+            && ($prefs['_decision_version']??0)>=14;
         $menu=new TurnDecision($offers,$handoffs,$redirects,$policy?->canSubmit()??(($prefs['mode']??'ask')==='auto'&&!$readOnly&&!$active),
             $then,$document,true,$changes!==''?$active['tool_code']:'',$latest,
-            $native && ($prefs['_decision_version']??0)>=11 && ($turn['output']??'')==='document' && !$active,$policy);
+            $native && ($prefs['_decision_version']??0)>=11 && ($turn['output']??'')==='document' && !$active,$policy,$pair);
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
             $pending=$policy?($policy->pending&&!$readOnly):!empty($prefs['_prior_plan']);
