@@ -98,10 +98,15 @@ return static function (Closure $fixture,Closure $work,int $edition): void {
             && Fake::$submits[$start+3]['inputs']['reference_images']===[$previous],
             'Retried more than the failed video '.S::encode([$done['task']['state'],$final]));
         if (Fake::$render) {
+            $attempts=array_values(array_filter($done['steps'],static fn($row)=>$row['tool_code']==='aigc_video'));
+            check(count($attempts)===2 && $attempts[0]['id']===$failed['id'] && $attempts[0]['superseded']
+                && !$attempts[0]['artifact_ids'] && $attempts[1]['status']==='success' && count($attempts[1]['artifact_ids'])===1
+                && $attempts[1]['id']!==$failed['id'] && $attempts[1]['task_id']!==$failed['task_id'],
+                'Could not separate the failed video from its retry '.S::encode(array_column($attempts,'status','id')));
             $read=$final['measurements']??[];
             check(empty($final['unverified']) && array_column($read,'width')===[320,360,360]
                 && array_column($read,'height')===[320,640,640] && $read[2]['first_frame']===true
-                && $read[2]['duration_seconds']==15 && $read[2]['step_id']===$done['steps'][2]['id'],
+                && $read[2]['duration_seconds']==15 && $read[2]['step_id']===(int)$attempts[1]['id'],
                 'Missing file measurements in the final receipt '.S::encode($read));
             echo "PASS owned files and 15-second video measured on the same recovered task\n";
         }
