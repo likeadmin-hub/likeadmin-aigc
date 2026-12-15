@@ -4,7 +4,7 @@ declare(strict_types=1);
 use app\common\service\agent\{TaskPlanner,TurnInput};
 use app\common\service\app\aigc_llm\agent\{
     AgentExecutionService as E,AgentStore as S,AgentGuidance as G,AgentTextAdmission,
-    AgentDocumentReader,AgentDialogueDecision,AgentContinuity,AgentRecovery,AgentSequenceService
+    AgentDocumentReader,AgentDialogueDecision,AgentContinuity,AgentRecovery,AgentReplyService,AgentSequenceService
 };
 use app\common\service\storage\Driver;
 use think\facade\Db;
@@ -394,7 +394,7 @@ try {
     echo "PASS recovered auto choices and unpublished proposals require a fresh confirmation\n";
     \think\facade\Config::set(['pilot'=>'1','native_protocols'=>'openai_chat openai_responses anthropic_messages',
         'decision_version'=>14],'agent_engine');
-    foreach (['unchanged','revised','source_gone','conflict','resume','resume_edit','lost_receipt','second_crash'] as $path) {
+    foreach (['unchanged','revised','source_gone','conflict','changed_receipt','resume','resume_open','resume_edit','lost_receipt','second_crash'] as $path) {
         $source=submitTurn('保存一份排班 Word。');
         ScriptedTurn::$next[]=callTurn('save_document',$first);
         $sid=(int)workTurn($source,'success')['session_id'];
@@ -425,14 +425,26 @@ try {
                 'mismatched preview was priced, or the delivered document was lost');
             continue;
         }
-        if (in_array($path,['resume','resume_edit','lost_receipt','second_crash'],true)) {
+        if ($path==='changed_receipt') {
+            $event=S::owner('event',1,1)->where(['run_id'=>$paired,'event_type'=>'checkpoint.saved'])->order('id','desc')->find();
+            $receipt=S::json($event['payload']);
+            $receipt['data']['preview_scope']='stale';
+            S::owner('event',1,1)->where('id',$event['id'])->update(['payload'=>S::encode($receipt)]);
+            $review=workTurn($paired,'needs_review');
+            demand(!$review['steps']&&count(ScriptedTurn::$calls)===$n+1&&E::tick(1,$paired)===0
+                &&$review['stages'][0]===$firstStage['stages'][0],'invalid continuation fell back to a new call');
+            continue;
+        }
+        if (in_array($path,['resume','resume_open','resume_edit','lost_receipt','second_crash'],true)) {
             // Claim and immediately lose the worker, before it reads the
             // document or seals a choice. No model answer is queued here.
             $lease=static fn()=>(new ReflectionMethod(E::class,'claimNextRun'))->invoke(null,1,$paired);
             $worker=$lease();
             $point=S::json(S::owner('event',1,1)->where(['run_id'=>$paired,'event_type'=>'checkpoint.saved'])
                 ->order('id','desc')->value('payload'));
-            demand($point['kind']==='continuation' && array_keys($point['data'])===['source'],'no local cursor at claim');
+            demand($point['kind']==='continuation' && array_keys($point['data'])===['source']
+                &&$worker['_resume']===$point,'no local cursor at claim');
+            if ($path==='resume_open') AgentReplyService::begin($worker);
             if ($path==='resume_edit') guideTurn($worker,'海报改用蓝色风筝，画幅 1:1。');
             S::update($worker,['lease_until'=>time()-2]);
             if ($path==='lost_receipt') {
@@ -459,13 +471,18 @@ try {
                 'parameters'=>['prompt'=>'蓝色风筝']]);
         }
         $finished=workTurn($paired,'awaiting_confirmation');
+        demand(count($finished['stages'])===2 && $finished['stages'][0]===$firstStage['stages'][0]
+            && count($finished['stages'][0]['artifact_ids'])===1 && !$finished['stages'][0]['step_ids']
+            && str_contains($finished['stages'][0]['reply'],'Word')
+            && $finished['stages'][1]['step_ids']===[$finished['steps'][0]['id']] && !$finished['stages'][1]['artifact_ids']
+            && !$finished['stages'][1]['streaming'],'lost or duplicated a user-visible delivery at '.$path);
         demand($finished['steps'][0]['params']['ratio']===($edited?'1:1':'16:9'),'lost user format when resuming');
         demand(count(ScriptedTurn::$calls)===$n+($edited?2:1)
             &&str_contains($finished['reply'],$edited?'蓝色风筝':'橙色纸船')
             &&count($finished['steps'])===1&&!$finished['steps'][0]['task_id']&&E::tick(1,$paired)===0
             &&S::owner('artifact',1,1)->where('run_id',$paired)->count()===1,'paired preview duplicated work, ignored an edit or submitted');
     }
-    echo "PASS lease loss before local continuation, edit at takeover, missing receipt and bounded recovery\n";
+    echo "PASS distinct deliveries across lease loss before and after opening a reply, edits and unverifiable receipts\n";
     echo "PASS one decision for document + review only, edited and missing source fences\n";
     echo "PASS native decisions, ordered steering, changed plan, receipt-only continuations, Word reopen, scoped history and preview\n";
 } finally {

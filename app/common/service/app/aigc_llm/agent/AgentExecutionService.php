@@ -569,7 +569,7 @@ final class AgentExecutionService
             $claim=['status'=>$row['status']==='awaiting_confirmation'?'awaiting_confirmation':'running',
                 'lease_token'=>bin2hex(random_bytes(16)),'lease_until'=>$now+1500,'update_time'=>$now];
             AgentStore::table('run')->where('id',$row['id'])->update($claim);
-            if ($row['status']==='queued' && !$row['_resume']) AgentRecovery::bindContinuation($claim+$row);
+            if ($row['status']==='queued') $row['_resume']??=AgentRecovery::bindContinuation($claim+$row);
             return $claim+$row;
         });
     }
@@ -608,7 +608,7 @@ final class AgentExecutionService
 
     /** Live and recovered candidates cross the same current permission,
      * amendment, option and quote checks. This method cannot invoke a model. */
-    private static function commitPreview(array $run,AgentDialogueDecision $decision,?array $resume=null): bool
+    private static function commitPreview(array $run,AgentDialogueDecision $decision,array $resume): bool
     {
         $draft=AgentRecovery::preparedPreview($run,$decision,$resume);
         if ($draft===null) return false;
@@ -622,7 +622,6 @@ final class AgentExecutionService
     private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage,?string &$handoff,?array $recovery=null): bool
     {
         $decision=self::dialogueMenu($run,$preferences,$context);
-        if ($recovery===null && self::commitPreview($run,$decision)) return true;
         try {
             $request=$decision->request($run,$context,$budget);
         } catch (AgentContextCapacityExceeded $e) {
@@ -703,15 +702,32 @@ final class AgentExecutionService
         return self::applyDecision($run,$choice);
     }
 
+    private static function missingInput(array $run,int $floor): void
+    {
+        if (AgentGuidance::handoff($run,true)) return;
+        $reply='上一步的作品已不可用，请重新选择素材。';
+        AgentReplyService::publish($run,$reply,true);
+        self::completeChat($run,$floor,$reply);
+    }
+
     private static function resumeChat(array $run,array $point): void
     {
         $run=self::checkpoint($run);
         $prefs=AgentStore::json($run['preferences']);
+        if ($point['kind']==='continuation') {
+            // Both the initial lease and a takeover can start before the
+            // next reply exists. Never publish over the preceding delivery.
+            AgentReplyService::begin($run);
+        }
         foreach ($prefs['_topic_focus']['file_ids']??[] as $file) {
             AgentContextService::authorizedAsset($run,$file);
         }
         if (!empty($prefs['_sequence']['input_ids'])
             &&array_diff($prefs['_sequence']['input_ids'],array_column(AgentSequenceService::outputs($run),'artifact_id'))) {
+            if ($point['kind']==='continuation') {
+                self::missingInput($run,(int)$prefs['_sequence']['step_floor']);
+                return;
+            }
             throw new \InvalidArgumentException('上一步的作品已不可用，请重新选择素材。');
         }
         if (in_array($point['kind'],['response','continuation'],true)) {
@@ -727,7 +743,9 @@ final class AgentExecutionService
                 $handoff=null;
                 return self::decideDialogue($run,$prefs,$context,MarketNeuronProvider::inputBudget($model),$usage,$handoff,$point['data']);
             });
-            if (!$restored) self::finish($run,'needs_review','无法核实中断前的回复和当前要求是否一致，未重复调用模型或提交任务。');
+            if (!$restored) self::finish($run,'needs_review',$point['kind']==='continuation'
+                ?'文档已保留。后续方案暂时无法核实，未重新调用模型或提交生成任务。'
+                :'无法核实中断前的回复和当前要求是否一致，未重复调用模型或提交任务。');
         } elseif ($point['kind']==='choice') {
             self::applyDecision($run,TurnPolicy::recovered($point['data']['choice']));
         } elseif ($point['kind']==='final') {
@@ -923,9 +941,7 @@ final class AgentExecutionService
         $sequence=AgentSequenceService::state($run);
         $visualAssets=!empty($sequence['active'])?AgentSequenceService::outputs($run):$context['focus_assets'];
         if (!empty($sequence['active'])&&array_diff($sequence['input_ids']??[],array_column($visualAssets,'artifact_id'))) {
-            $reply='上一步的作品已不可用，请重新选择素材。';
-            AgentReplyService::publish($run,$reply,true);
-            self::completeChat($run,$floor,$reply);
+            self::missingInput($run,$floor);
             return;
         }
         $beforeTurn=$stageText;
