@@ -312,12 +312,31 @@ verify(str_contains(AgentTurn::adviceStyle(),'不编造统计数字'),'use examp
 
 foreach (['能帮我生图吗？'=>'aigc_image','你会画图吗'=>'aigc_image','你可以生成图片么'=>'aigc_image',
     '你会什么'=>'overview','能做些什么？'=>'overview','支持哪些功能'=>'overview','能否制作 PPT？'=>'presentation',
-    '你能写Word文档吗？'=>'document','会做音乐吗'=>'aigc_music','你可以直接生成视频吗'=>'aigc_video',
+    '你能写Word文档吗？'=>'document','你能写文档吗？'=>'document','会做音乐吗'=>'aigc_music','你可以直接生成视频吗'=>'aigc_video',
     '你能帮我配音吗'=>'speech_synthesis','支持虚拟试穿吗'=>'aigc_fitting'] as $question=>$expected)
     verify(AgentCapabilityQuery::intent($question)===$expected,"catalogue read $question");
-foreach (['帮我生成图片','能帮我生成一张蓝色海报吗？','能给这个演讲写个开场吗？','你会画图吗？画只猫','图片生成多少钱',
+foreach (['帮我生成图片','能帮我生成一张蓝色海报吗？','能给这个演讲写个开场吗？','你会画图吗？画只猫','图片生成多少钱','能写文档吗？帮我写入职手册','能写培训文档吗',
     '怎么生图','不需要生成图片','能帮我生图吗，16:9','继续上一张图','会做 PPT 吗？帮我做 8 页','帮我生图','你会什么样的绘画风格？'] as $question)
     verify(AgentCapabilityQuery::intent($question)===null,"leave substantive work to the conversation $question");
+$intakePrefs=['_brief_intake'=>true,'_task_mode'=>'pilot','_decision_version'=>18];
+$hello=['recent'=>[['role'=>'user','content'=>'你好'],['role'=>'user','content'=>'你会什么'],
+    ['role'=>'assistant','content'=>'例如：年终总结、产品宣传。']]];
+$bare=['content'=>'我想做一份ppt'];
+foreach (['我想做一份ppt'=>'presentation','请帮我做8页的幻灯片'=>'presentation',
+    '生成一张图片'=>'aigc_image','写一份文档'=>'document','帮我做个视频'=>'aigc_video'] as $text=>$medium) {
+    verify(AgentCapabilityQuery::intake(['content'=>$text],$intakePrefs,$hello)===$medium,'missing content '.$text);
+}
+foreach (['做一份新人入职培训PPT','做一份PPT，主题你定','做一页《雨》PPT','做一套通用幻灯片模板',
+    '只要4页','请做个PPT大纲','能做PPT吗？','帮我生成一张猫的图片','/brand-kit 做个PPT'] as $text) {
+    verify(AgentCapabilityQuery::intake(['content'=>$text],$intakePrefs,$hello)===null,'preserve intent '.$text);
+}
+foreach ([['recent'=>[['role'=>'user','content'=>'我们讲新人入职培训']]],['continuity'=>['project'=>['brief'=>'有资料']]],
+    ['focus_assets'=>[['file_id'=>'f']]],['summary'=>['history_partial'=>true]]] as $context) {
+    verify(AgentCapabilityQuery::intake($bare,$intakePrefs,$context)===null,'preserve source');
+}
+foreach ([['_ppt_options'=>['asset_ids'=>[7]]],['_guided'=>true],['_brief_intake'=>false],['_prior_plan'=>1]] as $extra) {
+    verify(AgentCapabilityQuery::intake($bare,$extra+$intakePrefs,$hello)===null,'preserve bound context or old menu');
+}
 $help=['content'=>'能帮我生图吗？','preferences'=>['_ppt_client'=>true,'_task_mode'=>'pilot']];
 verify(AgentCapabilityQuery::target($help)==='aigc_image'&&AgentCapabilityQuery::target(['attachments'=>[['file_id'=>'x']]]+$help)===null,'a reference cannot become a catalogue query');
 foreach ([['_guided'=>true],['_sequence'=>['active'=>'image']],['_workspace'=>['project_id'=>2]],['_ppt_options'=>['asset_ids'=>[2]]],['_task_mode'=>'observe']] as $extra)

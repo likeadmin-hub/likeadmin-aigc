@@ -234,8 +234,9 @@ final class AgentPresentation
         }
     }
 
-    public static function proposalInstructions(): string
+    public static function proposalInstructions(bool $intake=false): string
     {
+        if ($intake) return '想做幻灯片只表明成品类型。用户要制稿或看制作方案，且从当前要求、相关前文、已绑定的资料或用户明确委托选题能确定内容方向时，才用 prepare_presentation。主题不明时直接问一个问题，不能把追问或占位内容写成方案。示例、页数、模板设置都不能代替主题。已有主题、补齐主题、要求重做或只改页数时直接沿用有效要求，不重复确认。咨询、讨论、仅写提纲或读取文件直接按相应意图处理。总页数含封面，接续资料用 context。方案供确认，不能声称已制稿。';
         return '用户要制作演示文稿、要看制作方案，或接着前文给出了所缺的主题时，用 prepare_presentation。只咨询、讨论、写提纲或读取已制作的文件时不建方案。总页数含封面。接续时用 context 带上仍有效的主题、受众和具体要求。要求重做时保留有效约束，给出实质不同的内容或讲法。方案只供确认，不能声称已开始制作。';
     }
 
@@ -259,6 +260,11 @@ final class AgentPresentation
         if ($count>0) {
             $schema['properties']['pages']['enum']=[(int)$count];
             $schema['properties']['pages']['description']="本轮固定共 {$count} 页，包含封面。";
+        }
+        if (!empty(AgentStore::json($run['preferences'])['_brief_intake'])) {
+            $schema['properties']['title']['description']='根据已明确的内容方向拟定作品标题。尚需追问主题时不调用。';
+            $schema['properties']['approach']['description']='可直接确认的具体内容安排或修订说明。不要在这里向用户索取决定方向的信息，不编造事实、费用或进度。';
+            return $schema+['description'=>'主题有依据或用户明确委托选题后准备可确认的演示文稿方案。缺少方向直接询问，不调用此工具。'];
         }
         return $schema+['description'=>'为明确要求制作演示文稿的用户准备可确认的 PPT。仅准备方案，不提交生成。'];
     }

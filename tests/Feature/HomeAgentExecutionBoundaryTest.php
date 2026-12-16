@@ -3,7 +3,7 @@ namespace app\common\service\app\aigc_llm\agent {
  final class AgentCapabilityCatalog {
   public static $onPrepare=null,$onSubmit=null,$onQuery=null;
   public static array $submitted=[],$queried=[];
-  public static function withAudioDefaults(int $t,array $p):array{return $p;}
+  public static function withGenerationDefaults(int $t,array $p):array{return $p;}
   public static function prepare(array $run,string $code,array $params):array{if(self::$onPrepare)(self::$onPrepare)($run);return ['run_id'=>$run['id'],'capability'=>['code'=>$code,'version'=>'fixture'],'inputs'=>$params,'params'=>$params,'quote'=>['user'=>10,'tenant'=>1,'snapshot'=>[]]];}
   public static function submit(array $p):array{self::$submitted[]=$p['step_id'];if(self::$onSubmit)(self::$onSubmit)($p);return ['task_id'=>$p['step_id'],'status'=>'running','results'=>[]];}
   public static function query(array $r,string $c,int $id):array{self::$queried[]=$id;if(self::$onQuery)return (self::$onQuery)($r,$id);return ['task_id'=>$id,'status'=>'success','billing_status'=>'settled','results'=>[['image_uri'=>'uploads/lifecycle-probe-'.$id.'.png','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]];}

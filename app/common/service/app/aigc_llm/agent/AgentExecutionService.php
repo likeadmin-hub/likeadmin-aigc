@@ -120,12 +120,13 @@ final class AgentExecutionService
         foreach($subjectIds as $id)$assets[]=AgentSubjectReferences::resolve($tenant,$user,$id);
         foreach($projectReferences as $reference){$asset=\app\common\service\app\aigc_canvas\CanvasProjectReferenceService::resolve($tenant,$user,$reference);$asset['name']=$asset['reference_name'];$assets[]=$asset;}
         $vision=count(array_filter($assets,static fn($asset)=>str_starts_with($asset['mime']??'','image/')))>0;
-        $preferences['models']['text']=AgentComposerSettings::textModel(
+        [$preferences['models']['text'],$textModel]=AgentComposerSettings::resolveTextModel(
             $tenant,$vision,(string)($preferences['models']['text']??''),!isset($params['preferences'])
         );
-        $textModel = MarketTextModelRuntimeService::resolveAgentModel($tenant, $preferences['models']['text'], $vision);
         MarketTextModelRuntimeService::assertCanStartTextGeneration($tenant, $user, $textModel);
         AgentPilot::configureDecision($preferences,$textModel);
+        // Keep the original instructions and menu for already admitted requests.
+        if (AgentPilot::creative($preferences)) $preferences['_brief_intake']=true;
         CreativeBudget::capture($preferences,$content,$params['task_limit']??null);
         CreativeDelivery::capture($preferences,$content);
         if (AgentPilot::orchestrated($preferences)) {
@@ -135,12 +136,7 @@ final class AgentExecutionService
             $writing=CreativeSkills::writingSelection($tenant,$content);
             if ($writing) $preferences['_writing_skill']=$writing;
         }
-        if(($preferences['generation']['mode']??'')==='auto'){
-            $catalog=AgentCapabilityCatalog::models($tenant);
-            foreach(['image','video'] as $type)$preferences['models'][$type]=(string)($catalog[$type]['defaults']['channel']??$catalog[$type]['defaults']['model']??'');
-        }
-        // Freeze server-owned audio routing for new runs; never rewrite an existing plan.
-        $preferences=AgentCapabilityCatalog::withAudioDefaults($tenant,$preferences);
+        $preferences=AgentCapabilityCatalog::withGenerationDefaults($tenant,$preferences);
         CreativeEstimate::capture($tenant,$user,$preferences,$content);
         $preferences['_submission_hash']=$submissionHash;
         try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember,$creativeProject,$projectVersion,$workIds,$continuation){
@@ -770,7 +766,8 @@ final class AgentExecutionService
         self::checkpoint($run);
         $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
         return AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''),
-            !empty($context['summary']['history_partial']),!empty($context['continuity']['pending']),!empty($context['materials']));
+            !empty($context['summary']['history_partial']),!empty($context['continuity']['pending']),!empty($context['materials']),
+            AgentCapabilityQuery::intake($run,$preferences,$context));
     }
 
     /** Live and recovered candidates cross the same current permission,
@@ -1201,7 +1198,7 @@ final class AgentExecutionService
         $handoff=null;
         // The bounded decision can consume full texts or a verified document
         // receipt. Paginated sources and native tools use the same runtime below.
-        if (($query!==null||((!$floor||!empty($preferences['_sequence']['active']))&&($turn||$focus!=='presentation')
+        if (($query!==null||AgentCapabilityQuery::intake($run,$preferences,$context)!==null||((!$floor||!empty($preferences['_sequence']['active']))&&($turn||$focus!=='presentation')
             &&AgentDialogueDecision::prepare($run,$preferences,$context,$visualAssets)))
             &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage,$handoff)) return;
         if ($fresh&&$native&&!$unified&&$handoff===null) $focus=AgentTurn::focus($preferences,$run['content']);
@@ -1564,6 +1561,9 @@ final class AgentExecutionService
         }
         if (!empty($preferences['_ppt_client'])||AgentPilot::active($preferences)) {
             $instructions.=AgentTurn::instructions($preferences);
+            if (!empty($preferences['_brief_intake']) && $canPrepareDeck && AgentPresentation::eligible($run)) {
+                $instructions.="\n".AgentPresentation::proposalInstructions(true);
+            }
             if (!empty($preferences['_guided'])) $instructions.="\n用户在执行中提交了补充要求。保留未冲突的目标，按最新补充更新本次方案并直接完成。遵循已选择的工具和结构化参数，确有冲突时说明如何调整，不能提交旧方案。";
             if ($deckKey) {
                 $tools[]=AgentPresentation::reader($run,$deckKey);

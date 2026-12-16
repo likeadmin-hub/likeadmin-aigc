@@ -54,7 +54,7 @@ CHECKS;
             :'涉及生成费用只准备待确认方案，不能提前制作。');
     }
 
-    public static function direct(TurnDecision $decision, array $turn, string $tenant, array $facts, string $methodBrief): string
+    public static function direct(TurnDecision $decision, array $turn, string $tenant, array $facts, string $methodBrief,bool $intake=false): string
     {
         $policy=$decision->policy;
         $menu=$decision->menu();
@@ -68,6 +68,7 @@ CHECKS;
             return implode("\n",$lines).$methodBrief;
         }
         $lines=[self::CORE,self::direction($policy)];
+        if ($intake) $lines[]='先区分咨询、补充需求和交付。仅指定成品类型、工具或技能，没有内容方向或可用素材时，直接问最关键的问题。不要把追问包装成工具参数，不要为了追问转交技能。前文已足够或用户明确授权自行创意时直接推进。';
         if (!$policy->readOnly) {
             $lines[]='文字直接回复。需要操作时选择一个函数。长期约束才用 goal，按维度逐字引用用户本轮设定或撤销的原话。';
             if ($menu['actions'] && in_array('draft',$menu['actions'],true)) {
@@ -81,7 +82,7 @@ CHECKS;
                 $lines[]=CreativeFlow::instructions($policy->extended).'把后续安排写在首件的 then 里，不提前执行。';
             }
             if ($decision->pairedPreview) $lines[]='同时要 Word 和一份有足够资料的媒体预览时，用 save_document.preview，与 then 二选一。';
-            if (isset($decision->proposals['presentation'])) $lines[]=AgentPresentation::proposalInstructions();
+            if (isset($decision->proposals['presentation'])) $lines[]=AgentPresentation::proposalInstructions($intake);
             if (!empty($menu['document'])) $lines[]=AgentDocument::instructions('text');
         }
         if ($facts) {

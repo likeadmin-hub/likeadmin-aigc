@@ -7,9 +7,22 @@ final class AgentWorkerHealth
 {
     private string $file;
     private int $started;
+
+    /** ThinkPHP adds the current HTTP application to the configured runtime
+     * path. The CLI worker uses that same runtime without the application. */
+    public static function directory(): string
+    {
+        $runtime=rtrim(runtime_path(),'/\\');
+        $application=app()->http->getName();
+        if ($application!=='' && basename($runtime)===$application) {
+            $runtime=dirname($runtime);
+        }
+        return $runtime.DIRECTORY_SEPARATOR.'home-agent-workers';
+    }
+
     public function __construct(?string $directory=null)
     {
-        $directory??=runtime_path().'home-agent-workers';
+        $directory??=self::directory();
         if(!is_dir($directory)&&!mkdir($directory,0700,true)&&!is_dir($directory))throw new \RuntimeException('无法创建 Agent 心跳目录');
         $this->file=$directory.'/'.hash('sha256',gethostname()?:'local').'-'.getmypid().'.json';
         $this->started=time();
@@ -29,7 +42,7 @@ final class AgentWorkerHealth
     public static function processes(?string $directory=null): array
     {
         $rows=[];
-        foreach(glob(($directory??runtime_path().'home-agent-workers').'/*.json')?:[] as $file){
+        foreach(glob(($directory??self::directory()).'/*.json')?:[] as $file){
             $row=json_decode((string)@file_get_contents($file),true);
             if(!is_array($row)||($row['host']??'')!==(gethostname()?:'local'))continue;
             $age=max(0,time()-(int)($row['updated_at']??0));

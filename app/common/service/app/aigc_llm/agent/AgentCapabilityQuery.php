@@ -14,7 +14,7 @@ final class AgentCapabilityQuery
         'aigc_video'=>['视频生成','视频|短视频|短片|动画'],
         'aigc_music'=>['音乐生成','音乐|歌曲|配乐|作曲'],
         'presentation'=>['幻灯片','PPT|幻灯片|演示文稿'],
-        'document'=>['Word 文档','Word(?:文档)?|docx'],
+        'document'=>['Word 文档','Word(?:文档)?|docx|文档'],
         'speech_synthesis'=>['文字配音','配音|文字转语音|语音合成'],
         'audio_transcription'=>['语音转文字','语音转文字|语音识别|音频转写'],
         'aigc_fitting'=>['AI 试衣','(?:AI)?试衣|虚拟试穿']
@@ -32,6 +32,44 @@ final class AgentCapabilityQuery
             if (preg_match('/^(?:'.$subject.')(?:生成|创作)?$/iu',$m[1])) return $code;
         }
         return null;
+    }
+
+    /** A request naming only the output medium. Any extra content, even a
+     * one-character subject or an invitation to choose, stays with the planner.
+     * This recognizes a whole utterance, never terms inside a task. */
+    private static function medium(string $text): ?string
+    {
+        if (mb_strlen($text)>64) return null;
+        $text=preg_replace('/\s+/u','',trim($text));
+        if (!preg_match('/^(?:你好[，,！!]?)?(?:请)?(?:我(?:想要?|需要|要)|想要?|麻烦)?(?:请|帮我|给我|为我)?(?:制作|生成|创建|创作|写|做|画|出)?(?:一?[份个张篇段首套])?(?:[0-9一二三四五六七八九十两]+(?:页|张|秒)(?:的)?)?(.+?)(?:吧|呀|啊)?[。！!]*$/u',$text,$m)) return null;
+        foreach (self::TOPICS as $code=>[, $subject]) {
+            if (preg_match('/^(?:'.$subject.')$/iu',$m[1])) return $code;
+        }
+        return null;
+    }
+
+    /** Only a conversation without any source of subject matter needs the
+     * lightweight intake menu. Never infer the user's brief from the assistant's
+     * examples, a default page count or a tool's display name. */
+    public static function intake(array $run,array $prefs,array $context): ?string
+    {
+        if (empty($prefs['_brief_intake']) || !AgentPilot::creative($prefs) || !empty($prefs['_sequence']) || !empty($prefs['_guided'])
+            || !empty($prefs['_prior_plan']) || !empty($prefs['_creative_project']) || !empty($prefs['_image_input'])
+            || !empty($prefs['_ppt_options']['asset_ids']) || !empty($prefs['_presentation_v1'])
+            || !empty($context['summary']['history_partial']) || !empty($context['continuity']['pending'])
+            || !empty($context['continuity']['unfinished']) || !empty($context['continuity']['project'])
+            || !empty($context['focus_assets']) || !empty($context['page_assets']) || !empty($context['materials'])
+            || !empty($context['artifacts']) || !empty(AgentStore::json($run['attachments']??[]))
+            || ($prefs['_topic']['decision']??'')==='clarify' || !empty($prefs['_topic']['reader'])) return null;
+        $target=self::medium($run['content']);
+        if (!$target || (isset($prefs['_turn']) && ($prefs['_turn']['output']??'')!==$target)) return null;
+        foreach ($context['recent']??[] as $message) {
+            if ($message['role']!=='user') continue;
+            $text=trim($message['content']);
+            if ($text===$run['content'] || self::intent($text)!==null || self::medium($text)!==null || preg_match('/^(?:你好|您好|嗨|hi|hello)[！!。]*$/iu',$text)) continue;
+            return null;
+        }
+        return $target;
     }
 
     public static function target(array $run): ?string

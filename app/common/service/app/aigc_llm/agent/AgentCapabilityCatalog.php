@@ -106,7 +106,24 @@ final class AgentCapabilityCatalog
     private static function buildModels(int $tenant): array
     {
         $text=AgentComposerSettings::textOptions($tenant);
-        return ['text'=>$text,'image'=>self::creationConfig($tenant,'aigc_image')['option_config']??[],'video'=>self::creationConfig($tenant,'aigc_video')['option_config']??[],'music'=>self::creationConfig($tenant,'aigc_music')['option_config']??[],'voice'=>self::speechModels($tenant)];
+        return ['text'=>$text]+self::visualOptions($tenant)+['music'=>self::creationConfig($tenant,'aigc_music')['option_config']??[],'voice'=>self::speechModels($tenant)];
+    }
+    private static function visualOptions(int $tenant): array
+    {
+        return ['image'=>self::creationConfig($tenant,'aigc_image')['option_config']??[],
+            'video'=>self::creationConfig($tenant,'aigc_video')['option_config']??[]];
+    }
+    /** Snapshot only the defaults needed by a new run. Tool authorization
+     * and pricing still use the current catalogue when the tool is invoked. */
+    public static function withGenerationDefaults(int $tenant,array $preferences): array
+    {
+        if (($preferences['generation']['mode']??'')==='auto') {
+            $visual=\app\common\service\power\MarketCatalogReadScope::run(static fn()=>self::visualOptions($tenant));
+            foreach ($visual as $type=>$options) {
+                $preferences['models'][$type]=(string)($options['defaults']['channel']??$options['defaults']['model']??'');
+            }
+        }
+        return self::withAudioDefaults($tenant,$preferences);
     }
     public static function withAudioDefaults(int $tenant,array $preferences): array
     {

@@ -8,7 +8,7 @@ final class AgentWorkerWakeup
 {
     private static function path(?string $directory): string
     {
-        return ($directory??runtime_path().'home-agent-workers').'/wakeup';
+        return ($directory??AgentWorkerHealth::directory()).'/wakeup';
     }
 
     public static function notify(?string $directory=null): void

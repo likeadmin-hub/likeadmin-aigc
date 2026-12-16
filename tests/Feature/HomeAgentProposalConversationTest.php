@@ -40,6 +40,23 @@ final class OfflineProposalTransport
         $tools=array_column(array_column($params['tools']??[],'function'),'name');
         $prompt=$params['system_prompt'];
         $history=Store::encode($params['messages']);
+        if ($n>=11) {
+            $json=isset($params['response_format']);
+            if (in_array($n,[11,12,16],true)) {
+                if ($n!==11) verifyFlow(!$tools&&str_contains($prompt,'本轮只回答'),'capability unexpectedly got tools');
+                return ['content'=>'可以帮你写文档，或者根据主题制作幻灯片。','finish_reason'=>'stop'];
+            }
+            if (in_array($n,[13,17,18,19],true)) {
+                verifyFlow(!$tools&&!str_contains($prompt,'"proposals"')&&str_contains($prompt,'只说了想要哪类成品'),'incomplete request offered tools');
+                $question='这份作品想讲什么主题？';
+                return ['content'=>$json?Store::encode(['action'=>'reply','text'=>$question]):$question,'finish_reason'=>'stop'];
+            }
+            verifyFlow(str_contains($prompt,'主题不明时')&&str_contains($history,'新人入职'),'missing brief');
+            $proposal=['title'=>'新人入职','pages'=>$n===14?8:4,'images'=>0,'approach'=>'按入职、学习和实操展开。','context'=>'新人入职培训'];
+            if ($n===15) verifyFlow(str_contains($history,'按入职、学习和实操展开'),'revision lost draft');
+            return $json?['content'=>Store::encode(['action'=>'proposal','tool'=>'presentation']+$proposal)]
+                :self::tool('prepare_presentation',$proposal,$tools);
+        }
         if ($n>=6) {
             verifyFlow(!$tools&&($params['response_format']['type']??'')==='json_object','expected JSON-only transport');
             if ($n===6||$n===9) {
@@ -169,6 +186,38 @@ try {
             rejectOldQuote($ids[7]);
         }
         echo 'PASS JSON turn '.$n.' '.$text.PHP_EOL;
+    }
+    // Replay the shape of the reported dialogue. A faulty tool call cannot
+    // turn a request for the missing subject into an estimate in either channel.
+    $sid=0;
+    foreach ([11=>'你好','你会什么','我想做一份ppt','关于新人入职的新人培训ppt','我只要4页。',
+        '你能写文档吗？','我想做一份PPT','生成一张图片','我想做一份ppt','关于新人入职的新人培训ppt'] as $n=>$text) {
+        OfflineProposalTransport::$index=$n;
+        Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>$n>=19?'':'openai_chat openai_responses anthropic_messages',
+            'decision_version'=>18],'agent_engine');
+        if (in_array($n,[17,18,19],true)) $sid=0;
+        $input=['request_id'=>$prefix.$n,'session_id'=>$sid,'content'=>$text,'task_client'=>'pc-v2',
+            'presentation_client'=>'pc-v1','preferences'=>$settings];
+        if ($n===17) $input+=['creation_intent'=>['id'=>'slides'],'presentation_options'=>['pages'=>8]];
+        $r=Engine::submit(1,1,$input);
+        $sid=(int)$r['session_id'];
+        $id=(int)$r['id'];
+        verifyFlow(Engine::tick(1,$id)===1,'not claimed');
+        $d=Engine::detail(1,1,$id);
+        $events=Store::owner('event',1,1)->where('run_id',$id)->column('event_type');
+        verifyFlow($d['status']==='success'&&!$d['steps']&&isset(OfflineProposalTransport::$calls[$n])
+            &&!array_intersect(['topic.resolving','task.reserved','decision.handoff'],$events),
+            'intake '.$n.' '.$d['status'].' '.$d['error'].' '.implode(',',$events));
+        if (in_array($n,[14,15,20],true)) {
+            verifyFlow(($d['presentation']['pages']??0)===($n===14?8:4)&&!$d['presentation']['project_id'],'missing draft after subject '.$n);
+        } else {
+            verifyFlow(empty($d['presentation'])&&!AgentPresentation::prepared(Store::run(1,1,$id)),'created premature draft '.$n);
+            if (in_array($n,[13,17,18,19],true)) {
+                verifyFlow($d['reply']==='这份作品想讲什么主题？'&&!AgentContinuity::pendingPresentation(1,1,$sid),'not a standalone clarification');
+            }
+            if ($n===16) verifyFlow(in_array('capability.requested',$events,true)&&!empty($d['pending_proposal']),'document question superseded PPT');
+        }
+        echo 'PASS intake '.$n.' '.$text.PHP_EOL;
     }
 } finally {
     Db::rollback();
