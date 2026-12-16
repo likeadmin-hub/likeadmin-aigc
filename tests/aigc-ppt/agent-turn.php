@@ -5,6 +5,7 @@ use app\common\service\app\aigc_llm\agent\{AgentCapabilityQuery,AgentDocument,Ag
 use app\common\service\agent\AgentRuntime;
 $root=dirname(__DIR__,2);
 require "$root/app/common/service/agent/AgentRuntime.php";
+require "$root/app/common/service/agent/CreativeAccess.php";
 require "$root/app/common/service/agent/AgentPilot.php";
 foreach (['CreativeToolRegistry','AgentTranscriptionTool','AgentCapabilityQuery','AgentDocument','AgentStore','AgentSpeechTool','AgentCapabilityCatalog','AgentSkillConfigService','AgentComposerSettings','AgentPresentation','PresentationSelection','AgentTurn','AgentMediaOptions'] as $class)
     require "$root/app/common/service/app/aigc_llm/agent/$class.php";
