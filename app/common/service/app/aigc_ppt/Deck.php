@@ -267,7 +267,8 @@ final class Deck
             $slide=['slide_id'=>$sid,'background'=>self::color($page['background']??null,'#ffffff'),'notes'=>self::text($page['notes']??'',16000),'objects'=>$items];
             if (($page['hidden']??false)===true) $slide['hidden']=true;
             if (isset($page['paint'])) $slide['paint']=self::paint($page['paint'],$assets);
-            if (isset($page['section'])&&trim(self::text($page['section'],120))!=='') $slide['section']=trim($page['section']);
+            // Missing means a continuation. An empty title still starts a new grid row.
+            if (is_string($page['section']??null)) $slide['section']=trim(self::text($page['section'],120));
             $pages[]=$slide;
         }
         return ['schema_version'=>'deck.v2','slides'=>$pages];

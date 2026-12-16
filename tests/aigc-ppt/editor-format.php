@@ -31,6 +31,11 @@ foreach (Deck::CHARTS as $type) {
 }
 $stored=$canonical['slides'][0];
 verifyStyle($stored['paint']==$page['paint']&&$stored['section']==='Overview','image fill and section');
+$untitled=['slide_id'=>'second','section'=>'','objects'=>[]];
+$continued=['slide_id'=>'third','objects'=>[]];
+$sections=Deck::check(['schema_version'=>'deck.v2','slides'=>[$page,$untitled,$continued]],5,[7]);
+$sections=Deck::check(json_decode(Deck::encode($sections),true),5,[7]);
+verifyStyle(($sections['slides'][1]['section']??null)===''&&!isset($sections['slides'][2]['section']),'untitled section survives save and reopen');
 foreach ($page['objects'] as $i=>$o) verifyStyle($o==array_diff_key($stored['objects'][$i],['manual_fields'=>1]),'persist item '.$i.' including false and zero');
 verifyStyle(Deck::slideImages($stored)===[7],'fill participates in ownership checks');
 foreach (['stroke','link','vAlign','lineHeight','strike','shadow'] as $key) verifyStyle(in_array($key,$stored['objects'][0]['manual_fields'],true),'protected '.$key);
