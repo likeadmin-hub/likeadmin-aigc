@@ -241,7 +241,7 @@ function discussDraft(int $t,int $u,array $ids=[]):array {
     $brief=['prompt'=>'先讨论，不生成','asset_ids'=>$ids,'style'=>'','language'=>'zh-CN','review_plan'=>false];
     $id=Db::name(Projects::BOOK)->insertGetId(Projects::owner($t,$u)+[
         'request_key'=>Deck::id(),'fingerprint'=>hash('sha256',Deck::encode($brief)),'title'=>'已有草稿',
-        'document'=>Deck::encode(Deck::EMPTY),'brief'=>Deck::encode($brief)]);
+        'document'=>Deck::encode(Deck::EMPTY),'brief'=>Deck::encode($brief),'create_time'=>time(),'update_time'=>time()]);
     $request=['action'=>'collaborate','project_id'=>$id,'command_id'=>Deck::id(),'run_id'=>0,
         'base_revision'=>0,'expected_state'=>'done','pages'=>1,'images'=>0,'instruction'=>'先讨论，不生成'];
     $q=Projects::quote($t,$u,$request);
