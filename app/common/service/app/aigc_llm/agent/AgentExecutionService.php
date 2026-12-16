@@ -445,6 +445,7 @@ final class AgentExecutionService
             if($run['phase']==='tools'&&in_array($run['status'],['queued','running','waiting_tasks','success','partial_success'],true))return;
             if($run['status']!=='awaiting_confirmation')throw new \InvalidArgumentException('此方案不能执行');
             AgentContinuity::assertIdle($run);
+            TaskRequirements::assertApproved(AgentStore::json($run['preferences']));
             CreativeProjectHistory::recheck($run);
             AgentPresentation::assertSource($run);
             AgentPlanService::assertAffordable($run);
@@ -637,6 +638,10 @@ final class AgentExecutionService
             if ($resume&&($resume['scope']??'')!==\app\common\service\agent\RecoveryPoint::scope($run)) {
                 self::finish($run,'needs_review','任务要求已变化，未重复提交。');
                 return 1;
+            }
+            if ($resume && in_array($resume['kind']??'',['response','choice','continuation','cursor','segment'],true)) {
+                CreativeProjectHistory::recheck($run);
+                AgentPresentation::assertSource($run);
             }
             if ($run['phase']==='chat') {
                 if (!$resume) self::chat($run);
@@ -1724,10 +1729,11 @@ final class AgentExecutionService
             AgentReplyService::publish($run,$notice,true);
         }
         Db::transaction(static function() use ($run,$hash,$automatic,$total,$summary) {
-            if ($summary&&!$automatic) {
-                $latest=self::checkpoint($run);
-                $prefs=AgentStore::json($latest['preferences']);
-                $prefs['_summary_hash']=$hash;
+            $latest=self::checkpoint($run);
+            $prefs=AgentStore::json($latest['preferences']);
+            $hash=TaskRequirements::seal($prefs,$hash);
+            if (isset($prefs['_approval_scope']) || ($summary&&!$automatic)) {
+                if ($summary&&!$automatic) $prefs['_summary_hash']=$hash;
                 AgentStore::update($run,['preferences'=>AgentStore::encode($prefs)]);
             }
             AgentStore::update($run,['approval_hash'=>$hash,'status'=>$automatic?'queued':'awaiting_confirmation','phase'=>$automatic?'tools':'chat','lease_token'=>'','lease_until'=>0]);
@@ -1866,14 +1872,19 @@ final class AgentExecutionService
                 foreach(['_attempts','_retry_of','_retry_source_version'] as $key)if(isset($prepared[$key]))$fresh[$key]=$prepared[$key];
                 $query->update(['prepared'=>AgentStore::encode($fresh),'update_time'=>time()]);
                 $all=AgentStore::table('step')->where('run_id',$run['id'])->order('id')->column('prepared');
-                AgentStore::update($run,['status'=>'awaiting_confirmation','phase'=>'chat','approval_hash'=>hash('sha256',AgentStore::encode($all)),'lease_token'=>'','lease_until'=>0]);
+                $prefs=AgentStore::json($current['preferences']);
+                TaskRequirements::assertApproved($prefs);
+                $hash=TaskRequirements::seal($prefs,hash('sha256',AgentStore::encode($all)));
+                AgentStore::update($run,['preferences'=>AgentStore::encode($prefs),'status'=>'awaiting_confirmation','phase'=>'chat','approval_hash'=>$hash,'lease_token'=>'','lease_until'=>0]);
                 self::finishMessage($run,'done');
                 AgentStore::event($run,'plan.changed',['reason'=>'模型契约或报价变化，请重新确认剩余步骤']);return 'changed';
             }
             // Automated turns and changes in available funds since confirmation
             // must also fail before the irreversible submission boundary.
             try {
+                TaskRequirements::assertApproved(AgentStore::json($current['preferences']));
                 CreativeProjectHistory::recheck($current);
+                AgentPresentation::assertSource($current);
                 AgentPlanService::assertAffordable($current,[$saved]);
             }
             catch (\InvalidArgumentException $e) {

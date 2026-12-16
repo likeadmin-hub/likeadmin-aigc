@@ -5,6 +5,7 @@ namespace app\common\service\app\aigc_llm\agent;
 use think\facade\Db;
 use app\common\model\app\aigc_llm\AigcLlmSession;
 use app\common\service\open_platform\OpenSchema;
+use app\common\service\agent\TaskRequirements;
 
 /** User changes only prepare plans. All paid submissions remain in the existing worker. */
 final class AgentPlanService
@@ -81,13 +82,16 @@ final class AgentPlanService
     private static function publish(array $run,string $event): void
     {
         $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->order('id')->select()->toArray();
-        $p=AgentStore::json($run['preferences']);$p['_plan_revision']=(int)($p['_plan_revision']??0)+1;
+        $p=AgentStore::json($run['preferences']);
+        TaskRequirements::assertApproved($p);
+        $p['_plan_revision']=(int)($p['_plan_revision']??0)+1;
         if (!empty($p['_sequence']) && \app\common\service\agent\AgentPilot::creative($p)) {
             // A manually edited or retried step cannot carry the original automatic grant forward.
             unset($p['_sequence']['scope']);
             $p['mode']='ask';
         }
         $hash=hash('sha256',AgentStore::encode([$p['_plan_revision'],array_map(static fn($s)=>[$s['id'],$s['status'],$s['prepared']],$steps)]));
+        $hash=TaskRequirements::seal($p,$hash);
         AgentStore::update($run,['preferences'=>AgentStore::encode($p),'status'=>'awaiting_confirmation','phase'=>'chat','approval_hash'=>$hash,'cancel_requested'=>0,'error'=>'','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
         AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id']])->update(['status'=>'idle']);
         AgentStore::event($run,$event,['revision'=>$p['_plan_revision']]);

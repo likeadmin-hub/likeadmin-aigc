@@ -17,6 +17,51 @@ final class TaskRequirements
         unset($item);
     }
 
+    /** Only immutable inputs and saved requirements belong in this digest.
+     * In particular, signed preview URLs, stream position, worker state and
+     * manual review progress must not invalidate a valid checkpoint. */
+    public static function fingerprint(array $prefs): string
+    {
+        $scope=[];
+        foreach (['_requirements_version','_decision_version','_decision_channel','_task_mode','_workspace','_turn',
+            'mode','models','generation','_guide_version','_plan_revision','_prior_plan','_requires_receipt',
+            '_deliverables','_delivered_writing','_pilot_limit','_task_limit','_creative_project','_project_inputs',
+            '_image_input','_ppt_options','_creative_skill','_skill_menu','_writing_skill'] as $key) {
+            $scope[$key]=$prefs[$key]??null;
+        }
+        return hash('sha256',json_encode(self::stable($scope),JSON_THROW_ON_ERROR));
+    }
+
+    private static function stable(array $values): array
+    {
+        unset($values['url'],$values['preview_url'],$values['thumbnail_url'],$values['expires_at']);
+        if (!array_is_list($values)) ksort($values);
+        foreach ($values as $key=>$value) if (is_array($value)) $values[$key]=self::stable($value);
+        return $values;
+    }
+
+    private static function approvalScope(array $prefs): string
+    {
+        $stages=array_intersect_key($prefs['_sequence']??[],array_flip(['first','original','active','pending','completed','receipts','input_ids']));
+        return hash('sha256',self::fingerprint($prefs).json_encode(self::stable($stages),JSON_THROW_ON_ERROR));
+    }
+
+    /** A requote starts a fresh confirmation. Legacy proposals and tasks
+     * accepted before versioning retain their stored approval format. */
+    public static function seal(array &$prefs,string $priceHash): string
+    {
+        if (!isset($prefs['_requirements_version'])) return $priceHash;
+        $prefs['_approval_scope']=self::approvalScope($prefs);
+        return hash('sha256',$priceHash.':'.$prefs['_approval_scope']);
+    }
+
+    public static function assertApproved(array $prefs): void
+    {
+        if (isset($prefs['_approval_scope']) && !hash_equals($prefs['_approval_scope'],self::approvalScope($prefs))) {
+            throw new \InvalidArgumentException('创作要求或原件已变化，请重新确认方案。');
+        }
+    }
+
     /** Compare a proposed plan with user-owned goals, without granting
      * tool access. Future nodes have no order quantity yet. A matching node
      * covers one output group, never two independent deliverables. */

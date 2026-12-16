@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-use app\common\service\agent\{PlanRevision,RecoveryPoint,TaskPlanner,TurnDecision};
+use app\common\service\agent\{PlanRevision,RecoveryPoint,TaskPlanner,TaskRequirements,TurnDecision};
 use app\common\service\app\aigc_llm\agent\{AgentTurn,CreativeDelivery};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
@@ -153,4 +153,34 @@ foreach ([[2],[1,2],null] as $needs) {
 $copy=$plan;
 CreativeDelivery::amend($copy,$brief,'取消后面所有未完成的步骤。');
 checkRevision($copy['_sequence']['state']==='stopped' && array_column($copy['_deliverables'],'target_id')===[$ids[0]],'explicit stop');
+$frozen=$plan+['_creative_project'=>['id'=>'p','version'=>3,'brand_version'=>1],
+    '_project_inputs'=>[['id'=>913,'file_id'=>'owned','preview_url'=>'temporary']],
+    '_ppt_options'=>['pages'=>4,'project_work_ids'=>[913]],'_plan_revision'=>1,
+    '_creative_skill'=>['id'=>'launch','version'=>'stable','guide'=>'guide'],
+    '_task_limit'=>10,'models'=>['text'=>'first'],'_guide_version'=>1];
+$hash=TaskRequirements::seal($frozen,'quote');
+$run['preferences']=json_encode($frozen);
+$point=RecoveryPoint::make($run,'choice',[]);
+checkRevision(RecoveryPoint::eligible($run,$point,[]),'frozen recovery lost');
+foreach (['_creative_project'=>['id'=>'p','version'=>4], '_project_inputs'=>[['id'=>914,'file_id'=>'other']],
+    '_image_input'=>['file_id'=>'other'],'_creative_skill'=>['id'=>'launch','version'=>'later','guide'=>'new'],
+    '_ppt_options'=>['pages'=>5,'project_work_ids'=>[913]],'_deliverables'=>[],'_requires_receipt'=>false,
+    '_plan_revision'=>2,'_guide_version'=>2,'_task_limit'=>11,'_sequence'=>['active'=>null]+$tail,
+    'models'=>['text'=>'other'],'generation'=>['quantity'=>3]] as $key=>$value) {
+    $updated=[$key=>$value]+$frozen;
+    $moved=['preferences'=>json_encode($updated)]+$run;
+    checkRevision(!RecoveryPoint::eligible($moved,$point,[]),'recovered changed '.$key);
+    denyRevision(fn()=>TaskRequirements::assertApproved($updated));
+    checkRevision(TaskRequirements::seal($updated,'quote')!==$hash,'reused confirmation '.$key);
+}
+$progress=$frozen;
+$progress['_reply_version']=17;
+$progress['_project_inputs'][0]['preview_url']='renewed';
+$progress['_creative_review']=['checked'=>['visual']];
+TaskRequirements::assertApproved($progress);
+checkRevision(RecoveryPoint::eligible(['preferences'=>json_encode($progress)]+$run,$point,[]),'delivery progress blocked recovery');
+checkRevision(!RecoveryPoint::eligible(['lease_token'=>'new']+$run,$point,[]),'different worker could claim old authority');
+checkRevision(!RecoveryPoint::eligible($run,$point,['reserved'=>1]) && !RecoveryPoint::eligible($run,$point,['pending'=>1]),'unresolved fee replayed');
+$legacy=['_decision_version'=>18,'_task_mode'=>'pilot'];
+checkRevision(TaskRequirements::seal($legacy,'old')==='old','legacy approval changed');
 echo "Agent revision and tool receipt checks passed\n";
