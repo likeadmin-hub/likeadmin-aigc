@@ -52,12 +52,26 @@ final class AgentDialogueDecision
             $visibleDraft&&!empty($prefs['_prior_plan']),$stage,$revising);
     }
 
+    /** A named project edition is already bound to the *last* stage.
+     * Keep planning the other outputs in the normal v18 decision. Raw
+     * studio uploads and single-tool turns keep the studio-only path. */
+    public static function canPlanWithSources(array $prefs): bool
+    {
+        $options=$prefs['_ppt_options']??[];
+        if (!$options) return true;
+        $tools=array_column($prefs['_deliverables']??[],'tool');
+        return AgentPilot::orchestrated($prefs) && empty($prefs['_turn']) && !empty($prefs['_ppt_client'])
+            && !empty($prefs['_creative_project']) && !empty($options['project_work_ids'])
+            && !empty($options['source_assets']) && $options['source_assets']===($options['asset_ids']??[])
+            && in_array('presentation',$tools,true) && (bool)array_diff($tools,['presentation']);
+    }
+
     public static function supports(array $prefs): bool
     {
         $turn=$prefs['_turn']??[];
         return ($prefs['_task_mode']??'')==='pilot'
             &&empty($prefs['_workspace'])
-            &&empty($prefs['_sequence'])&&empty($prefs['_ppt_options'])&&empty($prefs['_presentation_v1'])
+            &&empty($prefs['_sequence'])&&self::canPlanWithSources($prefs)&&empty($prefs['_presentation_v1'])
             &&empty($prefs['_long_reads'])
             &&(self::savedText($prefs)||empty($prefs['_topic_focus']['file_ids'])||($prefs['_topic_focus']['source']??'')==='current_attachments')
             &&(!$turn||isset(self::MEDIA[$turn['output']??''])||in_array($turn['id']??'',['chat','plan','script','document'],true));

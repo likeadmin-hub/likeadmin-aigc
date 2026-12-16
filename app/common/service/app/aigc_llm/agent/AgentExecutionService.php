@@ -1189,7 +1189,7 @@ final class AgentExecutionService
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
         $native=($preferences['_decision_channel']??'')==='native';
         $unified=AgentDialogueDecision::unified($preferences)&&($turn['id']??'')!=='slides'
-            &&empty($preferences['_ppt_options'])&&empty($preferences['_presentation_v1']);
+            &&AgentDialogueDecision::canPlanWithSources($preferences)&&empty($preferences['_presentation_v1']);
         $creative=$unified && AgentPilot::creative($preferences);
         $focus=$fresh&&!$native&&!$unified?AgentTurn::focus($preferences,$run['content']):'';
         $handoff=null;

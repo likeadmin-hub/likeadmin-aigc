@@ -91,13 +91,22 @@ final class AgentPresentation
 
     /** Check again while preparing a quote or committing a new book. An
      * existing book remains readable if the original project is forgotten. */
-    private static function checkProjectImage(int $t,int $u,array $prefs,bool $lock=true): array
+    private static function checkProjectImage(array $run,bool $lock=true,bool $preparing=false): array
     {
+        $t=(int)$run['tenant_id'];
+        $u=(int)$run['user_id'];
+        $prefs=AgentStore::json($run['preferences']);
         $options=$prefs['_ppt_options']??[];
-        if (isset($options['project_work_ids'])) {
-            $works=CreativeProjects::selectedWorks($t,$u,$prefs,$options['project_work_ids'],lock:$lock);
-            CreativePresentationSources::verify($t,$u,$options,$works);
-            return $works;
+        $works=isset($options['project_work_ids'])
+            ? CreativeProjects::selectedWorks($t,$u,$prefs,$options['project_work_ids'],lock:$lock) : [];
+        // The studio binds earlier outputs after the explicit project picks.
+        // Reconstruct that exact sequence once. Neither subset on its own
+        // is the full receipt, and only explicit picks get project previews.
+        $chained=!$preparing && self::terminal($prefs);
+        if ($chained || isset($options['project_work_ids'])) {
+            $receipts=$chained?CreativePresentationSources::sequence($run):[];
+            CreativePresentationSources::verify($t,$u,$options,[...$works,...$receipts]);
+            if (isset($options['project_work_ids'])) return $works;
         }
         if (!isset($options['project_work_id'])) return [];
         $work=CreativeProjects::selectedImage($t,$u,$prefs,$options['project_work_id'],$lock);
@@ -109,6 +118,15 @@ final class AgentPresentation
             throw new InvalidArgumentException('项目图片已变更或不可用，请重新选择。');
         }
         return [$work];
+    }
+
+    /** Revalidate the selected originals before a new stage or payment.
+     * Reconciliation and already-created books do not enter this gate. */
+    public static function recheckProjectInputs(array $run,array $prefs): void
+    {
+        if (empty($prefs['_ppt_options']['project_work_ids']) || isset($prefs[self::KEY])
+            || !AgentDialogueDecision::canPlanWithSources($prefs)) return;
+        self::checkProjectImage($run,false,true);
     }
 
     /** A chained deck is the last node. Earlier jobs must have real
@@ -593,7 +611,7 @@ final class AgentPresentation
             $prefs=AgentStore::json($row['preferences']);
             if (!isset($prefs[self::KEY])) {
                 self::assertCoverage($prefs);
-                self::checkProjectImage($t,$u,$prefs);
+                self::checkProjectImage($row,preparing:true);
                 if ($uploads) {
                     if (CreativePresentationSources::uploads($row)!==$uploads) throw new InvalidArgumentException('本轮资料已变更，请重新选择。');
                     $prefs['_ppt_options']??=[];
@@ -727,11 +745,10 @@ final class AgentPresentation
         if (!empty($plan['project_sources'])) $out['project_sources']=$plan['project_sources'];
         if (isset($plan['project_source'])) $out['project_source']=$plan['project_source'];
         if (!$book && (!empty($out['project_sources']) || isset($out['project_source']))) {
-            $prefs=AgentStore::json($run['preferences']);
             // Only pending explicit project selections have a preview. A
             // refreshed managed URL never enters the plan or its fingerprint.
             try {
-                $works=self::checkProjectImage((int)$run['tenant_id'],(int)$run['user_id'],$prefs,false);
+                $works=self::checkProjectImage($run,false);
                 foreach ($works as $i=>$work) {
                     if (empty($work['preview']) || $work['kind']!=='image') continue;
                     if (($out['project_sources'][$i]['id']??0)===$work['id']) {
@@ -861,12 +878,11 @@ final class AgentPresentation
                 throw new InvalidArgumentException('要求已更新，请使用最新的方案');
             $prefs=AgentStore::json($current['preferences']);
             self::assertCoverage($prefs);
-            self::checkProjectImage($t,$u,$prefs);
+            self::checkProjectImage($current);
             if (!empty($prefs['_ppt_options']['chat_sources'])) {
                 CreativePresentationSources::verify($t,$u,$prefs['_ppt_options'],CreativePresentationSources::uploads($current));
             }
             if (self::terminal($prefs)) {
-                CreativePresentationSources::verify($t,$u,$prefs['_ppt_options'],CreativePresentationSources::sequence($current));
                 $links=AgentToolDelivery::links($current,AgentStore::owner('step',$t,$u)->where('run_id',$id)->select()->toArray());
                 if (TaskCharges::read($t,$u,$links)['pending']) throw new InvalidArgumentException('前序费用待核对，请稍后再确认。');
             }

@@ -139,6 +139,7 @@ final class CreativeProjectHistory
     {
         $prefs=AgentStore::json($run['preferences']);
         CreativeImageReference::recheck($run,$prefs);
+        AgentPresentation::recheckProjectInputs($run,$prefs);
         $original=$prefs['_project_inputs']??[];
         if (!$original) return;
         $assets=AgentStore::json($run['attachments']);

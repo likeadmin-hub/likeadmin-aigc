@@ -100,12 +100,13 @@ final class CreativePresentationSources
         $ids=$options['asset_ids']??[];
         if (count($ids)+count($works)>8) throw new InvalidArgumentException('演示资料合计最多 8 份，请减少引用。');
         $cover=self::coverLogo($request,$works);
+        $offset=count($options['source_assets']??[]);
         foreach ($works as $i=>$work) {
             if (!in_array($work['kind'],['image','document'],true)) throw new InvalidArgumentException('演示资料只支持图片和文档。');
             $data=$materials[$i]??self::material($t,$u,$work);
             if ($work['kind']==='image'&&($work['role']??'')==='logo'&&!empty($work['id'])) {
                 $data['agent_logo']=$cover===$work['id']?'cover':'original';
-                $options['logo_placements'][$i]=$data['agent_logo'];
+                $options['logo_placements'][$offset+$i]=$data['agent_logo'];
             }
             $pointer=Assets::add($t,$u,$work['kind'],$work['title'],$data);
             $ids[]=$pointer['id'];
@@ -121,7 +122,7 @@ final class CreativePresentationSources
     {
         $ids=$options['source_assets']??[];
         $rows=Assets::owned($t,$u,$ids);
-        if (count($ids)!==count($works)||count($ids)!==count($rows)
+        if (count($ids)!==count($works)||count($ids)!==count($rows)||count($options['project_sources']??[])!==count($ids)
             || ($ids && array_slice($options['asset_ids']??[],-count($ids))!==$ids)) {
             throw new InvalidArgumentException('演示资料已变化，请重新确认。');
         }

@@ -361,6 +361,7 @@ namespace {
     } else $journey($fixture,$work,$edition);
   }
   (require dirname(__DIR__).'/Support/HomeAgentStudioJourney.php')($fixture,$work);
+  (require dirname(__DIR__).'/Support/HomeAgentProjectJourney.php')($fixture,$work);
   check($balances()===$before,'Extended offline cases changed a real balance');
   echo "Home Agent sequence passed: real Neuron/DB, owned output handoff, ask/auto/retired budget, stale approval, recovery, cancellation, failure, empty result, clarification, limits and isolation; provider adapters mocked\n";
  }finally{Db::rollback();}
