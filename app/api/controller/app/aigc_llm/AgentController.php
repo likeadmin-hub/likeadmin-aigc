@@ -119,7 +119,8 @@ class AgentController extends BaseApiController
     public function runs(){return $this->handle(function($t,$u){
         if ($this->request->get('view','')==='summary') {
             return \app\common\service\app\aigc_llm\agent\AgentRunHistory::page($t,$u,
-                (int)$this->request->get('session_id',0),$this->request->get('before_id',0));
+                (int)$this->request->get('session_id',0),$this->request->get('before_id',0),
+                (string)$this->request->get('with_messages','')==='1');
         }
         $ids=AgentStore::owner('run',$t,$u)->where('session_id',(int)$this->request->get('session_id',0))->order('id','desc')->limit(30)->column('id');
         return array_map(fn($id)=>AgentExecutionService::detail($t,$u,(int)$id),$ids);

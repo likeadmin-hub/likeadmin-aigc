@@ -677,6 +677,35 @@ final class AgentPresentation
             ['request_key'=>$plan['key']])->field('id,title,page_count,revision,delete_time,active_run')->fieldRaw(Projects::COVER)->find()?:null;
     }
 
+    /** Hints allow the client to re-open a specific book and keep active
+     * work visible. Only view() can supply a card, status or controls. */
+    public static function historyHints(int $t,int $u,array $keys): array
+    {
+        if (!$keys) return [];
+        try {
+            if (AppAccessService::assertTenantCanUse($t,'aigc_ppt',$u,true,false)) return [];
+            $books=Db::name(Projects::BOOK)->where(Projects::owner($t,$u)+['delete_time'=>0])
+                ->whereIn('request_key',array_values($keys))->field('id,request_key,active_run')->select()->toArray();
+            if (!$books) return [];
+            $runs=Db::name(Projects::RUN)->where(Projects::owner($t,$u))->whereIn('id',array_column($books,'active_run'))
+                ->field('id,project_id,state')->select()->toArray();
+            $runs=array_column($runs,null,'id');
+            $byKey=[];
+            foreach ($books as $book) {
+                $run=$runs[$book['active_run']]??[];
+                $hint=['project_id'=>(int)$book['id']];
+                if ((int)($run['project_id']??0)===$hint['project_id']) $hint['state']=$run['state'];
+                $byKey[$book['request_key']]=$hint;
+            }
+            $result=[];
+            foreach ($keys as $id=>$key) if (isset($byKey[$key])) $result[$id]=$byKey[$key];
+            return $result;
+        } catch (\Throwable $e) {
+            \think\facade\Log::warning('Presentation history unavailable '.get_class($e));
+            return [];
+        }
+    }
+
     public static function view(array $run): ?array
     {
         if ($run['status']!=='success'||!self::prepared($run)||!self::eligible($run)) return null;

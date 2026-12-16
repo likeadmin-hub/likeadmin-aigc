@@ -63,14 +63,32 @@ try {
     checkHistory($queries>0 && $queries<=30,'history query budget '.$queries);
     checkHistory(count($first['items'])===30 && $first['next_before_id']===$expected[29][0],'index cursor');
     checkHistory(!str_contains(S::encode($first),'private') && !array_column($first['items'],'reply'),'leaked preferences or repeated messages');
+    $count=0;
+    $window=AgentRunHistory::page(1,1,$sid,0,true);
+    $windowQueries=$count;
+    checkHistory($windowQueries>0 && $windowQueries<=30 && count($window['messages'])===60
+        && $window['messages'][0]['content']==='user36' && $window['messages'][59]['content']==='assistant65'
+        && !str_contains(S::encode($window),'private') && !isset($first['messages']),'invalid first transcript page');
     $insert(66,$sid);
     $second=AgentRunHistory::page(1,1,$sid,(string)$first['next_before_id']);
     $third=AgentRunHistory::page(1,1,$sid,$second['next_before_id']);
+    $middle=AgentRunHistory::page(1,1,$sid,$window['next_before_id'],true);
+    $end=AgentRunHistory::page(1,1,$sid,$middle['next_before_id'],true);
+    $messages=[...$end['messages'],...$middle['messages'],...$window['messages']];
+    $pairs=[];
+    foreach (array_reverse($expected) as [$run,$user,$answer]) array_push($pairs,$user,$answer);
+    checkHistory(array_map('intval',array_column($messages,'id'))===$pairs && count($end['messages'])===10,'message overlap or lost pair');
+    printf("PASS 30 summaries plus 60 messages %d SQL, 130 messages preserved across concurrent insert\n",$windowQueries);
     $all=[...$first['items'],...$second['items'],...$third['items']];
     checkHistory($third['next_before_id']===null && count($all)===65,'missing or extra history');
     foreach ($all as $i=>$item) {
         checkHistory([$item['id'],$item['user_message_id'],$item['message_id']]===$expected[$i] && $item['session_id']===$sid,'crossed message pairs');
     }
+    $legacy=$session();
+    AigcLlmMessage::create($base+['session_id'=>$legacy,'status'=>'done','token_usage_json'=>[],'finish_reason'=>'done','delete_time'=>0,
+        'role'=>'user','seq'=>1,'parent_user_message_id'=>0,'content'=>'历史文字']);
+    $plain=AgentRunHistory::page(1,1,$legacy,0,true);
+    checkHistory(!$plain['items'] && count($plain['messages'])===1 && $plain['messages'][0]['content']==='历史文字','lost pre-agent history');
     $count=0;
     $start=microtime(true);
     foreach ($first['items'] as $item) {
