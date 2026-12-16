@@ -73,3 +73,9 @@ foreach ([[],['display_config'=>['status'=>0]],['display_config'=>['title'=>'obs
 check(!ManagementFixture::$writes,'no implicit updates from old card data');
 AppDisplayConfigService::saveFromConfigPayload(7,'aigc_ppt',['display_config'=>['status'=>1]]);
 check(count(ManagementFixture::$writes)===1 && array_keys(ManagementFixture::$writes[0])===['status','update_time'],'restore only hidden flag');
+
+$bootstrap=file_get_contents('app/platformapi/db/tenantData.sql');
+$slides=array_filter(explode("\n",$bootstrap),static fn($line)=>str_contains($line,"'aigc_ppt_tenant"));
+check(count($slides)===7 && !str_contains(implode("\n",$slides),'`la_tenant_system_menu`')
+    && substr_count(implode("\n",$slides),'INSERT INTO `la_tenant_system_menu_{tenantSn}`')===7,
+    'split tenants install slide menus and look up parents in their own table');

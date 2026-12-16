@@ -973,7 +973,7 @@ final class StudioWorker
         }
         if ($out['accept']) {
             $c['accepted']=['revision'=>$b['revision'],'slides'=>$slides,'count'=>count($draft['changes'])];
-        } elseif (empty($c['reflow'])&&$round<min(2,$r['policy']['review_rounds']??1)) {
+        } elseif (empty($c['reflow'])&&$round<min(ModelPolicy::MAX_REVIEW_ROUNDS,$r['policy']['review_rounds']??1)) {
             $c['round']=$round+1;
             $c['proof_offset']=$offset;
             $c['feedback']=$note;

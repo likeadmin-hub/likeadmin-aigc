@@ -95,6 +95,8 @@ $admin=ModelPolicy::adminModels(7);
 check($admin['dialog_model']===['id'=>'2','name'=>'M2','reason'=>''] && DialogFixture::$calls===1,'single tenant default resolution for admin catalogue');
 $models=$admin['effective'];
 check($models['agent']['source']==='dialog'&&$models['agent']['id']==='2'&&$models['writing']['id']==='2'&&$models['layout']['id']==='2','market product identity and dependent role inheritance');
+check(count($models)===3 && Projects::config(7)['ai_ready'] && !Projects::config(7)['vision_ready']
+    && Projects::config(7)['max_new_images']===0,'one tool-capable text model enables slide creation without image or vision models');
 $draft['roles']['writing']['model']='1';
 check(ModelPolicy::resolve(7,$draft)['models']['writing']['id']==='1','explicit writing override survives');
 $draft['roles']['agent']['backup']='2';
@@ -121,3 +123,19 @@ check(!Projects::config(7)['ai_ready'],'closed dialogue cannot be followed');
 rejected(fn()=>ModelPolicy::save(7,1,$draft),'未启用');
 $draft['roles']['agent']=['follow_dialog'=>false,'model'=>'1'];
 check(ModelPolicy::resolve(7,$draft)['models']['agent']['source']==='fixed','switching off follow restores fixed choice');
+
+require "$root/app/aigc_ppt/AdminStudio.php";
+$draft['max_pages']=4;
+$controller=new class($draft) {
+    use \app\common\service\app\aigc_ppt\AdminStudio;
+    private array $adminInfo=['root'=>true];
+    private object $request;
+    public function __construct(private array $draft) { $this->request=$this; }
+    public function post():array { return $this->draft; }
+    private function scope():int { return 7; }
+    private function success(string $message,array $data): array { return $data; }
+    private function fail(string $message):never { throw new RuntimeException($message); }
+};
+$preview=$controller->preview();
+check($preview['sample']===['pages'=>4,'images'=>0,'review_rounds'=>0] && count($preview['items'])===3,
+    'admin sample reflects actual page limit and excludes optional image and review stages');

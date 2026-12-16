@@ -45,6 +45,10 @@ $p=$l;
 $p['review_rounds']=1;$p['review_seconds']=160;$l['review_rounds']=2;$l['review_seconds']=300;
 $limits=ModelPolicy::compile($p,$l,$catalog,true);
 check($limits['review_rounds']===1&&$limits['review_seconds']===160,'respect platform review limits');
+$legacy=array_replace($l,['review_rounds'=>3]);
+check(ModelPolicy::compile($legacy,$legacy,$catalog,true)['review_rounds']===2
+    &&ModelPolicy::compile($legacy,$legacy,$catalog,false)['review_rounds']===2,'legacy and admin previews respect the two-round worker limit');
+check(ModelPolicy::compile($legacy,array_replace($l,['review_rounds'=>0]),$catalog,true)['review_rounds']===0,'tenant may disable automatic review');
 check(in_array('大面积色块缺少内容',ArtDirection::inspect(['background'=>'#ffffff','objects'=>[
     ['kind'=>'shape','box'=>[400,10,310,520],'fill'=>'#202428']
 ]]),true),'empty visual panels are reported to the designer');

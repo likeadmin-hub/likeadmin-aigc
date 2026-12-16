@@ -11,7 +11,8 @@ use think\facade\Db;
 /** Market identities are always looked up in the effective tenant's catalogue. */
 final class ModelPolicy
 {
-    public const ROLES = ['agent'=>'PPT 制作','image'=>'默认生图','writing'=>'文案与大纲','layout'=>'版式设计','cover'=>'封面生图','edit'=>'参考图与改图','document'=>'资料识别','vision'=>'视觉审稿'];
+    public const ROLES = ['agent'=>'PPT 制作','image'=>'默认生图','writing'=>'文案与大纲','layout'=>'版式设计','cover'=>'封面生图','edit'=>'图片编辑','document'=>'参考图识别','vision'=>'视觉审稿'];
+    public const MAX_REVIEW_ROUNDS = 2;
     public const FOLLOW = ['writing'=>'agent','layout'=>'agent','cover'=>'image'];
     public const IMAGES = ['image','cover','edit'];
     private const REQUIRED = ['agent','writing','layout'];
@@ -131,6 +132,8 @@ final class ModelPolicy
         foreach (['review_rounds'=>1,'review_seconds'=>300] as $key=>$default) {
             $limits[$key]=min($platform[$key]??$default,$local[$key]??$default);
         }
+        // Older admin clients accepted 3. Keep those policies readable, but quote only executable rounds.
+        $limits['review_rounds']=min(self::MAX_REVIEW_ROUNDS,$limits['review_rounds']);
         return $limits+['models'=>$resolved,'issues'=>$issues,'platform_version'=>$platform['version']??0,'version'=>$local['version']??0];
     }
 
