@@ -52,12 +52,28 @@ final class PlanRevision
             throw new InvalidArgumentException('这次修改涉及其他步骤，已保留原安排。请逐项说明需要调整的成品。');
         }
         if (!$changed) return;
-        foreach (CreativeAccess::clauses(CreativeAccess::unquoted($quote)) as $part) {
-            if (!preg_match('/^(?:请|帮我)?(?:把.{1,16}|第.{1,3}步)?(?:换成|改成|改为|改做|改写)(.+)$/uD',$part,$m)) continue;
-            $target=CreativeOrder::order('制作'.$m[1]);
-            if (($target['tool']??'')===$stage['tool_code']) return;
+        if ((self::replacement($quote)['tool']??'')!==$stage['tool_code']) {
+            throw new InvalidArgumentException('未找到更换当前成品的明确要求，已保留原安排。');
         }
-        throw new InvalidArgumentException('未找到更换当前成品的明确要求，已保留原安排。');
+    }
+
+    public static function replacement(string $quote): ?array
+    {
+        $parts=CreativeAccess::clauses(CreativeAccess::unquoted($quote));
+        if (count($parts)!==1 || preg_match('/[?？]|如果|考虑|不要|不想|能否|别改|取消/u',$quote)) return null;
+        if (!preg_match('/^(?:请|帮我)?(?:把.{1,16}|第.{1,3}步)?(?:换成|改成|改为|改做|改写)(.+)$/uD',$parts[0],$m)) return null;
+        return CreativeOrder::order('制作'.$m[1]);
+    }
+
+    private static function citedChange(array $messages,string $quote): bool
+    {
+        // A second edit can refine the colour or date without repeating
+        // the requested tool. A later conflicting direction supersedes it.
+        foreach (array_reverse($messages) as $message) {
+            if (TurnInput::containsClause($message,$quote) && !preg_match('/[?？]|如果|假设|例如/u',$message)) return true;
+            if (preg_match('/取消|换成|改为|改成|改做|不要|算了|撤回|照旧做|恢复/u',CreativeAccess::unquoted($message))) break;
+        }
+        return false;
     }
 
     public static function apply(array $state,string $content,array $choice,array $allowed,?TurnInput $input=null): array
@@ -97,7 +113,7 @@ final class PlanRevision
                 throw new InvalidArgumentException('后续安排超出本次任务的步骤上限，已保留之前的作品。');
             }
             if (!empty($state['extended']) && $stage['tool_code']!==$state['active']['tool_code']
-                && !TurnInput::containsClause($input?->current()??$changes,$quote)) {
+                && !self::citedChange($input?->changes(count($state['completed'])+2)??[$changes],$quote)) {
                 throw new InvalidArgumentException('需要完整引用本轮的调整要求，已保留原安排。');
             }
             self::checkReplacement($state,$quote,$stage,$next);

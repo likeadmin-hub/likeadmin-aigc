@@ -122,6 +122,18 @@ foreach (['aigc_video','aigc_image'] as $tool) {
     $choice=['action'=>'draft','tool'=>$tool,'title'=>'改色','replace'=>'暖色'];
     denyRevision(fn()=>PlanRevision::apply($tail,$brief.$edit,$choice+['then'=>[]],[$tool]));
 }
+$switch='第二步换成 Word 通知';
+$messages=['第二步换成 Word 通知，改到周六','改到周日西门，第三步照旧'];
+$history=['initial'=>$brief,'items'=>[['id'=>1,'stage'=>2,'text'=>$messages[0]],['id'=>2,'stage'=>2,'text'=>$messages[1]]]];
+$source=$brief."\n".implode("\n",$messages);
+$input=\app\common\service\agent\TurnInput::fromEvents($source,$history,"\n");
+$choice=['action'=>'document','title'=>'通知','replace'=>$switch];
+$revised=PlanRevision::apply($tail,$source,$choice,['document'],$input);
+$copy=['_guide_version'=>1]+$plan;
+CreativeDelivery::revise($copy,$tail,$revised);
+checkRevision(array_column($copy['_deliverables'],'kind')===['poster','document','slides']
+    && $copy['_deliverables'][2]['target_id']===$ids[2],'replacement lost its target or rewrote the next one');
+denyRevision(fn()=>PlanRevision::apply($tail,$brief.'不要'.$switch,$choice,['document']));
 $edit='取消视频，保留最后的招商 PPT。';
 $copy=$plan;
 CreativeDelivery::amend($copy,$brief,$edit);

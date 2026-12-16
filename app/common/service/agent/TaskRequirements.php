@@ -27,7 +27,7 @@ final class TaskRequirements
         foreach (CreativeAccess::clauses($text) as $part) {
             $part=trim(preg_replace('/^(?:请帮我|请|帮我|麻烦)?(?:把|将)?\h*/u','',$part));
             if (preg_match('/^(?:保留|继续做|其他|其它|其余|后面|后续|剩下|keep\b)/iu',$part)
-                && !preg_match('/取消|不做|不要|删|去掉|取消|放弃|改为|改成/u',$part)) continue;
+                && !preg_match('/取消|不做|不要|删|去掉|放弃|改为|改成/u',$part)) continue;
             if (preg_match('/^(?:取消|不再做|不要|不做|去掉|删掉|不用做|跳过|取消制作|不要再做|cancel\h+|skip\h+)(?:制作|生成)?\h*(.+)$/iuD',$part,$m)
                 || preg_match('/^(.+?)\h*(?:不做了|取消|不要了|不用做了|先不做)$/uD',$part,$m)) {
                 $name=preg_replace('/^(?:这张|这条|这个|这份|后续的|最后的|the\h+)?(?:宣传(?=视频)|招商(?= *ppt))?/iu','',$m[1]);

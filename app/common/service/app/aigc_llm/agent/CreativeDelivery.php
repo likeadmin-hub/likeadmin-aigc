@@ -132,11 +132,15 @@ final class CreativeDelivery
             elseif ($next['state']==='stopped' && $tool!=='text') continue;
             elseif (!$replaced && $tool===($old['active']['tool_code']??'') && $tool!==($next['active']['tool_code']??'')) {
                 $replaced=true;
+                if (!empty($old['extended']) && ($replacement=PlanRevision::replacement($next['active']['instruction']??''))) {
+                    $targets[]=$replacement;
+                }
                 continue;
             }
             $targets[]=$item;
         }
         $prefs['_deliverables']=$targets;
+        if (!empty($old['extended'])) TaskRequirements::identify($prefs);
     }
 
     /** Independent text is an output of the existing inference. It can
