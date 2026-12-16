@@ -10,7 +10,7 @@ use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
 
-use app\common\service\agent\{AgentPilot,AgentRuntime,DecisionStream,TaskCoordinator,TaskCharges,TaskAdapter,TaskPlanner,ToolRound,TurnPolicy};
+use app\common\service\agent\{AgentPilot,AgentRuntime,DecisionStream,TaskCoordinator,TaskCharges,TaskAdapter,TaskPlanner,TaskRequirements,ToolRound,TurnPolicy};
 
 final class AgentExecutionService
 {
@@ -357,9 +357,11 @@ final class AgentExecutionService
                         $out['task']=$view['task'];
                         $out[$adapter->name]=$view['card'];
                         if (AgentPresentation::terminal($preferences)
-                            || (AgentPilot::orchestrated($preferences) && !empty($preferences['_delivered_writing']))) {
+                            || (AgentPilot::orchestrated($preferences) && (!empty($preferences['_delivered_writing'])
+                                || array_diff(array_column($preferences['_deliverables']??[],'tool'),['presentation'])
+                                || count($preferences['_deliverables']??[])>1))) {
                             $receipt=AgentToolDelivery::snapshot($documents,$out['steps'],$steps);
-                            $out['task']['delivery']=CreativeDelivery::review($run,$preferences,$receipt,$documents,$out['steps'],$steps,$out['task']);
+                            $summary=CreativeDelivery::review($run,$preferences,$receipt,$documents,$out['steps'],$steps,$out['task']);
                             if ($out['task']['state']==='delivered' && AgentPresentation::terminal($preferences)) {
                                 $out['sequence']['state']='completed';
                                 $out['sequence']['roadmap'][array_key_last($out['sequence']['roadmap'])]['state']='completed';
@@ -367,8 +369,8 @@ final class AgentExecutionService
                                 $out['sequence']['progress']['current']=null;
                                 $out['sequence']['completed'][]=$out['sequence']['active'];
                                 $out['sequence']['active']='';
-                                if ($out['task']['delivery']['phase']!=='ready') $out['task']['state']='attention';
                             }
+                            $out['task']=TaskCoordinator::withDelivery($out['task'],$summary);
                         }
                     }
                 }
@@ -522,6 +524,8 @@ final class AgentExecutionService
         $prefs=AgentStore::json($current['preferences']);
         // The same stage cannot authorize a second generation or a batch.
         $sequence=$prefs['_sequence']??[];
+        $gaps=TaskRequirements::gaps($prefs,$input['tool_code'],$then,$input['writing']??[],(int)($prepared['params']['quantity']??1));
+        if ($gaps) $reviewOnly=true;
         $creativeAuto=AgentPilot::creative($prefs)&&($prefs['mode']??'ask')==='auto';
         if ($creativeAuto && !$reviewOnly && in_array($input['tool_code'],['aigc_image','aigc_video'],true)) {
             $requirements=CreativeFlow::requirements($current,$prefs,$input['tool_code'],$then);
@@ -551,6 +555,10 @@ final class AgentExecutionService
         if ($then) AgentSequenceService::configure($current,$then,(string)$input['tool_code'],false,!$reviewOnly);
         $receipt=self::storeProposal($current,$input,$prepared);
         if (!empty($input['writing'])) CreativeDelivery::record($current,$input['writing']);
+        if ($gaps) {
+            $receipt['plan_notice']=TaskRequirements::notice($gaps).'确认只会制作方案中列出的内容。';
+            $receipt['instruction'].=$receipt['plan_notice'];
+        }
         return $receipt;
     }
 
@@ -953,6 +961,9 @@ final class AgentExecutionService
             $body=AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');
             $answer=$choice['reply_on_success']??'';
+            if ($gaps=TaskRequirements::gaps($preferences,'document',$choice['then']??[],$choice['writing']??[])) {
+                $answer=trim($answer."\n".TaskRequirements::notice($gaps).'这些内容尚未安排。');
+            }
             $preview=isset($choice['preview'])?['preview'=>$choice['preview']]:[];
             $receipt=AgentArtifactService::document($run,$choice['title'],$body,static function(array $receipt)use($run,$floor,$answer,$preview){
                 if (!AgentArtifactService::savedDocument($run,$receipt)) throw new \RuntimeException('未找到已保存的文档。');
@@ -979,6 +990,7 @@ final class AgentExecutionService
                     $reply=$receipt['requires_confirmation']?'方案已准备好，确认后再生成。':'方案已就绪，开始执行。';
                     if (!empty($choice['summary'])&&$receipt['requires_confirmation']) $reply=$choice['summary'];
                     if (isset($choice['then'])) $reply.='作品完成后，我会依次准备'.implode('、',array_column($choice['then'],'title')).'。';
+                    if (!empty($receipt['plan_notice'])) $reply.=$receipt['plan_notice'];
                     AgentReplyService::publish($run,$reply,true);
                     self::completeChat($run,$floor,$reply,!empty($choice['summary']));
                 });
@@ -1171,7 +1183,8 @@ final class AgentExecutionService
         $loadedImages=[];
         if($vision)foreach($visualAssets as $asset)if(str_starts_with($asset['mime']??'','image/'))$loadedImages[$asset['file_id']]=$asset['url'];
         $loadedImages=array_slice($loadedImages,0,8,true);
-        $boundProposal=$fresh&&$focus==='presentation'&&!empty($preferences['_ppt_options']['asset_ids'])&&AgentPresentation::eligible($run);
+        $canPrepareDeck=AgentPresentation::direct($preferences);
+        $boundProposal=$canPrepareDeck&&$fresh&&$focus==='presentation'&&!empty($preferences['_ppt_options']['asset_ids'])&&AgentPresentation::eligible($run);
         $advice=!$unified&&$fresh&&!$boundProposal&&AgentTurn::briefAdvice($run['content']);
         $previewCode=$turn['output']??$focus;
         $preview=!$unified&&$handoff===null&&!$advice&&!$visualAssets&&!AgentStore::json($run['attachments'])&&!$floor
@@ -1183,7 +1196,7 @@ final class AgentExecutionService
             $hint=AgentTurn::mediaDialogue($preferences,$run['content'],$context['recent']);
             if ($hint!=='') { $preview=true; $previewCode=$hint; }
         }
-        $requestCard=$boundProposal||($fresh&&$focus==='presentation'&&AgentPresentation::eligible($run)
+        $requestCard=$boundProposal||($canPrepareDeck&&$fresh&&$focus==='presentation'&&AgentPresentation::eligible($run)
             &&AgentTurn::deckCard($preferences,$run['content']));
         $readOnly=!$floor&&!$visualAssets&&!$preview&&(AgentTopicService::state($run)['reader']??'')==='read_presentation';
         $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$explicitPreview,$focus,$advice,$readOnly,$requestCard,$creative){
@@ -1505,7 +1518,7 @@ final class AgentExecutionService
                     },1);
             }
         }
-        if ((empty($sequence['active'])||AgentPresentation::terminal($preferences))&&AgentPresentation::eligible($run)) {
+        if ((empty($sequence['active'])||AgentPresentation::terminal($preferences))&&AgentPresentation::eligible($run)&&$canPrepareDeck) {
             $tools[]=AgentPresentation::tool($run,$fresh&&!$boundProposal);
             $options=AgentStore::json($run['preferences'])['_ppt_options']??[];
             if (!empty($options['asset_ids'])) $instructions.="\n用户已提交文稿资料，确认后由文稿工作室读取。不要声称已读资料，不要要求再次上传。用 prepare_presentation 准备方案。";

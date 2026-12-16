@@ -5,7 +5,7 @@ namespace app\common\service\app\aigc_llm\agent;
 use app\common\service\app\AppAccessService;
 use app\common\service\app\aigc_ppt\Projects;
 use app\common\service\app\aigc_ppt\Assets;
-use app\common\service\agent\{AgentRuntime,AgentTask,AgentPilot,TaskCharges,TaskJournal,TaskCoordinator};
+use app\common\service\agent\{AgentRuntime,AgentTask,AgentPilot,TaskCharges,TaskJournal,TaskCoordinator,TaskRequirements};
 use app\common\service\app\aigc_ppt\PptMemory;
 use app\common\service\app\aigc_ppt\PresentationProgress;
 use InvalidArgumentException;
@@ -171,6 +171,21 @@ final class AgentPresentation
             && empty($prefs['_workspace']) && (empty($prefs['_sequence'])||self::terminal($prefs))
             && (empty(AgentStore::json($run['attachments'])) || CreativePresentationSources::allowsUploads($run))
             && mb_strlen($run['content']) <= 6000;
+    }
+
+    /** Keep presentation available as the final node even when it is
+     * ineligible as a stand-alone action. Independent writing can accompany
+     * the proposal, so check it under the run lock after recording it. */
+    public static function direct(array $prefs): bool
+    {
+        return !array_filter(TaskRequirements::gaps($prefs,'presentation'),static fn($item)=>$item['tool']!=='text');
+    }
+
+    private static function assertCoverage(array $prefs): void
+    {
+        if ($gaps=TaskRequirements::gaps($prefs,'presentation')) {
+            throw new InvalidArgumentException(TaskRequirements::notice($gaps).'请先补齐这些内容，再确认幻灯片。');
+        }
     }
 
     public static function preflight(array $run,array $prefs): ?array
@@ -576,6 +591,7 @@ final class AgentPresentation
                 ||!self::stepsReady($row)) throw new InvalidArgumentException('本轮无法追加演示文稿');
             $prefs=AgentStore::json($row['preferences']);
             if (!isset($prefs[self::KEY])) {
+                self::assertCoverage($prefs);
                 self::checkProjectImage($t,$u,$prefs);
                 if ($uploads) {
                     if (CreativePresentationSources::uploads($row)!==$uploads) throw new InvalidArgumentException('本轮资料已变更，请重新选择。');
@@ -795,6 +811,7 @@ final class AgentPresentation
                 &&AgentContinuity::pendingPresentation($t,$u,(int)$run['session_id'])!==(int)$id)
                 throw new InvalidArgumentException('要求已更新，请使用最新的方案');
             $prefs=AgentStore::json($current['preferences']);
+            self::assertCoverage($prefs);
             self::checkProjectImage($t,$u,$prefs);
             if (!empty($prefs['_ppt_options']['chat_sources'])) {
                 CreativePresentationSources::verify($t,$u,$prefs['_ppt_options'],CreativePresentationSources::uploads($current));

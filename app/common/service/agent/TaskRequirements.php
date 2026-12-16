@@ -17,6 +17,48 @@ final class TaskRequirements
         unset($item);
     }
 
+    /** Compare a proposed plan with user-owned goals, without granting
+     * tool access. Future nodes have no order quantity yet. A matching node
+     * covers one output group, never two independent deliverables. */
+    public static function gaps(array $prefs,string $first,array $later=[],array $writing=[],int $units=1): array
+    {
+        if (!AgentPilot::orchestrated($prefs) || empty($prefs['_requires_receipt'])) return [];
+        $state=$prefs['_sequence']??[];
+        if (!empty($state['active']) && $first!=='presentation') return [];
+        $slots=[];
+        if (!empty($state['active'])) {
+            foreach ([$state['first'],...array_column($state['completed'],'tool_code')] as $tool) $slots[$tool][]=null;
+        }
+        $slots[$first][]=max(1,$units);
+        foreach (($later?:($state['pending']??[])) as $item) {
+            if (!empty($item['tool_code'])) $slots[$item['tool_code']][]=null;
+        }
+        $copies=array_count_values(array_column($prefs['_delivered_writing']??$writing,'kind'));
+        $missing=[];
+        foreach ($prefs['_deliverables']??[] as $item) {
+            $tool=$item['tool'];
+            $left=(int)$item['count'];
+            if ($tool==='text') {
+                $name=$item['kind'];
+                $n=min($left,$copies[$name]??0);
+                $copies[$name]=($copies[$name]??0)-$n;
+                $left-=$n;
+            } else {
+                while ($left>0 && !empty($slots[$tool])) {
+                    $left-=array_shift($slots[$tool])??$left;
+                }
+            }
+            if ($left>0) $missing[]=array_replace($item,['count'=>$left]);
+        }
+        return $missing;
+    }
+
+    public static function notice(array $gaps): string
+    {
+        $labels=array_map(static fn($item)=>$item['label'].($item['count']>1?' × '.$item['count']:''),$gaps);
+        return '当前方案还缺'.implode('、',$labels).'。';
+    }
+
     /** Only a freestanding removal of a named output can shrink the list.
      * A slogan, a question, a conditional or a double negative must not. */
     public static function removal(string $edit): ?string

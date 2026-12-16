@@ -209,7 +209,7 @@ TEXT;
         $general=!$turn&&!$readOnly&&!$active&&empty($prefs['_image_input']);
         $proposals=[];
         if ($general&&(!$hasMaterials||CreativePresentationSources::allowsUploads($run))&&!$partialHistory&&$policy?->offers('presentation')
-            &&isset($facts['available']['presentation'])) {
+            &&isset($facts['available']['presentation'])&&AgentPresentation::direct($prefs)) {
             $proposals['presentation']=AgentPresentation::proposalSchema($run,($prefs['_topic']['decision']??'')==='new');
         }
         if ($general) $handoffs[]='specialist';

@@ -249,7 +249,10 @@ final class CreativeDelivery
                 } while ($extended && $received<$item['count']);
             }
             $delivery['items'][]=$item+['received'=>$received];
-            $missing=$missing || $received<$item['count'];
+            if ($received<$item['count']) {
+                $missing=true;
+                if ($extended) $delivery['missing'][]=array_replace($item,['count'=>$item['count']-$received]);
+            }
         }
         if ($waiting) $delivery['phase']='needs_input';
         elseif ($studio && !$studioDone) $delivery['phase']='pending';

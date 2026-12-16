@@ -17,20 +17,27 @@ final class TaskCoordinator
             'entry'=>$entry,'plan_version'=>1];
     }
 
+    /** A child can earn its own receipt without completing the user's
+     * entire order. Preserve its verified revision for opening the result. */
+    public static function withDelivery(array $task,array $delivery): array
+    {
+        $task['delivery']=$delivery;
+        if (!in_array($task['state'],['answered','delivered'],true)) return $task;
+        $verified=$task['state']==='delivered' && !empty($task['artifact_id']) && !empty($task['revision'])
+            && ($task['verified_revision']??null)===$task['revision'];
+        $complete=$delivery['phase']==='ready' && $delivery['total']>0
+            && $delivery['completed']===$delivery['total'] && (!empty($delivery['artifact_ids']) || $verified);
+        $task['state']=$delivery['phase']==='needs_input'?'waiting':($complete?'delivered':'attention');
+        return $task;
+    }
+
     /** The originating turn is the task identity. A source task is a separate
      * authorization boundary, not another opportunity to charge its receipts. */
     public static function observe(array $root,string $entry,?array $child,array $journal,
         ?array $charges=null,?array $source=null,?array $delivery=null): array
     {
         $task=AgentTask::snapshot($root,$child);
-        if ($delivery!==null && $child===null) {
-            $task['delivery']=$delivery;
-            if ($task['state']==='answered') {
-                $complete=$delivery['phase']==='ready' && $delivery['total']>0 &&
-                    $delivery['completed']===$delivery['total'] && !empty($delivery['artifact_ids']);
-                $task['state']=$delivery['phase']==='needs_input'?'waiting':($complete?'delivered':'attention');
-            }
-        }
+        if ($delivery!==null) $task=self::withDelivery($task,$delivery);
         $task['entry']=$entry;
         $task['plan_version']=max($task['plan_version'],(int)($journal['plan_version']??1));
         $task+=array_intersect_key($journal,['cursor'=>true,'commands'=>true]);
