@@ -27,10 +27,12 @@ final class CreativeDelivery
         $prefs['_deliverables']=self::targets($content,$extended);
         if ($extended) {
             TaskRequirements::identify($prefs);
-            $policy=CreativeAccess::policy(TurnInput::fromEvents($content,null,''),false,false,'',false,extended:true);
-            // A request for advice, options or a draft is fulfilled without production.
+            $plain=CreativeAccess::unquoted($content);
+            $policy=CreativeAccess::policy(TurnInput::fromEvents($plain,null,''),false,false,'',false,extended:true);
+            // A title is data. A restriction on video does not waive proof
+            // for a requested poster. Only whole-order previews suppress it.
             $prefs['_requires_receipt']=!$policy->readOnly && !$policy->draftOnly
-                && !preg_match('/[?？]|方案|报价|估价|大纲|提纲|先看|先给|先聊|确认后|选定后|不要.{0,6}(?:生成|制作)|\b(?:price|draft|outline|advice|before approval)\b/iu',$content)
+                && !preg_match('/方案|报价|估价|大纲|提纲|先看|先聊|确认后|选定后|(?:不要|不必|别|暂不|先不)(?:再|直接)?(?:生成|制作)(?:任何)?(?:成品|文件|作品)?(?:[，,；;。！\s]|$)|\b(?:price|draft|outline|advice|before approval)\b/iu',$plain)
                 && (bool)array_filter($prefs['_deliverables'],static fn($item)=>$item['tool']!=='text');
         }
     }

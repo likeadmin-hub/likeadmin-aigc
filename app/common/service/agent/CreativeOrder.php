@@ -126,10 +126,24 @@ final class CreativeOrder
     private static function checklist(string $text): array
     {
         $items=[];
-        $text=preg_replace('/“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|《[^》]*》|\x60[^\x60]*\x60/u',' ',$text);
+        // Only the acceptance checklist understands these aliases. Keep
+        // order() and the spending citation tied to the original words.
+        $text=CreativeAccess::unquoted($text);
+        $text=preg_replace('/(?:设计|制作|做)(?:一套)?\h*VI\h*[，,]\h*(?:包括|包含|含)/iu','设计',$text);
+        $text=preg_replace('/(?<=Word|PPT)(?=\h*再(?:做|出|生成|制作))/iu','，',$text);
+        $text=preg_replace('/(?<=文档)(?=\h*再(?:做|出|生成|制作))/u','，',$text);
+        $text=str_replace(['请帮忙','带标题的','带有标题的','产品主图','商品主图','小红书笔记','推广语','口号','演讲稿'],
+            ['请帮我','','','产品图','商品图','小红书文案','宣传语','宣传语','脚本'],$text);
+        $text=preg_replace('/([一二两三四五六七八九十0-9]+)\h*(?:句|枚)(?=[^，。]{0,12}(?:文案|宣传语|广告语|标志|logo))/iu','$1条',$text);
         $carry=false;
         foreach (self::enumeration($text) as [$clause,$start]) {
             if ($start) $carry=false;
+            if (in_array('slides',array_column($items,'kind'),true)
+                && preg_match('/^(?:给(?:这份)?(?:文稿|ppt))?(?:配|配图|插入|添加)\h*[0-9一二两三四五六七八九十]+\h*张(?:配图|插画|插图|图片|图)(?!表)/iu',$clause)) {
+                // Illustrations inside the deck are quoted by the studio.
+                $carry=false;
+                continue;
+            }
             if (preg_match('/^(?:这两|两者|两份|所有|海报|主视觉|图片|视频|短片|宣传片|文案|标志|logo|封面|图文|the posters?|the videos?).{0,32}(?:共用|共享|(?:沿用|使用|要用|都用|用)(?:同一|相同|第一[张步]|上述)|保持一致|统一风格|share the same)/iu',$clause)) {
                 $carry=false;
                 continue;
@@ -138,9 +152,16 @@ final class CreativeOrder
                 $carry=false;
                 continue;
             }
-            $parts=preg_split('/(?:以及|、|并且|同时|还有|还要|\h+and\h+|(?:和|及|并)(?=[^，。]{0,14}(?:图|海报|主视觉|片|视频|音乐|配乐|试衣|文案|脚本|品牌名|封面|配音|文档|标志|logo|ppt|幻灯片|分镜)))/iu',$clause,-1,PREG_SPLIT_NO_EMPTY);
+            $parts=preg_split('/(?:以及|、|并且|同时|还有|还要|\h+and\h+|(?:和|及|并)(?=[^，。]{0,14}(?:图|海报|主视觉|片|视频|音乐|配乐|试衣|文案|脚本|品牌名|封面|配音|文档|word|标志|logo|ppt|幻灯片|分镜|宣传语|广告语|名片)))/iu',$clause,-1,PREG_SPLIT_NO_EMPTY);
             foreach ($parts as $i=>$part) {
                 $part=trim($part);
+                if ($part==='名片' && $carry) {
+                    $items[]=['kind'=>'business_card','tool'=>'aigc_image','label'=>'名片','count'=>1];
+                    continue;
+                }
+                $each=$carry && preg_match('/^分别(?:配|写|给)/u',$part) && end($items)['count']>1;
+                $part=preg_replace('/^(?:再发我|再出|给我(?=[一两二三四五六七八九十\d]+个品牌名)|(?:分别)?配(?=\h*[一两二三四五六七八九十\d]+条(?:文案|宣传语|广告语)))/u','制作',$part);
+                $part=preg_replace('/^(?:把|将).{1,36}?整理成(?=.{0,14}(?:word|ppt|文档|幻灯片))/iu','制作',$part);
                 if (preg_match('/^(?:请|再|但|也|先|并|我|还)*(?:不|别|无需|禁止|不要|取消|去掉|删掉|仅讨论|只讨论|假设|比如|例如|如果|是否|可以|怎么|如何|能否)|^(?:no|without|do not|if|can you|how)\b/iu',$part)) {
                     $carry=false;
                     continue;
@@ -174,7 +195,10 @@ final class CreativeOrder
                     $item=self::order('制作 '.$part);
                 }
                 $carry=$item!==null && $item['count']>0;
-                if ($carry) $items[]=$item;
+                if ($carry) {
+                    if ($each && $item['tool']==='text') $item['count']*=end($items)['count'];
+                    $items[]=$item;
+                }
             }
             if (count($items)>32) break;
         }
@@ -309,7 +333,7 @@ final class CreativeOrder
      * unrecognized or ambiguous title is insufficient to bind two jobs. */
     public static function imageKind(string $title): ?string
     {
-        $found=[];
+        $found=str_contains($title,'名片')?['business_card']:[];
         foreach (self::OUTPUTS as $kind=>[$tool,,$pattern]) {
             if ($tool==='aigc_image' && preg_match('/(?:'.$pattern.')/iu',$title)) $found[]=$kind;
         }

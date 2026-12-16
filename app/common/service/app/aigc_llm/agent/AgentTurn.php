@@ -199,7 +199,7 @@ final class AgentTurn
         $page=null;$image=null;
         if (preg_match_all('/(?:^|[，,。；;：:\s]|共|总计|合计|为|用|做|制作|生成|需要|一份|一套|改成|改为|做成|输出)\h*(\d{1,4})\h*[页頁](?!码|至|到|[—–~-])/u',$text,$m)&&count(array_unique($m[1]))===1
             &&!preg_match('/(?:第|[至到\-–—])\h+'.$m[1][0].'\h*页/u',$text)) $page=(int)$m[1][0];
-        if (preg_match_all('/(?:配图|插图|新生成|生成|配|添加|需要)\h*(\d{1,3})\h*张(?:配图|插图|图片|图)(?!表)|(?:配图|插图)\h*(\d{1,3})\h*张/u',$text,$n,PREG_SET_ORDER)) {
+        if (preg_match_all('/(?:配图|插图|新生成|生成|配|添加|需要)\h*(\d{1,3})\h*张(?:配图|插图|插画|图片|图)(?!表)|(?:配图|插图)\h*(\d{1,3})\h*张/u',$text,$n,PREG_SET_ORDER)) {
             $values=array_unique(array_map(static fn($v)=>(int)($v[2]??$v[1]),$n));
             if (count($values)===1) $image=reset($values);
         }
@@ -213,7 +213,8 @@ final class AgentTurn
 
     public static function deckLimits(string $text,int $pages,int $images): int
     {
-        if (preg_match('/(?:不配图|无配图|无需配图|不要配图|不需要配图|无图|纯文字|不要图片|不生成图片|只用文字和色块)/u',$text)) $images=0;
+        $text=\app\common\service\agent\CreativeAccess::unquoted($text);
+        if (preg_match('/(?:不配图|无配图|无需配图|不要配图|不需要配图|无图|纯文字|不要图片|不生成图片|只用文字和色块|(?:不要|不再|不用|无需|别|禁止)(?:再)?(?:新增|新生成|生成|添加)(?:任何|新的)?(?:配图|插画|图片|插图|新图))/u',$text)) $images=0;
         [$count,$pictures]=self::counts($text);
         if ($count!==null&&$count!==$pages) throw new InvalidArgumentException('请保持用户指定的页数，或说明配置冲突');
         if ($pictures!==null&&$pictures!==$images) throw new InvalidArgumentException('请保持用户指定的配图数量');
