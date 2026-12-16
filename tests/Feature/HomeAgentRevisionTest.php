@@ -109,7 +109,7 @@ CreativeDelivery::capture($plan,$brief);
 $ids=array_column($plan['_deliverables'],'target_id');
 checkRevision(count(array_unique($ids))===3,'outputs need stable identities');
 foreach (['把视频色调改成暖色，其他安排不变。','不要取消视频，片尾多停留一秒。','字幕改成“取消视频”。',
-    '是否取消视频？','如果时间不够，取消视频。','不要取消后续','“取消后面所有未完成的步骤”'] as $edit) {
+    '取消视频，保留视频和 PPT。','保留宣传片，取消视频。','是否取消视频？','如果时间不够，取消视频。','不要取消后续','“取消后面所有未完成的步骤”'] as $edit) {
     $copy=$plan;
     CreativeDelivery::amend($copy,$brief,$edit);
     checkRevision($copy===$plan,'unrelated goal removed: '.$edit);
@@ -134,6 +134,14 @@ CreativeDelivery::revise($copy,$tail,$revised);
 checkRevision(array_column($copy['_deliverables'],'kind')===['poster','document','slides']
     && $copy['_deliverables'][2]['target_id']===$ids[2],'replacement lost its target or rewrote the next one');
 denyRevision(fn()=>PlanRevision::apply($tail,$brief.'不要'.$switch,$choice,['document']));
+foreach (['第三步换成 Word 通知','把第三步换成 Word 通知','把幻灯片改成 Word 通知','把视频色调改成 Word 通知'] as $wrong) {
+    denyRevision(fn()=>PlanRevision::apply($tail,$brief.$wrong,['replace'=>$wrong]+$choice,['document']));
+}
+foreach (['剩下的先全部取消，保留 PPT。','海报不用做了，后面的也停。','取消后续，保留视频。'] as $wrong) {
+    denyRevision(fn()=>PlanRevision::apply($tail,$brief.$wrong,['action'=>'reply','replace'=>$wrong],[]));
+}
+$swap='把视频换成 Word 通知';
+checkRevision(PlanRevision::apply($tail,$brief.$swap,['replace'=>$swap]+$choice,['document'])['active']['tool_code']==='document','named swap lost');
 $edit='取消视频，保留最后的招商 PPT。';
 $copy=$plan;
 CreativeDelivery::amend($copy,$brief,$edit);

@@ -33,6 +33,12 @@ final class CreativeOrder
         return compact('tool','label');
     }
 
+    /** Keep clauses use the same nouns as explicit removals. */
+    public static function mentions(string $text,string $kind): bool
+    {
+        return isset(self::OUTPUTS[$kind]) && (bool)preg_match('/(?:'.self::OUTPUTS[$kind][2].')/iu',$text);
+    }
+
     /** Match an entire object in a user edit. This is never a grant. */
     public static function namedOutput(string $noun): ?string
     {

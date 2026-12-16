@@ -72,7 +72,7 @@ final class CreativeDelivery
         if (AgentPilot::orchestrated($prefs)) {
             $prefs['_deliverables']??=self::targets($content,true);
             $state=$prefs['_sequence']??[];
-            if (!empty($state['active']) && !empty($state['extended']) && PlanRevision::stopsAll($edit)) {
+            if (!empty($state['active']) && !empty($state['extended']) && PlanRevision::stopsAll($edit,$state)) {
                 $next=PlanRevision::stop($state,$edit);
                 self::revise($prefs,$state,$next);
                 $prefs['_sequence']=$next;
