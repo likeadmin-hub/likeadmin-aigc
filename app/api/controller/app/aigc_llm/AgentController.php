@@ -55,7 +55,16 @@ class AgentController extends BaseApiController
             \think\facade\Log::error('Home Agent API: '.get_class($e).$diagnostic);return $this->fail('Agent 暂不可用，请检查服务部署后重试');
         }
     }
-    public function sessions(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\AigcLlmService::sessionLists($t,$u));}
+    public function sessions()
+    {
+        return $this->handle(function ($t, $u) {
+            $params = $this->request->get();
+            if (($params['view'] ?? '') === 'recent') {
+                return \app\common\service\app\aigc_llm\agent\AgentSessionHistory::page($t, $u, $params);
+            }
+            return \app\common\service\app\aigc_llm\AigcLlmService::sessionLists($t, $u);
+        });
+    }
     public function messages(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\AigcLlmService::messageLists($t,$u,(int)$this->request->get('session_id',0)));}
     public function renameSession(){return $this->handle(function($t,$u){\app\common\service\app\aigc_llm\AigcLlmService::renameSession($t,$u,(int)$this->request->post('session_id',0),(string)$this->request->post('title',''));return [];});}
     public function deleteSession(){return $this->handle(function($t,$u){
