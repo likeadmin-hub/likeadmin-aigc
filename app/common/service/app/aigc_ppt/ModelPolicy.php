@@ -2,7 +2,8 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_ppt;
 
-use app\common\service\app\AppDisplayConfigService;
+use app\common\service\app\{AppAccessService, AppDisplayConfigService};
+use app\common\service\app\aigc_llm\agent\AgentComposerSettings;
 use app\common\service\power\{MarketTextModelRuntimeService as Text, MarketImageModelRuntimeService as Image, MarketCatalogReadScope};
 use InvalidArgumentException;
 use think\facade\Db;
@@ -10,7 +11,7 @@ use think\facade\Db;
 /** Market identities are always looked up in the effective tenant's catalogue. */
 final class ModelPolicy
 {
-    public const ROLES = ['agent'=>'主 Agent','image'=>'默认生图','writing'=>'文案与大纲','layout'=>'版式设计','cover'=>'封面生图','edit'=>'参考图与改图','document'=>'资料识别','vision'=>'视觉审稿'];
+    public const ROLES = ['agent'=>'PPT 制作','image'=>'默认生图','writing'=>'文案与大纲','layout'=>'版式设计','cover'=>'封面生图','edit'=>'参考图与改图','document'=>'资料识别','vision'=>'视觉审稿'];
     public const FOLLOW = ['writing'=>'agent','layout'=>'agent','cover'=>'image'];
     public const IMAGES = ['image','cover','edit'];
     private const REQUIRED = ['agent','writing','layout'];
@@ -54,7 +55,7 @@ final class ModelPolicy
             + json_decode($latest['settings']??'{}',true) + ['max_new_images'=>5,'max_user_points'=>1000,'review_rounds'=>1,'review_seconds'=>300,'roles'=>[]];
     }
 
-    private static function validate(array $input): array
+    private static function validate(int $tenant,array $input): array
     {
         $result = [];
         $input+=['review_rounds'=>1,'review_seconds'=>300];
@@ -73,12 +74,21 @@ final class ModelPolicy
                 if ((!is_int($id)&&!is_string($id)) || !preg_match('/^(?:[1-9][0-9]{0,17})?$/D',(string)$id)) throw new InvalidArgumentException('模型标识无效');
                 $row[$field]=(string)$id;
             }
+            if (array_key_exists('follow_dialog',$value)) {
+                if ($key!=='agent'||!in_array($value['follow_dialog'],[true,false,1,0,'1','0'],true))
+                    throw new InvalidArgumentException('请选择有效的 PPT 制作模型来源');
+                if ($value['follow_dialog']) {
+                    if ($tenant<=0) throw new InvalidArgumentException('仅租户可跟随 Agent 对话模型');
+                    if ($row['model']!==''||$row['sku']!=='') throw new InvalidArgumentException('跟随 Agent 对话模型时不能同时指定制作模型');
+                    $row['follow_dialog']=true;
+                }
+            }
             $result['roles'][$key]=$row;
         }
         return $result;
     }
 
-    public static function compile(array $platform,array $local,array $catalog,bool $tenant): array
+    public static function compile(array $platform,array $local,array $catalog,bool $tenant,?array $dialog=null): array
     {
         $resolved=$issues=[];
         foreach (self::ROLES as $key=>$label) {
@@ -89,7 +99,15 @@ final class ModelPolicy
             $source='fixed';
             $model=$r['model']??'';
             $sku=$r['sku']??'';
-            if ($model==='') {
+            if ($tenant && $key==='agent' && !empty($r['follow_dialog'])) {
+                // A missing or incompatible default must not fall back to the platform model.
+                if (empty($dialog['id'])) {
+                    $issues[$key]=$dialog['reason']??'Agent 对话模型不可用';
+                    continue;
+                }
+                $source='dialog';
+                $model=$dialog['id'];
+            } elseif ($model==='') {
                 $parent=self::FOLLOW[$key]??null;
                 if ($tenant && !empty($p['model'])) {
                     $source='platform'; $model=$p['model']; $sku=$p['sku']??'';
@@ -129,10 +147,53 @@ final class ModelPolicy
         return null;
     }
 
+    /** Use the same server default as a new turn, without any user preference or client model ID. */
+    private static function dialogModel(int $tenant,array $catalog): array
+    {
+        $none=['id'=>'','name'=>''];
+        if (!AppAccessService::tenantCanUse($tenant,'aigc_llm',false))
+            return $none+['reason'=>'AIGC 对话未启用或未上架'];
+        try {
+            [, $resolved]=AgentComposerSettings::resolveTextModel($tenant);
+        } catch (InvalidArgumentException) {
+            return $none+['reason'=>'Agent 对话模型不可用，请检查 AIGC 对话基础配置'];
+        }
+        $id=(string)($resolved['market_product_id']??'');
+        $model=self::match($catalog['agent'],$id,'');
+        if (!$model) return $none+['reason'=>'Agent 对话模型不支持 PPT 所需的工具调用，请指定其他制作模型'];
+        foreach (['input','output'] as $side) {
+            $price=$model[$side];
+            if ((int)($price['sku_id']??0)<=0 || $price['sku_id']!==($resolved[$side]['sku_id']??null)
+                || ($price['usage_unit_size']??0)<=0 || ($price['platform_price']??-1)<0 || ($price['tenant_price']??-1)<0)
+                return $none+['reason'=>'Agent 对话模型的计费规格不可用'];
+        }
+        return ['id'=>$id,'name'=>$model['name'],'reason'=>''];
+    }
+
+    /** Share one market snapshot between Agent and slides. Never cache across a quote and its confirmation. */
+    private static function snapshot(int $tenant,array $local,?array $catalog,bool $admin): array
+    {
+        return MarketCatalogReadScope::run(static function()use($tenant,$local,$catalog,$admin){
+            $platform=$tenant?self::current(0):$local;
+            $catalog??=self::catalog($tenant);
+            $dialog=$tenant && ($admin || !empty($local['roles']['agent']['follow_dialog']))
+                ? self::dialogModel($tenant,$catalog) : null;
+            $policy=self::compile($platform,$local,$catalog,$tenant>0,$dialog);
+            if (!$admin) return $policy;
+            return ['options'=>$catalog,'effective'=>$policy['models'],'issues'=>$policy['issues'],
+                'platform'=>$tenant?$platform['roles']:[]]+($dialog?['dialog_model'=>$dialog]:[]);
+        });
+    }
+
+    public static function adminModels(int $tenant): array
+    {
+        return self::snapshot($tenant,self::current($tenant),null,true);
+    }
+
     public static function resolve(int $tenant,?array $draft=null,?array $catalog=null): array
     {
-        $local=$draft===null ? self::current($tenant) : self::validate($draft);
-        return self::compile($tenant?self::current(0):$local,$local,$catalog??self::catalog($tenant),$tenant>0);
+        $local=$draft===null ? self::current($tenant) : self::validate($tenant,$draft);
+        return self::snapshot($tenant,$local,$catalog,false);
     }
 
     public static function detail(int $tenant): array
@@ -143,8 +204,8 @@ final class ModelPolicy
 
     public static function save(int $tenant,int $admin,array $data): array
     {
-        $next=self::validate($data);
-        $effective=self::resolve($tenant,$data);
+        $next=self::validate($tenant,$data);
+        $effective=self::snapshot($tenant,$next,null,false);
         if ($next['status'] && $effective['issues']) throw new InvalidArgumentException(implode('。',$effective['issues']));
         return Db::transaction(static function () use($tenant,$admin,$data,$next){
             $q=Db::name('aigc_ppt_config')->where('tenant_id',$tenant);

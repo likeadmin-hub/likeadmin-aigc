@@ -32,6 +32,16 @@
         "component": "apps/aigc_llm/skill-config"
       },
       {
+        "source_menu_key": "aigc_llm_tools",
+        "type": "C",
+        "name": "工具管理",
+        "icon": "el-icon-Grid",
+        "sort": 30,
+        "perms": "app.aigc_llm.config/detail",
+        "paths": "tools",
+        "component": "apps/aigc_llm/tools"
+      },
+      {
         "source_menu_key": "aigc_llm_session",
         "type": "C",
         "name": "会话记录",

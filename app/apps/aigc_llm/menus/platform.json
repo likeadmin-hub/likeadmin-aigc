@@ -17,7 +17,18 @@
         "name": "基础配置",
         "perms": "app.aigc_llm.config/detail",
         "paths": "config",
-        "component": "apps/aigc_llm/config"
+        "component": "apps/aigc_llm/config",
+        "sort": 50
+      },
+      {
+        "source_menu_key": "aigc_llm_platform_tools",
+        "type": "C",
+        "name": "工具管理",
+        "icon": "el-icon-Grid",
+        "sort": 30,
+        "perms": "app.aigc_llm.config/detail",
+        "paths": "tools",
+        "component": "apps/aigc_llm/tools"
       },
       {
         "source_menu_key": "aigc_llm_platform_tenant_usage",

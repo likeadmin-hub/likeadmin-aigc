@@ -4,7 +4,7 @@
     "app_code": "aigc_ppt",
     "source": "app",
     "type": "M",
-    "name": "AI PPT 工作室",
+    "name": "AI 幻灯片",
     "icon": "el-icon-Document",
     "sort": 94,
     "perms": "",

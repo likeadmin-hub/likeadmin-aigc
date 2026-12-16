@@ -59,7 +59,7 @@ class AigcLlmService
         $configJson = array_merge((array)($current['config_json'] ?? []), self::normalizeJson($params['config_json'] ?? []));
         $agentModel=trim((string)($configJson['agent_text_model']??''));
         if($agentModel!=='' && $agentModel!==(string)($current['config_json']['agent_text_model']??'')){
-            try{MarketTextModelRuntimeService::resolveAgentModel($tenantId,$agentModel);}catch(\Exception $e){throw new \InvalidArgumentException('请选择可用的 Agent 文本模型：'.$e->getMessage());}
+            try{MarketTextModelRuntimeService::resolveAgentModel($tenantId,$agentModel);}catch(\Exception $e){throw new \InvalidArgumentException('请选择可用的 Agent 对话模型：'.$e->getMessage());}
         }
         $skills = \app\common\service\app\aigc_llm\agent\AgentSkillConfigService::apply($tenantId, $params);
         AppDisplayConfigService::saveFromConfigPayload($tenantId, self::APP_CODE, $params);

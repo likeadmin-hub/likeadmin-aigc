@@ -323,6 +323,15 @@ class AppDisplayConfigService
         if (!isset($params['display_config']) || !is_array($params['display_config'])) {
             return;
         }
+        // Slides have no standalone card. Only an explicit recovery can change a legacy hidden record.
+        if ($appCode === 'aigc_ppt') {
+            if ($tenantId > 0 && array_keys($params['display_config']) === ['status']
+                && in_array($params['display_config']['status'], [1, '1'], true)) {
+                TenantAppConfig::where(['tenant_id' => $tenantId, 'app_code' => $appCode, 'status' => 0])
+                    ->update(['status' => 1, 'update_time' => time()]);
+            }
+            return;
+        }
         self::save($tenantId, $appCode, $params['display_config']);
     }
 

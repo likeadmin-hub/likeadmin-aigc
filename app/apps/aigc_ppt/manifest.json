@@ -1,9 +1,9 @@
 {
   "code": "aigc_ppt",
-  "name": "AI PPT 工作室",
+  "name": "AI 幻灯片",
   "version": "2.0.1",
   "require_core": ">=1.0.0",
-  "description": "对话生成演示文稿，在线编辑并导出可编辑的 PowerPoint。",
+  "description": "Agent 创作工具，支持生成、导入、编辑和导出 PowerPoint 演示文稿。",
   "changelog": "支持从首页会话确认并继续编辑同一份文稿。隔离可选审稿环境，改善创作失败提示。",
   "icon": "resource/image/common/menu_generator.png",
   "category": "aigc",
@@ -22,7 +22,7 @@
     {
       "terminal": "tenant",
       "entry_key": "aigc_ppt_tenant",
-      "name": "AI PPT 工作室",
+      "name": "AI 幻灯片",
       "path": "/admin/aigc-ppt/detail",
       "icon": "el-icon-Document",
       "sort": 94,
@@ -31,7 +31,7 @@
     {
       "terminal": "platform",
       "entry_key": "aigc_ppt_platform",
-      "name": "AI PPT 工作室",
+      "name": "AI 幻灯片",
       "path": "/platform/aigc-ppt/detail",
       "icon": "el-icon-Document",
       "sort": 94,
@@ -40,7 +40,7 @@
     {
       "terminal": "pc",
       "entry_key": "aigc_ppt",
-      "name": "AI PPT 工作室",
+      "name": "AI 幻灯片",
       "path": "/app/aigc_ppt",
       "icon": "resource/image/common/menu_generator.png",
       "sort": 94,

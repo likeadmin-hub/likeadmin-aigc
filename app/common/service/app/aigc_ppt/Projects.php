@@ -126,7 +126,7 @@ final class Projects
     public static function quote(int $t,int $u,array $input,bool $check=false): array
     {
         $p=ModelPolicy::resolve($t);
-        if (!$p['status']||!isset($p['models']['agent'],$p['models']['writing'],$p['models']['layout'])) throw new InvalidArgumentException('请先在创作配置中设置可用的 Agent、文案和版式模型');
+        if (!$p['status']||!isset($p['models']['agent'],$p['models']['writing'],$p['models']['layout'])) throw new InvalidArgumentException('请先在创作配置中设置可用的 PPT 制作、文案和版式模型');
         $pages=(int)($input['pages']??min(6,$p['max_pages']));
         $images=(int)($input['images']??0);
         if ($images>$pages||$pages<1||$pages>$p['max_pages']||$images<0||$images>$p['max_new_images']||($images&&!isset($p['models']['image']))) throw new InvalidArgumentException('页数或生图数量超出限制');

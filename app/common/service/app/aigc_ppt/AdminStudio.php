@@ -21,7 +21,7 @@ trait AdminStudio
         } catch (\InvalidArgumentException $e) {
             return $this->fail($e->getMessage());
         } catch (\Throwable $e) {
-            return $this->fail('工作室数据暂不可用，请检查安装和算力市场配置');
+            return $this->fail('AI 幻灯片数据暂不可用，请检查安装和算力市场配置');
         }
     }
 
@@ -32,12 +32,7 @@ trait AdminStudio
 
     public function models()
     {
-        return $this->respond('models',static function($t){
-            $catalog=ModelPolicy::catalog($t);
-            $policy=ModelPolicy::resolve($t,null,$catalog);
-            return ['options'=>$catalog,'effective'=>$policy['models'],'issues'=>$policy['issues'],
-                'platform'=>$t?ModelPolicy::current(0)['roles']:[]];
-        },['detail']);
+        return $this->respond('models',static fn($t)=>ModelPolicy::adminModels($t),['detail']);
     }
 
     public function preview()
