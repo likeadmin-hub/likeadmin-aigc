@@ -80,7 +80,8 @@ return static function(Closure $fixture,Closure $work): void {
             && !empty($images[0]['preview']) && !str_contains(Store::encode($images),'file_id'),
             'Expected project and generated image in order '.Store::encode([$view['error'],$view['reply'],array_column($images,'id')]));
         $quote=static fn()=>Deck::dispatch(1,1,['agent_run_id'=>$id],false);
-        check(!empty($quote()['quote_id']),'Mixed sources could not be quoted');
+        $offer=$quote();
+        check(!empty($offer['quote_id']) && $offer['images']===0 && $offer['pages']===4,'Mixed sources or duplicate artwork on quote');
         $swapped=$p;
         $swapped['_ppt_options']['project_sources']=array_reverse($p['_ppt_options']['project_sources']);
         Store::table('run')->where('id',$id)->update(['preferences'=>Store::encode($swapped)]);

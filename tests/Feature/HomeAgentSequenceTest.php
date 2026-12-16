@@ -54,12 +54,13 @@ namespace app\common\service\power {
   public static function textOptions(int $t): array {
    // Preserve the locally configured role ids. Model transport remains entirely fake.
    $options=[];
+   $rates=['usage_unit_size'=>1000000,'platform_price'=>1,'tenant_price'=>2];
    foreach ([0,$t] as $tenant) {
     $settings=\app\common\service\app\aigc_ppt\ModelPolicy::current($tenant);
     foreach ($settings['roles'] as $role) {
      foreach (['model','backup'] as $key) {
       if (!$id=($role[$key]??'')) continue;
-      $options[$id]=['market_product_id'=>(int)$id,'model_code'=>'fixture','name'=>'Fixture','input'=>[],'output'=>[],
+      $options[$id]=['market_product_id'=>(int)$id,'model_code'=>'fixture','name'=>'Fixture','input'=>$rates,'output'=>$rates,
        'protocol'=>'openai_chat','supports_vision'=>false];
      }
     }
