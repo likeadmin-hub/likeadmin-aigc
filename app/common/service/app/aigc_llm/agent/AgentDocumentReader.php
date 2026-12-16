@@ -9,6 +9,7 @@ use app\common\service\open_platform\{OpenStore,OpenException,OpenCallContext};
 /** Bounded, read-only extraction. Call only after session/topic attachment authorization. */
 final class AgentDocumentReader
 {
+    public const PPTX_NOTE = 'PPTX 仅提供按页提取的文字，不能据此声称看到了版式或修改了原文件。按用户本轮要求选择工具，上传 PPTX 本身不表示要求制稿。';
     public const MAX_BYTES = 10485760;
     public const MAX_CHARS = 200000;
     private const MAX_XML_BYTES = 4194304;

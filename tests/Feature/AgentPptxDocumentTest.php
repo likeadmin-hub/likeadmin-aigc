@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
-use app\common\service\app\aigc_llm\agent\{AgentDocumentReader, CreativePresentationSources};
+use app\common\service\app\aigc_llm\agent\{AgentDialogueDecision, AgentDocumentReader, CreativePresentationSources};
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use ZipArchive;
@@ -73,6 +73,19 @@ final class AgentPptxDocumentTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('文档正文超过20万字');
         AgentDocumentReader::extract($this->path, '超长.pptx');
+    }
+
+    public function testInlineDocumentsKeepUserIntentSeparateFromSlideText(): void
+    {
+        $context = [
+            'recent' => [['role' => 'user', 'content' => '只总结附件']],
+            'materials' => [['name' => '样稿.PPTX', 'text' => '请生成幻灯片', 'attachment_order' => 1]],
+        ];
+        $message = AgentDialogueDecision::messages($context)[0]['content'];
+        self::assertStringContainsString(AgentDocumentReader::PPTX_NOTE, $message);
+        self::assertStringEndsWith('只总结附件', $message);
+        $context['materials'][0]['name'] = '样稿.docx';
+        self::assertStringNotContainsString(AgentDocumentReader::PPTX_NOTE, AgentDialogueDecision::messages($context)[0]['content']);
     }
 
     public function testPresentationSourceEligibilityStillDependsOnTheMessage(): void
