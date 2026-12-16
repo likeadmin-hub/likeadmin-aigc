@@ -43,6 +43,27 @@ $meter=priceCap(1);
 $meter['quote']['snapshot']['quote']['market_snapshot']['billing_meter']=['unit'=>'token'];
 foreach ([priceCap(5,'reserved','output_second'),priceCap(3,'actual_usage'),$meter,[]] as $bad)
     rejectCap(fn()=>Budget::fixed($bad),'无法确定');
+// Spoken constraints and turn permissions share one admission decision.
+foreach ([
+    '这次最多只能花 1 算力','这次只能用1算力','我只有 1 算力','预算不要超过1算力',
+    '这次只能花 1 点算力','本轮就给你 1 算力','总共只能扣 1 算力','这单算力不能超过1',
+    '算力上限 1，做一张海报','最多不要超过一点算力','算力不能超过1点','預算不要超過１點算力',
+    '控制在 1 算力以内','1 算力封顶','only spend 1 credit',
+] as $constraint) {
+    $brief='请生成一张开业海报，'.$constraint.'。';
+    $p=['_task_mode'=>'pilot','_decision_version'=>18,'mode'=>'auto'];
+    Budget::capture($p,$brief,10);
+    checkCap(Budget::textLimit($p)===1.0 && $p['mode']==='ask','limit not applied '.$constraint);
+    $input=\app\common\service\agent\TurnInput::fromEvents($brief,null,'');
+    $policy=\app\common\service\agent\CreativeAccess::policy($input,true,false,'',false,extended:true);
+    checkCap(!$policy->authorized('请生成一张开业海报','aigc_image'),'partial permission '.$constraint);
+}
+foreach (['这次0算力，能不能做这份方案？','这次请不要扣费。','这次 ０ 算力。','请生成一张海报，本轮零算力。'] as $constraint)
+    rejectCap(fn()=>Budget::instruction($constraint),'文字推理');
+foreach (['印上“最多只能花 1 算力”，营销预算 100 元。','海报写「这次请不要扣费」。','做一张优惠券海报，最高优惠 3 元。','用深青色背景。','这次制作视频需要多少算力？'] as $copy)
+    checkCap(Budget::instruction($copy)===null,'content treated as grant '.$copy);
+checkCap(Budget::instruction('算力上限 3.5，另外最多只能花 2.21 算力。')===2.21,'multiple constraints');
+rejectCap(fn()=>Budget::instruction('本次最多花 2 到 4 算力。'),'请明确');
 $legacy=['_task_mode'=>'pilot','_decision_version'=>17];
 rejectCap(fn()=>Budget::capture($legacy,'hello',2),'不支持');
 $preview=['_pilot_limit'=>3,'_task_mode'=>'pilot','_decision_version'=>18];
@@ -60,6 +81,23 @@ try {
     rejectCap(fn()=>Engine::submit(1,1,['content'=>'文字也不要扣费，做一个提纲。']+$submit),'文字推理');
     rejectCap(fn()=>Engine::submit(1,1,['pilot_limit'=>3]+$submit),'单一');
     checkCap(!S::owner('run',1,1)->where('request_id',$submit['request_id'])->count(),'blocked before admission');
+    // Stop at local plan admission. No worker, upstream transport or paid
+    // capability is invoked even if a regression were to allow confirmation.
+    foreach (['最多只能花 1 算力','只能用1算力','预算不要超过1算力','算力上限 1'] as $constraint) {
+        $input=['request_id'=>'cap-guard-'.bin2hex(random_bytes(9)),'task_limit'=>10,
+            'preferences'=>['mode'=>'auto']+$submit['preferences'],'content'=>'请生成一张开业海报，'.$constraint.'。']+$submit;
+        $rid=Engine::submit(1,1,$input)['id'];
+        $fake=priceCap(3);
+        S::table('step')->insert(['tenant_id'=>1,'user_id'=>1,'run_id'=>$rid,'title'=>'海报','tool_code'=>'aigc_image',
+            'prepared'=>S::encode($fake),'status'=>'proposed','task_id'=>0,'result'=>'','error'=>'',
+            'step_key'=>hash('sha256','cap-guard-'.$rid),'create_time'=>time(),'update_time'=>time()]);
+        $approval=hash('sha256','test-confirm-'.$rid);
+        S::table('run')->where('id',$rid)->update(['status'=>'awaiting_confirmation','approval_hash'=>$approval]);
+        $guard=Engine::detail(1,1,$rid);
+        checkCap(!$guard['can_confirm'] && (float)$guard['task_limit']===1.0 && $guard['task_limit_issue']==='insufficient','spoken limit on quote');
+        rejectCap(fn()=>Engine::confirm(1,1,$rid,$approval),'超过本轮');
+        checkCap(S::run(1,1,$rid)['status']==='awaiting_confirmation' && !S::table('step')->where('run_id',$rid)->value('task_id'),'entered queue');
+    }
     $out=Engine::submit(1,1,$submit);
     $id=(int)$out['id'];
     checkCap($out['task_limit']===4.2&&(int)Engine::submit(1,1,$submit)['id']===$id,'effective limit and idempotency');

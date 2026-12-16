@@ -1847,8 +1847,8 @@ final class AgentExecutionService
             // Automated turns and changes in available funds since confirmation
             // must also fail before the irreversible submission boundary.
             try {
-                CreativeProjectHistory::recheck($run);
-                AgentPlanService::assertAffordable($run,[$saved]);
+                CreativeProjectHistory::recheck($current);
+                AgentPlanService::assertAffordable($current,[$saved]);
             }
             catch (\InvalidArgumentException $e) {
                 $query->update(['status'=>'failed','error'=>$e->getMessage(),'update_time'=>time()]);

@@ -92,7 +92,10 @@ final class AgentTextAdmission
             if (!$current||empty($run['lease_token'])||$run['lease_token']!==$current['lease_token']||$current['cancel_requested'])
                 throw new \InvalidArgumentException('执行状态已变化');
             $ledger=TaskCharges::read($t,$u,['aigc_llm_agent_run'=>[$run['id']]]);
-            $remaining=CreativeBudget::remaining($current,$prefs,$ledger);
+            $locked=AgentStore::json($current['preferences']);
+            if (CreativeBudget::textLimit($locked)!==CreativeBudget::textLimit($prefs))
+                throw new \InvalidArgumentException('本轮算力上限已变更，未继续提交。');
+            $remaining=CreativeBudget::remaining($current,$locked,$ledger);
             $count=AgentStore::owner('event',$t,$u)->where(['run_id'=>$run['id'],'event_type'=>'task.reserved'])->count();
             // A prior lease may have stopped after handoff but before the receipt became visible.
             if ($count!==$ledger['calls']) throw new \InvalidArgumentException('上一次调用结果待核对');
