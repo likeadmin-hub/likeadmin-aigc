@@ -60,7 +60,8 @@ do
     php "tests/Feature/HomeAgent${test}Test.php" v18
 done
 php tests/Feature/HomeAgentNativeSequenceTest.php creative
-for test in Orchestration SkillBook Sequence CreativeProjects ConfigRead CreativeBudget CreativeEstimate ImageReference MediaEvidence
+for test in Orchestration SkillBook Sequence CreativeProjects ConfigRead CreativeBudget CreativeEstimate ImageReference MediaEvidence \
+    Revision RequestVariants MixedDelivery VideoOptions RunHistory
 do
     php "tests/Feature/HomeAgent${test}Test.php"
 done
@@ -69,6 +70,9 @@ php tests/aigc-ppt/agent-source-layout.php
 php tests/aigc-ppt/agent-turn.php
 ```
 
+- `Revision` 和 `RequestVariants` 检查改稿范围、独立依赖、版本、项目原件和数量。对照旧任务、含糊的请求和明确停止。原生及兼容路径使用相同的交付条件。
+- `MixedDelivery` 分别核对有完整回执、缺件、重复文件、无效文件、过期修订和未结费用。`VideoOptions` 覆盖受限步骤换规格后重新核价与确认。
+- `RunHistory` 对照 30 条摘要和详情，检查含附件的查询次数、分页间新增消息、旧文稿来源、作品归属和隔离。用测试产生的 SQL 次数判断是否逐条查库，耗时仅作本机对照。
 - `OriginalScenarios` 对照九个入口。首轮建议、无素材追问、可确认提案、待核对和已交付分别断言。固定模型响应只能验证执行边界。
 - `Sequence` 同时运行项目与品牌旅程。核对标志到海报的引用、两条独立文案、只重试失败视频、退款未明时拦截、过期凭据、跨工具文稿来源顺序。
 - `CreativeBudget` 检查禁止推理、单次限额、部分结算和多个报价的总额。已压线、价格无可靠上界和报价变更均需在新提交前处理。

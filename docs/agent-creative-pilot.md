@@ -37,6 +37,26 @@
 - 入口提交 `creative_project_id`、`creative_project_version` 和有序的 `creative_work_ids`。文稿参数内以 `presentation_options.project_work_ids` 指定项目资料。结合其他附件检查总数与所有权。客户端可用项目的 `resolve` 操作重读选择。无权、删除、版本失效或名称歧义时不得换成另一份原稿。
 - 同一项目明确引用指定版本做文稿时，按真实选择日期、名称和品牌版本查找。新提案保留作品编号、步骤和品牌版本。旧审批不会转移。普通图片改稿只使用可核实的原图。对于没有文字层的图片，精确修改要求应提示补充可编辑文件或确认重绘差异和费用。
 
+## 要求、改稿与核验
+
+新受理的试点运行在原偏好中写入 `_requirements_version=1`。它与决策版本 18 分开。读取历史时不补写标记，不替换旧的确认凭证。以下字段可选。
+
+- `task.opened`、`guide.applied`、`sequence.revised` 和 `requirements.resumed` 的 `requirements` 记录 `revision`、`requires_receipt` 和 `items`。每项含运行内编号 `target_id`、`kind`、`tool` 和 `count`。查看具体变更要关联同一运行的补充要求和步骤事件。编号不代表作品、价格或权限。
+- `guide` 随当前快照发送 `guide_stage` 和 `guide_version`。同一条已接收的请求可按原编号重试。新请求不能作用于已经切换的阶段或版本。变更本轮算力上限需要先停止并核对本轮费用。
+- 只撤销可唯一定位且尚未交付的项目。独立后续步骤保留。依赖被撤销成果时进入 `needs_input`，等用户选择替代来源。仅在用户明确要求停止全部剩余步骤时终止整段计划。显式续做仍要重新检查来源、预算和许可。
+- 恢复点和确认凭据要绑定当时的任务要求、计划、选用的模型、技能及项目资料版本。临时预览地址刷新和验收勾选不改变要求。提交前再次核对当前可用性与报价。
+- 先核对费用，再比较每项的 `count` 和 `received`。PPT 已验收且其他成品不足时保留 `verified_revision`，整单返回 `task.state=attention`，`task.delivery.phase=incomplete`，`missing` 列出差额。补做入口仅准备新草稿，原单的确认不会转移。
+
+## PC 对话的可选请求
+
+| 操作 | 参数和回执 |
+| --- | --- |
+| 指定上一轮方向 | `submit.skill_continuation` 可传 `source_run`、`version`、`direction` 构成的对象。会话锁内按原话重新识别，匹配已展示的三项后才沿用。传 `off` 本轮跳过。省略时兼容原请求。检查项按 `skill.stage` 分为方案与作品，已变化的证据须再核对 |
+| 查看原图 | 待确认的文稿可返回 `project_sources[].preview`。仅在当前权限有效时生成预览。若 `sources_unavailable` 为真，应重新选择原件 |
+| 调整视频 | 在可编辑且受限的步骤上，以 `planEditor` 的 `video_offset=0` 开始。按 `video_options.next` 翻页，直到为空。每页最多核价六个候选，当前页可能没有合规项。按原方案的 `approval_hash` 向 `editPlan` 仅传一项改动 `changes.video_option`，值取候选返回的 `token`。服务端按当前目录和剩余额度核价，再由用户重新确认 |
+| 阅读长对话 | `runs` 使用 `session_id`、`view=summary`、`with_messages=1`。每次最多返回 30 条 `items`、对应的 `messages` 及 `next_before_id`。下一页传 `before_id`。无 `view` 时仍返回详情数组。摘要只用于展示，执行和确认必须读取详情。按需以 `artifacts.run_id` 读取作品 |
+| 打开旧文稿 | `runs` 使用 `view=book_source`、`session_id` 和 `book_id`。核对工作区、文稿归属和原始运行，仅定位原对话中的一对消息。保留当前窗口中的活动任务和审批状态 |
+
 ## 集成验证和回退
 
 按[回归步骤](../tests/agent-v2/README.md#版本-18-的本地验收)核对新旧版本。录制上游响应、离线传输、浏览器回执回放与真实账单应分项记录。真实回归先明确试点用户、费用上限和可提交的类型。不得把模拟视频、UI 占位图或已登记但打不开的文件计作真实交付。
