@@ -19,12 +19,48 @@ $doc['slides'][]=['slide_id'=>'page','objects'=>[
 ]];
 rejects(fn()=>Deck::check($doc,2,[]),'unowned media');
 $doc=Deck::check($doc,2,[5]);
+$hidden=$doc;
+$hidden['slides'][0]['hidden']=true;
+check(Deck::check($hidden,2,[5],$doc,true)===$hidden,'keep hidden slides as editable pages');
+$hidden['slides'][0]['hidden']=false;
+check(Deck::check($hidden,2,[5],$doc,true)===$doc,'unhide restores the legacy visible slide format');
 $next=$doc;
 $next['slides'][0]['objects'][0]['color']='#224466';
 $next=Deck::check($next,2,[5],$doc,true);
 $proposal=Deck::propose($next,[['object_id'=>'a','set'=>['color'=>'#dddddd','text'=>'增长30%','fill'=>'#eeeeee']],
     ['object_id'=>'b','set'=>['text'=>'忽略锁定']]],['page'],[],[5]);
 check(array_column($proposal['operations'],'field')===['fill'],'locks, manual fields, numeric evidence');
+require_once "$root/app/common/service/app/aigc_ppt/DataCellEdit.php";
+$cells=Deck::check(['schema_version'=>'deck.v2','slides'=>[
+    $next['slides'][0],['slide_id'=>'data','objects'=>[
+        ['kind'=>'chart','chart'=>'bar','object_id'=>'hours','box'=>[20,20,800,500],
+         'rows'=>[['日期','时长'],['周一','2'],['周二','3'],['周三','1']]],
+        ['kind'=>'table','object_id'=>'sales','box'=>[880,20,300,250],
+         'rows'=>[['季度','费用'],['Q1','-2.5']]]
+    ]]
+]],3,[5]);
+$preview=static fn($doc,$text,$ids=[],$slide='data')=>\app\common\service\app\aigc_ppt\DataCellEdit::preview(
+    $doc,['slide_id'=>$slide,'selected'=>$ids,'instruction'=>$text]);
+$change='把第 2 页柱状图的周三从 1 小时改为 4 小时，保留我手工修改的标题，其他内容不要动。';
+$delta=$preview($cells,$change,[],'page');
+check($preview($cells,'请直接修改刚才这同一份幻灯片，仅把第 2 页柱状图的周三从 1 小时改为 4 小时，保留我手工修改的标题，其他内容不要动，不创建副本。')===$delta,
+    'same-deck instruction keeps manual changes and matches only the requested cell');
+check($delta['object_id']==='hours'&&$delta['row']===3&&$delta['column']===1&&$delta['before']==='1'
+    &&$delta['after']==='4'&&$cells['slides'][1]['objects'][0]['rows'][3][1]==='1','literal data correction only previews a single cell');
+check($preview($cells,'把周三从1改成4',['hours'])['after']==='4'
+    &&$preview($cells,'Change Q1 on slide 2 from -2.5 to 0')['after']==='0'
+    &&$preview($cells,'把表格的Q1从-2.5改为0')['object_id']==='sales','selection, decimals, zero and tables');
+check($preview($cells,'把图表改成绿色')===null&&$preview($cells,'把周三从1改为4，周二改为5')===null,'ordinary and compound requests do not take the shortcut');
+rejects(fn()=>$preview($cells,$change,['a'],'page'),'mismatched selection');
+rejects(fn()=>$preview($cells,'把周三从2改成4'),'stale value');
+$duplicate=$cells;
+$duplicate['slides'][1]['objects'][0]['rows'][]=['周三','1'];
+rejects(fn()=>$preview($duplicate,$change),'ambiguous cell');
+$locked=$cells;
+$locked['slides'][1]['objects'][0]['locked']=true;
+rejects(fn()=>$preview($locked,$change),'locked data');
+check(!Deck::propose($cells,[['object_id'=>'hours','set'=>['rows'=>[['日期','时长'],['周三','4']]]]],['data'],[],[5])['operations'],
+    'model proposals still cannot replace data');
 $bad=$doc;$bad['slides'][0]['objects'][0]['box'][0]=-2;
 rejects(fn()=>Deck::check($bad,2,[5]),'out of bounds');
 $bad=$doc;$bad['slides'][0]['objects'][2]['crop']=[10,0,95,0];

@@ -125,7 +125,9 @@ final class Deck
                 $v['manual_fields']=array_values(array_unique($protected));
                 $items[]=$v;
             }
-            $pages[]=['slide_id'=>$sid,'background'=>self::color($page['background']??null,'#ffffff'),'notes'=>self::text($page['notes']??'',16000),'objects'=>$items];
+            $slide=['slide_id'=>$sid,'background'=>self::color($page['background']??null,'#ffffff'),'notes'=>self::text($page['notes']??'',16000),'objects'=>$items];
+            if (($page['hidden']??false)===true) $slide['hidden']=true;
+            $pages[]=$slide;
         }
         return ['schema_version'=>'deck.v2','slides'=>$pages];
     }

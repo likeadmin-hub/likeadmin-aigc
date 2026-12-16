@@ -160,6 +160,19 @@ final class Projects
                 if (!$parent||$parent['id']!=($input['run_id']??-1)||!in_array($parent['state'],self::ACTIVE,true)) throw new InvalidArgumentException('任务状态已经改变，请刷新');
                 $p['aside']=(int)$parent['id'];
             } elseif ((int)$book['revision']!==(int)($input['base_revision']??-1)) throw new InvalidArgumentException('版本冲突，请刷新');
+            // An explicit correction can be previewed as a manual edit. Never issue a
+            // free model quote or accept a preview as proof of payment in command().
+            if (!$check && ($input['cell_preview']??false)===true && empty($input['read_only'])
+                && in_array($action,['assist','collaborate'],true)) {
+                $cell=DataCellEdit::preview($book['document'],$input);
+                if ($cell!==null) {
+                    $run=self::run($book);
+                    if (($run['state']??'done')!=='done'||($run['id']??0)!=($input['run_id']??-1)) {
+                        throw new InvalidArgumentException('任务状态已经改变，请刷新');
+                    }
+                    return ['cell_edit'=>$cell,'revision'=>(int)$book['revision']];
+                }
+            }
             if ($action==='edit_image'&&$images!==1) throw new InvalidArgumentException('改图不可用');
         }
         $stage=TaskModelPolicy::stage($action,$previous??[]);
