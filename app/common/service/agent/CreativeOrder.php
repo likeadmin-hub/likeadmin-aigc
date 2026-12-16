@@ -166,16 +166,35 @@ final class CreativeOrder
         return $items;
     }
 
+    /** Used for counting outputs and deciding whether to look for receipts.
+     * A file about a plan is not a request to preview a plan. Never use this
+     * text to grant tool access, spending, a change or a cancellation. */
+    public static function receiptWording(string $text): string
+    {
+        $text=CreativeAccess::unquoted($text);
+        $file='(?:PPTX?|Word|DOCX|文档|幻灯片|演示文稿)';
+        $subject='(?:方案书?|报价单|预算表|提纲|大纲)';
+        // "活动方案 PPT", "把方案保存成 Word", "根据之前的方案做海报".
+        $text=preg_replace('/'.$subject.'(?=的?\h*(?:[一二两三四五六七八九十\d]+\h*页的?\h*)?'.$file.')/iu','材料',$text);
+        $text=preg_replace('/((?:根据|基于|按(?:照)?|沿用|参考|用|把|将)(?:(?!先看|先给|先出|只看|只给|只出|需要确认)[^，,；;。！？\n]){0,28}?)'.$subject.'(?=\h*(?:[,，；;。!?！？]|$|(?:来|再|继续|直接)?(?:做|转|存|导出|设计|制作|生成|画|写|保存|整理)))/u','$1材料',$text);
+        $text=preg_replace('/'.$subject.'(?=\h*[,，]\h*(?:再|然后)?(?:整理成|保存成?|存成|导出|转成|制作|做成)\h*(?:为|成|一份)?\h*'.$file.')/iu','材料',$text);
+        // A title within a noun phrase or a separate caption is data.
+        $title='(?:标题(?:为|叫|是|写着|写上|写|用)|题为|名为)';
+        $text=preg_replace('/'.$title.'\h+的(?=[^，,；;。！？\n]{0,14}(?:海报|主视觉|封面|图片|视频|文档|PPT|幻灯片))/iu','',$text);
+        $text=preg_replace('/(^|[，,；;。！？\n])\h*(?:主|副)?'.$title.'\h*[：:]?[^，,；;。！？\n]{0,24}?(?:方案|报价|大纲|提纲)(?=\h*(?:[,，；;。!?！？]|$))/u','$1已指定标题',$text);
+        // An explicit refusal of a *preview* does not cancel the required
+        // result. A separate, additional writing request is not a preview.
+        $text=preg_replace('/(^|[，,；;。！？\n])\h*(?:(?:请)?(?:不需要|不要|不用|别|无需)(?:再)?(?:给我|提供|出|看)?方案了?|(?:另外|再|另)(?:给我?|写)(?:一个|一份)[\p{Han}]{1,8}方案)(?=\h*(?:[,，；;。!?！？]|$))/u','$1',$text);
+        // "直接出图，给我一张海报" names one artifact. Do not merge
+        // separately quantified requests or clauses joined by "再".
+        return preg_replace('/^(?:请)?(?:直接|现在|马上)?出图[，,\h]+(?=(?:请|帮我|给我|生成|做|制作)+\h*[一两二三四五六七八九十\d]+\h*[张幅款枚][^，,。；;]{0,12}(?:海报|标志|图片|主视觉|封面|logo))/iu','',$text);
+    }
+
     private static function checklist(string $text): array
     {
         if (($missing=self::missingItems($text))!==null) return $missing;
         $items=[];
-        // Only the acceptance checklist understands these aliases. Keep
-        // order() and the spending citation tied to the original words.
-        $text=CreativeAccess::unquoted($text);
-        // A quoted title inside the noun phrase is a property of the
-        // requested work. Do not remove instructions to write a title.
-        $text=preg_replace('/(?:标题(?:为|叫|是)|题为|名为)\h+的(?=[^，,；;。！？\n]{0,14}(?:海报|主视觉|封面|图片|视频|文档|PPT|幻灯片))/iu','',$text);
+        $text=self::receiptWording($text);
         $text=preg_replace('/(?:设计|制作|做)(?:一套)?\h*VI\h*[，,]\h*(?:包括|包含|含)/iu','设计',$text);
         $text=preg_replace('/((?:做完|生成完|制作完|写完)[^，,；;。！？\n]{1,40}?)(?:之|以)?后\h*(?=再(?:做|生成|制作|设计|导出|写|画))/u','$1，',$text);
         $text=preg_replace('/(?<=Word|PPT)(?=\h*再(?:做|出|生成|制作))/iu','，',$text);

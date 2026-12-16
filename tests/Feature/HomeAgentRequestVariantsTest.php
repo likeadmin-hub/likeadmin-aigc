@@ -88,6 +88,61 @@ foreach ([
     CreativeDelivery::capture($prefs,$text);
     if (array_column($prefs['_deliverables'],'count','kind')!==$items || !$prefs['_requires_receipt']) $errors[]='mixed scope '.$text;
 }
+// Document topics, source references and printed titles cannot turn a
+// request for a file into an unverified successful text reply.
+foreach ([
+    '给我做一张开业海报，标题写“开业方案”。'=>'poster',
+    '做一张海报，再给一个运营方案。'=>'poster',
+    '做一张海报，标题为《预算与报价》'=>'poster',
+    '帮我做一张海报，标题为：开业方案。'=>'poster',
+    '做一张海报，标题是促销方案。'=>'poster',
+    '做一份门店经营方案 PPT。'=>'slides',
+    '做一份招商方案的PPT，四页。'=>'slides',
+    '做一张海报，不要再给我方案了。'=>'poster',
+    '直接出图，不要方案，给我一张开业海报。'=>'poster',
+    '写一份品牌方案，导出 Word。'=>'document',
+    '给我生成一份报价单 PPT。'=>'slides',
+    '帮我做一份4页品牌方案演示文稿'=>'slides',
+    '给我一份活动方案Word文档。'=>'document',
+    '制作一张标题为“只看方案”的宣传海报。'=>'poster',
+    '做一张海报，再把活动方案做成 PPT。'=>'poster slides',
+    '把方案保存成 Word。'=>'document',
+    '请制作一份以“广告预算”为题的四页 PPT'=>'slides',
+    '根据这份门店活动方案，做一个 4 页的 PPT。'=>'slides',
+    '请继续按原方案做一张海报。'=>'poster',
+    '按之前的方案生成一张海报。'=>'poster',
+    '请做一张标题写着“活动方案”的海报。'=>'poster',
+] as $text=>$order) {
+    CreativeDelivery::capture($prefs,$text);
+    $kinds=array_column($prefs['_deliverables'],'kind');
+    $review=CreativeDelivery::review(['status'=>'success','content'=>$text],$prefs,null,[],[],[]);
+    if (!$prefs['_requires_receipt'] || $kinds!==explode(' ',$order) || ($review['phase']??'')!=='incomplete')
+        $errors[]='file subject '.$text.' '.implode(' ',$kinds).' '.($review['phase']??'no receipt');
+}
+foreach ([
+    '先看报价，给我做三张海报。',
+    '做一张海报，先看方案。',
+    '先给我方案，等确认后再做海报。',
+    '只出方案，暂时不要交付文件。',
+    '按原方案生成一张海报，先看报价。',
+    '做一份招商方案 PPT，先给我看大纲。',
+    '做一份活动方案 Word，只给我看提纲。',
+    '请做一张海报，标题是开业方案，先给我看方案。',
+    '只看 PPT 制作方案，等我确认后再做。',
+    '做一份招商方案 PPT，先看方案。',
+    '用旧方案做一张海报，不要提交任何任务。',
+    '先给我看品牌方案，之后再决定要不要 PPT。',
+] as $text) {
+    CreativeDelivery::capture($prefs,$text);
+    $input=TurnInput::fromEvents($text,null,'');
+    $policy=CreativeAccess::policy($input,true,false,'',false,targets:$prefs['_deliverables'],extended:true);
+    if ($prefs['_requires_receipt']) $errors[]='incorrect preview '.$text;
+    foreach (CreativeAccess::clauses($text) as $clause) {
+        if ($policy->authorized($clause)) $errors[]='preview granted execution '.$text;
+    }
+}
+if (CreativeOrder::order('做一份门店经营方案 PPT。') || CreativeOrder::order('请做一张标题写着“活动方案”的海报。'))
+    $errors[]='file metadata changed the execution grammar';
 foreach (['先看海报方案，不要制作。','请设计一张海报，先看报价。','只想咨询如何生成海报？','做一张海报，只要大纲。'] as $text) {
     CreativeDelivery::capture($prefs,$text);
     if ($prefs['_requires_receipt']) $errors[]=$text.' preview marked as production';
@@ -142,4 +197,4 @@ if ($errors) {
     echo implode("\n",$errors),"\n";
     exit(1);
 }
-echo "PASS 40 output requests, six postponements, two ordered requests, four previews, missing-only drafts in three locales, 12 named references, unavailable and negated versions, no extra artwork\n";
+echo "PASS 40 output requests, 21 file subjects and 12 preview controls, six postponements, two ordered requests, four previews, missing-only drafts in three locales, 12 named references, unavailable and negated versions, no extra artwork\n";

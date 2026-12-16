@@ -34,7 +34,7 @@ final class CreativeDelivery
                 $prefs['mode']='ask';
             }
             TaskRequirements::identify($prefs);
-            $plain=CreativeAccess::unquoted($content);
+            $plain=CreativeOrder::receiptWording($content);
             $policy=CreativeAccess::policy(TurnInput::fromEvents($plain,null,''),false,false,'',false,extended:true);
             // A title is data. A restriction on video does not waive proof
             // for a requested poster. Only whole-order previews suppress it.
