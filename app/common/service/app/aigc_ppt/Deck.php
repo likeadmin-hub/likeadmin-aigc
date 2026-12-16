@@ -30,6 +30,130 @@ final class Deck
     }
     public const SHAPES=['ellipse','triangle','rtTriangle','diamond','parallelogram','hexagon','chevron'];
     private const FIELDS=['points','geometry','box','text','color','fill','fontSize','font','bold','italic','align','rotation','radius','asset_id','crop','fit','rows','chart','group','locked','name','opacity','source'];
+    public const CHARTS=['bar','line','pie','area','scatter','histogram','waterfall','funnel','treemap'];
+    // Editable metadata is protected like copy, but it is never in an AI tool's field allowlist.
+    private const FORMAT=['paint','stroke','shadow','link','underline','strike','vAlign','list','lineHeight','textOpacity',
+        'seriesColors','legend','axes','gridlines','values','merges','borders','headerColumn','headerRow','bandedRows','cells','colWidths','rowHeights'];
+
+    /** Include fills in the existing owner check. Never accept an arbitrary image URL in a deck. */
+    public static function slideImages(array $page): array
+    {
+        $ids=[];
+        if (isset($page['paint']['asset_id'])) $ids[]=$page['paint']['asset_id'];
+        foreach ($page['objects']??[] as $o) {
+            if (isset($o['asset_id'])) $ids[]=$o['asset_id'];
+            if (isset($o['paint']['asset_id'])) $ids[]=$o['paint']['asset_id'];
+        }
+        return $ids;
+    }
+
+    private static function bounded(mixed $value,float $min,float $max): float
+    {
+        if (!is_numeric($value)||!is_finite((float)$value)||$value<$min||$value>$max) throw new InvalidArgumentException('格式参数超出范围');
+        return (float)$value;
+    }
+
+    private static function paint(mixed $paint,array $assets): array
+    {
+        $type=$paint['type']??'';
+        if (!in_array($type,['solid','none','gradient','image'],true)) throw new InvalidArgumentException('填充类型无效');
+        $out=['type'=>$type];
+        if (isset($paint['opacity'])) $out['opacity']=self::bounded($paint['opacity'],0,100);
+        if ($type==='gradient') {
+            $out['end']=self::color($paint['end']??null,'#ffffff');
+            $out['angle']=self::bounded($paint['angle']??90,-360,360);
+        } elseif ($type==='image') {
+            $id=$paint['asset_id']??null;
+            if (!is_int($id)||$id<1||!in_array($id,$assets,true)) throw new InvalidArgumentException('图片素材不可用');
+            $out['asset_id']=$id;
+        }
+        return $out;
+    }
+
+    private static function lettering(array $o): array
+    {
+        $out=[];
+        foreach (['underline','strike','bold','italic'] as $k) if (isset($o[$k])) $out[$k]=(bool)$o[$k];
+        foreach (['align'=>['left','center','right'],'vAlign'=>['top','middle','bottom'],'list'=>['bullet','number']] as $k=>$values) {
+            if (in_array($o[$k]??null,$values,true)) $out[$k]=$o[$k];
+        }
+        foreach (['color'=>'#172021','fill'=>'#dddddd'] as $k=>$fallback) if (isset($o[$k])) $out[$k]=self::color($o[$k],$fallback);
+        if (isset($o['font'])&&is_string($o['font'])&&preg_match('/^[\p{L}\p{N} -]{1,60}$/uD',$o['font'])) $out['font']=$o['font'];
+        if (isset($o['fontSize'])) $out['fontSize']=min(320,max(6,(float)$o['fontSize']));
+        if (isset($o['textOpacity'])) $out['textOpacity']=self::bounded($o['textOpacity'],0,100);
+        if (isset($o['lineHeight'])) $out['lineHeight']=self::bounded($o['lineHeight'],1,960);
+        return $out;
+    }
+
+    private static function format(array $o,array $assets): array
+    {
+        $out=self::lettering($o);
+        if (isset($o['paint'])) $out['paint']=self::paint($o['paint'],$assets);
+        if (isset($o['stroke'])) {
+            $s=$o['stroke'];
+            $out['stroke']=['color'=>self::color($s['color']??null,'#172021'),'width'=>self::bounded($s['width']??1,0,96)];
+            if (isset($s['opacity'])) $out['stroke']['opacity']=self::bounded($s['opacity'],0,100);
+            if (in_array($s['dash']??null,['solid','dash','dot'],true)) $out['stroke']['dash']=$s['dash'];
+        }
+        if (isset($o['shadow'])) {
+            $s=$o['shadow'];
+            $out['shadow']=['color'=>self::color($s['color']??null,'#000000'),'opacity'=>self::bounded($s['opacity']??25,0,100),
+                'blur'=>self::bounded($s['blur']??10,0,200),'x'=>self::bounded($s['x']??0,-400,400),'y'=>self::bounded($s['y']??4,-400,400)];
+        }
+        if (isset($o['link'])&&$o['link']!=='') {
+            $link=self::text($o['link'],2048,true);
+            $url=parse_url($link);
+            $allowed=preg_match('/^#[a-zA-Z0-9_-]{1,80}$/D',$link)||preg_match('/^mailto:[^@?]+@[^@?]+$/iD',$link)
+                ||(preg_match('~^https?://~i',$link)&&!empty($url['host'])&&!isset($url['user'])&&!isset($url['pass']));
+            if (!$allowed||$link!==$o['link']||preg_match('/[\s\x00-\x1f<>\x7f"\\\\]/u',$link)) throw new InvalidArgumentException('链接无效');
+            $out['link']=$link;
+        }
+        if ($o['kind']==='chart') {
+            foreach (['legend','axes','gridlines','values'] as $k) if (isset($o[$k])) $out[$k]=(bool)$o[$k];
+            if (isset($o['seriesColors'])) {
+                $colors=$o['seriesColors'];
+                if (!is_array($colors)||!array_is_list($colors)||count($colors)>100) throw new InvalidArgumentException('图表配色无效');
+                $out['seriesColors']=array_map(static fn($c)=>self::color($c,'#3772ff'),$colors);
+            }
+        }
+        if ($o['kind']==='table') {
+            foreach (['headerRow','headerColumn','bandedRows'] as $k) if (isset($o[$k])) $out[$k]=(bool)$o[$k];
+            $rows=count($o['rows']); $cols=count($o['rows'][0]);
+            if (in_array($o['borders']??null,['all','inside','columns','rows','none'],true)) $out['borders']=$o['borders'];
+            if (isset($o['merges'])) {
+                $merges=$o['merges'];
+                if (!is_array($merges)||!array_is_list($merges)||count($merges)>intdiv($rows*$cols,2)) throw new InvalidArgumentException('表格合并区域无效');
+                $used=[];
+                foreach ($merges as $m) {
+                    if (!is_array($m)||!array_is_list($m)||count($m)!==4||count(array_filter($m,'is_int'))!==4
+                        ||min($m)<0||$m[2]<1||$m[3]<1||$m[0]+$m[2]>$rows||$m[1]+$m[3]>$cols||$m[2]*$m[3]<2)
+                        throw new InvalidArgumentException('表格合并区域无效');
+                    for ($i=$m[0];$i<$m[0]+$m[2];$i++) for ($j=$m[1];$j<$m[1]+$m[3];$j++) {
+                        if (isset($used[$i][$j])) throw new InvalidArgumentException('表格合并区域重叠');
+                        $used[$i][$j]=true;
+                    }
+                    $out['merges'][]=$m;
+                }
+            }
+            foreach (['colWidths'=>$cols,'rowHeights'=>$rows] as $k=>$count) {
+                if (!isset($o[$k])) continue;
+                if (!is_array($o[$k])||!array_is_list($o[$k])||count($o[$k])!==$count) throw new InvalidArgumentException('表格尺寸无效');
+                $out[$k]=array_map(static fn($v)=>self::bounded($v,0.001,10000),$o[$k]);
+            }
+            if (isset($o['cells'])) {
+                if (!is_array($o['cells'])||count($o['cells'])>$rows*$cols) throw new InvalidArgumentException('单元格格式无效');
+                foreach ($o['cells'] as $key=>$cell) {
+                    if (!is_array($cell)||!preg_match('/^(0|[1-9]\d?):(0|[1-9]\d?)$/D',(string)$key,$m)||$m[1]>=$rows||$m[2]>=$cols)
+                        throw new InvalidArgumentException('单元格位置无效');
+                    $style=self::lettering($cell);
+                    if (isset($cell['fillOpacity'])) $style['fillOpacity']=self::bounded($cell['fillOpacity'],0,100);
+                    if ($style) $out['cells'][$key]=$style;
+                }
+            }
+        }
+        return $out;
+    }
+
     public static function id(): string { return 'o'.bin2hex(random_bytes(9)); }
     public static function encode(mixed $value): string { return json_encode($value,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR); }
     public static function text(mixed $v,int $limit,bool $required=false): string
@@ -72,15 +196,11 @@ final class Deck
                 if ($x<0||$y<0||$w<1||$h<1||$x+$w>1280.05||$y+$h>720.05) throw new InvalidArgumentException('对象超出页面范围');
                 $v=['object_id'=>$id,'kind'=>$kind,'box'=>[$x,$y,$w,$h]];
                 foreach (['text'=>12000,'name'=>100,'source'=>500] as $k=>$n) if (isset($o[$k])) $v[$k]=self::text($o[$k],$n);
-                foreach (['bold','italic','locked'] as $k) if (isset($o[$k])) $v[$k]=(bool)$o[$k];
-                foreach (['fontSize'=>[6,320],'rotation'=>[-360,360],'radius'=>[0,640],'opacity'=>[0,100]] as $k=>[$min,$max]) {
+                if (isset($o['locked'])) $v['locked']=(bool)$o['locked'];
+                foreach (['rotation'=>[-360,360],'radius'=>[0,640],'opacity'=>[0,100]] as $k=>[$min,$max]) {
                     if (isset($o[$k])) $v[$k]=min($max,max($min,(float)$o[$k]));
                 }
                 if (isset($o['group']) && preg_match('/^[a-zA-Z0-9_-]{1,80}$/D',(string)$o['group'])) $v['group']=$o['group'];
-                if (isset($o['color'])) $v['color']=self::color($o['color'],'#172021');
-                if (isset($o['fill'])) $v['fill']=self::color($o['fill'],'#dddddd');
-                if (in_array($o['align']??'',['left','center','right'],true)) $v['align']=$o['align'];
-                if (isset($o['font'])&&preg_match('/^[\p{L}\p{N} -]{1,60}$/uD',$o['font'])) $v['font']=$o['font'];
                 if ($kind==='shape'&&in_array($o['geometry']??null,self::SHAPES,true)) $v['geometry']=$o['geometry'];
                 if ($kind==='shape'&&!isset($v['geometry'])&&isset($o['points'])) {
                     $points=$o['points'];
@@ -113,13 +233,14 @@ final class Deck
                     }
                     if ($kind==='chart') {
                         if (count($rows)<2||$columns<2) throw new InvalidArgumentException('图表需要标题行和数据');
-                        $v['chart']=in_array($o['chart']??'',['line','pie','bar'],true)?$o['chart']:'bar';
+                        $v['chart']=in_array($o['chart']??'',self::CHARTS,true)?$o['chart']:'bar';
                     }
                 }
+                $v+=self::format($o,$assets);
                 $old=$before[$id]??[];
                 $protected=$old['manual_fields']??[];
                 if ($manual) {
-                    foreach (self::FIELDS as $k) if (($old[$k]??null)!=($v[$k]??null)) $protected[]=$k;
+                    foreach (array_merge(self::FIELDS,self::FORMAT) as $k) if (($old[$k]??null)!=($v[$k]??null)) $protected[]=$k;
                     if (!$old) $protected[]='created';
                 }
                 $v['manual_fields']=array_values(array_unique($protected));
@@ -127,6 +248,8 @@ final class Deck
             }
             $slide=['slide_id'=>$sid,'background'=>self::color($page['background']??null,'#ffffff'),'notes'=>self::text($page['notes']??'',16000),'objects'=>$items];
             if (($page['hidden']??false)===true) $slide['hidden']=true;
+            if (isset($page['paint'])) $slide['paint']=self::paint($page['paint'],$assets);
+            if (isset($page['section'])&&trim(self::text($page['section'],120))!=='') $slide['section']=trim($page['section']);
             $pages[]=$slide;
         }
         return ['schema_version'=>'deck.v2','slides'=>$pages];

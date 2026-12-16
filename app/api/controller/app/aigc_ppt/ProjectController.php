@@ -30,6 +30,6 @@ final class ProjectController extends StudioEndpoint
 
     public function manage()
     {
-        return $this->handle('POST',fn($t,$u,$p,$id)=>Projects::command($t,$u,$p,['rename','delete']));
+        return $this->handle('POST',fn($t,$u,$p,$id)=>Projects::command($t,$u,$p,['rename','delete','pin']));
     }
 }

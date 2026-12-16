@@ -52,7 +52,7 @@ final class Projects
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
         return ['agent'=>PptAgent::present($r,$quality),'can_finish_review'=>($r['state']??'')==='failed'&&StudioCheck::canFinishReview($b,$r,$c),'layout_families'=>$c['director']??[],'schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
-            'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
+            'pinned'=>!empty($b['brief']['pinned']),'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
             'live_reply'=>LiveReply::read($b,$r),'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>PptAgent::execution($c['kernel']['log']??[]),'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
             'activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
@@ -90,8 +90,13 @@ final class Projects
         $count=(clone $q)->count();
         $q->field('id,title,page_count,update_time,revision');
         if ($covers) $q->fieldRaw(self::COVER);
-        $lists=$q->order('update_time desc,id desc')->page(max(1,$page),24)->select()->toArray();
-        if ($covers) foreach ($lists as &$book) $book['cover']=json_decode((string)$book['cover'],true);
+        $q->fieldRaw("COALESCE(JSON_EXTRACT(brief, '$.pinned'),0) AS pinned");
+        $lists=$q->order('pinned desc,update_time desc,id desc')->page(max(1,$page),24)->select()->toArray();
+        foreach ($lists as &$book) {
+            $book['pinned']=(bool)(int)$book['pinned'];
+            if ($covers) $book['cover']=json_decode((string)$book['cover'],true);
+        }
+        unset($book);
         return compact('count','lists');
     }
     public static function history(int $t,int $u,int $id): array
@@ -109,7 +114,7 @@ final class Projects
             'ai_ready'=>isset($models['agent'],$models['writing'],$models['layout']),
             'agent_ready'=>isset($models['agent']),'layout_ready'=>isset($models['layout']),'document_ready'=>isset($models['document']),
             'redesign_ready'=>isset($models['agent'],$models['layout']),'outline_ready'=>isset($models['writing'],$models['layout']),
-            'can_edit_image'=>$images>0&&isset($models['edit']),
+            'can_insert_image'=>$images>0,'can_edit_image'=>$images>0&&isset($models['edit']),
             'auto_review_ready'=>!empty($p['status'])&&ModelPolicy::canAutoReview($p),
             'vision_ready'=>isset($models['vision'])];
     }
@@ -138,7 +143,7 @@ final class Projects
         $pages=filter_var($input['pages']??$default,FILTER_VALIDATE_INT);
         $images=filter_var($input['images']??0,FILTER_VALIDATE_INT);
         if ($pages===false||$images===false||$images>$pages||$pages<1||$pages>50||$images<0
-            ||($images&&!in_array($action,['create','outline','retry','edit_image'],true))) {
+            ||($images&&!in_array($action,['create','outline','retry','edit_image','insert_image'],true))) {
             throw new InvalidArgumentException('页数或生图数量超出限制');
         }
         $p['no_art']=self::noImages((string)($input['prompt']??''));
@@ -150,9 +155,9 @@ final class Projects
             if (!empty($input['design_advice'])) $p['design_advice']=true;
         }
         if ($action!=='create'&&isset($input['prompt'])) throw new InvalidArgumentException('请求用途无效');
-        if (!in_array($action,['assist','redesign','edit_image','review','collaborate','ask_live','outline','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
+        if (!in_array($action,['assist','redesign','edit_image','insert_image','review','collaborate','ask_live','outline','retry','create'],true)) throw new InvalidArgumentException('试算操作无效');
         if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
-        if (in_array($action,['assist','redesign','review','edit_image','retry','collaborate','ask_live','outline'],true)) {
+        if (in_array($action,['assist','redesign','review','edit_image','insert_image','retry','collaborate','ask_live','outline'],true)) {
             $book=self::book($t,$u,(int)($input['project_id']??0));
             if ($action==='retry'||$action==='outline') $previous=self::run($book);
             if ($action==='ask_live') {
@@ -172,6 +177,13 @@ final class Projects
                     }
                     return ['cell_edit'=>$cell,'revision'=>(int)$book['revision']];
                 }
+            }
+            if ($action==='insert_image') {
+                $slot=$input['slide_id']??null;
+                $page=is_string($slot)?(array_column($book['document']['slides'],null,'slide_id')[$slot]??null):null;
+                if (!$page||count($page['objects'])>=180||$images!==1||$pages!==1||!empty($input['selected']))
+                    throw new InvalidArgumentException('请选择一页插入一张配图');
+                Deck::text($input['instruction']??null,3000,true);
             }
             if ($action==='edit_image'&&$images!==1) throw new InvalidArgumentException('改图不可用');
         }
@@ -226,6 +238,7 @@ final class Projects
         }
         if ($action==='outline'&&$book['document']['slides']) throw new InvalidArgumentException('已有文稿请直接提出修改建议');
         if ($action==='outline') $resume['replan']=true;
+        if ($action==='insert_image') $resume['slots']=[['role'=>'image']];
         if ($action==='edit_image') $resume['slots']=[['role'=>'edit']];
         if ($pages>=13&&empty($p['auto_pages'])&&in_array($action,['create','retry'],true)&&
             (!empty($base['page_batches'])||isset($base['agent_allowance'])||isset($input['creation_limit'])||
@@ -483,7 +496,7 @@ final class Projects
         $cmd=self::key($p['command_id']??null);
         $hash=self::fingerprint($p);
         $where=self::owner($t,$u)+['project_id'=>$id,'command_id'=>$cmd];
-        $paid=in_array($action,['assist','redesign','review','retry','edit_image','collaborate','ask_live','outline'],true);
+        $paid=in_array($action,['assist','redesign','review','retry','edit_image','insert_image','collaborate','ask_live','outline'],true);
         $policy=$paid&&!Db::name(self::CHANGE)->where($where)->find()?self::quote($t,$u,$p,true):[];
         Db::transaction(static function() use($t,$u,$id,$where,$cmd,$hash,$p,$action,$policy) {
             $b=self::book($t,$u,$id,true);
@@ -497,6 +510,10 @@ final class Projects
             $active=in_array($state,self::ACTIVE,true);
             if ($action==='memory') {
                 PptMemory::save($b,$p);
+            } elseif ($action==='pin') {
+                if (!is_bool($p['pinned']??null)) throw new InvalidArgumentException('请选择置顶状态');
+                $b['brief']['pinned']=(int)$p['pinned'];
+                Db::name(self::BOOK)->where(self::owner($t,$u)+['id'=>$id])->update(['brief'=>Deck::encode($b['brief'])]);
             } elseif ($action==='rename'||$action==='delete') {
                 if (($active||isset($b['brief']['aside']))&&$action==='delete') throw new InvalidArgumentException('请先停止当前任务');
                 if ($action==='delete') Db::name(PptMemory::TABLE)->where(self::owner($t,$u)+['project_id'=>$id])->delete();
@@ -530,6 +547,11 @@ final class Projects
                 $limit=min(ModelPolicy::current(0)['max_pages'],ModelPolicy::current($t)['max_pages']);
                 $doc=Deck::check($doc,max(count($b['document']['slides']),$limit),Assets::imageIds($t,$u,$doc),$b['document'],$action==='patch');
                 if (!$doc['slides']) throw new InvalidArgumentException('至少保留一页');
+                if ($active&&!empty($ctx['slots'][0]['insert'])) {
+                    $slot=$ctx['slots'][0];
+                    $target=array_column($doc['slides'],null,'slide_id')[$slot['slide_id']]??null;
+                    if (!$target||count($target['objects'])>=180) throw new InvalidArgumentException('请为正在生成的图片保留位置');
+                }
                 self::write($b,$doc,$action,$cmd,$hash);
                 if ($state==='proposal') {
                     if ($action!=='apply_proposal') Collaboration::record($ctx,'expired');
@@ -689,7 +711,7 @@ final class Projects
                             usort($titles,static fn($a,$b)=>[($b['name']??'')==='heading',$b['fontSize']??0]<=>[($a['name']??'')==='heading',$a['fontSize']??0]);
                             $outline[]=['title'=>$titles[0]['text']??''];
                         }
-                        $scope=$action==='redesign'?Collaboration::scope($outline,$instruction,$page):PptEditScope::requestedPages($outline,$instruction,$page);
+                        $scope=$action==='insert_image'?[$page]:($action==='redesign'?Collaboration::scope($outline,$instruction,$page):PptEditScope::requestedPages($outline,$instruction,$page));
                         if (!$scope) throw new InvalidArgumentException('未找到指定页面');
                         if ($next['selected']&&!in_array($page,$scope,true)) throw new InvalidArgumentException('选区与指令页码不一致，请重新选择');
                         $next['scope']=array_map(static fn($i)=>$slides[$i]['slide_id'],$scope);
@@ -709,6 +731,11 @@ final class Projects
                             if (!$next['screens']) throw new InvalidArgumentException('请提供审稿画面');
                             Assets::owned($t,$u,$next['screens']);
                             $stage='review';
+                        } elseif ($action==='insert_image') {
+                            $next['scope']=[$slides[$page]['slide_id']];
+                            $next['slots']=[['slide_id'=>$slides[$page]['slide_id'],'object_id'=>Deck::id(),'insert'=>true,
+                                'aspect'=>16/9,'role'=>'image','prompt'=>$instruction]];
+                            $stage='illustrate';
                         } elseif ($action==='edit_image') {
                             $object=array_column($slides[$page]['objects'],null,'object_id')[$next['selected'][0]??'']??[];
                             if (empty($object['asset_id'])||!empty($object['locked'])||!isset($policy['models']['edit'])||!$policy['images']) throw new InvalidArgumentException('改图不可用');

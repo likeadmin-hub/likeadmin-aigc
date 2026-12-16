@@ -47,7 +47,7 @@ final class Assets
     public static function imageIds(int $t,int $u,array $doc): array
     {
         $ids=[];
-        foreach ($doc['slides']??[] as $page) foreach ($page['objects']??[] as $o) if (isset($o['asset_id'])) $ids[]=$o['asset_id'];
+        foreach ($doc['slides']??[] as $page) $ids=array_merge($ids,Deck::slideImages($page));
         $rows=self::owned($t,$u,$ids);
         foreach ($rows as $row) if ($row['kind']!=='image') throw new InvalidArgumentException('图片素材类型无效');
         return array_keys($rows);

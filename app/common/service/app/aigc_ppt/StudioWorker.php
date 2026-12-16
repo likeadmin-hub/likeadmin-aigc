@@ -159,6 +159,14 @@ final class StudioWorker
                     $doc=$b['document']; $changed=false;
                     foreach ($doc['slides'] as &$page) {
                         if ($page['slide_id']!==$slot['slide_id']) continue;
+                        if (!empty($slot['insert'])) {
+                            // This slot came from an explicit editor action, never an agent-selected object.
+                            $page['objects'][]=['object_id'=>$slot['object_id'],'kind'=>'image','name'=>'演示配图',
+                                'box'=>[256,144,768,432],'fit'=>'cover','asset_id'=>$image['id']];
+                            $c['chat'][]=['role'=>'assistant','channel'=>'delivery','text'=>'已插入一张配图'];
+                            $changed=true;
+                            break;
+                        }
                         foreach ($page['objects'] as &$o) {
                             if ($o['object_id']!==$slot['object_id']||!empty($o['locked'])) continue;
                             $edit=$slot['role']==='edit';
@@ -173,7 +181,7 @@ final class StudioWorker
                     }
                     unset($page);
                     if ($changed) {
-                        $doc=Deck::check($doc,max(count($b['document']['slides']),$r['policy']['max_pages']),Assets::imageIds($t,$u,$doc),$b['document']);
+                        $doc=Deck::check($doc,max(count($b['document']['slides']),$r['policy']['max_pages']),Assets::imageIds($t,$u,$doc),$b['document'],!empty($slot['insert']));
                         if ($slot['role']==='edit') {
                             $c['proposal']=['document'=>$doc,'operations'=>[['slide_id'=>$slot['slide_id'],'object_id'=>$slot['object_id'],'field'=>'asset_id',
                                 'before'=>$slot['asset_id'],'after'=>$image['id']]],'digest'=>hash('sha256',Deck::encode($doc))];

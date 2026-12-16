@@ -362,6 +362,43 @@ expectTurn($paused['state']==='paused'&&$paused['document']===$art['document']&&
 $resumed=sendCommand($t,$u,$paused,'retry',['pages'=>2,'images'=>1],true);
 while (NoCharge::$jobs) $resumed=runNext($t,$u,$art['id']);
 expectTurn($resumed['images']===0&&$resumed['state']==='done'&&NoCharge::$count===$submitted+1,'no repeated image charge or stale write on resume');
+// Individual editor commands are independent of chat generation and use a single image receipt.
+$sample=Projects::create($t,$u,['request_key'=>Deck::id(),'document'=>$art['document']]);
+$marked=sendCommand($t,$u,$resumed,'pin',['pinned'=>true]);
+$library=Projects::lists($t,$u,1,true);
+expectTurn($marked['pinned']&&$marked['revision']===$resumed['revision']&&$library['lists'][0]['pinned']
+    &&$library['lists'][0]['id']==$resumed['id']&&!empty($library['lists'][0]['cover']),'pinned document leads library without a new version or lost cover');
+expectTurn(!sendCommand($t,$u,$marked,'pin',['pinned'=>false])['pinned'],'unpin document');
+$intent=['instruction'=>'第1页提到的城市夜景','slide_id'=>$sample['document']['slides'][1]['slide_id'],'images'=>1,'pages'=>1];
+foreach ([[$t,$u+1],[$t+1,$u]] as [$tt,$uu]) {
+    foreach (['pin','insert_image'] as $act) {
+        try { sendCommand($tt,$uu,$sample,$act,['pinned'=>true]+$intent,$act==='insert_image');throw new Exception('cross-owner action'); }
+        catch (InvalidArgumentException) { echo "PASS owner only $act\n"; }
+    }
+}
+foreach ([['slide_id'=>'missing'],['pages'=>2,'images'=>2],['instruction'=>'  '],['selected'=>['x']]] as $bad) {
+    try { sendCommand($t,$u,$sample,'insert_image',$bad+$intent,true);throw new Exception('invalid image slot'); }
+    catch (InvalidArgumentException) { echo "PASS invalid slot rejected\n"; }
+}
+$imgArgs=['action'=>'insert_image','project_id'=>$sample['id'],'command_id'=>Deck::id(),'run_id'=>$sample['run_id'],
+    'expected_state'=>$sample['state'],'base_revision'=>$sample['revision']]+$intent;
+$single=Projects::quote($t,$u,$imgArgs);
+expectTurn($single['points']==2&&$single['images']===1,'charge for exactly one illustration without a text generation');
+$imgArgs['quote_id']=$single['quote_id'];
+NoCharge::$denied=true;
+try { Projects::command($t,$u,$imgArgs,['insert_image']);throw new Exception('skipped balance'); }
+catch (InvalidArgumentException $e) {expectTurn($e->getMessage()==='insufficient'&&!NoCharge::$jobs,'balance checked before dispatch');}
+NoCharge::$denied=false;
+$beforeText=NoCharge::$textCalls;
+$beforeArt=NoCharge::$count;
+Projects::command($t,$u,$imgArgs,['insert_image']);
+Projects::command($t,$u,$imgArgs,['insert_image']);
+expectTurn(count(NoCharge::$jobs)===1,'one illustration command id queues one job');
+while (NoCharge::$jobs) $inserted=runNext($t,$u,$sample['id']);
+$pagesAfter=$inserted['document']['slides'];
+$newImage=array_pop($pagesAfter[1]['objects']);
+expectTurn($inserted['state']==='done'&&$newImage['kind']==='image'&&$newImage['asset_id']&&$pagesAfter===$sample['document']['slides']
+    &&NoCharge::$count===$beforeArt+1&&NoCharge::$textCalls===$beforeText,'insert only on selected slide despite a different page number in prompt, once');
 // The kernel should use genuine observations to fix a rejected draft in the same quote.
 $base=$v['revision'];
 $target=$v['document']['slides'][1]['objects'][0]['object_id'];

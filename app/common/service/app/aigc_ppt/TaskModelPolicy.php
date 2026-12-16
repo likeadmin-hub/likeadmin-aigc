@@ -23,7 +23,7 @@ final class TaskModelPolicy
         return match($action) {
             'create','outline'=>'queued',
             'assist','collaborate','ask_live'=>'assist',
-            'redesign'=>'reflow','review'=>'review','edit_image'=>'illustrate',
+            'redesign'=>'reflow','review'=>'review','edit_image','insert_image'=>'illustrate',
             default=>throw new InvalidArgumentException('试算操作无效')
         };
     }

@@ -117,7 +117,7 @@ TEXT;
         if (!$safe) return [];
         $doc=Deck::EMPTY;$doc['slides']=$slides;
         $ids=[];
-        foreach ($slides as $s) $ids=array_merge($ids,array_column($s['objects'],'asset_id'));
+        foreach ($slides as $s) $ids=array_merge($ids,Deck::slideImages($s));
         $result=Deck::propose($doc,$safe,array_column($slides,'slide_id'),[],$ids);
         $next=$result['document']['slides'];
         foreach ($next as $i=>$s) {
@@ -130,7 +130,7 @@ TEXT;
     {
         return array_map(static function($s) {
             return ['background'=>$s['background'],'warnings'=>array_merge(ArtDirection::inspect($s),Composition::signals($s)),
-                'objects'=>array_map(static fn($o)=>array_diff_key($o,array_flip(['asset_id','manual_fields','source','crop'])),$s['objects'])];
+                'objects'=>array_map(static fn($o)=>array_diff_key($o,array_flip(['asset_id','manual_fields','source','crop','paint','link'])),$s['objects'])];
         },$slides);
     }
 }

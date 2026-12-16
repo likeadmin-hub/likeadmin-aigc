@@ -271,7 +271,7 @@ TEXT;
             $slide['background']=Deck::color($candidate['background']??null,$original['background']);
             $slide['objects']=array_merge($source['underlay'],$objects,$source['fixed']);
             try {
-                $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,array_column($original['objects'],'asset_id'),
+                $slide=Deck::check(['schema_version'=>'deck.v2','slides'=>[$slide]],1,Deck::slideImages($original),
                     ['slides'=>[$original]])['slides'][0];
             } catch (\Throwable) { $reasons[]='检查边界和图形坐标';continue; }
             $slide=self::fitGaps($slide);
