@@ -25,8 +25,9 @@ return static function (Closure $fixture, Closure $work,int $edition): void {
             if ($active) {
                 if (Model::$missing || $round) return null;
                 $files=\app\common\service\app\aigc_llm\agent\AgentSequenceService::outputs($run);
-                $args=['authorization'=>$clauses[1],'tool_code'=>'aigc_video','title'=>'展示视频',
+                $args=['tool_code'=>'aigc_video','title'=>'展示视频',
                     'parameters'=>['prompt'=>'白色包装','duration'=>5,'reference_images'=>[$files[0]['file_id']]]];
+                if (S::json($run['preferences'])['mode']==='auto') $args['authorization']=$clauses[1];
                 return ['content'=>'','tool_calls'=>[['id'=>'continuation','function'=>['name'=>'plan_creation',
                     'arguments'=>S::encode(['payload'=>$args])]]]];
             }
@@ -93,7 +94,7 @@ return static function (Closure $fixture, Closure $work,int $edition): void {
                 check(str_contains($view['reply'],'当前方案还缺'.$label),'Missing plan notice '.$key.' '.$view['reply']);
                 for ($i=0;$i<$count;$i++) {
                     check($view['status']==='awaiting_confirmation' && $view['task']['state']==='confirmation'
-                        && count(Fake::$submits)===$before+$i,'Incomplete plan skipped confirmation '.$key);
+                        && count(Fake::$submits)===$before+$i,'Incomplete plan skipped confirmation '.S::encode([$key,$i,$view['status'],$view['task']['state'],$view['reply'],$view['error'],count(Fake::$submits)-$before]));
                     $view=$finish($id,E::confirm(1,1,$id,$view['approval_hash']));
                 }
                 $expect(true,$key.' / gaps visible before submission, every listed step reviewed');
