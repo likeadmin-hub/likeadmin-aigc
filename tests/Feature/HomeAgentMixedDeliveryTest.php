@@ -48,9 +48,31 @@ mixedCheck(!TaskRequirements::gaps($prefs,'aigc_image',[['tool_code'=>'presentat
 mixedCheck(TaskRequirements::gaps($prefs,'aigc_image')[0]['tool']==='presentation','missing last stage');
 $prefs['_sequence']=['first'=>'aigc_image','completed'=>[],'active'=>['tool_code'=>'presentation'],'pending'=>[]];
 mixedCheck(AgentPresentation::direct($prefs),'final deck unavailable');
+// A verified final deck completes only its own target. Neither a
+// duplicate media ID nor a superseded job can prove another output.
+CreativeDelivery::capture($prefs,'做一张海报，再做一条宣传视频，最后做一份 4 页招商 PPT。');
+$prefs['_sequence']=['state'=>'studio','first'=>'aigc_image','completed'=>[['tool_code'=>'aigc_video']],
+    'active'=>['tool_code'=>'presentation'],'pending'=>[]];
+$media=['phase'=>'ready','total'=>2,'completed'=>2,'artifact_ids'=>[71,72]];
+$image=['id'=>31,'tool_code'=>'aigc_image','status'=>'success','task_id'=>401,'artifact_ids'=>[71],'params'=>[]];
+$video=['id'=>32,'tool_code'=>'aigc_video','status'=>'success','task_id'=>402,'artifact_ids'=>[72],'params'=>[]];
+$all=CreativeDelivery::review($root,$prefs,$media,[],[$image,$video],[],$task);
+mixedCheck($all['phase']==='ready' && $all['completed']===3 && $all['total']===3 && empty($all['missing'])
+    && array_column($all['items'],'received','kind')===['poster'=>1,'video'=>1,'slides'=>1]
+    && TaskCoordinator::withDelivery($task,$all)['state']==='delivered','verified three-stage receipt');
+foreach ([['artifact_ids'=>[71]],['superseded'=>true],['removed'=>true],['delivery_issue'=>true]] as $replace) {
+    $partial=CreativeDelivery::review($root,$prefs,$media,[],[$image,$replace+$video],[],$task);
+    $parent=TaskCoordinator::withDelivery($task,$partial);
+    mixedCheck($parent['state']==='attention' && $parent['verified_revision']===2
+        && array_column($partial['missing'],'count','kind')===['video'=>1],'reused or invalid media receipt');
+}
+CreativeDelivery::capture($prefs,'做两张海报，再做一条宣传视频，最后做一份 4 页招商 PPT。');
+$oneShort=CreativeDelivery::review($root,$prefs,$media,[],[['artifact_ids'=>[71,71]]+$image,$video],[],$task);
+mixedCheck($oneShort['phase']==='incomplete' && array_column($oneShort['missing'],'count','kind')===['poster'=>1],
+    'duplicate photo filled missing quantity');
 unset($prefs['_sequence']);
 CreativeDelivery::capture($prefs,'帮我做一份 4 页招商 PPT。');
 mixedCheck(!TaskRequirements::gaps($prefs,'presentation') && AgentPresentation::direct($prefs),'stand-alone deck');
 $draft=TaskCoordinator::observe($root,'auto',['verified_revision'=>1]+$deck,[]);
 mixedCheck(TaskCoordinator::withDelivery($draft,$ready)['state']==='draft','stale studio revision');
-echo "PASS mixed task plan coverage, five incomplete decks, writing counts, terminal stage, revision and payment precedence\n";
+echo "PASS mixed task plan coverage, five incomplete decks, writing counts, distinct media, terminal stage, revision and payment precedence\n";

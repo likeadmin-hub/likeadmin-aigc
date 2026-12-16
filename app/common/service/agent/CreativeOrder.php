@@ -173,6 +173,9 @@ final class CreativeOrder
         // Only the acceptance checklist understands these aliases. Keep
         // order() and the spending citation tied to the original words.
         $text=CreativeAccess::unquoted($text);
+        // A quoted title inside the noun phrase is a property of the
+        // requested work. Do not remove instructions to write a title.
+        $text=preg_replace('/(?:标题(?:为|叫|是)|题为|名为)\h+的(?=[^，,；;。！？\n]{0,14}(?:海报|主视觉|封面|图片|视频|文档|PPT|幻灯片))/iu','',$text);
         $text=preg_replace('/(?:设计|制作|做)(?:一套)?\h*VI\h*[，,]\h*(?:包括|包含|含)/iu','设计',$text);
         $text=preg_replace('/((?:做完|生成完|制作完|写完)[^，,；;。！？\n]{1,40}?)(?:之|以)?后\h*(?=再(?:做|生成|制作|设计|导出|写|画))/u','$1，',$text);
         $text=preg_replace('/(?<=Word|PPT)(?=\h*再(?:做|出|生成|制作))/iu','，',$text);

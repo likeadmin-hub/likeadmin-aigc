@@ -124,7 +124,15 @@ try {
     $choice='选 B。现在只做一张 3:4 的竖版主视觉海报，先看方案。';
     $preferences=['_task_mode'=>'pilot','_decision_version'=>18,'mode'=>'auto'];
     Book::capture(1,$preferences,$choice);
-    foreach (['我们换个话题','选 A 或 B。','选择 C 方向。','选 B？','选 B。不要沿用原有技能。','选 B，做一份 PPT。'] as $foreign) {
+    foreach (['选 B。','请选 B，先看方案。','按方向 B，继续细化。','选 B，继续，色调暖一点。',
+        '选 B。只做一张标题为“明天天气？”的海报。','选 B。先别做视频，只要海报。'] as $accept) {
+        $test=$preferences;
+        \app\common\service\app\aigc_llm\agent\CreativeDelivery::capture($test,$accept);
+        Book::follow(1,1,$session,$test,$accept);
+        checkMethod(($test['_creative_skill']['direction']??null)==='B' && $test['mode']==='ask','missed continuation '.$accept);
+    }
+    foreach (['选 B。帮我算 3+5。','选 B。顺便查一下明天的天气。','选 B。写一封请假邮件。',
+        '选 B。选 C。做海报。','选 B。只做海报，顺便查一下天气。','我们换个话题','选 A 或 B。','选择 C 方向。','选 B？','选 B。不要沿用原有技能。','选 B，做一份 PPT。'] as $foreign) {
         $test=$preferences;
         \app\common\service\app\aigc_llm\agent\CreativeDelivery::capture($test,$foreign);
         Book::follow(1,1,$session,$test,$foreign);

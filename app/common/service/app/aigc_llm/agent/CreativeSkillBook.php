@@ -170,12 +170,16 @@ final class CreativeSkillBook
         return count($found)>=2?$found:[];
     }
 
-    private static function choice(string $text): ?string
+    private static function choice(string $text,array $targets): ?string
     {
         $plain=\app\common\service\agent\CreativeAccess::unquoted($text);
-        if (preg_match('/[?？]|如果|假设|换个话题|不沿用|不用上次|不使用技能|不要.{0,4}技能|另外一个项目|新项目|重新开始|新话题/u',$plain)
+        if (preg_match('/[?？]|如果|假设|换个?话题|不沿用|不用上次|不使用技能|不要.{0,4}技能|另外一个项目|新项目|新任务|重新开始|新话题|顺便|另[外开]一件事|帮我算|算一下|查一下/u',$plain)
             || !preg_match('/^\h*(?:我|请|就|继续|还是)*(?:选(?:择|定)?|沿用|采用|按|用)\h*(?:(?:方向|方案|版本)\h*)?([A-D])\h*(?:版|方案|方向)?(?=$|[\s，,。.；;！!]|来做|制作|生成|继续|做)/iu',$plain,$m)) return null;
-        if (preg_match('/(?<![a-z])([A-D])(?![a-z])\h*(?:版|方向|方案)?\h*(?:或|和|还是|以及|、|换成)|(?:改成|换成|改用|改为|另选|再选)\h*(?:方向|方案)?\h*[A-D](?![a-z])/iu',$plain)) return null;
+        $rest=substr($plain,strlen($m[0]));
+        if (preg_match('/(?:选(?:择|定)?|沿用|采用|改成|换成|改用|改为|另选|再选|或|还是|以及|和|、|\/)\s*(?:方向|方案|版本)?\s*[A-D](?![a-z])/iu',$rest)) return null;
+        // A bare choice or a short refinement can have no new output. An
+        // unrelated free-form request may also start with the same letter.
+        if (!$targets && !preg_match('/^(?:请|先|就|帮我|给我|只|继续|按这个方向|沿用原计划|开始|来做|做一版|做|出一版|看方案|给方案|出方案|方案|细化|深化|完善|优化|展开|推进|执行|制作|生成|调整|改成|改为|改|色调|配色|颜色|风格|暖|冷|亮|暗|简洁|一点|些|吧|[\s，,。.；;！!])*$/uD',$rest)) return null;
         return strtoupper($m[1]);
     }
 
@@ -186,7 +190,7 @@ final class CreativeSkillBook
         if (!$session || empty($prefs['_skill_menu']) || isset($prefs['_creative_skill'])
             || !AgentPilot::orchestrated($prefs) || !empty($prefs['_turn']) || !empty($prefs['_workspace'])
             || !empty($prefs['_project_inputs']) || !empty($prefs['_ppt_options']) || !empty($prefs['_subject_ids'])) return;
-        $label=self::choice($text);
+        $label=self::choice($text,$prefs['_deliverables']??[]);
         if (!$label) return;
         $rows=AgentStore::owner('run',$tenant,$user)->where('session_id',$session)->order('id','desc')
             ->field('id,content,status,preferences,reply')->limit(6)->select();
@@ -195,7 +199,7 @@ final class CreativeSkillBook
             foreach (['id','version','brand_version'] as $key) {
                 if (($old['_creative_project'][$key]??null)!==($prefs['_creative_project'][$key]??null)) return;
             }
-            if ($prior['status']==='canceled' && self::choice($prior['content'])===$label) continue;
+            if ($prior['status']==='canceled' && self::choice($prior['content'],$old['_deliverables']??[])===$label) continue;
             $skill=$old['_creative_skill']??null;
             if ($prior['status']!=='success' || !$skill || !empty($old['_workspace'])
                 || !isset($prefs['_skill_menu'][$skill['id']]['version'])
