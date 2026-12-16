@@ -124,6 +124,17 @@ try {
     $merged=workTurn($id,'queued');
     demand(!$merged['steps']&&$merged['guide_version']===1,'superseded proposal persisted');
     demand($merged['reply_version']>$initial['reply_version'],'stale reset');
+    // Stage two is still active. An edit for the previous version of
+    // that same stage must not overwrite the newly accepted instructions.
+    foreach ([0,'0',true,[],null] as $stale) {
+        try {
+            G::request(1,1,['run_id'=>$id,'session_id'=>$merged['session_id'],'content'=>'周二见',
+                'request_id'=>'v2-old-'.bin2hex(random_bytes(10)),'guide_stage'=>2,'guide_version'=>$stale]);
+            demand(false,'accepted stale guide version');
+        } catch (InvalidArgumentException $e) {
+            demand(str_contains($e->getMessage(),'已有新的修改'),'unexpected version rejection');
+        }
+    }
     demand(count($merged['guide_thread']['items'])===2,'lost or duplicated edits');
     ScriptedTurn::$next[]=callTurn('save_document',$replacement);
     $changed=workTurn($id,'queued');

@@ -73,10 +73,9 @@ final class AgentExecutionService
             if (!is_int($projectVersion)||$projectVersion<1) throw new \InvalidArgumentException('项目版本无效。');
             $identity[]=['creative_project_version'=>$projectVersion];
         }
-        if (array_key_exists('skill_continuation',$params)) {
-            if ($params['skill_continuation']!=='off') throw new \InvalidArgumentException('技能续用设置无效。');
-            $identity[]=['skill_continuation'=>'off'];
-        }
+        $continuation=array_key_exists('skill_continuation',$params)
+            ? CreativeSkillBook::continuation($params['skill_continuation']) : null;
+        if ($continuation!==null) $identity[]=['skill_continuation'=>$continuation];
         if ($workIds) $identity[]=['creative_work_ids'=>$workIds];
         if(AgentWorkspaceScope::current())$identity[]=AgentWorkspaceScope::current();
         if($subjectIds)$identity[]=$subjectIds;
@@ -131,7 +130,7 @@ final class AgentExecutionService
         CreativeDelivery::capture($preferences,$content);
         if (AgentPilot::orchestrated($preferences)) {
             CreativeSkillBook::capture($tenant,$preferences,$content);
-            if (isset($params['skill_continuation'])) unset($preferences['_skill_menu']);
+            if ($continuation==='off') unset($preferences['_skill_menu']);
         } elseif (!isset($turn) && AgentPilot::creative($preferences) && empty($preferences['_ppt_options'])) {
             $writing=CreativeSkills::writingSelection($tenant,$content);
             if ($writing) $preferences['_writing_skill']=$writing;
@@ -144,7 +143,7 @@ final class AgentExecutionService
         $preferences=AgentCapabilityCatalog::withAudioDefaults($tenant,$preferences);
         CreativeEstimate::capture($tenant,$user,$preferences,$content);
         $preferences['_submission_hash']=$submissionHash;
-        try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember,$creativeProject,$projectVersion,$workIds){
+        try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember,$creativeProject,$projectVersion,$workIds,$continuation){
             if(!AgentWorkspaceScope::activeRunWorkspace(['tenant_id'=>$tenant,'user_id'=>$user,'preferences'=>$preferences],true))throw new \InvalidArgumentException('项目或页面已删除');
             if($sessionId){$session=AigcLlmSession::where(['tenant_id'=>$tenant,'user_id'=>$user,'id'=>$sessionId,'delete_time'=>0])->lock(true)->findOrEmpty();if($session->isEmpty())throw new \InvalidArgumentException('会话不存在');}
             else $session=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>mb_substr($content,0,30),'model_code'=>$preferences['models']['text'],'status'=>'idle','last_message_at'=>time(),'message_count'=>0,'create_time'=>time(),'update_time'=>time(),'delete_time'=>0]+AgentWorkspaceScope::filter('aigc_llm_session'));
@@ -154,6 +153,7 @@ final class AgentExecutionService
             if (!$assets && !$workIds) CreativeProjects::namedPresentation($tenant,$user,$preferences,$content);
             AgentPresentation::bindProjectImage($tenant,$user,$preferences,$content);
             if (!$assets) CreativeSkillBook::follow($tenant,$user,$sessionId,$preferences,$content);
+            if (is_array($continuation)) CreativeSkillBook::assertContinuation($continuation,$preferences);
             $active=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])->whereIn('status',['queued','running','waiting_tasks'])->find();
             if($active)throw new \InvalidArgumentException('当前会话任务仍在执行，可先停止或新建会话');
             $pending=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])->where('status','awaiting_confirmation')->lock(true)->column('id');

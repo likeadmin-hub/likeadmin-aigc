@@ -183,6 +183,29 @@ final class CreativeSkillBook
         return strtoupper($m[1]);
     }
 
+    /** Freeze the hint the user actually saw. It can veto a stale choice,
+     * never select a method, bypass follow() or supply executable inputs. */
+    public static function continuation(mixed $value): array|string
+    {
+        if ($value==='off') return $value;
+        if (!is_array($value) || count($value)!==3
+            || !is_int($value['source_run']??null) || $value['source_run']<1
+            || !is_string($value['version']??null) || !preg_match('/^[a-f0-9]{16}$/D',$value['version'])
+            || !in_array($value['direction']??null,['A','B','C','D'],true)) {
+            throw new InvalidArgumentException('技能续用设置无效。');
+        }
+        return ['source_run'=>$value['source_run'],'version'=>$value['version'],'direction'=>$value['direction']];
+    }
+
+    public static function assertContinuation(array $expected,array $prefs): void
+    {
+        $skill=$prefs['_creative_skill']??[];
+        if (($skill['via']??'')!=='continued' || ($skill['source_run']??null)!==$expected['source_run']
+            || $skill['version']!==$expected['version'] || $skill['direction']!==$expected['direction']) {
+            throw new InvalidArgumentException('可沿用的方案已变化，请刷新对话或取消沿用。');
+        }
+    }
+
     /** The owned session is locked by submit(). Copy a verified method
      * only. No source assets, model decisions, previous reviews or grants. */
     public static function follow(int $tenant,int $user,int $session,array &$prefs,string $text): void

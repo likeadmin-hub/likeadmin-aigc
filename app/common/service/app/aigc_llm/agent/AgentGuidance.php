@@ -148,7 +148,8 @@ final class AgentGuidance
                 $target['stage']=$stage;
             }
             $version=AgentStore::json($run['preferences'])['_guide_version']??0;
-            if (array_key_exists('guide_version',$input) && (string)$version!==(string)$input['guide_version']) {
+            if (array_key_exists('guide_version',$input) && ((!is_int($input['guide_version']) && !is_string($input['guide_version']))
+                || (string)$version!==(string)$input['guide_version'])) {
                 throw new InvalidArgumentException('计划已有新的修改，请查看最新安排后再调整。');
             }
             $count=1;$base=$run;

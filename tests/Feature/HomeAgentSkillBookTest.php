@@ -150,8 +150,20 @@ try {
         \app\common\model\app\aigc_llm\AigcLlmSession::where('id',$session)->update(['status'=>'idle']);
     };
     $stopDraft($send(['session_id'=>$session]+$input($choice)));
+    $shown=['source_run'=>$originId,'version'=>$skill['version'],'direction'=>'B'];
     $request=['session_id'=>$session,'preferences'=>['mode'=>'auto']+$settings]+$input($choice);
+    // Another tab may have posted a similar option B. No stale client may
+    // switch the method by changing a source ID, version or label.
+    $seen=Store::table('run')->where('session_id',$session)->count();
+    foreach ([['source_run'=>$originId+1],['version'=>str_repeat('0',16)],['direction'=>'A'],
+        ['direction'=>'X'],['source_run'=>true],['extra'=>'x']] as $changed) {
+        rejectMethod(fn()=>$send(['skill_continuation'=>$changed+$shown]+$request));
+    }
+    checkMethod(Store::table('run')->where('session_id',$session)->count()===$seen,'stale selection created a run');
+    $request['skill_continuation']=$shown;
     $continued=$send($request);
+    checkMethod($send(['skill_continuation'=>array_reverse($shown,true)]+$request)['id']===$continued['id'],'continuation replay');
+    rejectMethod(fn()=>$send(['skill_continuation'=>'off']+$request));
     $pc=Store::json(Store::run(1,1,(int)$continued['id'])['preferences']);
     checkMethod($continued['skill']['source_run']===$originId && $continued['skill']['via']==='continued'
         && $continued['skill']['direction']==='B' && $continued['skill']['version']===$skill['version']
