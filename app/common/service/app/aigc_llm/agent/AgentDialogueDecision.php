@@ -102,6 +102,13 @@ final class AgentDialogueDecision
     public static function prepare(array $run,array $prefs,array &$context,array $assets): bool
     {
         $topic=$prefs['_topic']??[];
+        // Live requests and receipt recovery must reconstruct the same menu,
+        // including an explicitly selected studio before it has any brief.
+        $intake=AgentCapabilityQuery::intake($run,$prefs,$context);
+        if ($intake!==null) {
+            $context['intake']=$intake;
+            return true;
+        }
         if (isset($prefs['_image_input'])) {
             $source=$prefs['_image_input'];
             if (!self::supports($prefs) || !AgentPilot::orchestrated($prefs) || !empty($context['page_assets'])
@@ -205,10 +212,14 @@ TEXT;
             $target??=$intake;
             $input??=AgentGuidance::accepted($run);
             $menu=new TurnDecision([],policy:new TurnPolicy($input,true,false,false));
-            $facts=MarketCatalogReadScope::run(static fn()=>AgentCapabilityQuery::facts($run,$target));
-            $prompt=AgentCapabilityQuery::instructions($facts).($intake===null
-                ?"\n本轮只回答用户当前的能力咨询，不修改、撤销或执行任何方案。"
-                :"\n用户只说了想要哪类成品。能做就简短询问要讲什么、表现什么或要处理的素材，可举一两个例子。不预设主题或页数，不先写方案、报价或声称已制作。不可用时如实说明。");
+            if ($intake==='greeting') {
+                $prompt='用用户的语言自然简短地回应问候。不列举功能，不假设已有任务。';
+            } else {
+                $facts=MarketCatalogReadScope::run(static fn()=>AgentCapabilityQuery::facts($run,$target));
+                $prompt=AgentCapabilityQuery::instructions($facts).($intake===null
+                    ?"\n本轮只回答用户当前的能力咨询，不修改、撤销或执行任何方案。"
+                    :"\n用户只说了想要哪类成品。能做就简短询问要讲什么、表现什么或要处理的素材，可举一两个例子。不预设主题或页数，不先写方案、报价或声称已制作。不可用时如实说明。");
+            }
             if ($tenantPrompt!=='') $prompt.="\n租户要求：".$tenantPrompt;
             if (!$native) $prompt.="\n只输出一个 JSON 对象，action 为 reply，text 为直接给用户的答复。";
             return new self($menu,self::authoringInstructions($prefs,$prompt),$native?new DecisionTools():null,$input);

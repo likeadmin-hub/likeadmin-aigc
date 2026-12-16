@@ -43,7 +43,7 @@ final class OfflineProposalTransport
         if ($n>=11) {
             $json=isset($params['response_format']);
             if (in_array($n,[11,12,16],true)) {
-                if ($n!==11) verifyFlow(!$tools&&str_contains($prompt,'本轮只回答'),'capability unexpectedly got tools');
+                verifyFlow(!$tools&&str_contains($prompt,$n===11?'回应问候':'本轮只回答'),'greeting or capability unexpectedly got tools');
                 return ['content'=>'可以帮你写文档，或者根据主题制作幻灯片。','finish_reason'=>'stop'];
             }
             if (in_array($n,[13,17,18,19],true)) {

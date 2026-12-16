@@ -767,7 +767,7 @@ final class AgentExecutionService
         $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
         return AgentDialogueDecision::create($run,$preferences,(string)($config['config_json']['system_prompt']??''),
             !empty($context['summary']['history_partial']),!empty($context['continuity']['pending']),!empty($context['materials']),
-            AgentCapabilityQuery::intake($run,$preferences,$context));
+            $context['intake']??null);
     }
 
     /** Live and recovered candidates cross the same current permission,
@@ -1198,7 +1198,7 @@ final class AgentExecutionService
         $handoff=null;
         // The bounded decision can consume full texts or a verified document
         // receipt. Paginated sources and native tools use the same runtime below.
-        if (($query!==null||AgentCapabilityQuery::intake($run,$preferences,$context)!==null||((!$floor||!empty($preferences['_sequence']['active']))&&($turn||$focus!=='presentation')
+        if (($query!==null||((!$floor||!empty($preferences['_sequence']['active']))&&($turn||$focus!=='presentation')
             &&AgentDialogueDecision::prepare($run,$preferences,$context,$visualAssets)))
             &&self::decideDialogue($run,$preferences,$context,$inputBudget,$usage,$handoff)) return;
         if ($fresh&&$native&&!$unified&&$handoff===null) $focus=AgentTurn::focus($preferences,$run['content']);
@@ -1561,9 +1561,6 @@ final class AgentExecutionService
         }
         if (!empty($preferences['_ppt_client'])||AgentPilot::active($preferences)) {
             $instructions.=AgentTurn::instructions($preferences);
-            if (!empty($preferences['_brief_intake']) && $canPrepareDeck && AgentPresentation::eligible($run)) {
-                $instructions.="\n".AgentPresentation::proposalInstructions(true);
-            }
             if (!empty($preferences['_guided'])) $instructions.="\n用户在执行中提交了补充要求。保留未冲突的目标，按最新补充更新本次方案并直接完成。遵循已选择的工具和结构化参数，确有冲突时说明如何调整，不能提交旧方案。";
             if ($deckKey) {
                 $tools[]=AgentPresentation::reader($run,$deckKey);
@@ -1699,6 +1696,12 @@ final class AgentExecutionService
         $messages=array_map(static fn($row)=>$row['role']==='user'?new UserMessage($row['content']):new AssistantMessage($row['content']),AgentCreationContext::dialogue($rows));
         if(!$messages)$messages=[new UserMessage($run['content'])];
         $schemas=array_map(static fn($tool)=>['type'=>'function','function'=>['name'=>$tool->getName(),'description'=>$tool->getDescription(),'parameters'=>$tool->getInputSchema()]],$tools);
+        // A fresh tool loop can replace its whole prompt. Keep the same
+        // readiness rule when the final menu actually offers slide preparation.
+        if (!empty($preferences['_brief_intake']) && in_array('prepare_presentation',array_column(array_column($schemas,'function'),'name'),true)
+            && !str_contains($instructions,AgentPresentation::proposalInstructions(true))) {
+            $instructions.="\n".AgentPresentation::proposalInstructions(true);
+        }
         if (!$creative) $instructions=AgentDialogueDecision::authoringInstructions($preferences,$instructions);
         $instructions=AgentRequirementMemory::appendInstructions($instructions,MarketNeuronProvider::messages($messages),$schemas,$context['requirements'],$inputBudget);
         if (AgentPilot::active($preferences)) {

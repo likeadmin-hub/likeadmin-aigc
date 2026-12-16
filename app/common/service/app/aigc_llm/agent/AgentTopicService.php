@@ -90,13 +90,27 @@ final class AgentTopicService
         return self::freeze($run,$decision,$directReader,$plain);
     }
 
+    /** Studio selection and layout defaults alone add no previous work.
+     * Project only for topic membership. The real turn keeps its original
+     * tool scope, and a submitted deck still fails the ordinary text check. */
+    private static function textHistory(array $prefs,bool $intake): bool
+    {
+        if ($intake && ($prefs['_turn']['id']??'')==='slides' && empty($prefs['_creative_project'])
+            && !array_diff(array_keys($prefs['_ppt_options']??[]),['style','template','pages','review_plan','auto_review','asset_ids'])
+            && empty($prefs['_ppt_options']['asset_ids'])) {
+            unset($prefs['_turn'],$prefs['_ppt_options']);
+        }
+        return AgentDialogueDecision::supports($prefs);
+    }
+
     /** A single ordinary conversation needs no paid routing pass. Tool
      * selection changes the permissions for this turn, not the user's words.
      * Only text, bounded saved documents and unsubmitted drafts travel as context. */
     private static function plainConversation(array $run,array $history): bool
     {
         $prefs=AgentStore::json($run['preferences']);
-        if (!AgentDialogueDecision::supports($prefs)) return false;
+        $intake=!empty($prefs['_brief_intake']);
+        if (!self::textHistory($prefs,$intake)) return false;
         $ids=[];$drafts=[];$closed=[];$roots=[];$substantive=[];$switched=false;
         foreach ($history as $row) {
             $p=AgentStore::json($row['preferences']);
@@ -131,7 +145,7 @@ final class AgentTopicService
                 &&!array_filter($p['_long_reads'],static fn($job)=>$job['status']!=='completed'||$job['unit']!=='字')) {
                 unset($p['_long_reads']);
             }
-            if (!AgentDialogueDecision::supports($p)
+            if (!self::textHistory($p,$intake)
                 ||($p['_topic']['decision']??'')==='clarify') return false;
             if ((int)$row['id']===(int)$run['id']) continue;
             if (empty($p['_topic']['root_run_id'])) return false;

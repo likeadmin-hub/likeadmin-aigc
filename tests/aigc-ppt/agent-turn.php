@@ -334,6 +334,10 @@ foreach ([['recent'=>[['role'=>'user','content'=>'我们讲新人入职培训']]
     ['focus_assets'=>[['file_id'=>'f']]],['summary'=>['history_partial'=>true]]] as $context) {
     verify(AgentCapabilityQuery::intake($bare,$intakePrefs,$context)===null,'preserve source');
 }
+verify(AgentCapabilityQuery::intake(['content'=>'音乐'],$intakePrefs,['recent'=>[
+    ['role'=>'user','content'=>'我想做一份ppt'],['role'=>'assistant','content'=>'讲什么？'],['role'=>'user','content'=>'音乐']
+]])===null,'short topic confused with music tool');
+verify(AgentCapabilityQuery::intake(['content'=>'做张图'],['_turn'=>['id'=>'custom_style','output'=>'aigc_image']]+$intakePrefs,[])===null,'preserve custom skill');
 foreach ([['_ppt_options'=>['asset_ids'=>[7]]],['_guided'=>true],['_brief_intake'=>false],['_prior_plan'=>1]] as $extra) {
     verify(AgentCapabilityQuery::intake($bare,$extra+$intakePrefs,$hello)===null,'preserve bound context or old menu');
 }

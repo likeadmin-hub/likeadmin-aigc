@@ -34,6 +34,11 @@ final class AgentCapabilityQuery
         return null;
     }
 
+    private static function greeting(string $text): bool
+    {
+        return (bool)preg_match('/^(?:你好|您好|嗨|hi|hello)[！!。]*$/iu',trim($text));
+    }
+
     /** A request naming only the output medium. Any extra content, even a
      * one-character subject or an invitation to choose, stays with the planner.
      * This recognizes a whole utterance, never terms inside a task. */
@@ -54,6 +59,7 @@ final class AgentCapabilityQuery
     public static function intake(array $run,array $prefs,array $context): ?string
     {
         if (empty($prefs['_brief_intake']) || !AgentPilot::creative($prefs) || !empty($prefs['_sequence']) || !empty($prefs['_guided'])
+            || str_starts_with($prefs['_turn']['id']??'','custom_') || !empty($prefs['_writing_skill'])
             || !empty($prefs['_prior_plan']) || !empty($prefs['_creative_project']) || !empty($prefs['_image_input'])
             || !empty($prefs['_ppt_options']['asset_ids']) || !empty($prefs['_presentation_v1'])
             || !empty($context['summary']['history_partial']) || !empty($context['continuity']['pending'])
@@ -61,13 +67,15 @@ final class AgentCapabilityQuery
             || !empty($context['focus_assets']) || !empty($context['page_assets']) || !empty($context['materials'])
             || !empty($context['artifacts']) || !empty(AgentStore::json($run['attachments']??[]))
             || ($prefs['_topic']['decision']??'')==='clarify' || !empty($prefs['_topic']['reader'])) return null;
+        if (empty($prefs['_turn']) && count($context['recent']??[])===1 && self::greeting($run['content'])) return 'greeting';
         $target=self::medium($run['content']);
         if (!$target || (isset($prefs['_turn']) && ($prefs['_turn']['output']??'')!==$target)) return null;
         foreach ($context['recent']??[] as $message) {
             if ($message['role']!=='user') continue;
             $text=trim($message['content']);
-            if ($text===$run['content'] || self::intent($text)!==null || self::medium($text)!==null || preg_match('/^(?:你好|您好|嗨|hi|hello)[！!。]*$/iu',$text)) continue;
-            return null;
+            // "音乐" may be the user's answer to "这份 PPT 讲什么？".
+            // An earlier request, even just another medium, needs dialogue.
+            if ($text!==$run['content'] && self::intent($text)===null && !self::greeting($text)) return null;
         }
         return $target;
     }

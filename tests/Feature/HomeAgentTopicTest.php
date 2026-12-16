@@ -96,12 +96,18 @@ Db::startTrans();try{
   return ['action'=>'continue','topic_id'=>(int)$long['id']];
  });
  $ordinary=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>'short','model_code'=>'fixture','status'=>'idle','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
- $quick=function(string $text,array $settings=[])use($make,$ordinary){
+ $quick=function(string $text,array $settings=[])use($make,&$ordinary){
     $r=$make($text);
     S::update($r,['session_id'=>$ordinary['id'],'preferences'=>S::encode($settings+['_task_mode'=>'pilot','_ppt_client'=>true,'mode'=>'ask'])]);
     return S::run($r['tenant_id'],$r['user_id'],$r['id']);
  };
  $forbidden=static function(){throw new RuntimeException('Unexpected topic call');};
+ $studio=['_brief_intake'=>true,'_decision_version'=>18,'_turn'=>['id'=>'slides','output'=>'presentation'],'_ppt_options'=>['pages'=>4,'asset_ids'=>[]]];
+ $subject=T::resolve($quick('我想做一份ppt',$studio),$forbidden);
+ $answer=T::resolve($quick('新人入职培训',$studio),$forbidden);
+ check(T::state($answer)['root_run_id']===$subject['id']&&!empty(T::state($answer)['recent_text']),'studio subject should not need a model router');
+ check(S::json($answer['preferences'])['_turn']===$studio['_turn'],'studio scope changed');
+ $ordinary=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>'separate','model_code'=>'fixture','status'=>'idle','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
  $one=T::resolve($quick('给这个栏目想个名字'),$forbidden);
  $two=T::resolve($quick('再简洁点'),$forbidden);
  check(T::state($two)['decision']==='continue'&&T::state($two)['root_run_id']===$one['id'],'second text turn should not need the topic model');
