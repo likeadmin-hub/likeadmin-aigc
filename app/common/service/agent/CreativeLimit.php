@@ -32,7 +32,7 @@ final class CreativeLimit
             || preg_match('/(?:连|包括|包含)?(?:本次|本轮|这次|本条|任何|文字|文本|思考|推理|对话|回复|回答)(?:也|都)?\h*(?:请)?\h*(?:不要|不得|不能|禁止|不许|别|不准|不)(?:有任何|再|产生|进行)?(?:收费|扣费|付费|花费|扣除|消耗)(?!生成|制作|出图|媒体)|(?:不要|不许|禁止|不得|不能|不准|别|不)(?:再|额外)?(?:消耗|使用|扣除|扣|花费|花)(?:任何|一点|我的|一分)?算力|(?:^|[，,。；;\n])\s*(?:请)?(?:不要扣费|不要收费|不要花钱|不扣费|零费用|零算力|免费回答|no charge|do not spend any credits)\s*(?=$|[，,。！；;\n])/iu',$text)) {
             throw new InvalidArgumentException('文字推理也会消耗算力。本次未调用模型，也未提交制作。');
         }
-        $number='(?:[+\-\d零一二两三四五六七八九十百千万亿〇]|[.,，](?=\d))++';
+        $number='(?:[+\-\d零一二两三四五六七八九十百千万亿〇]|(?<=\d)[.,，](?=\d))++';
         $cap='(?:不(?:要|能|得|可|许|准)?超(?:过|出)?|别超过|至多|最多|上限|限额|封顶|控制在|不得高于|不高于|只(?:能|有|剩|允许|可以|可)?|仅(?:能|有|可)?|就给你|只给你|预算)';
         $spend='(?:使用|花费|花|消耗|耗费|扣除|扣|用掉|用|给你|给|支出)';
         // Match both "预算不能超过 3 点算力" and "算力上限 3".
@@ -45,6 +45,9 @@ final class CreativeLimit
             |\b(?:budget(?:\h+of)?|limit(?:ed)?\h+to|limit|at\h+most|no\h+more\h+than|up\h+to|max(?:imum)?|only(?:\h+(?:use|spend))?)\h*[:=]?\h*
             ([+\-\d.,]+)\h*credits?\b
         /iux';
+        if (preg_match('/\d\h*(?:至|到|~|～|—)\h*\d+(?:\.\d+)?\h*(?:点|个)?算力/u',$text)) {
+            throw new InvalidArgumentException('请明确本轮算力上限，例如“最多 3 算力”。本次未提交任务。');
+        }
         $limit=null;
         $rest=preg_replace_callback($pattern,static function(array $m)use(&$limit): string {
             $raw=end($m);
