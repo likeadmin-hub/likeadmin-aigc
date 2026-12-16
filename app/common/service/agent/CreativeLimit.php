@@ -33,7 +33,7 @@ final class CreativeLimit
             throw new InvalidArgumentException('文字推理也会消耗算力。本次未调用模型，也未提交制作。');
         }
         $number='(?:[+\-\d零一二两三四五六七八九十百千万亿〇]|(?<=\d)[.,，](?=\d))++';
-        $cap='(?:不(?:要|能|得|可|许|准)?超(?:过|出)?|别超过|至多|最多|上限|限额|封顶|控制在|不得高于|不高于|只(?:能|有|剩|允许|可以|可)?|仅(?:能|有|可)?|就给你|只给你|预算)';
+        $cap='(?:不(?:要|能|得|可|许|准)?超(?:过|出)?|别超过|至多|最多|上限|限额|封顶|控制在|不得高于|不高于|不得多于|不能多于|不多于|不可以超过|禁止超(?:过|出)?|最多允许|最高允许|只(?:能|有|剩|允许|可以|可)?|仅(?:能|有|可)?|就给你|只给你|预算)';
         $spend='(?:使用|花费|花|消耗|耗费|扣除|扣|用掉|用|给你|给|支出)';
         // Match both "预算不能超过 3 点算力" and "算力上限 3".
         // The entire numeric token must be valid. Never accept the last digit
@@ -45,7 +45,7 @@ final class CreativeLimit
             |\b(?:budget(?:\h+of)?|limit(?:ed)?\h+to|limit|at\h+most|no\h+more\h+than|up\h+to|max(?:imum)?|only(?:\h+(?:use|spend))?)\h*[:=]?\h*
             ([+\-\d.,]+)\h*credits?\b
         /iux';
-        if (preg_match('/\d\h*(?:至|到|~|～|—)\h*\d+(?:\.\d+)?\h*(?:点|个)?算力/u',$text)) {
+        if (preg_match('/(?:[\d一二两三四五六七八九十]\h*(?:至|到|~|～|—)\h*[\d一二两三四五六七八九十]+(?:\.\d+)?\h*(?:点|个)?算力|算力\h*(?:'.$cap.'\h*){1,3}(?:为|是|[：:=])?\h*'.$number.'\h*(?:至|到|~|～|—|或)\h*[\d一二两三四五六七八九十]|\d\h*(?:to|through|or)\h*\d+(?:\.\d+)?\h*credits?\b)/iu',$text)) {
             throw new InvalidArgumentException('请明确本轮算力上限，例如“最多 3 算力”。本次未提交任务。');
         }
         $limit=null;
@@ -62,8 +62,7 @@ final class CreativeLimit
         }
         // A spending constraint we cannot reliably quantify must not
         // silently fall back to a higher form limit.
-        if (preg_match('/(?:最多|至多|上限|限额|封顶|预算|不(?:要|得|能)?超过|只能(?:花|用|扣))[^，,。；;\n元]{0,14}(?:[\d零一二两三四五六七八九十半几]|[a-z]+)\h*(?:个|点)?算力|算力\h*(?:预算|上限|限额|封顶|不能超过|最多)\h*(?!多少|是多少|是什么)[^，。；\n]{0,14}\d|\b(?:limit|budget|max(?:imum)?|at most)\b[^\r\n,;.]{0,16}\d[^\r\n,;]{0,10}\bcredits?\b/iu',$rest)
-            && !preg_match('/(?:多少|是什么)[？?]?\s*$/u',$rest)) {
+        if (preg_match('/(?:最多|至多|上限|限额|封顶|预算|不(?:要|得|能)?超[过出]|不得高于|只(?:能|允许|可以)(?:消耗|花|用|扣|支出)|不能多于)[^，,。；;\n元]{0,14}(?:[\d零一二两三四五六七八九十半几]|[a-z]+)\h*(?:个|点)?算力|算力\h*(?:预算|上限|限额|封顶|不能超过|最多)\h*(?!多少|是多少|是什么)[^，。；\n]{0,14}\d|\b(?:limit|budget|max(?:imum)?|at most)\b[^\r\n,;.]{0,16}\d[^\r\n,;]{0,10}\bcredits?\b/iu',$rest)) {
             throw new InvalidArgumentException('请明确本轮算力上限，例如“最多 3 算力”。本次未提交任务。');
         }
         return $limit;

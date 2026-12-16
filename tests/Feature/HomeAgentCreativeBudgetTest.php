@@ -48,7 +48,7 @@ foreach ([
     '这次最多只能花 1 算力','这次只能用1算力','我只有 1 算力','预算不要超过1算力',
     '这次只能花 1 点算力','本轮就给你 1 算力','总共只能扣 1 算力','这单算力不能超过1',
     '算力上限 1，做一张海报','最多不要超过一点算力','算力不能超过1点','預算不要超過１點算力',
-    '控制在 1 算力以内','1 算力封顶','only spend 1 credit',
+    '控制在 1 算力以内','1 算力封顶','only spend 1 credit','禁止超出 1 算力','不可以超过1算力','本轮最多允许消耗1算力',
 ] as $constraint) {
     $brief='请生成一张开业海报，'.$constraint.'。';
     $p=['_task_mode'=>'pilot','_decision_version'=>18,'mode'=>'auto'];
@@ -63,7 +63,9 @@ foreach (['这次0算力，能不能做这份方案？','这次请不要扣费�
 foreach (['印上“最多只能花 1 算力”，营销预算 100 元。','海报写「这次请不要扣费」。','做一张优惠券海报，最高优惠 3 元。','用深青色背景。','这次制作视频需要多少算力？'] as $copy)
     checkCap(Budget::instruction($copy)===null,'content treated as grant '.$copy);
 checkCap(Budget::instruction('算力上限 3.5，另外最多只能花 2.21 算力。')===2.21,'multiple constraints');
-rejectCap(fn()=>Budget::instruction('本次最多花 2 到 4 算力。'),'请明确');
+foreach (['本次最多花 2 到 4 算力。','算力上限2到4','仅用二至四点算力','limit to 2 or 4 credits',
+    '最多只能花半个算力，实际要多少？'] as $ambiguous)
+    rejectCap(fn()=>Budget::instruction($ambiguous),'请明确');
 $legacy=['_task_mode'=>'pilot','_decision_version'=>17];
 rejectCap(fn()=>Budget::capture($legacy,'hello',2),'不支持');
 $preview=['_pilot_limit'=>3,'_task_mode'=>'pilot','_decision_version'=>18];
