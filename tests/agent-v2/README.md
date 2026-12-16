@@ -60,7 +60,7 @@ do
     php "tests/Feature/HomeAgent${test}Test.php" v18
 done
 php tests/Feature/HomeAgentNativeSequenceTest.php creative
-for test in Orchestration SkillBook Sequence CreativeProjects ConfigRead CreativeBudget CreativeEstimate ImageReference MediaEvidence \
+for test in Database Orchestration SkillBook Sequence CreativeProjects ConfigRead CreativeBudget CreativeEstimate ImageReference MediaEvidence \
     Revision RequestVariants MixedDelivery VideoOptions RunHistory
 do
     php "tests/Feature/HomeAgent${test}Test.php"
@@ -70,6 +70,7 @@ php tests/aigc-ppt/agent-source-layout.php
 php tests/aigc-ppt/agent-turn.php
 ```
 
+- `Database` 逐项断言观察模式、关闭、旧版本和新试点的注册事件。核对每个脚本的完成标记与异常输出，框架可能打印异常后仍返回退出码 0。
 - `Revision` 和 `RequestVariants` 检查改稿范围、独立依赖、版本、项目原件和数量。对照旧任务、含糊的请求和明确停止。原生及兼容路径使用相同的交付条件。
 - `MixedDelivery` 分别核对有完整回执、缺件、重复文件、无效文件、过期修订和未结费用。`VideoOptions` 覆盖受限步骤换规格后重新核价与确认。
 - `RunHistory` 对照 30 条摘要和详情，检查含附件的查询次数、分页间新增消息、旧文稿来源、作品归属和隔离。用测试产生的 SQL 次数判断是否逐条查库，耗时仅作本机对照。

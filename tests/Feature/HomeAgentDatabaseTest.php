@@ -6,6 +6,12 @@ use think\facade\Db;
 use app\common\service\app\aigc_llm\agent\{AgentStore as S,AgentExecutionService as E,AgentCapabilityCatalog as C,AgentToolContext as P};
 function verify($ok,$message){if(!$ok)throw new RuntimeException($message);}
 $db=config('database.connections.mysql');verify(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback test only');
+// ThinkPHP's console renderer may print the exception and return success.
+// A lost assertion must fail the CLI invocation after the finally rollback.
+set_exception_handler(static function(Throwable $e): void {
+    fwrite(STDERR,get_class($e).' at '.basename($e->getFile()).':'.$e->getLine().' '.$e->getMessage().PHP_EOL);
+    exit(1);
+});
 $request=request();$request->tenantId=1;$request->userId=1;$request->userInfo=['user_id'=>1,'tenant_id'=>1];
 $balances=fn()=>[Db::name('user')->where(['tenant_id'=>1,'id'=>1])->value('user_money'),Db::name('tenant')->where('id',1)->value('point_balance')];$before=$balances();
 Db::startTrans();try{
@@ -25,9 +31,15 @@ Db::startTrans();try{
  verify($confirmedEvents()===1,'expected exactly one confirmation receipt after replay');
  verify(E::stop(1,1,(int)$one['id'])['status']==='canceled','queued stop not terminal');
  verify(!isset($one['task']),'legacy client unexpectedly enrolled');
- foreach (['observe','pilot','off','pilot'] as $mode) {
-    \think\facade\Config::set(['pilot'=>$mode==='pilot'?'1':'','observe'=>$mode==='observe'?'1':''],'agent_engine');
+ // Pin the decision version explicitly. Config::set merges with the
+ // local rollout config, which may already be on the newest pilot.
+ foreach ([['observe',18],['pilot',17],['off',18],['pilot',18],['pilot',18,true]] as $case) {
+    [$mode,$version]=$case;
+    $mixed=$case[2]??false;
+    \think\facade\Config::set(['pilot'=>$mode==='pilot'?'1':'','observe'=>$mode==='observe'?'1':'',
+        'decision_version'=>$version],'agent_engine');
     $requestData=['request_id'=>'scope_test_'.bin2hex(random_bytes(12)),'presentation_client'=>'pc-v1','task_client'=>'pc-v2']+$params;
+    if ($mixed) $requestData['content']='做一张海报和一份招商 PPT。';
     $read=E::submit(1,1,$requestData);
     $rootId=(int)$read['id'];
     verify(E::submit(1,1,$requestData)['id']===$read['id'],'task admission replay changed the original');
@@ -35,8 +47,14 @@ Db::startTrans();try{
     verify(count($opened)===($mode==='off'?0:1),'wrong passive registration count');
     if ($opened) {
         $payload=S::json($opened[0]);
-        verify($payload===['task_id'=>$rootId,'session_id'=>(int)$read['session_id'],'entry'=>'auto','plan_version'=>1],
-            'unexpected registration data');
+        $expected=['task_id'=>$rootId,'session_id'=>(int)$read['session_id'],'entry'=>'auto','plan_version'=>1];
+        if ($mode==='pilot' && $version===18) {
+            $expected['requirements']=['revision'=>0,'requires_receipt'=>$mixed,'items'=>$mixed?[
+                ['kind'=>'poster','count'=>1,'tool'=>'aigc_image','target_id'=>'r0-1'],
+                ['kind'=>'slides','count'=>1,'tool'=>'presentation','target_id'=>'r0-2'],
+            ]:[]];
+        }
+        verify($payload===$expected,'unexpected registration data for '.$mode.' v'.$version);
     }
     verify(isset($read['task'])===($mode==='pilot'),'passive recording changed legacy response');
     if ($mode==='pilot') {
@@ -47,8 +65,8 @@ Db::startTrans();try{
     }
     verify(E::stop(1,1,$rootId)['status']==='canceled','cannot stop during a rollout change');
  }
- echo "Pilot enroll, replay, shutdown and recovery passed\n";
+ echo "Pilot v17/v18 registration, empty and mixed snapshots, replay, shutdown and recovery passed\n";
  verify($balances()===$before,'Planning or confirmation charged a wallet');
- echo "Home Agent database contracts passed; no provider called\n";
 }finally{Db::rollback();}
 verify($balances()===$before,'Rollback did not preserve balances');
+echo "Home Agent database contracts passed; no provider called\n";
