@@ -13,6 +13,6 @@ final class DocumentController extends StudioEndpoint
 
     public function history()
     {
-        return $this->handle('GET',fn($t,$u,$p,$id)=>Projects::history($t,$u,$id));
+        return $this->handle('GET',fn($t,$u,$p,$id)=>Projects::history($t,$u,$id,$p));
     }
 }

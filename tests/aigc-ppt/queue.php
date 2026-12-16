@@ -244,6 +244,28 @@ try{Projects::command($t,$u,$arg,['patch']);throw new Exception('revision');}cat
 $arg['base_revision']=2;$arg['action']='restore';$arg['target']=1; $v=Projects::command($t,$u,$arg,['restore']);echo "restore v".$v['revision']." ".$v['document']['slides'][0]['objects'][0]['text']."\n";
 if (count(Projects::history($t,$u,$b['id']))!==3) throw new Exception('revision count');
 echo "PASS history and restore\n";
+$historyList=Projects::history($t,$u,$b['id'],['before_revision'=>3]);
+$old=Projects::history($t,$u,$b['id'],['revision'=>'2']);
+$downloadOld=['project_id'=>$b['id'],'history_revision'=>2];
+$historyExport=Projects::export($t,$u,$downloadOld);
+expectTurn(array_map('intval',array_column($historyList,'revision'))===[2,1]&&!isset($historyList[0]['document'])&&
+    $old['document']['slides'][0]['objects'][0]['text']==='保存'&&$historyExport['document']===$old['document']&&
+    (int)$historyExport['revision']===2&&Projects::detail($t,$u,$b['id'])['document']===$v['document']&&
+    count(Projects::history($t,$u,$b['id']))===3,'older revisions can be paged, previewed and exported without changing the live document');
+foreach ([[$t+1,$u],[$t,$u+1]] as [$tt,$uu]) {
+    try { Projects::history($tt,$uu,$b['id'],['revision'=>2]);throw new Exception('foreign revision'); } catch(InvalidArgumentException) {}
+    try { Projects::export($tt,$uu,$downloadOld);throw new Exception('foreign export'); } catch(InvalidArgumentException) {}
+}
+foreach ([0,4,'2.1','2junk',[],null] as $bad) {
+    try { Projects::history($t,$u,$b['id'],['revision'=>$bad]);throw new Exception('invalid revision'); } catch(InvalidArgumentException) {}
+}
+try { Projects::export($t,$u,['project_id'=>$b['id'],'revision'=>2]);throw new Exception('stale export'); } catch(InvalidArgumentException) {}
+echo "PASS history keeps owner, tenant, version and stale live export guards\n";
+
+Projects::command($t,$u,['project_id'=>$b['id'],'command_id'=>Deck::id(),'action'=>'delete'],['delete']);
+try { Projects::history($t,$u,$b['id'],['revision'=>2]);throw new Exception('deleted version'); } catch(InvalidArgumentException) {}
+try { Projects::export($t,$u,$downloadOld);throw new Exception('deleted download'); } catch(InvalidArgumentException) {}
+echo "PASS deleted presentations reject history previews and historical downloads\n";
 
 // Agent turns use the same queues, pricing and ownership checks as real edits.
 function expectTurn(bool $valid,string $message): void{

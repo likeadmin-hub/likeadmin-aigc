@@ -99,11 +99,28 @@ final class Projects
         unset($book);
         return compact('count','lists');
     }
-    public static function history(int $t,int $u,int $id): array
+    /** An existing book has already been authenticated. Only changes with a complete
+     * document can be previewed, restored or downloaded. */
+    private static function snapshot(array $book,mixed $revision): array
     {
-        self::book($t,$u,$id);
-        return Db::name(self::CHANGE)->where(self::owner($t,$u)+['project_id'=>$id])->whereNotNull('document')
-            ->field('revision,action,create_time')->order('revision desc')->limit(100)->select()->toArray();
+        if ((!is_int($revision)&&!is_string($revision))||!preg_match('/^[1-9]\d{0,9}$/D',(string)$revision)||
+            (int)$revision>(int)$book['revision']) throw new InvalidArgumentException('版本不存在');
+        $t=(int)$book['tenant_id'];$u=(int)$book['user_id'];
+        $row=Db::name(self::CHANGE)->where(self::owner($t,$u)+['project_id'=>$book['id'],'revision'=>(int)$revision])
+            ->whereNotNull('document')->field('revision,action,create_time,document')->find();
+        if (!$row) throw new InvalidArgumentException('版本不存在');
+        $row['document']=json_decode($row['document'],true,64,JSON_THROW_ON_ERROR);
+        Assets::imageIds($t,$u,$row['document']);
+        return $row;
+    }
+
+    public static function history(int $t,int $u,int $id,array $options=[]): array
+    {
+        $book=self::book($t,$u,$id);
+        if (array_key_exists('revision',$options)) return self::snapshot($book,$options['revision']);
+        $q=Db::name(self::CHANGE)->where(self::owner($t,$u)+['project_id'=>$id])->whereNotNull('document');
+        if (isset($options['before_revision'])) $q->where('revision','<',(int)$options['before_revision']);
+        return $q->field('revision,action,create_time')->order('revision desc')->limit(100)->select()->toArray();
     }
     public static function config(int $t): array
     {
@@ -540,9 +557,7 @@ final class Projects
                     Collaboration::record($ctx,'applied',['revision'=>$decision['revision'],'choice'=>$choice]);
                 } elseif ($action==='restore') {
                     if ($active) throw new InvalidArgumentException('请先停止当前任务');
-                    $saved=Db::name(self::CHANGE)->where(self::owner($t,$u)+['project_id'=>$id,'revision'=>(int)($p['target']??-1)])->whereNotNull('document')->value('document');
-                    if (!$saved) throw new InvalidArgumentException('版本不存在');
-                    $doc=json_decode($saved,true);
+                    $doc=self::snapshot($b,$p['target']??null)['document'];
                 }
                 $limit=min(ModelPolicy::current(0)['max_pages'],ModelPolicy::current($t)['max_pages']);
                 $doc=Deck::check($doc,max(count($b['document']['slides']),$limit),Assets::imageIds($t,$u,$doc),$b['document'],$action==='patch');
@@ -759,6 +774,10 @@ final class Projects
     public static function export(int $t,int $u,array $p): array
     {
         $b=self::book($t,$u,(int)($p['project_id']??0));
+        if (array_key_exists('history_revision',$p)) {
+            $saved=self::snapshot($b,$p['history_revision']);
+            return ['title'=>$b['title'],'document'=>$saved['document'],'revision'=>$saved['revision']];
+        }
         if ((int)$b['revision']!==(int)($p['revision']??-1)) throw new InvalidArgumentException('导出前请同步最新版本');
         Assets::imageIds($t,$u,$b['document']);
         return ['document'=>$b['document'],'title'=>$b['title'],'revision'=>$b['revision']];
