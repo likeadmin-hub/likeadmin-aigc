@@ -57,6 +57,25 @@ foreach ([
         $errors[]=$text.' expected '.$expected.' got '.$actual.' '.($delivery['phase']??'no check');
     }
 }
+foreach ([
+    '只做一张开业海报，PPT 以后再做。'=>['poster'],
+    '做一张海报，宣传片下次再拍。'=>['poster'],
+    '只做海报，PPT 和视频下次再做。'=>['poster'],
+    '只做一张海报，下次再做 PPT。'=>['poster'],
+    '先写两条文案，海报下次再做。'=>['copy'],
+    'PPT 以后再做。'=>[],
+] as $text=>$kinds) {
+    CreativeDelivery::capture($prefs,$text);
+    $guard=CreativeAccess::policy(TurnInput::fromEvents($text,null,''),true,false,'',false,targets:$prefs['_deliverables'],extended:true);
+    $poster=in_array('poster',$kinds,true);
+    if (array_column($prefs['_deliverables'],'kind')!==$kinds || $prefs['_requires_receipt']!==$poster
+        || $guard->offers('presentation') || $guard->offers('aigc_video') || $guard->offers('aigc_image')!==$poster)
+        $errors[]='deferred stage '.$text;
+}
+foreach (['先做一张海报，之后再做一份 PPT。','做完海报以后再做一份 PPT。'] as $text) {
+    CreativeDelivery::capture($prefs,$text);
+    if (array_column($prefs['_deliverables'],'kind')!==['poster','slides']) $errors[]='ordered stages '.$text;
+}
 foreach (['先看海报方案，不要制作。','请设计一张海报，先看报价。','只想咨询如何生成海报？','做一张海报，只要大纲。'] as $text) {
     CreativeDelivery::capture($prefs,$text);
     if ($prefs['_requires_receipt']) $errors[]=$text.' preview marked as production';
@@ -111,4 +130,4 @@ if ($errors) {
     echo implode("\n",$errors),"\n";
     exit(1);
 }
-echo "PASS 40 output requests, four previews, missing-only drafts in three locales, 12 named references, unavailable and negated versions, no extra artwork\n";
+echo "PASS 40 output requests, six postponements, two ordered requests, four previews, missing-only drafts in three locales, 12 named references, unavailable and negated versions, no extra artwork\n";

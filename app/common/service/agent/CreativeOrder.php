@@ -118,6 +118,19 @@ final class CreativeOrder
         return (bool)preg_match('/(?:之后|以后|下次|稍后|改天|后面|回头|过几天)(?:再说|再议|再考虑|再决定|再安排|再处理)|先(?:搁置|缓一缓|放一放)|暂缓|暂不(?:考虑|安排|制作)|\b(?:some other time|defer for now)\b/iu',$clause);
     }
 
+    /** "PPT 以后再做" postpones a named object. "做完海报以后再做 PPT"
+     * links two current stages. Keep the two readings separate even when
+     * the user lists several deferred objects with a shared verb. */
+    private static function postponed(string $clause): bool
+    {
+        if (preg_match('/^(?:下次|改天|回头|过几天|另找时间)\h*再(?:做|拍|生成|制作|设计|导出|写|画)/u',$clause)) return true;
+        if (!preg_match('/^(.{1,50}?)\h*(?:之后|以后|下次|改天|回头|过几天|稍后)\h*再(?:做|拍|生成|制作|设计|导出|写|画)(?:吧|就好)?$/uD',$clause,$m)) return false;
+        foreach (preg_split('/[、和及]/u',$m[1]) as $noun) {
+            if (!self::namedOutput($noun)) return false;
+        }
+        return true;
+    }
+
     private static function enumeration(string $text): iterable
     {
         // A comma can continue a list. Do not carry a verb across sentences
@@ -161,6 +174,7 @@ final class CreativeOrder
         // order() and the spending citation tied to the original words.
         $text=CreativeAccess::unquoted($text);
         $text=preg_replace('/(?:设计|制作|做)(?:一套)?\h*VI\h*[，,]\h*(?:包括|包含|含)/iu','设计',$text);
+        $text=preg_replace('/((?:做完|生成完|制作完|写完)[^，,；;。！？\n]{1,40}?)(?:之|以)?后\h*(?=再(?:做|生成|制作|设计|导出|写|画))/u','$1，',$text);
         $text=preg_replace('/(?<=Word|PPT)(?=\h*再(?:做|出|生成|制作))/iu','，',$text);
         $text=preg_replace('/(?<=文档)(?=\h*再(?:做|出|生成|制作))/u','，',$text);
         $text=preg_replace('/(?<=[张款枚个])\h*不同的?(?=\h*(?:logo|海报|标志|封面|图片))/iu',' ',$text);
@@ -170,6 +184,10 @@ final class CreativeOrder
         $carry=false;
         foreach (self::enumeration($text) as [$clause,$start]) {
             if ($start) $carry=false;
+            if (self::postponed($clause)) {
+                $carry=false;
+                continue;
+            }
             if (in_array('slides',array_column($items,'kind'),true)
                 && preg_match('/^(?:给(?:这份)?(?:文稿|ppt))?(?:配|配图|插入|添加)\h*[0-9一二两三四五六七八九十]+\h*张(?:配图|插画|插图|图片|图)(?!表)/iu',$clause)) {
                 // Illustrations inside the deck are quoted by the studio.
@@ -198,7 +216,7 @@ final class CreativeOrder
                     $carry=false;
                     continue;
                 }
-                if (self::deferred($part)) {
+                if (self::deferred($part) || self::postponed($part)) {
                     $carry=false;
                     continue;
                 }
@@ -253,7 +271,7 @@ final class CreativeOrder
     public static function restricted(string $text): bool
     {
         foreach (CreativeAccess::clauses(CreativeAccess::unquoted($text)) as $clause) {
-            if (self::stripRestriction($clause)!==$clause || self::deferred($clause)) return true;
+            if (self::stripRestriction($clause)!==$clause || self::deferred($clause) || self::postponed($clause)) return true;
         }
         return false;
     }
@@ -286,7 +304,13 @@ final class CreativeOrder
             $kinds[$item['kind']]=true;
             $limits[$item['tool']]=($limits[$item['tool']]??0)+$item['count'];
         }
-        if (!$limits) return null;
+        if (!$limits) {
+            // Explicit postponement with only prose left permits no media.
+            foreach (CreativeAccess::clauses(CreativeAccess::unquoted($text)) as $clause) {
+                if (self::postponed($clause)) return [];
+            }
+            return null;
+        }
         if (self::restricted($text)) return $limits;
         $text=CreativeAccess::unquoted($text);
         if (preg_match('/全套|整套|一套|系列|全案|一组|套装|物料|不限于|自行(?:规划|选择|决定)|你来(?:规划|决定)|动画|动图|图集|播客|旁白|录音|试穿|试衣(?!图)|有声|音频|\b(?:bundle|campaign|materials|animation|podcast|audio)\b/iu',$text)) return null;
