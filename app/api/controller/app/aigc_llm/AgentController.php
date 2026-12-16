@@ -117,6 +117,10 @@ class AgentController extends BaseApiController
     public function resumeReading(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\agent\AgentLongReadService::resume($t,$u,(int)$this->request->post('run_id',0)));}
     public function stop(){return $this->handle(fn($t,$u)=>AgentExecutionService::stop($t,$u,(int)$this->request->post('run_id',0)));}
     public function runs(){return $this->handle(function($t,$u){
+        if ($this->request->get('view','')==='summary') {
+            return \app\common\service\app\aigc_llm\agent\AgentRunHistory::page($t,$u,
+                (int)$this->request->get('session_id',0),$this->request->get('before_id',0));
+        }
         $ids=AgentStore::owner('run',$t,$u)->where('session_id',(int)$this->request->get('session_id',0))->order('id','desc')->limit(30)->column('id');
         return array_map(fn($id)=>AgentExecutionService::detail($t,$u,(int)$id),$ids);
     });}
@@ -127,7 +131,8 @@ class AgentController extends BaseApiController
             if(!is_string($search))throw new \InvalidArgumentException('作品搜索内容无效');
             return AgentArtifactService::lists(
                 $t,$u,(int)$this->request->get('session_id',0),(int)$this->request->get('before_id',0),
-                $this->request->get('scope','')==='all',(string)$this->request->get('kind',''),$search
+                $this->request->get('scope','')==='all',(string)$this->request->get('kind',''),$search,
+                (int)$this->request->get('run_id',0)
             );
         });
     }

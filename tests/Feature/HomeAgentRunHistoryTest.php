@@ -1,0 +1,93 @@
+<?php
+declare(strict_types=1);
+
+use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage};
+use app\common\service\app\aigc_llm\agent\{AgentStore as S,AgentExecutionService,AgentRunHistory,AgentArtifactService};
+use think\facade\{Config,Db};
+
+require dirname(__DIR__,2).'/vendor/autoload.php';
+(new think\App())->initialize();
+set_exception_handler(static function(Throwable $error){
+    fwrite(STDERR,basename($error->getFile()).':'.$error->getLine().' '.$error->getMessage().PHP_EOL);
+    exit(1);
+});
+function checkHistory(bool $condition,string $message): void {
+    if (!$condition) throw new RuntimeException($message);
+}
+function rejectHistory(Closure $attempt): void {
+    try { $attempt(); } catch (InvalidArgumentException) { return; }
+    throw new RuntimeException('unexpected history access');
+}
+
+$db=config('database.connections.mysql');
+checkHistory(PHP_SAPI==='cli' && $db['hostname']==='127.0.0.1' && in_array($db['database'],['x_cn','z_cn'],true),'local rollback only');
+$config=Db::getConfig();
+$config['connections']['mysql']['trigger_sql']=true;
+Config::set($config,'database');
+Db::connect('mysql',true);
+request()->tenantId=1;
+request()->userId=1;
+$count=0;
+Db::listen(static function($sql)use(&$count){
+    if (preg_match('/^(SELECT|SHOW|DESCRIBE)/i',trim($sql))) ++$count;
+});
+Db::startTrans();
+try {
+    $base=['tenant_id'=>1,'user_id'=>1,'create_time'=>time(),'update_time'=>time()];
+    $session=static fn()=>(int)AigcLlmSession::create($base+['title'=>'历史回放','status'=>'idle','delete_time'=>0])['id'];
+    $sid=$session();
+    $another=$session();
+    $insert=static function(int $n,int $session)use($base):array {
+        $msg=$base+['session_id'=>$session,'status'=>'done','token_usage_json'=>[],'finish_reason'=>'done','delete_time'=>0];
+        $pair=[];
+        foreach (['user','assistant'] as $i=>$role) {
+            $pair[]=(int)AigcLlmMessage::create($msg+['role'=>$role,'seq'=>2*$n+$i,
+                'parent_user_message_id'=>$pair[0]??0,'content'=>$role.$n])['id'];
+        }
+        $prefs=['_decision_version'=>18,'_task_mode'=>'pilot','_turn'=>['id'=>'chat','guide'=>'private']];
+        $id=(int)S::table('run')->insertGetId($base+['session_id'=>$session,'message_id'=>$pair[1],
+            'request_id'=>'index-'.bin2hex(random_bytes(12)),'payload_hash'=>str_repeat('a',64),'content'=>'user'.$n,
+            'preferences'=>S::encode($prefs),'status'=>'success','phase'=>'chat','reply'=>'assistant'.$n,
+            'approval_hash'=>'private','attachments'=>'[]']);
+        return [$id,$pair[0],$pair[1]];
+    };
+    $expected=[];
+    for ($n=1;$n<=65;++$n) $expected[]=$insert($n,$sid);
+    $outside=$insert(1,$another);
+    $expected=array_reverse($expected);
+    $count=0;
+    $started=microtime(true);
+    $first=AgentRunHistory::page(1,1,$sid);
+    $ms=round((microtime(true)-$started)*1000,2);
+    $queries=$count;
+    checkHistory($queries>0 && $queries<=30,'history query budget '.$queries);
+    checkHistory(count($first['items'])===30 && $first['next_before_id']===$expected[29][0],'index cursor');
+    checkHistory(!str_contains(S::encode($first),'private') && !array_column($first['items'],'reply'),'leaked preferences or repeated messages');
+    $insert(66,$sid);
+    $second=AgentRunHistory::page(1,1,$sid,(string)$first['next_before_id']);
+    $third=AgentRunHistory::page(1,1,$sid,$second['next_before_id']);
+    $all=[...$first['items'],...$second['items'],...$third['items']];
+    checkHistory($third['next_before_id']===null && count($all)===65,'missing or extra history');
+    foreach ($all as $i=>$item) {
+        checkHistory([$item['id'],$item['user_message_id'],$item['message_id']]===$expected[$i] && $item['session_id']===$sid,'crossed message pairs');
+    }
+    $count=0;
+    $start=microtime(true);
+    foreach ($first['items'] as $item) {
+        $details=AgentExecutionService::detail(1,1,$item['id']);
+        checkHistory((int)$details['user_message_id']===$item['user_message_id'],'detail diverged');
+    }
+    $full=$count;
+    checkHistory($queries<$full,'no improvement');
+    printf("PASS 30 summaries %d SQL %.2f ms vs 30 details %d SQL %.2f ms\n",$queries,$ms,$full,(microtime(true)-$start)*1000);
+    rejectHistory(fn()=>AgentRunHistory::page(2,1,$sid));
+    rejectHistory(fn()=>AgentRunHistory::page(1,2,$sid));
+    foreach ([-1,[],'1e3','123junk'] as $bad) rejectHistory(fn()=>AgentRunHistory::page(1,1,$sid,$bad));
+    rejectHistory(fn()=>AgentArtifactService::lists(1,1,$sid,runId:$outside[0]));
+    checkHistory(AgentArtifactService::lists(1,1,$sid,runId:$expected[64][0])===[],'unrelated artifacts');
+    S::table('run')->where('id',$expected[0][0])->update(['preferences'=>S::encode(['_workspace'=>['app'=>'aigc_canvas','project_id'=>1,'page_id'=>'canvas_1']])]);
+    rejectHistory(fn()=>AgentRunHistory::page(1,1,$sid));
+    AigcLlmSession::where('id',$another)->update(['delete_time'=>time()]);
+    rejectHistory(fn()=>AgentRunHistory::page(1,1,$another));
+    echo "PASS 65 pairs, concurrent insert, scoped artifacts, cursor validation, user/tenant/workspace and deleted-session boundaries\n";
+} finally { Db::rollback(); }

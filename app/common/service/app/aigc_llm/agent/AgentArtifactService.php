@@ -13,11 +13,17 @@ use app\common\enum\FileEnum;
 
 final class AgentArtifactService
 {
-    public static function lists(int $tenant,int $user,int $session,int $before=0,bool $all=false,string $kind='',string $search=''): array
+    public static function lists(int $tenant,int $user,int $session,int $before=0,bool $all=false,string $kind='',string $search='',int $runId=0): array
     {
         if(!$all && $session<1)return [];
         $query=AgentWorkspaceScope::artifacts(AgentStore::owner('artifact',$tenant,$user),$tenant,$user);
         if(!$all)$query->where('session_id',$session);
+        if ($runId!==0) {
+            if ($all || $runId<1 || (int)AgentWorkspaceScope::readRun($tenant,$user,$runId)['session_id']!==$session) {
+                throw new \InvalidArgumentException('作品不属于当前对话。');
+            }
+            $query->where('run_id',$runId);
+        }
         if($before>0)$query->where('id','<',$before);
         if($kind!=='' && $kind!=='all'){
             if(!in_array($kind,['image','video','audio','document'],true))throw new \InvalidArgumentException('作品类型无效');
