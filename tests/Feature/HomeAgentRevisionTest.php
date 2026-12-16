@@ -204,4 +204,5 @@ $record['_deliverables'][]=['kind'=>'video','tool'=>'aigc_video','count'=>1];
 $record['_deliverables'][0]['target_id']='r1-3';
 TaskRequirements::identify($record);
 checkRevision(count(array_unique(array_column($record['_deliverables'],'target_id')))===3,'duplicate carried target identity');
+(require dirname(__DIR__).'/Support/HomeAgentRemovalGraphs.php')();
 echo "Agent revision and tool receipt checks passed\n";
