@@ -161,6 +161,54 @@ final class CreativeSkillBook
         }
     }
 
+    /** A label is only meaningful when the prior answer actually offered
+     * alternatives. Single letters in a model name or a URL do not count. */
+    public static function directions(string $reply): array
+    {
+        preg_match_all('/(?:^|\n)\h*(?:#{1,6}\h*|[-*]\h+)?(?:\*{1,2})?(?:(?:方向|方案|版本|选项|Option)\h*)?([A-D])(?:\*{1,2})?(?=\h*(?:版|[｜|：:、.．)）—-]))/iu',$reply,$matches);
+        $found=array_values(array_unique(array_map('strtoupper',$matches[1])));
+        return count($found)>=2?$found:[];
+    }
+
+    private static function choice(string $text): ?string
+    {
+        $plain=\app\common\service\agent\CreativeAccess::unquoted($text);
+        if (preg_match('/[?？]|如果|假设|换个话题|不沿用|不用上次|不使用技能|不要.{0,4}技能|另外一个项目|新项目|重新开始|新话题/u',$plain)
+            || !preg_match('/^\h*(?:我|请|就|继续|还是)*(?:选(?:择|定)?|沿用|采用|按|用)\h*(?:(?:方向|方案|版本)\h*)?([A-D])\h*(?:版|方案|方向)?(?=$|[\s，,。.；;！!]|来做|制作|生成|继续|做)/iu',$plain,$m)) return null;
+        if (preg_match('/(?<![a-z])([A-D])(?![a-z])\h*(?:版|方向|方案)?\h*(?:或|和|还是|以及|、|换成)|(?:改成|换成|改用|改为|另选|再选)\h*(?:方向|方案)?\h*[A-D](?![a-z])/iu',$plain)) return null;
+        return strtoupper($m[1]);
+    }
+
+    /** The owned session is locked by submit(). Copy a verified method
+     * only. No source assets, model decisions, previous reviews or grants. */
+    public static function follow(int $tenant,int $user,int $session,array &$prefs,string $text): void
+    {
+        if (!$session || empty($prefs['_skill_menu']) || isset($prefs['_creative_skill'])
+            || !AgentPilot::orchestrated($prefs) || !empty($prefs['_turn']) || !empty($prefs['_workspace'])
+            || !empty($prefs['_project_inputs']) || !empty($prefs['_ppt_options']) || !empty($prefs['_subject_ids'])) return;
+        $label=self::choice($text);
+        if (!$label) return;
+        $rows=AgentStore::owner('run',$tenant,$user)->where('session_id',$session)->order('id','desc')
+            ->field('id,content,status,preferences,reply')->limit(6)->select();
+        foreach ($rows as $prior) {
+            $old=AgentStore::json($prior['preferences']);
+            foreach (['id','version','brand_version'] as $key) {
+                if (($old['_creative_project'][$key]??null)!==($prefs['_creative_project'][$key]??null)) return;
+            }
+            if ($prior['status']==='canceled' && self::choice($prior['content'])===$label) continue;
+            $skill=$old['_creative_skill']??null;
+            if ($prior['status']!=='success' || !$skill || !empty($old['_workspace'])
+                || !isset($prefs['_skill_menu'][$skill['id']]['version'])
+                || $prefs['_skill_menu'][$skill['id']]['version']!==$skill['version']
+                || !in_array($label,self::directions($prior['reply']),true)) return;
+            foreach ($prefs['_deliverables']??[] as $item) if (!in_array($item['tool'],$skill['tools'],true)) return;
+            $prefs['_creative_skill']=['via'=>'continued','source_run'=>(int)$prior['id'],'direction'=>$label]+$skill;
+            unset($prefs['_skill_menu']);
+            $prefs['mode']='ask';
+            return;
+        }
+    }
+
     /** An automatic pick must still be enabled and match the edition shown
      * when the turn began. A second suggestion cannot silently replace it. */
     public static function choose(array $run,string $id): array

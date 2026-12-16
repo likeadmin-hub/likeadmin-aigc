@@ -110,6 +110,61 @@ try {
     $auto=$tick((int)$send($input('新品开业策划，规划一套适合社区的内容。'))['id']);
     checkMethod($auto['skill']['id']==='product-launch' && $auto['skill']['via']==='automatic'
         && str_contains(end(OfflineMethods::$observed)[1],'主视觉'),'automatic skill handoff');
+    // The same session can contain a canceled draft between a pair of
+    // directions and the user's decision. No worker is dispatched here.
+    $originId=(int)$auto['id'];
+    $session=(int)$auto['session_id'];
+    $reply="## A｜材质特写\n亲子使用场景\n## B｜周末共读\n书签带来的故事";
+    Store::table('run')->where('id',$originId)->update(['reply'=>$reply]);
+    $proposal=Engine::detail(1,1,$originId);
+    $skill=$proposal['skill'];
+    checkMethod($skill['stage']==='planning' && $skill['directions']===['A','B'] && count($skill['checks'])===2
+        && !str_contains(implode('',$skill['checks']),'包装') && !str_contains(implode('',$skill['checks']),'主视觉一致'),'premature visual review');
+    rejectMethod(fn()=>$mark(['run_id'=>$originId,'revision'=>0,'source'=>$skill['source'],'checked'=>[2]]));
+    $choice='选 B。现在只做一张 3:4 的竖版主视觉海报，先看方案。';
+    $preferences=['_task_mode'=>'pilot','_decision_version'=>18,'mode'=>'auto'];
+    Book::capture(1,$preferences,$choice);
+    foreach (['我们换个话题','选 A 或 B。','选择 C 方向。','选 B？','选 B。不要沿用原有技能。','选 B，做一份 PPT。'] as $foreign) {
+        $test=$preferences;
+        \app\common\service\app\aigc_llm\agent\CreativeDelivery::capture($test,$foreign);
+        Book::follow(1,1,$session,$test,$foreign);
+        checkMethod(!isset($test['_creative_skill']),'wrong continuation '.$foreign);
+    }
+    foreach (['version','owner','project'] as $reason) {
+        $test=$preferences;
+        if ($reason==='version') $test['_skill_menu']['product-launch']['version']='changed';
+        if ($reason==='project') $test['_creative_project']=['id'=>'other'];
+        Book::follow(1,$reason==='owner'?2:1,$session,$test,$choice);
+        checkMethod(!isset($test['_creative_skill']),'foreign '.$reason);
+    }
+    $stopDraft=static function(array $item)use($session){
+        Store::table('run')->where('id',$item['id'])->update(['status'=>'canceled','cancel_requested'=>1]);
+        \app\common\model\app\aigc_llm\AigcLlmSession::where('id',$session)->update(['status'=>'idle']);
+    };
+    $stopDraft($send(['session_id'=>$session]+$input($choice)));
+    $request=['session_id'=>$session,'preferences'=>['mode'=>'auto']+$settings]+$input($choice);
+    $continued=$send($request);
+    $pc=Store::json(Store::run(1,1,(int)$continued['id'])['preferences']);
+    checkMethod($continued['skill']['source_run']===$originId && $continued['skill']['via']==='continued'
+        && $continued['skill']['direction']==='B' && $continued['skill']['version']===$skill['version']
+        && $continued['mode']==='ask' && !isset($pc['_creative_review']) && !isset($pc['_skill_menu']),'lost B or carried authority');
+    $stopDraft($continued);
+    $off=$send(['session_id'=>$session,'skill_continuation'=>'off']+$input($choice));
+    $po=Store::json(Store::run(1,1,(int)$off['id'])['preferences']);
+    checkMethod(!isset($po['_creative_skill']) && !isset($po['_skill_menu']),'opt out reselected skill');
+    $stopDraft($off);
+    $poster=['id'=>$continued['id'],'reply'=>'方向 B','status'=>'success','steps'=>[
+        ['status'=>'success','tool_code'=>'aigc_image','artifact_ids'=>[100],'params'=>['reference_images'=>['file']]],
+    ],'task'=>['state'=>'delivered','delivery'=>['phase'=>'ready','artifact_ids'=>[100],'writing'=>[['kind'=>'copy','text'=>'周末共读']]]]];
+    $review=CreativeSkillReview::view($pc,$poster,$keys);
+    checkMethod(count($review['checks'])===2 && str_contains($review['checks'][0],'包装') && $review['stage']==='delivery','one poster should have no multi-channel review');
+    $pc['_creative_review']=['revision'=>1,'source'=>$review['source'],'checked'=>[0,1],'evidence'=>$keys];
+    $poster['task']['delivery']['artifact_ids']=$poster['steps'][0]['artifact_ids']=[101];
+    $changed=CreativeSkillReview::view($pc,$poster);
+    checkMethod($changed['source']!==$review['source'] && $changed['checked']===[1],'image replacement lost unaffected writing check');
+    $poster['task']['charges']['pending']=1;
+    checkMethod(empty(CreativeSkillReview::view($pc,$poster)['source']),'unresolved charge still allows checks');
+    echo "PASS skill continuation across a canceled draft, option B, opt-out, isolated project and version, per-check evidence\n";
     $prior=array_column(Skills::detail(1),'id');
     Llm::saveConfig(1,['skill_create'=>['app_code'=>'aigc_llm','name'=>'社区经营','description'=>'小店活动','prompt'=>'按虚构乙店的口径编排',
         'materials'=>'仅使用本周数据','workflow'=>$config]]);

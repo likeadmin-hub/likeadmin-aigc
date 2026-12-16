@@ -73,6 +73,10 @@ final class AgentExecutionService
             if (!is_int($projectVersion)||$projectVersion<1) throw new \InvalidArgumentException('项目版本无效。');
             $identity[]=['creative_project_version'=>$projectVersion];
         }
+        if (array_key_exists('skill_continuation',$params)) {
+            if ($params['skill_continuation']!=='off') throw new \InvalidArgumentException('技能续用设置无效。');
+            $identity[]=['skill_continuation'=>'off'];
+        }
         if ($workIds) $identity[]=['creative_work_ids'=>$workIds];
         if(AgentWorkspaceScope::current())$identity[]=AgentWorkspaceScope::current();
         if($subjectIds)$identity[]=$subjectIds;
@@ -127,6 +131,7 @@ final class AgentExecutionService
         CreativeDelivery::capture($preferences,$content);
         if (AgentPilot::orchestrated($preferences)) {
             CreativeSkillBook::capture($tenant,$preferences,$content);
+            if (isset($params['skill_continuation'])) unset($preferences['_skill_menu']);
         } elseif (!isset($turn) && AgentPilot::creative($preferences) && empty($preferences['_ppt_options'])) {
             $writing=CreativeSkills::writingSelection($tenant,$content);
             if ($writing) $preferences['_writing_skill']=$writing;
@@ -148,6 +153,7 @@ final class AgentExecutionService
             CreativeProjectHistory::bindInputs($tenant,$user,$preferences,$workIds,$assets);
             if (!$assets && !$workIds) CreativeProjects::namedPresentation($tenant,$user,$preferences,$content);
             AgentPresentation::bindProjectImage($tenant,$user,$preferences,$content);
+            if (!$assets) CreativeSkillBook::follow($tenant,$user,$sessionId,$preferences,$content);
             $active=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])->whereIn('status',['queued','running','waiting_tasks'])->find();
             if($active)throw new \InvalidArgumentException('当前会话任务仍在执行，可先停止或新建会话');
             $pending=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])->where('status','awaiting_confirmation')->lock(true)->column('id');
