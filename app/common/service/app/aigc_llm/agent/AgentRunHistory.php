@@ -5,6 +5,8 @@ namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\model\app\aigc_llm\AigcLlmMessage;
 use app\common\service\agent\{AgentPilot,DecisionStream};
+use app\common\service\app\{AppAccessService,aigc_ppt\Projects};
+use think\facade\Db;
 use InvalidArgumentException;
 
 /** Read-only index of a single home conversation. Never load step payloads,
@@ -12,6 +14,51 @@ use InvalidArgumentException;
 final class AgentRunHistory
 {
     private const SIZE=30;
+
+    /** A saved studio link can outlive the first page of the conversation.
+     * Return just its original pair. Never promote an old proposal to the
+     * active run or expose the private key shared with the studio. */
+    public static function bookSource(int $tenant,int $user,mixed $session,mixed $book): array
+    {
+        if (AgentWorkspaceScope::app()!=='aigc_llm' || $tenant<1 || $user<1) throw new InvalidArgumentException('请选择当前对话。');
+        foreach ([$session,$book] as $id) {
+            if ((!is_int($id)&&!is_string($id)) || !preg_match('/^[1-9]\d{0,17}$/D',(string)$id)) {
+                throw new InvalidArgumentException('请选择对应的演示文稿。');
+            }
+        }
+        $session=(int)$session;
+        $book=(int)$book;
+        AgentWorkspaceScope::assertSession($tenant,$user,$session);
+        if (AppAccessService::assertTenantCanUse($tenant,'aigc_ppt',$user,true,false)) return [];
+        $key=Db::name(Projects::BOOK)->where(Projects::owner($tenant,$user)+['id'=>$book,'delete_time'=>0])->value('request_key');
+        if (!is_string($key)||!preg_match('/^home_ppt_[a-f0-9]{40}$/D',$key)) return [];
+
+        $candidate=null;
+        // Search only a requested conversation, then compare the actual
+        // owner field. A later reference to an earlier deck is not its origin.
+        $rows=AgentStore::owner('run',$tenant,$user)->where('session_id',$session)
+            ->whereLike('preferences','%'.$key.'%')->field('id,message_id,preferences,reply,content')->cursor();
+        foreach ($rows as $row) {
+            $prefs=AgentStore::json($row['preferences']);
+            if (($prefs['_presentation_v1']['key']??null)!==$key) continue;
+            if ($candidate || AgentWorkspaceScope::key(AgentWorkspaceScope::fromRun($row))!==AgentWorkspaceScope::key()) return [];
+            $candidate=$row;
+        }
+        if (!$candidate) return [];
+        $scope=['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session,'delete_time'=>0];
+        $answer=AigcLlmMessage::where($scope+['id'=>$candidate['message_id'],'role'=>'assistant'])->value('parent_user_message_id');
+        if (!$answer) return [];
+        $prompt=AigcLlmMessage::where($scope+['id'=>$answer,'role'=>'user'])->value('content');
+        if ($prompt===null) return [];
+        $reply=(string)$candidate['reply'];
+        if (AgentPilot::orchestrated(AgentStore::json($candidate['preferences']))) {
+            $reply=DecisionStream::body($reply,(string)$candidate['content']);
+        }
+        return ['run_id'=>(int)$candidate['id'],'session_id'=>$session,'book_id'=>$book,'messages'=>[
+            ['id'=>(int)$answer,'role'=>'user','content'=>(string)$prompt],
+            ['id'=>(int)$candidate['message_id'],'role'=>'assistant','content'=>$reply],
+        ]];
+    }
 
     public static function page(int $tenant,int $user,int $session,mixed $before=0,bool $withMessages=false): array
     {

@@ -11,7 +11,7 @@ class AgentController extends BaseApiController
     protected function requestParameters(): array
     {
         $get=$this->request->get();$post=$this->request->post();
-        foreach(['project_id','page_id','session_id','run_id','step_id','id'] as $key){
+        foreach(['project_id','page_id','session_id','run_id','step_id','book_id','id'] as $key){
             foreach([$get,$post] as $source)if(array_key_exists($key,$source)&&!is_scalar($source[$key]))throw new \InvalidArgumentException('请求标识无效');
             if(array_key_exists($key,$get)&&array_key_exists($key,$post)&&(string)$get[$key] !== (string)$post[$key])throw new \InvalidArgumentException('请求标识不一致，请刷新后重试');
         }
@@ -117,6 +117,10 @@ class AgentController extends BaseApiController
     public function resumeReading(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\agent\AgentLongReadService::resume($t,$u,(int)$this->request->post('run_id',0)));}
     public function stop(){return $this->handle(fn($t,$u)=>AgentExecutionService::stop($t,$u,(int)$this->request->post('run_id',0)));}
     public function runs(){return $this->handle(function($t,$u){
+        if ($this->request->get('view','')==='book_source') {
+            return \app\common\service\app\aigc_llm\agent\AgentRunHistory::bookSource($t,$u,
+                $this->request->get('session_id',0),$this->request->get('book_id',0));
+        }
         if ($this->request->get('view','')==='summary') {
             return \app\common\service\app\aigc_llm\agent\AgentRunHistory::page($t,$u,
                 (int)$this->request->get('session_id',0),$this->request->get('before_id',0),

@@ -98,6 +98,22 @@ try {
     $full=$count;
     checkHistory($queries<$full,'no improvement');
     printf("PASS 30 summaries %d SQL %.2f ms vs 30 details %d SQL %.2f ms\n",$queries,$ms,$full,(microtime(true)-$start)*1000);
+    $oldest=$expected[64][0];
+    $key='home_ppt_'.bin2hex(random_bytes(20));
+    $book=(int)Db::name(\app\common\service\app\aigc_ppt\Projects::BOOK)->insertGetId($base+[
+        'request_key'=>$key,'title'=>'旧文稿','fingerprint'=>str_repeat('d',64),'document'=>'{}','brief'=>'{}']);
+    S::table('run')->where('id',$oldest)->update(['preferences'=>S::encode(['_presentation_v1'=>['key'=>$key]])]);
+    S::table('run')->where('id',$expected[63][0])->update(['preferences'=>S::encode(['_presentation_source'=>['key'=>$key]])]);
+    $source=AgentRunHistory::bookSource(1,1,(string)$sid,(string)$book);
+    checkHistory(($source['run_id']??0)===$oldest && $source['book_id']===$book && $source['session_id']===$sid
+        && array_column($source['messages'],'content')===['user1','assistant1'] && !str_contains(S::encode($source),$key),'wrong origin or key leaked');
+    checkHistory(!AgentRunHistory::bookSource(1,1,$another,$book),'book belongs to another conversation');
+    foreach (['1a',0,[],true] as $bad) rejectHistory(fn()=>AgentRunHistory::bookSource(1,1,$sid,$bad));
+    rejectHistory(fn()=>AgentRunHistory::bookSource(1,2,$sid,$book));
+    rejectHistory(fn()=>AgentRunHistory::bookSource(2,1,$sid,$book));
+    Db::name(\app\common\service\app\aigc_ppt\Projects::BOOK)->where('id',$book)->update(['delete_time'=>time()]);
+    checkHistory(!AgentRunHistory::bookSource(1,1,$sid,$book),'deleted book');
+    echo "PASS direct source beyond page 2, reference vs owner, no private key, deleted and foreign books\n";
     rejectHistory(fn()=>AgentRunHistory::page(2,1,$sid));
     rejectHistory(fn()=>AgentRunHistory::page(1,2,$sid));
     foreach ([-1,[],'1e3','123junk'] as $bad) rejectHistory(fn()=>AgentRunHistory::page(1,1,$sid,$bad));
