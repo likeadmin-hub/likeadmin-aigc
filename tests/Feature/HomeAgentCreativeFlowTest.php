@@ -18,6 +18,18 @@ flowCheck(array_column($original,'kind')===['document','poster','video'],'missin
 $resume=['_task_mode'=>'pilot','_decision_version'=>18,'_deliverables'=>$orders::targets('继续做海报。',true)];
 $keep='用冷蓝色，继续做海报，后面的安排不变。先看方案。';
 flowCheck(array_column($orders::remaining($resume,$keep,$pending,$original),'kind')===['poster','video'],'missing open checklist');
+foreach (['继续原计划。'=>true,'后面的安排不变。先看方案。'=>false] as $request=>$required) {
+    $turn=['_task_mode'=>'pilot','_decision_version'=>18,'mode'=>'auto'];
+    $orders::capture($turn,$request);
+    $rest=$orders::remaining($turn,$request,$pending,$original);
+    flowCheck(count($rest)===2,'missing inherited original scope');
+    $orders::capture($turn,$request,$rest);
+    flowCheck($turn['_requires_receipt']===$required && $turn['mode']==='ask'
+        && count(array_unique(array_column($turn['_deliverables'],'target_id')))===2
+        && !isset($turn['_approval_scope']), 'lost acceptance or inherited old execution '.$request);
+    $gaps=\app\common\service\agent\TaskRequirements::gaps($turn,'aigc_image');
+    flowCheck(array_column($gaps,'kind')===($required?['video']:[]),'resumed work missed an output');
+}
 foreach (['只做海报，后面的安排不变。','取消视频，后续照旧。','标题为“后续不变”。','只讨论，后续不变。','继续做海报。'] as $narrow) {
     flowCheck(!$orders::remaining($resume,$narrow,$pending,$original),'continuation widened the current order');
 }

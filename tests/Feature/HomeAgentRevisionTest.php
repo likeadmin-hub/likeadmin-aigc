@@ -191,4 +191,17 @@ checkRevision(!RecoveryPoint::eligible(['lease_token'=>'new']+$run,$point,[]),'d
 checkRevision(!RecoveryPoint::eligible($run,$point,['reserved'=>1]) && !RecoveryPoint::eligible($run,$point,['pending'=>1]),'unresolved fee replayed');
 $legacy=['_decision_version'=>18,'_task_mode'=>'pilot'];
 checkRevision(TaskRequirements::seal($legacy,'old')==='old','legacy approval changed');
+checkRevision(!TaskRequirements::journal($legacy),'legacy journal changed');
+$record=$plan;
+$record['_deliverables'][0]['file_id']='private';
+$initial=TaskRequirements::journal($record)['requirements'];
+$record['_guide_version']=1;
+CreativeDelivery::amend($record,$brief,'取消视频，保留最后的招商 PPT。');
+$after=TaskRequirements::journal($record)['requirements'];
+checkRevision(array_column($initial['items'],'target_id')===$ids && !str_contains(json_encode($initial),'private')
+    && array_column($after['items'],'target_id')===[$ids[0],$ids[2]] && $after['revision']===1,'incomplete change record');
+$record['_deliverables'][]=['kind'=>'video','tool'=>'aigc_video','count'=>1];
+$record['_deliverables'][0]['target_id']='r1-3';
+TaskRequirements::identify($record);
+checkRevision(count(array_unique(array_column($record['_deliverables'],'target_id')))===3,'duplicate carried target identity');
 echo "Agent revision and tool receipt checks passed\n";

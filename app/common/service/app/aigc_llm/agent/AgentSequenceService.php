@@ -3,7 +3,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use think\facade\Db;
-use app\common\service\agent\{AgentPilot,PlanRevision,TaskPlanner};
+use app\common\service\agent\{AgentPilot,PlanRevision,TaskPlanner,TaskRequirements};
 use app\common\service\open_platform\OpenAssets;
 
 /** Bounded continuations inside one owned run; never submits or authorizes a paid task. */
@@ -129,7 +129,7 @@ final class AgentSequenceService
         $current['preferences']=AgentStore::encode($prefs);
         AgentStore::update($current,['preferences'=>$current['preferences']]);
         AgentStore::event($current,'sequence.revised',['version'=>$prefs['_guide_version'],
-            'from'=>$state['active']['tool_code'],'to'=>$next['active']['tool_code']??'','pending'=>count($next['pending'])]);
+            'from'=>$state['active']['tool_code'],'to'=>$next['active']['tool_code']??'','pending'=>count($next['pending'])]+TaskRequirements::journal($prefs));
         return $current;
     }
 

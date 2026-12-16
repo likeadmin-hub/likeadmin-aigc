@@ -129,7 +129,7 @@ final class AgentGuidance
                 if ($old['text']===$text) return;
                 throw new InvalidArgumentException('请求标识重复');
             }
-            if (\app\common\service\agent\AgentPilot::orchestrated(AgentStore::json($run['preferences']))) {
+            if (AgentPilot::orchestrated(AgentStore::json($run['preferences']))) {
                 try { $limit=CreativeBudget::instruction($text); }
                 catch (InvalidArgumentException) { $limit=0; }
                 if ($limit!==null) throw new InvalidArgumentException('执行中不能更换算力上限。请先停止当前任务，核对已用算力后再发送。');
@@ -208,7 +208,7 @@ final class AgentGuidance
             }
             $prefs['_guided']=true;
             $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);
-            if (AgentPilot::orchestrated($prefs)) TaskRequirements::identify($prefs);
+            if (isset($prefs['_requirements_version'])) TaskRequirements::identify($prefs);
             AgentReplyService::advance($prefs);
             $prior=AgentSequenceService::prefix($current);
             $stages=$prefs['_reply_stages']??[];
@@ -227,7 +227,8 @@ final class AgentGuidance
                 throw new InvalidArgumentException('原始消息不可用');
             AgentStore::update($current,['preferences'=>AgentStore::encode($prefs),'content'=>$content,'reply'=>rtrim($prior),
                 'phase'=>'chat','status'=>'queued','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
-            AgentStore::event($current,'guide.applied',['request_event'=>(int)$event['id'],'version'=>$prefs['_guide_version']]);
+            AgentStore::event($current,'guide.applied',['request_event'=>(int)$event['id'],'version'=>$prefs['_guide_version']]
+                +TaskRequirements::journal($prefs));
             return true;
         });
     }

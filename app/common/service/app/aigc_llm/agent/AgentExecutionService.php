@@ -177,7 +177,8 @@ final class AgentExecutionService
             $taskId=AgentStore::table('run')->insertGetId(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'message_id'=>$answer['id'],'request_id'=>$requestId,'payload_hash'=>$hash,'content'=>$content,'preferences'=>AgentStore::encode($preferences),'attachments'=>AgentStore::encode($assets),'status'=>'queued','phase'=>'chat','reply'=>'','create_time'=>time(),'update_time'=>time()]);
             if (in_array($preferences['_task_mode']??'',['pilot','observe'],true)) {
                 $root=['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$session['id'],'id'=>$taskId];
-                AgentStore::event($root,'task.opened',TaskCoordinator::opened($root,$preferences['_turn']['id']??'auto'));
+                AgentStore::event($root,'task.opened',TaskCoordinator::opened($root,$preferences['_turn']['id']??'auto')
+                    +TaskRequirements::journal($preferences));
             }
             // Only the winning admission writes defaults. Replaying a
             // receipt must never overwrite choices made since submission.
@@ -1146,10 +1147,15 @@ final class AgentExecutionService
             if ($remaining=$context['continuity']['unfinished']['targets']??[]) {
                 $run=self::checkpoint($run);
                 $preferences=AgentStore::json($run['preferences']);
-                $preferences['_deliverables']=$remaining;
+                CreativeDelivery::capture($preferences,$run['content'],$remaining);
                 $run['preferences']=AgentStore::encode($preferences);
                 if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
-                AgentStore::update($run,['preferences'=>$run['preferences']]);
+                Db::transaction(static function()use($run,$preferences){
+                    AgentStore::update($run,['preferences'=>$run['preferences']]);
+                    if (isset($preferences['_requirements_version'])) {
+                        AgentStore::event($run,'requirements.resumed',TaskRequirements::journal($preferences));
+                    }
+                });
             }
             $reference=CreativeImageReference::resolve($run,$preferences,$context);
             if (isset($reference['reason'])) {

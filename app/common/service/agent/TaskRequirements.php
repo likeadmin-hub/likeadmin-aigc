@@ -11,10 +11,29 @@ final class TaskRequirements
     {
         $prefs['_requirements_version']=1;
         $revision=(int)($prefs['_guide_version']??0);
+        $used=array_fill_keys(array_column($prefs['_deliverables'],'target_id'),true);
         foreach ($prefs['_deliverables'] as $i=>&$item) {
-            $item['target_id']??='r'.$revision.'-'.($i+1);
+            if (isset($item['target_id'])) continue;
+            $slot=$i+1;
+            while (isset($used['r'.$revision.'-'.$slot])) ++$slot;
+            $item['target_id']='r'.$revision.'-'.$slot;
+            $used[$item['target_id']]=true;
         }
         unset($item);
+    }
+
+    /** Public, compact snapshots ride the existing admission and revision
+     * events. Link to the accepted guide event instead of repeating raw
+     * instructions, file references, billing details or provider data. */
+    public static function journal(array $prefs): array
+    {
+        if (!isset($prefs['_requirements_version'])) return [];
+        $items=[];
+        foreach ($prefs['_deliverables']??[] as $item) {
+            $items[]=array_intersect_key($item,array_flip(['target_id','kind','tool','count']));
+        }
+        return ['requirements'=>['revision'=>(int)($prefs['_guide_version']??0),
+            'requires_receipt'=>!empty($prefs['_requires_receipt']),'items'=>$items]];
     }
 
     /** Only immutable inputs and saved requirements belong in this digest.

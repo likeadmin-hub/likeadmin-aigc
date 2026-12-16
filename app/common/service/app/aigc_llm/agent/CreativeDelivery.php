@@ -20,12 +20,19 @@ final class CreativeDelivery
         return CreativeOrder::requested($content,$extended);
     }
 
-    public static function capture(array &$prefs,string $content): void
+    /** The only override is the verified checklist from remaining(). Its
+     * goals still need receipts, but it grants no prior spending authority. */
+    public static function capture(array &$prefs,string $content,?array $remaining=null): void
     {
         if (!AgentPilot::creative($prefs)) return;
         $extended=AgentPilot::orchestrated($prefs);
-        $prefs['_deliverables']=self::targets($content,$extended);
+        $prefs['_deliverables']=$remaining??self::targets($content,$extended);
         if ($extended) {
+            if ($remaining!==null) {
+                // Never change the approval or checkpoint format in flight.
+                if (!isset($prefs['_requirements_version'])) return;
+                $prefs['mode']='ask';
+            }
             TaskRequirements::identify($prefs);
             $plain=CreativeAccess::unquoted($content);
             $policy=CreativeAccess::policy(TurnInput::fromEvents($plain,null,''),false,false,'',false,extended:true);
@@ -142,7 +149,7 @@ final class CreativeDelivery
             $targets[]=$item;
         }
         $prefs['_deliverables']=$targets;
-        if (!empty($old['extended'])) TaskRequirements::identify($prefs);
+        if (!empty($old['extended']) && isset($prefs['_requirements_version'])) TaskRequirements::identify($prefs);
     }
 
     /** Independent text is an output of the existing inference. It can
