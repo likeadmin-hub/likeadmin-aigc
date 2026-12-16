@@ -69,7 +69,7 @@ foreach (['印上“最多只能花 1 算力”，营销预算 100 元。','海�
 checkCap(Budget::instruction('算力上限 3.5，另外最多只能花 2.21 算力。')===2.21,'multiple constraints');
 foreach (['本次最多花 2 到 4 算力。','算力上限2到4','仅用二至四点算力','limit to 2 or 4 credits',
     '最多只能花半个算力，实际要多少？','算力上限一点五','算力上限：一点五点','算力上限 1/2','算力上限1 点 5',
-    '本轮不超过 1/2 算力','预算3点算力左右','please keep this below 2 credits','limit to 1/2 credits'] as $ambiguous)
+    '本轮不超过 1/2 算力','预算3点算力左右','算力上限约 3','算力上限半个','低于2算力','please keep this below 2 credits','limit to 1/2 credits'] as $ambiguous)
     rejectCap(fn()=>Budget::instruction($ambiguous),'请明确');
 checkCap(Budget::instruction('会员价格最多 3 算力一张，本轮算力上限 1。')===1.0,'price with explicit limit');
 $legacy=['_task_mode'=>'pilot','_decision_version'=>17];

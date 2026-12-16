@@ -61,7 +61,10 @@ final class CreativeLimit
         // A range, fraction or colloquial decimal must never be truncated
         // to its first or last digit. Ask for a precise ceiling instead.
         $range=$digit.'\h*(?:至|到|~|～|—|或|\/|／|点|分之|[+-]|\h+)\h*'.$digit;
-        if (preg_match('/(?:'.$range.'(?:'.$digit.'|\.\d+)*\h*'.$unit.'(?!\h*(?:左右|上下|多一点|或更高))
+        if (preg_match('/(?:'.$range.'(?:'.$digit.'|\.\d+)*\h*'.$unit.'
+            |'.$prefix.$number.'\h*'.$unit.'\h*(?:左右|上下|多一点|或更高)
+            |算力\h*(?:'.$prefix.'|限(?:制)?(?:为)?)\h*(?:半|一半|几|一?点几)
+            |(?:低于|少于|小于)\h*'.$number.'\h*'.$unit.'
             |算力\h*(?:'.$prefix.'|限(?:制)?(?:为)?)\h*'.$number.'\h*(?:至|到|~|～|—|或|\/|／|点|分之|\h+)\h*'.$digit.'
             |\d\h*(?:to|through|or|\/)\h*\d+(?:\.\d+)?\h*credits?\b
             |\b(?:below|less\h+than|under)\h*\d+(?:\.\d+)?\h*credits?\b)/iux',$text)) {
