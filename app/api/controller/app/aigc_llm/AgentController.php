@@ -156,7 +156,7 @@ class AgentController extends BaseApiController
         }elseif(\app\common\service\app\aigc_llm\agent\AgentDocumentReader::supports($file->getOriginalName())){
             \app\common\service\app\aigc_llm\agent\AgentDocumentReader::extract($file->getPathname(),$file->getOriginalName());
             $type='file';
-        }elseif(!in_array($type,['image','video','audio'],true))throw new \InvalidArgumentException('请添加图片、视频、音频或 PDF、TXT、Markdown、CSV、DOCX 文档');
+        }elseif(!in_array($type,['image','video','audio'],true))throw new \InvalidArgumentException('请添加图片、视频、音频或 PDF、TXT、Markdown、CSV、DOCX、PPTX 文档');
         return OpenAssets::upload($t,$u,$type);
     });}
 }

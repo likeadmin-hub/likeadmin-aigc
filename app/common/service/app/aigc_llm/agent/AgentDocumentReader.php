@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
+use app\common\service\app\aigc_ppt\PptInput;
 use app\common\service\storage\ManagedStorageReader;
 use app\common\service\open_platform\{OpenStore,OpenException,OpenCallContext};
 
@@ -11,7 +12,7 @@ final class AgentDocumentReader
     public const MAX_BYTES = 10485760;
     public const MAX_CHARS = 200000;
     private const MAX_XML_BYTES = 4194304;
-    public const EXTENSIONS = ['txt','md','markdown','csv','docx'];
+    public const EXTENSIONS = ['txt','md','markdown','csv','docx','pptx'];
 
     public static function supports(string $name): bool
     {
@@ -22,7 +23,7 @@ final class AgentDocumentReader
     {
         $row = OpenStore::owner('file', $tenant, $user)->where('file_id', $file)->find();
         if (!$row) throw new \InvalidArgumentException('文档不存在');
-        if (!self::supports((string)$row['name'])) throw new \InvalidArgumentException('当前可读取 TXT、Markdown、CSV 和 DOCX 正文，请转换格式后上传');
+        if (!self::supports((string)$row['name'])) throw new \InvalidArgumentException('当前可读取 TXT、Markdown、CSV、DOCX 和 PPTX 正文，请转换格式后上传');
         if ((int)$row['size'] > self::MAX_BYTES) throw new \InvalidArgumentException('文档不能超过10MB，请拆分后上传');
         if ((string)$row['storage_engine'] === 'local') {
             clearstatcache();
@@ -62,11 +63,15 @@ final class AgentDocumentReader
     /** Also validates an uploaded temporary file before storing it. No external calls. */
     public static function extract(string $path, string $name): string
     {
-        if (!self::supports($name)) throw new \InvalidArgumentException('当前可读取 TXT、Markdown、CSV 和 DOCX 正文');
+        if (!self::supports($name)) throw new \InvalidArgumentException('当前可读取 TXT、Markdown、CSV、DOCX 和 PPTX 正文');
         $size = @filesize($path);
         if (!$size || $size > self::MAX_BYTES) throw new \InvalidArgumentException('请选择非空且10MB以内的文档');
         $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if ($extension === 'docx') $text = self::docx($path);
+        elseif ($extension === 'pptx') {
+            if (!class_exists(\ZipArchive::class) || !class_exists(\DOMDocument::class)) throw new \InvalidArgumentException('当前服务暂不支持 PPTX，请另存为 PDF 后上传');
+            $text = PptInput::readPowerPoint($path);
+        }
         else {
             $text = @file_get_contents($path, false, null, 0, self::MAX_BYTES + 1);
             if (!is_string($text) || strlen($text) > self::MAX_BYTES) throw new \InvalidArgumentException('文档读取失败或超过大小限制');
