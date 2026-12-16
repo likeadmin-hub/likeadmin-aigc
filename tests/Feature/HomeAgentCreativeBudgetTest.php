@@ -36,6 +36,7 @@ foreach (['总预算 30 点算力，最多花 3.21 个算力','預算 3.21 點�
 checkCap(Budget::instruction('最多花三十算力')===30.0,'written amount');
 checkCap(Budget::instruction('海报印上“预算 2 点算力”，文字是“no credits”')===null,'quoted numeric copy');
 foreach (['一分算力也不花','不要花一点算力','no credits','文字也不要扣费','这次不收费','任何算力都不许消耗，不要消耗任何算力','不扣费，帮我看看','请不要扣费。',
+    '请用0算力给我建议。','花费0算力，写一篇短文。','全程0算力。','按 0.00 点算力执行','本轮不可以扣费。','不要收取任何费用。','本轮算力支出为0',
     '本次不允许扣费','禁止收费','先不扣费，看看能做吗？','请先不收钱。','零算力回答','不允许这次扣任何算力',
     'Do not spend credits','Do not charge me anything','Please do not use credits.'] as $text)
     rejectCap(fn()=>Budget::instruction($text),'文字推理');
@@ -50,6 +51,8 @@ foreach ([
     '这次最多只能花 1 算力','这次只能用1算力','我只有 1 算力','预算不要超过1算力',
     '这次只能花 1 点算力','本轮就给你 1 算力','总共只能扣 1 算力','这单算力不能超过1',
     '算力上限 1，做一张海报','最多不要超过一点算力','算力不能超过1点','預算不要超過１點算力',
+    '本次算力 ≤ 1','算力<=1','本轮算力 ＜＝ 1 点','整单就用 1 算力','整个任务算力支出不得高于1点','控制算力在 1 点以内',
+    '消耗不要多于 1 算力','总共可花1算力','我只允许你用1算力','这次给你1算力','本次只消耗2算力，算力支出≤1点',
     '控制在 1 算力以内','1 算力封顶','only spend 1 credit','禁止超出 1 算力','不可以超过1算力','本轮最多允许消耗1算力',
     '这次只准花 1 算力','算力最高 1','本轮算力限 1 点','这次最多用1个点的算力','每步最高 1 算力','算力1点以内','我最多能花1算力','我最多可以消耗1算力',
 ] as $constraint) {
@@ -64,10 +67,13 @@ foreach ([
 foreach (['这次0算力，能不能做这份方案？','这次请不要扣费。','这次 ０ 算力。','请生成一张海报，本轮零算力。'] as $constraint)
     rejectCap(fn()=>Budget::instruction($constraint),'文字推理');
 foreach (['印上“最多只能花 1 算力”，营销预算 100 元。','海报写「这次请不要扣费」。','做一张优惠券海报，最高优惠 3 元。','用深青色背景。','这次制作视频需要多少算力？',
+    '产品价格0算力，写一条广告。','用20算力回答是否够用？','海报上写“算力 ≤ 1”。','本轮预算 ≤ 1 元。',
     '会员价格最多 3 算力一张，请解释这个定价。','不要花钱做视频，只讨论方案。','本次请不要扣费生成图片'] as $copy)
     checkCap(Budget::instruction($copy)===null,'content treated as grant '.$copy);
+checkCap(Budget::instruction('最多用10算力回答')===10.0,'zero suffix is not a no-charge request');
 checkCap(Budget::instruction('算力上限 3.5，另外最多只能花 2.21 算力。')===2.21,'multiple constraints');
 foreach (['本次最多花 2 到 4 算力。','算力上限2到4','仅用二至四点算力','limit to 2 or 4 credits',
+    '算力小于 3 点','算力消耗 < 2 点','最多花 3 算力，算力小于1',
     '最多只能花半个算力，实际要多少？','算力上限一点五','算力上限：一点五点','算力上限 1/2','算力上限1 点 5',
     '本轮不超过 1/2 算力','预算3点算力左右','算力上限约 3','算力上限半个','低于2算力','please keep this below 2 credits','limit to 1/2 credits'] as $ambiguous)
     rejectCap(fn()=>Budget::instruction($ambiguous),'请明确');
@@ -91,14 +97,14 @@ try {
     checkCap(!S::owner('run',1,1)->where('request_id',$submit['request_id'])->count(),'blocked before admission');
     // Stop at local plan admission. No worker, upstream transport or paid
     // capability is invoked even if a regression were to allow confirmation.
-    foreach (['这次0算力','这次请不要扣费'] as $zero) {
+    foreach (['这次0算力','这次请不要扣费','请用0算力给建议','本轮算力 < 2'] as $zero) {
         $input=['request_id'=>'cap-zero-'.bin2hex(random_bytes(9)),'task_limit'=>10,
             'preferences'=>['mode'=>'auto']+$submit['preferences'],'content'=>'请生成一张开业海报，'.$zero.'。']+$submit;
         rejectCap(fn()=>Engine::submit(1,1,$input),'未');
         checkCap(!S::owner('run',1,1)->where('request_id',$input['request_id'])->count(),'zero request reached worker');
     }
     foreach (['这次最多花 1 算力','这次最多只能花 1 算力','预算不要超过1算力','预算不超过1算力',
-        '这次只能用1算力','算力上限 1','合计最多 3 算力'] as $constraint) {
+        '这次只能用1算力','算力上限 1','算力 ≤ 1','整单就用1算力','合计最多 3 算力'] as $constraint) {
         $input=['request_id'=>'cap-guard-'.bin2hex(random_bytes(9)),'task_limit'=>10,
             'preferences'=>['mode'=>'auto']+$submit['preferences'],'content'=>'请生成一张开业海报，'.$constraint.'。']+$submit;
         $rid=Engine::submit(1,1,$input)['id'];
@@ -117,7 +123,7 @@ try {
         rejectCap(fn()=>Engine::confirm(1,1,$rid,$approval),'超过本轮');
         checkCap(S::run(1,1,$rid)['status']==='awaiting_confirmation' && !S::table('step')->where('run_id',$rid)->value('task_id'),'entered queue');
     }
-    echo "PASS three-point proposal against six one-point limits, two zero requests and exact-cap control\n";
+    echo "PASS three-point proposal against eight one-point limits, four blocked requests and exact-cap control\n";
     $out=Engine::submit(1,1,$submit);
     $id=(int)$out['id'];
     checkCap($out['task_limit']===4.2&&(int)Engine::submit(1,1,$submit)['id']===$id,'effective limit and idempotency');
