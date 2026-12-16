@@ -158,9 +158,9 @@ final class CreativeProjects
 
     /** Resolve one explicitly selected, still visible version. A project
      * name, a matching title or an old file id is never a grant. */
-    public static function selectedImage(int $t,int $u,array $prefs,int $id): array
+    public static function selectedImage(int $t,int $u,array $prefs,int $id,bool $lock=true): array
     {
-        $work=self::selectedWorks($t,$u,$prefs,[$id],false)[0];
+        $work=self::selectedWorks($t,$u,$prefs,[$id],false,$lock)[0];
         if ($work['kind']!=='image') throw new InvalidArgumentException('项目图片已变更或不可用，请重新选择。');
         return $work;
     }
@@ -189,13 +189,13 @@ final class CreativeProjects
         $prefs['_ppt_options']['project_work_ids']=[$id];
     }
 
-    public static function selectedWorks(int $t,int $u,array $prefs,array $ids,bool $multiple=true): array
+    public static function selectedWorks(int $t,int $u,array $prefs,array $ids,bool $multiple=true,bool $lock=true): array
     {
         $link=$prefs['_creative_project']??null;
         $error=new InvalidArgumentException($multiple?'项目作品已变更或不可用，请重新选择。':'项目图片已变更或不可用，请重新选择。');
         $extended=AgentPilot::orchestrated($prefs);
         if (!$link || !AgentPilot::creative($prefs) || ($multiple&&!$extended) || !self::enabled($t)) throw $error;
-        $project=self::row($t,$u,$link['id'],true);
+        $project=self::row($t,$u,$link['id'],$lock);
         if (!$project || $project['version']!==$link['version']) throw $error;
         return self::resolve($t,$u,$project,$ids,$extended,$multiple);
     }

@@ -70,11 +70,16 @@ return static function(Closure $manage,Closure $session,array $settings): void {
             && $bound[0]['label']==='B' && !str_contains(Store::encode($bound),'file_id')
             && !$continued['task']['charges']['calls'],'named source missing or exposed: '.Store::encode([$continued['error'],$continued['reply'],$bound]));
         projectCheck(!empty(AgentPresentation::dispatch(1,1,['agent_run_id'=>$runId],false)['quote_id']),'named source quote');
+        projectCheck(str_contains($bound[0]['preview']??'','/offline-cover-'.$live['id'].'-2.png')
+            && !str_contains(Store::run(1,1,$runId)['preferences'],'offline-cover-')
+            && !str_contains(Store::encode($continued['task']),'offline-cover-'),'preview has wrong identity or escaped the response card');
         echo "PASS named cross-session presentation, exact label, selected day, duplicate, negation, admission, quote and replay\n";
         $rev=$manage(['id'=>$id,'action'=>'edit','version'=>3,'name'=>'新店','brand'=>['palette'=>'暖黄']+$brand]);
         projectCheck($rev['brand_version']===4&&$rev['brand_history'][1]['palette']===$brand['palette'],'brand versions');
         denyProject(fn()=>Engine::submit(1,1,$named()));
         denyProject(fn()=>AgentPresentation::dispatch(1,1,['agent_run_id'=>$runId],false));
+        $oldCard=Engine::detail(1,1,$runId)['presentation'];
+        projectCheck(!empty($oldCard['sources_unavailable']) && !isset($oldCard['project_sources'][0]['preview']),'stale project source remained visible');
         $other=$session('沿用刚才的方向，简述风格',$id);
         $ctx=CreativeProjects::context(Store::run(1,1,(int)$other['id']));
         projectCheck($ctx['brand']['palette']==='暖黄'&&$ctx['works'][0]['label']==='B'&&!array_intersect(
@@ -117,6 +122,8 @@ return static function(Closure $manage,Closure $session,array $settings): void {
         $source=$draft['presentation']['project_sources'];
         projectCheck(array_column($source,'id')===$chosen && $source[0]['label']==='B'&&$source[0]['brand_version']===1
             &&$draft['brand_version']===4 &&$pointers[$options['source_assets'][1]]['data']['text']===$text,'wrong input order / text');
+        projectCheck(!empty($source[0]['preview'])&&!isset($source[1]['preview'])&&!empty($source[2]['preview'])
+            && $source[0]['preview']!==$source[2]['preview'],'mixed sources lost image ordering');
         $quote=static fn($d)=>AgentPresentation::dispatch(1,1,['agent_run_id'=>$d['id']],false);
         projectCheck(!empty($quote($draft)['quote_id']),'missing project quote');
         echo "PASS project pagination, same-title A/B selection, two brand versions, three ordered PPT inputs and repeat submit\n";

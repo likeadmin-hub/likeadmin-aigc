@@ -91,16 +91,16 @@ final class AgentPresentation
 
     /** Check again while preparing a quote or committing a new book. An
      * existing book remains readable if the original project is forgotten. */
-    private static function checkProjectImage(int $t,int $u,array $prefs): void
+    private static function checkProjectImage(int $t,int $u,array $prefs,bool $lock=true): array
     {
         $options=$prefs['_ppt_options']??[];
         if (isset($options['project_work_ids'])) {
-            $works=CreativeProjects::selectedWorks($t,$u,$prefs,$options['project_work_ids']);
+            $works=CreativeProjects::selectedWorks($t,$u,$prefs,$options['project_work_ids'],lock:$lock);
             CreativePresentationSources::verify($t,$u,$options,$works);
-            return;
+            return $works;
         }
-        if (!isset($options['project_work_id'])) return;
-        $work=CreativeProjects::selectedImage($t,$u,$prefs,$options['project_work_id']);
+        if (!isset($options['project_work_id'])) return [];
+        $work=CreativeProjects::selectedImage($t,$u,$prefs,$options['project_work_id'],$lock);
         $id=$options['project_asset_id']??0;
         $pointer=Assets::owned($t,$u,[$id])[$id]??[];
         if (!in_array($id,$options['asset_ids'],true) || ($pointer['kind']??'')!=='image'
@@ -108,6 +108,7 @@ final class AgentPresentation
             || ($pointer['data']['agent_work_id']??null)!==$work['id']) {
             throw new InvalidArgumentException('项目图片已变更或不可用，请重新选择。');
         }
+        return [$work];
     }
 
     /** A chained deck is the last node. Earlier jobs must have real
@@ -696,6 +697,25 @@ final class AgentPresentation
         if (!empty($plan['asset_ids'])) $out['source_count']=count($plan['asset_ids']);
         if (!empty($plan['project_sources'])) $out['project_sources']=$plan['project_sources'];
         if (isset($plan['project_source'])) $out['project_source']=$plan['project_source'];
+        if (!$book && (!empty($out['project_sources']) || isset($out['project_source']))) {
+            $prefs=AgentStore::json($run['preferences']);
+            // Only pending explicit project selections have a preview. A
+            // refreshed managed URL never enters the plan or its fingerprint.
+            try {
+                $works=self::checkProjectImage((int)$run['tenant_id'],(int)$run['user_id'],$prefs,false);
+                foreach ($works as $i=>$work) {
+                    if (empty($work['preview']) || $work['kind']!=='image') continue;
+                    if (($out['project_sources'][$i]['id']??0)===$work['id']) {
+                        $out['project_sources'][$i]['preview']=$work['preview'];
+                    } elseif (($out['project_source']['id']??0)===$work['id']) {
+                        $out['project_source']['preview']=$work['preview'];
+                    }
+                }
+            } catch (\Throwable $e) {
+                $out['sources_unavailable']=true;
+                if (!$e instanceof InvalidArgumentException) \think\facade\Log::warning('Project preview unavailable for run '.(int)$run['id'].' '.get_class($e));
+            }
+        }
         if (!empty($book['cover'])) $out['cover']=json_decode($book['cover'],true);
         if (!$book) $out['context']=$plan['context'];
         else $out['state']=Db::name(Projects::RUN)->where(Projects::owner((int)$run['tenant_id'],(int)$run['user_id'])+
