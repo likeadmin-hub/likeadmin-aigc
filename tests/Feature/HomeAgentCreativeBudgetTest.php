@@ -51,7 +51,7 @@ foreach ([
     '这次只能花 1 点算力','本轮就给你 1 算力','总共只能扣 1 算力','这单算力不能超过1',
     '算力上限 1，做一张海报','最多不要超过一点算力','算力不能超过1点','預算不要超過１點算力',
     '控制在 1 算力以内','1 算力封顶','only spend 1 credit','禁止超出 1 算力','不可以超过1算力','本轮最多允许消耗1算力',
-    '这次只准花 1 算力','算力最高 1','本轮算力限 1 点','这次最多用1个点的算力','每步最高 1 算力','算力1点以内',
+    '这次只准花 1 算力','算力最高 1','本轮算力限 1 点','这次最多用1个点的算力','每步最高 1 算力','算力1点以内','我最多能花1算力','我最多可以消耗1算力',
 ] as $constraint) {
     $brief='请生成一张开业海报，'.$constraint.'。';
     $p=['_task_mode'=>'pilot','_decision_version'=>18,'mode'=>'auto'];
@@ -91,7 +91,14 @@ try {
     checkCap(!S::owner('run',1,1)->where('request_id',$submit['request_id'])->count(),'blocked before admission');
     // Stop at local plan admission. No worker, upstream transport or paid
     // capability is invoked even if a regression were to allow confirmation.
-    foreach (['最多只能花 1 算力','只能用1算力','预算不要超过1算力','算力上限 1'] as $constraint) {
+    foreach (['这次0算力','这次请不要扣费'] as $zero) {
+        $input=['request_id'=>'cap-zero-'.bin2hex(random_bytes(9)),'task_limit'=>10,
+            'preferences'=>['mode'=>'auto']+$submit['preferences'],'content'=>'请生成一张开业海报，'.$zero.'。']+$submit;
+        rejectCap(fn()=>Engine::submit(1,1,$input),'未');
+        checkCap(!S::owner('run',1,1)->where('request_id',$input['request_id'])->count(),'zero request reached worker');
+    }
+    foreach (['这次最多花 1 算力','这次最多只能花 1 算力','预算不要超过1算力','预算不超过1算力',
+        '这次只能用1算力','算力上限 1','合计最多 3 算力'] as $constraint) {
         $input=['request_id'=>'cap-guard-'.bin2hex(random_bytes(9)),'task_limit'=>10,
             'preferences'=>['mode'=>'auto']+$submit['preferences'],'content'=>'请生成一张开业海报，'.$constraint.'。']+$submit;
         $rid=Engine::submit(1,1,$input)['id'];
@@ -102,10 +109,15 @@ try {
         $approval=hash('sha256','test-confirm-'.$rid);
         S::table('run')->where('id',$rid)->update(['status'=>'awaiting_confirmation','approval_hash'=>$approval]);
         $guard=Engine::detail(1,1,$rid);
+        if ($constraint==='合计最多 3 算力') {
+            checkCap($guard['can_confirm'] && (float)$guard['task_limit']===3.0,'quote exactly at ceiling');
+            continue;
+        }
         checkCap(!$guard['can_confirm'] && (float)$guard['task_limit']===1.0 && $guard['task_limit_issue']==='insufficient','spoken limit on quote');
         rejectCap(fn()=>Engine::confirm(1,1,$rid,$approval),'超过本轮');
         checkCap(S::run(1,1,$rid)['status']==='awaiting_confirmation' && !S::table('step')->where('run_id',$rid)->value('task_id'),'entered queue');
     }
+    echo "PASS three-point proposal against six one-point limits, two zero requests and exact-cap control\n";
     $out=Engine::submit(1,1,$submit);
     $id=(int)$out['id'];
     checkCap($out['task_limit']===4.2&&(int)Engine::submit(1,1,$submit)['id']===$id,'effective limit and idempotency');

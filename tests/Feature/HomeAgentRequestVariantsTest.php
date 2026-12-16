@@ -76,11 +76,21 @@ foreach (['先做一张海报，之后再做一份 PPT。','做完海报以后�
     CreativeDelivery::capture($prefs,$text);
     if (array_column($prefs['_deliverables'],'kind')!==['poster','slides']) $errors[]='ordered stages '.$text;
 }
+foreach ([
+    '沿用 B 版，做海报、宣传视频和 4 页招商 PPT，整单最多 10 算力。'=>['poster'=>1,'video'=>1,'slides'=>1],
+    '沿用 B 版做一张开业海报和一份招商 PPT，暂时不要视频。'=>['poster'=>1,'slides'=>1],
+    '做一张海报，文案为“PPT 以后再做”，再做 1 份 PPT。'=>['poster'=>1,'slides'=>1],
+    '宣传视频先不做，先给我一张海报和小红书文案。'=>['poster'=>1,'copy'=>1],
+    '沿用 B 版，做一张开业海报和 2 条文案，最后做一份招商 PPT，不要新增配图。'=>['poster'=>1,'copy'=>2,'slides'=>1],
+] as $text=>$items) {
+    CreativeDelivery::capture($prefs,$text);
+    if (array_column($prefs['_deliverables'],'count','kind')!==$items || !$prefs['_requires_receipt']) $errors[]='mixed scope '.$text;
+}
 foreach (['先看海报方案，不要制作。','请设计一张海报，先看报价。','只想咨询如何生成海报？','做一张海报，只要大纲。'] as $text) {
     CreativeDelivery::capture($prefs,$text);
     if ($prefs['_requires_receipt']) $errors[]=$text.' preview marked as production';
 }
-if (CreativeOrder::order('三张产品主图') || CreativeOrder::order('两句小红书文案')) $errors[]='display language broadened approval';
+if (CreativeOrder::order('沿用 B 版做一张海报') || CreativeOrder::order('先给我一张海报') || CreativeOrder::order('三张产品主图') || CreativeOrder::order('两句小红书文案')) $errors[]='display language broadened approval';
 foreach ([
     '请保留已有成果，只补齐文案 × 2 / 视频 × 1。先给我看方案，不要提交生成任务。',
     '請保留已有成果，只補齊文案 × 2 / 影片 × 1。先讓我看方案，不要提交生成任務。',

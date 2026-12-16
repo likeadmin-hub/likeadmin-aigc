@@ -14,7 +14,7 @@ use think\facade\Config;
 return static function(Closure $fixture,Closure $work): void {
     Config::set(['pilot'=>'1','decision_version'=>18],'agent_engine');
     $base=['_task_mode'=>'pilot','_decision_channel'=>'native','_decision_version'=>18,'_ppt_client'=>true];
-    $project=Projects::manage(1,1,['action'=>'create','name'=>'书房开业','brand'=>['name'=>'栗子书房']])['id'];
+    $project=Projects::manage(1,1,['action'=>'create','name'=>'书房开业','brand'=>['name'=>'栗子书房']])['project']['id'];
     $seed=$fixture('ask',null,'保存书房主视觉');
     $source=Store::run(1,1,$seed);
     $p=$base+Store::json($source['preferences']);

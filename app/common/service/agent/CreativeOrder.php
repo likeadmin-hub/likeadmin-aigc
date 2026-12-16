@@ -184,6 +184,12 @@ final class CreativeOrder
         $carry=false;
         foreach (self::enumeration($text) as [$clause,$start]) {
             if ($start) $carry=false;
+            // A quoted caption has already been removed by unquoted().
+            // Its preceding label describes the designed object.
+            if (preg_match('/^(?:海报上?的?|图上)?(?:文案|宣传语|广告语)(?:为|是|写|用|写成|写上)[：:]?$/uD',$clause)) {
+                $carry=false;
+                continue;
+            }
             if (self::postponed($clause)) {
                 $carry=false;
                 continue;
@@ -202,6 +208,8 @@ final class CreativeOrder
                 $carry=false;
                 continue;
             }
+            $clause=preg_replace('/^(?:请|帮我|请帮我)?(?:沿用|复用|使用)(?=.{1,24}?(?:版|原图|原件).{0,8}?(?:做|设计|生成|制作|导出|写|画))/u','用',$clause);
+            $clause=preg_replace('/^(?:先|再|请|请先)?给我(?=\h*[一二两三四五六七八九十\d]+\h*[张条幅支份个篇款])/u','制作',$clause);
             $parts=preg_split('/(?:以及|、|并且|同时|还有|还要|\h+and\h+|(?:和|及|并)(?=[^，。]{0,14}(?:图|海报|主视觉|片|视频|音乐|配乐|试衣|文案|脚本|品牌名|封面|配音|文档|word|标志|logo|ppt|幻灯片|分镜|宣传语|广告语|名片)))/iu',$clause,-1,PREG_SPLIT_NO_EMPTY);
             foreach ($parts as $i=>$part) {
                 $part=trim($part);
