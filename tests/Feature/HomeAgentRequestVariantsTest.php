@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\agent\CreativeOrder;
+use app\common\service\agent\{CreativeAccess,CreativeOrder,TurnInput};
 use app\common\service\app\aigc_llm\agent\{CreativeProjectChoice as Choice,CreativeDelivery,AgentTurn};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
@@ -62,6 +62,19 @@ foreach (['先看海报方案，不要制作。','请设计一张海报，先看
     if ($prefs['_requires_receipt']) $errors[]=$text.' preview marked as production';
 }
 if (CreativeOrder::order('三张产品主图') || CreativeOrder::order('两句小红书文案')) $errors[]='display language broadened approval';
+foreach ([
+    '请保留已有成果，只补齐文案 × 2 / 视频 × 1。先给我看方案，不要提交生成任务。',
+    '請保留已有成果，只補齊文案 × 2 / 影片 × 1。先讓我看方案，不要提交生成任務。',
+    'Keep the existing work and add only Copy × 2 / Video × 1. Show me the plan first. Do not start generation.',
+] as $text) {
+    CreativeDelivery::capture($prefs,$text);
+    $guard=CreativeAccess::policy(TurnInput::fromEvents($text,null,''),true,false,'',false,targets:$prefs['_deliverables'],extended:true);
+    if (array_column($prefs['_deliverables'],'count','kind')!==['copy'=>2,'video'=>1]
+        || $prefs['_requires_receipt'] || !$guard->draftOnly || $guard->canSubmit()) $errors[]='missing-only incorrect scope or authorization '.$text;
+}
+foreach (['视频 × 0','视频 × 2 / 未知 × 2','海报 × -1','幻灯片 × 2 / 内容'] as $bad) {
+    if (CreativeOrder::requested('请保留已有成果，只补齐'.$bad.'。先给我看方案，不要提交生成任务。',true)) $errors[]='invalid missing list '.$bad;
+}
 $pin=['artifact'=>10194,'label'=>'B 版','selected_at'=>time(),'brand_version'=>3];
 foreach ([
     '沿用 B 版，做一份招商 PPT。',
@@ -98,4 +111,4 @@ if ($errors) {
     echo implode("\n",$errors),"\n";
     exit(1);
 }
-echo "PASS 40 output requests, four previews, 12 named references, unavailable and negated versions, no extra artwork\n";
+echo "PASS 40 output requests, four previews, missing-only drafts in three locales, 12 named references, unavailable and negated versions, no extra artwork\n";

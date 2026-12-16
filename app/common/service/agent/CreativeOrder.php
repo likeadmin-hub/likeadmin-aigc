@@ -129,8 +129,33 @@ final class CreativeOrder
         }
     }
 
+    /** Read the editable "missing items only" receipt in supported PC locales.
+     * Reject the entire list on an unknown label. Never pass it to order(). */
+    private static function missingItems(string $text): ?array
+    {
+        if (!preg_match('~^(?:(?:请保留已有成果，)?只补齐|(?:請保留已有成果，)?只補齊|Keep the existing work and add only )([^。.\r\n]+)(?:。先给我看方案，不要提交生成任务。|。先讓我看方案，不要提交生成任務。|\. Show me the plan first\. Do not start generation\.)$~iuD',trim($text),$match)) return null;
+        $aliases=[
+            'logo'=>['標誌','Logo'],'poster'=>['海報','Poster'],'cover'=>['Cover'],'image'=>['圖片','Image'],
+            'video'=>['影片','Video'],'music'=>['音樂','Music'],'document'=>['文件','Documents'],
+            'slides'=>['投影片','Slides'],'speech'=>['Voiceover'],'fitting'=>['試衣圖','Try-on image'],
+            'copy'=>['Copy'],'script'=>['腳本','Script'],'name'=>['Brand name'],'business_card'=>['Business card'],
+        ];
+        $labels=[];
+        foreach ($aliases as $kind=>$names) {
+            $item=self::describe($kind)??['tool'=>'aigc_image','label'=>'名片'];
+            foreach ([$item['label'],...$names] as $label) $labels[$label]=['kind'=>$kind]+$item;
+        }
+        $items=[];
+        foreach (explode('/',$match[1]) as $part) {
+            if (count($items)>=32 || !preg_match('/^(.+?)\h*×\h*([1-9][0-9]{0,3})$/uD',trim($part),$row) || !isset($labels[$row[1]])) return [];
+            $items[]=$labels[$row[1]]+['count'=>(int)$row[2]];
+        }
+        return $items;
+    }
+
     private static function checklist(string $text): array
     {
+        if (($missing=self::missingItems($text))!==null) return $missing;
         $items=[];
         // Only the acceptance checklist understands these aliases. Keep
         // order() and the spending citation tied to the original words.

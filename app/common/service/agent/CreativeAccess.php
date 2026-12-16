@@ -27,6 +27,10 @@ final class CreativeAccess
         $noSave=(bool)preg_match('/(?:不(?:要|得|用|必)?|别|勿|禁止)(?:再|去)?(?:保存|新建|创建|修改|更改|改动)(?:任何|已有|当前|原有|原|这个)?(?:方案|作品|草案|文件)|do not save/iu',$all);
         $noJob=(bool)preg_match('/(?:不(?:要|得|用|必)?|别|勿|禁止)(?:再|去)?(?:创建|提交|启动|执行|下发)(?:任何|生成|付费)?任务/iu',$all);
         $wantsPreview=(bool)preg_match('/(?:先|只|仅|给|看|出|要|做|准备|提供|拟).{0,12}(?:方案|草案|预览)|preview (?:the )?(?:plan|draft)/iu',$text);
+        if ($extended) {
+            $noJob=$noJob || (bool)preg_match('/不要提交生成任務|\bdo not start generation\b/iu',$all);
+            $wantsPreview=$wantsPreview || (bool)preg_match('/先讓我看方案|\bshow me the plan first\b/iu',$text);
+        }
         $review=self::requiresReview($all) || ($extended && CreativeLimit::requiresReview($all));
         $readOnly=$noTools || $noSave || (($stage===''||$revising) && ($conversation || ($noJob&&!$wantsPreview)));
         $draftOnly=!$readOnly && ($noJob || ($wantsPreview && $review && !preg_match('/(?:导出|保存|另存).{0,12}(?:文档|Word|DOCX)/iu',$text)));
