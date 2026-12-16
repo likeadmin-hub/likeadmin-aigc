@@ -32,7 +32,7 @@ final class Deck
     private const FIELDS=['points','geometry','box','text','color','fill','fontSize','font','bold','italic','align','rotation','radius','asset_id','crop','fit','rows','chart','group','locked','name','opacity','source'];
     public const CHARTS=['bar','line','pie','area','scatter','histogram','waterfall','funnel','treemap'];
     // Editable metadata is protected like copy, but it is never in an AI tool's field allowlist.
-    private const FORMAT=['paint','stroke','shadow','link','underline','strike','vAlign','list','lineHeight','textOpacity',
+    private const FORMAT=['runs','paint','stroke','shadow','link','underline','strike','vAlign','list','lineHeight','textOpacity',
         'seriesColors','legend','axes','gridlines','values','merges','borders','headerColumn','headerRow','bandedRows','cells','colWidths','rowHeights'];
 
     /** Include fills in the existing owner check. Never accept an arbitrary image URL in a deck. */
@@ -88,6 +88,24 @@ final class Deck
     private static function format(array $o,array $assets): array
     {
         $out=self::lettering($o);
+        if (isset($o['runs'])) {
+            // Half-open Unicode character ranges. Plain text remains the only content source.
+            $runs=$o['runs'];
+            if ($o['kind']!=='text'||!is_array($runs)||!array_is_list($runs)||count($runs)>512) {
+                throw new InvalidArgumentException('文本样式无效');
+            }
+            $length=mb_strlen(self::text($o['text']??'',12000));
+            $last=0;
+            foreach ($runs as $run) {
+                if (!is_array($run)||!is_int($run['start']??null)||!is_int($run['end']??null)||
+                    $run['start']<$last||$run['start']>=$run['end']||$run['end']>$length) {
+                    throw new InvalidArgumentException('文本样式范围无效');
+                }
+                $style=array_intersect_key(self::lettering($run),array_flip(['color','font','fontSize','textOpacity','bold','italic','underline','strike']));
+                $last=$run['end'];
+                if ($style) $out['runs'][]=['start'=>$run['start'],'end'=>$last]+$style;
+            }
+        }
         if (isset($o['paint'])) $out['paint']=self::paint($o['paint'],$assets);
         if (isset($o['stroke'])) {
             $s=$o['stroke'];
@@ -276,6 +294,8 @@ final class Deck
             [$i,$j]=$index[$id];
             $old=$doc['slides'][$i]['objects'][$j];
             $protected=$old['manual_fields']??[];
+            // A rewrite cannot safely map a user's inline formatting to new wording.
+            if (!empty($old['runs'])) $protected[]='text';
             if (in_array('created',$protected,true)) { $skip('protected');continue; }
             $allowed=array_diff(self::FIELDS,$protected,['asset_id','locked','group','rows','source','name','geometry','points']);
             foreach ((array)($change['set']??[]) as $field=>$value) {

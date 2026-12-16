@@ -41,6 +41,28 @@ function rejectStyle(array $test,string $why): void {
     catch (InvalidArgumentException) {verifyStyle(true,'reject '.$why);return;}
     throw new RuntimeException('accepted '.$why);
 }
+$candidate=$canonical;
+$candidate['slides'][0]['objects'][0]['text']="甲🌷日\nEnd";
+$marks=[['start'=>1,'end'=>2,'bold'=>false,'color'=>'#5687aa'],['start'=>4,'end'=>7,'underline'=>false,'fontSize'=>48,'textOpacity'=>0]];
+$candidate['slides'][0]['objects'][0]['runs']=$marks;
+$rich=Deck::check($candidate,5,[7],$canonical,true);
+$caption=$rich['slides'][0]['objects'][0];
+verifyStyle($caption['runs']==$marks&&in_array('runs',$caption['manual_fields'],true),'unicode text runs and manual styles');
+verifyStyle(Deck::check($rich,5,[7],$rich)===$rich,'styled text reopen');
+$untouched=Deck::check($candidate,5,[7]);
+$result=Deck::propose($untouched,[['object_id'=>'caption','set'=>['text'=>'A','runs'=>[]]]],['main'],[],[7]);
+verifyStyle(empty($result['operations']),'protect ranged lettering on rewrite');
+foreach ([[-1,3],[1,1],[2,1],[6,8],['1',2],[1.25,2]] as [$start,$end]) {
+    $test=$rich;
+    $test['slides'][0]['objects'][0]['runs']=[compact('start','end')+['bold'=>true]];
+    rejectStyle($test,'out-of-bounds text run');
+}
+$test=$rich;
+$test['slides'][0]['objects'][0]['runs'][1]['start']=1;
+rejectStyle($test,'overlapping text runs');
+$test=$rich;
+$test['slides'][0]['objects'][1]['runs']=$marks;
+rejectStyle($test,'text runs on charts');
 foreach (['javascript:alert(1)','//host','file:///file','data:text/html,x','https://user:pass@example.org','https://a" x="b',"https://a\nb",'#page/a'] as $i=>$link) {
     $candidate=$canonical;
     $candidate['slides'][0]['objects'][0]['link']=$link;
@@ -87,4 +109,15 @@ if (SlideProof::available()) {
     $raster=imagecreatefromstring(SlideProof::jpeg(123,456,$slide));
     verifyStyle((imagecolorat($raster,640,360)&0xff00)>0xb000,'owned picture after non-rectangular shapes');
     verifyStyle(imagecolorat($raster,20,4)>0xe00000&&(imagecolorat($raster,1250,4)&255)>210,'gradient raster matches the page direction');
+    $example=['background'=>'#ffffff','objects'=>[['kind'=>'text','box'=>[80,60,840,300],'text'=>"新人培训\n开始",'color'=>'#0033ff',
+        'fontSize'=>64,'runs'=>[['start'=>2,'end'=>4,'bold'=>true,'color'=>'#ee3312','fontSize'=>86,'underline'=>true]]]]];
+    $proof=imagecreatefromstring(SlideProof::jpeg(123,456,$example));
+    $blue=$red=0;
+    for ($y=60;$y<180;$y+=2) for ($x=80;$x<470;$x+=2) {
+        $pixel=imagecolorat($proof,$x,$y);
+        if (($pixel>>16)-($pixel&255)>90) $red++;
+        if (($pixel&255)-($pixel>>16)>90) $blue++;
+    }
+    verifyStyle($blue>60&&$red>60,'review raster shows both text styles');
+
 }

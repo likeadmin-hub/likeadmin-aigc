@@ -30,14 +30,80 @@ final class SlideProof
 
     private static function color(string $hex): int { return (int)hexdec(substr($hex,1)); }
 
-    private static function text(\GdImage $im,array $o): void
+    private static function typeface(array $o): string
     {
-        [$x,$y,$w,$h]=$o['box'];
-        $size=$o['fontSize']??28;
         $family=preg_match('/Serif|Song|宋|明朝|Times/i',$o['font']??'')?'Serif':'Sans';
         $font=self::font('Noto'.$family.'CJK-'.(empty($o['bold'])?'Regular':'Bold').'.ttc')
             ?? self::font('NotoSansCJK-Regular.ttc');
         if ($font===null) throw new InvalidArgumentException('视觉审稿缺少渲染字体');
+        return $font;
+    }
+
+    /** Use the original plain string and the exact saved character ranges, including CJK and emoji. */
+    private static function styledText(\GdImage $im,array $o): void
+    {
+        [$x,$y,$w,$h]=$o['box'];
+        $chars=mb_str_split($o['text']);
+        $styles=[];$start=0;
+        foreach ($o['runs'] as $run) {
+            if ($run['start']>$start) $styles[]=['end'=>$run['start']];
+            $styles[]=$run;
+            $start=$run['end'];
+        }
+        if ($start<count($chars)) $styles[]=['end'=>count($chars)];
+        $line=[];$lines=[];$used=0;$height=0;$size=0;$n=0;$para=1;
+        $flush=static function()use(&$lines,&$line,&$height,&$used,&$size,$o):void {
+            $size=$size?:($o['fontSize']??28);
+            $step=$o['lineHeight']??($size*1.2);
+            $lines[]=[$line,$used,$step,$size];
+            $height+=$step;$line=[];$used=$size=0;
+        };
+        foreach ($styles as $i=>$range) {
+            $style=$range+$o;
+            $px=$style['fontSize']??28;
+            $pt=$px*.75;
+            $font=self::typeface($style);
+            $ink=self::color($style['color']??'#172021')|((int)round(127*(1-($style['textOpacity']??100)/100))<<24);
+            $raw=implode('',array_slice($chars,$n,$range['end']-$n));
+            $n=$range['end'];
+            $prefix=static fn(int $k)=>match($o['list']??'') {'number'=>$k.'. ', 'bullet'=>'• ',default=>''};
+            if (!$i) $raw=$prefix($para).$raw;
+            $raw=preg_replace_callback('/\n/',static function()use(&$para,$prefix){return "\n".$prefix(++$para);},$raw);
+            foreach (preg_split('/([^\p{Latin}\d ]| +)/u',$raw,-1,PREG_SPLIT_DELIM_CAPTURE|PREG_SPLIT_NO_EMPTY) as $word) {
+                if ($word==="\n") {$flush();continue;}
+                if ($height>$h) break 2;
+                $m=imagettfbbox($pt,0,$font,$word);
+                $width=$m[2]-$m[0];
+                if ($line&&$used+$width>$w) $flush();
+                $size=max($size,$px);
+                $line[]=[$word,$width,$px,$font,$ink,!empty($style['underline']),!empty($style['strike'])];
+                $used+=$width;
+            }
+        }
+        if ($line) $flush();
+        $free=max(0,$h-$height);
+        $top=$y+match ($o['vAlign']??'') {'middle'=>$free/2,'bottom'=>$free,default=>0};
+        imageSetClip($im,(int)$x,(int)$y,(int)($x+$w-1),(int)($y+$h-1));
+        foreach ($lines as [$words,$width,$step,$ascent]) {
+            $left=$x+match($o['align']??''){ 'right'=>$w-$width,'center'=>($w-$width)/2,default=>0 };
+            $baseline=$top+$ascent;
+            foreach ($words as [$word,$length,$px,$font,$ink,$underline,$strike]) {
+                imagettftext($im,$px*.75,0,(int)round($left),(int)round($baseline),$ink,$font,$word);
+                if ($underline) imageline($im,(int)$left,(int)($baseline+.12*$px),(int)($left+$length),(int)($baseline+.12*$px),$ink);
+                if ($strike) imageline($im,(int)$left,(int)($baseline-.34*$px),(int)($left+$length),(int)($baseline-.34*$px),$ink);
+                $left+=$length;
+            }
+            $top+=$step;
+        }
+        imagesetclip($im,0,0,1279,719);
+    }
+
+    private static function text(\GdImage $im,array $o): void
+    {
+        if (!empty($o['runs'])) {self::styledText($im,$o);return;}
+        [$x,$y,$w,$h]=$o['box'];
+        $size=$o['fontSize']??28;
+        $font=self::typeface($o);
         $pt=$size*.75;
         $measure=static function(string $s)use($pt,$font):int {
             $dim=imagettfbbox($pt,0,$font,$s);
