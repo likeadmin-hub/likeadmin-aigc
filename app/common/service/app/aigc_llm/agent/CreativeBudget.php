@@ -52,10 +52,18 @@ final class CreativeBudget
         $market=$snapshot['market_snapshot']??[];
         $unit=$snapshot['billing_unit']??'';
         $value=$q['user']??null;
+        // An explicit step replacement is always confirmed again. Accept
+        // only the market's single-call contract. Tokens, output duration,
+        // unknown meters and legacy automatic proposals stay blocked.
+        $meter=$market['billing_meter']??[];
+        $singleCall=isset($prepared['_video_option']) && ($prepared['capability']['code']??'')==='aigc_video'
+            && $unit==='per_call' && ($market['usage_unit']??'')==='per_call'
+            && (float)($snapshot['quantity']??0)===1.0 && (float)($market['quantity']??0)===1.0
+            && ($meter['version']??0)===1 && ($meter['unit']??'')==='per_call' && ($meter['basis']??'')==='call';
         if (!in_array($prepared['capability']['code']??'',['aigc_image','aigc_video'],true)
             || !in_array($unit,['per_call','per_image'],true)
             || ($snapshot['settlement_mode']??'')!=='reserved'
-            || !is_array($market)||!empty($market['billing_meter'])||!empty($market['requires_actual_duration'])
+            || !is_array($market)||(!$singleCall&&!empty($market['billing_meter']))||!empty($market['requires_actual_duration'])
             || !in_array($market['usage_unit']??$unit,['per_call','per_image'],true)
             || !is_numeric($value)||!is_finite((float)$value)||$value<0
             || !is_numeric($snapshot['user_charge_points']??null) || (float)$snapshot['user_charge_points']!==(float)$value) {

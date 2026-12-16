@@ -71,13 +71,19 @@ final class AgentPlanService
         $fixed=AgentComposerSettings::parameters(AgentStore::json($run['preferences']),$code);
         return array_diff_key(array_intersect_key($schema['properties']??[],array_flip(self::FIELDS)),$fixed);
     }
-    public static function editor(int $tenant,int $user,int $id,int $stepId): array
+    public static function editor(int $tenant,int $user,int $id,int $stepId,mixed $videoOffset=null): array
     {
         AgentStore::access($tenant,$user);$run=AgentStore::run($tenant,$user,$id);$step=self::step($run,$stepId);
         if(!self::actions($run,$step)['editable'])throw new \InvalidArgumentException('只能编辑尚未提交的待确认步骤');
         AgentCapabilityCatalog::describe($run,$step['tool_code']);
         $prepared=AgentStore::json($step['prepared']);$fields=self::fields($run,$step['tool_code']);
-        return ['approval_hash'=>$run['approval_hash'],'title'=>$step['title'],'fields'=>$fields,'values'=>array_intersect_key($prepared['inputs']??[],$fields)];
+        if (isset($prepared['_video_option'])) unset($fields['duration'],$fields['resolution']);
+        $view=['approval_hash'=>$run['approval_hash'],'title'=>$step['title'],'fields'=>$fields,'values'=>array_intersect_key($prepared['inputs']??[],$fields)];
+        if ($videoOffset!==null) {
+            if ((!is_int($videoOffset)&&!is_string($videoOffset)) || !preg_match('/^\d{1,6}$/D',(string)$videoOffset)) throw new \InvalidArgumentException('规格分页无效');
+            $view['video_options']=AgentVideoOptions::page($run,$step,(int)$videoOffset);
+        }
+        return $view;
     }
     private static function publish(array $run,string $event): void
     {
@@ -90,6 +96,12 @@ final class AgentPlanService
             unset($p['_sequence']['scope']);
             $p['mode']='ask';
         }
+        if ($event==='plan.video_requoted') {
+            $p['mode']='ask';
+            CreativeProjectHistory::recheck($run);
+            AgentPresentation::assertSource($run);
+            CreativeBudget::checkMedia($run,array_filter($steps,static fn($s)=>$s['status']==='proposed'));
+        }
         $hash=hash('sha256',AgentStore::encode([$p['_plan_revision'],array_map(static fn($s)=>[$s['id'],$s['status'],$s['prepared']],$steps)]));
         $hash=TaskRequirements::seal($p,$hash);
         AgentStore::update($run,['preferences'=>AgentStore::encode($p),'status'=>'awaiting_confirmation','phase'=>'chat','approval_hash'=>$hash,'cancel_requested'=>0,'error'=>'','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
@@ -101,18 +113,24 @@ final class AgentPlanService
         AgentStore::access($tenant,$user);$snapshot=AgentStore::run($tenant,$user,$id);$step=self::step($snapshot,$stepId);
         if($hash===''||!hash_equals((string)$snapshot['approval_hash'],$hash)||!self::actions($snapshot,$step)['editable'])throw new \InvalidArgumentException('方案已变更，请刷新后编辑');
         $old=AgentStore::json($step['prepared']);$fields=self::fields($snapshot,$step['tool_code']);
-        if(array_diff_key($changes,$fields))throw new \InvalidArgumentException('包含不可编辑的参数');
-        OpenSchema::validateRequest($changes,['type'=>'object','properties'=>$fields,'additionalProperties'=>false],true);
         // Pricing/admission may use external services. Never hold session locks while preparing.
-        $fresh=$remove?$old:AgentCapabilityCatalog::prepare($snapshot,$step['tool_code'],array_replace($old['inputs']??[],$changes));
+        $replace=!$remove && array_keys($changes)===['video_option'];
+        if ($replace) {
+            $fresh=AgentVideoOptions::select($snapshot,$step,$changes['video_option']);
+        } else {
+            if (isset($old['_video_option'])) unset($fields['duration'],$fields['resolution']);
+            if(array_diff_key($changes,$fields))throw new \InvalidArgumentException('包含不可编辑的参数');
+            OpenSchema::validateRequest($changes,['type'=>'object','properties'=>$fields,'additionalProperties'=>false],true);
+            $fresh=$remove?$old:AgentVideoOptions::prepare($snapshot,$step['tool_code'],array_replace($old['inputs']??[],$changes),$old);
+        }
         foreach(['_attempts','_retry_of','_retry_source_version'] as $key)if(isset($old[$key]))$fresh[$key]=$old[$key];
-        Db::transaction(static function()use($tenant,$user,$id,$stepId,$hash,$fresh,$remove){
+        Db::transaction(static function()use($tenant,$user,$id,$stepId,$hash,$fresh,$remove,$replace){
             $run=self::lock($tenant,$user,$id);$step=self::step($run,$stepId);
             if(!hash_equals((string)$run['approval_hash'],$hash)||!self::actions($run,$step)['editable'])throw new \InvalidArgumentException('方案已变更，请刷新后编辑');
             if($remove&&AgentStore::owner('step',$tenant,$user)->where(['run_id'=>$id,'status'=>'proposed'])->count()<=1)throw new \InvalidArgumentException('最后一个步骤请使用“取消方案”');
             if($remove){$fresh['_removed']=true;}
             AgentStore::owner('step',$tenant,$user)->where('id',$stepId)->update(['prepared'=>AgentStore::encode($fresh),'status'=>$remove?'canceled':'proposed','step_key'=>hash('sha256',AgentStore::encode([$stepId,$fresh])),'update_time'=>time()]);
-            self::publish($run,$remove?'plan.step_removed':'plan.edited');
+            self::publish($run,$replace?'plan.video_requoted':($remove?'plan.step_removed':'plan.edited'));
         });
         return AgentExecutionService::detail($tenant,$user,$id);
     }
@@ -147,7 +165,7 @@ final class AgentPlanService
             AgentSequenceService::assertTool($snapshot,$step['tool_code']);
             $inputs=AgentSequenceService::bindInputs($snapshot,$step['tool_code'],$inputs);
         }
-        $fresh=AgentCapabilityCatalog::prepare($snapshot,$step['tool_code'],$inputs);
+        $fresh=AgentVideoOptions::prepare($snapshot,$step['tool_code'],$inputs,$old);
         $fresh['_attempts']=array_merge($old['_attempts']??[],[['task_id'=>(int)$step['task_id'],'status'=>$step['status'],'result'=>AgentStore::json($step['result']),'prepared'=>array_diff_key($old,['_attempts'=>true]),'time'=>time()]]);
         $fresh['_retry_source_version']=$version;
         Db::transaction(static function()use($tenant,$user,$id,$stepId,$version,$fresh){

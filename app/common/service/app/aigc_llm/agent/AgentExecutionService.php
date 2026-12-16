@@ -265,7 +265,7 @@ final class AgentExecutionService
         $linked=[];
         if(array_filter($steps,static fn($step)=>!empty(AgentStore::json($step['result'])['_agent_artifact_ids'])))
             foreach(AgentArtifactService::forSteps($run,$steps) as $artifact)$linked[(int)$artifact['step_id']][]=(int)$artifact['id'];
-        $out['steps']=array_map(static function($step)use($run,$linked){$prepared=AgentStore::json($step['prepared']);return ['id'=>$step['id'],'title'=>$step['title'],'tool_code'=>$step['tool_code'],'status'=>$step['status'],'task_id'=>$step['task_id'],'artifact_ids'=>$linked[(int)$step['id']]??[],'error'=>$step['error'],'spec_review'=>$step['status']==='proposed'&&!empty($prepared['_spec_review']),'delivery_issue'=>!empty(AgentStore::json($step['result'])['_agent_delivery_issue']),'params'=>OpenPolicy::publicData($prepared['params']??[]),'constraints'=>$prepared['constraints']??AgentExtendedTools::constraints($step['tool_code']),'billing_details'=>$prepared['quote']['snapshot']['quote']['billing_details']??null,'estimated_points'=>!empty($prepared['_superseded_by'])||!empty($prepared['_removed'])?0:($prepared['quote']['user']??0),'superseded'=>!empty($prepared['_superseded_by']),'removed'=>!empty($prepared['_removed'])]+AgentPlanService::actions($run,$step);},$steps);
+        $out['steps']=array_map(static function($step)use($run,$linked){$prepared=AgentStore::json($step['prepared']);return ['id'=>$step['id'],'title'=>$step['title'],'tool_code'=>$step['tool_code'],'status'=>$step['status'],'task_id'=>$step['task_id'],'artifact_ids'=>$linked[(int)$step['id']]??[],'error'=>$step['error'],'billing_unit'=>$prepared['quote']['snapshot']['quote']['billing_unit']??null,'spec_review'=>$step['status']==='proposed'&&!empty($prepared['_spec_review']),'delivery_issue'=>!empty(AgentStore::json($step['result'])['_agent_delivery_issue']),'params'=>OpenPolicy::publicData($prepared['params']??[]),'constraints'=>$prepared['constraints']??AgentExtendedTools::constraints($step['tool_code']),'billing_details'=>$prepared['quote']['snapshot']['quote']['billing_details']??null,'estimated_points'=>!empty($prepared['_superseded_by'])||!empty($prepared['_removed'])?0:($prepared['quote']['user']??0),'superseded'=>!empty($prepared['_superseded_by']),'removed'=>!empty($prepared['_removed'])]+AgentPlanService::actions($run,$step);},$steps);
         $out['estimated_points']=array_sum(array_column($out['steps'],'estimated_points'));
         $out['pending_points']=array_sum(array_column(array_filter($out['steps'],static fn($s)=>$s['status']==='proposed'),'estimated_points'));
         $out['sequence']=AgentSequenceService::view($run);
@@ -1763,7 +1763,7 @@ final class AgentExecutionService
                         CreativeProjectHistory::recheck($current);
                         AgentPresentation::assertSource($run);
                         $inputs=AgentSequenceService::bindInputs($run,$step['tool_code'],$prepared['inputs']??[]);
-                        $fresh=AgentCapabilityCatalog::prepare($run,$step['tool_code'],$inputs);
+                        $fresh=AgentVideoOptions::prepare($run,$step['tool_code'],$inputs,$prepared);
                     }
                     catch(\Exception $e){/* Resolve failure only after checking the current lease and cancellation. */}
                 }
