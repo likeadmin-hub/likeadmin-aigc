@@ -55,7 +55,7 @@ final class TaskPlanner
     public static function started(array $state): bool
     {
         return !empty($state['input_ids']) || (!empty($state['extended']) && !empty($state['receipts'][1])
-            && (($state['active']['requires']??null)===[] || ($state['state']??'')==='stopped'));
+            && (($state['active']['requires']??null)===[] || !empty($state['active']['missing_source']) || ($state['state']??'')==='stopped'));
     }
 
     /** The original brief can describe just one follow-up. Never project
@@ -69,10 +69,48 @@ final class TaskPlanner
             && count($state['input_ids']??[])===1;
     }
 
+    /** Remove a known, unstarted node. Dependencies use absolute stage
+     * numbers, so the new occupant of a slot must never stand in for the
+     * deleted output. The original proposal and prior receipts stay intact. */
+    public static function without(array $state,int $offset): array
+    {
+        $open=[$state['active'],...$state['pending']];
+        $first=count($state['completed'])+2;
+        $removed=$first+$offset;
+        if (!self::started($state) || $state['state']!=='continuing' || empty($open[$offset]) || isset($state['receipts'][$removed])) {
+            throw new \InvalidArgumentException('无法确认取消的步骤，已保留原计划。');
+        }
+        unset($open[$offset],$state['scope'],$state['revision_from'],$state['spec_from']);
+        foreach ($open as $i=>&$item) {
+            if ($i<=$offset) continue;
+            $sources=$item['requires']??[$first+$i-1];
+            if (in_array($removed,$sources,true)) $item['missing_source']=true;
+            $item['requires']=array_values(array_map(static fn($n)=>$n>$removed?$n-1:$n,
+                array_filter($sources,static fn($n)=>$n!==$removed)));
+        }
+        unset($item);
+        $state['active']=array_shift($open);
+        $state['pending']=array_values($open);
+        if (!$state['active']) {
+            $state['state']='stopped';
+            $state['input_ids']=[];
+        } elseif ($offset===0) {
+            $ids=[];
+            foreach ($state['active']['requires'] as $n) {
+                if (empty($state['receipts'][$n])) $state['active']['missing_source']=true;
+                array_push($ids,...($state['receipts'][$n]??[]));
+            }
+            if (count(array_unique($ids))>16) $state['active']['missing_source']=true;
+            if (!empty($state['active']['missing_source'])) $state['state']='needs_input';
+            $state['input_ids']=$state['state']==='needs_input'?[]:array_values(array_unique($ids));
+        }
+        return $state;
+    }
+
     /** Record only actual receipts. A stage number is never an asset ID. */
     public static function advance(array $state,array $artifactIds): array
     {
-        if (($state['state']??'')==='stopped') return $state;
+        if (($state['state']??'')==='stopped' || !empty($state['active']['missing_source'])) return $state;
         unset($state['revision_from'],$state['spec_from']);
         $receipts=array_values(array_unique(array_filter(array_map('intval',$artifactIds),static fn($id)=>$id>0)));
         if (!$receipts) {
@@ -98,6 +136,10 @@ final class TaskPlanner
         if ($state['active']) $state['completed'][]=$state['active'];
         $state['active']=array_shift($state['pending']);
         $state['state']=$state['active']?'continuing':'completed';
+        if (!empty($state['active']['missing_source'])) {
+            $state['input_ids']=[];
+            $state['state']='needs_input';
+        }
         return $state;
     }
 
@@ -124,7 +166,7 @@ final class TaskPlanner
         } else {
             return [];
         }
-        if (!empty($state['active']) && !self::started($state)) return [];
+        if (!empty($state['active']) && (!self::started($state)||!empty($state['active']['missing_source']))) return [];
         $hint = static fn(array $item)=>array_intersect_key($item,array_flip(['tool_code','title','instruction']));
         return [
             'state'=>$pending,

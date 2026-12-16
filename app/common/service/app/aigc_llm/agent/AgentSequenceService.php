@@ -115,19 +115,15 @@ final class AgentSequenceService
             throw new \InvalidArgumentException('任务已更新，请查看最新安排。');
         }
         $state=$prefs['_sequence'];
-        foreach (['step','artifact'] as $kind) {
-            if (AgentStore::owner($kind,(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])
-                ->where('id','>',(int)$state[$kind.'_floor'])->count()) {
-                throw new \InvalidArgumentException('这一步已保存，请在下一条消息中调整。');
-            }
-        }
+        self::assertUncommitted($current,$state);
         if (($prefs['_decision_channel']??'')==='native'||AgentDialogueDecision::unified($prefs)) {
-            $changes=AgentGuidance::accepted($current)->changes(count($state['completed'])+2);
+            $input=AgentGuidance::accepted($current);
+            $changes=$input->changes(count($state['completed'])+2);
             if (!array_filter($changes,static fn($text)=>str_contains($text,trim($choice['replace'])))) {
                 throw new \InvalidArgumentException('未找到本阶段的调整依据，已保留之前的作品。');
             }
         }
-        $next=PlanRevision::apply($state,$current['content'],$choice,$allowed);
+        $next=PlanRevision::apply($state,$current['content'],$choice,$allowed,$input??null);
         CreativeDelivery::revise($prefs,$state,$next);
         $prefs['_sequence']=$next;
         $current['preferences']=AgentStore::encode($prefs);
@@ -137,12 +133,23 @@ final class AgentSequenceService
         return $current;
     }
 
+    public static function assertUncommitted(array $run,array $state): void
+    {
+        foreach (['step','artifact'] as $kind) {
+            if (AgentStore::owner($kind,(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])
+                ->where('id','>',(int)$state[$kind.'_floor'])->count()) {
+                throw new \InvalidArgumentException('这一步已保存，请在下一条消息中调整。');
+            }
+        }
+    }
+
     public static function assertTool(array $run,string $code): void
     {
         $prefs=AgentStore::json($run['preferences']);
         $turn=$prefs['_turn']??[];
         if ($turn&&!AgentTurn::allows($turn,$code)) throw new \InvalidArgumentException('此操作与本轮选定的创作方式不符');
         $state=self::state($run);
+        if (($state['state']??'')==='needs_input') throw new \InvalidArgumentException('需要确认新的素材或安排后才能继续。');
         if (($state['state']??'')==='stopped') throw new \InvalidArgumentException('已停止后续执行');
         $active=$state['active']??null;
         if (!$active && AgentPilot::orchestrated($prefs)) {

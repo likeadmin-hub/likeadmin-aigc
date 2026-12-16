@@ -1031,6 +1031,19 @@ final class AgentExecutionService
         AgentStore::event($run,'run.started',[]);
         $preferences=AgentStore::json($run['preferences']);
         $turn=$preferences['_turn']??[];
+        $sequence=$preferences['_sequence']??[];
+        if (!empty($sequence['extended']) && !empty($preferences['_guided'])
+            && in_array($sequence['state']??'',['stopped','needs_input'],true)) {
+            if (AgentGuidance::handoff($run,true)) return;
+            $stop=$sequence['state']==='stopped';
+            $text=$stop?'已停止后续步骤，之前完成的作品仍可查看。'
+                :(!empty($sequence['ambiguous_edit'])?'已保留原计划。请说明要取消的是哪一步。'
+                    :'已取消指定步骤。下一步用到了被取消的作品，请提供替代素材或说明新的安排。');
+            AgentReplyService::begin($run);
+            AgentReplyService::publish($run,$text,true);
+            self::finish($run,$stop?'canceled':'success');
+            return;
+        }
         $query=AgentCapabilityQuery::target($run);
         if ($query!==null) {
             // A catalogue question removes authority. The normal dialogue

@@ -33,6 +33,15 @@ final class CreativeOrder
         return compact('tool','label');
     }
 
+    /** Match an entire object in a user edit. This is never a grant. */
+    public static function namedOutput(string $noun): ?string
+    {
+        foreach (self::OUTPUTS as $kind=>[,,$pattern]) {
+            if (preg_match('/^(?:'.$pattern.')$/iuD',trim($noun))) return $kind;
+        }
+        return null;
+    }
+
     /** Identify the object of a direct command. A reference before the
      * verb and a channel of use after the object are not additional orders. */
     public static function order(string $clause): ?array

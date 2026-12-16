@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 use app\common\service\agent\{PlanRevision,RecoveryPoint,TaskPlanner,TurnDecision};
-use app\common\service\app\aigc_llm\agent\AgentTurn;
+use app\common\service\app\aigc_llm\agent\{AgentTurn,CreativeDelivery};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 require_once dirname(__DIR__).'/Support/ToolLedgerReplay.php';
@@ -96,4 +96,49 @@ checkRevision(RecoveryPoint::eligible($run,$point,[]),'native recovery lost');
 unset($wire['_decision_version']);
 $run['preferences']=json_encode($wire);
 checkRevision(!RecoveryPoint::eligible($run,$point,[]),'native schema changed during recovery');
+$brief='请做一张开业海报，再制作一条宣传视频，最后做一份 4 页招商 PPT。';
+$queue=[
+    ['tool_code'=>'aigc_video','title'=>'视频','instruction'=>'用首张海报','requires'=>[1]],
+    ['tool_code'=>'presentation','title'=>'招商 PPT','instruction'=>'用第一步成果','requires'=>[1]],
+];
+$base=['first'=>'aigc_image','state'=>'planned','active'=>null,'completed'=>[],'pending'=>$queue,'original'=>$queue,
+    'scope'=>'old','receipts'=>[],'extended'=>true,'revision_from'=>strlen($brief)];
+$tail=TaskPlanner::advance($base,[71])+['revision_from'=>strlen($brief)];
+$plan=['_task_mode'=>'pilot','_decision_version'=>18,'_sequence'=>$tail];
+CreativeDelivery::capture($plan,$brief);
+$ids=array_column($plan['_deliverables'],'target_id');
+checkRevision(count(array_unique($ids))===3,'outputs need stable identities');
+foreach (['把视频色调改成暖色，其他安排不变。','不要取消视频，片尾多停留一秒。','字幕改成“取消视频”。',
+    '是否取消视频？','如果时间不够，取消视频。','不要取消后续','“取消后面所有未完成的步骤”'] as $edit) {
+    $copy=$plan;
+    CreativeDelivery::amend($copy,$brief,$edit);
+    checkRevision($copy===$plan,'unrelated goal removed: '.$edit);
+    foreach ([$edit,'取消视频','暖色'] as $quote) {
+        denyRevision(fn()=>PlanRevision::apply($tail,$brief.$edit,['action'=>'reply','replace'=>$quote],[]));
+    }
+}
+$edit='把视频色调改成暖色，其他安排不变。';
+foreach (['aigc_video','aigc_image'] as $tool) {
+    $choice=['action'=>'draft','tool'=>$tool,'title'=>'改色','replace'=>'暖色'];
+    denyRevision(fn()=>PlanRevision::apply($tail,$brief.$edit,$choice+['then'=>[]],[$tool]));
+}
+$edit='取消视频，保留最后的招商 PPT。';
+$copy=$plan;
+CreativeDelivery::amend($copy,$brief,$edit);
+checkRevision(array_column($copy['_deliverables'],'target_id')===[$ids[0],$ids[2]],'wrong target retired');
+$kept=$copy['_sequence'];
+checkRevision($kept['state']==='continuing' && $kept['active']===$queue[1] && $kept['input_ids']===[71]
+    && $kept['receipts']===[1=>[71]] && !isset($kept['scope'],$kept['revision_from']),'wrong independent stage or authority');
+foreach ([[2],[1,2],null] as $needs) {
+    $copy=$plan;
+    if ($needs===null) unset($copy['_sequence']['pending'][0]['requires']);
+    else $copy['_sequence']['pending'][0]['requires']=$needs;
+    CreativeDelivery::amend($copy,$brief,$edit);
+    $wait=$copy['_sequence'];
+    checkRevision($wait['state']==='needs_input' && $wait['input_ids']===[] && TaskPlanner::progress($wait)['completed']===1
+        && TaskPlanner::advance($wait,[19])===$wait && !TaskPlanner::openWork($wait,'success'),'missing source replaced');
+}
+$copy=$plan;
+CreativeDelivery::amend($copy,$brief,'取消后面所有未完成的步骤。');
+checkRevision($copy['_sequence']['state']==='stopped' && array_column($copy['_deliverables'],'target_id')===[$ids[0]],'explicit stop');
 echo "Agent revision and tool receipt checks passed\n";

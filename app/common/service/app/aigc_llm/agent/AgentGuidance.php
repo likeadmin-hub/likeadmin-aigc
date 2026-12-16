@@ -2,7 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{TaskPlanner,TurnInput};
+use app\common\service\agent\{AgentPilot,TaskPlanner,TaskRequirements,TurnInput};
 use InvalidArgumentException;
 use think\facade\Db;
 use app\common\model\app\aigc_llm\AigcLlmSensitiveWord;
@@ -16,6 +16,7 @@ final class AgentGuidance
     private static function active(array $run): bool
     {
         $prefs=AgentStore::json($run['preferences']);
+        if (in_array($prefs['_sequence']['state']??'',['needs_input','stopped'],true)) return false;
         return !empty($prefs['_allow_guide'])&&empty($prefs['_workspace'])&&(empty($prefs['_guided'])||!empty($prefs['_guide_v2']))
             &&($run['phase']==='chat'||($run['phase']==='reading'&&($prefs['_task_mode']??'')==='pilot'))
             &&in_array($run['status'],['queued','running'],true)&&empty($run['cancel_requested']);
@@ -144,6 +145,10 @@ final class AgentGuidance
                 }
                 $target['stage']=$stage;
             }
+            $version=AgentStore::json($run['preferences'])['_guide_version']??0;
+            if (array_key_exists('guide_version',$input) && (string)$version!==(string)$input['guide_version']) {
+                throw new InvalidArgumentException('计划已有新的修改，请查看最新安排后再调整。');
+            }
             $count=1;$base=$run;
             if (!self::active($run)||($event['event_type']??'')==='guide.sealed')
                 throw new InvalidArgumentException('已过本次调整时机，请作为下一条消息发送');
@@ -191,9 +196,17 @@ final class AgentGuidance
             $prefs['mode']='ask';
             // Never keep a previous automatic file binding after a scope change.
             unset($prefs['_image_input'],$prefs['_sample_prices']);
+            $before=$prefs['_sequence']??[];
             CreativeDelivery::amend($prefs,$current['content'],$changes);
+            if (!empty($before['active']) && $before!==$prefs['_sequence']) {
+                AgentSequenceService::assertUncommitted($current,$before);
+                AgentStore::event($current,'sequence.revised',['version'=>1+(int)($prefs['_guide_version']??0),
+                    'from'=>$before['active']['tool_code'],'to'=>$prefs['_sequence']['active']['tool_code']??'',
+                    'pending'=>count($prefs['_sequence']['pending'])]);
+            }
             $prefs['_guided']=true;
             $prefs['_guide_version']=1+(int)($prefs['_guide_version']??0);
+            if (AgentPilot::orchestrated($prefs)) TaskRequirements::identify($prefs);
             AgentReplyService::advance($prefs);
             $prior=AgentSequenceService::prefix($current);
             $stages=$prefs['_reply_stages']??[];

@@ -125,6 +125,11 @@ final class TurnPolicy
             && (!is_array($choice['writing']??null) || !in_array('name',array_column($choice['writing'],'kind'),true))) {
             throw new \InvalidArgumentException('请随方案一并提供用户要求的名称或命名说明。');
         }
+        if ($action==='reply' && isset($choice['replace'])
+            && (!is_string($choice['replace']) || !$this->input->coversCurrent($choice['replace'])
+                || !PlanRevision::stopsAll($this->input->current()))) {
+            return ['action'=>'reply','text'=>'已保留原计划。请说明要调整的成品，其他步骤会继续保留。'];
+        }
         if (array_key_exists('withdraw',$choice)) {
             if ($this->readOnly || !$this->pending || $action!=='reply' || !is_string($choice['withdraw'])) throw self::denied();
             // "Cancel A, switch to B" is one request. A quote covering only

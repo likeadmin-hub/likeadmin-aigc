@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace app\common\service\app\aigc_llm\agent;
 
-use app\common\service\agent\{AgentPilot,CreativeAccess,CreativeOrder,TurnInput};
+use app\common\service\agent\{AgentPilot,CreativeAccess,CreativeOrder,PlanRevision,TaskRequirements,TurnInput};
 
 /** A user-owned checklist, separate from the model's proposed roadmap.
  * Contains known nouns and counts only, never permission or source material. */
@@ -26,6 +26,7 @@ final class CreativeDelivery
         $extended=AgentPilot::orchestrated($prefs);
         $prefs['_deliverables']=self::targets($content,$extended);
         if ($extended) {
+            TaskRequirements::identify($prefs);
             $policy=CreativeAccess::policy(TurnInput::fromEvents($content,null,''),false,false,'',false,extended:true);
             // A request for advice, options or a draft is fulfilled without production.
             $prefs['_requires_receipt']=!$policy->readOnly && !$policy->draftOnly
@@ -66,6 +67,39 @@ final class CreativeDelivery
     public static function amend(array &$prefs,string $content,string $edit): void
     {
         if (!AgentPilot::creative($prefs)) return;
+        if (AgentPilot::orchestrated($prefs)) {
+            $prefs['_deliverables']??=self::targets($content,true);
+            $state=$prefs['_sequence']??[];
+            if (!empty($state['active']) && !empty($state['extended']) && PlanRevision::stopsAll($edit)) {
+                $next=PlanRevision::stop($state,$edit);
+                self::revise($prefs,$state,$next);
+                $prefs['_sequence']=$next;
+                return;
+            }
+            if ($kind=TaskRequirements::removal($edit)) {
+                if (!TaskRequirements::remove($prefs,$kind) && !empty($state['active'])) {
+                    $prefs['_sequence']['state']='needs_input';
+                    $prefs['_sequence']['ambiguous_edit']=true;
+                    unset($prefs['_sequence']['scope']);
+                }
+                return;
+            }
+            // Model-proposed replacements retire an old target only when
+            // the matching stage change is accepted under the lease.
+            $changes=self::targets($edit,true);
+            $append=preg_match('/(?:另|新增|增加|追加|再做|再加|补上|加上)/u',CreativeAccess::unquoted($edit));
+            foreach ($changes as $item) {
+                $prior=array_column($prefs['_deliverables'],'kind');
+                $index=array_search($item['kind'],$prior,true);
+                if ($index===false || $append) {
+                    $prefs['_deliverables'][]=$item;
+                } elseif (count(array_keys($prior,$item['kind'],true))===1
+                    && preg_match('/[0-9一二两三四五六七八九十]+\h*[条张支个份幅句]/u',$edit)) {
+                    $prefs['_deliverables'][$index]['count']=$item['count'];
+                }
+            }
+            return;
+        }
         $prior=$prefs['_deliverables']??self::targets($content);
         $changes=self::targets($edit,AgentPilot::orchestrated($prefs));
         $remaining=[];
