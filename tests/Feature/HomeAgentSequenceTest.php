@@ -310,6 +310,7 @@ namespace {
    check(count(Fake::$submits)===$start+1,'Native replan was billed');
    if ($change==='取消后续') {
     check($changed['sequence']['state']==='stopped'&&count($changed['steps'])===1,'Native cancel left a task');
+    check(empty($changed['can_guide']) && $changed['status']!=='failed','A sealed stop reopened or failed');
    } else {
     check($changed['status']==='awaiting_confirmation'&&$changed['sequence']['active']==='水彩版','Native stage stayed on old tool');
     check($changed['steps'][1]['params']['reference_images']===[$output],'Native replan lost owned input');

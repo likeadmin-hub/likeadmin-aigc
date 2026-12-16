@@ -13,10 +13,12 @@ final class AgentPlanRequeued extends \RuntimeException {}
 final class AgentGuidance
 {
     private const SEPARATOR="\n\n补充要求\n";
-    private static function active(array $run): bool
+    private static function active(array $run,bool $receive=true): bool
     {
         $prefs=AgentStore::json($run['preferences']);
-        if (in_array($prefs['_sequence']['state']??'',['needs_input','stopped'],true)) return false;
+        // A stopped sequence cannot take another correction. The worker
+        // which just applied the stop must still seal its current turn.
+        if ($receive && in_array($prefs['_sequence']['state']??'',['needs_input','stopped'],true)) return false;
         return !empty($prefs['_allow_guide'])&&empty($prefs['_workspace'])&&(empty($prefs['_guided'])||!empty($prefs['_guide_v2']))
             &&($run['phase']==='chat'||($run['phase']==='reading'&&($prefs['_task_mode']??'')==='pilot'))
             &&in_array($run['status'],['queued','running'],true)&&empty($run['cancel_requested']);
@@ -172,11 +174,11 @@ final class AgentGuidance
     /** If true the old worker must return without passing its response to any tool. */
     public static function handoff(array $run,bool $seal): bool
     {
-        if (!self::active($run)) return false;
+        if (!self::active($run,false)) return false;
         return Db::transaction(static function()use($run,$seal){
             $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
             $current=AgentStore::owner('run',$t,$u)->where('id',$run['id'])->lock(true)->find();
-            if (!$current||$current['lease_token']!==$run['lease_token']||!self::active($current))
+            if (!$current||$current['lease_token']!==$run['lease_token']||!self::active($current,false))
                 throw new InvalidArgumentException('执行状态已变化');
             $event=self::events($current)->find();
             if (!$event||in_array($event['event_type'],['guide.applied','guide.opened'],true)) {
