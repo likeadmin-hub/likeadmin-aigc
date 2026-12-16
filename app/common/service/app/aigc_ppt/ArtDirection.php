@@ -276,6 +276,19 @@ final class ArtDirection
         return $lines;
     }
 
+    /** Use the same token widths for model guidance, fallback layout and fit checks. */
+    public static function textExtent(string $text,int $size,int $width): array
+    {
+        $runs=self::runs($text);
+        $lines=self::lines($runs,$width/$size);
+        $longest=$line=0;
+        foreach ($runs as $run) {
+            $line=$run?$line+$run:0;
+            $longest=max($longest,$line);
+        }
+        return ['width'=>(int)ceil($longest*$size),'height'=>(int)ceil($lines*$size*1.35),'lines'=>$lines];
+    }
+
     /** Centre a top-anchored editable label on its existing axis, using the fit calculation. */
     public static function centerLabel(array &$o): void
     {
@@ -317,8 +330,16 @@ final class ArtDirection
     }
 
     /** A second incomplete design may not discard an approved page or start a third charge. */
-    public static function recover(array $page,bool $photo,int $image,array $direction): array
+    public static function recover(array $page,bool $photo,int $image,array $direction,array $rules=[]): array
     {
+        if ($rules&&($draft=NativeLayout::candidate($page,$photo,$direction,$rules))) {
+            try {
+                $layout=self::compose([$draft],$page,$photo,$image);
+                if (!$layout['warnings']&&!array_intersect(Composition::signals($layout['slide']),['多处正文过小','主次文字都偏小'])) return $layout;
+            } catch (InvalidArgumentException) {
+                // A dense exhibit can need the full legacy safety layout below.
+            }
+        }
         $paper=Deck::color($direction['paper']??null,'#FFFFFF');
         $ink=self::ink($paper);
         $copy=CreativeDirection::copy($page);
@@ -400,6 +421,14 @@ final class ArtDirection
                     $o['color']=Deck::color($o['color']??null,$ink);
                     if ($ref==='title') $o['name']='heading';
                     self::fitText($o);
+                    // A minor size adjustment avoids stranding the end of a headline on a second line.
+                    if ($ref==='title'&&!empty($constraints['intent'])&&empty($constraints['fixed_size'])&&
+                        empty($constraints['requested_style'])&&!str_contains($o['text'],"\n")&&$o['fontSize']>40) {
+                        $width=(int)$o['box'][2];
+                        $natural=self::textExtent($o['text'],$o['fontSize'],$width)['width'];
+                        $single=(int)floor($o['fontSize']*($width-4)/max(1,$natural));
+                        if ($natural>$width&&$single>=max(40,$o['fontSize']*.84)) $o['fontSize']=$single;
+                    }
                 } elseif ($kind!=='shape') continue;
                 $objects[]=$o;
             }

@@ -80,14 +80,24 @@ final class StudioCheck
         $crowded=trim($request)!==''&&empty($rules['fixed_size'])&&empty($rules['fixed_column'])&&empty($rules['requested_style'])
             &&!preg_match('/卡片|分栏|分欄|cards?|columns?/iu',$request)
             &&in_array('多个近似等大的文字卡片',$risks,true)&&in_array('多处正文过小',$risks,true);
-        if (!$crowded && (!$retried||!array_intersect($risks,['文字可能溢出','内容可能重叠','前景图形可能遮挡文字']))) return null;
+        $weak=!empty($rules['intent'])&&empty($rules['fixed_size'])&&empty($rules['fixed_column'])&&empty($rules['requested_style'])
+            &&array_intersect($risks,['主次文字都偏小','文字层级接近','多处正文过小','内容全部集中在上半页'])
+            &&!preg_match('/卡片|原版|原样|模板|分栏|分欄|cards?|columns?|template/iu',$request);
+        if (!$crowded&&!$weak&&(!$retried||!array_intersect($risks,['文字可能溢出','内容可能重叠','前景图形可能遮挡文字']))) return null;
+        foreach ($slide['objects'] as $o) {
+            if (!self::editable($o)) return null;
+            // Don't replace a diagram or turn an already chosen chart into a table.
+            if ($weak&&!$crowded&&$o['kind']==='shape'&&($o['name']??'')!=='配图'&&
+                (isset($o['points'])||min($o['box'][2],$o['box'][3])>3)) return null;
+            if ($o['kind']==='chart') $page['native_chart']??=$o['chart'];
+        }
         try {
-            $safe=ArtDirection::recover($page,(bool)$scene,$scene['asset']??0,$direction);
+            $safe=ArtDirection::recover($page,(bool)$scene,$scene['asset']??0,$direction,$rules);
             $safe['repairs']=DesignReview::style($safe['slide'],$rules)+self::repair($safe['slide'],$rules);
             $safe['warnings']=ArtDirection::inspect($safe['slide']);
             if ($safe['warnings']||DesignReview::rank([$slide,$safe['slide']],$rules,0)!==1) return null;
-            if ($crowded&&DesignReview::signals($safe['slide'],$rules)) return null;
-            return $safe+['reason'=>$crowded?'正文过小':'存在遮挡风险'];
+            if (($crowded||$weak)&&DesignReview::signals($safe['slide'],$rules)) return null;
+            return $safe+['reason'=>$crowded?'正文过小':($weak?'文字层级或分布不清晰':'存在遮挡风险')];
         } catch (InvalidArgumentException) {
             // Preserve the original, checked candidate and its warnings if it is safer.
             return null;

@@ -6,7 +6,7 @@ namespace app\common\service\app\aigc_ppt;
 final class DesignDirector
 {
     public const DIRECT='按实际受众和任务定设计语言，选两个真正不同的构图方向，给出具体取舍。每页 pages 增加 family，从 focal、split、steps、matrix、comparison、evidence、illustration 中选。标题和网格要形成秩序，但不要把每页都做成同一种卡片。禁止在 reason 或 note 中直接引用内置字段名。';
-    public const LAYOUT='director 指定本页的阅读任务、全稿已出现的版式与相邻页层级。按内容设计两个区别明显的候选布局，避免仅换颜色。构图要有明确的视觉主体，勿强塞卡片。标题、正文、图示要有层级，有意义的留白可保留，整页压在一个角落则必须调整。数据、素材、用户原话和 required_keys 优先。数据表和带标注的图示必须分区，不用表格覆盖图示。不要绘制没有内容的侧栏。';
+    public const LAYOUT='director 指定本页的阅读任务、全稿已出现的版式与相邻页层级。按内容设计两个区别明显的候选布局，避免仅换颜色。构图要有明确的视觉主体，勿强塞卡片。标题、正文、图示要有层级，有意义的留白可保留，整页压在一个角落则必须调整。数据、素材、用户原话和 required_keys 优先。数据表和带标注的图示必须分区，不用表格覆盖图示。不要绘制没有内容的侧栏。text_fit 给出文案角色、目标字号以及在参考宽度下预估的最小高度。按实际分栏宽度重算行数。正文标题优先使用 director.body_heading 的边距、基线和字号，保留内容需要的变化。长标题优先给足横向空间；若需两行，按意群均衡断行，不能改动原文。';
     public const REVIEW='全稿缩略信息用于对照不同页面的节奏与层级，只评价截图中实际可见的页面。检查相邻页是否重复、标题是否换行生硬、主次是否清楚、图表是否有阅读空间。列表、分节和封面允许不同重心。图片顺序和文稿页码不同。只用 pages 中每张图的 page 指定重排页码，建议写清实际页码。输出意见时用「本页」「排版要求」等自然用语，不要透露输入字段名称或技术术语。';
 
     public static function map(array $c,array $out): array
@@ -53,7 +53,39 @@ final class DesignDirector
             'focal'=>'只突出最值得记住的一句话，以尺度和空间区分证据与结论。',
             default=>'依据内容长短组织不等宽区域，保持视觉重心和对齐关系。'
         };
-        return ['family'=>$family,'focus'=>$focus,'neighbors'=>$neighbors,'requested_style'=>$task['layout_updates']??[]];
+        $advice=['family'=>$family,'focus'=>$focus,'neighbors'=>$neighbors,'requested_style'=>$task['layout_updates']??[]];
+        // Select a peer by page distance, not worker completion order. Never use a cover as the body grid.
+        if ($task['intent']!=='opening'&&empty($task['layout_updates'])) {
+            $distance=PHP_INT_MAX;
+            $peer=null;
+            foreach ($map as $id=>$profile) {
+                $delta=abs($n-$id);
+                if (!$delta||$delta>$distance||($delta===$distance&&$id>$peer)||empty($profile['heading'])) continue;
+                $source=WorkPlan::task($c,(int)$id);
+                if ($source['intent']==='opening'||!empty($source['layout_updates'])) continue;
+                $peer=$id;
+                $distance=$delta;
+                $advice['body_heading']=$profile['heading'];
+            }
+        }
+        return $advice;
+    }
+
+    public static function textFit(array $page,array $refs,array $rules): array
+    {
+        $fit=[];
+        $copy=CreativeDirection::copy($page);
+        foreach ($refs as $id=>$key) {
+            $role=match($key) {'title'=>'title','summary'=>'summary',default=>'body'};
+            $size=match($role) {
+                'title'=>($rules['intent']??'')==='opening'?72:($rules['body_heading']['size']??52),
+                'summary'=>32,default=>28
+            };
+            $width=$role==='title'?1136:(!empty($page['rows'])?424:544);
+            $extent=ArtDirection::textExtent($copy[$key],$size,$width);
+            $fit[$id]=['role'=>$role,'size'=>$size,'width'=>$width,'min_height'=>$extent['height'],'natural_width'=>$extent['width']];
+        }
+        return $fit;
     }
 
     /**
@@ -641,7 +673,7 @@ final class DesignDirector
 
     public static function profile(array $s): array
     {
-        $title=0;$body=[];$columns=[];$media=[];$right=$bottom=0;$left=1280;$top=720;
+        $heading=null;$title=0;$body=[];$columns=[];$media=[];$right=$bottom=0;$left=1280;$top=720;
         foreach ($s['objects'] as $o) {
             if ($o['kind']==='shape'&&($o['name']??'')!=='配图') continue;
             [$x,$y,$w,$h]=$o['box'];
@@ -650,14 +682,19 @@ final class DesignDirector
                 $span=min($w,max($size,mb_strwidth($o['text'])*.59*$size));
                 $x+=($w-$span)*match($o['align']??'left') {'right'=>1,'center'=>.5,default=>0};
                 $w=$span;
-                if (($o['name']??'')==='heading') $title=$size;
+                if (($o['name']??'')==='heading') {
+                    $title=$size;
+                    if (($o['align']??'left')==='left'&&$y>=24&&$y<=100&&$x>=36&&$x<=120&&$size>=42&&$size<=64) {
+                        $heading=['x'=>(int)$x,'y'=>(int)$y,'size'=>(int)$size,'font'=>$o['font']??'Microsoft YaHei'];
+                    }
+                }
                 else { $body[]=$size;$columns[]=(int)floor($x/256); }
             } else $media[]=$o['kind'];
             $left=min($left,$x);$right=max($right,$x+$w);$top=min($top,$y);$bottom=max($bottom,$y+$h);
         }
         sort($body);sort($columns);
         $shape=($media[0]??(count(array_unique($columns))>1?'columns':'stack')).'-'.min(5,count($body));
-        return ['layout'=>$shape,'title'=>$title,'body'=>$body[intdiv(count($body),2)]??0,
+        return ['layout'=>$shape,'heading'=>$heading,'title'=>$title,'body'=>$body[intdiv(count($body),2)]??0,
             'width'=>(int)round(max(0,$right-$left)/12.8),'height'=>(int)round(max(0,$bottom-$top)/7.2),
             'background'=>strtolower($s['background']??'#ffffff')];
     }
@@ -672,6 +709,20 @@ final class DesignDirector
             if ($m['height']<39&&count($s['objects'])>3) $cost+=2;
         }
         if (empty($rules['fixed_size'])&&$m['body']&&$m['title']&&$m['title']<$m['body']*1.4) ++$cost;
+        if (empty($rules['fixed_size'])&&empty($rules['requested_style'])) {
+            $peer=$rules['body_heading']??null;
+            if ($peer&&$m['heading']) {
+                $h=$m['heading'];
+                if (abs($peer['x']-$h['x'])>12||abs($peer['y']-$h['y'])>12) ++$cost;
+                if (abs($peer['size']-$h['size'])>5||$peer['font']!==$h['font']) ++$cost;
+            }
+            if ($m['title']>0&&$m['title']<38) $cost+=2;
+            foreach ($s['objects'] as $o) {
+                if ($o['kind']!=='text'||($o['name']??'')!=='heading'||str_contains($o['text'],"\n")) continue;
+                $extent=ArtDirection::textExtent($o['text'],max(1,(int)$m['title']),max(1,(int)$o['box'][2]));
+                if ($extent['lines']>1&&$extent['width']<1.18*$o['box'][2]) $cost+=3;
+            }
+        }
         $neighbors=$rules['neighbors']??[];
         if (count($neighbors)>=2&&count(array_unique(array_column($neighbors,'layout')))===1&&
             reset($neighbors)['layout']===$m['layout']) $cost+=2;

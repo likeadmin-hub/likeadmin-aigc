@@ -541,6 +541,8 @@ final class StudioWorker
                     $briefing['adjustment']='前几页同类构图多次需要返工。这次先为每条原文预留足够空间，避免重叠和空图层。用对齐、留白和字阶组织版面，去掉无语义装饰。图位和原生对象必须完整。';
                 }
                 $rules['neighbors']=$briefing['neighbors'];
+                if (!empty($briefing['body_heading'])&&empty($rules['fixed_size'])) $rules['body_heading']=$briefing['body_heading'];
+                if (!empty($task['layout_updates'])) $rules['requested_style']=true;
                 $layoutInput=['director'=>$briefing,'page_task'=>$task,'page'=>$i+1,'total'=>count($c['plan']),'direction'=>$c['direction']??[],
                     'composition'=>$c['design']['frames'][$i+1]??$page['visual']??'','scene'=>$scene['scene']??'',
                     'media'=>($scene?['photo'=>$scene['scene']]:[])+($page['rows']?['data'=>$page['rows']]:[]),
@@ -557,6 +559,7 @@ final class StudioWorker
                     $keys=array_keys($layoutInput['copy']);
                     $refs=[];
                     foreach ($keys as $j=>$key) $refs['t'.($j+1)]=$key;
+                    $layoutInput['text_fit']=DesignDirector::textFit($page,$refs,$rules);
                     $layoutInput['copy']=array_combine(array_keys($refs),array_values($layoutInput['copy']));
                     if ($page['rows']) $layoutInput['data_rule']='数据由原生对象承载，不再用 shape 模拟额外的柱形。';
                     $layoutInput['required_keys']=array_merge(array_keys($refs),array_keys($layoutInput['media']));
@@ -580,7 +583,7 @@ final class StudioWorker
                     }
                     if (isset($c['first_layout'])) $layout=$c['first_layout'];
                     else {
-                        $layout=ArtDirection::recover($page,(bool)$scene,$image,$c['direction']??[]);
+                        $layout=ArtDirection::recover($page,(bool)$scene,$image,$c['direction']??[],$rules);
                         $c['warnings'][]='第'.($i+1).'页两次排版不完整，已用可编辑版式保留原文和素材。';
                     }
                 }
