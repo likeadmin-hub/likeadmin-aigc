@@ -7,7 +7,7 @@ use app\common\service\app\aigc_llm\agent\{
     CreativeDelivery,CreativeProjects as Projects
 };
 use app\common\service\power\MarketTextModelRuntimeService as Model;
-use think\facade\Config;
+use think\facade\{Config,Db};
 
 // Run only inside the isolated, rollback-only sequence harness. The studio
 // may return a quote but no book, provider or payment is ever started here.
@@ -25,6 +25,8 @@ return static function(Closure $fixture,Closure $work): void {
         'image_uri'=>'uploads/offline-edition-'.$seed.'.png','mime'=>'image/png',
         'storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'',
     ]]])[0];
+    Db::name('aigc_llm_session')->where('id',$source['session_id'])->update(['status'=>'idle','workspace_key'=>'home']);
+    Db::name('aigc_llm_message')->where('id',$source['message_id'])->update(['content'=>'已保存。','status'=>'done']);
     Projects::remember($source);
     Projects::manage(1,1,['id'=>$project,'action'=>'pin','artifact_id'=>$version,'version'=>1,'role'=>'visual','label'=>'B']);
 
