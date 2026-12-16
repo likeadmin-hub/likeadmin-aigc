@@ -53,6 +53,9 @@ final class DesignDirector
             'focal'=>'只突出最值得记住的一句话，以尺度和空间区分证据与结论。',
             default=>'依据内容长短组织不等宽区域，保持视觉重心和对齐关系。'
         };
+        if ($task['intent']==='opening'&&!in_array($family,['illustration','evidence'],true)&&empty($task['layout_updates'])) {
+            $focus.='开场不套用正文标题栏。若题材有具体意象，一稿用少量可编辑轮廓或负空间表现它，另一稿让文字成为主视觉。没有可信的意象时以字形、尺度与留白构图。禁止把装饰画成没有来源的数据。';
+        }
         $advice=['family'=>$family,'focus'=>$focus,'neighbors'=>$neighbors,'requested_style'=>$task['layout_updates']??[]];
         // Select a peer by page distance, not worker completion order. Never use a cover as the body grid.
         if ($task['intent']!=='opening'&&empty($task['layout_updates'])) {

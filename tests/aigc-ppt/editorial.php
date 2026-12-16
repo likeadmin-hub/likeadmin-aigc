@@ -70,6 +70,20 @@ foreach ($cases as $i=>$case) {
     $slides[]=$s;
     $context['rhythm'][$i+1]=DesignDirector::profile($s);
 }
+// Display typography responds to the available space. A title is still one editable string.
+$cover=objectByText($slides[0],$cases[0]['title']);
+$subtitle=objectByText($slides[0],$cases[0]['summary']);
+verifyLayout($cover['align']==='center'&&$cover['fontSize']>100&&$subtitle['color']===$dark['accent'],'cover hierarchy');
+foreach (['专项复盘','团队季度工作计划与关键里程碑','How to turn early pilot feedback into a product launch decision',
+    "Part one\nWhy tides change",str_repeat('项目说明',15)] as $heading) {
+    $source=['title'=>$heading,'summary'=>'围绕事实和证据给出结论。']+$base;
+    $page=ArtDirection::recover($source,false,0,['accent'=>'#EFEFEF']+$light,['intent'=>'opening'])['slide'];
+    $label=objectByText($page,$heading);
+    $sub=objectByText($page,$source['summary']);
+    verifyLayout($label['align']==='center'&&abs($label['box'][0]*2+$label['box'][2]-1280)<=1&&
+        $label['box'][1]+$label['box'][3]<$sub['box'][1]&&!ArtDirection::inspect($page),'focal layout '.$heading);
+    verifyLayout(ArtDirection::contrast($page['background'],$sub['color'])>=4.5,'accent contrast');
+}
 $body=$context['rhythm'][2]['heading'];
 $headline=objectByText($slides[4],$cases[4]['title']);
 verifyLayout($headline['box'][2]<1136&&

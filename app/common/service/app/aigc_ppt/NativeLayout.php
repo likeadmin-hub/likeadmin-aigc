@@ -5,6 +5,32 @@ namespace app\common\service\app\aigc_ppt;
 /** Recompose approved references, never draft new copy. Used only during creation. */
 final class NativeLayout
 {
+    /** Choose the display size and measure together. Keep a near-fitting headline
+     * on one line. Longer text gets a balanced measure without inserting breaks. */
+    private static function display(string $text,int $width,int $maxSize,int $height): array
+    {
+        $full=ArtDirection::textExtent($text,$maxSize,$width);
+        $single=(int)floor($maxSize*$width/max(1,$full['width']));
+        $size=$single>=$maxSize*.68?min($maxSize,$single):$maxSize;
+        for (;$size>24;--$size) {
+            $extent=ArtDirection::textExtent($text,$size,$width);
+            if ($extent['height']+6<=$height) break;
+        }
+        $extent=ArtDirection::textExtent($text,$size,$width);
+        $measure=$width;
+        if ($extent['lines']>1&&!str_contains($text,"\n")) {
+            $ideal=(int)ceil($extent['width']/$extent['lines']);
+            // Leave headroom for the difference between browser and Office fonts.
+            for ($w=$ideal;$w<$width;$w+=max(1,intdiv($size,3))) {
+                if (ArtDirection::textExtent($text,$size,$w)['lines']<=$extent['lines']) {
+                    $measure=min($width,$w+intdiv($size,3));
+                    break;
+                }
+            }
+        }
+        return [$size,$measure,min($height,$extent['height']+6)];
+    }
+
     public static function candidate(array $page,bool $photo,array $direction,array $rules): ?array
     {
         if (empty($rules['intent'])||!empty($rules['fixed_size'])||!empty($rules['fixed_column'])||
@@ -23,9 +49,9 @@ final class NativeLayout
         $copy=CreativeDirection::copy($page);
         $keys=array_keys($copy);
         $objects=[];
-        $put=static function(string $key,int $left,int $top,int $w,int $h,int $px,string $color,bool $bold=false)
+        $put=static function(string $key,int $left,int $top,int $w,int $h,int $px,string $color,bool $bold=false,string $align='left')
             use (&$objects,$font): void {
-            $objects[]=[$key,$left,$top,$w,$h,$px,$color,$bold?700:400,'left',$font];
+            $objects[]=[$key,$left,$top,$w,$h,$px,$color,$bold?700:400,$align,$font];
         };
         $line=static function(int $left,int $top,int $w) use (&$objects,$accent,$rules): void {
             if (empty($rules['plain'])) $objects[]=['shape',$left,$top,$w,2,$accent,'rect',0];
@@ -37,13 +63,19 @@ final class NativeLayout
         $n=count($blocks);
 
         if (!$data&&!$photo&&!$n) {
-            // A pause or a title slide needs a focal point even without artwork.
-            $px=$opening?86:72;
-            $th=min(320,ArtDirection::textExtent($copy['title'],$px,$width)['height']+4);
-            $sh=$lead?min(166,ArtDirection::textExtent($copy['summary'],36,$width)['height']+4):0;
-            $top=intdiv(684-$th-$sh-($lead?28:0),2);
-            $put('title',$x,$top,$width,$th,$px,$head,true);
-            if ($lead) $put('summary',$x,$top+$th+28,$width,$sh,36,$ink);
+            // With no illustration, use the type itself as the focal point.
+            [$px,$tw,$th]=self::display($copy['title'],$width,$opening?128:102,$lead?380:510);
+            $spacing=0;
+            if ($lead) {
+                [$sub,$sw,$sh]=self::display($copy['summary'],$width,min(36,(int)floor($px*.55)),168);
+                $spacing=$sh+min(36,(int)ceil($px*.28));
+            }
+            $top=intdiv(700-$th-$spacing,2);
+            $put('title',intdiv(1280-$tw,2),$top,$tw,$th,$px,$head,true,'center');
+            if ($lead) {
+                $color=ArtDirection::contrast($paper,$accent)>=4.5?$accent:$ink;
+                $put('summary',intdiv(1280-$sw,2),$top+$th+$spacing-$sh,$sw,$sh,$sub,$color,false,'center');
+            }
         } elseif ($photo&&!$data) {
             $textWidth=$n>2?548:500;
             $mediaX=$x+$textWidth+48;
@@ -98,12 +130,12 @@ final class NativeLayout
                 }
                 $cols=$n===3?3:2;
                 $col=intdiv($width-48*($cols-1),$cols);
-                $top+=min(84,max(20,380-$top));
+                $top+=min($n===4?34:148,max(20,338-$top));
                 $step=intdiv(662-$top,$n===4?2:1);
                 foreach ($blocks as $i=>$key) {
                     $a=$x+($i%$cols)*($col+48);$b=$top+intdiv($i,$cols)*$step;
                     $line($a,$b,$col);
-                    $put($key,$a,$b+24,$col,$step-40,$n===2?40:32,$ink);
+                    $put($key,$a,$b+24,$col,$step-40,$n===2?40:($n===3?34:32),$ink);
                 }
             } else {
                 $stack=in_array($rules['intent'],['sequence','action'],true);
