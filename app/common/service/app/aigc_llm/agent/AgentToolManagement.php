@@ -69,8 +69,18 @@ final class AgentToolManagement
     {
         if (!$tenant) return [true, '平台已启用', '租户可用性取决于授权和租户配置'];
         try {
-            if ($code === 'presentation' && !Projects::config($tenant)['ai_ready']) {
-                return [false, '仅可导入', '请检查 PPT 制作、文案与大纲、版式设计模型'];
+            if ($code === 'presentation') {
+                $slides = Projects::config($tenant);
+                $ready = $slides['ai_ready'];
+                $actions = ['导入和编辑'];
+                if ($ready && $slides['max_new_images'] > 0) $actions[] = '生成配图';
+                if ($ready && $slides['document_ready']) $actions[] = '参考图识别';
+                if ($slides['can_edit_image']) $actions[] = '改图';
+                if ($slides['vision_ready']) $actions[] = '手动审稿';
+                if ($ready && $slides['auto_review_ready']) $actions[] = '自动审稿';
+                if ($slides['redesign_ready']) $actions[] = '整页重设计';
+                return [$ready, $ready ? '已启用' : '制稿待配置',
+                    ($ready ? '可制稿，支持' : '请检查制作模型及分工。仍支持').implode('、', $actions)];
             }
             if ($code === 'speech_synthesis' && !AgentSpeechTool::models($tenant)['models']) {
                 return [false, '待配置', '算力市场暂无可用的配音服务'];
@@ -96,7 +106,6 @@ final class AgentToolManagement
         return [true, '已启用', match ($code) {
             'text', 'document' => '使用 Agent 对话模型',
             'speech_synthesis', 'audio_transcription' => '使用算力市场的语音服务',
-            'presentation' => '在 Agent 中生成、导入和编辑幻灯片',
             default => '使用应用自身的模型和计费配置',
         }];
     }

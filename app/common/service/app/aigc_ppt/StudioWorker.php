@@ -95,11 +95,13 @@ final class StudioWorker
             if (empty($c['receipt'])) {
                 if (AppAccessService::assertTenantCanUse($t,'aigc_ppt',$u)) throw new InvalidArgumentException('当前不可继续生成，已保留完成的页面');
                 $now=ModelPolicy::resolve($t);
-                if (!$now['status']||$now['models']!=$policy['models']||$now['version']!=$policy['version']||
-                    $now['platform_version']!=$policy['platform_version']) throw new InvalidArgumentException('模型或计费配置已变化，请重新试算');
+                // A recovered receipt has already settled. It may apply its output once, but
+                // the following step must still recheck the models before another paid call.
+                if (!$now['status']) throw new InvalidArgumentException('当前不可继续生成，已保留完成的页面');
+                if (!isset($r['replay'])) TaskModelPolicy::assertCurrent($policy,$now,$r['state'],$book['brief'],$c);
                 $used=Db::name('ai_app_task')->alias('a')->join('ai_consumption_log l','a.id=l.app_task_id AND a.tenant_id=l.tenant_id AND a.user_id=l.user_id')
                     ->where(['a.tenant_id'=>$t,'a.user_id'=>$u,'a.app_code'=>'aigc_ppt','a.business_table'=>Projects::RUN,'a.business_id'=>$r['id'],'l.billing_status'=>'settled'])->sum('l.actual_user_price');
-                if (!isset($r['replay'])&&$used>=$policy['max_user_points']) throw new InvalidArgumentException('已达到单稿积分上限');
+                if (!isset($r['replay'])&&empty($policy['finish_locally'])&&$used>=$policy['max_user_points']) throw new InvalidArgumentException('已达到单次任务积分上限');
                 $r['remaining']=min($policy['max_user_points'],$policy['conversation_cap']??PHP_INT_MAX)-$used;
             }
             if (!empty($policy['aside'])) {
@@ -171,7 +173,7 @@ final class StudioWorker
                     }
                     unset($page);
                     if ($changed) {
-                        $doc=Deck::check($doc,$r['policy']['max_pages'],Assets::imageIds($t,$u,$doc),$b['document']);
+                        $doc=Deck::check($doc,max(count($b['document']['slides']),$r['policy']['max_pages']),Assets::imageIds($t,$u,$doc),$b['document']);
                         if ($slot['role']==='edit') {
                             $c['proposal']=['document'=>$doc,'operations'=>[['slide_id'=>$slot['slide_id'],'object_id'=>$slot['object_id'],'field'=>'asset_id',
                                 'before'=>$slot['asset_id'],'after'=>$image['id']]],'digest'=>hash('sha256',Deck::encode($doc))];
@@ -189,7 +191,7 @@ final class StudioWorker
                         $revised=array_column($patch['slides'],null,'slide_id');
                         $doc=$b['document'];
                         foreach ($doc['slides'] as $i=>$slide) $doc['slides'][$i]=$revised[$slide['slide_id']]??$slide;
-                        $doc=Deck::check($doc,$r['policy']['max_pages'],Assets::imageIds($t,$u,$doc),$b['document']);
+                        $doc=Deck::check($doc,max(count($b['document']['slides']),$r['policy']['max_pages']),Assets::imageIds($t,$u,$doc),$b['document']);
                         Projects::write($b,$doc,$patch['action']??'visual_revision');
                         foreach ($doc['slides'] as $i=>$slide) if (isset($revised[$slide['slide_id']])) {
                             $c['rhythm'][$i+1]=DesignDirector::profile($slide);
@@ -385,19 +387,18 @@ final class StudioWorker
                     }
                     $c['mark_aspects'][$id]=$aspects[$id];
                 }
-                if (empty($p['auto_pages'])&&empty($c['replan'])&&empty($c['active_update'])&&
-                    ($copy=WorkPlan::supplied($brief['prompt'],$count))!==null) {
+                $next=TaskModelPolicy::preparedStage($p,$brief,$c,$copy);
+                if ($next==='direct') {
                     $c['plan']=ArtDirection::evidence($copy,$c['facts'],$count,(int)date('Y'));
                     $c['page_tasks']=WorkPlan::tasks($c['plan']);
                     $c['cursor']=0;$c['slots']=[];
                     $c['chat'][]=['role'=>'assistant','channel'=>'work','text'=>'我会沿用你给的逐页文案，按原有顺序安排版式。'];
                     return $brief['review_plan']?'await_plan':'direct';
                 }
-                if (empty($c['replan'])&&empty($c['active_update'])&&CreativeDirection::direct($brief,$p)) {
+                if ($next==='plan'&&empty($c['replan'])) {
                     Collaboration::record($c,'direct_plan');
-                    return 'plan';
                 }
-                return !empty($c['replan'])?'plan':'brief';
+                return $next;
             },
             'brief'=>static function() use($brief,$count,$r,&$c): string {
                 $str=['type'=>'string'];

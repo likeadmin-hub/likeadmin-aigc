@@ -135,8 +135,23 @@ function sendCommand($t,$u,$v,$action,$payload,$pay=false){
     return Projects::command($t,$u,$args,[$action]);
 }
 $new['quote_id']=Projects::quote($t,$u,$new)['quote_id'];
+// Opening reference image recognition must not invalidate a quote with no inputs.
+$shared=$payload;
+$shared['expected_version']=1;
+$shared['roles']['vision']=['enabled'=>true,'inherit'=>'agent'];
+$shared['roles']['document']=['enabled'=>true,'inherit'=>'vision'];
+$shared['roles']['edit']=['enabled'=>true,'inherit'=>'image'];
+ModelPolicy::save(0,1,$shared);
+$inherited=ModelPolicy::resolve($t)['models'];
+expectTurn($inherited['document']['id']===$m['id'] && $inherited['document']['source']==='vision'
+    && $inherited['vision']['source']==='agent' && !isset($inherited['edit']),
+    'shared models survive policy save and reload without unsupported image editing');
 $b=Projects::create($t,$u,$new);
+expectTurn($b['id']>0,'unrelated optional capability does not invalidate a pending quote');
+$payload['expected_version']=2;
+ModelPolicy::save(0,1,$payload);
 $v=runNext($t,$u,$b['id']);
+expectTurn($v['state']!=='failed','unrelated policy update does not interrupt work already accepted');
 $v=runNext($t,$u,$b['id']);
 sendCommand($t,$u,$v,'answer',['answer'=>'管理层']);
 $v=runNext($t,$u,$b['id']);

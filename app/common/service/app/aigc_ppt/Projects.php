@@ -103,9 +103,15 @@ final class Projects
     public static function config(int $t): array
     {
         $p=ModelPolicy::resolve($t);
-        return ['continuous'=>true,'collaboration'=>true,'max_pages'=>$p['max_pages'],'max_new_images'=>isset($p['models']['image'])?$p['max_new_images']:0,
-            'ai_ready'=>isset($p['models']['agent'],$p['models']['writing'],$p['models']['layout']) && $p['status'],
-            'can_edit_image'=>isset($p['models']['edit']),'auto_review_ready'=>isset($p['models']['vision'])&&$p['review_rounds']>0&&SlideProof::available(),'vision_ready'=>isset($p['models']['vision'])];
+        $models=$p['status']?$p['models']:[];
+        $images=isset($models['image'])?$p['max_new_images']:0;
+        return ['continuous'=>true,'collaboration'=>true,'max_pages'=>$p['max_pages'],'max_new_images'=>$images,
+            'ai_ready'=>isset($models['agent'],$models['writing'],$models['layout']),
+            'agent_ready'=>isset($models['agent']),'layout_ready'=>isset($models['layout']),'document_ready'=>isset($models['document']),
+            'redesign_ready'=>isset($models['agent'],$models['layout']),'outline_ready'=>isset($models['writing'],$models['layout']),
+            'can_edit_image'=>$images>0&&isset($models['edit']),
+            'auto_review_ready'=>isset($models['agent'],$models['layout'],$models['vision'])&&$p['review_rounds']>0&&SlideProof::available(),
+            'vision_ready'=>isset($models['vision'])];
     }
     private static function key(mixed $value): string
     {
@@ -126,14 +132,18 @@ final class Projects
     public static function quote(int $t,int $u,array $input,bool $check=false): array
     {
         $p=ModelPolicy::resolve($t);
-        if (!$p['status']||!isset($p['models']['agent'],$p['models']['writing'],$p['models']['layout'])) throw new InvalidArgumentException('请先在创作配置中设置可用的 PPT 制作、文案和版式模型');
-        $pages=(int)($input['pages']??min(6,$p['max_pages']));
-        $images=(int)($input['images']??0);
-        if ($images>$pages||$pages<1||$pages>$p['max_pages']||$images<0||$images>$p['max_new_images']||($images&&!isset($p['models']['image']))) throw new InvalidArgumentException('页数或生图数量超出限制');
+        if (!$p['status']) throw new InvalidArgumentException('当前不可继续生成，已保留完成的页面');
+        $action=$input['action']??'create';
+        $default=in_array($action,['create','outline','retry'],true)?min(6,$p['max_pages']):1;
+        $pages=filter_var($input['pages']??$default,FILTER_VALIDATE_INT);
+        $images=filter_var($input['images']??0,FILTER_VALIDATE_INT);
+        if ($pages===false||$images===false||$images>$pages||$pages<1||$pages>50||$images<0
+            ||($images&&!in_array($action,['create','outline','retry','edit_image'],true))) {
+            throw new InvalidArgumentException('页数或生图数量超出限制');
+        }
         $p['no_art']=self::noImages((string)($input['prompt']??''));
         if ($p['no_art']) $images=0;
         $p['pages']=$pages; $p['images']=$images;
-        $action=$input['action']??'create';
         if (array_key_exists('design_advice',$input)) {
             if ($action!=='ask_live'||!in_array($input['design_advice'],[true,false,1,0,'0','1'],true)) throw new InvalidArgumentException('试算操作无效');
             // Opt-in, read-only advice. The requester can never supply a model id or route a write.
@@ -148,27 +158,42 @@ final class Projects
             if ($action==='ask_live') {
                 $parent=self::run($book);
                 if (!$parent||$parent['id']!=($input['run_id']??-1)||!in_array($parent['state'],self::ACTIVE,true)) throw new InvalidArgumentException('任务状态已经改变，请刷新');
+                $p['aside']=(int)$parent['id'];
             } elseif ((int)$book['revision']!==(int)($input['base_revision']??-1)) throw new InvalidArgumentException('版本冲突，请刷新');
-            if ($action==='review'&&!isset($p['models']['vision'])) throw new InvalidArgumentException('未启用视觉审稿');
-            if ($action==='edit_image'&&(!isset($p['models']['edit'])||$images!==1)) throw new InvalidArgumentException('改图不可用');
+            if ($action==='edit_image'&&$images!==1) throw new InvalidArgumentException('改图不可用');
         }
+        $stage=TaskModelPolicy::stage($action,$previous??[]);
+        $canAskDesigner=$action==='ask_live'&&isset($p['models']['agent'],$p['models']['layout'])
+            &&$p['models']['agent']['id']!==$p['models']['layout']['id'];
         $base=$action==='retry'?($previous['policy']??[]):[];
-        if ($action==='retry') $p['no_art']=!empty($base['no_art']);
+        if ($action==='retry') {
+            if (!$base||!empty($base['aside'])||!in_array($previous['state'],['failed','canceled','paused'],true)||!empty($previous['context']['uncertain'])) {
+                throw new InvalidArgumentException('请先核对原任务回执');
+            }
+            if ($images&&($images!=$base['images']||in_array($stage,['assist','review'],true))) {
+                throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
+            }
+            $p['no_art']=!empty($base['no_art']);
+        }
         $p['collaboration']=$action==='retry'?($base['collaboration']??false):in_array($action,['collaborate','ask_live'],true);
         if ($p['collaboration']&&($images!==0||$pages!==1)) throw new InvalidArgumentException('对话模式不包含生图或整稿生成');
         if ($action==='outline'&&self::noImages(($book['brief']['prompt']??'')."\n".($input['instruction']??''))) {
             $p['no_art']=true;
             $images=$p['images']=0;
         }
-        $resume=$previous['context']??[];
+        $resume=$action==='retry'?$previous['context']:[];
         if ($action==='retry'&&(!empty($input['skip_images'])||!empty($resume['skip_images'])
             || (($resume['resume']??'')==='illustrate'&&empty($resume['slots']))
             || self::noImages(implode("\n",$resume['updates']??[])))) {
             $images=$p['images']=0;
             $p['no_art']=true;
         }
-        if ($action==='retry'&&$p['no_art']&&($resume['resume']??'')==='illustrate'&&empty($base['auto_review'])) {
-            $p['finish_locally']=true;
+        if ($action==='retry') {
+            if ($pages!=$base['pages']||($images!=$base['images']&&(!$p['no_art']||$images!==0))) {
+                throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
+            }
+            if ($p['no_art']&&$stage==='illustrate'&&empty($base['auto_review'])) $p['finish_locally']=true;
+            if ($previous['state']==='paused') $resume['active_update']=implode("\n",$resume['interruption']??$resume['updates']??[]);
         }
         $p['auto_pages']=$action==='retry'?($base['auto_pages']??false):(in_array($action,['create','outline'],true)&&!empty($input['auto_pages']));
         $p['auto_review']=$action==='retry'?($base['auto_review']??false):(!$p['collaboration']&&in_array($action,['create','outline'],true)&&!empty($input['auto_review']));
@@ -180,27 +205,24 @@ final class Projects
             ($p['redesign']&&$p['review_rounds']>0&&isset($p['models']['vision'])&&SlideProof::available());
         if ($p['redesign']&&($pages!==1||$images!==0||!empty($input['selected']))) throw new InvalidArgumentException('整页重设计仅限一页，使用现有素材');
         if (($p['auto_review']||$p['compare_visual'])&&(!$p['review_rounds']||!isset($p['models']['vision'])||!SlideProof::available())) throw new InvalidArgumentException('自动审稿暂不可用，请取消自动审稿或检查模型与渲染环境');
-        $ids=$book['brief']['asset_ids']??($input['asset_ids']??[]);
-        if (!is_array($ids)||count($ids)>8) throw new InvalidArgumentException('最多上传八份资料');
-        $p['read_images']=in_array('image',array_column(Assets::owned($t,$u,$ids),'kind'),true);
+        $brief=$book['brief']??['prompt'=>trim(Deck::text($input['prompt']??'',6000)),'review_plan'=>!empty($input['review_plan'])];
+        if ($stage==='queued') {
+            $ids=$brief['asset_ids']??($input['asset_ids']??[]);
+            if (!is_array($ids)||count($ids)>8) throw new InvalidArgumentException('最多上传八份资料');
+            $p['read_images']=in_array('image',array_column(Assets::owned($t,$u,$ids),'kind'),true);
+        }
         if ($action==='outline'&&$book['document']['slides']) throw new InvalidArgumentException('已有文稿请直接提出修改建议');
-        $estimateAction=$action;
+        if ($action==='outline') $resume['replan']=true;
+        if ($action==='edit_image') $resume['slots']=[['role'=>'edit']];
         if ($pages>=13&&empty($p['auto_pages'])&&in_array($action,['create','retry'],true)&&
             (!empty($base['page_batches'])||isset($base['agent_allowance'])||isset($input['creation_limit'])||
                 (!empty($input['agent_engine'])&&\app\common\service\agent\AgentPilot::mode($t)==='pilot'))) $p['page_batches']=true;
-        if ($action==='retry'&&$images&&($resume['slots'][0]['role']??'')==='edit') {
-            if (!isset($p['models']['edit'])) throw new InvalidArgumentException('改图不可用');
-            $estimateAction='edit_image';
+        if ($action==='retry'&&$p['auto_review']) {
+            $p['review_ceiling']=(int)($base['review_rounds']??1);
+            $p['review_rounds']=min($p['review_rounds'],$p['review_ceiling']);
         }
-        // Quotes for interrupted visual passes exclude the completed plan, first layout and media.
-        // Only a server-side checkpoint can select this path, never a client-provided action.
-        if ($action==='retry'&&!empty($p['auto_review'])&&empty($resume['slots'])&&
-            !empty($resume['generated'])&&count($resume['generated'])===$pages&&
-            in_array($resume['resume']??'',['proof','verify','jury','reflow'],true)) {
-            $estimateAction='resume_review';
-            $p['review_rounds']=min($p['review_rounds'],(int)($base['review_rounds']??1));
-        }
-        $estimate=!empty($p['finish_locally'])?['total_user_price'=>0,'total_tenant_cost'=>0]:ModelPolicy::estimate($p,$pages,$images,$estimateAction);
+        $p=TaskModelPolicy::scope($p,$stage,$brief,$resume);
+        $estimate=TaskModelPolicy::estimate($p);
         if ($action==='create'&&isset($input['creation_limit'])) {
             if (!is_numeric($input['creation_limit'])||$input['creation_limit']<=0)
                 throw new InvalidArgumentException('任务限额无效');
@@ -214,9 +236,9 @@ final class Projects
             $p['agent_allowance']=$p['max_user_points'];
         }
         $p['estimate_points']=$estimate['total_user_price'];
-        if ($estimate['total_user_price']>$p['max_user_points']) throw new InvalidArgumentException('预计消耗超过单稿上限，请减少页数或图片数量');
+        if ($estimate['total_user_price']>$p['max_user_points']) throw new InvalidArgumentException('预计消耗超过单次任务上限，请减少页数或图片数量');
         if ($p['collaboration']) $p['conversation_cap']=$estimate['total_user_price'];
-        $digest=hash('sha256',Deck::encode([$t,$u,self::fingerprint($input),$p]));
+        $digest=hash('sha256',Deck::encode([$t,$u,self::fingerprint($input),TaskModelPolicy::snapshot($p),$estimate]));
         if ($check) {
             $key=self::key($input['quote_id']??null);
             if (Cache::get('ppt_quote_'.$key)!==$digest) throw new InvalidArgumentException('报价已过期或配置已变更，请重新试算');
@@ -226,7 +248,7 @@ final class Projects
         $key=bin2hex(random_bytes(16));
         Cache::set('ppt_quote_'.$key,$digest,300);
         return ['design_advice'=>$action==='ask_live'&&!empty($p['design_advice']),
-            'can_ask_designer'=>$action==='ask_live'&&$p['models']['agent']['id']!==$p['models']['layout']['id'],
+            'can_ask_designer'=>$canAskDesigner,
             'conversation_turns'=>$p['collaboration']?Collaboration::TURNS:0,'quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'creative_retry'=>$p['creative_retry'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
     }
 
@@ -339,7 +361,7 @@ final class Projects
             $summary['outline'][]=['page'=>$i+1,'title'=>$entry['title'],'summary'=>mb_substr($entry['summary'],0,120)];
         }
         // The plan is not evidence of a committed slide. Keep the snapshot separate from the user's request.
-        self::start($b,$policy+['aside'=>(int)$r['id']],'assist',[
+        self::start($b,$policy,'assist',[
             'instruction'=>$question,'chat'=>$chat,'live_snapshot'=>$summary,'current'=>$current,'scope'=>[],'selected'=>[]]);
     }
 
@@ -577,7 +599,7 @@ final class Projects
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
                             'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt','writing','writing_receipts','proof_retry']));
-                        $stage=$ctx['resume']??(isset($next['plan'])?'compose':'queued');
+                        $stage=TaskModelPolicy::stage('retry',$r);
                         if ($stage==='plan'&&isset($next['writing'])) {
                             // A newly authorized retry may fill exhausted holes, never rewrite accepted pages.
                             foreach ($next['writing']['attempts'] as $n=>$attempts)
@@ -598,8 +620,6 @@ final class Projects
                                 unset($next['agenda']['target']);
                                 $next['agenda']['trail']=array_values(array_filter($next['agenda']['trail'],static fn($item)=>$item['page']<=$next['cursor']));
                             }
-                            if ($stage==='jury') $stage='reflow';
-                            if ($stage==='verify') $stage='proof';
                             unset($next['candidates'],$next['draft_review'],$next['correction'],$next['first_layout'],$next['art_feedback'],$next['suggestion']);
                             if ($stage==='illustrate'&&empty($next['slots'])) $next['skip_images']=true;
                         }
@@ -619,8 +639,6 @@ final class Projects
                             $next['instruction'].="\n".$next['active_update'];
                             $next['instruction']=mb_substr($next['instruction'],-4500);
                         }
-                        if ($stage==='await_answer') $stage='brief';
-                        if ($stage==='await_plan') $stage='plan';
                         if (!in_array($stage,self::ACTIVE,true)) throw new InvalidArgumentException('请使用新指令继续编辑');
                     } elseif ($action==='collaborate') {
                         if ($followUp) {
@@ -687,6 +705,7 @@ final class Projects
                         $next['requirements'][]=$next['instruction']??$note;
                         $next['requirements']=array_slice($next['requirements'],-20);
                     }
+                    if ($stage!==$policy['task_stage']) throw new InvalidArgumentException('任务状态已经改变，请刷新');
                     self::start($b,$policy,$stage,$next);
                 } else throw new InvalidArgumentException('当前状态无法执行此操作');
             }

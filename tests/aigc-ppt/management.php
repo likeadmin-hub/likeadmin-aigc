@@ -18,7 +18,10 @@ final class ManagementFixture
     public static function enabledTenantAppCodes(int $tenant):array {return self::$enabled;}
     public static function purchasedTenantAppCodes(int $tenant):array {return self::$granted;}
     public static function run(callable $callback):array {return $callback();}
-    public static function config(int $tenant):array {return ['ai_ready'=>self::$ready];}
+    public static function config(int $tenant):array {
+        return ['ai_ready'=>self::$ready,'max_new_images'=>2,'document_ready'=>true,'can_edit_image'=>true,
+            'vision_ready'=>true,'auto_review_ready'=>false,'redesign_ready'=>false];
+    }
     public static function textModel(int $tenant):string {return 'test';}
     public static function models(int $tenant):array {return ['models'=>[]];}
     public static function quote(int $tenant):array {throw new InvalidArgumentException('unavailable');}
@@ -53,10 +56,14 @@ foreach (['platform'=>0,'tenant'=>7] as $scope=>$id) {
     }
 }
 check(rows(0)['presentation']['authorized']===null,'platform does not claim tenant access');
-check(rows()['presentation']['available']===true,'configured tenant');
+$slides=rows()['presentation'];
+check($slides['available'] && str_contains($slides['reason'],'生成配图') && !str_contains($slides['reason'],'自动审稿'),'configured tenant and review limits');
 check(!rows()['speech_synthesis']['available']&&!rows()['audio_transcription']['available'],'unavailable speech services');
 ManagementFixture::$ready=false;
-check(rows()['presentation']['status']==='仅可导入','missing models preserve imports');
+$slides=rows()['presentation'];
+check(!$slides['available'] && $slides['status']==='制稿待配置' && str_contains($slides['reason'],'导入和编辑')
+    && str_contains($slides['reason'],'手动审稿') && str_contains($slides['reason'],'改图')
+    && !str_contains($slides['reason'],'生成配图'),'partial configuration describes available editing tools');
 ManagementFixture::$closed=['aigc_ppt'];
 check(rows()['presentation']['status']==='已隐藏','legacy display restriction has priority');
 ManagementFixture::$closed=[];

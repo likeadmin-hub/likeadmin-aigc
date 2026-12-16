@@ -11,9 +11,12 @@ use think\facade\Db;
 /** Market identities are always looked up in the effective tenant's catalogue. */
 final class ModelPolicy
 {
-    public const ROLES = ['agent'=>'PPT 制作','image'=>'默认生图','writing'=>'文案与大纲','layout'=>'版式设计','cover'=>'封面生图','edit'=>'图片编辑','document'=>'参考图识别','vision'=>'视觉审稿'];
+    // Resolve a shared capability before any role that can reuse it.
+    public const ROLES = ['agent'=>'PPT 制作','image'=>'默认生图','vision'=>'视觉审稿','writing'=>'文案与大纲','layout'=>'版式设计','cover'=>'封面生图','edit'=>'图片编辑','document'=>'参考图识别'];
     public const MAX_REVIEW_ROUNDS = 2;
     public const FOLLOW = ['writing'=>'agent','layout'=>'agent','cover'=>'image'];
+    // Only an explicit choice may activate additional paid capabilities on existing installations.
+    private const INHERIT = self::FOLLOW + ['vision'=>'agent','edit'=>'image','document'=>'vision'];
     public const IMAGES = ['image','cover','edit'];
     private const REQUIRED = ['agent','writing','layout'];
 
@@ -23,7 +26,7 @@ final class ModelPolicy
             $out = array_fill_keys(array_keys(self::ROLES), []);
             $public = array_flip(['name','channel_source','marketing_tags','model_code']);
             foreach (Text::textOptions($tenant) as $m) {
-                $model = array_intersect_key($m,$public) + ['id'=>(string)$m['market_product_id'],'skus'=>[]];
+                $model = array_intersect_key($m,$public) + ['id'=>(string)$m['market_product_id'],'skus'=>[],'protocol'=>$m['protocol']];
                 foreach (['input','output'] as $side) {
                     $model[$side] = array_intersect_key($m[$side],array_flip(['sku_id','platform_price','tenant_price','usage_unit_size']));
                 }
@@ -75,6 +78,16 @@ final class ModelPolicy
                 if ((!is_int($id)&&!is_string($id)) || !preg_match('/^(?:[1-9][0-9]{0,17})?$/D',(string)$id)) throw new InvalidArgumentException('模型标识无效');
                 $row[$field]=(string)$id;
             }
+            $parent=$value['inherit']??'';
+            if ($parent!=='') {
+                if (!isset(self::INHERIT[$key]) || $parent!==self::INHERIT[$key]) {
+                    throw new InvalidArgumentException('请选择有效的模型来源');
+                }
+                if ($row['model']!=='' || $row['sku']!=='') {
+                    throw new InvalidArgumentException('跟随其他模型时不能同时指定模型或规格');
+                }
+                $row['inherit']=$parent;
+            }
             if (array_key_exists('follow_dialog',$value)) {
                 if ($key!=='agent'||!in_array($value['follow_dialog'],[true,false,1,0,'1','0'],true))
                     throw new InvalidArgumentException('请选择有效的 PPT 制作模型来源');
@@ -98,6 +111,7 @@ final class ModelPolicy
             if (!($r['enabled']??true) || !($p['enabled']??true)
                 || (in_array($key,['edit','cover'],true) && empty($resolved['image']))) continue;
             $source='fixed';
+            $usesPlatform=false;
             $model=$r['model']??'';
             $sku=$r['sku']??'';
             if ($tenant && $key==='agent' && !empty($r['follow_dialog'])) {
@@ -109,17 +123,27 @@ final class ModelPolicy
                 $source='dialog';
                 $model=$dialog['id'];
             } elseif ($model==='') {
-                $parent=self::FOLLOW[$key]??null;
-                if ($tenant && !empty($p['model'])) {
+                $usesPlatform=$tenant && empty($r['inherit']) && (!empty($p['model']) || !empty($p['inherit']));
+                $binding=$usesPlatform?$p:$r;
+                $parent=$binding['inherit']??(self::FOLLOW[$key]??null);
+                if ($usesPlatform && !empty($binding['model'])) {
                     $source='platform'; $model=$p['model']; $sku=$p['sku']??'';
                 } elseif ($parent) {
+                    // Resolve against this tenant's effective parent, including its SKU.
+                    if ($parent!==(self::INHERIT[$key]??null)) {
+                        $issues[$key]=$label.'模型来源无效';
+                        continue;
+                    }
                     $source=$parent;
                     $model=$resolved[$parent]['id']??'';
                     $sku=$resolved[$parent]['sku']['id']??'';
                 }
             }
             $main=self::match($catalog[$key],$model,$sku);
-            $fallback=!empty($r['backup'])?$r:($source==='platform'?$p:[]);
+            // An inherited text or image model may lack vision or reference-image support.
+            // Do not substitute a backup or enable a new charge for that capability.
+            if (!$main && $source===(self::INHERIT[$key]??null) && !in_array($key,self::REQUIRED,true)) continue;
+            $fallback=!empty($r['backup'])?$r:($usesPlatform?$p:[]);
             $backup=empty($fallback['backup'])?null:self::match($catalog[$key],$fallback['backup'],$fallback['backup_sku']??'');
             if (!$main || (!empty($fallback['backup']) && (!$backup || $main['id']===$backup['id']))) {
                 if ($model!=='' || !empty($r['backup']) || in_array($key,self::REQUIRED,true)) $issues[$key]=$label.'模型或规格不可用，请重新选择';
@@ -184,6 +208,8 @@ final class ModelPolicy
             $policy=self::compile($platform,$local,$catalog,$tenant>0,$dialog);
             if (!$admin) return $policy;
             return ['options'=>$catalog,'effective'=>$policy['models'],'issues'=>$policy['issues'],
+                'platform_limits'=>$tenant?array_intersect_key($platform,array_flip(['status','max_pages','max_new_images','max_user_points','review_rounds','review_seconds'])):[],
+                'renderer_ready'=>SlideProof::available(),
                 'platform'=>$tenant?$platform['roles']:[]]+($dialog?['dialog_model'=>$dialog]:[]);
         });
     }
@@ -255,7 +281,9 @@ final class ModelPolicy
             };
             if (!in_array($role,$roles,true)||($role==='document'&&empty($policy['read_images']))) continue;
             if (isset($m['sku'])) {
-                $count=$role==='edit'?1:($role==='cover'?min(1,$n):max(0,$n-(int)isset($policy['models']['cover'])));
+                // A resumed illustration job already knows the exact remaining slide slots.
+                $count=isset($policy['image_counts']) ? ($policy['image_counts'][$role]??0)
+                    : ($role==='edit'?1:($role==='cover'?min(1,$n):max(0,$n-(int)isset($policy['models']['cover']))));
                 if (!$count) continue;
                 $s=$m['sku'];
                 $c=$count*$s['cost']/max(1,$s['unit']); $p=$count*$s['price']/max(1,$s['unit']);

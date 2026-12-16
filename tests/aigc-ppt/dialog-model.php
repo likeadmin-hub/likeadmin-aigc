@@ -77,7 +77,7 @@ foreach (['think\facade\Db','think\facade\Cache','app\common\service\app\AppAcce
 $root=dirname(__DIR__,2).'/app/common/service';
 require "$root/power/MarketCatalogReadScope.php";
 require "$root/app/aigc_llm/agent/AgentComposerSettings.php";
-foreach (['Assets','Deck','ModelPolicy','Projects'] as $file) require "$root/app/aigc_ppt/$file.php";
+foreach (['Assets','Deck','ModelPolicy','SlideProof','TaskModelPolicy','WorkPlan','CreativeDirection','Projects'] as $file) require "$root/app/aigc_ppt/$file.php";
 
 $roles=array_fill_keys(array_keys(ModelPolicy::ROLES),[]);
 $draft=['status'=>1,'max_pages'=>10,'max_new_images'=>0,'max_user_points'=>100,'roles'=>$roles];
@@ -93,6 +93,8 @@ rejected(fn()=>ModelPolicy::resolve(7,$bad),'有效的 PPT 制作模型来源');
 DialogFixture::$local=$draft['roles'];
 $admin=ModelPolicy::adminModels(7);
 check($admin['dialog_model']===['id'=>'2','name'=>'M2','reason'=>''] && DialogFixture::$calls===1,'single tenant default resolution for admin catalogue');
+check($admin['platform_limits']['max_pages']===20 && !isset($admin['platform_limits']['roles'])
+    && is_bool($admin['renderer_ready']),'admin receives effective restrictions and renderer status');
 $models=$admin['effective'];
 check($models['agent']['source']==='dialog'&&$models['agent']['id']==='2'&&$models['writing']['id']==='2'&&$models['layout']['id']==='2','market product identity and dependent role inheritance');
 check(count($models)===3 && Projects::config(7)['ai_ready'] && !Projects::config(7)['vision_ready']
@@ -123,6 +125,22 @@ check(!Projects::config(7)['ai_ready'],'closed dialogue cannot be followed');
 rejected(fn()=>ModelPolicy::save(7,1,$draft),'未启用');
 $draft['roles']['agent']=['follow_dialog'=>false,'model'=>'1'];
 check(ModelPolicy::resolve(7,$draft)['models']['agent']['source']==='fixed','switching off follow restores fixed choice');
+foreach (['agent'=>'vision','vision'=>'document','edit'=>'agent','layout'=>'layout','cover'=>['image']] as $key=>$parent) {
+    $bad=$draft;
+    $bad['roles'][$key]=['inherit'=>$parent];
+    rejected(fn()=>ModelPolicy::resolve(7,$bad),'有效的模型来源');
+}
+$bad=$draft;
+$bad['roles']['layout']=['inherit'=>'agent','model'=>'1'];
+rejected(fn()=>ModelPolicy::resolve(7,$bad),'不能同时指定模型或规格');
+$bad['roles']['layout']=['inherit'=>'agent','sku'=>'1'];
+rejected(fn()=>ModelPolicy::resolve(7,$bad),'不能同时指定模型或规格');
+$optional=$draft;
+$optional['roles']['vision']=['enabled'=>true,'inherit'=>'agent'];
+$optional['roles']['document']=['enabled'=>true,'inherit'=>'vision'];
+$textOnly=ModelPolicy::resolve(7,$optional);
+check(!$textOnly['issues'] && !isset($textOnly['models']['vision']) && !isset($textOnly['models']['document']),
+    'a text-only model cannot activate optional vision or reference image reading');
 
 require "$root/app/aigc_ppt/AdminStudio.php";
 $draft['max_pages']=4;
