@@ -216,7 +216,7 @@ if (\app\common\service\app\aigc_ppt\SlideProof::available()) {
     echo "PASS approve and reject re-rendered visual changes\n";
 }
 $doc=Deck::EMPTY; $doc['slides'][]=['slide_id'=>'s1','objects'=>[['object_id'=>'t1','kind'=>'text','box'=>[10,10,210,35],'text'=>'文稿']]];
-$p=['prompt'=>'测试','request_key'=>'studio_testing_'.bin2hex(random_bytes(6)),'document'=>$doc];
+$p=['title'=>'测试','request_key'=>'studio_testing_'.bin2hex(random_bytes(6)),'document'=>$doc];
 $b=Projects::create($t,$u,$p); echo "create v".$b['revision']."\n";
 if($b['id']!==Projects::create($t,$u,$p)['id']) throw new Exception("duplicated");
 $doc['slides'][0]['objects'][0]['text']='保存';
@@ -235,13 +235,24 @@ function expectTurn(bool $valid,string $message): void{
     if (!$valid) throw new RuntimeException($message);
     echo "PASS $message\n";
 }
+// Existing blank drafts still support discussion and outline editing. No new
+// project endpoint should be able to start a discussion with a raw prompt.
+function discussDraft(int $t,int $u,array $ids=[]):array {
+    $brief=['prompt'=>'先讨论，不生成','asset_ids'=>$ids,'style'=>'','language'=>'zh-CN','review_plan'=>false];
+    $id=Db::name(Projects::BOOK)->insertGetId(Projects::owner($t,$u)+[
+        'request_key'=>Deck::id(),'fingerprint'=>hash('sha256',Deck::encode($brief)),'title'=>'已有草稿',
+        'document'=>Deck::encode(Deck::EMPTY),'brief'=>Deck::encode($brief)]);
+    $request=['action'=>'collaborate','project_id'=>$id,'command_id'=>Deck::id(),'run_id'=>0,
+        'base_revision'=>0,'expected_state'=>'done','pages'=>1,'images'=>0,'instruction'=>'先讨论，不生成'];
+    $q=Projects::quote($t,$u,$request);
+    expectTurn($q['conversation_turns']===4,'existing draft discussion has its own quote');
+    return Projects::command($t,$u,$request+['quote_id'=>$q['quote_id']],['collaborate']);
+}
 $asset=\app\common\service\app\aigc_ppt\Assets::add($t,$u,'document','门店记录',['text'=>'南店到店180人，成交27人']);
-$request=['prompt'=>'先讨论，不生成','pages'=>1,'images'=>0,'discuss'=>true,'request_key'=>Deck::id(),'asset_ids'=>[$asset['id']]];
-$q=Projects::quote($t,$u,$request);
 NoCharge::$decisions=[['tool'=>'read_source','asset'=>$asset['id']],['tool'=>'answer','message'=>'南店成交率为15%。']];
-$v=Projects::create($t,$u,$request+['quote_id'=>$q['quote_id']]);
+$v=discussDraft($t,$u,[$asset['id']]);
 while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
-expectTurn($q['conversation_turns']===4&&!$v['document']['slides']&&$v['turns']===2&&
+expectTurn(!$v['document']['slides']&&$v['turns']===2&&
     end(NoCharge::$inputs)['observations'][0]['text']==='南店到店180人，成交27人'&&end($v['chat'])['kind']==='readonly','source tool returns evidence without writing a slide');
 sendCommand($t,$u,$v,'outline',['pages'=>2,'images'=>0,'instruction'=>'给店长讲两页'],true);
 while (NoCharge::$jobs) $v=runNext($t,$u,$v['id']);
@@ -536,8 +547,7 @@ NoCharge::$denied=false;
 Db::execute('CREATE TEMPORARY TABLE la_ai_app_task(id INT, tenant_id INT, user_id INT,app_code VARCHAR(40),business_table VARCHAR(80),business_id INT)');
 Db::execute('CREATE TEMPORARY TABLE la_ai_consumption_log(create_time INT DEFAULT 0,id INT,app_task_id INT,tenant_id INT,user_id INT,app_code VARCHAR(40),action_code VARCHAR(40),run_status VARCHAR(40),billing_status VARCHAR(40),actual_user_price DECIMAL(12,6),error_code VARCHAR(80))');
 foreach (['late','partial','foreign','refunded','timeout'] as $n=>$mode) {
-    $ask=['request_key'=>Deck::id(),'pages'=>1,'images'=>0,'prompt'=>'只讨论','discuss'=>true];
-    $v=Projects::create($t,$u,$ask+['quote_id'=>Projects::quote($t,$u,$ask)['quote_id']]);
+    $v=discussDraft($t,$u);
     $job=array_shift(NoCharge::$jobs);
     $id=$n+100;
     $partial=$mode==='partial';
@@ -674,7 +684,10 @@ Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_sensitive_word (tenant_id INT,st
 Db::execute("CREATE TEMPORARY TABLE la_aigc_llm_agent_step (id INT,tenant_id INT,user_id INT,run_id INT)");
 $home=['tenant_id'=>$t,'user_id'=>$u];
 Db::name('aigc_llm_session')->insert($home+['id'=>71,'workspace_key'=>'home']);
-$opts=AgentPresentation::options($t,$u,['template'=>'report','pages'=>2,'asset_ids'=>[(int)$asset['id']],'review_plan'=>true]);
+$brand=\app\common\service\app\aigc_ppt\Assets::add($t,$u,'brand','品牌规范',['text'=>'使用深蓝色']);
+$reference=\app\common\service\app\aigc_ppt\Assets::add($t,$u,'reference','设计参考',['text'=>'使用网格布局']);
+$sources=[(int)$asset['id'],$brand['id'],$reference['id']];
+$opts=AgentPresentation::options($t,$u,['template'=>'report','pages'=>2,'asset_ids'=>$sources,'review_plan'=>true]);
 $parent=$home+['id'=>91,'session_id'=>71,'status'=>'running','lease_token'=>'fixture','cancel_requested'=>0,
     'preferences'=>Deck::encode(['_ppt_client'=>true,'_ppt_options'=>$opts]),'attachments'=>'[]','content'=>'给店长做两页汇报，不配图'];
 AgentStore::table('run')->insert($parent);
@@ -684,6 +697,15 @@ $deny=static function(callable $action,string $case){
     try {$action();throw new RuntimeException('Unexpected success: '.$case);}
     catch(InvalidArgumentException){expectTurn(true,$case);}
 };
+$import=['request_key'=>Deck::id(),'document'=>$doc,'title'=>'门店演示'];
+$calls=NoCharge::$textCalls;
+$imported=AgentPresentation::importDeck($t,$u,$import);
+expectTurn($imported['title']==='门店演示'&&$imported['revision']===1&&$imported['run_id']===0
+    &&AgentPresentation::importDeck($t,$u,$import)['id']===$imported['id']
+    &&NoCharge::$textCalls===$calls&&count(NoCharge::$jobs)===$count,'PPTX import is idempotent and never queues a generation');
+$deny(fn()=>AgentPresentation::importDeck($t,$u,['document'=>Deck::EMPTY,'request_key'=>Deck::id()]),'empty import cannot create a blank draft');
+$deny(fn()=>AgentPresentation::options($t,$u+1,['asset_ids'=>[$brand['id']]]),'another user cannot select a brand');
+$deny(fn()=>AgentPresentation::options($t+1,$u,['asset_ids'=>[$reference['id']]]),'another tenant cannot select a reference');
 expectTurn(!AgentPresentation::eligible(['attachments'=>'[{}]']+$parent)&&!AgentPresentation::eligible(['preferences'=>'{}']+$parent),'preserve legacy and attachment workflows');
 expectTurn(!AgentWorkspaceScope::within(['app'=>'aigc_canvas','project_id'=>1,'page_id'=>'1'],fn()=>AgentPresentation::eligible($parent)),'canvas cannot request a PPT');
 foreach ([['template'=>'other'],['style'=>'injected'],['pages'=>-1],['asset_ids'=>['1']],['asset_ids'=>[PHP_INT_MAX]]] as $invalid)
@@ -713,7 +735,7 @@ $deny(fn()=>AgentPresentation::dispatch($t,$u+1,$input,false),'another user cann
 $deny(fn()=>AgentPresentation::dispatch($t+1,$u,$input,false),'another tenant cannot quote');
 $deny(fn()=>AgentPresentation::dispatch($t,$u,$input+['prompt'=>'changed'],false),'client cannot override the prompt');
 $proposal=AgentPresentation::view(AgentStore::run($t,$u,91));
-expectTurn($proposal['template']==='report'&&$proposal['source_count']===1&&!isset($proposal['asset_ids']),'legacy worker proposal uses original settings without exposing file IDs');
+expectTurn($proposal['template']==='report'&&$proposal['source_count']===count($sources)&&!isset($proposal['asset_ids']),'legacy worker proposal uses original settings without exposing file IDs');
 $quote=AgentPresentation::dispatch($t,$u,$input,false);
 expectTurn($quote['images']===0&&$quote['pages']===2&&count(NoCharge::$jobs)===$count,'PPT proposal uses original image constraint and queues nothing');
 $deny(fn()=>AgentPresentation::dispatch($t,$u,$input+['quote_id'=>str_repeat('a',32)],true),'reject a stale quote');
@@ -722,7 +744,7 @@ $book=AgentPresentation::dispatch($t,$u,$confirmed,true);
 $again=AgentPresentation::dispatch($t,$u,$confirmed,true);
 $card=AgentPresentation::view(AgentStore::run($t,$u,91));
 $brief=Projects::book($t,$u,(int)$book['id'])['brief'];
-expectTurn($brief['style']===$opts['style']&&$brief['asset_ids']===$opts['asset_ids']&&$card['review_plan']&&$card['source_count']===1,'owned sources, preset and review survive confirmation');
+expectTurn($brief['style']===$opts['style']&&$brief['asset_ids']===$sources&&$card['review_plan']&&$card['source_count']===count($sources),'owned document, brand, reference, preset and review survive confirmation');
 $listed=Projects::lists($t,$u,1,true,'店长汇报')['lists'];
 expectTurn($listed&&array_key_exists('cover',$listed[0])&&!isset($listed[0]['document']),'only the cover is returned for the matching library item');
 expectTurn($book['id']===$again['id']&&$card['project_id']===$book['id']&&$card['title']==='店长汇报'

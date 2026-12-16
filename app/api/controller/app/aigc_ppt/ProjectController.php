@@ -9,8 +9,8 @@ final class ProjectController extends StudioEndpoint
 {
     public function create()
     {
-        return $this->handle('POST',fn($t,$u,$p,$id)=>array_key_exists('agent_run_id',$p)
-            ?AgentPresentation::dispatch($t,$u,$p,true):Projects::create($t,$u,$p));
+        return $this->handle('POST',fn($t,$u,$p,$id)=>array_key_exists('document',$p)
+            ?AgentPresentation::importDeck($t,$u,$p):AgentPresentation::dispatch($t,$u,$p,true));
     }
 
     public function detail()

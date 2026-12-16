@@ -9,7 +9,8 @@ final class RunController extends StudioEndpoint
 {
     public function estimate()
     {
-        return $this->handle('POST',fn($t,$u,$p,$id)=>array_key_exists('agent_run_id',$p)
+        // Only edits to an existing document have a client-supplied action.
+        return $this->handle('POST',fn($t,$u,$p,$id)=>array_key_exists('agent_run_id',$p)||($p['action']??'create')==='create'
             ?AgentPresentation::dispatch($t,$u,$p,false):Projects::quote($t,$u,$p));
     }
 

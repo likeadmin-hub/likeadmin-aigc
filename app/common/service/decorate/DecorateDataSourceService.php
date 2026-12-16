@@ -126,6 +126,9 @@ class DecorateDataSourceService
         // The decoration terminal is mobile; application manifests register UniApp entries.
         $terminal = $terminal === 'mobile' ? 'uniapp' : $terminal;
         $entries = AppFrontendManifestService::tenantEntries($tenantId, $terminal);
+        if ($terminal === 'pc') {
+            return array_values(array_filter($entries, static fn(array $row): bool => TenantToolCatalogue::isStandalone($row['app_code'])));
+        }
         if ($terminal !== 'uniapp' || !$entries) {
             return $entries;
         }
@@ -393,7 +396,7 @@ class DecorateDataSourceService
                 continue;
             }
             $appCode = (string)($display['app_code'] ?? '');
-            if ($appCode === '' || ($paths !== [] && !isset($paths[$appCode]))) {
+            if ($appCode === '' || !TenantToolCatalogue::isStandalone($appCode) || ($paths !== [] && !isset($paths[$appCode]))) {
                 continue;
             }
             $cards[] = [

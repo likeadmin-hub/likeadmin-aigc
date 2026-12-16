@@ -49,7 +49,9 @@ Db::execute('START TRANSACTION READ ONLY');try{
         $expectedEntry=$cover!=='' ? array_replace($entry,['cover_url'=>$cover]) : $entry;
         displayCheck($actual[$index]===$expectedEntry,'cover decorates the original manifest entry and leaves icon and route intact');
     }
-    displayCheck(Sources::resolve('app_entries',[],1,['terminal'=>'pc'])===AppFrontendManifestService::tenantEntries(1,'pc'),'PC source retains its original entry payload');
+    $pcEntries = AppFrontendManifestService::tenantEntries(1, 'pc');
+    $standalone = array_values(array_filter($pcEntries, static fn(array $row): bool => $row['app_code'] !== 'aigc_ppt'));
+    displayCheck(Sources::resolve('app_entries',[],1,['terminal'=>'pc']) === $standalone, 'PC decoration excludes Agent-only slides and preserves other entries');
     $page = ['data' => json_encode([$widget], JSON_THROW_ON_ERROR)];
     $mobileSource = Sources::applyToPage($page, ['tenant_id' => 1, 'terminal' => 'mobile'])['resolved_sources']['app_entries'];
     $appCodes = array_values(array_unique(array_column($actual, 'app_code')));

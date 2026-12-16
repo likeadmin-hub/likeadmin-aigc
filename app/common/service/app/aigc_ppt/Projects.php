@@ -154,7 +154,7 @@ final class Projects
         }
         $base=$action==='retry'?($previous['policy']??[]):[];
         if ($action==='retry') $p['no_art']=!empty($base['no_art']);
-        $p['collaboration']=$action==='retry'?($base['collaboration']??false):(in_array($action,['collaborate','ask_live'],true)||($action==='create'&&!empty($input['discuss'])));
+        $p['collaboration']=$action==='retry'?($base['collaboration']??false):in_array($action,['collaborate','ask_live'],true);
         if ($p['collaboration']&&($images!==0||$pages!==1)) throw new InvalidArgumentException('对话模式不包含生图或整稿生成');
         if ($action==='outline'&&self::noImages(($book['brief']['prompt']??'')."\n".($input['instruction']??''))) {
             $p['no_art']=true;
@@ -253,8 +253,8 @@ final class Projects
         $policy=$import?[]:self::quote($t,$u,$p,true);
         $doc=$import?Deck::check($p['document'],self::config($t)['max_pages'],Assets::imageIds($t,$u,$p['document'])):Deck::EMPTY;
         if ($import&&!$doc['slides']) throw new InvalidArgumentException('没有可编辑页面');
-        $title=$prompt;
-        if (!$import&&empty($policy['collaboration'])&&empty($policy['auto_pages'])) {
+        $title=$import?trim(Deck::text($p['title']??'',255)):$prompt;
+        if (!$import&&empty($policy['auto_pages'])) {
             $copy=WorkPlan::supplied($prompt,$policy['pages']);
             if ($copy) $title=$copy[0]['title'];
         }
@@ -266,11 +266,6 @@ final class Projects
             if (!$b||$hash!==$b['fingerprint']) throw new InvalidArgumentException('请求标识重复');
             if ($created) {
                 if ($import) self::write($b,$doc,'import');
-                elseif ($policy['collaboration']) {
-                    $instruction=$prompt?:'请先分析提供的资料，给出创作建议';
-                    self::start($b,$policy,'assist',['current'=>'','scope'=>[],'selected'=>[],'instruction'=>$instruction,
-                        'chat'=>[['role'=>'user','text'=>$instruction]]]);
-                }
                 else self::start($b,$policy,'queued',['chat'=>[['role'=>'user','text'=>$prompt?:'根据资料生成演示文稿']]]);
             }
             return (int)$b['id'];

@@ -857,6 +857,18 @@ final class AgentPresentation
         return $out;
     }
 
+    /** An uploaded PPTX opens as an editable document, without a generation job or quote. */
+    public static function importDeck(int $t,int $u,array $input): array
+    {
+        if (AgentWorkspaceScope::app()!=='aigc_llm'
+            ||array_diff(array_keys($input),['document','request_key','title'])
+            ||!is_array($input['document']??null)||!is_string($input['request_key']??null)
+            ||str_starts_with(strtolower($input['request_key']),'home_ppt_')
+            ||!is_string($input['title']??'')) throw new InvalidArgumentException('请重新选择要导入的 PPTX 文件');
+        self::access($t,$u);
+        return Projects::create($t,$u,$input);
+    }
+
     /** No client-supplied brief, identity, model, price or document is accepted here. */
     public static function dispatch(int $t,int $u,array $input,bool $create): array
     {

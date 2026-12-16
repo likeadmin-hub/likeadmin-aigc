@@ -6,6 +6,7 @@
 
 合并到本地 develop 后，在本地 PHP 8.2 环境执行以下命令。临时表测试只使用本机数据库。
 
+    php tests/aigc-ppt/entry.php
     php tests/aigc-ppt/design.php
     php tests/aigc-ppt/leases.php --local-temp-tables
     php tests/aigc-ppt/queue.php --local-temp-tables
