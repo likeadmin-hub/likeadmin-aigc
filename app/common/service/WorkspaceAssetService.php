@@ -194,6 +194,60 @@ final class WorkspaceAssetService
             ->where(function($q) { $q->where('trashed_at','>',0)->whereOr('hidden_at','>',0); })->count();
     }
 
+    /**
+     * Batch counterpart to isFileVisible for already owned storage receipts.
+     * Compare all four fields in the database with the same column collations
+     * as the single-file path. One removed duplicate blocks the whole receipt,
+     * while an unrelated copy at another storage origin must not block it.
+     * No uploaded row at all is valid for a managed legacy result.
+     */
+    public static function visibleUploadReceipts(int $tenant, int $user, array $files): array
+    {
+        self::identity($tenant, $user);
+        if (!$files) return [];
+        $owner = ['tenant_id'=>$tenant, 'source_id'=>$user, 'source'=>FileEnum::SOURCE_USER];
+        $rows = Db::name('tenant_file')->where($owner)->whereIn('uri', array_unique(array_column($files, 'uri')))
+            ->field('id,delete_time')->select()->toArray();
+        if (!$rows) return $files;
+
+        $byReference = $blocked = [];
+        foreach ($rows as $row) {
+            if ((int)$row['delete_time'] > 0) $blocked[] = (int)$row['id'];
+            else $byReference['upload:result:'.$row['id']] = (int)$row['id'];
+        }
+        if ($byReference) {
+            $inactive = Db::name(self::TABLE)->where(['tenant_id'=>$tenant, 'user_id'=>$user])
+                ->whereIn('asset_ref', array_keys($byReference))
+                ->where(function ($q) { $q->where('trashed_at','>',0)->whereOr('hidden_at','>',0); })
+                ->column('asset_ref');
+            foreach ($inactive as $ref) {
+                $id = $byReference[strtolower(trim($ref))] ?? null;
+                if (!$id) return [];
+                $blocked[] = $id;
+            }
+        }
+        if (!$blocked) return $files;
+
+        // Only exceptional pages with removed uploads need this lookup.
+        // Aliases and field names are internal, all receipt values are bound.
+        foreach (array_chunk($files, 64, true) as $chunk) {
+            $query = Db::name('tenant_file')->where($owner)->whereIn('id', $blocked);
+            $keys = array_keys($chunk);
+            foreach ($keys as $i=>$key) {
+                $parts = [];
+                foreach (['uri','storage_scope','storage_engine','storage_domain'] as $field) {
+                    $parts[] = $field.' = :'.$query->bindValue($chunk[$key][$field] ?? '');
+                }
+                $query->fieldRaw('MAX('.implode(' AND ', $parts).') AS removed_'.$i);
+            }
+            $flags = $query->find();
+            foreach ($keys as $i=>$key) {
+                if ((int)($flags['removed_'.$i] ?? 1) !== 0) unset($files[$key]);
+            }
+        }
+        return $files;
+    }
+
     public static function isVisible(int $tenant, int $user, string $ref): bool
     {
         $state = Db::name(self::TABLE)->where(['tenant_id'=>$tenant,'user_id'=>$user,'asset_ref'=>$ref])->find();

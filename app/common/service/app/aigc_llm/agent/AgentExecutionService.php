@@ -407,14 +407,35 @@ final class AgentExecutionService
     public static function displayAttachments(int $tenant,int $user,array $assets): array
     {
         return array_map(static function($asset)use($tenant,$user){
-            try{$fresh=OpenAssets::detail($tenant,$user,(string)($asset['file_id']??''));if(isset($asset['subject_id']))$fresh=array_replace($fresh,array_intersect_key($asset,array_flip(['name','subject_id','subject_description'])));if(isset($asset['project_reference']))$fresh=array_replace($fresh,array_intersect_key($asset,array_flip(['name','project_reference','reference_description'])));return $fresh;}
-            catch(OpenException $e){
-                if($e->errorType!=='not_found')throw $e;
-                // Preserve the attachment's place without exposing a stale or unowned URL.
-                return ['file_id'=>(string)($asset['file_id']??''),'name'=>(string)($asset['name']??'素材'),'mime'=>(string)($asset['mime']??''),'url'=>''];
+            try { $fresh=OpenAssets::detail($tenant,$user,(string)($asset['file_id']??'')); }
+            catch (OpenException $e) {
+                if ($e->errorType!=='not_found') throw $e;
+                $fresh=null;
             }
+            return self::attachmentView($asset,$fresh);
         },$assets);
     }
+
+    /** Keep every occurrence in its original slot, even when a file has
+     * several subject names or is no longer available to the viewer. */
+    public static function displayAttachmentGroups(int $tenant,int $user,array $groups): array
+    {
+        $ids=[];
+        foreach ($groups as $assets) array_push($ids,...array_column($assets,'file_id'));
+        $fresh=OpenAssets::visibleDetails($tenant,$user,$ids);
+        return array_map(static fn($assets)=>array_map(static fn($asset)=>
+            self::attachmentView($asset,$fresh[$asset['file_id']??'']??null),$assets),$groups);
+    }
+
+    private static function attachmentView(array $asset,?array $fresh): array
+    {
+        if (!$fresh) return ['file_id'=>(string)($asset['file_id']??''),'name'=>(string)($asset['name']??'素材'),
+            'mime'=>(string)($asset['mime']??''),'url'=>''];
+        if (isset($asset['subject_id'])) $fresh=array_replace($fresh,array_intersect_key($asset,array_flip(['name','subject_id','subject_description'])));
+        if (isset($asset['project_reference'])) $fresh=array_replace($fresh,array_intersect_key($asset,array_flip(['name','project_reference','reference_description'])));
+        return $fresh;
+    }
+
     public static function events(int $tenant,int $user,int $id,int $after): array
     {
         AgentWorkspaceScope::assertRun($tenant,$user,$id);

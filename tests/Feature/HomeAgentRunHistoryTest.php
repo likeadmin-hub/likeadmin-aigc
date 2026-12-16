@@ -98,6 +98,47 @@ try {
     $full=$count;
     checkHistory($queries<$full,'no improvement');
     printf("PASS 30 summaries %d SQL %.2f ms vs 30 details %d SQL %.2f ms\n",$queries,$ms,$full,(microtime(true)-$start)*1000);
+    // Use only private rollback records. Alias, removal and unowned
+    // attachment behavior must stay identical to a single-run read.
+    $photos=$session();
+    $examples=[];
+    $missing='of_'.bin2hex(random_bytes(16));
+    $stale='https://stale.invalid/private';
+    for ($n=1;$n<=30;++$n) {
+        [$run,$parent]=$insert($n,$photos);
+        $file='of_'.bin2hex(random_bytes(16));
+        $parts=['uri'=>'uploads/offline/'.$file.'.png','storage_engine'=>'local','storage_scope'=>'tenant','storage_domain'=>''];
+        $owner=$n===4?['user_id'=>999999]:($n===5?['tenant_id'=>999999]:[]);
+        Db::name('open_platform_file')->insert($owner+$base+$parts+['file_id'=>$file,'name'=>'picture','mime'=>'image/png','size'=>100]);
+        if ($n!==6) {
+            $upload=$parts+['tenant_id'=>1,'source_id'=>1,'source'=>1,'type'=>10,'name'=>'history',
+                'delete_time'=>$n===1?time():0,'create_time'=>time(),'update_time'=>time()];
+            $key=Db::name('tenant_file')->insertGetId($upload);
+            if (in_array($n,[2,3],true)) Db::name('user_asset_state')->insert($base+['asset_ref'=>'upload:result:'.$key,
+                ($n===2?'hidden_at':'trashed_at')=>time()]);
+            if ($n===7) Db::name('tenant_file')->insert(['storage_scope'=>'platform','delete_time'=>time()]+$upload);
+            if ($n===8) Db::name('tenant_file')->insert(['delete_time'=>time()]+$upload);
+        }
+        $assets=[['file_id'=>$file,'name'=>'档案'.$n,'url'=>$stale,'subject_id'=>5],
+            ['file_id'=>$missing,'url'=>$stale,'name'=>'遗失原图'],
+            ['file_id'=>$file,'name'=>'参考'.$n,'project_reference'=>true,'url'=>$stale]];
+        S::table('run')->where('id',$run)->update(['attachments'=>S::encode($assets)]);
+        $examples[$parent]=AgentExecutionService::displayAttachments(1,1,$assets);
+        checkHistory((bool)$examples[$parent][0]['url']===($n>5&&$n!==8),'fixture visibility '.$n);
+    }
+    $count=0;
+    $start=microtime(true);
+    $page=AgentRunHistory::page(1,1,$photos,0,true);
+    $attachmentQueries=$count;
+    printf("PASS 30 turns with 90 attachment positions %d SQL %.2f ms\n",$attachmentQueries,(microtime(true)-$start)*1000);
+    checkHistory($attachmentQueries>0&&$attachmentQueries<=30,'attachment queries '.$attachmentQueries);
+    checkHistory(!str_contains(S::encode($page),$stale),'stale preview');
+    foreach ($page['messages'] as $message) {
+        if ($message['role']!=='user') continue;
+        checkHistory($message['attachments']===$examples[$message['id']],'attachment order or visibility');
+        unset($examples[$message['id']]);
+    }
+    checkHistory(!$examples,'lost an attachment group');
     $oldest=$expected[64][0];
     $key='home_ppt_'.bin2hex(random_bytes(20));
     $book=(int)Db::name(\app\common\service\app\aigc_ppt\Projects::BOOK)->insertGetId($base+[

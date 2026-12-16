@@ -90,7 +90,7 @@ final class AgentRunHistory
                 ->field('id,role,parent_user_message_id,content');
         }
         $messages=array_column($messages->select()->toArray(),null,'id');
-        $items=$keys=[];
+        $items=$keys=$attachments=[];
         foreach ($rows as $run) {
             $message=$messages[$run['message_id']]??null;
             if (!$message || $message['role']!=='assistant') continue;
@@ -109,7 +109,7 @@ final class AgentRunHistory
                 $messages[$item['message_id']]['content']=$reply;
                 $parent=$item['user_message_id'];
                 if (($messages[$parent]['role']??'')==='user') {
-                    $messages[$parent]['attachments']=AgentExecutionService::displayAttachments($tenant,$user,AgentStore::json($run['attachments']));
+                    $attachments[$parent]=AgentStore::json($run['attachments']);
                 }
                 $key=$prefs['_presentation_v1']['key']??'';
                 if (is_string($key) && $key!=='') $keys[$item['id']]=$key;
@@ -122,6 +122,11 @@ final class AgentRunHistory
                 $item['skill_hint']=array_intersect_key($prefs['_creative_skill'],array_flip(['id','name','version']))+['directions'=>$directions];
             }
             $items[]=$item;
+        }
+        if ($attachments) {
+            foreach (AgentExecutionService::displayAttachmentGroups($tenant,$user,$attachments) as $id=>$group) {
+                $messages[$id]['attachments']=$group;
+            }
         }
         if ($withMessages && $keys) {
             $hints=AgentPresentation::historyHints($tenant,$user,$keys);
