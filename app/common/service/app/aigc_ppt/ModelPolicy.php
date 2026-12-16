@@ -219,6 +219,13 @@ final class ModelPolicy
         return self::snapshot($tenant,self::current($tenant),null,true);
     }
 
+    /** Automatic review can request new layouts. Manual review only reads the supplied screenshot. */
+    public static function canAutoReview(array $policy): bool
+    {
+        $models=$policy['models'];
+        return $policy['review_rounds']>0 && isset($models['agent'],$models['layout'],$models['vision']) && SlideProof::available();
+    }
+
     public static function resolve(int $tenant,?array $draft=null,?array $catalog=null): array
     {
         $local=$draft===null ? self::current($tenant) : self::validate($tenant,$draft);

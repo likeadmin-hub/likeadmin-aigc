@@ -201,6 +201,8 @@ $retry=['action'=>'retry','pages'=>3,'images'=>2]+$project;
 unset(TaskFixture::$settings['roles']['agent'],TaskFixture::$settings['roles']['writing'],TaskFixture::$settings['roles']['layout']);
 $art=confirm($retry);
 check(roles($art)===['image']&&$art['estimate_points']==6,'remaining artwork excludes already generated cover and text');
+check(Projects::quote(7,9,$retry)['images']===1 && $art['images']===2,
+    'confirmation shows only outstanding images while retaining the original authorization');
 $changed=ModelPolicy::resolve(7);
 $changed['models']['image']['sku']['price']++;
 reject(fn()=>checkStage($art,$changed,'illustrate',$ctx),'模型或计费');
@@ -212,6 +214,7 @@ $now=ModelPolicy::resolve(7);
 TaskFixture::$run=['state'=>'failed','policy'=>$audit,'context'=>['resume'=>'proof','generated'=>['a','b','c']]];
 $proof=confirm($retry);
 check(roles($proof)===['agent','layout','vision']&&$proof['estimate_points']>0,'resume review includes eligible reflow and excludes finished image and writing roles');
+check(Projects::quote(7,9,$retry)['images']===0,'review replay quotes no new images');
 checkStage($proof,['max_new_images'=>0]+$now,'proof');
 reject(fn()=>checkStage($proof,['review_seconds'=>100]+$now,'proof'),'模型或计费');
 TaskFixture::$status=0;

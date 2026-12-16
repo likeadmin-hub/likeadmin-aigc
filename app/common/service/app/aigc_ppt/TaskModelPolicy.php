@@ -89,7 +89,10 @@ final class TaskModelPolicy
             $roles[]='layout';
             if (!empty($p['creative_retry'])) $roles[]='agent';
         }
-        if ($generating||$stage==='illustrate') {
+        if (!$generating && $stage!=='illustrate') {
+            // Keep the original budget for command validation, but never quote completed artwork.
+            $p['image_counts']=[];
+        } else {
             $counts=self::imageCounts($p,$stage,$c);
             if ($counts!==null) $p['image_counts']=$counts;
             $images=$counts===null?$p['images']:array_sum($counts);

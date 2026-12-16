@@ -110,7 +110,7 @@ final class Projects
             'agent_ready'=>isset($models['agent']),'layout_ready'=>isset($models['layout']),'document_ready'=>isset($models['document']),
             'redesign_ready'=>isset($models['agent'],$models['layout']),'outline_ready'=>isset($models['writing'],$models['layout']),
             'can_edit_image'=>$images>0&&isset($models['edit']),
-            'auto_review_ready'=>isset($models['agent'],$models['layout'],$models['vision'])&&$p['review_rounds']>0&&SlideProof::available(),
+            'auto_review_ready'=>!empty($p['status'])&&ModelPolicy::canAutoReview($p),
             'vision_ready'=>isset($models['vision'])];
     }
     private static function key(mixed $value): string
@@ -204,7 +204,7 @@ final class Projects
         $p['compare_visual']=$action==='retry'?($base['compare_visual']??false):
             ($p['redesign']&&$p['review_rounds']>0&&isset($p['models']['vision'])&&SlideProof::available());
         if ($p['redesign']&&($pages!==1||$images!==0||!empty($input['selected']))) throw new InvalidArgumentException('整页重设计仅限一页，使用现有素材');
-        if (($p['auto_review']||$p['compare_visual'])&&(!$p['review_rounds']||!isset($p['models']['vision'])||!SlideProof::available())) throw new InvalidArgumentException('自动审稿暂不可用，请取消自动审稿或检查模型与渲染环境');
+        if (($p['auto_review']||$p['compare_visual'])&&!ModelPolicy::canAutoReview($p)) throw new InvalidArgumentException('自动审稿暂不可用，请取消自动审稿或检查模型与渲染环境');
         $brief=$book['brief']??['prompt'=>trim(Deck::text($input['prompt']??'',6000)),'review_plan'=>!empty($input['review_plan'])];
         if ($stage==='queued') {
             $ids=$brief['asset_ids']??($input['asset_ids']??[]);
@@ -249,7 +249,9 @@ final class Projects
         Cache::set('ppt_quote_'.$key,$digest,300);
         return ['design_advice'=>$action==='ask_live'&&!empty($p['design_advice']),
             'can_ask_designer'=>$canAskDesigner,
-            'conversation_turns'=>$p['collaboration']?Collaboration::TURNS:0,'quote_id'=>$key,'expires_at'=>time()+300,'points'=>$estimate['total_user_price'],'images'=>$images,'limit'=>$p['max_user_points'],'creative_retry'=>$p['creative_retry'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
+            'conversation_turns'=>$p['collaboration']?Collaboration::TURNS:0,'quote_id'=>$key,'expires_at'=>time()+300,
+            'points'=>$estimate['total_user_price'],'images'=>isset($p['image_counts'])?array_sum($p['image_counts']):$images,
+            'limit'=>$p['max_user_points'],'creative_retry'=>$p['creative_retry'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
     }
 
     public static function create(int $t,int $u,array $p): array

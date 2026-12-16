@@ -39,7 +39,7 @@ trait AdminStudio
     {
         return $this->respond('preview',function($t){
             $policy=ModelPolicy::resolve($t,$this->request->post());
-            $policy['creative_retry']=$policy['allow_reflow']=$policy['auto_review']=$policy['review_rounds']>0&&isset($policy['models']['vision'])&&SlideProof::available();
+            $policy['creative_retry']=$policy['allow_reflow']=$policy['auto_review']=ModelPolicy::canAutoReview($policy);
             $pages=min(6,$policy['max_pages']);
             $images=isset($policy['models']['image'])?min(3,$pages,$policy['max_new_images']):0;
             return ModelPolicy::estimate($policy,$pages,$images)+['sample'=>[
