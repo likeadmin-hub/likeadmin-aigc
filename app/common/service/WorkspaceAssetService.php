@@ -205,42 +205,27 @@ final class WorkspaceAssetService
     {
         self::identity($tenant, $user);
         if (!$files) return [];
-        $owner = ['tenant_id'=>$tenant, 'source_id'=>$user, 'source'=>FileEnum::SOURCE_USER];
-        $rows = Db::name('tenant_file')->where($owner)->whereIn('uri', array_unique(array_column($files, 'uri')))
-            ->field('id,delete_time')->select()->toArray();
-        if (!$rows) return $files;
-
-        $byReference = $blocked = [];
-        foreach ($rows as $row) {
-            if ((int)$row['delete_time'] > 0) $blocked[] = (int)$row['id'];
-            else $byReference['upload:result:'.$row['id']] = (int)$row['id'];
-        }
-        if ($byReference) {
-            $inactive = Db::name(self::TABLE)->where(['tenant_id'=>$tenant, 'user_id'=>$user])
-                ->whereIn('asset_ref', array_keys($byReference))
-                ->where(function ($q) { $q->where('trashed_at','>',0)->whereOr('hidden_at','>',0); })
-                ->column('asset_ref');
-            foreach ($inactive as $ref) {
-                $id = $byReference[strtolower(trim($ref))] ?? null;
-                if (!$id) return [];
-                $blocked[] = $id;
-            }
-        }
-        if (!$blocked) return $files;
-
-        // Only exceptional pages with removed uploads need this lookup.
-        // Aliases and field names are internal, all receipt values are bound.
+        $uploads = Db::name('tenant_file')->getTable();
+        $states = Db::name(self::TABLE)->getTable();
         foreach (array_chunk($files, 64, true) as $chunk) {
-            $query = Db::name('tenant_file')->where($owner)->whereIn('id', $blocked);
             $keys = array_keys($chunk);
+            $columns = $values = [];
             foreach ($keys as $i=>$key) {
-                $parts = [];
-                foreach (['uri','storage_scope','storage_engine','storage_domain'] as $field) {
-                    $parts[] = $field.' = :'.$query->bindValue($chunk[$key][$field] ?? '');
-                }
-                $query->fieldRaw('MAX('.implode(' AND ', $parts).') AS removed_'.$i);
+                $file = $chunk[$key];
+                $columns[] = 'COALESCE(MAX(u.uri=? AND u.storage_scope=? AND u.storage_engine=? AND u.storage_domain=?),0) AS removed_'.$i;
+                array_push($values, $file['uri'], $file['storage_scope'] ?? '', $file['storage_engine'] ?? '', $file['storage_domain'] ?? '');
             }
-            $flags = $query->find();
+            $uris = array_values(array_unique(array_column($chunk, 'uri')));
+            $slots = implode(',', array_fill(0, count($uris), '?'));
+            // Only table names and numeric aliases are generated. The URI
+            // prefilter keeps the upload scan independent of duplicate slots.
+            $sql = 'SELECT '.implode(',', $columns)." FROM {$uploads} u
+                WHERE u.tenant_id=? AND u.source_id=? AND u.source=? AND u.uri IN ($slots)
+                AND (u.delete_time>0 OR EXISTS (
+                    SELECT 1 FROM {$states} s WHERE s.tenant_id=u.tenant_id AND s.user_id=u.source_id
+                    AND s.asset_ref=CONCAT('upload:result:',u.id) AND (s.hidden_at>0 OR s.trashed_at>0)
+                ))";
+            $flags = Db::query($sql, [...$values, $tenant, $user, FileEnum::SOURCE_USER, ...$uris])[0] ?? [];
             foreach ($keys as $i=>$key) {
                 if ((int)($flags['removed_'.$i] ?? 1) !== 0) unset($files[$key]);
             }
