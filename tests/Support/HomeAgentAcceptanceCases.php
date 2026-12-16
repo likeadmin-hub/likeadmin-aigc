@@ -84,7 +84,22 @@ return static function (Closure $fixture, Closure $work,int $edition): void {
         ] as [$key,$text,$include,$missing,$count,$state]) {
             Model::$missing=$missing;
             $before=count(Fake::$submits);
-            $view=$finish(...$plan($text,'aigc_image','native',$include));
+            [$id,$view]=$plan($text,'aigc_image','native',$include);
+            if ($edition===18 && str_starts_with($key,'missed-')) {
+                // The incomplete plan must stop before spending. Explicitly
+                // approve each listed step, then verify the original shortfall
+                // is still reported on completion and after reloading.
+                $label=$key==='missed-video'?'视频':'文案 × 2';
+                check(str_contains($view['reply'],'当前方案还缺'.$label),'Missing plan notice '.$key.' '.$view['reply']);
+                for ($i=0;$i<$count;$i++) {
+                    check($view['status']==='awaiting_confirmation' && $view['task']['state']==='confirmation'
+                        && count(Fake::$submits)===$before+$i,'Incomplete plan skipped confirmation '.$key);
+                    $view=$finish($id,E::confirm(1,1,$id,$view['approval_hash']));
+                }
+                $expect(true,$key.' / gaps visible before submission, every listed step reviewed');
+            } else {
+                $view=$finish($id,$view);
+            }
             $task=$view['task'];
             $delivery=$task['delivery'];
             $expect(count(Fake::$submits)===$before+$count && count($delivery['artifact_ids'])===$count &&
