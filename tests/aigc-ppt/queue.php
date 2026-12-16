@@ -562,10 +562,17 @@ NoCharge::$denied=false;
 Db::execute('CREATE TEMPORARY TABLE la_ai_app_task(id INT, tenant_id INT, user_id INT,app_code VARCHAR(40),business_table VARCHAR(80),business_id INT)');
 Db::execute('CREATE TEMPORARY TABLE la_ai_consumption_log(create_time INT DEFAULT 0,id INT,app_task_id INT,tenant_id INT,user_id INT,app_code VARCHAR(40),action_code VARCHAR(40),run_status VARCHAR(40),billing_status VARCHAR(40),actual_user_price DECIMAL(12,6),error_code VARCHAR(80))');
 foreach (['late','partial','foreign','refunded','timeout'] as $n=>$mode) {
-    $v=discussDraft($t,$u);
+    $partial=$mode==='partial';
+    // A discussion no longer authorizes layout calls. Simulate an interrupted
+    // composition only on a generation run with its own confirmed quote.
+    if ($partial) {
+        $request=['request_key'=>Deck::id(),'prompt'=>'制作单页汇报','pages'=>1,'images'=>0];
+        $v=Projects::create($t,$u,$request+['quote_id'=>Projects::quote($t,$u,$request)['quote_id']]);
+        $run=Projects::run(Projects::book($t,$u,$v['id']));
+        expectTurn(isset($run['policy']['models']['layout']),'partial layout has its own authorized model');
+    } else $v=discussDraft($t,$u);
     $job=array_shift(NoCharge::$jobs);
     $id=$n+100;
-    $partial=$mode==='partial';
     if($partial){
         $page=['title'=>'批准的原文','summary'=>'结论','notes'=>'','evidence'=>'','rows'=>[],'blocks'=>[]];
         $ctx=['chat'=>[],'plan'=>[$page],'cursor'=>0,'direction'=>[],'design'=>[]];
