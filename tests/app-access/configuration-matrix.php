@@ -4,7 +4,7 @@ use app\common\service\app\AppAccessService as Access;
 use app\common\service\app\AppRegistryService as Registry;
 /** Owning service fields, deliberately independent of the gate's source inventory. */
 $configApps = [
- 'aigc_image','aigc_video','aigc_digital_human','aigc_llm','aigc_hairstyle','aigc_fitting',
+ 'aigc_image','aigc_video','aigc_digital_human','aigc_llm','aigc_word','aigc_hairstyle','aigc_fitting',
  'aigc_product_image','aigc_style_transfer','aigc_photo_restore','aigc_image_translate',
  'aigc_one_click_cleanup','aigc_product_multi_angle','aigc_product_promo_video','aigc_action_transfer',
  'aigc_outpaint','aigc_product_suite','aigc_local_redraw','aigc_person_replacement','aigc_short_drama',

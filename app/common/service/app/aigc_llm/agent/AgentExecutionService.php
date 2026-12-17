@@ -109,6 +109,7 @@ final class AgentExecutionService
                 $type=AgentCapabilityCatalog::TYPES[$tool]??'';
                 AgentCapabilityCatalog::assertEntry($tenant,$user,$tool,(string)($preferences['models'][$type]??''));
             }
+            if ($turn['id']==='document') \app\common\service\app\aigc_word\Templates::assertAccess($tenant,$user);
             if (AgentTurn::reviewFirst($preferences['_turn'],$content)) $preferences['mode']='ask';
         }
         if(AgentWorkspaceScope::app()==='aigc_canvas'&&$subjectIds)throw new \InvalidArgumentException('请先将短剧主体导入当前项目，再从 @ 中引用');
@@ -151,6 +152,10 @@ final class AgentExecutionService
             CreativeProjects::bind($tenant,$user,$sessionId,$creativeProject,$preferences,$projectVersion);
             CreativeProjectHistory::bindInputs($tenant,$user,$preferences,$workIds,$assets);
             if (!$assets && !$workIds) CreativeProjects::namedPresentation($tenant,$user,$preferences,$content);
+            if (AgentWorkspaceScope::app()==='aigc_llm') {
+                $template=\app\common\service\app\aigc_word\WordTurn::bind($tenant,$user,$sessionId,$preferences['_turn']??[],array_column($assets,'file_id'));
+                if ($template) $preferences['_word_template']=$template;
+            }
             AgentPresentation::bindProjectImage($tenant,$user,$preferences,$content);
             if (!$assets) CreativeSkillBook::follow($tenant,$user,$sessionId,$preferences,$content);
             if (is_array($continuation)) CreativeSkillBook::assertContinuation($continuation,$preferences);
@@ -1797,6 +1802,10 @@ final class AgentExecutionService
         }
         $rows=[];$attachments=self::conversationAttachments($run);
         $instructions.=CreativeEstimate::guidance($preferences);
+        if (isset($preferences['_word_template'])) {
+            $instructions.=\app\common\service\app\aigc_word\WordTurn::INSTRUCTION;
+            $context['continuity']['word_template']=$preferences['_word_template'];
+        }
         $history=$context['recent'];
         foreach($history as $item){
             $text=(string)$item['content'];$assets=$attachments[$item['id']]??[];

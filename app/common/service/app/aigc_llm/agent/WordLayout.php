@@ -11,6 +11,8 @@ final class WordLayout
             // Older tool calls may carry this metadata. It has no effect on layout.
             'genre'=>['type'=>'string','enum'=>['notice','report','minutes','general']],
             'first_line_indent'=>['type'=>'boolean','description'=>'仅在用户或所给排版样例要求正文首行缩进时设为 true。'],
+            'fields'=>['type'=>'object','additionalProperties'=>['type'=>'string'],
+                'description'=>'选用 Word 模板时填写，键是模板字段名，值是要写入的文字。修订时只提交变化的字段。'],
             'signatures'=>['type'=>'array','maxItems'=>4,'items'=>['type'=>'string'],
                 'description'=>'用户指定的落款，逐行写入正文末尾。'],
         ],

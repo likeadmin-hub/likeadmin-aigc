@@ -26,9 +26,15 @@ final class AgentTurn
     {
         if (!is_array($input)||!is_string($id=$input['id']??null)
             ||(!isset(self::OUTPUT[$id])&&!preg_match('/^custom_[a-f0-9]{24}$/D',$id))
-            ||($id==='slides')!==$presentation||array_diff(array_keys($input),['id','direction','style','quantity','duration','template']))
+            ||($id==='slides')!==$presentation||array_diff(array_keys($input),['id','direction','style','quantity','duration','template','word_template']))
             throw new InvalidArgumentException('请重新选择创作方式');
         $result=['id'=>$id];
+        if (array_key_exists('word_template',$input)) {
+            if ($id!=='document' || !is_string($input['word_template']) || strlen($input['word_template'])>48) {
+                throw new InvalidArgumentException('请重新选择文档模板');
+            }
+            $result['word_template']=$input['word_template'];
+        }
         if (array_key_exists('template',$input)) $result['template']=AgentMediaTemplate::selection($input['template'],$id);
         foreach (['style'=>self::STYLES,'direction'=>self::DIRECTIONS] as $key=>$choices) {
             if (!array_key_exists($key,$input)) continue;

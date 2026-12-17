@@ -14,7 +14,7 @@ final class AppAvailabilityConfigService
         'aigc_photo_restore', 'aigc_image_translate', 'aigc_one_click_cleanup',
         'aigc_product_multi_angle', 'aigc_product_promo_video', 'aigc_action_transfer',
         'aigc_outpaint', 'aigc_product_suite', 'aigc_local_redraw', 'aigc_person_replacement',
-        'aigc_short_drama', 'aigc_ppt', 'aigc_background_removal', 'aigc_fashion_lookbook', 'aigc_geo',
+        'aigc_short_drama', 'aigc_ppt', 'aigc_word', 'aigc_background_removal', 'aigc_fashion_lookbook', 'aigc_geo',
         'aigc_model_wear', 'aigc_music', 'aigc_music_cover', 'aigc_watermark_removal',
         'aigc_pic_lipsync', 'image_human', 'smart_clip',
     ];

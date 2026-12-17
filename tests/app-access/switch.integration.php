@@ -26,6 +26,10 @@ foreach($oemColumns[0] as $ddl)$pdo->exec($ddl);
 $checks=0;$failures=[];
 function check($ok,string $why):void {global $checks,$failures;$checks++;if(!$ok)$failures[]=$why;}
 foreach([9101,9102] as $tenant) Db::name('tenant')->insert(['id'=>$tenant,'sn'=>'access_'.$tenant,'name'=>'fixture','tactics'=>0,'create_time'=>time()]);
+if (($argv[1]??'')==='--word') {
+ require __DIR__.'/word-templates.php';
+ exit;
+}
 $codes=Access::DEFAULT_APP_CODES;
 foreach($codes as $code) {
  Db::name('app')->insert(['code'=>$code,'name'=>$code,'status'=>'installed','is_builtin'=>1,'current_version'=>'1.0.0']);

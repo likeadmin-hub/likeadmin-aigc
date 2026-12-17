@@ -29,6 +29,9 @@ final class AgentCapabilityCatalog
             $tools=self::all($tenant,$user);$displays=[];
             if(AgentWorkspaceScope::app()!=='aigc_canvas')foreach(array_unique(array_merge(['aigc_llm'],array_keys($tools))) as $code)$displays[$code]=\app\common\service\app\AppDisplayConfigService::skillPreview($tenant,$code==='speech_synthesis'?'aigc_llm':$code);
             $configuration=['preferences'=>AgentStore::preferences($tenant,$user),'models'=>self::models($tenant),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools($tenant,array_keys($tools),true)];
+            if (AgentWorkspaceScope::app()==='aigc_llm' && !\app\common\service\app\aigc_word\Templates::allowed($tenant,$user)) {
+                $configuration['skill_configs']=array_values(array_filter($configuration['skill_configs'],static fn($skill)=>$skill['id']!=='document'));
+            }
             if ($skills=CreativeSkills::deskCatalogue($tenant,$configuration['skill_configs'])) $configuration['creative_skills']=$skills;
             if (CreativeSkillBook::enabled($tenant)) {
                 $configuration['creative_tools']=CreativeToolRegistry::desk($tenant,$user,$tools);

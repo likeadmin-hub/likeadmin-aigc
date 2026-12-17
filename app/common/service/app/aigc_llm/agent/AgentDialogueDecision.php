@@ -501,9 +501,11 @@ EDIT;
             $context['continuity']['changes']=$this->input
                 ?$this->input->changes(count($state['completed'])+2):PlanRevision::changes($state,$run['content']);
         }
+        if (isset($prefs['_word_template'])) $context['continuity']['word_template']=$prefs['_word_template'];
         $messages=self::messages($context,$this->input);
         $schemas=$this->functions?->schemas()??[];
         $instructions=$this->instructions.CreativeEstimate::guidance($prefs);
+        if (isset($prefs['_word_template'])) $instructions.=\app\common\service\app\aigc_word\WordTurn::INSTRUCTION;
         if (!empty($prefs['_work_request']['references'])) {
             $instructions.="\n用户本轮选择的参考图由系统绑定到生成工具。根据同话题已有描述和本轮要求编写创作指令，无需填写文件地址或复述整段对话。";
         }

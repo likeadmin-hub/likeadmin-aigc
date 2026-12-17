@@ -74,7 +74,8 @@ final class CreativeToolRegistry
     public static function desk(int $t,int $u,array $licensed): array
     {
         $run=['tenant_id'=>$t,'user_id'=>$u,'attachments'=>'[]','content'=>'','preferences'=>AgentStore::encode(['_ppt_client'=>true])];
-        $codes=['text','document',...array_keys($licensed)];
+        $codes=['text',...array_keys($licensed)];
+        if (AgentWorkspaceScope::app()!=='aigc_llm' || \app\common\service\app\aigc_word\Templates::allowed($t,$u)) $codes[]='document';
         if (AgentPresentation::available($run)) $codes[]='presentation';
         return array_map(self::definition(...),$codes);
     }

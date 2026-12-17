@@ -1,0 +1,53 @@
+{
+  "code": "aigc_word",
+  "name": "AI 文档",
+  "version": "1.0.0",
+  "require_core": ">=1.0.0",
+  "description": "从 Agent 文档创作生成可编辑 Word，支持内置和租户专属模板。",
+  "changelog": "1. 新增放假通知、会议纪要和租户专属文档模板。",
+  "icon": "resource/image/common/menu_generator.png",
+  "category": "aigc",
+  "cover": "",
+  "is_builtin": 1,
+  "expire_policy": "allow",
+  "sort": 878,
+  "frontends": [
+    "platform",
+    "tenant",
+    "pc"
+  ],
+  "api_prefix": "/app/aigc_word",
+  "migrations": "migrations",
+  "frontend_entries": [
+    {
+      "terminal": "tenant",
+      "entry_key": "aigc_word_tenant",
+      "name": "AI 文档",
+      "path": "/admin/aigc-word/templates",
+      "icon": "el-icon-Document",
+      "sort": 93,
+      "status": 1
+    },
+    {
+      "terminal": "platform",
+      "entry_key": "aigc_word_platform",
+      "name": "AI 文档",
+      "path": "/platform/aigc-word/templates",
+      "icon": "el-icon-Document",
+      "sort": 93,
+      "status": 1
+    },
+    {
+      "terminal": "pc",
+      "entry_key": "aigc_word",
+      "name": "AI 文档",
+      "path": "/app/aigc_llm?agent=chat&tool=document",
+      "icon": "resource/image/common/menu_generator.png",
+      "sort": 93,
+      "status": 1
+    }
+  ],
+  "menus": "menus/tenant.json",
+  "platform_menus": "menus/platform.json",
+  "permissions": "permissions/tenant.json"
+}

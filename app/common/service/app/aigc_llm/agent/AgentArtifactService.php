@@ -294,7 +294,13 @@ final class AgentArtifactService
     public static function document(array $run,string $title,string $content,?callable $onSaved=null,string $format='docx',array $layout=[]): array
     {
         if (!in_array($format,AgentDocument::FORMAT_SCHEMA['enum'],true)) throw new \InvalidArgumentException('不支持的文档格式');
-        if ($format==='docx' && trim($content)!=='') $content=WordLayout::withSignatures($content,$layout['signatures']??[]);
+        $template=null;
+        if ($format==='docx' && AgentWorkspaceScope::app()==='aigc_llm') {
+            \app\common\service\app\aigc_word\Templates::assertAccess((int)$run['tenant_id'],(int)$run['user_id']);
+            $selected=AgentStore::json($run['preferences'])['_word_template']??null;
+            if ($selected) $template=\app\common\service\app\aigc_word\WordTurn::fill($selected,$layout['fields']??null,$title);
+        }
+        if (!$template && $format==='docx' && trim($content)!=='') $content=WordLayout::withSignatures($content,$layout['signatures']??[]);
         if(trim($content)===''||mb_strlen($content)>100000)throw new \InvalidArgumentException('文档正文须为1至100000字');
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
         if($current['lease_token']!==$run['lease_token']||(int)$current['cancel_requested'])throw new \InvalidArgumentException('执行已停止');
@@ -317,7 +323,13 @@ final class AgentArtifactService
                 if (file_put_contents($path,$content)!==strlen($content)) throw new \RuntimeException('文档写入失败');
                 $mime='text/plain';
             } else {
-                self::writeDocx($path,$title,$content,true,$markup,$outline);
+                if ($template) {
+                    $outline=\app\common\service\app\aigc_word\Templates::render((int)$run['tenant_id'],$template['key'],$path,$template['values']);
+                    $content=implode("\n",array_map(static fn($block)=>$block['text']??implode("\n",array_map(static fn($row)=>implode("\t",$row),$block['rows'])),$outline['blocks']));
+                    $outline['template']=true;
+                } else {
+                    self::writeDocx($path,$title,$content,true,$markup,$outline);
+                }
                 $mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
             }
             $config=StorageConfigService::getEffectiveConfig((int)$run['tenant_id']);
@@ -335,8 +347,8 @@ final class AgentArtifactService
             if(!$file)throw new \RuntimeException('文档归属保存失败');
             // Storage I/O precedes the short transaction. Until the local
             // receipt commits, 'writing' remains deliberately non-replayable.
-            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved,$format,$attachment,$outline) {
-                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest,'format'=>$format,'download_attachment'=>$attachment]+($outline ? ['word_layout'=>$outline] : []));
+            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved,$format,$attachment,$outline,$template) {
+                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest,'format'=>$format,'download_attachment'=>$attachment]+($outline ? ['word_layout'=>$outline] : [])+($template ? ['word_template'=>$template] : []));
                 $receipt=['created'=>true,'title'=>$title,'file_id'=>$file,'format'=>$format];
                 if ($onSaved) $onSaved($receipt);
                 return $receipt;
