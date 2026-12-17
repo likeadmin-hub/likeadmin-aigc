@@ -3,7 +3,7 @@ namespace app\common\service\app\aigc_llm\agent {
  final class AgentCapabilityCatalog {
   public static $onPrepare=null,$onSubmit=null,$onQuery=null;
   public static array $submitted=[],$queried=[];
-  public static function withAudioDefaults(int $t,array $p):array{return $p;}
+  public static function withGenerationDefaults(int $t,array $p):array{return $p;}
   public static function prepare(array $run,string $code,array $params):array{if(self::$onPrepare)(self::$onPrepare)($run);return ['run_id'=>$run['id'],'capability'=>['code'=>$code,'version'=>'fixture'],'inputs'=>$params,'params'=>$params,'quote'=>['user'=>10,'tenant'=>1,'snapshot'=>[]]];}
   public static function submit(array $p):array{self::$submitted[]=$p['step_id'];if(self::$onSubmit)(self::$onSubmit)($p);return ['task_id'=>$p['step_id'],'status'=>'running','results'=>[]];}
   public static function query(array $r,string $c,int $id):array{self::$queried[]=$id;if(self::$onQuery)return (self::$onQuery)($r,$id);return ['task_id'=>$id,'status'=>'success','billing_status'=>'settled','results'=>[['image_uri'=>'uploads/lifecycle-probe-'.$id.'.png','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]];}
@@ -25,6 +25,8 @@ namespace {
   $f($id,$steps,(int)$s['id']);
  }finally{Db::rollback();}}
  $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
+ require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+ HomeAgentFixture::isolatedWallets();
  // Every claim below is scoped to its rollback fixture, so historical user queues remain untouched.
  $existingRuns=S::table('run')->order('id')->select()->toArray();
  $req=request();$req->tenantId=1;$req->userId=1;$req->userInfo=['tenant_id'=>1,'user_id'=>1];
@@ -51,6 +53,18 @@ namespace {
  fixture(function($id,$steps){S::table('run')->where('id',$id)->update(['status'=>'awaiting_confirmation','lease_token'=>'','lease_until'=>0]);S::table('step')->where('id',$steps[0])->update(['status'=>'submitting']);$sid=(int)S::run(1,1,$id)['session_id'];try{E::submit(1,1,['session_id'=>$sid,'content'=>'新方案','request_id'=>'unknown-'.bin2hex(random_bytes(12)),'preferences'=>['mode'=>'ask','models'=>[]]]);throw new \LogicException('Unknown submission superseded');}catch(\InvalidArgumentException){}check(S::run(1,1,$id)['status']==='awaiting_confirmation'&&F::$submitted===[],'Unknown state changed');echo "PASS unbound_submission_not_superseded\n";});
  fixture(function($id,$steps){$r=S::run(1,1,$id);$s=S::table('step')->where('id',$steps[0])->find();$p=S::json($s['prepared']);$p['quote']['user']=20;E::stop(1,1,$id);check(invoke('admitStep',$r,$s,$p)==='canceled'&&S::run(1,1,$id)['approval_hash']==='probe','Cancellation published new approval');echo "PASS cancel_wins_over_quote_change\n";});
  fixture(function($id,$steps){F::$onPrepare=static function($r){S::table('run')->where('id',$r['id'])->update(['lease_until'=>time()-1]);};invoke('executeSteps',S::run(1,1,$id));check(F::$submitted===[]&&S::table('step')->where('id',$steps[0])->value('status')==='proposed','Expired lease admitted');echo "PASS expired_lease_during_prepare\n";});
+ fixture(function($id,$steps){
+  foreach($steps as $i=>$step)S::table('step')->where('id',$step)->update(['status'=>'running','task_id'=>765470+$i]);
+  F::$onQuery=static function($run,$task){
+   if($task===765470)return ['task_id'=>$task,'status'=>'failed','billing_status'=>'refunded','results'=>[]];
+   return ['task_id'=>$task,'status'=>'success','billing_status'=>'settled','results'=>[
+    ['image_uri'=>'uploads/lifecycle-independent-'.$task.'.png','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]];
+  };
+  invoke('executeSteps',S::run(1,1,$id));
+  check(F::$submitted===[]&&F::$queried===[765470,765471]&&S::run(1,1,$id)['status']==='partial_success'
+   &&S::table('artifact')->where('run_id',$id)->column('step_id')==[$steps[1]],'Failed sibling lost independent output');
+  echo "PASS rejected and refunded sibling: independent output collected, zero resubmission\n";
+ });
  check(S::table('run')->order('id')->select()->toArray()===$existingRuns,'An unrelated run was changed');
  echo "Home Agent execution boundaries passed: 17 offline scenarios; all fixtures rolled back.\n";
 }

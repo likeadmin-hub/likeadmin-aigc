@@ -218,6 +218,22 @@
       "need_role_permission": 0
     },
     {
+      "api_path": "app.aigc_llm.agent/guide",
+      "api_method": "POST",
+      "permission_key": "aigc_llm:agent:guide:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_llm.agent/taskCommand",
+      "api_method": "POST",
+      "permission_key": "aigc_llm:agent:taskCommand:user",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
       "api_path": "app.aigc_llm.agent/confirm",
       "api_method": "POST",
       "permission_key": "aigc_llm:agent:confirm:user",
@@ -243,7 +259,7 @@
     },
     {
       "api_path": "app.aigc_llm.agent/upload",
-      "description": "上传图片、视频、音频（最大50MB）或 TXT、Markdown、CSV、DOCX（最大10MB、正文20万字）；文档校验后存储，由当前会话按需分段读取",
+      "description": "上传图片、视频、音频（每份最大50MB），或 PDF、TXT、Markdown、CSV、DOCX、PPTX（每份最大10MB）。PDF 最多读取100页，其他文档正文限20万字。PPTX 按演示顺序读取页面文字，上传不会创建演示项目。也可用 asset_id 引用已有素材。",
       "api_method": "POST",
       "permission_key": "aigc_llm:agent:upload:user",
       "scene": "user",

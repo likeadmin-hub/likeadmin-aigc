@@ -18,7 +18,7 @@
 
 ### 短剧 Agent 运行依赖
 
-短剧画布 Agent 使用锁文件指定的 `neuron-core/neuron-ai` 4.1.9 PHP SDK，无需安装 Deep Agents、Python 解释器或 Python requirements。平台原有模型路由、内容审核、计费和任务状态流程继续由现有业务服务负责。
+短剧画布 Agent 使用锁文件指定的 `neuron-core/neuron-ai` 4.1.34 PHP SDK，无需安装 Deep Agents、Python 解释器或 Python requirements。平台原有模型路由、内容审核、计费和任务状态流程继续由现有业务服务负责。
 
 代码、`composer.lock` 和匹配的 `vendor` 必须一起部署，不能通过 `--ignore-platform-reqs` 在 PHP 8.0 上启动。新接收的对话使用 `neuron_v1`；历史 `deepagents_v1` 快照由 PHP 兼容桥接处理，队列未排空时不能移除该兼容代码或依赖。
 

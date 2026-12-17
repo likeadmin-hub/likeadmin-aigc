@@ -12,6 +12,14 @@ use think\facade\Db;
 final class AgentTranscriptionTool
 {
     public const CODE='audio_transcription';
+
+    /** Only a direct request for a transcript. Audio attached as a source
+     * for another task continues through the normal media reader. */
+    public static function requested(string $text): bool
+    {
+        $source='(?:这|那|该|我上传的|上传的|附件中?的?)?(?:个|段|份|条)?(?:录音|音频|语音|视频)(?:里|中)?(?:的(?:语音|对话|内容))?';
+        return (bool)preg_match('/^(?:请|麻烦|帮我|给我|把|将|\h)*(?:(?:转写|转录)'.$source.'|'.$source.'(?:转写|转录|转换|转)(?:为|成)(?:文字|文本|逐字稿))[。！!\s]*$/uD',trim($text));
+    }
     public static function schema(): array
     {
         return ['type'=>'object','properties'=>['file_id'=>['type'=>'string','pattern'=>'^of_[a-f0-9]{32}$']],'required'=>['file_id'],'additionalProperties'=>false];
@@ -34,6 +42,9 @@ final class AgentTranscriptionTool
         OpenSchema::validateRequest($params,self::schema(),true);
         $asset=AgentContextService::authorizedAsset($run,$params['file_id']);
         if(!preg_match('~^(audio|video)/~',$asset['mime']??''))throw new \InvalidArgumentException('转写需要本会话的音频或视频素材');
+        if (AgentContextService::transcripts($run,[$params['file_id']])) {
+            throw new \InvalidArgumentException('这份素材已有转写结果，请读取已有文字。');
+        }
         $info=AgentMediaReader::withFile((int)$run['tenant_id'],(int)$run['user_id'],$params['file_id'],static fn($path)=>AgentMediaReader::probe($path));
         if(!$info['has_audio'])throw new \InvalidArgumentException('素材没有音轨，无需转写');
         return ['run_id'=>(int)$run['id'],'capability'=>['code'=>self::CODE,'name'=>'语音转文字','version'=>'home-stt-1'],'inputs'=>$params,'params'=>$params+['prompt'=>'转写「'.$asset['name'].'」中的语音','duration'=>round($info['duration'],2)],'quote'=>self::quote((int)$run['tenant_id']),'constraints'=>['description'=>'语音转文字按次计费；结果分析使用当前文本模型，模型费用另计。仅识别语音，不保证识别音乐、音效或说话人身份。']];
@@ -155,6 +166,9 @@ final class AgentTranscriptionTool
             $last=(int)AgentStore::table('step')->where(['run_id'=>$run['id'],'tool_code'=>self::CODE,'status'=>'success'])->max('id');
             if($last<1||$last<=(int)($p['_transcription_floor']??0))return false;
             $p['_transcription_floor']=$last;
+            // The paid read has a receipt. Return to dialogue to deliver or
+            // summarize its text without proposing the same read again.
+            if (($p['_work_request']['item']['tool']??null)===self::CODE) unset($p['_work_request']);
             AgentStore::update($run,['preferences'=>AgentStore::encode($p),'status'=>'queued','phase'=>'chat','approval_hash'=>'','next_run_time'=>0,'lease_token'=>'','lease_until'=>0]);
             AgentStore::event($run,'analysis.ready',['title'=>'语音转写完成，继续分析']);return true;
         });

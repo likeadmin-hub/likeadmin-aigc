@@ -1,0 +1,27 @@
+-- Fill missing Agent actions, including installations predating the first conversation registry.
+-- Keep existing application status, grants and per-action settings.
+INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES
+('aigc_llm','app.aigc_llm.agent/config','GET','aigc_llm:agent:config:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/detail','GET','aigc_llm:agent:detail:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/stream','POST','aigc_llm:agent:stream:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/events','GET','aigc_llm:agent:events:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/runs','GET','aigc_llm:agent:runs:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/artifacts','GET','aigc_llm:agent:artifacts:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/preferences','POST','aigc_llm:agent:preferences:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/submit','POST','aigc_llm:agent:submit:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/guide','POST','aigc_llm:agent:guide:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/taskCommand','POST','aigc_llm:agent:taskCommand:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/confirm','POST','aigc_llm:agent:confirm:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/stop','POST','aigc_llm:agent:stop:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/favorite','POST','aigc_llm:agent:favorite:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/upload','POST','aigc_llm:agent:upload:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/subjects','GET','aigc_llm:agent:subjects:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/planEditor','GET','aigc_llm:agent:planEditor:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/editPlan','POST','aigc_llm:agent:editPlan:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/retryStep','POST','aigc_llm:agent:retryStep:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/checkStep','POST','aigc_llm:agent:checkStep:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/resumeReading','POST','aigc_llm:agent:resumeReading:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/sessions','GET','aigc_llm:agent:sessions:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/messages','GET','aigc_llm:agent:messages:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/renameSession','POST','aigc_llm:agent:renameSession:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/deleteSession','POST','aigc_llm:agent:deleteSession:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());

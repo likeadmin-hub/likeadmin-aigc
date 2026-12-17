@@ -15,6 +15,7 @@ use NeuronAI\Workflow\WorkflowState;
 use Throwable;
 
 use function array_key_exists;
+use function time;
 
 /**
  * Persistence protocol for one Workflow run partition.
@@ -62,6 +63,7 @@ final class WorkflowRunStore
         protected PersistenceInterface $persistence,
         protected Serializer $serializer,
         public readonly string $workflowId,
+        public readonly ?int $leaseTimeout = null,
     ) {
     }
 
@@ -86,6 +88,9 @@ final class WorkflowRunStore
         return true;
     }
 
+    /**
+     * @throws WorkflowException
+     */
     public function loadControl(): ?WorkflowControl
     {
         $this->resetRecords();
@@ -133,23 +138,38 @@ final class WorkflowRunStore
         return $this->control instanceof WorkflowControl;
     }
 
+    /**
+     * @throws WorkflowException
+     */
     public function replaceControl(WorkflowControl $control): void
     {
         $this->commit([], $control);
     }
 
+    /**
+     * @throws WorkflowRefusedException
+     * @throws WorkflowException
+     */
     public function commitStep(StepResult $step, ?WorkflowControl $control = null): void
     {
         $this->commit([$this->recordKey($step->getStepId()) => $step], $control);
     }
 
-    /** The suspended run's state, committed together with its suspension. */
+    /** The suspended run's state, committed together with its suspension.
+     * @throws WorkflowRefusedException
+     * @throws WorkflowException
+     */
     public function commitCheckpoint(WorkflowState $checkpoint, WorkflowControl $control): void
     {
         $this->commit([$this->recordKey(self::CHECKPOINT_KEY) => $checkpoint], $control);
     }
 
-    /** The retained terminal state, committed together with its completion. */
+    /**
+     * The retained terminal state, committed together with its completion.
+     *
+     * @throws WorkflowRefusedException
+     * @throws WorkflowException
+     */
     public function commitOutcome(WorkflowState $outcome, WorkflowControl $control): void
     {
         $this->commit([$this->recordKey(self::OUTCOME_KEY) => $outcome], $control);
@@ -217,6 +237,10 @@ final class WorkflowRunStore
         return new StepMemoizer($this, $stepId);
     }
 
+    /**
+     * @throws WorkflowRefusedException
+     * @throws WorkflowException
+     */
     public function memo(string $stepId, string $name, Closure $operation): mixed
     {
         $key = $this->memoKey($stepId, $name);
@@ -226,9 +250,23 @@ final class WorkflowRunStore
         }
 
         $value = $operation();
-        $this->commit([$key => $value]);
+        $this->commit([$key => $value], $this->renewedLease());
 
         return $value;
+    }
+
+    /**
+     * Renews the lease once half of it has passed and writes nothing before,
+     * so a long node can call it on every iteration of a loop.
+     *
+     * @throws WorkflowException
+     */
+    public function heartbeat(): void
+    {
+        $control = $this->renewedLease();
+        if ($control !== $this->control) {
+            $this->replaceControl($control);
+        }
     }
 
     public function recallMemo(string $stepId, string $name): mixed
@@ -288,13 +326,16 @@ final class WorkflowRunStore
         return $this->records[$key];
     }
 
-    /** @param array<string, mixed> $records */
+    /**
+     * @param array<string, mixed> $records
+     * @throws WorkflowException
+     */
     protected function commit(array $records, ?WorkflowControl $control = null): void
     {
         $committed = $this->serializeRecords($records);
         $writes = $committed;
         $controlSnapshot = $this->expectedControlValue();
-        if ($control instanceof \NeuronAI\Workflow\Executor\WorkflowControl && $control !== $this->control) {
+        if ($control instanceof WorkflowControl && $control !== $this->control) {
             $controlSnapshot = $this->serializer->serialize($control);
             $writes[self::CONTROL_KEY] = $controlSnapshot;
         }
@@ -319,17 +360,42 @@ final class WorkflowRunStore
         }
     }
 
+    /**
+     * Control with a fresh lease once half of the current one has passed, or
+     * unchanged. No other process can take the run while its lease holds, so
+     * a renewal skipped before then never hides a takeover.
+     *
+     * @throws WorkflowException
+     */
+    protected function renewedLease(): WorkflowControl
+    {
+        $control = $this->control();
+        $expiresAt = $control->leaseExpiresAt;
+        $now = time();
+        if ($this->leaseTimeout === null || $expiresAt === null || $expiresAt - $now > $this->leaseTimeout / 2) {
+            return $control;
+        }
+
+        return $control->heartbeat($now + $this->leaseTimeout);
+    }
+
     protected function resetRecords(bool $freshRun = false): void
     {
         $this->records = [];
         $this->freshRun = $freshRun;
     }
 
+    /**
+     * @throws WorkflowException
+     */
     protected function recordKey(string $name): string
     {
         return $this->control()->runId . '/' . $name;
     }
 
+    /**
+     * @throws WorkflowException
+     */
     protected function memoKey(string $stepId, string $name): string
     {
         return $this->recordKey($stepId) . '::' . $name;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace NeuronAI\Agent\Nodes;
 
+use Closure;
 use Generator;
 use NeuronAI\Agent\AgentResources;
 use NeuronAI\Agent\AgentState;
@@ -16,6 +17,7 @@ use NeuronAI\Agent\Interrupt\ActionDecision;
 use NeuronAI\Agent\Interrupt\ApprovalRequest;
 use NeuronAI\Agent\Observability\ToolCalled;
 use NeuronAI\Agent\Observability\ToolCalling;
+use NeuronAI\Agent\ReportsInterruptedCall;
 use NeuronAI\Chat\Messages\Stream\Chunks\ToolCallChunk;
 use NeuronAI\Chat\Messages\Stream\Chunks\ToolResultChunk;
 use NeuronAI\Chat\Messages\ToolCallMessage;
@@ -28,6 +30,7 @@ use NeuronAI\Tools\ToolCall;
 use NeuronAI\Tools\ToolInterface;
 use NeuronAI\Tools\ToolOutput;
 use NeuronAI\Tools\ToolRegistry;
+use NeuronAI\Workflow\Events\StopEvent;
 use NeuronAI\Workflow\Interrupt\WorkflowInterrupt;
 use NeuronAI\Workflow\Node;
 use Throwable;
@@ -37,6 +40,7 @@ use function array_filter;
 use function array_key_exists;
 use function array_values;
 use function count;
+use function in_array;
 use function is_array;
 use function is_string;
 use function json_encode;
@@ -50,17 +54,19 @@ use const JSON_PRETTY_PRINT;
  *
  * The gate asks each tool whether it requires approval and durably accumulates
  * decisions across deliveries. A tool runs only when explicitly approved;
- * an incomplete set re-suspends until every gated call has a decision.
+ * an incomplete set re-suspends until every gated call has a decision, and
+ * a cancel ends the turn before any call of the batch runs.
  *
- * Gated and externally executed cycles write their ToolCallMessage once,
- * before suspension. Other cycles commit the call/result pair together
- * through the next inference's inbound write. Approved deferred calls pass
- * to a separate durable step, so awaiting results cannot replay this gate
- * or the completed local executions.
+ * The ToolCallMessage is written before any tool runs, a gated cycle's before
+ * it suspends, and the ToolResultMessage as soon as the batch settles, so the
+ * history records what ran even when a later step fails. Approved deferred
+ * calls pass to a separate durable step, so awaiting results cannot replay
+ * this gate or the completed local executions.
  */
 class ToolNode extends Node implements AgentNodeInterface
 {
     use ChatHistoryHelper;
+    use ReportsInterruptedCall;
 
     /**
      * @var callable|null fn(Throwable $e, ToolCall $call): string|ToolOutput|null
@@ -78,23 +84,31 @@ class ToolNode extends Node implements AgentNodeInterface
      * @throws ToolRunsExceededException
      * @throws Throwable
      */
-    public function __invoke(ToolCallEvent $event, AgentState $state, AgentResources $resources): AIInferenceEvent|AwaitToolResultsEvent|Generator
+    public function __invoke(ToolCallEvent $event, AgentState $state, AgentResources $resources): AIInferenceEvent|AwaitToolResultsEvent|StopEvent|Generator
     {
         $calls = $event->toolCallMessage->getToolCalls();
         $this->assertUniqueCallIds(array_filter($calls, fn (ToolCall $call): bool => $call->isDeferred()));
 
-        $approvalGated = $this->resolveToolApprovals($event->toolCallMessage, $state, $resources);
+        $canceled = $this->resolveToolApprovals($event->toolCallMessage, $state, $resources);
+
+        // Written before any tool runs, so a failure from here on leaves the call in
+        // history and the next run answers it. A gated cycle wrote it before suspending.
+        $this->addToChatHistory($resources->history, $state, $event->toolCallMessage);
+
+        if ($canceled) {
+            return yield from $this->settleCanceledBatch($calls, $event->toolCallMessage->getId(), $state, $resources);
+        }
 
         $executed = yield from $this->executeLocalTools($calls, $event->toolCallMessage->getId(), $state, $resources->tools);
         $deferred = $this->filterDeferredCalls($calls);
 
         if ($deferred !== []) {
-            // Record each dispatch's count before suspending. State preserves the
-            // run total across resumes; replay restores the recorded count without
-            // consuming another slot for the same call.
+            // Count each dispatch before suspending. State preserves the run total
+            // across resumes; a replay counts again from the state its step started
+            // with, so the same call consumes no other slot.
             foreach ($deferred as $index => $call) {
                 try {
-                    $this->checkToolRuns($call, $index, $state, $resources->tools);
+                    $this->checkToolRuns($call, $state, $resources->tools);
                 } catch (Throwable $e) {
                     $this->handleError($e, $call);
                     $executed[$index] = $call;
@@ -106,7 +120,6 @@ class ToolNode extends Node implements AgentNodeInterface
             }
 
             if ($deferred !== []) {
-                $this->addToChatHistory($resources->history, $state, $event->toolCallMessage, 'history.toolcall');
                 foreach ($deferred as $call) {
                     $this->emit(new ToolCalling($call));
                     yield new ToolCallChunk($event->toolCallMessage->getId(), $call);
@@ -118,25 +131,17 @@ class ToolNode extends Node implements AgentNodeInterface
         }
 
         ksort($executed);
-        $toolCallResult = new ToolResultMessage(array_values($executed));
 
-        if (!$approvalGated) {
-            // Deferred pair-commit: the call/result pair travels as the next
-            // inference's inbound messages and commits together only after
-            // that provider call succeeds — a crash leaves the history tail
-            // at the last committed message, never at a dangling tool call.
-            $state->request->messages = [$event->toolCallMessage, $toolCallResult];
-        } else {
-            // The tool call message is already in history (pre-suspend write):
-            // only the result message travels as the next turn.
-            $state->request->messages = [$toolCallResult];
-        }
+        // Memoized, so a replayed step writes the same result instead of a second one.
+        $result = $this->memoize('tool.result', fn (): ToolResultMessage => new ToolResultMessage(array_values($executed)));
+        $this->addToChatHistory($resources->history, $state, $result);
+        $state->request->messages = [];
 
         return AIInferenceEvent::fromRequest($state->request);
     }
 
     /**
-     * @return bool Whether this cycle required approval.
+     * @return bool Whether the decisions canceled the batch.
      * @throws ToolException
      * @throws WorkflowException
      * @throws WorkflowInterrupt
@@ -156,9 +161,9 @@ class ToolNode extends Node implements AgentNodeInterface
         }
 
         // Written with pending states BEFORE any suspend, so a cold
-        // process renders pending approvals from history alone; the memo
-        // keeps a resume pass from duplicating the tail.
-        $this->addToChatHistory($resources->history, $state, $message, 'history.toolcall');
+        // process renders pending approvals from history alone; the history
+        // already holds the message when a resume pass writes it again.
+        $this->addToChatHistory($resources->history, $state, $message);
 
         // A tool runs if explicitly approved; silence is never consent.
         // An incomplete decision set loops and re-suspends with the
@@ -169,6 +174,12 @@ class ToolNode extends Node implements AgentNodeInterface
                 'approval.' . $round++,
                 fn (): array => $this->interrupt($this->buildApprovalRequest($gated, $resources->tools)) ?? [],
             );
+
+            // A cancel wins over every other decision of its delivery: nothing will run.
+            if (in_array('cancel', $decisions, true)) {
+                return true;
+            }
+
             $this->applyDecisions($decisions, $gated);
         }
 
@@ -178,7 +189,40 @@ class ToolNode extends Node implements AgentNodeInterface
             }
         }
 
-        return true;
+        return false;
+    }
+
+    /**
+     * No call of a canceled batch has run: the gate holds them all until every
+     * decision is in. The run stops without asking the model, since nobody
+     * waits for its answer, and the next turn finds the batch answered.
+     *
+     * @param ToolCall[] $calls
+     * @param string $messageId The ToolCallMessage holding the calls, carried by their chunks.
+     * @return Generator<int, ToolCallChunk|ToolResultChunk, mixed, StopEvent>
+     * @throws WorkflowException
+     */
+    protected function settleCanceledBatch(array $calls, string $messageId, AgentState $state, AgentResources $resources): Generator
+    {
+        foreach ($calls as $call) {
+            $call->setResult($this->canceledResult($call));
+            yield new ToolCallChunk($messageId, $call);
+            yield new ToolResultChunk($call);
+        }
+
+        // Memoized, so a replayed step writes the same result instead of a second one.
+        $result = $this->memoize('tool.result', fn (): ToolResultMessage => new ToolResultMessage(array_values($calls)));
+        $this->addToChatHistory($resources->history, $state, $result);
+
+        return new StopEvent();
+    }
+
+    /**
+     * What the model reads on a later turn for a call of a canceled batch.
+     */
+    protected function canceledResult(ToolCall $call): string|ToolOutput
+    {
+        return ToolOutput::error('The call was canceled before it ran.');
     }
 
     /**
@@ -429,7 +473,9 @@ class ToolNode extends Node implements AgentNodeInterface
      * Execution is wrapped in a durable memo keyed by callId (or name) plus
      * the call's position, so parallel calls sharing a callId never share a
      * memo. On crash-replay the recorded result is restored WITHOUT
-     * re-running, so side-effecting tools execute at most once.
+     * re-running, and a call that died running settles as interrupted, so
+     * side-effecting tools execute at most once. An error the handler turns
+     * into a result is recorded the same way.
      *
      * @throws ToolRunsExceededException If the tool exceeds its maximum retry attempts
      * @throws Throwable If the tool execution fails and no error handler is set
@@ -446,49 +492,75 @@ class ToolNode extends Node implements AgentNodeInterface
         $memoKey = 'tool.' . ($call->getCallId() ?? $call->getName()) . '.' . $index;
 
         try {
-            $this->checkToolRuns($call, $index, $state, $tools);
-            $result = $this->memoize($memoKey, function () use ($call, $tools): string|ToolOutput {
-                // Resolution happens inside the memo: on replay the recorded
-                // result is returned and the live registry is never consulted.
+            $this->checkToolRuns($call, $state, $tools);
+            $result = $this->memoizeAtMostOnce($memoKey, function () use ($call, $tools): string|ToolOutput {
                 $tool = $this->resolveTool($call, $tools);
 
                 $tool->execute();
                 return $tool->getResult();
-            });
+            }, fn (): string|ToolOutput => $this->interruptedResult($call));
 
             $call->setResult($result);
         } catch (Throwable $e) {
-            $this->handleError($e, $call);
+            // The batch's result message records this outcome, so a replay must
+            // restore it rather than run the call again.
+            $call->setResult($this->memoize($memoKey, function () use ($e, $call): string|ToolOutput {
+                $this->handleError($e, $call);
+
+                return $call->getResult();
+            }));
         } finally {
             $this->emit(new ToolCalled($call));
         }
     }
 
     /**
-     * Accounting is independent of execution-result memos: a replay must restore
-     * counts even when a tool result is already cached. Record before enforcing
-     * the limit so a rejected attempt keeps the same decision on recovery.
+     * Neither a call whose process was killed nor one that threw proves the
+     * effect did not land: a database finishes a statement whose client is gone,
+     * a server completes a request its client timed out on. Recording the start
+     * first is what tells such a call from one that never ran, so a replay
+     * settles it with $interrupted instead of running it again under its old
+     * approval. Calling the tool again is the model's choice, and a new call.
+     *
+     * @template T
+     * @param Closure(): T $operation
+     * @param Closure(): T $interrupted
+     * @return T
+     */
+    protected function memoizeAtMostOnce(string $name, Closure $operation, Closure $interrupted): mixed
+    {
+        return $this->memoize($name, function () use ($name, $operation, $interrupted): mixed {
+            $started = $name . '.started';
+
+            if ($this->recallMemo($started) === true) {
+                return $interrupted();
+            }
+
+            $this->memoize($started, fn (): bool => true);
+
+            return $operation();
+        });
+    }
+
+    /**
+     * Accounting is independent of execution-result memos: a replay counts the
+     * batch again from the state its step started with, so a call whose result
+     * is already recorded gets its count back without consuming another slot.
+     * The live tool supplies the key and the limit on every pass, and the count
+     * is taken before the limit is enforced: a refused call consumed its attempt.
      *
      * @throws ToolRunsExceededException
      * @throws ToolException
      */
-    protected function checkToolRuns(ToolCall $call, int $index, AgentState $state, ToolRegistry $tools): void
+    protected function checkToolRuns(ToolCall $call, AgentState $state, ToolRegistry $tools): void
     {
-        $attempt = $this->memoize('tool_run.' . $index, function () use ($call, $state, $tools): array {
-            $tool = $this->resolveTool($call, $tools);
-            $key = $tool->getRunKey();
+        $tool = $this->resolveTool($call, $tools);
+        $key = $tool->getRunKey();
+        $limit = $tool->getMaxRuns() ?? $this->maxRuns;
 
-            return [
-                'key' => $key,
-                'count' => $state->getToolRuns($key) + 1,
-                'limit' => $tool->getMaxRuns() ?? $this->maxRuns,
-            ];
-        });
-
-        $state->restoreToolRunCount($attempt['key'], $attempt['count']);
-        $runs = $attempt['limit'];
-        if ($attempt['count'] > $runs) {
-            throw new ToolRunsExceededException("Tool {$call->getName()} has been executed too many times - {$runs}");
+        $state->incrementToolRun($key);
+        if ($state->getToolRuns($key) > $limit) {
+            throw new ToolRunsExceededException("Tool {$call->getName()} has been executed too many times - {$limit}");
         }
     }
 

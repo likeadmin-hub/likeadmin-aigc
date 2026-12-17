@@ -36,6 +36,18 @@ try{
   check(count($rows)===1&&$rows[0]['permission_key']===$api['permission_key']&&(int)$rows[0]['need_login']===(int)$api['need_login']&&(int)$rows[0]['need_role_permission']===(int)$api['need_role_permission'], 'Fresh installer omitted/drifted Agent API '.$api['api_path']);
  }
  $agentRepair=file_get_contents($root.'/upgrade/20261014_home_agent_registry.sql');
+ $toolRepair=file_get_contents($root.'/upgrade/20261216_agent_tools.sql');
+ check($toolRepair===file_get_contents($root.'/public/upgrade/20261216_agent_tools.sql'), 'Agent tools upgrade paths drifted');
+ $toolCount=static fn($table,$key)=>(int)$pdo->query("SELECT COUNT(*) FROM `".$prefix.$table."` WHERE app_code='aigc_llm' AND source_menu_key='$key' AND component='apps/aigc_llm/tools' AND perms='app.aigc_llm.config/detail'".($table==='tenant_system_menu'?' AND tenant_id=0':''))->fetchColumn();
+ check($toolCount('system_menu','aigc_llm_platform_tools')===1 && $toolCount('tenant_system_menu','aigc_llm_tools')===1, 'Missing tool management in fresh installation');
+ check($pdo->query("SELECT name FROM `".$prefix."app` WHERE code='aigc_ppt'")->fetchColumn()==='AI 幻灯片','PPT name in fresh installation');
+ $pdo->exec("DELETE FROM `".$prefix."tenant_system_menu` WHERE app_code='aigc_llm' AND source_menu_key='aigc_llm_tools' AND tenant_id=0");
+ $pdo->exec("UPDATE `".$prefix."system_menu` SET name='AI PPT 工作室' WHERE source_menu_key='aigc_ppt_platform'");
+ $pdo->exec("INSERT INTO `".$prefix."tenant_system_menu` (tenant_id,app_code,source,source_menu_key,name,type,create_time,update_time) VALUES (987654,'aigc_ppt','app','aigc_ppt_tenant','品牌幻灯片','M',1,1)");
+ for($i=0;$i<2;$i++)$pdo->exec(str_replace('la_',$prefix,$toolRepair));
+ check($toolCount('system_menu','aigc_llm_platform_tools')===1 && $toolCount('tenant_system_menu','aigc_llm_tools')===1, 'Duplicate or missing tool management after upgrades');
+ check($pdo->query("SELECT name FROM `".$prefix."system_menu` WHERE source_menu_key='aigc_ppt_platform'")->fetchColumn()==='AI 幻灯片','PPT upgrade failed to rename built-in menu');
+ check($pdo->query("SELECT name FROM `".$prefix."tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant' AND tenant_id=987654")->fetchColumn()==='品牌幻灯片','PPT upgrade changed custom name');
  check($agentRepair===file_get_contents($root.'/public/upgrade/20261014_home_agent_registry.sql'), 'Agent registry upgrade paths drifted');
  $beforeAgentApis=$pdo->query("SELECT * FROM `".$prefix."app_api` WHERE app_code='aigc_llm' ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
  for($i=0;$i<2;$i++)$pdo->exec(str_replace('la_',$prefix,$agentRepair));
@@ -69,6 +81,7 @@ try{
  for($i=0;$i<2;$i++)DefaultAppService::syncTenantDefaults(123456,'opf_fixture',false);
  check(Db::name('tenant_app')->where(['tenant_id'=>123456,'app_code'=>'aigc_llm'])->value('version')===$llmManifest['version'], 'New tenant got stale Agent version');
  check(Db::name('tenant_system_menu')->where(['tenant_id'=>123456,'app_code'=>'aigc_llm','source_menu_key'=>'aigc_llm_skill_config'])->count()===1, 'New tenant missed/duplicated Agent skill menu');
+ check(Db::name('tenant_system_menu')->where(['tenant_id'=>123456,'app_code'=>'aigc_llm','source_menu_key'=>'aigc_llm_tools'])->count()===1, 'New tenant missed/duplicated Agent tool menu');
  $opened=Db::name('tenant_app')->where(['tenant_id'=>123456,'app_code'=>'open_platform'])->select()->toArray();check(count($opened)===1&&$opened[0]['buy_status']==='paid'&&$opened[0]['shelf_status']==='on'&&$opened[0]['enable_status']==='enabled','New tenant module not installed, enabled and shelved');
  $actual=Db::name('tenant_system_menu')->where(['tenant_id'=>123456,'app_code'=>'open_platform','source'=>'app'])->column('source_menu_key');sort($actual);sort($tenantKeys);check($actual===$tenantKeys,'New tenant menus or action permissions missing or duplicated');
  check(Db::name('tenant_system_menu')->where('id',$customId)->value('name')==='Owned custom menu','Default sync overwrote tenant-owned menu');

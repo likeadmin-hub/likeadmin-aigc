@@ -37,9 +37,9 @@ Each one is a chapter of the documentation:
 
 There is also no second framework waiting for you when the project grows. The same Workflow that runs your first agent in the getting started guide runs a multi-agent system with state, loops, and human approvals in production. What you learn on day one is what you ship in future projects.
 
-## A Vertical & Independent Ecosystem
+## A Vertical Ecosystem
 
-Neuron is also the only vertical ecosystem for agentic applications development in PHP.
+Neuron is the vertical ecosystem for agentic applications development in PHP.
 Around the framework there is a registry of extensions, tools, and technologies designed specifically for agentic applications,
 and a growing number of companies building on the same architecture instead of assembling their own from scattered parts.
 
@@ -67,21 +67,15 @@ Follow the Neuron channels to stay up to date:
 Copy & paste this initial prompt to tell your coding agent how to install and configure Neuron AI in your project.
 
 ```
-You are going to set up Neuron AI, a PHP framework for building agentic applications,
-in this project, and you must follow three steps in order.
+You are going to set up Neuron AI, a PHP framework for building agentic applications, in this project, and you must follow three steps in order.
 
-- First: install the framework: check composer.json, and if neuron-core/neuron-ai is not already required, run `composer require neuron-core/neuron-ai`.
+- First: install the framework: check composer.json, and if `neuron-core/neuron-ai` is not already required, run `composer require neuron-core/neuron-ai`;
 
-- Second: install the agent skills that ship with the package by running `npx skills add ./vendor/neuron-core/neuron-ai/skills -y` from the project root. The skills are symlinked, so they stay current whenever Neuron is
-updated through Composer. From then on, load the relevant skill before you write any Neuron code instead of relying on what you remember about the framework, because your memory may
-describe an older version.
+- Second: install the agent skills that ship with the package by running `npx --yes skills add ./vendor/neuron-core/neuron-ai/skills -y -a <agent>`, where `<agent>` is your own skills agent id (e.g. claude-code, codex, cursor). Add the same command, with the -a flag, to `post-update-cmd`. From then on, load the relevant skill before you write any Neuron code instead of relying on what you remember about the framework;
 
-- Third: work out what kind of app this is. Look at composer.json and the project structure to tell whether it is a Laravel app or a Symfony app, then
-activate the matching skill: neuron-laravel-integration or neuron-symfony-integration.
+- Third: work out what kind of app this is. Look at composer.json and the project structure to see whether it is an application based on Laravel, Symfony, or another framework, then activate the matching skill: `neuron-laravel-integration` or `neuron-symfony-integration`. If Neuron is already part of the app go through the skill's foundations checklist item by item. Report what differs from the recommended setup;
 
-If Neuron is already part of the app go through the skill's foundations checklist item by item. Report what differs from the recommended setup. If Neuron is not
-in the app yet, follow the same checklist to do the first setup. If the app uses neither framework, start from a plain PHP agent using the neuron-agent skill.
-Finish with a short summary of what you installed and what you found.
+If Neuron is not in the app yet, follow the same checklist to do the first setup. If the app uses neither framework, start from a plain PHP agent using the neuron-agent skill. Finish with a short summary of what you installed and what you found.
 ```
 
 ## Requirements
@@ -91,7 +85,6 @@ Finish with a short summary of what you installed and what you found.
 ## How To
 
 - [Getting Started](#start)
-- [Monitoring](#monitoring)
 - [AI Providers](#providers)
 - [Tools & Toolkits](#tools)
 - [MCP Connector](#mcp)
@@ -176,27 +169,6 @@ echo $response->getContent();
 
 As you can see in the example above, the Agent has memory of the ongoing conversation. Learn more about memory in the [documentation](https://docs.neuron-ai.dev/agent/chat-history-and-memory).
 
-<a name="monitoring">
-
-## Monitoring & Debugging
-
-Many of the Agents you build with Neuron will contain multiple steps with multiple invocations of LLM calls,
-tool usage, access to external memories, etc. As these applications get more and more complex, it becomes crucial
-to be able to inspect what exactly your agent is doing and why.
-
-The best way to take your AI application under control is with [Inspector](https://inspector.dev). After you sign up,
-make sure to set the `INSPECTOR_INGESTION_KEY` variable in the application environment file to start monitoring:
-
-```dotenv
-INSPECTOR_INGESTION_KEY=fwe45gtxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
-
-After configuring the environment variable, you will see the agent execution timeline in your Inspector dashboard.
-
-[![](./docs/images/inspector.png)](https://inspector.dev)
-
-Learn more about Monitoring in the [documentation](https://docs.neuron-ai.dev/agent/observability).
-
 <a name="providers">
 
 ## Supported LLM Providers
@@ -270,6 +242,8 @@ class DataAnalystAgent extends Agent
 ```
 
 The select tool runs each query in a read-only transaction, so the database refuses any write. It can still read everything the connection's user can read. For production, consider giving the toolkit its own connection, with a user that can only `SELECT` the tables the agent needs and a statement timeout.
+
+To let the agent change data, keep `MySQLWriteTool` in the toolkit. It runs one `INSERT`, `UPDATE` or `DELETE` per call with the privileges of the connection's user, so an `UPDATE` or `DELETE` can reach every row that user can write. Give it a user that can only write the tables the agent needs, and consider asking a human to approve each write: `->with(MySQLWriteTool::class, fn (MySQLWriteTool $tool): ToolInterface => $tool->requireApproval())`.
 
 Ask the agent something about your database:
 

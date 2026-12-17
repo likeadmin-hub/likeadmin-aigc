@@ -5,11 +5,34 @@ namespace app\common\service\app\aigc_llm\agent;
 use think\facade\Db;
 use app\common\model\app\aigc_llm\AigcLlmSession;
 use app\common\service\open_platform\OpenSchema;
+use app\common\service\agent\TaskRequirements;
 
 /** User changes only prepare plans. All paid submissions remain in the existing worker. */
 final class AgentPlanService
 {
     private const FIELDS=['prompt','negative_prompt','text','lyrics','style','duration','quantity','ratio','quality','resolution','instrumental'];
+
+    /** Preflight only. Native services remain the sole writers of reservations
+     * and settlements. A rejected confirmation leaves its quote usable. */
+    public static function assertAffordable(array $run,?array $steps=null): void
+    {
+        $tenant=(int)$run['tenant_id'];$user=(int)$run['user_id'];
+        $steps??=AgentStore::owner('step',$tenant,$user)->where(['run_id'=>$run['id'],'status'=>'proposed'])
+            ->field('prepared')->select()->toArray();
+        CreativeBudget::checkMedia($run,$steps);
+        $cost=$price=0;
+        foreach ($steps as $step) {
+            $prepared=AgentStore::json($step['prepared']);
+            if (!empty($prepared['_removed'])||!empty($prepared['_superseded_by'])) continue;
+            $cost+=(int)round(max(0,(float)($prepared['quote']['tenant']??0))*100);
+            $price+=(int)round(max(0,(float)($prepared['quote']['user']??0))*100);
+        }
+        try { \app\common\service\point\PointService::assertCanConsumeAmounts($tenant,$user,$cost/100,$price/100); }
+        catch (\RuntimeException $e) {
+            if (get_class($e)!==\RuntimeException::class) throw $e;
+            throw new \InvalidArgumentException($e->getMessage(),0,$e);
+        }
+    }
 
     public static function version(array $step): string
     {
@@ -37,7 +60,8 @@ final class AgentPlanService
         $session=AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$tenant,'user_id'=>$user,'delete_time'=>0])->lock(true)->find();
         if(!$session)throw new \InvalidArgumentException('会话不存在');
         $run=AgentStore::owner('run',$tenant,$user)->where('id',$id)->lock(true)->find();
-        if((int)AgentStore::owner('run',$tenant,$user)->where('session_id',$run['session_id'])->max('id')!==$id)throw new \InvalidArgumentException('请在最新执行记录中继续，历史结果已保留');
+        AgentContinuity::assertIdle($run);
+        if($run['status']!=='awaiting_confirmation'&&(int)AgentStore::owner('run',$tenant,$user)->where('session_id',$run['session_id'])->max('id')!==$id)throw new \InvalidArgumentException('请在最新执行记录中继续，历史结果已保留');
         if(in_array($run['status'],['queued','running','waiting_tasks'],true))throw new \InvalidArgumentException('任务正在执行，请等待完成');
         return $run;
     }
@@ -47,19 +71,39 @@ final class AgentPlanService
         $fixed=AgentComposerSettings::parameters(AgentStore::json($run['preferences']),$code);
         return array_diff_key(array_intersect_key($schema['properties']??[],array_flip(self::FIELDS)),$fixed);
     }
-    public static function editor(int $tenant,int $user,int $id,int $stepId): array
+    public static function editor(int $tenant,int $user,int $id,int $stepId,mixed $videoOffset=null): array
     {
         AgentStore::access($tenant,$user);$run=AgentStore::run($tenant,$user,$id);$step=self::step($run,$stepId);
         if(!self::actions($run,$step)['editable'])throw new \InvalidArgumentException('只能编辑尚未提交的待确认步骤');
         AgentCapabilityCatalog::describe($run,$step['tool_code']);
         $prepared=AgentStore::json($step['prepared']);$fields=self::fields($run,$step['tool_code']);
-        return ['approval_hash'=>$run['approval_hash'],'title'=>$step['title'],'fields'=>$fields,'values'=>array_intersect_key($prepared['inputs']??[],$fields)];
+        if (isset($prepared['_video_option'])) unset($fields['duration'],$fields['resolution']);
+        $view=['approval_hash'=>$run['approval_hash'],'title'=>$step['title'],'fields'=>$fields,'values'=>array_intersect_key($prepared['inputs']??[],$fields)];
+        if ($videoOffset!==null) {
+            if ((!is_int($videoOffset)&&!is_string($videoOffset)) || !preg_match('/^\d{1,6}$/D',(string)$videoOffset)) throw new \InvalidArgumentException('规格分页无效');
+            $view['video_options']=AgentVideoOptions::page($run,$step,(int)$videoOffset);
+        }
+        return $view;
     }
     private static function publish(array $run,string $event): void
     {
         $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->order('id')->select()->toArray();
-        $p=AgentStore::json($run['preferences']);$p['_plan_revision']=(int)($p['_plan_revision']??0)+1;
+        $p=AgentStore::json($run['preferences']);
+        TaskRequirements::assertApproved($p);
+        $p['_plan_revision']=(int)($p['_plan_revision']??0)+1;
+        if (!empty($p['_sequence']) && \app\common\service\agent\AgentPilot::creative($p)) {
+            // A manually edited or retried step cannot carry the original automatic grant forward.
+            unset($p['_sequence']['scope']);
+            $p['mode']='ask';
+        }
+        if ($event==='plan.video_requoted') {
+            $p['mode']='ask';
+            CreativeProjectHistory::recheck($run);
+            AgentPresentation::assertSource($run);
+            CreativeBudget::checkMedia($run,array_filter($steps,static fn($s)=>$s['status']==='proposed'));
+        }
         $hash=hash('sha256',AgentStore::encode([$p['_plan_revision'],array_map(static fn($s)=>[$s['id'],$s['status'],$s['prepared']],$steps)]));
+        $hash=TaskRequirements::seal($p,$hash);
         AgentStore::update($run,['preferences'=>AgentStore::encode($p),'status'=>'awaiting_confirmation','phase'=>'chat','approval_hash'=>$hash,'cancel_requested'=>0,'error'=>'','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
         AigcLlmSession::where(['id'=>$run['session_id'],'tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id']])->update(['status'=>'idle']);
         AgentStore::event($run,$event,['revision'=>$p['_plan_revision']]);
@@ -69,18 +113,24 @@ final class AgentPlanService
         AgentStore::access($tenant,$user);$snapshot=AgentStore::run($tenant,$user,$id);$step=self::step($snapshot,$stepId);
         if($hash===''||!hash_equals((string)$snapshot['approval_hash'],$hash)||!self::actions($snapshot,$step)['editable'])throw new \InvalidArgumentException('方案已变更，请刷新后编辑');
         $old=AgentStore::json($step['prepared']);$fields=self::fields($snapshot,$step['tool_code']);
-        if(array_diff_key($changes,$fields))throw new \InvalidArgumentException('包含不可编辑的参数');
-        OpenSchema::validateRequest($changes,['type'=>'object','properties'=>$fields,'additionalProperties'=>false],true);
         // Pricing/admission may use external services. Never hold session locks while preparing.
-        $fresh=$remove?$old:AgentCapabilityCatalog::prepare($snapshot,$step['tool_code'],array_replace($old['inputs']??[],$changes));
+        $replace=!$remove && array_keys($changes)===['video_option'];
+        if ($replace) {
+            $fresh=AgentVideoOptions::select($snapshot,$step,$changes['video_option']);
+        } else {
+            if (isset($old['_video_option'])) unset($fields['duration'],$fields['resolution']);
+            if(array_diff_key($changes,$fields))throw new \InvalidArgumentException('包含不可编辑的参数');
+            OpenSchema::validateRequest($changes,['type'=>'object','properties'=>$fields,'additionalProperties'=>false],true);
+            $fresh=$remove?$old:AgentVideoOptions::prepare($snapshot,$step['tool_code'],array_replace($old['inputs']??[],$changes),$old);
+        }
         foreach(['_attempts','_retry_of','_retry_source_version'] as $key)if(isset($old[$key]))$fresh[$key]=$old[$key];
-        Db::transaction(static function()use($tenant,$user,$id,$stepId,$hash,$fresh,$remove){
+        Db::transaction(static function()use($tenant,$user,$id,$stepId,$hash,$fresh,$remove,$replace){
             $run=self::lock($tenant,$user,$id);$step=self::step($run,$stepId);
             if(!hash_equals((string)$run['approval_hash'],$hash)||!self::actions($run,$step)['editable'])throw new \InvalidArgumentException('方案已变更，请刷新后编辑');
             if($remove&&AgentStore::owner('step',$tenant,$user)->where(['run_id'=>$id,'status'=>'proposed'])->count()<=1)throw new \InvalidArgumentException('最后一个步骤请使用“取消方案”');
             if($remove){$fresh['_removed']=true;}
             AgentStore::owner('step',$tenant,$user)->where('id',$stepId)->update(['prepared'=>AgentStore::encode($fresh),'status'=>$remove?'canceled':'proposed','step_key'=>hash('sha256',AgentStore::encode([$stepId,$fresh])),'update_time'=>time()]);
-            self::publish($run,$remove?'plan.step_removed':'plan.edited');
+            self::publish($run,$replace?'plan.video_requoted':($remove?'plan.step_removed':'plan.edited'));
         });
         return AgentExecutionService::detail($tenant,$user,$id);
     }
@@ -109,7 +159,13 @@ final class AgentPlanService
         }else{
             foreach(AgentStore::owner('event',$tenant,$user)->where(['run_id'=>$id,'event_type'=>'tool.started'])->column('payload') as $payload)if((int)(AgentStore::json($payload)['step_id']??0)===$stepId)throw new \InvalidArgumentException('此步骤已有提交记录，请先核对，不能重复提交');
         }
-        $fresh=AgentCapabilityCatalog::prepare($snapshot,$step['tool_code'],$old['inputs']??[]);
+        $inputs=$old['inputs']??[];
+        if (\app\common\service\agent\AgentPilot::creative(AgentStore::json($snapshot['preferences']))) {
+            CreativeProjectHistory::recheck($snapshot);
+            AgentSequenceService::assertTool($snapshot,$step['tool_code']);
+            $inputs=AgentSequenceService::bindInputs($snapshot,$step['tool_code'],$inputs);
+        }
+        $fresh=AgentVideoOptions::prepare($snapshot,$step['tool_code'],$inputs,$old);
         $fresh['_attempts']=array_merge($old['_attempts']??[],[['task_id'=>(int)$step['task_id'],'status'=>$step['status'],'result'=>AgentStore::json($step['result']),'prepared'=>array_diff_key($old,['_attempts'=>true]),'time'=>time()]]);
         $fresh['_retry_source_version']=$version;
         Db::transaction(static function()use($tenant,$user,$id,$stepId,$version,$fresh){
@@ -130,16 +186,18 @@ final class AgentPlanService
         if(!hash_equals(self::version($step),$version)||!self::actions($snapshot,$step)['checkable'])throw new \InvalidArgumentException('步骤状态已变更，请刷新');
         // Query an existing task only. Never recreate a lost supplier submission.
         $result=AgentCapabilityCatalog::query($snapshot,$step['tool_code'],(int)$step['task_id']);
-        $status=(string)($result['status']??'');$done=in_array($status,['success','completed','succeeded','partial_success'],true);$failed=in_array($status,['failed','error','canceled','cancelled'],true);
-        Db::transaction(static function()use($tenant,$user,$id,$stepId,$version,$result,$done,$failed){
+        $result=CreativeMediaEvidence::inspect($snapshot,$step,$result);
+        Db::transaction(static function()use($tenant,$user,$id,$stepId,$version,$result){
             $run=self::lock($tenant,$user,$id);$step=self::step($run,$stepId);
             if(!hash_equals(self::version($step),$version))return;
-            if($done)$result['_agent_artifact_ids']=AgentArtifactService::collect($run,$step,$result);
-            AgentStore::owner('step',$tenant,$user)->where('id',$stepId)->update(['status'=>$done?'success':($failed?'failed':'needs_review'),'result'=>AgentStore::encode($result),'error'=>$done?'':($failed?'原任务已确认失败':'原任务尚未确认完成，请稍后再核对'),'update_time'=>time()]);
+            $prepared=AgentStore::json($step['prepared']);
+            [$state,$error]=AgentToolDelivery::resolve($run,$step,$prepared,$result,true);
+            AgentStore::owner('step',$tenant,$user)->where('id',$stepId)->update(['status'=>$state,
+                'prepared'=>AgentStore::encode($prepared),'result'=>AgentStore::encode($result),'error'=>$error,'update_time'=>time()]);
             // Resume only polling/continuation through the original worker; no old approval authorizes a new submission.
             $pending=AgentStore::owner('step',$tenant,$user)->where(['run_id'=>$id,'status'=>'proposed'])->count();
             if($pending)self::publish($run,'plan.recovery_checked');
-            elseif($done||$failed){
+            elseif(in_array($state,['success','failed'],true)){
                 AgentStore::update($run,['phase'=>'tools','status'=>'waiting_tasks','lease_token'=>'','lease_until'=>0,'next_run_time'=>0]);
             }
             AgentStore::event($run,'task.checked',['step_id'=>$stepId]);

@@ -20,6 +20,7 @@ use ReflectionProperty;
 use ReflectionType;
 use ReflectionUnionType;
 use UnitEnum;
+use ReflectionMethod;
 
 use function array_column;
 use function array_flip;
@@ -58,6 +59,11 @@ use const PHP_INT_MAX;
 class Deserializer
 {
     use StaticConstructor;
+
+    /**
+     * The scalar types an array's single anyOf member can name, with the JSON Schema type the model was asked for.
+     */
+    protected const SCALAR_ITEM_TYPES = ['int' => 'integer', 'float' => 'number', 'bool' => 'boolean', 'string' => 'string'];
 
     public function __construct(protected string $discriminator = '__classname__')
     {
@@ -137,14 +143,14 @@ class Deserializer
             // property waits for it, since the constructor may assign that one too
             if ($property->isPromoted() && $property->class === $constructor?->class) {
                 $promotedArgs[ $propertyName ] = $value;
-            } elseif ($constructor !== null && $property->isReadOnly()) {
+            } elseif ($constructor instanceof ReflectionMethod && $property->isReadOnly()) {
                 $readonlyValues[] = [$property, $value];
             } else {
                 $property->setValue($instance, $value);
             }
         }
 
-        if ($constructor !== null) {
+        if ($constructor instanceof ReflectionMethod) {
             $constructor->invokeArgs($instance, $promotedArgs);
 
             foreach ($readonlyValues as [$property, $value]) {
@@ -163,6 +169,7 @@ class Deserializer
      * What the model left out gets its default, or null when it has none but can hold one.
      *
      * @param ReflectionProperty[] $properties
+     * @throws ReflectionException
      */
     protected function applyDefaults(object $instance, array $properties): void
     {
@@ -273,7 +280,6 @@ class Deserializer
     }
 
     /**
-     * @param 'integer'|'number'|'string'|'boolean' $type
      * @throws DeserializerException
      */
     protected function castScalar(mixed $value, string $type, ReflectionProperty $property): int|float|string|bool
@@ -314,7 +320,7 @@ class Deserializer
 
         $types = SchemaProperty::resolve($class, $property)->anyOf ?? [];
 
-        if ($types === [] || (count($types) === 1 && !class_exists($types[0]))) {
+        if ($types === [] || (count($types) === 1 && !class_exists($types[0]) && !isset(self::SCALAR_ITEM_TYPES[$types[0]]))) {
             return $value;
         }
 
@@ -329,8 +335,12 @@ class Deserializer
      * @param string[] $types
      * @throws DeserializerException|ReflectionException
      */
-    protected function deserializeItem(mixed $item, array $types, string $subject): object
+    protected function deserializeItem(mixed $item, array $types, string $subject): object|int|float|string|bool
     {
+        if (count($types) === 1 && isset(self::SCALAR_ITEM_TYPES[$types[0]])) {
+            return $this->castItem($item, $types[0], $subject);
+        }
+
         // class_exists() is true for an enum too
         if (count($types) === 1 && enum_exists($types[0])) {
             return $this->handleEnum($types[0], $item);
@@ -343,6 +353,19 @@ class Deserializer
         return count($types) === 1
             ? $this->deserializeObject($item, $types[0])
             : $this->deserializeObjectWithDiscriminator($item, $types);
+    }
+
+    /**
+     * @throws DeserializerException
+     */
+    protected function castItem(mixed $item, string $type, string $subject): int|float|string|bool
+    {
+        $jsonType = self::SCALAR_ITEM_TYPES[$type];
+
+        $value = ScalarCaster::cast($item, $jsonType) ?? throw $this->typeMismatch($subject, $jsonType, $item);
+
+        // A float property widens a whole number on assignment, but an array item has no declared type to do it
+        return $type === 'float' ? (float) $value : $value;
     }
 
     protected function typeMismatch(string $subject, string $type, mixed $value): DeserializerException
@@ -408,6 +431,7 @@ class Deserializer
 
     /**
      * @throws DeserializerException
+     * @throws Exception
      */
     protected function createDateTimeImmutable(mixed $value): DateTimeImmutable
     {
@@ -433,6 +457,7 @@ class Deserializer
     /**
      * @param class-string<UnitEnum> $typeName
      * @throws DeserializerException
+     * @throws ReflectionException
      */
     protected function handleEnum(string $typeName, mixed $value): UnitEnum
     {

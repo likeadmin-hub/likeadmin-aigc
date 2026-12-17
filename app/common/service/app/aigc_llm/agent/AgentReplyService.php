@@ -38,17 +38,27 @@ final class AgentReplyService
         if($text==='')return $before;
         return $before===''?$text:rtrim($before)."\n\n".$text;
     }
+    /** The leased writer persists the revision together with the exact text.
+     * A tool decision may retract a previously streamed preamble, including
+     * replacing it with an empty string. Text length is not an ordering key. */
+    public static function advance(array &$preferences): void
+    {
+        if (!empty($preferences['_guide_v2'])) {
+            $preferences['_reply_version']=1+(int)($preferences['_reply_version']??0);
+        }
+    }
     public static function publish(array $run,string $text,bool $complete=false): void
     {
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
         $preferences=AgentStore::json($current['preferences']);$rows=$preferences['_reply_stages'];
         $index=count($rows)-1;$rows[$index]['reply']=$text;$rows[$index]['streaming']=!$complete;
         $preferences['_reply_stages']=$rows;
+        self::advance($preferences);
         $reply=implode("\n\n",array_filter(array_column($rows,'reply'),static fn($s)=>$s!==''));
         AgentStore::update($run,['reply'=>$reply,'preferences'=>AgentStore::encode($preferences)]);
         AgentStore::event($run,'message.snapshot',['content'=>$reply]);
     }
-    public static function view(array $run,array $steps): array
+    public static function view(array $run,array $steps,array &$documents=[]): array
     {
         $rows=self::rows($run);
         $sequence=AgentSequenceService::state($run);
@@ -57,7 +67,10 @@ final class AgentReplyService
             &&!end($rows)['streaming']&&((int)end($rows)['step_floor']<(int)$sequence['step_floor']||(int)end($rows)['artifact_floor']<(int)$sequence['artifact_floor'])){
             $rows[]=['reply'=>'','step_floor'=>(int)$sequence['step_floor'],'artifact_floor'=>(int)$sequence['artifact_floor'],'streaming'=>true];
         }
-        $artifacts=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->field('id')->select()->toArray();
+        $artifacts=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where(['run_id'=>$run['id'],'session_id'=>$run['session_id']])->field('id,kind,step_id')->select()->toArray();
+        foreach ($artifacts as $row)
+            if ((int)$row['step_id']===0 && $row['kind']==='document') $documents[]=(int)$row['id'];
         $out=[];
         foreach($rows as $i=>$row){
             $next=$rows[$i+1]??[];

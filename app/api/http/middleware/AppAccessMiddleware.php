@@ -54,6 +54,8 @@ class AppAccessMiddleware
         if ($method === 'POST' && $route === 'app.aigc_video.task/refresh') return true;
         if ($method !== 'GET') return false;
         if (in_array($route, [
+            'app.aigc_ppt.project/detail', 'app.aigc_ppt.project/lists', 'app.aigc_ppt.project/events',
+            'app.aigc_ppt.document/history', 'app.aigc_ppt.asset/image',
             'app.aigc_short_drama.generation/detail', 'app.aigc_short_drama.generation/lists',
             'app.aigc_music.task/query', 'app.aigc_copywriting.task/events',
             'app.aigc_llm.agent/detail', 'app.aigc_llm.agent/events',

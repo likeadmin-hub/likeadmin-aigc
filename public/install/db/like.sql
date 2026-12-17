@@ -12968,13 +12968,9 @@ WHERE NOT EXISTS (SELECT 1 FROM `la_tenant_system_menu` m WHERE m.app_code='open
 
 -- BEGIN home Agent registry bootstrap (generated from app manifest)
 -- Add missing declarations only; retain tenant-owned lifecycle and configuration.
-UPDATE `la_app` SET current_version='1.2.1',description='支持自然对话、创作方案、图片视频生成和文档导出的通用创作助手。' WHERE code='aigc_llm' AND current_version IN ('1.1.4','1.1.9','1.2.0');
-UPDATE `la_tenant_app` SET version='1.2.1' WHERE app_code='aigc_llm' AND version IN ('1.1.4','1.1.9','1.2.0');
-INSERT IGNORE INTO `la_app_version` (`app_code`,`version`,`require_core`,`package_path`,`manifest_json`,`changelog`,`status`,`create_time`) VALUES ('aigc_llm','1.2.1','>=1.0.0','local','{"code":"aigc_llm","name":"AIGC对话","version":"1.2.1","require_core":">=1.0.0","description":"支持自然对话、创作方案、图片视频生成和文档导出的通用创作助手。","changelog":"1. 首页新增通用创作助手，支持自然对话、创作方案、图片、视频、文档、音乐、试衣和文字配音。\\n2. 新增技能配置与技能收藏，支持自定义提示词、展示素材和直接启停。\\n3. 支持上传文档及音视频理解，并按需确认语音转写。\\n4. 完善分阶段回复、话题隔离、连续创作、断线重连和刷新恢复，直接生成无需填写预算。\\n5. 新增跨会话作品库，支持预览、下载、收藏和继续创作，删除与恢复同步到关联素材。","icon":"resource/image/common/menu_generator.png","category":"aigc","cover":"","is_builtin":1,"expire_policy":"allow","sort":880,"frontends":["tenant","pc","uniapp"],"api_prefix":"/app/aigc_llm","platform_menus":"menus/platform.json","menus":"menus/tenant.json","permissions":"permissions/tenant.json","migrations":"migrations","frontend_entries":[{"terminal":"tenant","entry_key":"aigc_llm_admin","name":"AIGC对话","path":"/app/aigc_llm","icon":"el-icon-ChatDotRound","sort":100,"status":1},{"terminal":"pc","entry_key":"aigc_llm","name":"AIGC对话","path":"/app/aigc_llm","icon":"resource/image/common/menu_generator.png","sort":100,"status":1},{"terminal":"uniapp","entry_key":"aigc_llm","name":"AIGC对话","path":"/apps/aigc_llm/pages/index/index","icon":"resource/image/common/menu_generator.png","sort":100,"status":1,"meta":{"pages":[{"name":"对话首页","path":"/apps/aigc_llm/pages/index/index"}]}}]}','1. 首页新增通用创作助手，支持自然对话、创作方案、图片、视频、文档、音乐、试衣和文字配音。
-2. 新增技能配置与技能收藏，支持自定义提示词、展示素材和直接启停。
-3. 支持上传文档及音视频理解，并按需确认语音转写。
-4. 完善分阶段回复、话题隔离、连续创作、断线重连和刷新恢复，直接生成无需填写预算。
-5. 新增跨会话作品库，支持预览、下载、收藏和继续创作，删除与恢复同步到关联素材。',1,UNIX_TIMESTAMP());
+UPDATE `la_app` SET current_version='1.2.5',description='支持自然对话、创作方案、图片视频生成和文档导出的通用创作助手。' WHERE code='aigc_llm' AND current_version IN ('1.1.4','1.1.9','1.2.0');
+UPDATE `la_tenant_app` SET version='1.2.5' WHERE app_code='aigc_llm' AND version IN ('1.1.4','1.1.9','1.2.0');
+INSERT IGNORE INTO `la_app_version` (`app_code`,`version`,`require_core`,`package_path`,`manifest_json`,`changelog`,`status`,`create_time`) VALUES ('aigc_llm','1.2.5','>=1.0.0','local','{"code":"aigc_llm","name":"AIGC对话","version":"1.2.5","require_core":">=1.0.0","description":"支持自然对话、创作方案、图片视频生成和文档导出的通用创作助手。","changelog":"支持在 PC 首页会话中准备 PPT 方案、确认创作和找回原作品。","icon":"https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png","category":"aigc","cover":"","is_builtin":1,"expire_policy":"allow","sort":880,"frontends":["tenant","pc","uniapp"],"api_prefix":"/app/aigc_llm","platform_menus":"menus/platform.json","menus":"menus/tenant.json","permissions":"permissions/tenant.json","migrations":"migrations","frontend_entries":[{"terminal":"tenant","entry_key":"aigc_llm_admin","name":"AIGC对话","path":"/app/aigc_llm","icon":"el-icon-ChatDotRound","sort":100,"status":1},{"terminal":"pc","entry_key":"aigc_llm","name":"AIGC对话","path":"/app/aigc_llm","icon":"https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png","sort":100,"status":1},{"terminal":"uniapp","entry_key":"aigc_llm","name":"AIGC对话","path":"/apps/aigc_llm/pages/index/index","icon":"https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png","sort":100,"status":1,"meta":{"pages":[{"name":"对话首页","path":"/apps/aigc_llm/pages/index/index"}]}}]}','支持在 PC 首页会话中准备 PPT 方案、确认创作和找回原作品。',1,UNIX_TIMESTAMP());
 INSERT IGNORE INTO `la_app_frontend_entry` (`app_code`,`terminal`,`entry_key`,`name`,`path`,`icon`,`sort`,`status`,`meta`,`create_time`,`update_time`) VALUES ('aigc_llm','tenant','aigc_llm_admin','AIGC对话','/app/aigc_llm','el-icon-ChatDotRound',100,1,'[]',UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
 INSERT IGNORE INTO `la_app_frontend_entry` (`app_code`,`terminal`,`entry_key`,`name`,`path`,`icon`,`sort`,`status`,`meta`,`create_time`,`update_time`) VALUES ('aigc_llm','pc','aigc_llm','AIGC对话','/app/aigc_llm','https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png',100,1,'[]',UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
 INSERT IGNORE INTO `la_app_frontend_entry` (`app_code`,`terminal`,`entry_key`,`name`,`path`,`icon`,`sort`,`status`,`meta`,`create_time`,`update_time`) VALUES ('aigc_llm','uniapp','aigc_llm','AIGC对话','/apps/aigc_llm/pages/index/index','https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/d/menu_generator.png',100,1,'{"pages":[{"name":"对话首页","path":"/apps/aigc_llm/pages/index/index"}]}',UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
@@ -12997,18 +12993,31 @@ INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_
 INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.config/detail','GET','aigc_llm:config:detail:platform','platform_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
 INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.config/setup','POST','aigc_llm:config:setup:platform','platform_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
 INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.tenant/stat','GET','aigc_llm:tenant_usage:platform','platform_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/config','GET','aigc_llm:agent:config:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/detail','GET','aigc_llm:agent:detail:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/stream','POST','aigc_llm:agent:stream:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/events','GET','aigc_llm:agent:events:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/runs','GET','aigc_llm:agent:runs:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/artifacts','GET','aigc_llm:agent:artifacts:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/preferences','POST','aigc_llm:agent:preferences:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/submit','POST','aigc_llm:agent:submit:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/confirm','POST','aigc_llm:agent:confirm:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/stop','POST','aigc_llm:agent:stop:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/favorite','POST','aigc_llm:agent:favorite:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
-INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES ('aigc_llm','app.aigc_llm.agent/upload','POST','aigc_llm:agent:upload:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
+INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES
+('aigc_llm','app.aigc_llm.agent/config','GET','aigc_llm:agent:config:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/detail','GET','aigc_llm:agent:detail:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/stream','POST','aigc_llm:agent:stream:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/events','GET','aigc_llm:agent:events:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/runs','GET','aigc_llm:agent:runs:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/artifacts','GET','aigc_llm:agent:artifacts:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/preferences','POST','aigc_llm:agent:preferences:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/submit','POST','aigc_llm:agent:submit:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/guide','POST','aigc_llm:agent:guide:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/taskCommand','POST','aigc_llm:agent:taskCommand:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/confirm','POST','aigc_llm:agent:confirm:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/stop','POST','aigc_llm:agent:stop:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/favorite','POST','aigc_llm:agent:favorite:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/upload','POST','aigc_llm:agent:upload:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/subjects','GET','aigc_llm:agent:subjects:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/planEditor','GET','aigc_llm:agent:planEditor:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/editPlan','POST','aigc_llm:agent:editPlan:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/retryStep','POST','aigc_llm:agent:retryStep:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/checkStep','POST','aigc_llm:agent:checkStep:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/resumeReading','POST','aigc_llm:agent:resumeReading:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/sessions','GET','aigc_llm:agent:sessions:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/messages','GET','aigc_llm:agent:messages:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/renameSession','POST','aigc_llm:agent:renameSession:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/deleteSession','POST','aigc_llm:agent:deleteSession:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
 -- Canvas template catalog: directly after Skills (descending menu sort).
 INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,icon,sort,perms,paths,component,selected,params,is_cache,is_show,is_disable,app_code,source,source_menu_key,is_core,create_time,update_time)
 SELECT parent.tenant_id,parent.id,'C','模板管理','',35,'app.aigc_canvas.template/detail','template','apps/aigc_canvas/template','','',0,1,0,'aigc_canvas','app','aigc_canvas_template',0,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()
@@ -15165,3 +15174,108 @@ INSERT IGNORE INTO `la_app_api`
   ('aigc_music_cover','app.aigc_music_cover.voice/lists','GET','aigc_music_cover:voice:lists:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
   ('aigc_music_cover','app.aigc_music_cover.voice/save','POST','aigc_music_cover:voice:save:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
   ('aigc_music_cover','app.aigc_music_cover.voice/remove','POST','aigc_music_cover:voice:remove:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
+
+-- AI 幻灯片
+CREATE TABLE IF NOT EXISTS `la_aigc_ppt_config` (
+ tenant_id int unsigned NOT NULL, status tinyint unsigned NOT NULL DEFAULT 1, max_pages int unsigned NOT NULL DEFAULT 50,
+ PRIMARY KEY(tenant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `la_aigc_ppt_policy` (
+ tenant_id int unsigned NOT NULL, version int unsigned NOT NULL, admin_id int unsigned NOT NULL,
+ settings mediumtext NOT NULL, create_time int unsigned NOT NULL, PRIMARY KEY(tenant_id,version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `la_aigc_ppt_book` (
+ id bigint unsigned NOT NULL AUTO_INCREMENT, tenant_id int unsigned NOT NULL, user_id int unsigned NOT NULL,
+ request_key varchar(88) NOT NULL, fingerprint char(64) NOT NULL, title varchar(180) NOT NULL, revision int unsigned NOT NULL DEFAULT 0,
+ document longtext NOT NULL, brief mediumtext NOT NULL, active_run bigint unsigned NOT NULL DEFAULT 0, page_count int unsigned NOT NULL DEFAULT 0,
+ create_time int unsigned NOT NULL, update_time int unsigned NOT NULL, delete_time int unsigned NOT NULL DEFAULT 0,
+ PRIMARY KEY(id), UNIQUE KEY owner_key(tenant_id,user_id,request_key), KEY owner_recent(tenant_id,user_id,delete_time,update_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `la_aigc_ppt_run` (
+ id bigint unsigned NOT NULL AUTO_INCREMENT, tenant_id int unsigned NOT NULL, user_id int unsigned NOT NULL, project_id bigint unsigned NOT NULL,
+ state varchar(30) NOT NULL, step int unsigned NOT NULL DEFAULT 0, base_revision int unsigned NOT NULL,
+ policy mediumtext NOT NULL, context longtext NOT NULL, events mediumtext NOT NULL, error varchar(255) NOT NULL DEFAULT '',
+ create_time int unsigned NOT NULL, update_time int unsigned NOT NULL,
+ PRIMARY KEY(id), KEY project_runs(tenant_id,user_id,project_id,id), KEY admin_runs(tenant_id,state,create_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `la_aigc_ppt_change` (
+ id bigint unsigned NOT NULL AUTO_INCREMENT, tenant_id int unsigned NOT NULL, user_id int unsigned NOT NULL,
+ project_id bigint unsigned NOT NULL, command_id varchar(100) NOT NULL, fingerprint char(64) NOT NULL,
+ revision int unsigned NOT NULL, action varchar(40) NOT NULL, document longtext NULL, create_time int unsigned NOT NULL,
+ PRIMARY KEY(id), UNIQUE KEY project_command(project_id,command_id), KEY history(tenant_id,user_id,project_id,revision)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `la_aigc_ppt_asset` (
+ id bigint unsigned NOT NULL AUTO_INCREMENT, tenant_id int unsigned NOT NULL, user_id int unsigned NOT NULL, kind varchar(24) NOT NULL,
+ name varchar(180) NOT NULL, data mediumtext NOT NULL, create_time int unsigned NOT NULL,
+ PRIMARY KEY(id), KEY owner_assets(tenant_id,user_id,kind)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO `la_app` (`code`,`name`,`icon`,`description`,`category`,`cover`,`client_tags`,`install_count`,`view_count`,`is_builtin`,`sort`,`current_version`,`status`,`expire_policy`,`install_time`,`update_time`) VALUES
+('aigc_ppt','AI 幻灯片','resource/image/common/menu_generator.png','Agent 创作工具，支持生成、导入、编辑和导出 PowerPoint 演示文稿。','aigc','','platform,tenant,pc',0,0,1,879,'2.0.0','installed','allow',1796860800,1796860800);
+INSERT IGNORE INTO `la_app_version` (`app_code`,`version`,`require_core`,`package_path`,`manifest_json`,`changelog`,`status`,`create_time`) VALUES
+('aigc_ppt','2.0.0','>=1.0.0','local','{"code":"aigc_ppt","name":"AI 幻灯片","version":"2.0.0","require_core":">=1.0.0","description":"Agent 创作工具，支持生成、导入、编辑和导出 PowerPoint 演示文稿。","changelog":"统一创作入口，按环节配置模型，支持对象编辑和文稿版本。","icon":"resource/image/common/menu_generator.png","category":"aigc","cover":"","is_builtin":1,"expire_policy":"allow","sort":879,"frontends":["platform","tenant","pc"],"api_prefix":"/app/aigc_ppt","migrations":"migrations","frontend_entries":[{"terminal":"tenant","entry_key":"aigc_ppt_tenant","name":"AI 幻灯片","path":"/admin/aigc-ppt/detail","icon":"el-icon-Document","sort":94,"status":1},{"terminal":"platform","entry_key":"aigc_ppt_platform","name":"AI 幻灯片","path":"/platform/aigc-ppt/detail","icon":"el-icon-Document","sort":94,"status":1},{"terminal":"pc","entry_key":"aigc_ppt","name":"AI 幻灯片","path":"/app/aigc_ppt","icon":"resource/image/common/menu_generator.png","sort":94,"status":1}],"menus":"menus/tenant.json","platform_menus":"menus/platform.json","permissions":"permissions/tenant.json"}','统一创作入口，按环节配置模型，支持对象编辑和文稿版本。',1,UNIX_TIMESTAMP());
+INSERT IGNORE INTO `la_app_frontend_entry` (`app_code`,`terminal`,`entry_key`,`name`,`path`,`icon`,`sort`,`status`,`meta`,`update_time`) VALUES
+('aigc_ppt','tenant','aigc_ppt_tenant','AI 幻灯片','/admin/aigc-ppt/detail','el-icon-Document',94,1,'{}',UNIX_TIMESTAMP()),
+('aigc_ppt','platform','aigc_ppt_platform','AI 幻灯片','/platform/aigc-ppt/detail','el-icon-Document',94,1,'{}',UNIX_TIMESTAMP()),
+('aigc_ppt','pc','aigc_ppt','AI 幻灯片','/app/aigc_ppt','resource/image/common/menu_generator.png',94,1,'{}',UNIX_TIMESTAMP());
+INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_key`,`scene`,`need_login`,`need_role_permission`,`status`,`create_time`,`update_time`) VALUES
+('aigc_ppt','app.aigc_ppt.config/detail','GET','aigc_ppt:config:detail','user',0,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.asset/upload','POST','aigc_ppt:asset:upload','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.asset/image','GET','aigc_ppt:asset:image','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.asset/references','GET','aigc_ppt:asset:references','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.project/create','POST','aigc_ppt:project:create','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.project/detail','GET','aigc_ppt:project:detail','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.project/lists','GET','aigc_ppt:project:lists','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.project/events','GET','aigc_ppt:project:events','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.project/manage','POST','aigc_ppt:project:manage','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.run/estimate','POST','aigc_ppt:run:estimate','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.run/command','POST','aigc_ppt:run:command','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.document/commit','POST','aigc_ppt:document:commit','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.document/history','GET','aigc_ppt:document:history','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.file/export','POST','aigc_ppt:file:export','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/detail','GET','aigc_ppt:manage:detail','platform_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/models','GET','aigc_ppt:manage:models','platform_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/preview','POST','aigc_ppt:manage:preview','platform_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/setup','POST','aigc_ppt:manage:setup','platform_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/lists','GET','aigc_ppt:manage:lists','platform_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/record','GET','aigc_ppt:manage:record','platform_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/detail','GET','aigc_ppt:manage:detail','tenant_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/models','GET','aigc_ppt:manage:models','tenant_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/preview','POST','aigc_ppt:manage:preview','tenant_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/setup','POST','aigc_ppt:manage:setup','tenant_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/lists','GET','aigc_ppt:manage:lists','tenant_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_ppt','app.aigc_ppt.manage/record','GET','aigc_ppt:manage:record','tenant_admin',1,1,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
+INSERT IGNORE INTO `la_tenant_app` (`tenant_id`,`app_code`,`version`,`buy_status`,`shelf_status`,`enable_status`,`expire_time`,`create_time`,`update_time`)
+SELECT `id`,'aigc_ppt','2.0.0','paid','on','enabled',0,1796860800,1796860800 FROM `la_tenant`;
+INSERT INTO `la_system_menu` (pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT 0,'M','AI 幻灯片','94','el-icon-Document','','aigc-ppt','','aigc_ppt_platform','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform' AND app_code='aigc_ppt');
+INSERT INTO `la_system_menu` (pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT (SELECT id FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform' AND app_code='aigc_ppt' LIMIT 1),'C','创作配置','20','','app.aigc_ppt.manage/detail','detail','apps/aigc_ppt/detail','aigc_ppt_platform_detail','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_detail' AND app_code='aigc_ppt');
+INSERT INTO `la_system_menu` (pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT (SELECT id FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_detail' AND app_code='aigc_ppt' LIMIT 1),'A','保存配置','10','','app.aigc_ppt.manage/setup','','','aigc_ppt_platform_setup','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_setup' AND app_code='aigc_ppt');
+INSERT INTO `la_system_menu` (pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT (SELECT id FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_detail' AND app_code='aigc_ppt' LIMIT 1),'A','查看模型','10','','app.aigc_ppt.manage/models','','','aigc_ppt_platform_models','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_models' AND app_code='aigc_ppt');
+INSERT INTO `la_system_menu` (pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT (SELECT id FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_detail' AND app_code='aigc_ppt' LIMIT 1),'A','费用试算','10','','app.aigc_ppt.manage/preview','','','aigc_ppt_platform_preview','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_preview' AND app_code='aigc_ppt');
+INSERT INTO `la_system_menu` (pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT (SELECT id FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform' AND app_code='aigc_ppt' LIMIT 1),'C','创作记录','10','','app.aigc_ppt.manage/lists','lists','apps/aigc_ppt/lists','aigc_ppt_platform_lists','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_lists' AND app_code='aigc_ppt');
+INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT t.id,0,'M','AI 幻灯片','94','el-icon-Document','','aigc-ppt','','aigc_ppt_tenant','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM `la_tenant` t WHERE NOT EXISTS (SELECT 1 FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant' AND tenant_id=t.id AND app_code='aigc_ppt');
+INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT t.id,(SELECT id FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant' AND tenant_id=t.id AND app_code='aigc_ppt' LIMIT 1),'C','创作配置','20','','app.aigc_ppt.manage/detail','detail','apps/aigc_ppt/detail','aigc_ppt_tenant_detail','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM `la_tenant` t WHERE NOT EXISTS (SELECT 1 FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_detail' AND tenant_id=t.id AND app_code='aigc_ppt');
+INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT t.id,(SELECT id FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_detail' AND tenant_id=t.id AND app_code='aigc_ppt' LIMIT 1),'A','保存配置','10','','app.aigc_ppt.manage/setup','','','aigc_ppt_tenant_setup','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM `la_tenant` t WHERE NOT EXISTS (SELECT 1 FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_setup' AND tenant_id=t.id AND app_code='aigc_ppt');
+INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT t.id,(SELECT id FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_detail' AND tenant_id=t.id AND app_code='aigc_ppt' LIMIT 1),'A','查看模型','10','','app.aigc_ppt.manage/models','','','aigc_ppt_tenant_models','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM `la_tenant` t WHERE NOT EXISTS (SELECT 1 FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_models' AND tenant_id=t.id AND app_code='aigc_ppt');
+INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT t.id,(SELECT id FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_detail' AND tenant_id=t.id AND app_code='aigc_ppt' LIMIT 1),'A','费用试算','10','','app.aigc_ppt.manage/preview','','','aigc_ppt_tenant_preview','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM `la_tenant` t WHERE NOT EXISTS (SELECT 1 FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_preview' AND tenant_id=t.id AND app_code='aigc_ppt');
+INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT t.id,(SELECT id FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant' AND tenant_id=t.id AND app_code='aigc_ppt' LIMIT 1),'C','创作记录','10','','app.aigc_ppt.manage/lists','lists','apps/aigc_ppt/lists','aigc_ppt_tenant_lists','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM `la_tenant` t WHERE NOT EXISTS (SELECT 1 FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_lists' AND tenant_id=t.id AND app_code='aigc_ppt');
+INSERT INTO `la_system_menu` (pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT (SELECT id FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_lists' AND app_code='aigc_ppt' LIMIT 1),'A','查看详情','10','','app.aigc_ppt.manage/record','','','aigc_ppt_platform_record','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM `la_system_menu` WHERE source_menu_key='aigc_ppt_platform_record' AND app_code='aigc_ppt');
+INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,sort,icon,perms,paths,component,source_menu_key,source,app_code,is_core,is_show,create_time,update_time) SELECT t.id,(SELECT id FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_lists' AND tenant_id=t.id AND app_code='aigc_ppt' LIMIT 1),'A','查看详情','10','','app.aigc_ppt.manage/record','','','aigc_ppt_tenant_record','app','aigc_ppt',0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP() FROM `la_tenant` t WHERE NOT EXISTS (SELECT 1 FROM `la_tenant_system_menu` WHERE source_menu_key='aigc_ppt_tenant_record' AND tenant_id=t.id AND app_code='aigc_ppt');
+
+-- Agent tool inventory uses the existing config read permission.
+UPDATE `la_system_menu` SET sort=50 WHERE app_code='aigc_llm' AND source='app' AND source_menu_key='aigc_llm_platform_config' AND sort=0;
+INSERT INTO `la_system_menu` (pid,type,name,icon,sort,perms,paths,component,selected,params,is_cache,is_show,is_disable,app_code,source,source_menu_key,is_core,create_time,update_time)
+SELECT parent.id,'C','工具管理','el-icon-Grid',30,'app.aigc_llm.config/detail','tools','apps/aigc_llm/tools','','',0,1,0,'aigc_llm','app','aigc_llm_platform_tools',0,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()
+FROM `la_system_menu` parent
+WHERE parent.app_code='aigc_llm' AND parent.source='app' AND parent.source_menu_key='aigc_llm_platform'
+AND NOT EXISTS (SELECT 1 FROM `la_system_menu` existing WHERE existing.app_code='aigc_llm' AND existing.source_menu_key='aigc_llm_platform_tools');
+INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,icon,sort,perms,paths,component,selected,params,is_cache,is_show,is_disable,app_code,source,source_menu_key,is_core,create_time,update_time)
+SELECT parent.tenant_id,parent.id,'C','工具管理','el-icon-Grid',30,'app.aigc_llm.config/detail','tools','apps/aigc_llm/tools','','',0,1,0,'aigc_llm','app','aigc_llm_tools',0,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()
+FROM `la_tenant_system_menu` parent
+WHERE parent.app_code='aigc_llm' AND parent.source='app' AND parent.source_menu_key='aigc_llm'
+AND NOT EXISTS (SELECT 1 FROM `la_tenant_system_menu` existing WHERE existing.tenant_id=parent.tenant_id AND existing.app_code='aigc_llm' AND existing.source_menu_key='aigc_llm_tools');

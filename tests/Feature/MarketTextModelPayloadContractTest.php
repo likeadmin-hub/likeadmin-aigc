@@ -8,6 +8,31 @@ use ReflectionMethod;
 
 class MarketTextModelPayloadContractTest extends TestCase
 {
+    public function testK3EffortOnlyForBoundedAgentProposals(): void
+    {
+        $method = new ReflectionMethod(MarketTextModelRuntimeService::class, 'proposalParams');
+        $model = ['model_code' => 'kimi-k3', 'protocol' => 'openai_chat'];
+        $request = ['source_app_code' => 'aigc_llm', '_short_agent_proposal' => true,
+            '_agent_tool_history' => true, 'enable_thinking' => false];
+        $params = ['stream_options' => ['include_usage' => true], 'enable_thinking' => false];
+        $adapted = $method->invoke(null, $model, $request, $params);
+        self::assertSame(['stream_options' => $params['stream_options'], 'reasoning_effort' => 'low'], $adapted);
+        foreach (['_agent_tool_history', '_short_agent_proposal', 'source_app_code', 'enable_thinking'] as $key) {
+            $ordinary = $request;
+            unset($ordinary[$key]);
+            self::assertSame($params, $method->invoke(null, $model, $ordinary, $params));
+        }
+        self::assertSame($params, $method->invoke(null, ['model_code'=>'other'] + $model, $request, $params));
+        self::assertSame($params, $method->invoke(null, ['protocol'=>'anthropic_messages'] + $model, $request, $params));
+        self::assertSame('high', $method->invoke(null, $model, $request, ['reasoning_effort'=>'high'])['reasoning_effort']);
+        $transport = new ReflectionMethod(MarketTextModelRuntimeService::class, 'transportPayload');
+        $body = $transport->invoke(null, 'openai_chat', $model, [['role'=>'user','content'=>'test']], 'system',
+            1024, $adapted, ['include_market_context'=>false]);
+        self::assertSame('low', $body['reasoning_effort']);
+        self::assertArrayNotHasKey('enable_thinking', $body);
+        self::assertArrayNotHasKey('_short_agent_proposal', $body);
+    }
+
     public function testFirstTextRequestKeepsLocalBillingFieldsOffEveryNativeProtocol(): void
     {
         $initial = new ReflectionMethod(MarketTextModelRuntimeService::class, 'initialTransportOptions');

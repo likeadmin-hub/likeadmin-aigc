@@ -168,7 +168,7 @@ class MarketTextModelRuntimeService
      * @param array<string, mixed> $params content, system_prompt, model_selection, action_code
      * @return array<string, mixed>
      */
-    public static function generate(int $tenantId, int $userId, array $params, ?callable $onEvent = null, bool $tenantAdminConsumption = false, ?array $operatorCapabilityProbe = null, ?TextModelExecutionPolicy $executionPolicy = null): array
+    public static function generate(int $tenantId, int $userId, array $params, ?callable $onEvent = null, bool $tenantAdminConsumption = false, ?array $operatorCapabilityProbe = null, ?TextModelExecutionPolicy $executionPolicy = null, ?callable $beforeReconnect = null, ?callable $beforeAdmission = null): array
     {
         // Server-only argument for tenant-admin authoring tools; never read from params.
         if ($tenantAdminConsumption && ($tenantId <= 0 || $userId !== 0)) throw new Exception('租户后台调用身份无效');
@@ -208,6 +208,11 @@ class MarketTextModelRuntimeService
         $modelConfig = self::modelConfig($params);
         $maxTokens = self::resolveMaxTokens($model, $modelConfig, !empty($params['_use_provider_output_budget']));
         $generationParams = self::generationParams($model, $modelConfig);
+        $generationParams = self::proposalParams($model, $params, $generationParams);
+        if (!empty($params['_strict_output_budget']) && in_array($params['source_app_code'] ?? '', ['aigc_ppt','aigc_llm'], true)) {
+            // Keep the explicit application output ceiling authoritative over market metadata aliases.
+            $generationParams = array_diff_key($generationParams, self::OUTPUT_TOKEN_PARAMS);
+        }
         if($executionPolicy!==null)$generationParams=$executionPolicy->generationParams($model,$generationParams);
         // Neuron's canonical history does not carry signed thinking blocks.
         // Do not enable a mode whose tool continuation we cannot faithfully replay.
@@ -216,7 +221,13 @@ class MarketTextModelRuntimeService
         }
         if (!empty($params['_agent_tool_history']) && self::protocolForModel($model) === 'openai_responses') {
             $generationParams['store'] = false;
-            $generationParams['include'] = ['reasoning.encrypted_content'];
+            if ($onEvent instanceof ModelToolObserver && $onEvent->isTerminalDecision()) {
+                unset($generationParams['include']);
+                // The decoder can authorize exactly one completed action.
+                if (!empty($params['tools'])) $generationParams['parallel_tool_calls']=false;
+            } else {
+                $generationParams['include'] = ['reasoning.encrypted_content'];
+            }
             unset($generationParams['previous_response_id'], $generationParams['conversation']);
         }
         // Agent runtimes may supply OpenAI-compatible function schemas. These
@@ -248,13 +259,21 @@ class MarketTextModelRuntimeService
                 ? array_diff_key($generationParams, self::OUTPUT_TOKEN_PARAMS)
                 : $generationParams + ['max_tokens' => $maxTokens],
         ];
+        // A random local correlation ID only. No prompts, provider
+        // credentials or recovery payloads enter the task summary.
+        if ($homeAgent && $appCode==='aigc_llm' && $action==='agent_chat'
+            && is_string($params['_agent_decision_id'] ?? null)
+            && preg_match('/^[a-f0-9]{32}$/D', $params['_agent_decision_id'])) {
+            $requestSummary['agent_decision_id'] = $params['_agent_decision_id'];
+        }
         if ($homeAgent && is_array($params['_agent_reading_source'] ?? null)) {
             $requestSummary['agent_reading_source'] = array_intersect_key($params['_agent_reading_source'], array_flip(['file_id','offset','end','unit','text_offset']));
         }
         // Token SKU amounts must come from the upstream usage record. Showing a
         // locally guessed total or reserving max_tokens makes the price wrong.
         $reserve = self::quote($model, 0, 0);
-        $context = self::createConsumption($tenantId, $userId, $model, $action, $requestSummary, $reserve, (int)($params['parent_app_task_id'] ?? 0), $appCode, $businessTable, $businessId);
+        if ($beforeAdmission!==null && !$homeAgent) throw new \LogicException('Unexpected text admission callback');
+        $context = self::createConsumption($tenantId, $userId, $model, $action, $requestSummary, $reserve, (int)($params['parent_app_task_id'] ?? 0), $appCode, $businessTable, $businessId, $beforeAdmission);
         $openTextCall = \app\common\service\open_platform\OpenCallContext::id() !== '';
         $result = null;
         $usage = [];
@@ -268,6 +287,8 @@ class MarketTextModelRuntimeService
             self::event((int)$context['consumption']['id'], 'submit', 'running', ['model_code' => $model['model_code']]);
             $compatibilityAttempts = 0;
             $transportOptions = self::initialTransportOptions($model,$params,$tenantAdminConsumption,$operatorCapabilityProbe!==null);
+            $ownsRecovery = $homeAgent && $beforeReconnect !== null && !$openTextCall && $executionPolicy === null;
+            if ($ownsRecovery) $transportOptions['protect_agent_dispatch'] = true;
             while (true) {
                 try {
                     $result = self::request($model, $messages, (string)($params['system_prompt'] ?? ''), $maxTokens, $generationParams, $onEvent, $requestTimeout, $transportOptions);
@@ -307,6 +328,16 @@ class MarketTextModelRuntimeService
                     break;
                 } catch (\Throwable $initialError) {
                     if ($initialError instanceof TextSettlementPending) throw $initialError;
+                    // Only the worker can opt in, and only before any request
+                    // bytes went out. Never leave this receipt or switch model.
+                    if ($ownsRecovery) {
+                        if ($result !== null || !MarketTextFailurePolicy::canReconnect($initialError, $compatibilityAttempts)) throw $initialError;
+                        usleep(250000);
+                        if (!$beforeReconnect()) throw $initialError;
+                        ++$compatibilityAttempts;
+                        self::event((int)$context['consumption']['id'], 'retry', 'running', ['reason'=>'transport_not_sent']);
+                        continue;
+                    }
                     if ($initialError instanceof MarketTextModelProviderException && ($initialError->partialResult !== null || $initialError->gatewayRefunded)) throw $initialError;
                     if ($openTextCall || !empty($params['_agent_tool_history']) || !empty($params['_disable_compatibility_retry'])) throw $initialError;
                     $retry = self::compatibleGenerationParams($initialError->getMessage(), $generationParams);
@@ -772,9 +803,12 @@ class MarketTextModelRuntimeService
     }
 
     /** @return array{app_task: AiAppTask, consumption: AiConsumptionLog} */
-    private static function createConsumption(int $tenantId, int $userId, array $model, string $action, array $summary, array $reserve, int $parentTaskId, string $appCode, string $businessTable, int $businessId): array
+    private static function createConsumption(int $tenantId, int $userId, array $model, string $action, array $summary, array $reserve, int $parentTaskId, string $appCode, string $businessTable, int $businessId, ?callable $beforeAdmission = null): array
     {
-        return Db::transaction(function () use ($tenantId, $userId, $model, $action, $summary, $reserve, $parentTaskId, $appCode, $businessTable, $businessId) {
+        return Db::transaction(function () use ($tenantId, $userId, $model, $action, $summary, $reserve, $parentTaskId, $appCode, $businessTable, $businessId, $beforeAdmission) {
+            // Server-owned only. Serialize late corrections with the creation
+            // of the first receipt. No transport or provider work under lock.
+            if ($beforeAdmission!==null) $beforeAdmission($businessId);
             $now = time();
             $appTask = $parentTaskId > 0 ? AiAppTask::lock(true)->findOrEmpty($parentTaskId) : AiAppTask::create([
                 'task_no' => self::no('AT'), 'tenant_id' => $tenantId, 'user_id' => $userId, 'app_code' => $appCode,
@@ -898,7 +932,9 @@ class MarketTextModelRuntimeService
             throw new Exception('请输入文本内容');
         }
         $payload=self::transportPayload($protocol,$model,$messages,$system,$maxTokens,$generationParams,$transportOptions);
-        return self::curl($base . $path, $key, $payload, $onEvent, $sslVerify, $requestTimeout, $protocol === 'openai_responses' && !empty($transportOptions['require_native_responses']));
+        return self::curl($base . $path, $key, $payload, $onEvent, $sslVerify, $requestTimeout,
+            $protocol === 'openai_responses' && !empty($transportOptions['require_native_responses']),
+            !empty($transportOptions['protect_agent_dispatch']));
     }
 
     private static function initialTransportOptions(array $model,array $params,bool $tenantAdminConsumption,bool $operatorCapabilityProbe=false): array
@@ -938,7 +974,7 @@ class MarketTextModelRuntimeService
             return array_merge([
                 'model' => $model['model_code'],
                 'instructions' => $system,
-                'input' => ResponsesMessagesAdapter::input($messages),
+                'input' => ResponsesMessagesAdapter::input($messages, (array)($options['text']['format'] ?? [])),
             ], $outputLimit, $options);
         }
         if ($protocol === 'anthropic_messages') {
@@ -1351,6 +1387,23 @@ class MarketTextModelRuntimeService
         return $result;
     }
 
+    /** Internal shortcut only for single, bounded Agent tool proposals. A client
+     * cannot set this through model_config. K3 always reasons, even with a
+     * boolean opt-out, and defaults to its most expensive reasoning effort. */
+    private static function proposalParams(array $model, array $request, array $generation): array
+    {
+        if (($request['_short_agent_proposal'] ?? false) !== true ||
+            ($request['source_app_code'] ?? '') !== 'aigc_llm' || empty($request['_agent_tool_history']) ||
+            ($request['enable_thinking'] ?? null) !== false ||
+            strtolower(trim((string)($model['model_code'] ?? ''))) !== 'kimi-k3' ||
+            self::protocolForModel($model) !== 'openai_chat') {
+            return $generation;
+        }
+        unset($generation['enable_thinking'], $generation['thinking']);
+        $generation['reasoning_effort'] ??= 'low';
+        return $generation;
+    }
+
     /** @return array<int,string> */
     private static function declaredGenerationParamKeys(array $model, array $defaults): array
     {
@@ -1402,7 +1455,7 @@ class MarketTextModelRuntimeService
         return true;
     }
 
-    private static function curl(string $url, string $key, array $payload, ?callable $onEvent, bool $sslVerify, int $requestTimeout, bool $requireNativeResponses = false): array
+    private static function curl(string $url, string $key, array $payload, ?callable $onEvent, bool $sslVerify, int $requestTimeout, bool $requireNativeResponses = false, bool $protectDispatch = false): array
     {
         // Upstream text generation is always SSE. Callers without a UI stream
         // still consume SSE here and receive the assembled result afterwards.
@@ -1421,6 +1474,11 @@ class MarketTextModelRuntimeService
         $receivedSseEvent = false;
         $startedAt = microtime(true);
         $lastHeartbeatAt = $startedAt;
+        if ($protectDispatch) {
+            $state['clock_start']=hrtime(true);
+            $state['transport']=['chunks'=>0,'text_chunks'=>0,'text_deltas'=>0,'first_chunk_deltas'=>0];
+            $state['callback_ns']=0;
+        }
         $ch = curl_init();
         curl_setopt_array($ch, [
             CURLOPT_URL => $url,
@@ -1440,24 +1498,33 @@ class MarketTextModelRuntimeService
                 return strlen($line);
             },
             CURLOPT_NOPROGRESS => false,
-            CURLOPT_PROGRESSFUNCTION => static function ($curl, $downloadTotal, $downloadNow, $uploadTotal, $uploadNow) use ($onEvent, $startedAt, &$lastHeartbeatAt): int {
+            CURLOPT_PROGRESSFUNCTION => static function ($curl, $downloadTotal, $downloadNow, $uploadTotal, $uploadNow) use ($onEvent, $startedAt, &$lastHeartbeatAt, &$state): int {
                 $now = microtime(true);
                 if ($now - $lastHeartbeatAt >= 5) {
                     $lastHeartbeatAt = $now;
+                    if (isset($state['clock_start'])) $entered=hrtime(true);
                     $onEvent('heartbeat', ['elapsed_ms' => (int)round(($now - $startedAt) * 1000)]);
+                    if (isset($entered)) $state['callback_ns']+=hrtime(true)-$entered;
                 }
                 return 0;
             },
             CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$buffer, &$body, &$receivedEvent, &$receivedSseEvent, &$state, $onEvent, $key): int {
+                if (isset($state['clock_start']) && $chunk!=='') {
+                    $entered=hrtime(true);
+                    $state['chunk_time']=(int)round(($entered-$state['clock_start'])/1000000);
+                    $state['timing_ms']['body']??=$state['chunk_time'];
+                    ++$state['transport']['chunks'];
+                }
                 $body .= $chunk;
                 foreach (self::takeSseBlocks($buffer, $chunk) as $block) {
                     $event = self::parseSseBlock($block);
                     if ($event !== null) {
                         $receivedEvent = true;
                         $receivedSseEvent = true;
-                        self::applyStreamEvent($event, $state, $onEvent, $key);
+                        self::receiveStreamEvent($event, $state, $onEvent, $key);
                     }
                 }
+                if (isset($entered)) $state['callback_ns']+=hrtime(true)-$entered;
                 return strlen($chunk);
             },
         ]);
@@ -1468,7 +1535,7 @@ class MarketTextModelRuntimeService
             if ($event !== null) {
                 $receivedEvent = true;
                 $receivedSseEvent = true;
-                self::applyStreamEvent($event, $state, $onEvent, $key);
+                self::receiveStreamEvent($event, $state, $onEvent, $key);
             }
         }
         if (!$receivedEvent) {
@@ -1483,12 +1550,22 @@ class MarketTextModelRuntimeService
         $errno = curl_errno($ch);
         $error = curl_error($ch);
         $transportInfo = curl_getinfo($ch);
+        if (isset($state['clock_start'])) {
+            // Timings only. curl_getinfo also contains the upstream URL.
+            foreach (['pretransfer_time'=>'ready','starttransfer_time'=>'first_byte'] as $keyName=>$label) {
+                if (($transportInfo[$keyName]??0)>0) $state['timing_ms'][$label]=(int)round($transportInfo[$keyName]*1000);
+            }
+            $state['timing_ms']['end']=self::elapsedMs($state);
+        }
         $transportInfo['errno'] = $errno;
         $status = (int)$transportInfo['http_code'];
         curl_close($ch);
 
         if ($errno) {
             $state['native_error_code'] = 'transport_errno_' . $errno;
+            // A gateway may accept the job and then disconnect before the
+            // first token. Retain its receipt even with no response body.
+            $state['acknowledged_dispatch'] = $protectDispatch && (!empty($state['upstream_task_id']) || !empty($state['request_id']));
             throw self::transportException($error, $state, $transportInfo);
         }
         if ($status >= 400) {
@@ -1508,10 +1585,12 @@ class MarketTextModelRuntimeService
             $state['native_error_code'] = 'responses_protocol_mismatch';
             throw self::providerException('模型未返回要求的原生Responses完整回复，未执行本轮工具；费用待核对', false, $state);
         }
+        $terminalDecision = $onEvent instanceof ModelToolObserver && $onEvent->isTerminalDecision();
         try {
-            self::assertStreamComplete($state);
+            self::assertStreamComplete($state, $validationIssue, $terminalDecision);
         } catch (\RuntimeException $error) {
             // An incomplete tool response must not fall back to a different model.
+            if (isset($validationIssue)) $state['native_validation_issue'] = $validationIssue;
             $state['native_error_code'] = empty($state['responses_complete']) && !empty($state['responses']) ? 'responses_missing_completion' : 'native_output_validation';
             throw self::providerException($error->getMessage(), false, $state);
         }
@@ -1538,7 +1617,8 @@ class MarketTextModelRuntimeService
             'stream_delta_count' => (int)$state['delta_count'],
             'protocol_evidence' => self::protocolEvidence($state),
             'finish_reason' => (string)($state['finish_reason'] ?? ''),
-            '_responses_output' => (array)($state['responses_output'] ?? []),
+            // This is also the source of persisted crash-recovery receipts.
+            '_responses_output' => $terminalDecision ? [] : (array)($state['responses_output'] ?? []),
         ];
     }
 
@@ -1666,6 +1746,51 @@ class MarketTextModelRuntimeService
     }
 
     /** @param array<string, mixed> $state */
+    private static function elapsedMs(array $state): int
+    {
+        return (int)round((hrtime(true)-$state['clock_start'])/1000000);
+    }
+
+    /** Observe the first parsed event separately from the first usable
+     * output. Protocol heartbeats, hidden reasoning and tool arguments alone
+     * never count as text. Time callback entry, excluding any database work. */
+    private static function receiveStreamEvent(array $event,array &$state,callable $onEvent,string $key): void
+    {
+        if (!isset($state['clock_start'])) {
+            self::applyStreamEvent($event,$state,$onEvent,$key);
+            return;
+        }
+        $at=self::elapsedMs($state);
+        $state['timing_ms']['event']??=$at;
+        // A raw fragment can arrive before safe ordering permits publication.
+        // Do not count hidden reasoning, argument fragments or empty events.
+        $native=($event['type']??'')==='responses_event';
+        if ($native && ($event['payload']['type']??'')==='response.output_item.added'
+            && ($event['payload']['item']['type']??'')==='message') $state['timing_ms']['message']??=$at;
+        $fragment=$native&&($event['payload']['type']??'')==='response.output_text.delta'
+            ?($event['payload']['delta']??null)
+            :(($event['type']??'')==='delta'?($event['content']??null):null);
+        if (is_string($fragment) && trim($fragment)!=='') {
+            $state['timing_ms']['text_delta']??=$at;
+            // Count cURL callbacks, not network packets. The relevant chunk
+            // is the one that completed the event, even across split UTF-8.
+            $transport=&$state['transport'];
+            $number=$transport['chunks'];
+            if (!$transport['text_deltas']) {
+                $state['timing_ms']['text_chunk']=$state['chunk_time'];
+                $transport['first_text_chunk']=$number;
+                $transport['prior_callback_ms']=(int)round($state['callback_ns']/1000000);
+            }
+            if (($state['last_text_chunk']??0)!==$number) ++$transport['text_chunks'];
+            $state['last_text_chunk']=$number;
+            ++$transport['text_deltas'];
+            if ($transport['first_text_chunk']===$number) ++$transport['first_chunk_deltas'];
+        }
+        self::applyStreamEvent($event,$state,$onEvent,$key);
+        if (!isset($state['timing_ms']['text']) && trim($state['content'])!=='') $state['timing_ms']['text']=$at;
+        if (!empty($state['responses_tool_starts']) || !empty($state['tool_calls'])) $state['timing_ms']['tool']??=$at;
+    }
+
     private static function applyStreamEvent(array $event, array &$state, callable $onEvent, string $requestKey = ''): void
     {
         if (($event['type'] ?? '') === 'responses_event') {
@@ -1802,10 +1927,10 @@ class MarketTextModelRuntimeService
             return ['type' => 'delta', 'content' => $delta, 'usage' => $usage, 'provider_request_id' => $requestId, 'tool_calls' => $toolCalls, 'finish_reason' => $finishReason];
         }
         if ($reasoning !== '') {
-            return ['type' => 'delta', 'content' => $reasoning, 'reasoning' => true, 'usage' => $usage, 'provider_request_id' => $requestId, 'tool_calls' => $toolCalls];
+            return ['type' => 'delta', 'content' => $reasoning, 'reasoning' => true, 'usage' => $usage, 'provider_request_id' => $requestId, 'tool_calls' => $toolCalls, 'finish_reason' => $finishReason];
         }
         if (!empty($toolCalls)) {
-            return ['type' => 'tool_calls', 'tool_calls' => $toolCalls, 'usage' => $usage, 'provider_request_id' => $requestId];
+            return ['type' => 'tool_calls', 'tool_calls' => $toolCalls, 'usage' => $usage, 'provider_request_id' => $requestId, 'finish_reason' => $finishReason];
         }
         $terminal = $finishReason !== '' || in_array($eventType, [
             'done', 'finish', 'finished', 'complete', 'completed', 'message_stop', 'response.completed', 'response.failed',
@@ -1963,13 +2088,14 @@ class MarketTextModelRuntimeService
             'output_present' => $responses > 0 && array_key_exists('native_output_present', $state) ? (bool)$state['native_output_present'] : null,
             'usage_event_count' => (int)($state['usage_event_count'] ?? 0),
             'usage_sources' => array_values(array_intersect(['responses_native', 'anthropic_messages', 'compatible_sse'], array_keys($state['usage_sources'] ?? []))),
-        ];
+        ] + (isset($state['timing_ms']) ? ['timing_ms'=>$state['timing_ms']] : [])
+          + (isset($state['transport']) ? ['transport'=>$state['transport']] : []);
     }
 
-    private static function assertStreamComplete(array $state):void
+    private static function assertStreamComplete(array $state, ?string &$validationIssue = null, bool $terminalDecision = false):void
     {
         AnthropicMessagesAdapter::assertComplete($state);
-        ResponsesMessagesAdapter::assertComplete($state);
+        ResponsesMessagesAdapter::assertComplete($state, $validationIssue, $terminalDecision);
         if(empty($state['anthropic'])&&empty($state['responses'])&&empty($state['legacy_terminal_seen'])){
             $state['native_error_code']='legacy_missing_completion';
             throw self::providerException('文本模型响应中断，未收到完成回执；已保留收到的内容，费用待核对',false,$state);
@@ -1983,7 +2109,7 @@ class MarketTextModelRuntimeService
         $hasNativePartial = (!empty($state['anthropic']) || !empty($state['responses'])) && !empty($state['request_id']);
         $hasExpectedPartial = !empty($state['responses_expected']) && ($hasOutput || !empty($state['usage']));
         // OpenAI-compatible deltas are evidence of acceptance too, even without a final usage frame.
-        $partial = $hasNativePartial || $hasExpectedPartial || $hasOutput || !empty($state['usage']) ? [
+        $partial = $hasNativePartial || $hasExpectedPartial || $hasOutput || !empty($state['usage']) || !empty($state['acknowledged_dispatch']) ? [
             'content' => (string)($state['content'] ?? ''),
             'content_source' => (string)($state['content_source']??'content'),
             'protocol_evidence' => self::protocolEvidence($state),
@@ -1995,7 +2121,8 @@ class MarketTextModelRuntimeService
             'protocol_diagnostic' => ['code' => (string)($state['native_error_code'] ?? 'native_stream_error'), 'last_event' => substr((string)($state['native_event_type'] ?? ''), 0, 80), 'provider_code' => (string)($state['native_provider_code'] ?? ''),
                 'provider_type'=>(string)($state['native_provider_type']??''),'provider_message'=>(string)($state['native_provider_message']??''),'response_status'=>(string)($state['native_response_status']??''),
                 'output_present'=>(bool)($state['native_output_present']??false),'output_items'=>(int)($state['native_output_item_count']??0),'visible_chars'=>mb_strlen((string)($state['content']??'')),'reasoning_chars'=>mb_strlen((string)($state['reasoning']??'')),
-                'delta_count'=>(int)($state['delta_count']??0),'reasoning_delta_count'=>(int)($state['native_reasoning_delta_count']??0),'function_delta_count'=>(int)($state['native_function_delta_count']??0)],
+                'delta_count'=>(int)($state['delta_count']??0),'reasoning_delta_count'=>(int)($state['native_reasoning_delta_count']??0),'function_delta_count'=>(int)($state['native_function_delta_count']??0)]
+                + (isset($state['native_validation_issue']) ? ['validation_issue'=>$state['native_validation_issue']] : []),
         ] : null;
         $gatewayRefunded = !empty($state['gateway_refunded']);
         $code = (string)($state['native_error_code'] ?? '');

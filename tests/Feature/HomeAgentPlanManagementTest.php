@@ -18,6 +18,8 @@ namespace {
  function check($ok,$why){if(!$ok)throw new \RuntimeException($why);}
  function denied(callable $f){try{$f();}catch(\InvalidArgumentException|\app\common\service\open_platform\OpenException){return;}throw new \RuntimeException('Expected rejection');}
  $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
+ require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+ HomeAgentFixture::isolatedWallets();
  Db::startTrans();try{
   $now=time();$session=AigcLlmSession::create(['tenant_id'=>1,'user_id'=>1,'title'=>'plan fixture','status'=>'idle','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
   $message=AigcLlmMessage::create(['tenant_id'=>1,'user_id'=>1,'session_id'=>$session['id'],'role'=>'assistant','content'=>'方案','seq'=>1,'status'=>'done','token_usage_json'=>[],'finish_reason'=>'done','create_time'=>$now,'update_time'=>$now,'delete_time'=>0]);
@@ -72,18 +74,18 @@ namespace {
   $view=E::detail(1,1,$id);check($view['status']==='awaiting_confirmation'&&$view['steps'][0]['status']==='running'&&$view['steps'][1]['status']==='proposed','Mixed running/requote behavior changed');
   $hash=$view['approval_hash'];$submitted=Fake::$submitted;Fake::$denied=true;
   Fake::$task=['status'=>'success','billing_status'=>'settled','results'=>[['image_uri'=>'uploads/poll-fixture-'.bin2hex(random_bytes(8)).'.png','storage_scope'=>'platform','storage_engine'=>'local','storage_domain'=>'']]];
-  check(E::tick()===1,'Waiting approval did not poll submitted task');$view=E::detail(1,1,$id);
+  check(E::tick(1,$id)===1,'Waiting approval did not poll submitted task');$view=E::detail(1,1,$id);
   check($view['status']==='awaiting_confirmation'&&$view['approval_hash']===$hash&&$view['steps'][0]['status']==='success'&&$view['steps'][1]['status']==='proposed','Polling consumed approval or changed proposal');
   check(Fake::$submitted===$submitted&&S::table('artifact')->where(['run_id'=>$id,'step_id'=>$a])->count()===1,'Polling resubmitted or lost artifact');
-  check(E::tick()===0,'Terminal step unnecessarily polled');
+  check(E::tick(1,$id)===0,'Terminal step unnecessarily polled');
   // A user confirming while a query is in flight wins; the late query cannot overwrite it.
   S::table('step')->where('id',$a)->update(['status'=>'running']);S::table('run')->where('id',$id)->update(['next_run_time'=>0]);
-  Fake::$onQuery=static fn()=>E::confirm(1,1,$id,$hash);E::tick();Fake::$onQuery=null;
+  Fake::$onQuery=static fn()=>E::confirm(1,1,$id,$hash);E::tick(1,$id);Fake::$onQuery=null;
   check(S::run(1,1,$id)['status']==='queued'&&S::table('step')->where('id',$a)->value('status')==='running'&&Fake::$submitted===$submitted,'Late polling overwrote confirmation');
   Fake::$denied=false;
   // Stop while waiting still cancels only the proposal and polls the original task.
   S::table('run')->where('id',$id)->update(['status'=>'awaiting_confirmation']);E::stop(1,1,$id);
-  check(S::run(1,1,$id)['status']==='waiting_tasks','Stop lost submitted task');E::tick();
+  check(S::run(1,1,$id)['status']==='waiting_tasks','Stop lost submitted task');E::tick(1,$id);
   check(S::run(1,1,$id)['status']==='canceled'&&S::table('step')->where('id',$b)->value('status')==='canceled'&&Fake::$submitted===$submitted,'Stop submitted unapproved step');
   echo "Plan management passed: edits, live quote, stale approvals, removal, tenant/user isolation, native submit identity, idempotent retry, unsettled billing and unknown submission protection; rolled back\n";
  }finally{Db::rollback();}

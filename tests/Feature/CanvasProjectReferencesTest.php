@@ -14,10 +14,14 @@ namespace app\common\service\storage {
  }
 }
 namespace app\common\service\app\aigc_llm\agent {
- final class AgentComposerSettings {public static function textModel(...$args):string{return 'offline-test';}}
+ final class AgentComposerSettings {
+  public static function resolveTextModel($tenant,$vision,...$args):array{
+   return ['offline-test',\app\common\service\power\MarketTextModelRuntimeService::resolveAgentModel($tenant,'offline-test',$vision)];
+  }
+ }
  final class AgentCapabilityCatalog {
   public const TYPES=[];
-  public static function withAudioDefaults($t,$p){return $p;}
+  public static function withGenerationDefaults($t,$p){return $p;}
   public static function all(...$args):array{return [];}
   public static function models(...$args):array{return [];}
  }
@@ -32,6 +36,9 @@ namespace app\common\service\power {
   public static function modelGroups(...$args):array{return [];}
   public static function resolveModel(...$args):array{throw new \InvalidArgumentException('No external enhancement model in offline fixture');}
   public static function resolveAgentModel(...$args):array{return ['context_window'=>128000];}
+  public static function assertCanStartTextGeneration(int $tenant,int $user,array $model):void {
+   if ($model!==['context_window'=>128000]) throw new \RuntimeException('Unexpected admission model');
+  }
   public static function generate(int $tenant,int $user,array $params,?callable $onEvent=null):array{self::$requests[]=$params;return ['content'=>'已收到本轮引用素材。'];}
  }
 }

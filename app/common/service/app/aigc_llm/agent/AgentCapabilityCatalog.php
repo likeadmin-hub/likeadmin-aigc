@@ -28,7 +28,15 @@ final class AgentCapabilityCatalog
         return \app\common\service\power\MarketCatalogReadScope::run(static function()use($tenant,$user): array {
             $tools=self::all($tenant,$user);$displays=[];
             if(AgentWorkspaceScope::app()!=='aigc_canvas')foreach(array_unique(array_merge(['aigc_llm'],array_keys($tools))) as $code)$displays[$code]=\app\common\service\app\AppDisplayConfigService::skillPreview($tenant,$code==='speech_synthesis'?'aigc_llm':$code);
-            return ['preferences'=>AgentStore::preferences($tenant,$user),'models'=>self::models($tenant),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools($tenant,array_keys($tools))];
+            $configuration=['preferences'=>AgentStore::preferences($tenant,$user),'models'=>self::models($tenant),'tools'=>array_values($tools),'skill_displays'=>$displays,'skill_configs'=>AgentSkillConfigService::forTools($tenant,array_keys($tools),true)];
+            if ($skills=CreativeSkills::deskCatalogue($tenant,$configuration['skill_configs'])) $configuration['creative_skills']=$skills;
+            if (CreativeSkillBook::enabled($tenant)) {
+                $configuration['creative_tools']=CreativeToolRegistry::desk($tenant,$user,$tools);
+                $configuration['project_versions']=true;
+                $configuration['task_budget']=true;
+            }
+            if (($skills || CreativeSkillBook::enabled($tenant)) && CreativeProjects::enabled($tenant)) $configuration['creative_projects']=CreativeProjects::catalogue($tenant,$user);
+            return $configuration;
         });
     }
     /** Opt-in transport shape; retain full catalogues for server-side admission and older clients. */
@@ -58,12 +66,27 @@ final class AgentCapabilityCatalog
         // Deliberate homepage allowlist: never import the studio or public API tool catalogue wholesale.
         if(!in_array($code,[AgentTranscriptionTool::CODE,AgentSpeechTool::CODE],true)&&!isset(self::SERVICES[$code]))throw new \InvalidArgumentException('首页 Agent 不支持此工具；工作室应用不在可调用范围内');
     }
-    private static function authorize(int $tenant,int $user,string $code): void
+    private static function authorize(int $tenant,int $user,string $code,string $selection=''): array
     {
         self::assertSupported($code);
         $denied=AppAccessService::assertTenantCanUse($tenant,$code,$user,true,false);
-        if($denied||(int)(self::creationConfig($tenant,$code)['status']??0)!==1)throw new \InvalidArgumentException('当前账号不可使用此工具');
+        if($denied)throw new \InvalidArgumentException('当前账号不可使用此工具');
+        $config=$code==='aigc_video'&&$selection!==''?AigcVideoService::creationConfig($tenant,$selection):self::creationConfig($tenant,$code);
+        if((int)($config['status']??0)!==1)throw new \InvalidArgumentException('当前账号不可使用此工具');
+        return $config;
     }
+    /** Single-entry counterpart to all(). Never enumerate other providers
+     * (including paid speech/transcription) to authorize the selected skill. */
+    public static function assertEntry(int $tenant,int $user,string $code,string $selection=''): void
+    {
+        if ($code===AgentSpeechTool::CODE) {
+            if (empty(self::speechModels($tenant)['models'])) throw new \InvalidArgumentException('配音服务暂不可用。');
+            return;
+        }
+        if (!isset(self::SERVICES[$code])) throw new \InvalidArgumentException('此工具暂不可用。');
+        self::authorize($tenant,$user,$code,$selection);
+    }
+
     public static function all(int $tenant,int $user): array
     {
         $out=[];
@@ -83,7 +106,24 @@ final class AgentCapabilityCatalog
     private static function buildModels(int $tenant): array
     {
         $text=AgentComposerSettings::textOptions($tenant);
-        return ['text'=>$text,'image'=>self::creationConfig($tenant,'aigc_image')['option_config']??[],'video'=>self::creationConfig($tenant,'aigc_video')['option_config']??[],'music'=>self::creationConfig($tenant,'aigc_music')['option_config']??[],'voice'=>self::speechModels($tenant)];
+        return ['text'=>$text]+self::visualOptions($tenant)+['music'=>self::creationConfig($tenant,'aigc_music')['option_config']??[],'voice'=>self::speechModels($tenant)];
+    }
+    private static function visualOptions(int $tenant): array
+    {
+        return ['image'=>self::creationConfig($tenant,'aigc_image')['option_config']??[],
+            'video'=>self::creationConfig($tenant,'aigc_video')['option_config']??[]];
+    }
+    /** Snapshot only the defaults needed by a new run. Tool authorization
+     * and pricing still use the current catalogue when the tool is invoked. */
+    public static function withGenerationDefaults(int $tenant,array $preferences): array
+    {
+        if (($preferences['generation']['mode']??'')==='auto') {
+            $visual=\app\common\service\power\MarketCatalogReadScope::run(static fn()=>self::visualOptions($tenant));
+            foreach ($visual as $type=>$options) {
+                $preferences['models'][$type]=(string)($options['defaults']['channel']??$options['defaults']['model']??'');
+            }
+        }
+        return self::withAudioDefaults($tenant,$preferences);
     }
     public static function withAudioDefaults(int $tenant,array $preferences): array
     {
@@ -100,13 +140,16 @@ final class AgentCapabilityCatalog
     }
     public static function describe(array $run,string $code): array
     {
+        $turn=AgentStore::json($run['preferences'])['_turn']??[];
+        if ($turn&&!AgentTurn::allows($turn,$code)) throw new \InvalidArgumentException('此操作与本轮选定的创作方式不符');
         if($code===AgentSpeechTool::CODE)return AgentSpeechTool::describe($run);
         if($code===AgentTranscriptionTool::CODE)return ['code'=>$code,'schema'=>AgentTranscriptionTool::schema(),'quote'=>AgentTranscriptionTool::quote((int)$run['tenant_id']),'instruction'=>'只支持本话题音频或视频中的语音识别，不识别音色身份或音乐音效。plan_creation 保存收费转写方案，完成后系统自动恢复当前回答；不要猜测未识别的内容。'];
-        self::authorize((int)$run['tenant_id'],(int)$run['user_id'],$code);
+        self::assertSupported($code);
         $type=self::TYPES[$code];
         $selection=self::selection($run,$type);
+        $config=self::authorize((int)$run['tenant_id'],(int)$run['user_id'],$code,$selection);
         return ['code'=>$code,'schema'=>self::schema($code),'constraints'=>AgentExtendedTools::constraints($code),'generation_preferences'=>AgentComposerSettings::parameters(AgentStore::json($run['preferences']),$code),'selected_model'=>AgentCreationContext::selectedModel(
-            self::creationConfig((int)$run['tenant_id'],$code)['option_config']??[],$selection),
+            $config['option_config']??[],$selection),
             'instruction'=>'generation_preferences 是用户指定的参数，必须遵守；未指定的参数按需求与模型能力规划。只能使用 selected_model；不自行替换。费用只能引用 plan_creation 成功返回的估价。素材字段仅传用户 file_id；试衣分别传 garment_images 服装图、model_images 模特图，不能猜测角色。音乐只支持歌曲或纯音乐，不支持配音/TTS；必须向用户说明 constraints 中的能力限制，不能承诺精确时长，也不能把计费规格说成输出时长保证。参数不兼容时解释具体原因，不能声称方案已经保存。'];
     }
     public static function prepare(array $run,string $code,array $params): array
@@ -131,7 +174,17 @@ final class AgentCapabilityCatalog
             foreach(['quality','ratio'] as $field)if(!empty($params[$field])&&(string)$params[$field]!== (string)$recipe[$field])throw new \InvalidArgumentException('所选试衣模型不支持此规格，请调整画质或比例');
             $params=array_replace($params,array_intersect_key($recipe,array_flip(['quality','ratio','quantity'])));
         }
-        elseif($code==='aigc_image')$quote=OpenImagePricing::applicationBudget($tenant,$user,$params);
+        elseif($code==='aigc_image'){
+            $conflict=AgentTurn::quantityConflict(self::describe($run,$code)['selected_model'],isset($params['quantity'])?(int)$params['quantity']:null);
+            if ($conflict!==null) throw new \InvalidArgumentException($conflict);
+            try {
+                $quote=OpenImagePricing::applicationBudget($tenant,$user,$params);
+            } catch (\Exception $e) {
+                // Only known, safe validation messages may be sent to the planner for correction.
+                if (!in_array($e->getMessage(),['当前分辨率不支持所选比例','当前通道不支持所选分辨率','生图通道不可用'],true)) throw $e;
+                throw new \InvalidArgumentException($e->getMessage(),0,$e);
+            }
+        }
         else{
             $capture=AigcVideoService::openPlatformAdmission($tenant,$params,$user);
             $fixed=AgentComposerSettings::parameters(AgentStore::json($run['preferences']),$code);
@@ -149,7 +202,15 @@ final class AgentCapabilityCatalog
         $request=request();$code=$prepared['capability']['code'];self::authorize((int)$request->tenantId,(int)$request->userId,$code);
         $scoped=OpenToolRequest::from($request,$prepared['params'],['app_code'=>$code,'route'=>'POST tasks']);
         app()->instance('request',$scoped);
-        try{return AgentToolContext::within($prepared,static fn()=>self::SERVICES[$code]::generate((int)$request->tenantId,(int)$request->userId,$prepared['params']));}
+        try{return AgentToolContext::within($prepared,static function()use($request,$code,$prepared){
+            $tenant=(int)$request->tenantId;$user=(int)$request->userId;
+            $bind=AgentToolContext::onCreated($tenant,$user,$code);
+            return match ($code) {
+                'aigc_image'=>AigcImageService::generateWithBillingOverride($tenant,$user,$prepared['params'],[],$bind),
+                'aigc_video','aigc_fitting'=>self::SERVICES[$code]::generate($tenant,$user,$prepared['params'],$bind),
+                default=>self::SERVICES[$code]::generate($tenant,$user,$prepared['params']),
+            };
+        });}
         finally{app()->instance('request',$request);}
     }
     public static function query(array $run,string $code,int $taskId): array

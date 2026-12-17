@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__.'/../../vendor/autoload.php';
 (new think\App())->initialize();set_exception_handler(function($error){fwrite(STDERR,$error->getMessage()."\n");exit(1);});request()->tenantId=1;request()->withServer(['HTTP_HOST'=>'z.cn','SERVER_NAME'=>'z.cn','SERVER_PORT'=>'80','REQUEST_SCHEME'=>'http']);
+use app\common\service\decorate\DecorateDataSourceService;
 use app\common\service\decorate\agent\DecorationAgentDesignContext as D;
 use app\common\service\decorate\agent\DecorationAgentCatalog as C;
 use app\common\service\decorate\agent\DecorationAgentOperations as O;
@@ -9,6 +10,9 @@ use app\common\service\decorate\agent\DecorationAgentMediaService as M;
 $n=0;function designCheck($ok,$label){global $n;if(!$ok)throw new RuntimeException($label);$n++;}
 $catalog=D::catalog();designCheck(count($catalog)===count(C::summary()['components']),'all components have compact writable contracts');
 foreach(D::digest()['components'] as $component)foreach(['supported','layout','limitations','unsupported_fields'] as $key)designCheck(array_key_exists($key,$component['runtime_capabilities']),$component['name'].' exposes actual runtime '.$key.' in the initial model catalog');
+$copywriting=D::contract('cw-tool-collection');
+designCheck($copywriting['source']['default_key']==='copywriting_tools' && str_contains($copywriting['semantics'],'copywriting_tools'),'copywriting tools retain the actual tenant source');
+designCheck(str_contains($copywriting['runtime_capabilities']['layout'],'show_heading') && in_array('content.data.*.image',array_column($copywriting['image_slots'],'field'),true),'copywriting tools describe the heading switch and manual row image slot');
 $grid=['data'=>[C::create('grid','grid-parent')],'meta'=>[]];$grid['data'][0]['children']=[C::create('title-bar','grid-child')];
 $horizontal=['data'=>[C::create('horizontal-scroll','edge-fixture')],'meta'=>[]];
 foreach([0,1] as $edge)designCheck(O::apply($horizontal,[['type'=>'update_component','widget_id'=>'edge-fixture','fields'=>['content.bleed_end'=>$edge]]],['scope'=>'page'])['candidate']['data'][0]['content']['bleed_end']===$edge,'horizontal edge bleed writes real declared switch');
@@ -39,18 +43,29 @@ designCheck(O::apply($blank,[$op],['scope'=>'page','approved_urls'=>[$url]])['ca
 $synthetic=C::definition('creation-entry-grid');$synthetic['lists']['data']['fields']['icon']=['options'=>[['value'=>'image','label'=>'图片'],['value'=>'video','label'=>'视频']]];
 $named=D::namedIcons([$synthetic]);designCheck($named[0]['options'][0]['value']==='image'&&$named[0]['field']==='content.data.*.icon','named options derive from actual supplied catalog field definitions');
 $batch=D::discover(['names'=>['search','creation-entry-grid','video-player']]);designCheck(count($batch['components'])===3&&$batch['components'][0]['defaults']===C::definition('search')['defaults'],'batch full definitions retain original defaults');
-$part=D::discover(['page'=>2,'limit'=>7]);designCheck($part['total']===46&&count($part['components'])===7,'all component discovery supports pagination');
+$part=D::discover(['page'=>2,'limit'=>7]);designCheck($part['total']===count($catalog)&&count($part['components'])===7,'all component discovery supports pagination');
 $named=D::namedIcons(null,'绘图');$entry=array_values(array_filter($named,fn($group)=>$group['component']==='creation-entry-grid'))[0];designCheck(in_array('photo',array_column($entry['options'],'value'),true)&&!in_array('account',array_column($entry['options'],'value'),true),'semantic icon query selects registered values and excludes unrelated');
 $index=D::iconSummary(D::icons());designCheck(count($index['palettes'])<count($index['bindings']),'automatic icons share palettes rather than repeating enums');
 $cli=M::builtinMaterials();designCheck(str_starts_with($cli[0]['url'],'/resource/')&&!str_contains($cli[0]['url'],'http://resource'),'first-party URI is host independent');
 $service=new ReflectionMethod(\app\common\service\decorate\agent\DecorationAgentService::class,'modelContext');$service->setAccessible(true);
 $input=['scope'=>'page','selected_id'=>'','message'=>'创建工作室首页','sources'=>['content'],'attachments'=>[],'image_strategy'=>'existing_first','budget_points'=>25,'image_model_selection'=>[]];$session=['template_id'=>1,'page_id'=>1];$ctx=['candidate'=>['data'=>[],'meta'=>[],'name'=>'fixture'],'facts'=>[],'observations'=>[]];
-$context=$service->invokeArgs(null,[1,1,$session,$input,&$ctx,true]);designCheck($context['source_inventory']['app_entries']['count']===26&&$context['source_inventory']['ai_tools']['count']===0&&isset($context['source_inventory']['ai_tools']['warning']),'actual owner inventory distinguishes recommendation empty from real mobile entries');
+$context=$service->invokeArgs(null,[1,1,$session,$input,&$ctx,true]);
+foreach(['app_entries','ai_tools'] as $source){
+    $available=DecorateDataSourceService::resolve($source,['limit'=>50,'terminal'=>'uniapp'],1,['user_id'=>0,'terminal'=>'uniapp']);
+    $inventory=$context['source_inventory'][$source];
+    designCheck($inventory['count']===count($available) && $inventory['may_have_more']===(count($available)>=50),$source.' reflects current tenant and terminal inventory');
+    if ($source==='app_entries') designCheck($inventory['count']>0,'fixture requires at least one visible mobile entry');
+    if ($source==='ai_tools') designCheck(isset($inventory['warning'])===empty($available),'empty recommendations are distinct from available mobile entries');
+}
 designCheck(in_array($context['material_summary'][0]['url'],$ctx['approved_material_urls'],true)&&!$context['generation']['allowed'],'actual context authorizes only returned images and keeps generate gate closed');
 $input['sources']=[];$closedContext=['candidate'=>['data'=>[],'meta'=>[],'name'=>'fixture'],'facts'=>[],'observations'=>[]];$closed=$service->invokeArgs(null,[1,1,$session,$input,&$closedContext,true]);designCheck($closed['material_summary']===[]&&!in_array($cli[0]['url'],$closedContext['approved_material_urls'],true),'automatic context cannot bypass disabled content source');
 $namedPage=['data'=>[C::create('creation-entry-grid','entry')],'meta'=>[],'name'=>'fixture'];$namedResult=O::apply($namedPage,[['type'=>'update_component','widget_id'=>'entry','fields'=>['content.data'=>[['title'=>'图片创作','icon'=>'photo']]]]],['scope'=>'page']);designCheck($namedResult['candidate']['data'][0]['content']['data'][0]['icon']==='photo','finite named glyph works without image URL approval');
-$gen=new ReflectionMethod(\app\common\service\decorate\agent\DecorationAgentService::class,'generationContext');$gen->setAccessible(true);$generationInput=$input;$generationInput['sources']=['generate'];$generationInput['image_model_selection']=['market_product_id'=>195,'market_sku_id'=>720];$generationInput['remaining_budget_points']=19;
-$generation=$gen->invoke(null,1,$generationInput,['candidate'=>['data'=>[C::create('banner','hero')]]]);designCheck($generation['allowed']&&$generation['remaining_budget_points']===19&&$generation['selected_model']['selected_sku']['platform_unit_cost']==6&&in_array('16:9',$generation['selected_model']['ratio_options'],true),'registered image model exposes actual price/ratio and remaining budget without submission');
+$gen=new ReflectionMethod(\app\common\service\decorate\agent\DecorationAgentService::class,'generationContext');$gen->setAccessible(true);$generationInput=$input;$generationInput['sources']=['generate'];
+$models=array_values(array_filter(M::options(1),static fn($option)=>!empty($option['market_product_id']) && !empty($option['skus'][0]['market_sku_id']) && is_numeric($option['skus'][0]['platform_unit_cost']??null) && !empty($option['ratio_options'])));
+designCheck($models!==[],'fixture requires a registered image model with a priced SKU and supported ratios');
+$model=$models[0];$sku=$model['skus'][0];
+$generationInput['image_model_selection']=['market_product_id'=>$model['market_product_id'],'market_sku_id'=>$sku['market_sku_id']];$generationInput['remaining_budget_points']=19;
+$generation=$gen->invoke(null,1,$generationInput,['candidate'=>['data'=>[C::create('banner','hero')]]]);designCheck($generation['allowed']&&$generation['remaining_budget_points']===19&&$generation['selected_model']['market_product_id']===$model['market_product_id'] && $generation['selected_model']['selected_sku']===$sku && $generation['selected_model']['ratio_options']===$model['ratio_options'],'registered image model exposes actual price/ratio and remaining budget without submission');
 designCheck(count(array_filter($generation['rendered_slots'],fn($slot)=>$slot['field']==='content.data.0.image'&&$slot['preferred']))===1&&!in_array('content.data.0.cover',array_column($generation['rendered_slots'],'field'),true),'generation prefers actual rendered hero field rather than generic unused cover');
 \think\facade\Db::startTrans();try{
  $id=\think\facade\Db::name('decorate_agent_session')->insertGetId(['tenant_id'=>1,'admin_id'=>1,'template_id'=>1,'page_id'=>1,'scope'=>'page','preferences'=>'{}','facts'=>'[]','create_time'=>time(),'update_time'=>time()]);$session=['id'=>$id,'template_id'=>1,'page_id'=>1];$quoteContext=['candidate'=>['data'=>[],'meta'=>[],'name'=>'fixture'],'facts'=>[],'observations'=>[]];$quoteWire=$service->invokeArgs(null,[1,1,$session,$input,&$quoteContext,true]);

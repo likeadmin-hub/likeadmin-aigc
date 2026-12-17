@@ -79,7 +79,27 @@ final class OpenAssets
     }
     public static function detail(int $tenantId,int $userId,string $id): array
     {
-        $row=OpenStore::owner('file',$tenantId,$userId)->where('file_id',$id)->find();if(!$row || !\app\common\service\WorkspaceAssetService::isFileVisible($tenantId,$userId,$row))throw new OpenException('not_found','素材不存在',404);return ['file_id'=>$row['file_id'],'name'=>$row['name'],'mime'=>self::storedMime((string)($row['mime']??''),(string)$row['uri']),'size'=>$row['size'],'url'=>FileService::getFileUrlByStorage($row['uri'],$row['storage_scope'],$row['storage_engine'],$row['storage_domain'])];
+        $row=OpenStore::owner('file',$tenantId,$userId)->where('file_id',$id)->find();if(!$row || !\app\common\service\WorkspaceAssetService::isFileVisible($tenantId,$userId,$row))throw new OpenException('not_found','素材不存在',404);return self::present($row);
+    }
+
+    /** Display reads only. Missing, unowned and removed IDs are omitted.
+     * Execution continues to recheck individual originals at admission. */
+    public static function visibleDetails(int $tenant,int $user,array $ids): array
+    {
+        $result=[];
+        $ids=array_values(array_unique(array_filter($ids,static fn($id)=>is_string($id) && $id!=='')));
+        foreach (array_chunk($ids,256) as $chunk) {
+            $rows=OpenStore::owner('file',$tenant,$user)->whereIn('file_id',$chunk)->select()->toArray();
+            foreach (WorkspaceAssetService::visibleUploadReceipts($tenant,$user,$rows) as $row) {
+                $result[$row['file_id']]=self::present($row);
+            }
+        }
+        return $result;
+    }
+
+    private static function present(array $row): array
+    {
+        return ['file_id'=>$row['file_id'],'name'=>$row['name'],'mime'=>self::storedMime((string)($row['mime']??''),(string)$row['uri']),'size'=>$row['size'],'url'=>FileService::getFileUrlByStorage($row['uri'],$row['storage_scope'],$row['storage_engine'],$row['storage_domain'])];
     }
     /** Legacy native results omitted MIME. Use the owned stored path, not a
      * client filename or provider URL; this is a routing hint, not byte validation. */

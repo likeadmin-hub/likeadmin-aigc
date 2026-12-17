@@ -78,6 +78,7 @@ class LikeAdminAllowMiddleware
         // resolution, otherwise the configured platform host is rendered as a
         // tenant-domain 404 before the relay route can run.
         $normalizedPath = trim($request->pathinfo(), '/');
+        // Bundled PPT assets are public, immutable and independent of tenant storage.
         // OEM money callbacks remain receivable when the seller closes new applications.
         // These endpoints verify the original merchant signature before recording money.
         if (preg_match('#^api/brand\.payment/(notifyWechat|notifyAli)$#iD',$normalizedPath)

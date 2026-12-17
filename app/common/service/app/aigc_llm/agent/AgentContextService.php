@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
+use app\common\service\agent\AgentPilot;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage};
 use app\common\service\open_platform\OpenAssets;
 use app\common\service\app\aigc_canvas\CanvasProjectReferenceService;
@@ -56,6 +57,34 @@ final class AgentContextService
         });
     }
 
+    /** Only inspect gaps in recent, topic-scoped dialogue. Never put failed
+     * messages into the general search index or change the saved message. */
+    private static function recentDialogue(array $run): array
+    {
+        $rows=self::messages($run)->order('id','desc')->limit(self::RECENT_MESSAGES+1)->select()->toArray();
+        $prefs=AgentStore::json($run['preferences']);
+        if (!AgentPilot::creative($prefs)||($prefs['mode']??'ask')!=='ask'||!AgentTopicService::state($run)) return $rows;
+        $parents=[];
+        foreach ($rows as $i=>$row) {
+            if ($row['role']==='user' && ($rows[$i-1]['role']??null)==='user') $parents[(int)$row['id']]=$row['content'];
+        }
+        if (!$parents) return $rows;
+        $answers=AigcLlmMessage::where(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],
+            'session_id'=>$run['session_id'],'delete_time'=>0,'role'=>'assistant','status'=>'error'])
+            ->whereIn('parent_user_message_id',array_keys($parents))->where('id','<',$run['message_id'])
+            ->column('parent_user_message_id','id');
+        if (!$answers) return $rows;
+        $sources=self::owned('run',$run)->where('status','needs_review')->whereIn('message_id',array_keys($answers))->select();
+        foreach ($sources as $source) {
+            $id=(int)$source['message_id'];
+            if ($source['content']!==$parents[$answers[$id]]) continue;
+            $text=AgentDecisionReceipt::historyText($source);
+            if ($text!==null) $rows[]=['id'=>$id,'role'=>'assistant','content'=>$text,'review_run_id'=>(int)$source['id']];
+        }
+        usort($rows,static fn($a,$b)=>$b['id']<=>$a['id']);
+        return $rows;
+    }
+
     public static function build(array $run): array
     {
         $memory=self::ensure($run);
@@ -63,7 +92,7 @@ final class AgentContextService
         $recent=[];$chars=0;$users=0;
         // End at a user boundary, including at least the preceding exchange.
         // Otherwise a short "按这个来" can lose the question/conditions it refers to.
-        foreach(self::messages($run)->order('id','desc')->limit(self::RECENT_MESSAGES+1)->select()->toArray() as $item){
+        foreach(self::recentDialogue($run) as $item){
             $size=mb_strlen((string)$item['content']);
             $recent[]=$item;$chars+=$size;
             if($item['role']==='user'){
@@ -100,7 +129,11 @@ final class AgentContextService
         $summary['retrieval_instruction']='历史摘记与关键词候选不是全部需求。继续、确认或修改旧任务时，先核对相关原消息及前后文；可用 search_messages 的 before 游标继续浏览，read_message 按 next_offset 读取全文。不同对象的条件不能混用；不得因摘记未提及而忽略限制。';
         $currentAssets=AgentExecutionService::displayAttachments((int)$run['tenant_id'],(int)$run['user_id'],AgentStore::json($run['attachments']));
         $currentAssets=array_values(array_filter($currentAssets,static fn($a)=>!empty($a['url'])));
-        if($currentAssets){
+        // A run keeps its original attachments through every continuation.
+        // They must not take focus back from a delivered work on the next stage.
+        $prefs=AgentStore::json($run['preferences']);
+        $continued=AgentDialogueDecision::unified($prefs)&&!empty($prefs['_sequence']['active']);
+        if($currentAssets&&!$continued){
             $focus=['file_ids'=>array_column($currentAssets,'file_id'),'source'=>'current_attachments','goal'=>(string)$run['content']];
             self::storeFocus($run,$focus);
         }elseif($topic){
@@ -128,8 +161,15 @@ final class AgentContextService
         $focus['file_ids']=array_column($valid,'file_id');
         if(!$valid)unset($focus['goal']);
         $artifacts=self::findArtifacts($run,'',0)['items'];
-        $state=self::taskState($run);
-        return ['recent'=>$recent,'summary'=>$summary,'requirements'=>self::requirements($run,'',$boundary,4),'focus'=>$focus,'focus_assets'=>$valid,'page_assets'=>array_map(static fn($a)=>array_intersect_key($a,array_flip(['node_id','file_id','title','mime'])),array_values($pageAssets)),'artifacts'=>array_slice($artifacts,0,12),'tasks'=>$state,
+        $previous=null;
+        $state=self::taskState($run,false,$previous);
+        $continuity=AgentContinuity::context($run);
+        if ($project=CreativeProjects::context($run)) $continuity['project']=$project;
+        if ($previous && ($work=AgentContinuity::openWork($run,$previous,$recent))) {
+            $continuity['unfinished']=$work;
+            $continuity['unfinished_note']='上次任务的进度，仅供参考。已交付的部分不要重做。用户补齐信息并要求继续时，从 next 开始，沿用仍有效的 later 安排。咨询不推进或撤销计划。先前的权限、价格和执行许可均不沿用。';
+        }
+        return ['continuity'=>$continuity,'recent'=>$recent,'summary'=>$summary,'requirements'=>self::requirements($run,'',$boundary,4),'focus'=>$focus,'focus_assets'=>$valid,'page_assets'=>array_map(static fn($a)=>array_intersect_key($a,array_flip(['node_id','file_id','title','mime'])),array_values($pageAssets)),'artifacts'=>array_slice($artifacts,0,12),'tasks'=>$state,
             'current_request'=>['message_id'=>(int)($recent[array_key_last($recent)]['id']??0),'text'=>(string)$run['content']]];
     }
     private static function summaryRequests(array $run,array $ids): array
@@ -169,10 +209,11 @@ final class AgentContextService
         $files[]= $file;
         self::storeFocus($run,['file_ids'=>array_slice(array_values(array_unique($files)),-8),'source'=>'generated_artifact','goal'=>(string)$run['content']]);
     }
-    public static function taskState(array $run,bool $full=false): array
+    public static function taskState(array $run,bool $full=false,?array &$previous=null): array
     {
         self::assertSession($run);
         $rows=self::owned('run',$run)->where('id','<=',$run['id'])->order('id','desc')->limit(4)->select()->toArray();$out=[];$remaining=8;
+        $previous=(int)($rows[0]['id']??0)===(int)$run['id'] ? ($rows[1]??null) : null;
         foreach($rows as $row){
             $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$row['id'])->order('id')->limit(8)->select()->toArray();
             $items=[];
@@ -254,6 +295,140 @@ final class AgentContextService
     {
         return self::asset($run,$file)['asset'];
     }
+    /** Resolve through this topic, then check the source library as well.
+     * A URL, a deleted generation or a mere prior upload is not a receipt. */
+    public static function originalImage(array $run,string $file): int
+    {
+        $source=self::asset($run,$file);
+        $row=$source['artifact'];
+        if (!$row || $row['kind']!=='image' || (int)$row['run_id']>=(int)$run['id']
+            || !str_starts_with($source['asset']['mime']??'','image/')
+            || (AgentArtifactService::projectWork($row)['file_id']??'')!==$file) {
+            throw new \InvalidArgumentException('无法使用这张原图，请从作品里重新选择。');
+        }
+        return (int)$row['id'];
+    }
+    public static function documentLimit(array $prefs): int
+    {
+        return (AgentDialogueDecision::unified($prefs)
+            || (($prefs['_decision_channel']??'')==='native' && ($prefs['_decision_version']??0)>=10)) ? 8 : 1;
+    }
+
+    /** Refuse a partial set, including records hidden by a failed access check.
+     * Recheck live ownership and total size before using any of their text. */
+    public static function dialogueDocuments(array $run,array $context,array $assets): ?array
+    {
+        $items=$context['artifacts']??[];
+        $prefs=AgentStore::json($run['preferences']);
+        $limit=self::documentLimit($prefs);
+        if (!$items || count($items)>$limit || !$assets) return null;
+        $focus=$context['focus']['file_ids']??[];
+        $files=array_column($items,'file_id');
+        if ($focus!==array_column($assets,'file_id') || count($focus)!==count($assets)
+            || count(array_unique($files))!==count($items)) return null;
+        $uploads=AgentStore::json($run['attachments']);
+        $unified=AgentDialogueDecision::unified($prefs);
+        // Older runs may point at source uploads after saving a document.
+        // Treat them as historical inputs, never as fresh attachment choices.
+        $historical=$unified&&!$uploads&&($context['focus']['source']??'')==='current_attachments';
+        if ($uploads) {
+            // A failed or partial selection must not silently change the brief.
+            if ((!$unified&&($prefs['_decision_channel']??'')!=='native') || ($prefs['_decision_version']??0)<11
+                || ($context['focus']['source']??'')!=='current_attachments'
+                || $focus!==array_column($uploads,'file_id') || count(array_unique($focus))!==count($uploads)) return null;
+        } elseif (!$historical && ((!$unified&&count($focus)!==1)||array_diff($focus,$files))) return null;
+        foreach ($items as $item) {
+            if ($item['kind']!=='document'||empty($item['readable_text'])) return null;
+        }
+        $ids=self::owned('artifact',$run)->where('run_id','<=',$run['id'])->order('id','desc')->limit($limit+1)->column('id');
+        if (array_map('intval',$ids)!==array_column($items,'artifact_id')) return null;
+        $ordered=array_reverse($items);
+        if ($uploads||$historical) {
+            // Resolve saved versions and uploads in one bounded, deduplicated
+            // set. A reattached document keeps the exact title/body snapshot.
+            $materials=self::dialogueSources($run,$context,$assets,false,array_column($ordered,'file_id'));
+            return $materials?:null;
+        }
+        $materials=self::dialogueSources($run,$context,$ordered,true);
+        if (!$materials || count($materials)!==count($items)) return null;
+        if (count($materials)>1) {
+            foreach ($ordered as $index=>$item) $materials[$index]['focused']=in_array($item['file_id'],$focus,true);
+        }
+        return $materials;
+    }
+
+    /** Select original user uploads only inside this topic's visible dialogue.
+     * New uploads supplement earlier ones; assistants cannot introduce a file.
+     * Return null when the reader tools must resolve selection or pagination. */
+    public static function dialogueSources(array $run,array $context,array $assets,bool $continuing,array $versions=[]): ?array
+    {
+        $files=array_fill_keys($versions,true);
+        $prefs=AgentStore::json($run['preferences']);
+        $unified=AgentDialogueDecision::unified($prefs);
+        $attached=array_flip(array_column($unified?AgentStore::json($run['attachments']):$assets,'file_id'));
+        if ($unified&&!$continuing && array_diff_key($attached,array_flip(array_column($assets,'file_id')))) return null;
+        if (!$continuing) {
+            $users=array_column(array_filter($context['recent'],static fn($r)=>$r['role']==='user'),'id');
+            $answers=AigcLlmMessage::where(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],
+                'session_id'=>$run['session_id'],'delete_time'=>0,'role'=>'assistant'])
+                ->whereIn('parent_user_message_id',$users)->where('id','<=',$run['message_id'])->column('id');
+            foreach (self::owned('run',$run)->whereIn('message_id',$answers)->order('id')->column('attachments') as $json) {
+                foreach (AgentStore::json($json) as $item) $files[$item['file_id']]=true;
+            }
+        }
+        foreach ($assets as $asset) $files[$asset['file_id']]=true;
+        if (!$files||count($files)>8) return null;
+        $remaining=self::RECENT_CHARS;$materials=[];
+        try {
+            foreach (array_keys($files) as $file) {
+                $found=self::asset($run,$file);
+                $asset=$found['asset'];
+                $saved=$continuing || in_array($file,$versions,true);
+                if ($saved) {
+                    if (($found['artifact']['kind']??'')!=='document') return null;
+                    $text=AgentStore::json($found['artifact']['data'])['content']??null;
+                    $name=$found['artifact']['title'];
+                } else {
+                    $name=$asset['name'];
+                    if (!AgentDocumentReader::supports($name)) return null;
+                    // Read the whole snapshot once, including cloud objects.
+                    $text=AgentDocumentReader::read((int)$run['tenant_id'],(int)$run['user_id'],$file);
+                }
+                if (!is_string($text)||trim($text)===''||mb_strlen($text)>$remaining) return null;
+                $remaining-=mb_strlen($text);
+                // A stored work has a separate authored title. An upload's
+                // filename has no authority to replace a heading in its body.
+                $typed=$saved && ($prefs['_decision_version']??0)>=9;
+                $material=$typed?['kind'=>'document','title'=>$name,'text'=>$text]:['name'=>$name,'text'=>$text];
+                if ($versions||($unified&&!$continuing)) $material['attachment_order']=isset($attached[$file])?$attached[$file]+1:null;
+                $materials[]=$material;
+            }
+        } catch (\InvalidArgumentException|\app\common\service\open_platform\OpenException) {
+            return null;
+        }
+        return $materials;
+    }
+
+    public static function transcripts(array $run,array $files): array
+    {
+        $remaining=array_fill_keys($files,true);
+        if (!$remaining) return [];
+        $found=[];
+        $runs=self::owned('run',$run)->where('id','<=',$run['id'])->column('id');
+        $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->whereIn('run_id',$runs)
+            ->where(['tool_code'=>AgentTranscriptionTool::CODE,'status'=>'success'])->order('id','desc')->field('prepared,result')->select();
+        foreach ($steps as $step) {
+            $file=AgentStore::json($step['prepared'])['inputs']['file_id']??'';
+            if (!isset($remaining[$file])) continue;
+            $transcript=AgentStore::json($step['result'])['transcription']??null;
+            if (!is_array($transcript)) continue;
+            $found[$file]=$transcript;
+            unset($remaining[$file]);
+            if (!$remaining) break;
+        }
+        return $found;
+    }
+
     public static function readAsset(array $run,string $file,int $offset=0,int $transcriptOffset=0,bool $semantic=false,int $readChars=self::READ_CHARS): array
     {
         $found=self::asset($run,$file);$asset=$found['asset'];$data=AgentStore::json($found['artifact']['data']??'');
@@ -263,10 +438,7 @@ final class AgentContextService
             return $out+['content_available'=>true]+AgentMediaReader::withFile((int)$run['tenant_id'],(int)$run['user_id'],$file,static fn($path,$dir)=>AgentMediaReader::pdf($path,$dir,$offset));
         }
         if(preg_match('~^(audio|video)/~',$asset['mime']??'')){
-            $runs=self::owned('run',$run)->where('id','<=',$run['id'])->column('id');$transcript=null;
-            foreach(AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->whereIn('run_id',$runs)->where(['tool_code'=>AgentTranscriptionTool::CODE,'status'=>'success'])->order('id','desc')->select()->toArray() as $step){
-                if((AgentStore::json($step['prepared'])['inputs']['file_id']??'')===$file){$transcript=AgentStore::json($step['result'])['transcription']??null;break;}
-            }
+            $transcript=self::transcripts($run,[$file])[$file]??null;
             if(str_starts_with($asset['mime'],'video/'))return $out+['content_available'=>true,'transcription'=>$transcript===null?null:self::page((string)($transcript['text']??''),$transcriptOffset)]+AgentMediaReader::withFile((int)$run['tenant_id'],(int)$run['user_id'],$file,static fn($path,$dir)=>AgentMediaReader::video($path,$dir,$offset));
             if($transcript!==null)return $out+['content_available'=>true,'source'=>'speech_transcription','instruction'=>'这是识别出的语音，可能有错字；不是音乐或音效分析。']+self::page((string)($transcript['text']??''),$offset);
             return $out+['content_available'=>false,'instruction'=>'尚未转写。需要读取内容时用 audio_transcription 调用 plan_creation，确认后转写，完成后自动恢复回答。'];

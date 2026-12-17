@@ -3,6 +3,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\model\app\aigc_llm\AigcLlmSession;
+use app\common\service\agent\AgentPilot;
 
 /** Select a topic from bounded dialogue cues before loading task details or media. */
 final class AgentTopicService
@@ -54,19 +55,178 @@ final class AgentTopicService
         $decision=['action'=>'new','topic_id'=>0];
         // An explicit reset is authoritative, including when followed by a new request.
         $reset=(bool)preg_match('/^(?:请)?(?:重新开始|换个话题|换一个话题|新话题|从头开始|start over|new topic)(?:[，,。.!！:：\s]|$)/iu',trim($run['content']));
-        if($candidates&&!$reset){
+        $directReader=null;
+        $plain=false;
+        if (!$reset&&$candidates&&self::plainConversation($run,$history)) {
+            $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
+            $plain=true;
+        } elseif (!$reset&&count($candidates)===1&&AgentPresentation::directLookup($run,$history,(int)array_key_first($candidates))) {
+            $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
+            $directReader='read_presentation';
+        } elseif($candidates&&!$reset){
             try{
                 $imageTopic=self::imageContinuation($run,$history);
                 $decision=$imageTopic!==null&&isset($candidates[$imageTopic])
                     ?['action'=>'continue','topic_id'=>$imageTopic]
                     :self::validate($classify(array_values($candidates)),array_keys($candidates));
             }
+            catch(\app\common\service\power\TextSettlementPending $e){
+                if ((AgentStore::json($run['preferences'])['_task_mode']??'')==='pilot') throw $e;
+                $decision=['action'=>'clarify','topic_id'=>0];
+            }
+            catch(AgentPlanRequeued|AgentRequestNotSent $e){throw $e;}
             catch(\Throwable){$decision=['action'=>'clarify','topic_id'=>0];}
         }
+        // Choosing the right historical topic and deciding what to do in it
+        // are distinct. A second thread can require disambiguation without
+        // forcing the selected, text-only thread back into native tool replay.
+        if (!$plain&&$directReader===null&&$decision['action']==='continue'
+            &&count($candidates)>1&&AgentDialogueDecision::supports(AgentStore::json($run['preferences']))) {
+            $selected=array_filter($history,static fn(array $row):bool=>
+                (int)$row['id']!==(int)$run['id']
+                &&(int)(self::state($row)['root_run_id']??0)===(int)$decision['topic_id']);
+            $plain=self::plainConversation($run,$selected);
+        }
+        return self::freeze($run,$decision,$directReader,$plain);
+    }
+
+    /** Studio selection and layout defaults alone add no previous work.
+     * Project only for topic membership. The real turn keeps its original
+     * tool scope, and a submitted deck still fails the ordinary text check. */
+    private static function textHistory(array $prefs,bool $intake): bool
+    {
+        if ($intake && ($prefs['_turn']['id']??'')==='slides' && empty($prefs['_creative_project'])
+            && !array_diff(array_keys($prefs['_ppt_options']??[]),['style','template','pages','review_plan','auto_review','asset_ids'])
+            && empty($prefs['_ppt_options']['asset_ids'])) {
+            unset($prefs['_turn'],$prefs['_ppt_options']);
+        }
+        return AgentDialogueDecision::supports($prefs);
+    }
+
+    /** A single ordinary conversation needs no paid routing pass. Tool
+     * selection changes the permissions for this turn, not the user's words.
+     * Only text, bounded saved documents and unsubmitted drafts travel as context. */
+    private static function plainConversation(array $run,array $history): bool
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        $intake=!empty($prefs['_brief_intake']);
+        if (!self::textHistory($prefs,$intake)) return false;
+        $ids=[];$drafts=[];$closed=[];$roots=[];$substantive=[];$switched=false;
+        foreach ($history as $row) {
+            $p=AgentStore::json($row['preferences']);
+            // Canceled plans contain intent only. Never revive their execution state.
+            if ($row['status']==='canceled'&&($p['_sequence']['state']??'')==='planned') unset($p['_sequence']);
+            // Project prior finished stages as history only. Below we still
+            // verify every step, artifact, topic and attachment independently.
+            if (AgentDialogueDecision::unified($prefs)&&(int)$row['id']!==(int)$run['id']) {
+                // A draft has no generated material to read. Its user brief
+                // remains conversation history, never a grant to create.
+                if (($prefs['_decision_version']??0)>=16&&isset($p['_presentation_v1'])&&AgentPresentation::unsubmitted($row)) {
+                    unset($p['_presentation_v1']);
+                }
+                $state=$p['_sequence']['state']??'';
+                if (($row['status']==='canceled'&&$state==='continuing')
+                    ||($row['status']==='success'&&in_array($state,['completed','stopped'],true))) unset($p['_sequence']);
+            }
+            // A paused text chain is context, never a runnable plan. The
+            // document count, ownership, live tools and topic checks below
+            // still exclude unbounded results, active jobs and non-text input.
+            if (($prefs['_decision_version']??0)>=6 && (int)$row['id']!==(int)$run['id']
+                && (($row['status']==='success'&&($p['_sequence']['state']??'')==='needs_input')
+                    ||($row['status']==='awaiting_confirmation'&&!empty($p['_sequence'])))) {
+                unset($p['_sequence']);
+            }
+            foreach (AgentStore::json($row['attachments']) as $asset) {
+                if (!AgentDocumentReader::supports($asset['name']??'')) return false;
+            }
+            // Fully read text is reusable context. The actual source and
+            // topic are checked again before any prior notes are supplied.
+            if ((int)$row['id']!==(int)$run['id']&&!empty($p['_long_reads'])
+                &&!array_filter($p['_long_reads'],static fn($job)=>$job['status']!=='completed'||$job['unit']!=='字')) {
+                unset($p['_long_reads']);
+            }
+            if (!self::textHistory($p,$intake)
+                ||($p['_topic']['decision']??'')==='clarify') return false;
+            if ((int)$row['id']===(int)$run['id']) continue;
+            if (empty($p['_topic']['root_run_id'])) return false;
+            // An unsuccessful tool turn still has a human brief. Reuse only
+            // dialogue, never a task handle, an executable plan or its consent.
+            // An unresolved submission must never unlock automatic execution.
+            $historyOnly=$row['phase']==='tools' && ($prefs['_decision_version']??0)>=8
+                && ($prefs['_decision_channel']??'')==='native' && ($prefs['mode']??'ask')==='ask'
+                && in_array($row['status'],['failed','needs_review','canceled'],true);
+            if ($row['phase']!=='chat'&&!$historyOnly) return false;
+            $switched=$switched||($p['_turn']['id']??'')!==($prefs['_turn']['id']??'');
+            $id=(int)$row['id'];
+            $root=(int)$p['_topic']['root_run_id'];
+            $roots[$root]=true;
+            if ($historyOnly) $closed[$id]=false;
+            elseif (in_array($row['status'],['canceled','awaiting_confirmation'],true)) $drafts[$id]=false;
+            elseif ($row['status']!=='success') {
+                // A verified plain answer can be referenced by a new question.
+                // Empty interruptions still carry only the original user brief.
+                $empty=$row['reply']===''&&in_array($row['status'],['failed','needs_review'],true);
+                if (!$empty && (!AgentPilot::creative($prefs)||($prefs['mode']??'ask')!=='ask'
+                    ||AgentDecisionReceipt::historyText($row)===null)) return false;
+            }
+            $ids[]=$id;
+            if (count($roots)>1&&$switched) return false;
+        }
+        if (!$ids) return false;
+        // Legacy, purely informational threads can have independent roots. Do
+        // not join real topics; a tool switch never guesses across roots.
+        if (count($roots)>1) {
+            foreach ($history as $row) {
+                if ((int)$row['id']===(int)$run['id']||AgentCapabilityQuery::target($row)!==null) continue;
+                $substantive[self::state($row)['root_run_id']]=true;
+                if (count($substantive)>1) return false;
+            }
+        }
+        $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
+        $limit=AgentContextService::documentLimit($prefs);
+        $artifacts=AgentStore::owner('artifact',$t,$u)->where('session_id',$run['session_id'])->whereIn('run_id',$ids)
+            ->field('kind,run_id')->limit($limit+1)->select()->toArray();
+        if ($closed && count($roots)!==1) return false;
+        // One thread can include several editable versions. The reader must
+        // verify the complete set and the current focus before using them.
+        if ($artifacts&&((!AgentDialogueDecision::unified($prefs)&&($prefs['_decision_channel']??'')!=='native')||count($roots)!==1
+            ||count($artifacts)>$limit)) return false;
+        foreach ($artifacts as $item) {
+            if ($item['kind']!=='document'||isset($closed[(int)$item['run_id']])) return false;
+        }
+        foreach (AgentStore::owner('step',$t,$u)->whereIn('run_id',$ids)->field('run_id,status,task_id,tool_code,prepared')->select() as $step) {
+            $id=(int)$step['run_id'];
+            if (!AgentDialogueDecision::isMedia($step['tool_code'])) return false;
+            $saved=AgentStore::json($step['prepared']);
+            if (!empty($saved['inputs']['reference_images'])) return false;
+            if (isset($closed[$id])) {
+                if (!in_array($step['status'],['failed','needs_review','canceled'],true)) return false;
+                $closed[$id]=true;
+                continue;
+            }
+            if (!isset($drafts[$id])||$step['status']!=='proposed'||(int)$step['task_id']!==0) return false;
+            $drafts[$id]=true;
+        }
+        return !in_array(false,$drafts,true)&&!in_array(false,$closed,true);
+    }
+
+    public static function information(array $run): array
+    {
+        return self::resolve($run,static fn()=>['action'=>'new','topic_id'=>0]);
+    }
+
+    private static function freeze(array $run,array $decision,?string $directReader,bool $plain): array
+    {
         $preferences=AgentStore::json($run['preferences']);
         $preferences['_topic']=['version'=>1,'decision'=>$decision['action'],'root_run_id'=>$decision['action']==='continue'?$decision['topic_id']:(int)$run['id']];
+        if ($plain) $preferences['_topic']['recent_text']=true;
+        if ($directReader!==null) $preferences['_topic']['reader']=$directReader;
         AgentStore::update($run,['preferences'=>AgentStore::encode($preferences)]);
         AgentStore::event($run,'topic.selected',$preferences['_topic']);
+        if (!empty($decision['goal'])) {
+            $run['preferences']=AgentStore::encode($preferences);
+            AgentContinuity::record($run,$decision['goal']);
+        }
         return AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
     }
     /** A media reference is continuity evidence, not permission to run a tool. */
@@ -77,7 +237,12 @@ final class AgentTopicService
     }
     private static function imageContinuation(array $run,array $history): ?int
     {
-        if(AgentStore::json($run['attachments'])||!self::refersToImage((string)$run['content']))return null;
+        if (AgentStore::json($run['attachments'])) return null;
+        if (!self::refersToImage((string)$run['content'])) {
+            $prefs=AgentStore::json($run['preferences']);
+            if (!preg_match('/(?:那张|这张|上一张|刚才的)(?:海报|封面)/u',(string)$run['content'])
+                || CreativeImageReference::intent($prefs,(string)$run['content'])==='') return null;
+        }
         foreach($history as $row){
             if((int)$row['id']===(int)$run['id'])continue;
             $preferences=AgentStore::json($row['preferences']);
@@ -103,7 +268,8 @@ final class AgentTopicService
         if(!is_array($value)||!in_array($value['action']??'', ['new','continue','clarify'],true))throw new \InvalidArgumentException('话题判断无效');
         $id=(int)($value['topic_id']??0);
         if($value['action']==='continue'&&!in_array($id,array_map('intval',$allowed),true))throw new \InvalidArgumentException('话题不属于当前会话');
-        return ['action'=>$value['action'],'topic_id'=>$value['action']==='continue'?$id:0];
+        return ['action'=>$value['action'],'topic_id'=>$value['action']==='continue'?$id:0]
+            +(is_array($value['goal']??null)?['goal'=>$value['goal']]:[]);
     }
     public static function assertResolved(array $run): void
     {

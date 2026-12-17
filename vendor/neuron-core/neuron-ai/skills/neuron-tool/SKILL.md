@@ -373,9 +373,14 @@ $tool->visible(false);
 
 // A toolkit tool, hidden the same way
 $toolkit->with(DeleteFileTool::class, fn (ToolInterface $tool): ToolInterface => $tool->visible(false));
+
+// A whole toolkit: none of its tools are offered, and its guidelines are left out
+$toolkit->visible(false);
 ```
 
 Use case: attaching a tool only under a condition, such as `DeleteFileTool::make()->visible($user->isAdmin())`.
+
+Toolkits get `visible()` from `AbstractToolkit`. A toolkit that implements `ToolkitInterface` directly is always attached, unless it also implements `ToolkitVisibilityInterface`.
 
 ## Max Runs
 
@@ -787,6 +792,8 @@ public function __invoke(
 `TavilyToolkit`, `JinaToolkit` and `SupadataYouTubeToolkit` take an optional `httpClient` as their last constructor argument and pass it to their tools, so a test can supply a client it controls: `TavilyToolkit::make($key, httpClient: $client)`.
 
 An agent that should only read keeps the schema and select tools: `MySQLToolkit::make($pdo)->only([MySQLSchemaTool::class, MySQLSelectTool::class])`, and the same with the `PGSQL` classes. The select tool runs each query alone in a read-only transaction that it rolls back, so the database refuses any write. It refuses a query that doesn't start with `SELECT`, `WITH`, `SHOW`, `DESCRIBE` or `EXPLAIN` (on PostgreSQL `SELECT`, `WITH`, `EXPLAIN` or `SHOW`) or that has a `;` before its end, and on MySQL one that contains `OUTFILE`, `DUMPFILE` or `LOAD_FILE`. It throws when the connection is already inside a transaction. It can still read everything the connection's user can read, and call functions that don't write, such as sleeps, file reads for privileged users or ending the user's other sessions. A dedicated connection with a user that can only `SELECT` the tables the agent needs, and a statement timeout, closes those gaps: recommend it to the developer as their decision, and never create database users, change grants or edit connection settings without their approval.
+
+The write tool runs one `INSERT`, `UPDATE` or `DELETE` per call. It refuses any other statement, a query that starts with a comment, and a `;` before the end. It runs with the privileges of the connection's user: an `UPDATE` or `DELETE` reaches every row that user can write, and only the user's missing privileges keep out DDL, grants and file access. Recommend to the developer a dedicated connection whose user doesn't own the tables and can only write the ones the agent needs, and a human approval before every write: `MySQLToolkit::make($pdo)->with(MySQLWriteTool::class, fn (MySQLWriteTool $tool): ToolInterface => $tool->requireApproval())`. Both are their decision: never create database users or change grants without their approval. An agent that must run other statements needs a subclass that widens `$allowedStatements`, also the developer's decision.
 
 ## CLI Generation
 

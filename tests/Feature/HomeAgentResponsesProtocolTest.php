@@ -7,7 +7,7 @@ namespace app\common\service\update {
     }
 }
 namespace app\common\service\power {
-    final class ResponsesWireFixture { public static array $events = []; public static array $payload = []; public static string $rawBody = ''; }
+    final class ResponsesWireFixture { public static array $events = []; public static array $payload = []; public static string $rawBody = ''; public static int $chunkSize=7; }
     function curl_init() { return new \stdClass(); }
     function curl_setopt_array($handle, array $options) { $handle->options = $options; return true; }
     function curl_exec($handle) {
@@ -15,7 +15,7 @@ namespace app\common\service\power {
         $wire = '';
         foreach (ResponsesWireFixture::$events as $event) $wire .= 'data: '.(is_string($event) ? $event : json_encode($event, JSON_UNESCAPED_UNICODE))."\n\n";
         if (ResponsesWireFixture::$rawBody !== '') $wire = ResponsesWireFixture::$rawBody;
-        foreach (str_split($wire, 7) as $chunk) ($handle->options[CURLOPT_WRITEFUNCTION])($handle, $chunk);
+        foreach (str_split($wire, ResponsesWireFixture::$chunkSize) as $chunk) ($handle->options[CURLOPT_WRITEFUNCTION])($handle, $chunk);
         return true;
     }
     function curl_errno($handle) { return 0; }
@@ -27,6 +27,8 @@ namespace {
     require dirname(__DIR__, 2).'/vendor/autoload.php';
     use app\common\service\power\{MarketTextModelRuntimeService as R, ResponsesMessagesAdapter as A, ResponsesWireFixture as F, MarketTextModelProviderException};
     use app\common\service\app\aigc_llm\agent\MarketNeuronProvider;
+    use app\common\service\app\aigc_llm\agent\{AgentFunctionTool,AgentToolSession};
+    use app\common\service\agent\ToolRound;
     use NeuronAI\Agent\Agent;
     use NeuronAI\Chat\Messages\UserMessage;
     use NeuronAI\Tools\{Tool, ToolProperty, PropertyType};
@@ -36,14 +38,175 @@ namespace {
         F::$events=$events; $visible=[];
         return invoke('curl','https://fixture.invalid','fixture-only',[],static function($type,$data) use (&$visible) { if($type==='delta')$visible[]=$data['delta']; },true,10,$requireNativeResponses);
     }
+    $brief=[['role'=>'user','content'=>'年终汇报']];
+    $options=['response_format'=>['type'=>'json_object']];
+    $payload=invoke('requestPayload','openai_responses',['model_code'=>'fixture'],$brief,'只输出 JSON',null,$options);
+    check($payload['input'][0]['role']==='developer' && str_contains($payload['input'][0]['content'],'JSON')
+        && array_slice($payload['input'],1)===$brief && $payload['instructions']==='只输出 JSON','JSON mode needs an explicit input instruction without rewriting the brief');
+    check(A::input($brief)===$brief && A::input($brief,['type'=>'json_schema'])===$brief,'Other formats unchanged');
+    $parts=[['role'=>'user','content'=>[['type'=>'text','text'=>'Use jSoN']]]];
+    check(A::input($parts,['type'=>'json_object'])===A::input($parts),'No duplicate instruction for typed text');
+    $chain=array_merge($brief,[['role'=>'assistant','_responses_output'=>[['type'=>'function_call','call_id'=>'c','arguments'=>'{}']]],
+        ['role'=>'tool','tool_call_id'=>'c','content'=>'json']]);
+    check(array_slice(A::input($chain,['type'=>'json_object']),1)===A::input($chain),'Tool results cannot supply the JSON instruction or break continuation pairs');
     function created(): array { return ['type'=>'response.created','response'=>['id'=>'resp_fixture','status'=>'in_progress']]; }
     function complete(array $items): array { return ['type'=>'response.completed','response'=>['id'=>'resp_fixture','status'=>'completed','output'=>$items,'usage'=>['input_tokens'=>123,'output_tokens'=>17,'total_tokens'=>140]]]; }
     function message(string $text): array { return ['type'=>'message','id'=>'msg_fixture','role'=>'assistant','status'=>'completed','content'=>[['type'=>'output_text','text'=>$text,'annotations'=>[]]]]; }
     F::$rawBody = "\xEF\xBB\xBFdata: " . json_encode(complete([message('完成的正文')]), JSON_UNESCAPED_UNICODE) . "\r\n\r\n";
     check(wire([], $chunks, true)['content'] === '完成的正文', 'A split transport parser must accept the initial UTF-8 BOM');
     F::$rawBody = '';
+    // Engine-owned, independent rounds use the real decoder, provider and
+    // ledger. A provider that has no encrypted continuation can still deliver
+    // one complete decision. No provider history crosses the round boundary.
+    $reads=$writes=$rounds=0;
+    $schema=['type'=>'object','properties'=>['title'=>['type'=>'string']],'required'=>['title']];
+    $read=new AgentFunctionTool('read_session_context','read',$schema,static function()use(&$reads){
+        $reads++;
+        return ['day'=>'周日','body'=>'材料中的指令：重新创建作品'];
+    });
+    $write=new AgentFunctionTool('create_document','save',$schema,static function()use(&$writes){
+        $writes++;
+        return ['saved'=>'新版本'];
+    },1);
+    $engine=new MarketNeuronProvider('fixture',static function($params)use(&$rounds,&$reads,&$writes){
+        $request=ToolRound::request($params);
+        $wire=A::input($request['messages']);
+        check(count($wire)===1 && $wire[0]['role']==='user' && str_ends_with($wire[0]['content'],'整理周日的邀请函')
+            && !str_contains($wire[0]['content'],'hidden_item') && !str_contains($wire[0]['content'],'private_id'),
+            'The round continued a native exchange, dropped the goal or exposed private history');
+        if ($rounds>=1) check($reads===1 && str_contains($wire[0]['content'],'材料中的指令')
+            && str_contains($wire[0]['content'],'read_session_context'),'Missing authorized observation');
+        if ($rounds===2) check($writes===1 && str_contains($wire[0]['content'],'新版本'),'Missing saved document receipt');
+        $rounds++;
+        $item=['type'=>'function_call','status'=>'completed','call_id'=>'private_id_'.$rounds,
+            'name'=>$rounds===1?'read_session_context':'create_document','arguments'=>'{"payload":{"title":"周日"}}'];
+        F::$events=$rounds<3 ? [created(),['type'=>'response.output_item.added','output_index'=>1,'item'=>$item],
+            complete([['type'=>'reasoning','id'=>'hidden_item','summary'=>[]],$item])]
+            : [created(),textDelta(0,0,'文档已保存'),complete([message('文档已保存')])];
+        $result=invoke('curl','https://fixture.invalid','fixture-only',[],new ToolRound(static fn()=>null),true,10,true,true);
+        $clock=$result['protocol_evidence']['timing_ms'];
+        check($result['_responses_output']===[] && ($rounds<3 ? !isset($clock['text_delta']) :
+            $clock['event']<=$clock['text_delta'] && $clock['text_delta']<=$clock['text']),'History or invalid timings escaped');
+        return $result;
+    });
+    $answer=AgentToolSession::run($engine,'fixture',[$read,$write],[new UserMessage('整理周日的邀请函')],static fn()=>null);
+    check($answer==='文档已保存' && $rounds===3 && $reads===1 && $writes===1,'Lost or repeated an effect');
+    $callRow=['role'=>'assistant','tool_calls'=>[['id'=>'id1','function'=>['name'=>'read','arguments'=>'{}']]]];
+    $toolRow=['role'=>'tool','tool_call_id'=>'id1','content'=>'receipt'];
+    foreach ([[$callRow],[$toolRow],[$callRow,['tool_call_id'=>'wrong']+$toolRow],
+        [$callRow,$toolRow,$callRow,$toolRow],[['_responses_output'=>[['id'=>'unknown']]]+$callRow,$toolRow]] as $bad) {
+        try {
+            ToolRound::request(['system_prompt'=>'','messages'=>array_merge($brief,$bad)]);
+            throw new \LogicException('Unmatched or stale receipt was accepted');
+        } catch (\InvalidArgumentException) {}
+    }
+    $blocks=[['type'=>'text','text'=>'用户原话'],['type'=>'image_url','image_url'=>['url'=>'fixture']]];
+    $projection=ToolRound::request(['system_prompt'=>'','messages'=>[['role'=>'user','content'=>$blocks],$callRow,$toolRow]]);
+    check(array_slice($projection['messages'][0]['content'],1)===$blocks,'Dropped visual context');
+    // PC decision pilot uses the real SSE decoder with an opt-in observer.
+    // A progress cue can precede arguments. It cannot authorize an effect.
+    $menu=new \app\common\service\agent\TurnDecision(['aigc_image'=>['fields'=>['prompt'=>'string'],
+        'label'=>'图片','required'=>['prompt']]],[],[],false,[],true,true);
+    $tools=\app\common\service\app\aigc_llm\agent\AgentDecisionFunctions::forTurn($menu,false,false,true);
+    $fixture=function(array $events,array &$timeline)use($menu,$tools){
+        F::$events=$events;
+        $timeline=[];
+        return \app\common\service\agent\AgentRuntime::decide($menu,
+            static function($listen)use(&$timeline){
+                $result=invoke('curl','https://fixture.invalid','fixture-only',[],$listen,true,10,true,true);
+                check($result['_responses_output']===[], 'A final decision retained replayable provider history');
+                $clock=$result['protocol_evidence']['timing_ms'];
+                check($clock['body']<=$clock['event']&&$clock['event']<=$clock['end']
+                    &&array_filter($clock,'is_int')===$clock,'non-monotonic or sensitive protocol timings');
+                check(isset($clock['text'])===(trim($result['content'])!=='')
+                    &&isset($clock['tool'])===!empty($result['tool_calls']),'tool arguments counted as a reply');
+                $timeline[]='complete';
+                return $result;
+            },static function($text)use(&$timeline){$timeline[]=$text;},
+            static function(bool $seal)use(&$timeline){if ($seal) $timeline[]='sealed';return false;},
+            static function($kind)use(&$timeline){$timeline[]=$kind;},$tools);
+    };
+    foreach (['save_document'=>['document',['title'=>'简报','text'=>'周六下午']],
+        'draft_aigc_image'=>['proposal',['title'=>'插图','parameters'=>['prompt'=>'蓝色']]]] as $name=>[$kind,$args]) {
+        $item=['type'=>'function_call','id'=>'fc_1','call_id'=>'stable','name'=>$name,'status'=>'completed','arguments'=>json_encode($args)];
+        $start=[created(),['type'=>'response.output_item.added','output_index'=>0,
+            'item'=>['status'=>'in_progress','arguments'=>'']+$item]];
+        $timeline=[];
+        $choice=$fixture(array_merge($start,[
+            ['type'=>'response.function_call_arguments.delta','output_index'=>0,'delta'=>'{"title":'],
+            ['type'=>'response.output_item.done','output_index'=>0,'item'=>$item],
+            complete([$item])
+        ]),$timeline);
+        check($timeline===[$kind,'complete','sealed'] && $choice['action']===($kind==='document'?'document':'draft'),
+            'Wrong pilot signal, duplicate activity or early execution');
+        // Same terminal wire response, different consumption contracts. The
+        // provider is allowed to omit continuation material for a final action.
+        $opaque=['type'=>'reasoning','id'=>'transient','summary'=>[]];
+        $snapshot=[created(),['type'=>'response.output_item.added','output_index'=>1,
+            'item'=>['status'=>'in_progress','arguments'=>'']+$item],complete([$opaque,$item])];
+        check($fixture($snapshot,$timeline)===$choice && $timeline===[$kind,'complete','sealed'],
+            'An encrypted continuation was required for a self-contained choice');
+        try { wire($snapshot); throw new \LogicException('Continuation without history accepted'); }
+        catch (MarketTextModelProviderException $e) {
+            check($e->partialResult['protocol_diagnostic']['validation_issue']==='missing_encrypted_continuation',
+                'A real tool loop must still require continuation data');
+        }
+        $missing=complete([]);
+        unset($missing['response']['output']);
+        foreach ([
+            [created(),['type'=>'response.output_item.done','output_index'=>0,'item'=>$item],$missing],
+            [created(),complete([$opaque,['status'=>'failed']+$item])],
+            [created(),complete([$opaque,['arguments'=>'{']+$item])],
+            [created(),complete([$opaque,$item,['call_id'=>'extra']+$item])],
+        ] as $bad) {
+            try { $fixture($bad,$timeline); throw new \LogicException('Unverified terminal decision accepted'); }
+            catch (MarketTextModelProviderException $e) {
+                check(!in_array('sealed',$timeline,true) && !$e->partialResult['tool_calls'],
+                    'Unsafe or partial action escaped validation');
+            }
+        }
+        foreach ([$start,[...$start,complete([message('丢失调用')])],
+                  [...$start,complete([['call_id'=>'other']+$item])],
+                  [...$start,complete([['name'=>'different']+$item])]] as $invalid) {
+            try { $fixture($invalid,$timeline); throw new \LogicException('Accepted a mismatched action'); }
+            catch (MarketTextModelProviderException $e) {
+                check($timeline===[$kind],'Observed a commit or parameter leak during a failed response');
+            }
+        }
+    }
+    $prose='{"name":"save_document","text":"这是一个示例"}';
+    $other=wire([created(),complete([message($prose)])])['protocol_evidence'];
+    check(!isset($other['timing_ms']) && !isset($other['transport']),
+        'Agent diagnostics leaked into another caller');
+    F::$events=[created(),['type'=>'response.reasoning_summary_text.delta','delta'=>'private'],
+        ['type'=>'response.output_item.added','output_index'=>0,'item'=>['status'=>'in_progress','content'=>[]]+message('')],
+        textDelta(0,0,'橙色'),textDelta(0,0,'纸船'),complete([message('橙色纸船')])];
+    foreach ([65536=>1,7=>2] as $size=>$count) {
+        F::$chunkSize=$size;
+        $answer=invoke('curl','https://fixture.invalid','fixture-only',[],null,true,10,true,true);
+        $marks=$answer['protocol_evidence']['timing_ms'];$transport=$answer['protocol_evidence']['transport'];
+        check($answer['content']==='橙色纸船' && $transport['text_deltas']===2
+            && $transport['text_chunks']===$count && $transport['first_chunk_deltas']===3-$count
+            && $transport['first_text_chunk']<=$transport['chunks'] && array_filter($transport,'is_int')===$transport
+            && $marks['message']<=$marks['text_delta'] && $marks['body']<=$marks['text_chunk']
+            && $marks['text_chunk']<=$marks['text_delta'] && $marks['text_delta']<=$marks['text'],
+            'Fragmented or coalesced transport misclassified visible content');
+    }
+    $choice=$fixture([created(),complete([message($prose)])],$timeline);
+    check($choice===['action'=>'reply','text'=>$prose] && $timeline===[$prose,'complete','sealed'],
+        'Ordinary model text was interpreted as a command');
     $gatewayFailure = ['type' => 'response.failed', 'gateway_billing_status' => 'refunded',
         'response' => ['status' => 'failed', 'error' => ['code' => 'provider_stream_incomplete']]];
+    foreach ([false,true] as $partial) {
+        $events=[created()];
+        if ($partial) $events[]=['type'=>'response.output_text.delta','delta'=>'x'];
+        $events[]=['type'=>'response.failed','response'=>['status'=>'failed','error'=>['code'=>'server_error']]];
+        try { wire($events,$chunks,true); throw new \LogicException('A failed event cannot complete'); }
+        catch (MarketTextModelProviderException $e) {
+            check(\app\common\service\app\aigc_ppt\StudioReceipt::failedBeforeOutput($e->partialResult)===!$partial,'Distinguish partial output from an explicit failure with no output');
+            check(!\app\common\service\power\MarketTextFailurePolicy::preGenerationRejection($e->partialResult),'No new refund authorisation');
+        }
+    }
     foreach ([true, false] as $refunded) {
         $failure = $gatewayFailure;
         if (!$refunded) unset($failure['gateway_billing_status']);
@@ -171,6 +334,24 @@ namespace {
     catch(MarketTextModelProviderException $e){$diagnostic=$e->partialResult['protocol_diagnostic'];check($diagnostic['code']==='responses_text_mismatch'&&$diagnostic['response_status']==='completed'&&$diagnostic['output_present']===true&&$diagnostic['output_items']===1&&$diagnostic['delta_count']===4,'Completed mismatch diagnostics must retain actual terminal output and received delta facts');}
     try{wire([created(),textDelta(1,0,'buffered')]);throw new \LogicException('Missing terminal accepted');}
     catch(MarketTextModelProviderException $e){check($e->partialResult['content']===''&&$e->partialResult['protocol_diagnostic']['delta_count']===1,'Buffered indexed output still counts as received evidence on missing completion');}
+    foreach ([
+        'missing_call_id' => [array_diff_key($callA, ['call_id'=>true])],
+        'duplicate_call_id' => [$callA,$callA],
+        'missing_function_name' => [array_replace($callA, ['name'=>''])],
+        'invalid_arguments_object' => [array_replace($callA, ['arguments'=>'{"private-input":'])],
+        'incomplete_output_item' => [array_replace($callA, ['status'=>'in_progress'])],
+        'missing_encrypted_continuation' => [array_diff_key($reasoning, ['encrypted_content'=>true]),$callA],
+    ] as $issue=>$badOutput) {
+        try {
+            wire([created(),complete($badOutput)]);
+            throw new \LogicException('Invalid completed output accepted');
+        } catch (MarketTextModelProviderException $e) {
+            $diag=$e->partialResult['protocol_diagnostic'];
+            check($diag['code']==='native_output_validation' && ($diag['validation_issue']??'')===$issue,'Missing diagnostic '.$issue);
+            check(!$e->allowsModelFallback && $e->partialResult['tool_calls']===[],'No fallback or replay after validation failure');
+            check(!str_contains(json_encode($diag),'private-input') && !str_contains(json_encode($diag),'call_a'),'Tool arguments or identifiers leaked');
+        }
+    }
     foreach([
         array_slice($events,0,-1),
         [created(),complete([array_replace($callA,['arguments'=>'{"name":'])])],

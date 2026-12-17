@@ -45,7 +45,7 @@ class RegisterValidate extends BaseValidate
         'account.regex' => '账号须为字母数字组合',
         'account.length' => '账号须为3-30位之间',
         'password.require' => '请输入密码',
-        'password.length' => '密码须在6-25位之间',
+        'password.length' => '密码须在6-20位之间',
         'password.regex' => '密码须为数字,字母或符号组合',
         'password_confirm.require' => '请确认密码',
         'password_confirm.confirm' => '两次输入的密码不一致'

@@ -9,6 +9,7 @@ use Generator;
 use NeuronAI\Agent\Events\AgentStartEvent;
 use NeuronAI\Agent\Interrupt\ApprovalRequest;
 use NeuronAI\Agent\Interrupt\ApprovalTranslator;
+use NeuronAI\Agent\Interrupt\ToolResultsRequest;
 use NeuronAI\Agent\Interrupt\ToolResultsTranslator;
 use NeuronAI\Agent\Nodes\AwaitToolResultsNode;
 use NeuronAI\Agent\Nodes\ChatNode;
@@ -31,9 +32,11 @@ use NeuronAI\Exceptions\InputTranslationException;
 use NeuronAI\Exceptions\WorkflowException;
 use NeuronAI\Agent\Interrupt\Action;
 use NeuronAI\Tools\ProviderToolInterface;
+use NeuronAI\Tools\ToolCall;
 use NeuronAI\Tools\ToolInterface;
 use NeuronAI\Tools\ToolRegistry;
 use NeuronAI\Tools\Toolkits\ToolkitInterface;
+use NeuronAI\Tools\Toolkits\ToolkitVisibilityInterface;
 use NeuronAI\Workflow\Executor\ExecutionRequest;
 use NeuronAI\Workflow\Node;
 use NeuronAI\Workflow\PendingExecution;
@@ -42,6 +45,7 @@ use NeuronAI\Workflow\WorkflowState;
 use NeuronAI\Workflow\WorkflowStatus;
 use Throwable;
 
+use function array_fill_keys;
 use function array_filter;
 use function array_map;
 use function array_merge;
@@ -241,6 +245,10 @@ class Agent extends Workflow implements AgentInterface
 
         foreach ($this->getTools() as $tool) {
             if ($tool instanceof ToolkitInterface) {
+                if ($tool instanceof ToolkitVisibilityInterface && !$tool->isVisible()) {
+                    continue;
+                }
+
                 $innerTools = array_filter($tool->tools(), fn (ToolInterface $tool): bool => $tool->isVisible());
                 $tools = array_merge($tools, $innerTools);
 
@@ -291,9 +299,10 @@ class Agent extends Workflow implements AgentInterface
     }
 
     /**
-     * Suspended tool cycles already have an assistant tool call in history.
-     * They must be settled before abandonment to avoid leaving an unanswered
-     * call in the next inference's context.
+     * A run suspended on a tool call's approval or result already has the call in
+     * history. It must be settled, or canceled with cancelToolCalls(), before
+     * abandonment: the next run would otherwise answer the call with an
+     * interruption error instead of the decision or result the user is waiting to give.
      *
      * @throws AgentException
      * @throws ChatHistoryException
@@ -301,16 +310,17 @@ class Agent extends Workflow implements AgentInterface
      */
     public function abandon(?string $expectedRunId = null, ?int $expectedExecutionAttempt = null): bool
     {
+        $run = $this->inspect();
         $messages = $this->getChatHistory()->getMessages();
-        $lastMessage = end($messages);
-        if ($lastMessage instanceof ToolCallMessage) {
+        if ($run?->status === WorkflowStatus::Suspended && end($messages) instanceof ToolCallMessage) {
             throw new AgentException(
-                'The conversation has an unanswered tool call: settle its approval or result '
-                . 'with submitInputs() before abandoning the run.'
+                'The run waits for a tool call to be approved or answered: settle it '
+                . 'with submitInputs() before abandoning the run, or end the turn with cancelToolCalls().'
             );
         }
 
-        return parent::abandon($expectedRunId, $expectedExecutionAttempt);
+        // Fenced on the run just checked: one that changed since is refused, not discarded unchecked.
+        return parent::abandon($expectedRunId ?? $run?->runId, $expectedExecutionAttempt ?? $run?->executionAttempt);
     }
 
     /**
@@ -497,5 +507,30 @@ class Agent extends Workflow implements AgentInterface
     public function submitToolResults(array $results): PendingExecution
     {
         return $this->submitInputs($results, new ToolResultsTranslator());
+    }
+
+    /**
+     * End a turn that waits for a tool call's approval or external result, without
+     * calling the model again: no call of the batch runs any more, the history
+     * records each unsettled call as canceled, and the thread is free once the
+     * returned execution has run.
+     *
+     * @return PendingExecution<AgentState>
+     * @throws InputTranslationException
+     * @throws WorkflowException
+     */
+    public function cancelToolCalls(): PendingExecution
+    {
+        $run = $this->inspect();
+        $request = $run?->interrupt;
+
+        $callIds = match (true) {
+            $request instanceof ApprovalRequest => array_map(static fn (Action $action): string => $action->id, $request->getActions()),
+            $request instanceof ToolResultsRequest => array_map(static fn (ToolCall $call): string => (string) $call->getCallId(), $request->getToolCalls()),
+            default => throw new InputTranslationException('The run does not wait for a tool call to be approved or answered: there is nothing to cancel.'),
+        };
+
+        // Fenced on the run just read, like submitInputs(): a run that moved on refuses it.
+        return new PendingExecution($this, ExecutionRequest::resume(array_fill_keys($callIds, 'cancel'), $run->runId, $run->executionAttempt));
     }
 }

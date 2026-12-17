@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use Generator;
+use app\common\service\agent\DecisionTools;
 use NeuronAI\Providers\{AIProviderInterface, ProviderResponse};
 use NeuronAI\HttpClient\HttpClientInterface;
 use NeuronAI\Chat\Messages\{Message, SystemMessage, AssistantMessage, ToolCallMessage, ToolResultMessage, Usage};
@@ -50,6 +51,14 @@ final class MarketNeuronProvider implements AIProviderInterface
         while (empty($result['tool_calls']) && $this->validateReply !== null) {
             $correction=($this->validateReply)((string)($result['content']??''));
             if (!$correction) break;
+            // A required tool was ignored and the reply is still ungrounded.
+            // Stop only this correction loop. A real tool response starts a
+            // fresh decision with new evidence and its own opportunity to repair.
+            // A read-only turn cannot repair a claim by forcing an unavailable tool.
+            if (!$schemas||$request['tool_choice']==='required') {
+                $result['content']='尚未创建生成方案，制作任务没有提交。';
+                break;
+            }
             ++$this->calls;
             // Reuse the original evidence and one correction, never accumulate duplicate prompts.
             // The metered transport checkpoints cancellation and leases for every real request.
@@ -59,6 +68,9 @@ final class MarketNeuronProvider implements AIProviderInterface
             $result=self::visibleResult(($this->transport)($request));
         }
         $calls=[];
+        if (isset($result['tool_calls']) && (!is_array($result['tool_calls']) || !array_is_list($result['tool_calls']))) {
+            throw new \RuntimeException('模型返回了无效的工具调用。');
+        }
         if (!empty($result['tool_calls']) && !empty($result['_responses_output'])) {
             $key = self::toolHistoryKey($result['tool_calls']);
             $this->responsesHistory[$key] = $result['_responses_output'];
@@ -67,9 +79,12 @@ final class MarketNeuronProvider implements AIProviderInterface
             $arguments=$call['function']['arguments']??'{}';
             if (is_string($arguments)) $arguments=json_decode($arguments,true,32,JSON_THROW_ON_ERROR);
             if (!is_array($arguments)) throw new \RuntimeException('模型返回了无效工具参数');
-            $id=(string)($call['id']??'');
-            if ($id==='') throw new \RuntimeException('模型未返回工具调用标识');
-            $calls[]=new ToolCall((string)($call['function']['name']??''),$id,$arguments);
+            $id=$call['id']??null;
+            $name=$call['function']['name']??null;
+            if (!is_string($id)||trim($id)===''||!is_string($name)||trim($name)==='') {
+                throw new \RuntimeException('模型未返回工具调用标识');
+            }
+            $calls[]=new ToolCall($name,$id,$arguments);
         }
         $message=$calls ? new ToolCallMessage((string)($result['content']??''),$calls) : new AssistantMessage((string)($result['content']??''));
         $usage=(array)($result['usage']??[]);
@@ -79,6 +94,7 @@ final class MarketNeuronProvider implements AIProviderInterface
     /** Reasoning-only tool turns are valid, but reasoning is never reply text. */
     public static function visibleResult(array $result): array
     {
+        DecisionTools::requireComplete($result);
         if (($result['content_source'] ?? 'content') === 'reasoning') {
             $result['content'] = '';
             if (empty($result['tool_calls'])) {

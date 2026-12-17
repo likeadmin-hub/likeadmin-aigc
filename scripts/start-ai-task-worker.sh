@@ -127,16 +127,32 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 trap cleanup EXIT
 
-"$PHP_BIN" "$SERVER_DIR/think" ai:task-worker --worker=result --sleep=1 --lease=90 --batch=20 >> "$LOG_FILE" 2>&1 &
-pids="$pids $!"
+# Only these four consumers read the PPT policy. A source change drains
+# the active lease before exit 75. Unexpected failures still retire the group.
+start_ppt_consumer() {
+    case "$1" in
+        result)
+            AIGC_PPT_WATCH=1 "$PHP_BIN" "$SERVER_DIR/think" ai:task-worker --worker=result --sleep=1 --lease=90 --batch=20 >> "$LOG_FILE" 2>&1 &
+            result_pid=$! ;;
+        agent)
+            AIGC_PPT_WATCH=1 AGENT_PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/home-agent-php.sh" "$SERVER_DIR/think" home-agent:worker >> "$LOG_FILE" 2>&1 &
+            agent_pid=$! ;;
+        1|2)
+            AIGC_PPT_WATCH=1 PPT_LIVE_SLOT="$1" "$PHP_BIN" "$SERVER_DIR/think" ai:task-worker --worker=result --ppt-live --sleep=1 --batch=1 >> "$LOG_FILE" 2>&1 &
+            if [ "$1" = 1 ]; then live_one=$!; else live_two=$!; fi ;;
+    esac
+    pids="$pids $!"
+}
+start_ppt_consumer result
+start_ppt_consumer 1
+start_ppt_consumer 2
 "$PHP_BIN" "$SERVER_DIR/think" short-drama:episode-worker >> "$LOG_FILE" 2>&1 &
 pids="$pids $!"
 "$PHP_BIN" "$SERVER_DIR/think" short-drama:planning-worker >> "$LOG_FILE" 2>&1 &
 pids="$pids $!"
 "$PHP_BIN" "$SERVER_DIR/think" short-drama:canvas-agent-worker --sleep=2 >> "$LOG_FILE" 2>&1 &
 pids="$pids $!"
-AGENT_PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/home-agent-php.sh" "$SERVER_DIR/think" home-agent:worker >> "$LOG_FILE" 2>&1 &
-pids="$pids $!"
+start_ppt_consumer agent
 AGENT_PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/home-agent-php.sh" "$SERVER_DIR/think" product-video:worker >> "$LOG_FILE" 2>&1 &
 pids="$pids $!"
 AGENT_PHP_BIN="$PHP_BIN" sh "$SERVER_DIR/scripts/home-agent-php.sh" "$SERVER_DIR/think" product-video:worker --replication >> "$LOG_FILE" 2>&1 &
@@ -173,6 +189,25 @@ while :; do
         if ! kill -0 "$pid" 2>/dev/null; then
             status=0
             wait "$pid" || status=$?
+            if [ "$status" -eq 75 ]; then
+                case "$pid" in
+                    "$result_pid") slot=result ;;
+                    "$agent_pid") slot=agent ;;
+                    "$live_one") slot=1 ;;
+                    "$live_two") slot=2 ;;
+                    *) slot="" ;;
+                esac
+                if [ -n "$slot" ]; then
+                    keep=""
+                    for child in $pids; do
+                        if [ "$child" != "$pid" ]; then keep="$keep $child"; fi
+                    done
+                    pids="$keep"
+                    log_startup "PPT source updated; reloading consumer $slot after drain"
+                    start_ppt_consumer "$slot"
+                    continue
+                fi
+            fi
             log_startup "ERROR: worker pid=$pid exited status=$status; restarting group"
             exit 1
         fi

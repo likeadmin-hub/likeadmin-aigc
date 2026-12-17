@@ -137,7 +137,7 @@ final class AgentSpeechTool
             $log=$reservation['log'];
             $url=$base.'/api/v1/apps/voice_tts/'.$api;
             try{self::record($log,self::request($url,$key,$prepared['speech_payload'],$source));self::reconcile((int)$log['id'],$tenant,true);}
-            catch(\Throwable $e){self::uncertain((int)$log['id']);\think\facade\Log::error('Home Agent speech '.$log['id'].': '.get_class($e).' at='.basename($e->getFile()).':'.$e->getLine());}
+            catch(\Throwable $e){self::markForReview((int)$log['id']);\think\facade\Log::error('Home Agent speech '.$log['id'].': '.get_class($e).' at='.basename($e->getFile()).':'.$e->getLine());}
         }
         return self::query($tenant,$user,$reservation['task_id']);
     }
@@ -145,10 +145,11 @@ final class AgentSpeechTool
     {
         return ['app_code'=>'aigc_llm','app_task_id'=>(int)$task['id'],'app_task_no'=>$task['task_no'],'consumption_id'=>(int)$log['id'],'consume_no'=>$log['consume_no']];
     }
-    private static function uncertain(int $id): void
+    private static function markForReview(int $id,bool $audioPending=false): void
     {
-        Db::transaction(function()use($id){$log=AiConsumptionLog::where('id',$id)->lock(true)->find();if(!$log||$log['billing_status']!=='reserved')return;
-            $log->save(['run_status'=>'needs_review','error_code'=>'speech_receipt_uncertain','error_message'=>'配音结果或保存状态待核对，请勿重复提交','update_time'=>time()]);
+        Db::transaction(function()use($id,$audioPending){$log=AiConsumptionLog::where('id',$id)->lock(true)->find();if(!$log||$log['billing_status']!=='reserved')return;
+            $log->save(['run_status'=>'needs_review','error_code'=>$audioPending?'speech_audio_storage_pending':'speech_receipt_uncertain',
+                'error_message'=>$audioPending?'配音已生成，音频待转存':'配音回执待核对','update_time'=>time()]);
             AiAppTask::where('id',$log['app_task_id'])->update(['status'=>'needs_review','update_time'=>time()]);});
     }
     /** Pure receipt classifier: an absent result or a transport error is not a refund signal. */
@@ -173,7 +174,7 @@ final class AgentSpeechTool
         if(!flock($lock,LOCK_EX|LOCK_NB)){fclose($lock);return ['resolved'=>false];}
         try{
             $log=AiConsumptionLog::find($id)->toArray();if(in_array($log['billing_status'],['settled','refunded'],true))return ['resolved'=>true];
-            if(!is_file($path)){if($created<=time()-240)self::uncertain($id);return ['resolved'=>false];}
+            if(!is_file($path)){if($created<=time()-240)self::markForReview($id);return ['resolved'=>false];}
             $journal=AgentStore::json(OpenVault::open(file_get_contents($path)));
             if(($journal['id']??0)!==$id||($journal['tenant_id']??0)!==$tenant||($journal['consume_no']??'')!==$log['consume_no'])throw new \RuntimeException('配音回执归属不匹配');
             $wire=$journal['wire'];$result=$log['api_code']==='tts_async'?self::asyncResult($log,$wire,$received):self::classify($wire);
@@ -182,9 +183,15 @@ final class AgentSpeechTool
             $summary=AgentStore::json($log['response_summary']);$summary['receipt']=['http_status'=>$wire['http_status'],'complete'=>$wire['complete'],'transport_errno'=>$wire['transport_errno']??0];
             $data=json_decode($wire['body'],true)?:[];
             AiConsumptionLog::where('id',$id)->update(['response_summary'=>AgentStore::encode($summary),'upstream_request_id'=>substr((string)($wire['headers']['x-request-id']??$data['request_id']??$log['upstream_request_id']??''),0,100),'upstream_task_id'=>$log['api_code']==='tts_async'?$log['upstream_task_id']:substr((string)($data['data']['task_id']??''),0,100),'update_time'=>time()]);
-            if($result===null){self::uncertain($id);return ['resolved'=>false];}
+            if($result===null){self::markForReview($id);return ['resolved'=>false];}
             if($result['success']&&empty($summary['items'])){
-                $summary['items']=[self::storeAudio($result['audio_url'],$tenant,(int)$log['user_id'])];
+                try {
+                    $summary['items']=[self::storeAudio($result['audio_url'],$tenant,(int)$log['user_id'])];
+                } catch (\Throwable $e) {
+                    // The original receipt is durable. The worker retries the transfer under this lock.
+                    self::markForReview($id,true);
+                    return ['resolved'=>false];
+                }
                 // Persist the stored result before accounting so recovery cannot regenerate or redownload it.
                 AiConsumptionLog::where('id',$id)->update(['response_summary'=>AgentStore::encode($summary),'update_time'=>time()]);
             }
@@ -277,7 +284,7 @@ final class AgentSpeechTool
         $row=AiAppTask::where(['id'=>$task,'tenant_id'=>$tenant,'user_id'=>$user,'app_code'=>'aigc_llm','action_code'=>self::ACTION])->find();
         if(!$row)throw new \InvalidArgumentException('配音任务不存在');
         $log=AiConsumptionLog::where(['app_task_id'=>$task,'tenant_id'=>$tenant,'user_id'=>$user,'action_code'=>self::ACTION,'api_code'=>'tts_async','billing_status'=>'reserved'])->find();
-        if($log){try{self::reconcile((int)$log['id'],$tenant);}catch(\Throwable $e){self::uncertain((int)$log['id']);}$row=AiAppTask::find($task);}
+        if($log){try{self::reconcile((int)$log['id'],$tenant);}catch(\Throwable $e){self::markForReview((int)$log['id']);}$row=AiAppTask::find($task);}
         $billing=array_values(array_unique(AiConsumptionLog::where(['app_task_id'=>$task,'tenant_id'=>$tenant,'user_id'=>$user,'app_code'=>'aigc_llm','action_code'=>self::ACTION])->column('billing_status')));
         return ['task_id'=>$task,'status'=>$row['status'],'billing_status'=>count($billing)===1?$billing[0]:'unknown','results'=>((array)$row['result_summary'])['results']??[]];
     }
@@ -294,7 +301,7 @@ final class AgentSpeechTool
     public static function scan(): void
     {
         $rows=AiConsumptionLog::where(['app_code'=>'aigc_llm','action_code'=>self::ACTION,'billing_status'=>'reserved'])->where('update_time','<',time()-60)->order('update_time')->limit(5)->select();
-        foreach($rows as $row)try{self::reconcile((int)$row['id'],(int)$row['tenant_id']);}catch(\Throwable $e){self::uncertain((int)$row['id']);}
+        foreach($rows as $row)try{self::reconcile((int)$row['id'],(int)$row['tenant_id']);}catch(\Throwable $e){self::markForReview((int)$row['id']);}
         // A crash after settlement but before waking the Agent must also recover.
         $tasks=AgentStore::table('step')->where('tool_code',self::CODE)->whereIn('status',['running','needs_review','submitting'])->where('task_id','>',0)->column('task_id');
         if($tasks)foreach(AiConsumptionLog::where(['app_code'=>'aigc_llm','action_code'=>self::ACTION])->whereIn('app_task_id',$tasks)->whereIn('billing_status',['settled','refunded'])->select() as $row)self::wake($row->toArray());

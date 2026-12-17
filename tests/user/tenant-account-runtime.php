@@ -3,6 +3,7 @@
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 
 use app\api\validate\RegisterValidate;
+use app\api\validate\PasswordValidate;
 use app\api\logic\LoginLogic;
 use app\common\model\user\User;
 use app\common\service\user\UserAccountService;
@@ -25,6 +26,27 @@ $assert = function ($value, string $message): void { if (!$value) throw new Runt
 $params = ['channel'=>4,'account'=>'alice1','password'=>'abc12345','password_confirm'=>'abc12345'];
 $db->name('user')->insert(['tenant_id'=>1,'sn'=>11111111,'account'=>'alice1','password'=>'tenant1']);
 request()->tenantId = 2;
+foreach ([
+    ['a1', false], ['a12', true], ['a'.str_repeat('1', 29), true], ['a'.str_repeat('1', 30), false],
+    ['abc', false], ['123', false], ['a_1', false],
+] as $case => [$account, $valid]) {
+    $input = array_replace($params, ['account' => $account]);
+    $assert((new RegisterValidate())->check($input) === $valid, "registration account length and groups #$case");
+}
+foreach ([
+    ['abc12', false], ['abc123', true], [str_repeat('A1', 10), true], [str_repeat('A1', 10).'b', false],
+    ['abcdef', false], ['ABCDEF', false], ['123456', false], ['!!!!!!', false], ['abcDEF', true], ['word!@', true],
+] as $case => [$password, $valid]) {
+    $input = array_replace($params, ['password' => $password, 'password_confirm' => $password]);
+    $check = new RegisterValidate();
+    $assert($check->check($input) === $valid, "registration password length and groups #$case");
+    if (strlen($password) < 6 || strlen($password) > 20) {
+        $assert($check->getError() === '密码须在6-20位之间', 'registration error matches the accepted password range');
+        $change = (new PasswordValidate())->scene('changePassword');
+        $assert(!$change->check($input) && $change->getError() === $check->getError(), 'password change reports the same range');
+    }
+}
+$assert(!(new RegisterValidate())->check(array_replace($params, ['password_confirm' => 'mismatch'])), 'registration rejects mismatched confirmation');
 $validator = new RegisterValidate();
 $assert($validator->check($params), 'other tenant account may register');
 $db->name('user')->insert(['tenant_id'=>2,'sn'=>22222222,'account'=>'alice1','password'=>'tenant2']);

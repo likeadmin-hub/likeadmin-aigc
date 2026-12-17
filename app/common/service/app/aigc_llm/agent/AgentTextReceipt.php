@@ -24,9 +24,11 @@ final class AgentTextReceipt
     }
     public static function record(array $log,array $task,array $result,bool $complete): void
     {
+        $summary=AgentStore::json($task['request_summary']??[]);
         $evidence=['version'=>1,'consumption_id'=>(int)$log['id'],'consume_no'=>$log['consume_no'],
             'app_task_id'=>(int)$task['id'],'tenant_id'=>(int)$log['tenant_id'],'user_id'=>(int)$log['user_id'],
-            'run_id'=>(int)$task['business_id'],'complete'=>$complete,'received_at'=>time(),'reading_source'=>AgentStore::json($task['request_summary']??[])['agent_reading_source']??null,'result'=>$result];
+            'run_id'=>(int)$task['business_id'],'complete'=>$complete,'received_at'=>time(),'reading_source'=>$summary['agent_reading_source']??null,
+            'decision_id'=>$summary['agent_decision_id']??null,'result'=>$result];
         $sealed=OpenVault::seal(AgentStore::encode($evidence));
         $path=self::path($log);$tmp=$path.'.'.bin2hex(random_bytes(8)).'.tmp';
         $fp=fopen($tmp,'xb');if(!$fp)throw new \RuntimeException('无法保存文本回执');

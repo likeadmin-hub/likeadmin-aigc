@@ -3,6 +3,7 @@ namespace app\common\service;
 
 use app\common\model\file\TenantFile;
 use app\common\service\app\AppRegistryService;
+use app\common\service\app\TenantToolCatalogue;
 use app\common\service\app\AppDisplayConfigService;
 use InvalidArgumentException;
 use think\facade\Db;
@@ -31,6 +32,7 @@ final class PcHomeShortcutsService
             $path = (string)($entry['path'] ?? '');
             if (!preg_match('~^/(?!/)[a-zA-Z0-9_/?.=&%-]+$~D', $path)) continue;
             $code = (string)$entry['app_code'];
+            if (!TenantToolCatalogue::isStandalone($code)) continue;
             $display = AppDisplayConfigService::detail($tenant, $code);
             $rows[] = ['app_code'=>$code, 'entry_key'=>(string)$entry['entry_key'], 'path'=>$path,
                 'title'=>(string)($display['title'] ?: $entry['name']), 'description'=>(string)($display['description'] ?? '')];

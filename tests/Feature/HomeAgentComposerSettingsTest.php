@@ -1,6 +1,10 @@
 <?php
 // Local rollback-only acceptance. Never dispatches a worker or provider generation.
 require dirname(__DIR__,2).'/vendor/autoload.php';(new think\App())->initialize();
+set_exception_handler(static function(Throwable $error): void {
+    fwrite(STDERR,$error->getMessage().' at '.$error->getFile().':'.$error->getLine().PHP_EOL);
+    exit(1);
+});
 require dirname(__DIR__).'/Support/HomeAgentFixture.php';
 use think\facade\Db;
 use app\common\service\app\aigc_llm\agent\{AgentStore as S,AgentComposerSettings as Settings,AgentExecutionService as E,AgentCapabilityCatalog as C,AgentSubjectReferences as Subjects};
@@ -9,6 +13,7 @@ function check($ok,$why){if(!$ok)throw new RuntimeException($why);}
 function rejected(callable $call){try{$call();}catch(InvalidArgumentException|\app\common\service\open_platform\OpenException $e){return;}throw new RuntimeException('Invalid input accepted');}
 $db=config('database.connections.mysql');check(PHP_SAPI==='cli'&&$db['hostname']==='127.0.0.1'&&in_array($db['database'],['x_cn','z_cn'],true),'Local rollback only');
 request()->tenantId=1;request()->userId=1;request()->userInfo=['tenant_id'=>1,'user_id'=>1];
+HomeAgentFixture::isolatedWallets();
 $before=Db::name('user')->where('id',1)->value('user_money');
 Db::startTrans();try{
  $prefs=HomeAgentFixture::preferences();$configured=Settings::textModel(1);
@@ -38,6 +43,21 @@ Db::startTrans();try{
  $implicit=E::submit(1,1,['content'=>'租户默认模型离线回归','request_id'=>'default-model-'.bin2hex(random_bytes(12))]);
  $implicitRun=S::json(S::run(1,1,(int)$implicit['id'])['preferences']);
  check($implicitRun['models']['text']===$configured,'Stored user preference overrode the tenant default on a new request');
+ $auto=$prefs;
+ $auto['generation']=['mode'=>'auto','image'=>['quantity'=>2],'video'=>['duration'=>$duration]];
+ $auto['models']['image']='previous-channel';
+ $prior=S::preferences(1,1,$auto);
+ $choice=$prefs['models']['image'];
+ S::preferences(1,1,['image_choice'=>$choice,'mode'=>'auto']);
+ $saved=S::preferences(1,1);
+ check($saved['models']['image']===$choice&&$saved['generation']['mode']==='custom'&&!$saved['generation']['image'],'Explicit image channel lost on reload');
+ check($saved['mode']==='ask'&&$saved['skill_favorites']===$prior['skill_favorites']&&
+    $saved['models']['video']===$prior['models']['video']&&$saved['generation']['video']===$prior['generation']['video'],'Image choice changed unrelated settings');
+ foreach (['0','missing-channel',[]] as $bad) rejected(fn()=>S::preferences(1,1,['image_choice'=>$bad]));
+ check(S::preferences(1,1)===$saved,'Rejected channel overwrote account');
+ $next=E::submit(1,1,['content'=>'新对话生图模型离线回归','request_id'=>'saved-image-'.bin2hex(random_bytes(12))]);
+ $snapshot=S::json(S::run(1,1,(int)$next['id'])['preferences']);
+ check($snapshot['generation']['mode']==='custom'&&$snapshot['models']['image']===$choice,'Execution dropped explicit image channel');
  check(AigcLlmService::config(1)['config_json']['system_prompt']===$beforeConfig['config_json']['system_prompt'],'Admin model setting reset other configuration');
  rejected(fn()=>AigcLlmService::saveConfig(1,['config_json'=>['agent_text_model'=>'injected-invalid-model']]));
  $config=Db::name('aigc_llm_config')->where('tenant_id',1)->find();$json=S::json($config['config_json']);$json['agent_text_model']='unavailable-backend-model';Db::name('aigc_llm_config')->where('tenant_id',1)->update(['config_json'=>S::encode($json)]);

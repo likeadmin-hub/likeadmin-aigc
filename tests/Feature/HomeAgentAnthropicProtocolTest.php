@@ -13,7 +13,7 @@ namespace app\common\service\power {
     }
     function curl_errno($handle) { return 0; }
     function curl_error($handle) { return ''; }
-    function curl_getinfo($handle, $option) { return 200; }
+    function curl_getinfo($handle, $option = null) { return $option === null ? ['http_code' => 200] : 200; }
     function curl_close($handle) {}
 }
 namespace {

@@ -1,0 +1,72 @@
+<?php
+declare(strict_types=1);
+
+use app\common\service\app\aigc_llm\agent\{AgentSessionHistory as History, AgentWorkspaceScope};
+use app\common\service\app\aigc_llm\AigcLlmService;
+use think\facade\Db;
+
+require dirname(__DIR__, 2) . '/vendor/autoload.php';
+(new think\App())->initialize();
+set_exception_handler(static function (Throwable $error) {
+    fwrite(STDERR, basename($error->getFile()).':'.$error->getLine().' '.$error->getMessage().PHP_EOL);
+    exit(1);
+});
+function checkSessions(bool $ok, string $label): void {
+    if (!$ok) throw new RuntimeException($label);
+}
+$db = config('database.connections.mysql');
+checkSessions(PHP_SAPI === 'cli' && $db['hostname'] === '127.0.0.1' && in_array($db['database'], ['x_cn','z_cn'], true), 'local rollback only');
+request()->tenantId = 1;
+$user = random_int(900000000, 999999999);
+request()->userId = $user;
+Db::startTrans();
+try {
+    $base = ['tenant_id'=>1, 'user_id'=>$user, 'create_time'=>time(), 'update_time'=>time(), 'delete_time'=>0];
+    $add = static fn(array $data) => (int)Db::name('aigc_llm_session')->insertGetId($data + $base + ['title'=>'阅读记录','last_message_at'=>500]);
+    $ids = [];
+    for ($i=0; $i<63; $i++) {
+        $ids[] = $add(['title'=>'阅读记录 '.$i, 'last_message_at'=>$i===0 ? 0 : 100]);
+    }
+    $ids[] = $add(['last_message_at'=>10]);
+    $foreign = $add(['user_id'=>$user+1]);
+    $add(['tenant_id'=>2]);
+    $add(['delete_time'=>time()]);
+    $canvas = $add(['workspace_key'=>'canvas:1:main']);
+    foreach (['旧内容', '查找 %_ 海报', '已删除'] as $i=>$body) {
+        Db::name('aigc_llm_message')->insert(['session_id'=>$ids[0], 'role'=>'user', 'seq'=>$i+1,
+            'content'=>$body, 'delete_time'=>$i===2 ? time() : 0, 'token_usage_json'=>'{}'] + $base);
+    }
+    $expected = array_reverse(array_slice($ids, 1, 62));
+    array_push($expected, $ids[63], $ids[0]);
+    $page = History::page(1, $user, []);
+    $seen = [];
+    $add(['last_message_at'=>800]);
+    foreach ([20,20,20,4] as $size) {
+        checkSessions(count($page['items']) === $size, 'page length');
+        foreach ($page['items'] as $row) $seen[] = (int)$row['id'];
+        if ($size===20) $page = History::page(1, $user, ['cursor'=>$page['next_cursor']]);
+    }
+    checkSessions($seen === $expected && $page['next_cursor'] === null, 'stable order / full history / no scope leaks');
+    checkSessions(History::page(1, $user, ['session_id'=>$foreign])['items'] === [], 'owner boundary');
+    checkSessions((int)History::page(1, $user, ['session_id'=>$ids[0]])['items'][0]['id'] === $ids[0], 'deep link');
+    $matches = History::page(1, $user, ['search'=>'%_']);
+    checkSessions(count($matches['items'])===1 && $matches['items'][0]['last_message']==='查找 %_ 海报', 'literal snippet search');
+    checkSessions(count(History::page(1, $user, ['search'=>'阅读记录 51'])['items'])===1, 'title search');
+    $matches = History::page(1, $user, ['search'=>'阅读记录']);
+    $moreMatches = History::page(1, $user, ['search'=>'阅读记录', 'cursor'=>$matches['next_cursor']]);
+    checkSessions(count($moreMatches['items'])===20 && (int)$moreMatches['items'][0]['id']===$expected[19], 'search cursor');
+
+    $scoped = AgentWorkspaceScope::within(['app'=>'aigc_canvas','project_id'=>1,'page_id'=>'main'], static fn()=>History::page(1, $user, []));
+    checkSessions(count($scoped['items'])===1 && (int)$scoped['items'][0]['id']===$canvas, 'canvas isolation');
+    checkSessions(count(AigcLlmService::sessionLists(1, $user))===50, 'legacy array');
+    Db::name('aigc_llm_session')->whereIn('id',array_slice($expected,0,20))->update(['title'=>'整页边界']);
+    $exact = History::page(1, $user, ['search'=>'整页边界']);
+    checkSessions(count($exact['items'])===20 && $exact['next_cursor']===null, 'full final page without an extra request');
+    foreach (['x', '0_0', '100_1foo', []] as $bad) {
+        try { History::page(1, $user, ['cursor'=>$bad]); throw new RuntimeException('accepted invalid cursor'); }
+        catch (InvalidArgumentException) {}
+    }
+    echo "PASS recent sessions 20+20+20+4, cursor, scopes, search and legacy response\n";
+} finally {
+    Db::rollback();
+}

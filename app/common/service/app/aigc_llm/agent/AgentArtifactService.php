@@ -13,16 +13,26 @@ use app\common\enum\FileEnum;
 
 final class AgentArtifactService
 {
-    public static function lists(int $tenant,int $user,int $session,int $before=0,bool $all=false,string $kind=''): array
+    public static function lists(int $tenant,int $user,int $session,int $before=0,bool $all=false,string $kind='',string $search='',int $runId=0): array
     {
         if(!$all && $session<1)return [];
         $query=AgentWorkspaceScope::artifacts(AgentStore::owner('artifact',$tenant,$user),$tenant,$user);
         if(!$all)$query->where('session_id',$session);
+        if ($runId!==0) {
+            if ($all || $runId<1 || (int)AgentWorkspaceScope::readRun($tenant,$user,$runId)['session_id']!==$session) {
+                throw new \InvalidArgumentException('作品不属于当前对话。');
+            }
+            $query->where('run_id',$runId);
+        }
         if($before>0)$query->where('id','<',$before);
         if($kind!=='' && $kind!=='all'){
             if(!in_array($kind,['image','video','audio','document'],true))throw new \InvalidArgumentException('作品类型无效');
             $query->where('kind',$kind);
         }
+        // Match literal titles before pagination and asset resolution. Keep %, _ and quotes literal.
+        $search=trim($search);
+        if(mb_strlen($search)>100)throw new \InvalidArgumentException('作品搜索内容不能超过100个字符');
+        if($search!=='')$query->whereRaw('LOCATE(?, `title`) > 0',[$search]);
         $output=[];$cursor=$before;
         do {
             $batch=clone $query;
@@ -153,6 +163,27 @@ final class AgentArtifactService
             if(WorkspaceAssetService::isVisible($tenant,$user,$ref))WorkspaceAssetService::update($tenant,$user,['refs'=>[$ref],'favorite'=>1]);
         }
     }
+    /** Project memory is stricter than the history gallery: a missing original
+     * result must not be offered for reuse. Never copy a signed URL into memory. */
+    public static function projectWork(array $row): ?array
+    {
+        $t=(int)$row['tenant_id'];$u=(int)$row['user_id'];
+        $ref=self::libraryReference($row);
+        if (!$ref || !WorkspaceAssetService::isVisible($t,$u,$ref)) return null;
+        $file=AgentStore::json($row['data'])['file_id']??'';
+        if (!$file) return null;
+        try {
+            $asset=OpenAssets::detail($t,$u,$file);
+        } catch (\app\common\service\open_platform\OpenException $e) {
+            if ($e->errorType==='not_found') return null;
+            throw $e;
+        }
+        $work=['id'=>(int)$row['id'],'kind'=>$row['kind'],'title'=>mb_substr($row['title'],0,100),
+            'create_time'=>(int)$row['create_time'],'file_id'=>$asset['file_id']];
+        if ($row['kind']==='image') $work['preview']=$asset['url'];
+        return $work;
+    }
+
     /** Resolve the original owned generation record, including artifacts saved before library linking. */
     private static function libraryReference(array $artifact,bool $includeDeleted=false): ?string
     {
@@ -227,27 +258,50 @@ final class AgentArtifactService
         return $out;
     }
     /** Minimal OOXML, with escaped plain paragraphs and no executable or external content. */
-    public static function writeDocx(string $path,string $title,string $content): void
+    public static function writeDocx(string $path,string $title,string $content,bool $formatted=false,bool $interpretMarkup=true): void
     {
         $escape=static fn($s)=>htmlspecialchars($s,ENT_XML1|ENT_QUOTES,'UTF-8');
         $xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>';
-        foreach(array_merge([$title],preg_split('/\r\n|\r|\n/',$content)) as $line)$xml.='<w:p><w:r><w:t xml:space="preserve">'.$escape($line).'</w:t></w:r></w:p>';
+        if ($formatted) $xml.=AgentDocument::paragraphs($title,$content,$interpretMarkup);
+        else foreach(array_merge([$title],preg_split('/\r\n|\r|\n/',$content)) as $line)$xml.='<w:p><w:r><w:t xml:space="preserve">'.$escape($line).'</w:t></w:r></w:p>';
         $xml.='<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>';
         $zip=new \ZipArchive();if($zip->open($path,\ZipArchive::CREATE|\ZipArchive::OVERWRITE)!==true)throw new \RuntimeException('无法创建文档');
         $zip->addFromString('[Content_Types].xml','<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
         $zip->addFromString('_rels/.rels','<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
         $zip->addFromString('word/document.xml',$xml);if(!$zip->close())throw new \RuntimeException('文档写入失败');
     }
-    public static function document(array $run,string $title,string $content): array
+    /** A storage response alone is insufficient. The UI needs the exact owned, linked artifact. */
+    public static function savedDocument(array $run,array $receipt): bool
+    {
+        if (($receipt['created']??null)!==true||!is_string($receipt['file_id']??null)||$receipt['file_id']===''
+            ||($run['status']??'')!=='running'||empty($run['lease_token'])||!empty($run['cancel_requested'])) return false;
+        $row=AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where([
+            'session_id'=>$run['session_id'],'run_id'=>$run['id'],'step_id'=>0,'kind'=>'document',
+            'identity_hash'=>hash('sha256',$run['session_id'].':'.$receipt['file_id']),
+        ])->find();
+        if (!$row) return false;
+        $data=AgentStore::json($row['data']);
+        return ($data['file_id']??'')===$receipt['file_id']&&trim((string)($data['content']??''))!=='';
+    }
+
+    public static function document(array $run,string $title,string $content,?callable $onSaved=null): array
     {
         if(trim($content)===''||mb_strlen($content)>100000)throw new \InvalidArgumentException('文档正文须为1至100000字');
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
         if($current['lease_token']!==$run['lease_token']||(int)$current['cancel_requested'])throw new \InvalidArgumentException('执行已停止');
         $digest=hash('sha256',$title."\n".$content);
-        foreach(AgentStore::table('artifact')->where('run_id',$run['id'])->select()->toArray() as $row)if((AgentStore::json($row['data'])['digest']??'')===$digest)return ['created'=>true,'title'=>$row['title']];
+        foreach(AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->select()->toArray() as $row) {
+            $data=AgentStore::json($row['data']);
+            if (($data['digest']??'')!==$digest) continue;
+            $receipt=['created'=>true,'title'=>$row['title'],'file_id'=>$data['file_id']??''];
+            if ($onSaved) $onSaved($receipt);
+            return $receipt;
+        }
         $temp=tempnam(sys_get_temp_dir(),'agent_doc_');if($temp===false)throw new \RuntimeException('无法创建临时文件');$path=$temp.'.docx';
         try{
-            self::writeDocx($path,$title,$content);
+            // Literal text still uses the same document layout on revision.
+            self::writeDocx($path,$title,$content,
+                \app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences'])),AgentDocument::interpretMarkup($run));
             $config=StorageConfigService::getEffectiveConfig((int)$run['tenant_id']);$driver=new Driver($config);$driver->setUploadFileByReal($path);
             $dir='uploads/aigc_llm/documents/'.$run['tenant_id'].'/'.date('Ymd');
             if(!$driver->upload($dir))throw new \RuntimeException('文档保存失败');
@@ -255,8 +309,15 @@ final class AgentArtifactService
             TenantFile::create(['tenant_id'=>$run['tenant_id'],'cid'=>0,'type'=>FileEnum::FILE_TYPE,'name'=>mb_substr($title,0,100).'.docx','uri'=>$uri,'source'=>FileEnum::SOURCE_USER,'source_id'=>$run['user_id'],'create_time'=>time()]+$storage);
             $file=OpenAssets::registerResult((int)$run['tenant_id'],(int)$run['user_id'],'aigc_llm',['file_uri'=>$uri,'mime'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','size'=>filesize($path)]+$storage);
             if(!$file)throw new \RuntimeException('文档归属保存失败');
-            self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest]);
-            return ['created'=>true,'title'=>$title,'file_id'=>$file];
+            // Storage I/O precedes the short transaction. Until the local
+            // receipt commits, 'writing' remains deliberately non-replayable.
+            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved) {
+                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest]);
+                $receipt=['created'=>true,'title'=>$title,'file_id'=>$file];
+                if ($onSaved) $onSaved($receipt);
+                return $receipt;
+            };
+            return $onSaved?Db::transaction($save):$save();
         }finally{@unlink($temp);@unlink($path);}
     }
 }

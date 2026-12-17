@@ -30,9 +30,19 @@ $state=(new Agent())->setThreadId('planning-repair')->setAiProvider($provider)->
 check($planned&&count($requests)===3,'Repair failed to execute and complete the real tool loop');
 check($requests[1]['tool_choice']==='required'&&$requests[1]['model_selection']==='chosen-text','Repair changed model or failed to require tools');
 check(str_contains($state->getMessage()->getContent(),'方案已保存'),'Successful plan not returned');
-$count=0;$provider=new MarketNeuronProvider('chosen',function()use(&$count){$count++;return ['content'=>'已保存的生成方案'];},static fn($text)=>Context::unsupportedPlanClaim($text)?'Repair':null);
-$reply=$provider->chat(new UserMessage('video'))->message()->getContent();
+$count=0;$provider=new MarketNeuronProvider('chosen',function()use(&$count){
+    if(++$count>2)throw new RuntimeException('A required tool was ignored but the model was billed again');
+    return ['content'=>$count===1?'已保存的生成方案':'方案已保存，请点击确认'];
+},static fn($text)=>Context::unsupportedPlanClaim($text)?'Repair':null);
+$reply=$provider->setTools([$tool])->chat(new UserMessage('video'))->message()->getContent();
 check($count===2&&str_contains($reply,'尚未创建'),'Repair unbounded or fictional plan leaked');
+check(!str_contains($reply,'点击确认')&&!str_contains($reply,'已保存'),'Unverified status leaked to the final reply');
+$count=0;$provider=new MarketNeuronProvider('chosen',function()use(&$count){
+    if(++$count>1)throw new RuntimeException('No tool can be forced for this read-only turn');
+    return ['content'=>'已保存的生成方案'];
+},static fn($text)=>Context::unsupportedPlanClaim($text)?'Repair':null);
+$reply=$provider->chat(new UserMessage('只提建议'))->message()->getContent();
+check($count===1&&str_contains($reply,'尚未创建'),'Unverified plan or extra billed retry on a read-only turn');
 $count=0;$provider=new MarketNeuronProvider('chosen',function()use(&$count){$count++;return ['content'=>'你好'];},static fn($text)=>Context::unsupportedPlanClaim($text)?'Repair':null);
 $provider->chat(new UserMessage('hello'));check($count===1,'Ordinary chat retried');
 $old=(new UserMessage('Use this image'))->addContent(new ImageContent('https://example.com/owned.png',SourceType::URL));

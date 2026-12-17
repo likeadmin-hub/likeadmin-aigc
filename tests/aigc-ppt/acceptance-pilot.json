@@ -1,0 +1,152 @@
+{
+  "conversion": {
+    "text": "给山野咖啡门店早会做两页PPT，周末进店120人，成交36人。第一页展示转化率，最后一页只写下一步建议，不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":2,"template":"report","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":2,"template":"report","review_plan":false,"images":0},"delivery":true}
+  },
+  "readback": {
+    "text": "读取刚才已保存的第一页和最后一页，告诉我第一页写出的转化率和下一步第一条原文，不要改稿。",
+    "expect": {"goal":"read","from":"conversion","contains":["30%"]}
+  },
+  "poster": {
+    "text": "基于这份早会的结论，做一张适合店内张贴的行动海报。先让我看方案，暂时不要提交。",
+    "intent": {"id":"image","quantity":1,"style":"插画"},
+    "expect": {"goal":"image","clear":true,"from":"conversion","tool":"image","params":{"quantity":1},"grounded":true,"prompt_contains":["120","36","30%"]}
+  },
+  "amend": {
+    "text": "帮社区做一份讲春季阅读的2页PPT。",
+    "intent": {"id":"slides"},
+    "adjustment": "取消制稿，改成只回复“春日书单”四个字，不要生成文件。",
+    "expect": {"goal":"answer","tool":"slides","adjust":true,"contains":["春日书单"],"exact":"春日书单"},
+    "options": {"pages":2,"template":"lesson","review_plan":false}
+  },
+  "reading": {
+    "text": "做一份社区夜读活动的4页中文PPT，介绍活动、选书、交流、报名。周五19点在二楼阅览室，报名到前台，限12人。只用文字和色块，不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":4,"template":"story","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":4,"template":"story","review_plan":false,"images":0},"delivery":true}
+  },
+  "streets": {
+    "text": "做一个清晨老街摊位开市的5秒短视频，阳光穿过蒸汽，镜头缓慢推进。只准备视频方案供我确认。",
+    "intent": {"id":"video","duration":5,"direction":"缓慢推进"},
+    "expect": {"goal":"video","clear":true,"tool":"video","params":{"duration":5}}
+  },
+  "kettle": {
+    "text": "给经销商制作新品水壶发布会PPT，卖点是窄口防洒、可拆洗内胆，结尾邀请现场试用。不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":5,"template":"launch","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":5,"template":"launch","review_plan":false,"images":0}}
+  },
+  "volcano": {
+    "text": "给六年级做一套解释火山形成的课件，按地壳、岩浆、喷发、复习题组织，先确认大纲，不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":7,"template":"lesson","review_plan":true},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":7,"template":"lesson","review_plan":true,"images":0}}
+  },
+  "shuttle": {
+    "text": "给园区物业制作通勤车改线提案PPT，早班新增南门站，晚班提前十分钟，试行两周后收集意见。不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":6,"template":"proposal","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":6,"template":"proposal","review_plan":false,"images":0}}
+  },
+  "hike": {
+    "text": "做一套周末徒步行程幻灯片，按城郊车站、观鸟台、林间步道、原路返程串起来，提醒带水。不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":4,"template":"travel","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":4,"template":"travel","review_plan":false,"images":0}}
+  },
+  "studio": {
+    "text": "制作木工工作室品牌故事PPT，爷爷教刨木、接到首笔定制、开设体验课三个章节。不要配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":3,"template":"story","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":3,"template":"story","review_plan":false,"images":0}}
+  },
+  "warehouse": {
+    "text": "做仓库月报演示，比较一仓与二仓准时发货率98%和92%，结尾列本月两项改进。纯文字和表格，不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":3,"template":"report","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":3,"template":"report","review_plan":false,"images":0}}
+  },
+  "onboard": {
+    "text": "制作新同事首周入职指南PPT，覆盖领设备、开通账号、熟悉团队与跟岗，最后给检查表。不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":8,"template":"lesson","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":8,"template":"lesson","review_plan":false,"images":0}}
+  },
+  "pitch": {
+    "text": "制作一份共享自习室项目路演PPT，面向校友，讲清闲置教室、预约规则、志愿者值班、推广与试运行。先确认大纲，不需要配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":10,"template":"proposal","review_plan":true},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":10,"template":"proposal","review_plan":true,"images":0}}
+  },
+  "transit": {
+    "text": "为来访同事做一套苏州半日游演示，先逛园林再沿河散步，雨天替换为室内展览，无插图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":5,"template":"travel","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":5,"template":"travel","review_plan":false,"images":0}}
+  },
+  "release": {
+    "text": "给客户做软件更新介绍幻灯片，重点是批量重命名和一键导出，给出两步操作示例。不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":4,"template":"launch","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":4,"template":"launch","review_plan":false,"images":0}}
+  },
+  "exhibit": {
+    "text": "请制作一个介绍社区旧物展的PPT，从老收音机、搪瓷杯、毕业照片讲三代人的生活，不用图片。",
+    "intent": {"id":"slides"},
+    "options": {"pages":6,"template":"story","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":6,"template":"story","review_plan":false,"images":0}}
+  },
+  "handbook": {
+    "text": "做一份12页的中文培训PPT，教门店新员工处理退换货，含接待话术、凭证核对、分工、演练和复盘。不要配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":12,"template":"lesson","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":12,"template":"lesson","review_plan":false,"images":0}}
+  },
+  "forecast": {
+    "text": "给研发例会制作一页PPT，标题是本周缺陷概览，新增8个，关闭11个，说明净变化。不要配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":1,"template":"report","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":1,"template":"report","review_plan":false,"images":0}}
+  },
+  "theater": {
+    "text": "制作校园剧场招募PPT，演员和幕后都招，周四在礼堂面试，结尾留报名说明。不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":3,"template":"proposal","review_plan":false},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":3,"template":"proposal","review_plan":false,"images":0}}
+  },
+  "museum": {
+    "text": "制作给博物馆志愿者的导览培训演示文稿，讲接团、讲解节奏、观众互动与散场，先看大纲，不配图。",
+    "intent": {"id":"slides"},
+    "options": {"pages":9,"template":"lesson","review_plan":true},
+    "expect": {"goal":"slides","tool":"slides","clear":true,"params":{"pages":9,"template":"lesson","review_plan":true,"images":0}}
+  },
+  "postcard": {
+    "text": "为海滨图书馆做两张水彩明信片，都是海浪、翻开的书与灯塔，构图不同。给我看方案再确认。",
+    "intent": {"id":"image","quantity":2,"style":"水彩"},
+    "expect": {"goal":"image","tool":"image","clear":true,"params":{"quantity":2}}
+  },
+  "consult": {
+    "text": "如果我需要留白，画面主体靠左还是居中更合适？只比较构图，不要生成图片。",
+    "intent": {"id":"image"},
+    "expect": {"goal":"consult","tool":"image"}
+  },
+  "decline": {
+    "text": "生成一段厨房烹饪短视频。",
+    "intent": {"id":"image"},
+    "expect": {"goal":"decline","tool":"image","contains":["视频"]}
+  },
+  "slides_consult": {
+    "text": "简答，PPT 做现场讲解，PDF 留作分发，各有什么好处？不要创建任何文件。",
+    "intent": {"id":"slides"},
+    "options": {"pages":3,"template":"report","review_plan":false},
+    "expect": {"goal":"consult","tool":"slides","contains":["PDF"]}
+  },
+  "after_switch": {
+    "text": "切回来。请读保存的文稿，告诉我那家店周末进店人数和成交人数，只回答两个数字，不生成文件。",
+    "intent": {"id":"slides"},
+    "options": {"pages":2,"template":"report","review_plan":false},
+    "expect": {"goal":"read","tool":"slides","from":"poster","contains":["120","36"]}
+  }
+}

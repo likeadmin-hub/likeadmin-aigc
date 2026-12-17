@@ -7,6 +7,7 @@ namespace NeuronAI\Workflow;
 use Closure;
 use Generator;
 use NeuronAI\Exceptions\WorkflowException;
+use NeuronAI\Exceptions\WorkflowRefusedException;
 use NeuronAI\Observability\ObservabilityEvent;
 use NeuronAI\Workflow\Events\Event;
 use NeuronAI\Workflow\Executor\StepMemoizer;
@@ -110,6 +111,8 @@ abstract class Node implements NodeInterface
      * @template T
      * @param Closure(): T $operation
      * @return T
+     * @throws WorkflowException
+     * @throws WorkflowRefusedException
      */
     protected function memoize(string $name, Closure $operation): mixed
     {
@@ -153,6 +156,25 @@ abstract class Node implements NodeInterface
     protected function checkpoint(string $name, Closure $closure): mixed
     {
         return $this->memoize($name, $closure);
+    }
+
+    /**
+     * Renew the run's lease from inside a long node, for example on every
+     * iteration of a loop, so the lease has to cover twice the longest stretch
+     * between two calls instead of the whole node. It writes only once half of
+     * the lease has passed, so calling it often is cheap; memoize() renews the
+     * lease the same way.
+     *
+     * Once another process has taken the run over, the renewal is refused: let
+     * the exception propagate, so the node stops instead of finishing work it
+     * can no longer commit. Without a lease, or without an executor (e.g. in
+     * isolation), it does nothing.
+     *
+     * @throws WorkflowRefusedException
+     */
+    protected function heartbeat(): void
+    {
+        $this->memoizer?->heartbeat();
     }
 
     /**
@@ -221,6 +243,8 @@ abstract class Node implements NodeInterface
      * NOT compare the clock itself.
      *
      * @return array<string, mixed>|null The event payload, or null on timeout.
+     * @throws WorkflowException
+     * @throws WorkflowInterrupt
      */
     protected function awaitEvent(string $eventName, ?DateTimeImmutable $expiresAt = null): ?array
     {

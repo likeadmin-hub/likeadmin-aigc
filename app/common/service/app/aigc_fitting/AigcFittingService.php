@@ -192,7 +192,7 @@ class AigcFittingService
         return $prepared;
     }
 
-    public static function generate(int $tenantId, int $userId, array $params): array
+    public static function generate(int $tenantId, int $userId, array $params, ?callable $onTaskCreated = null): array
     {
         self::assertAvailable($tenantId);
         $frozen = \app\common\service\open_platform\OpenImagePricing::prepared($tenantId, $userId, self::APP_CODE);
@@ -221,12 +221,17 @@ class AigcFittingService
         $imageResults = [];
         $imageTaskIds = [];
         $imageTaskId = 0;
-        $handoff = \app\common\service\open_platform\OpenImageHandoff::callback($tenantId, $userId, self::APP_CODE,
-            static function(AigcImageTask $child) use ($tenantId, $userId, $prepared, $estimate, &$imageTaskIds, &$imageTaskId) {
+        $attach = static function(AigcImageTask $child) use ($tenantId, $userId, $prepared, $estimate, &$imageTaskIds, &$imageTaskId) {
                 if ($imageTaskId === 0) $imageTaskId = (int)$child['id'];
                 $imageTaskIds = array_values(array_unique(array_merge($imageTaskIds, [(int)$child['id']])));
                 return self::upsertTaskFromImageTask($tenantId, $userId, $imageTaskId, $prepared, $estimate, $imageTaskIds);
-            }, true);
+            };
+        $handoff = \app\common\service\open_platform\OpenImageHandoff::callback($tenantId, $userId, self::APP_CODE, $attach, true);
+        if ($agent !== null && $onTaskCreated && !$handoff) {
+            $handoff = static function(AigcImageTask $child) use ($attach, $onTaskCreated): void {
+                $onTaskCreated($attach($child));
+            };
+        }
         foreach (self::splitImagePayloads($prepared) as $index => $imagePayload) {
             if ($frozen !== null) \app\common\service\open_platform\OpenImageBatchDispatch::heartbeat($tenantId, $userId);
             $imageResult = AigcImageService::generateMarketModelWithBillingOverride($tenantId, $userId, $imagePayload, AppSalePriceService::imageOverride($estimate['tenant_unit_price']), self::APP_CODE, $handoff);

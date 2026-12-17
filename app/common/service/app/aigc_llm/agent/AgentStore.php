@@ -17,7 +17,7 @@ final class AgentStore
         if($tenant<1||$user<1) throw new \InvalidArgumentException('请先登录');
         $denied=AppAccessService::assertTenantCanUse($tenant,AgentWorkspaceScope::app(),$user,true,false);
         if($denied) throw new \InvalidArgumentException('当前账号暂不可使用 Agent');
-        if(AgentWorkspaceScope::app()==='aigc_llm'&&(int)\app\common\service\app\aigc_llm\AigcLlmService::config($tenant)['status']!==1) throw new \InvalidArgumentException('对话应用已停用');
+        if(AgentWorkspaceScope::app()==='aigc_llm'&&(int)\app\common\service\app\aigc_llm\AigcLlmService::executionConfig($tenant)['status']!==1) throw new \InvalidArgumentException('对话应用已停用');
     }
     public static function run(int $tenant,int $user,int $id): array
     {
@@ -38,6 +38,12 @@ final class AgentStore
             if(!empty($run['lease_token'])&&$current['lease_token']!==$run['lease_token'])throw new \RuntimeException('执行租约已变更');
         }
     }
+    /** A preview can have a valid quote without permission to submit it. */
+    public static function confirmationAllowed(array $preferences): bool
+    {
+        return !isset($preferences['_pilot_limit']);
+    }
+
     public static function requiresConfirmation(array $preferences,float $total): bool
     {
         // Explicit manual/auto authorization stays intact. Retired cumulative
@@ -46,7 +52,33 @@ final class AgentStore
     }
     public static function preferences(int $tenant,int $user,?array $input=null): array
     {
+        if ($input!==null&&array_key_exists('skill_review',$input)) {
+            return CreativeSkillReview::save($tenant,$user,$input['skill_review']);
+        }
+        if ($input!==null&&array_key_exists('creative_project',$input)) {
+            return CreativeProjects::manage($tenant,$user,$input['creative_project']);
+        }
         $filter=AgentWorkspaceScope::filter('aigc_llm_agent_preference');
+        if ($input!==null&&array_key_exists('image_choice',$input)) {
+            $code=$input['image_choice'];
+            if (AgentWorkspaceScope::app()!=='aigc_llm'||!is_string($code)||trim($code)===''||$code==='0'||strlen($code)>120)
+                throw new \InvalidArgumentException('生图模型选择无效');
+            $model=AgentCapabilityCatalog::describe(['tenant_id'=>$tenant,'user_id'=>$user,
+                'preferences'=>['models'=>['image'=>$code]]],'aigc_image')['selected_model'];
+            if (($model['available']??true)===false) throw new \InvalidArgumentException('所选生图模型不可用');
+            // The picker is only enabled in custom generation mode. Preserve
+            // payment authorization and other settings from the locked row.
+            return Db::transaction(static function()use($tenant,$user,$filter,$code){
+                $row=self::owner('preference',$tenant,$user)->where($filter)->lock(true)->find();
+                $value=$row?self::json($row['preferences']):['mode'=>'ask','models'=>[]];
+                if (($value['models']['image']??'')!==$code) unset($value['generation']['image']);
+                $value['models']['image']=$code;
+                $value['generation']['mode']='custom';
+                $value=self::validatePreferences($value)+['skill_favorites'=>$value['skill_favorites']??[]];
+                self::savePreferences($tenant,$user,$filter,(bool)$row,$value);
+                return $value;
+            });
+        }
         $project=(int)(AgentWorkspaceScope::current()['project_id']??0);
         if(AgentWorkspaceScope::app()==='aigc_canvas' && $project>0)self::initializeProjectPreferences($tenant,$user,$project);
         $row=self::owner('preference',$tenant,$user)->where($filter)->find();
@@ -59,20 +91,28 @@ final class AgentStore
                 if (!is_array($change) || !is_string($change['id'] ?? null) || !in_array($change['favorite'] ?? null, [0,1,'0','1'], true)) throw new \InvalidArgumentException('技能收藏参数无效');
                 $id = $change['id'];
                 if ((int)$change['favorite'] === 1) {
-                    $available = AgentSkillConfigService::forTools($tenant, array_keys(AgentCapabilityCatalog::all($tenant,$user)));
-                    if (!array_filter($available, static fn($skill)=>$skill['id']===$id && $skill['enabled'])) throw new \InvalidArgumentException('此技能暂不可收藏');
+                    if (!in_array($id, array_column(CreativeSkills::catalogue($tenant),'id'), true)) {
+                        $available = AgentSkillConfigService::forTools($tenant, array_keys(AgentCapabilityCatalog::all($tenant,$user)));
+                        if (!array_filter($available, static fn($skill)=>$skill['id']===$id && $skill['enabled'])) throw new \InvalidArgumentException('此技能暂不可收藏');
+                    }
                     $favorites[] = $id;
                 } else $favorites = array_values(array_diff($favorites, [$id]));
                 $favorites = array_values(array_unique($favorites));
                 if (count($favorites)>100) throw new \InvalidArgumentException('收藏技能数量已达上限');
             } else $value=self::validatePreferences($input);
             $value['skill_favorites'] = $favorites;
-            $values=['preferences'=>self::encode($value),'update_time'=>time()];
-            if($row)self::owner('preference',$tenant,$user)->where(AgentWorkspaceScope::filter('aigc_llm_agent_preference'))->update($values);
-            else self::table('preference')->insert($values+['tenant_id'=>$tenant,'user_id'=>$user,'create_time'=>time()]+AgentWorkspaceScope::filter('aigc_llm_agent_preference'));
+            self::savePreferences($tenant,$user,$filter,(bool)$row,$value);
         }
         return $value;
     }
+
+    private static function savePreferences(int $tenant,int $user,array $filter,bool $exists,array $value): void
+    {
+        $values=['preferences'=>self::encode($value),'update_time'=>time()];
+        if ($exists) self::owner('preference',$tenant,$user)->where($filter)->update($values);
+        else self::table('preference')->insert($values+['tenant_id'=>$tenant,'user_id'=>$user,'create_time'=>time()]+$filter);
+    }
+
     /** Snapshot legacy/entry defaults once; never fall back on another project's settings. */
     public static function initializeProjectPreferences(int $tenant,int $user,int $project): void
     {

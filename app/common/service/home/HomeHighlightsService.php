@@ -3,6 +3,7 @@ namespace app\common\service\home;
 
 use app\common\model\TenantConfig;
 use app\common\service\app\AppRegistryService;
+use app\common\service\app\TenantToolCatalogue;
 use app\common\service\FileService;
 use RuntimeException;
 use think\facade\Db;
@@ -63,6 +64,7 @@ final class HomeHighlightsService
         $options = [];
         foreach (AppRegistryService::frontendEntries($tenantId, 'pc') as $entry) {
             $code = $entry['app_code'];
+            if (!TenantToolCatalogue::isStandalone($code)) continue;
             $path = $entry['path'] ?? '';
             if ($code === 'system_default' || !preg_match('~^/(?:app|ai)/[^\\\\\s]+$~', $path)) { continue; }
             if (!isset($options[$code]) || $entry['entry_key'] === $code) {
@@ -89,6 +91,7 @@ final class HomeHighlightsService
         }
         $items = [];
         foreach ($rows as $row) {
+            if (!TenantToolCatalogue::isStandalone((string)($row['app_code'] ?? ''))) continue;
             $option = $options[$row['app_code']] ?? [];
             if ($public && (!$option || empty($row['enabled']))) { continue; }
             if (!empty($row['cover'])) { $row['cover'] = FileService::getFileUrlByStorage($row['cover'], '', '', '', $tenantId); }
@@ -103,7 +106,7 @@ final class HomeHighlightsService
         $clean = [];
         foreach ($rows as $row) {
             $code = $row['app_code'] ?? '';
-            if (!is_string($code) || !isset($allowed[$code]) || isset($clean[$code])) {
+            if (!is_string($code) || !TenantToolCatalogue::isStandalone($code) || !isset($allowed[$code]) || isset($clean[$code])) {
                 throw new RuntimeException('请选择可用的工具，同一工具只能添加一次');
             }
             $title = trim((string)($row['title'] ?? ''));

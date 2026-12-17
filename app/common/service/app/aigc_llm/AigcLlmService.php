@@ -23,30 +23,43 @@ class AigcLlmService
     public const MESSAGE_STOPPED = 'stopped';
     public const MESSAGE_ERROR = 'error';
 
-    public static function config(int $tenantId): array
+    /** Workers only need enablement and authoring settings. Do not enumerate
+     * every market channel or resolve display art for each access check. */
+    public static function executionConfig(int $tenantId): array
     {
         $config = AigcLlmConfig::where('tenant_id', $tenantId)->findOrEmpty();
         $default = self::defaultConfig();
-        if ($config->isEmpty()) {
-            return AppDisplayConfigService::appendToConfig($tenantId, self::APP_CODE, array_merge($default, [
-                'tenant_id' => $tenantId,
-                'option_config' => AigcLlmChannelService::userConfig($tenantId),
-            ]));
-        }
+        if ($config->isEmpty()) return $default + ['tenant_id'=>$tenantId];
         $data = array_merge($default, $config->toArray());
         unset($data['provider_mode'], $data['provider'], $data['model']);
         $data['config_json'] = array_merge($default['config_json'], (array)($data['config_json'] ?? []));
+        return $data;
+    }
+
+    public static function config(int $tenantId): array
+    {
+        $data = self::executionConfig($tenantId);
         $data['option_config'] = AigcLlmChannelService::userConfig($tenantId);
         return AppDisplayConfigService::appendToConfig($tenantId, self::APP_CODE, $data);
     }
 
     public static function saveConfig(int $tenantId, array $params): void
     {
+        // A skill edit writes a single JSON column shared with dialogue settings.
+        // Serialize the read/version check/write so an edit cannot lose another row.
+        Db::transaction(static function() use($tenantId,$params) {
+            AigcLlmConfig::where('tenant_id',$tenantId)->lock(true)->find();
+            self::saveLocked($tenantId,$params);
+        });
+    }
+
+    private static function saveLocked(int $tenantId,array $params): void
+    {
         $current = self::config($tenantId);
         $configJson = array_merge((array)($current['config_json'] ?? []), self::normalizeJson($params['config_json'] ?? []));
         $agentModel=trim((string)($configJson['agent_text_model']??''));
         if($agentModel!=='' && $agentModel!==(string)($current['config_json']['agent_text_model']??'')){
-            try{MarketTextModelRuntimeService::resolveAgentModel($tenantId,$agentModel);}catch(\Exception $e){throw new \InvalidArgumentException('请选择可用的 Agent 文本模型：'.$e->getMessage());}
+            try{MarketTextModelRuntimeService::resolveAgentModel($tenantId,$agentModel);}catch(\Exception $e){throw new \InvalidArgumentException('请选择可用的 Agent 对话模型：'.$e->getMessage());}
         }
         $skills = \app\common\service\app\aigc_llm\agent\AgentSkillConfigService::apply($tenantId, $params);
         AppDisplayConfigService::saveFromConfigPayload($tenantId, self::APP_CODE, $params);

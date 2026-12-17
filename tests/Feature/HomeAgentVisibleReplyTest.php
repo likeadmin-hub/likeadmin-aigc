@@ -26,4 +26,16 @@ check($safe['content']===''&&$safe['usage']['completion_tokens']===8,'Filtering 
 foreach(['Hello, how can I help?','先介绍方案，再执行生成。'] as $text)check(P::visibleResult(['content'=>$text])['content']===$text,'Normal English/Chinese reply was eaten');
 $failed=false;try{P::visibleResult(['content'=>'Internal analysis','content_source'=>'reasoning']);}catch(RuntimeException $e){$failed=$e->getMessage()==='模型未返回正式回复，请稍后重试';}
 check($failed,'Reasoning-only final response displayed as success');
+foreach (['length','max_tokens','incomplete','content_filter'] as $reason) {
+    $truncated=new P('fixture',static fn($request)=>[
+        'content'=>'','finish_reason'=>$reason,
+        'tool_calls'=>[['id'=>'cut','function'=>['name'=>'lookup','arguments'=>'{"payload":{}}']]],
+    ]);
+    try {
+        $truncated->setTools([$tool])->chat(new UserMessage('检查资料'));
+        throw new RuntimeException('Unverified tool call reached the SDK: '.$reason);
+    } catch (InvalidArgumentException $e) {
+        check(str_contains($e->getMessage(),'完整'),'imprecise stop feedback');
+    }
+}
 echo "Home Agent visible replies passed: SSE separation, reasoning-only tool continuation, history, usage and natural replies\n";

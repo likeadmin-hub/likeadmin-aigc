@@ -7,7 +7,7 @@ use app\common\service\decorate\agent\DecorationAgentDesignContext as D;
 $checks=0;
 function knowledgeCheck(bool $ok,string $message): void {global $checks;if(!$ok)throw new RuntimeException($message);$checks++;}
 $components=C::summary()['components'];
-knowledgeCheck(count($components)===46,'Expected the complete current 46-component registry');
+knowledgeCheck(count($components)===47 && count(array_unique(array_column($components,'name')))===47,'Expected the complete current 47-component registry');
 foreach($components as $definition){
  $name=$definition['name'];$detail=D::contract($name);
  knowledgeCheck(isset($detail['defaults'])&&$detail['defaults']===$definition['defaults'],$name.': full detailed tool must retain exact creation defaults');

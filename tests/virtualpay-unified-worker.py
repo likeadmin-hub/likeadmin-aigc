@@ -19,6 +19,7 @@ from pathlib import Path
 if sys.argv[1]=='-r':sys.exit(0)
 if sys.argv[1]=='-d':del sys.argv[1:3]
 r=Path(sys.argv[1]).parent/'runtime';cmd=sys.argv[2]
+if cmd=='ai:task-worker' and '--ppt-live' in sys.argv: cmd+='/ppt-live'+os.environ['PPT_LIVE_SLOT']
 if cmd=='product-video:worker' and '--replication' in sys.argv:cmd+='/replication'
 with (r/'started').open('a') as f:f.write(f'{os.getpid()} {cmd}\\n')
 if cmd=='virtualpay:maintain':
@@ -31,19 +32,29 @@ def stop(*args):
  with (r/'stopped').open('a') as f:f.write(f'{os.getpid()} {cmd}\\n')
  sys.exit(0)
 signal.signal(signal.SIGTERM,stop)
-while True:time.sleep(.05)
+while True:
+ if os.environ.get('AIGC_PPT_WATCH')=='1' and (r/str(os.getpid())).exists():sys.exit(75)
+ time.sleep(.05)
 ''');fake.chmod(0o755)
  sleeper=Path(tmp)/'sleep';sleeper.write_text('#!/bin/sh\nif [ "$1" = 60 ]; then exec /bin/sleep 0.1; fi\nexec /bin/sleep "$@"\n');sleeper.chmod(0o755)
  env=dict(os.environ,PHP_BIN=str(fake),PATH=tmp+':'+os.environ['PATH'])
  p=subprocess.Popen(['/bin/dash' if '--dash' in sys.argv else '/bin/sh',str(site/'scripts/start-ai-task-worker.sh')],env=env,start_new_session=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
  def entries():return (site/'runtime/started').read_text().splitlines() if (site/'runtime/started').exists() else []
- expected={'ai:task-worker','short-drama:episode-worker','short-drama:planning-worker','short-drama:canvas-agent-worker','decoration:agent-worker','brand:worker','home-agent:worker','product-video:worker','product-video:worker/replication','depth-replication:worker','product-detail:worker','copywriting:worker'}
+ expected={'ai:task-worker','ai:task-worker/ppt-live1','ai:task-worker/ppt-live2','short-drama:episode-worker','short-drama:planning-worker','short-drama:canvas-agent-worker','decoration:agent-worker','brand:worker','home-agent:worker','product-video:worker','product-video:worker/replication','depth-replication:worker','product-detail:worker','copywriting:worker'}
  try:
   until(lambda:(site/'runtime/active').exists(),'unified entry did not recover virtual maintenance after a failed iteration')
   rows=entries();ai=[r for r in rows if not r.endswith('virtualpay:maintain')]
   assert {r.split()[1] for r in ai}==expected and len(ai)==len(expected),'existing workers restarted or omitted'
   assert len([r for r in rows if r.endswith('virtualpay:maintain')])==2,'failed iteration did not retry once'
   time.sleep(.25);assert entries()==rows,'maintenance iterations overlapped'
+  if '--ppt-reload' in sys.argv:
+   for target in ('home-agent:worker','ai:task-worker','ai:task-worker/ppt-live1','ai:task-worker/ppt-live2'):
+    old=next(row.split()[0] for row in ai if row.split()[1]==target)
+    (site/'runtime'/old).touch()
+    until(lambda:len(entries())>len(rows),'did not reload '+target)
+    updated=entries()
+    assert updated[:-1]==rows and updated[-1].split()[1]==target,'unexpected group reload'
+    rows=updated
   if '--group' in sys.argv:os.killpg(p.pid,signal.SIGTERM)
   else:p.send_signal(signal.SIGTERM)
   time.sleep(.3)

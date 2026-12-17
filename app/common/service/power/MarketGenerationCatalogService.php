@@ -105,7 +105,17 @@ class MarketGenerationCatalogService
     }
 
     /** @return array<int, array<string, mixed>> */
-    private static function modelOptions(int $tenantId, string $type): array
+    public static function selectedVideoChannels(int $tenantId, string $selection): array
+    {
+        if (!preg_match('/^market_video_model:([1-9][0-9]*)$/D', $selection, $matches)) {
+            return self::options($tenantId, 'video')['channels'];
+        }
+        $models = self::modelOptions($tenantId, 'video', (int)$matches[1]);
+        return array_map(static fn(array $model): array => MarketCreationParameters::describe($model, 'video'),
+            array_values(array_filter($models, static fn($model) => $model['id'] === $selection)));
+    }
+
+    private static function modelOptions(int $tenantId, string $type, ?int $productId = null): array
     {
         $options = [];
         if ($type === 'text') {
@@ -128,7 +138,9 @@ class MarketGenerationCatalogService
             }
             unset($option);
         } elseif ($type === 'video') {
-            foreach (MarketVideoModelRuntimeService::options($tenantId) as $option) {
+            $models = $productId === null ? MarketVideoModelRuntimeService::options($tenantId)
+                : MarketVideoRuntimeService::selectedModelOptions($tenantId, $productId);
+            foreach ($models as $option) {
                 $option['resource_type'] = PowerMarketService::TYPE_MODEL;
                 $option['model_type'] = 'video';
                 $option['category_code'] = 'video';

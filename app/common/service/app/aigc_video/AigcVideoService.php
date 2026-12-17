@@ -34,10 +34,12 @@ class AigcVideoService
     private const DUPLICATE_WINDOW_SECONDS = 6;
 
     /** Model capability consumers do not need effect previews or display assets. */
-    public static function creationConfig(int $tenantId): array
+    public static function creationConfig(int $tenantId, string $selection = ''): array
     {
         $status = AigcVideoConfig::where('tenant_id', $tenantId)->value('status');
-        return ['status'=>$status === null ? 1 : (int)$status, 'option_config'=>self::marketOptionConfig($tenantId)];
+        $options = $selection === '' ? self::marketOptionConfig($tenantId)
+            : ['channels'=>MarketGenerationCatalogService::selectedVideoChannels($tenantId, $selection)];
+        return ['status'=>$status === null ? 1 : (int)$status, 'option_config'=>$options];
     }
 
     public static function config(int $tenantId): array

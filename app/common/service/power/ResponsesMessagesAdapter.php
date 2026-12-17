@@ -5,7 +5,7 @@ namespace app\common\service\power;
 /** Stateless Responses wire contract. Native continuation items never become reply text. */
 final class ResponsesMessagesAdapter
 {
-    public static function input(array $messages): array
+    public static function input(array $messages, array $format = []): array
     {
         $input = [];
         foreach ($messages as $message) {
@@ -31,7 +31,26 @@ final class ResponsesMessagesAdapter
                 $input[] = ['type' => 'function_call', 'call_id' => $call['id'], 'name' => $call['function']['name'], 'arguments' => $call['function']['arguments']];
             }
         }
+        // Some Responses gateways validate input separately from instructions.
+        // Keep user text, native continuation items and tool pairs intact.
+        if (($format['type'] ?? '') === 'json_object' && !self::mentionsJson($input)) {
+            array_unshift($input, ['role' => 'developer', 'content' => 'Return a valid JSON object.']);
+        }
         return $input;
+    }
+
+    private static function mentionsJson(array $input): bool
+    {
+        foreach ($input as $item) {
+            if (!in_array($item['role'] ?? '', ['developer', 'system', 'user'], true)) continue;
+            $content = $item['content'] ?? '';
+            if (is_string($content) && stripos($content, 'json') !== false) return true;
+            if (!is_array($content)) continue;
+            foreach ($content as $part) {
+                if (($part['type'] ?? '') === 'input_text' && stripos((string)($part['text'] ?? ''), 'json') !== false) return true;
+            }
+        }
+        return false;
     }
 
     public static function params(array $params): array
@@ -77,7 +96,25 @@ final class ResponsesMessagesAdapter
         if($type==='response.function_call_arguments.delta')$state['native_function_delta_count']=(int)($state['native_function_delta_count']??0)+1;
         $index = (int)($json['output_index'] ?? 0);
         if (in_array($type, ['response.output_item.added', 'response.output_item.done'], true)) {
-            $state['responses_items'][$index] = (array)($json['item'] ?? []);
+            $item = (array)($json['item'] ?? []);
+            $state['responses_items'][$index] = $item;
+            // Responses can spend most of the request streaming function
+            // arguments. Only opted-in listeners receive the start signal.
+            // Never expose partial arguments or alter completion evidence.
+            if ($emit instanceof ModelToolObserver && ($item['type']??'')==='function_call'
+                && is_string($item['name']??null) && $item['name']!=='') {
+                $first = $state['responses_tool_starts'][$index]??null;
+                $name = $item['name'];
+                $id = is_string($item['call_id']??null)?$item['call_id']:'';
+                if ($first===null) {
+                    $state['responses_tool_starts'][$index] = [$name,$id];
+                    $emit->observeTool($name);
+                } elseif ($first[0]!==$name || ($first[1]!=='' && $id!=='' && $first[1]!==$id)) {
+                    $state['responses_tool_conflict'] = true;
+                } elseif ($id!=='') {
+                    $state['responses_tool_starts'][$index][1] = $id;
+                }
+            }
             $state['native_output_item_count']=max((int)($state['native_output_item_count']??0),count($state['responses_items']));
         } elseif ($type === 'response.function_call_arguments.delta') {
             $state['responses_items'][$index]['arguments'] = ($state['responses_items'][$index]['arguments'] ?? '') . (string)($json['delta'] ?? '');
@@ -112,6 +149,17 @@ final class ResponsesMessagesAdapter
             // Completion is authoritative; never concatenate full arguments to deltas.
             $items = array_key_exists('output', $response) ? (array)$response['output'] : (array)($state['responses_items'] ?? []);
             ksort($items);
+            // Reject a substituted or disappearing action before persisting
+            // the response. Crash recovery must see the same verdict.
+            foreach ($state['responses_tool_starts']??[] as $at=>[$name,$id]) {
+                $item=$items[$at]??[];
+                if (!empty($state['responses_tool_conflict']) || ($item['type']??'')!=='function_call'
+                    || ($item['name']??'')!==$name || ($id!=='' && ($item['call_id']??'')!==$id)) {
+                    $state['native_error_code'] = 'responses_tool_mismatch';
+                    $state['error'] = '模型返回的操作与开始时不一致，未执行本轮工具。';
+                    return;
+                }
+            }
             $continuation = [];
             $calls = [];
             $finalText = '';
@@ -301,18 +349,45 @@ final class ResponsesMessagesAdapter
         $emit('delta', ['delta' => $text]);
     }
 
-    public static function assertComplete(array $state): void
+    public static function assertComplete(array $state, ?string &$validationIssue = null, bool $terminalDecision = false): void
     {
+        $validationIssue = null;
         if (empty($state['responses'])) return;
         if (empty($state['responses_complete'])) throw new \RuntimeException('模型回复连接中断，未执行本轮工具');
         $ids = [];
         foreach ($state['tool_calls'] as $call) {
-            if (empty($call['id']) || isset($ids[$call['id']]) || empty($call['function']['name']) || !json_decode($call['function']['arguments']) instanceof \stdClass) throw new \RuntimeException('模型工具参数不完整，未执行本轮工具');
+            // Record a fixed reason only. Never copy tool inputs, call IDs or continuation data into diagnostics.
+            $validationIssue = match (true) {
+                empty($call['id']) || !is_string($call['id']) => 'missing_call_id',
+                isset($ids[$call['id']]) => 'duplicate_call_id',
+                empty($call['function']['name']) || !is_string($call['function']['name']) => 'missing_function_name',
+                !is_string($call['function']['arguments'] ?? null)
+                    || !(json_decode($call['function']['arguments']) instanceof \stdClass) => 'invalid_arguments_object',
+                default => null,
+            };
+            if ($validationIssue !== null) throw new \RuntimeException('模型工具参数不完整，未执行本轮工具');
             $ids[$call['id']] = true;
         }
+        // A terminal decision must be a single call from the completed snapshot.
+        // A reconstructed delta or a second call can never authorize an action.
+        if ($terminalDecision && $ids && (count($ids)!==1 || empty($state['native_output_present']))) {
+            $validationIssue = 'ambiguous_terminal_decision';
+            throw new \RuntimeException('未收到唯一完整的操作，未执行本轮工具');
+        }
         foreach ($state['responses_output'] ?? [] as $item) {
-            if (in_array($item['status'] ?? '', ['incomplete', 'in_progress'], true)) throw new \RuntimeException('模型输出尚未完成，未执行本轮工具');
-            if ($ids !== [] && ($item['type'] ?? '') === 'reasoning' && empty($item['encrypted_content'])) throw new \RuntimeException('模型未返回工具续接信息，未执行本轮工具');
+            if (in_array($item['status'] ?? '', ['incomplete', 'in_progress'], true)) {
+                $validationIssue = 'incomplete_output_item';
+                throw new \RuntimeException('模型输出尚未完成，未执行本轮工具');
+            }
+            if ($terminalDecision && ($item['type'] ?? '') === 'function_call'
+                && isset($item['status']) && $item['status'] !== 'completed') {
+                $validationIssue = 'incomplete_output_item';
+                throw new \RuntimeException('模型输出尚未完成，未执行本轮工具');
+            }
+            if (!$terminalDecision && $ids !== [] && ($item['type'] ?? '') === 'reasoning' && empty($item['encrypted_content'])) {
+                $validationIssue = 'missing_encrypted_continuation';
+                throw new \RuntimeException('模型未返回工具续接信息，未执行本轮工具');
+            }
         }
     }
 }

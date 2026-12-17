@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 $root=dirname(__DIR__,2);require $root.'/runtime-loader.php';(new AigcRuntimeApp($root))->initialize();
+set_exception_handler(static function(Throwable $error): void {fwrite(STDERR,$error->getMessage().PHP_EOL);exit(1);});
 use app\common\service\decorate\agent\{DecorationAgentReviewContext as P,DecorationAgentDesignContext as D,DecorationAgentCatalog as C,DecorationAgentOperations as O,DecorationAgentService as S};
 $checks=0;function projectionCheck(bool $ok,string $message): void {global $checks;if(!$ok)throw new RuntimeException($message);$checks++;}
 projectionCheck(class_exists(P::class),'visual review projection helper exists');
@@ -26,7 +27,7 @@ projectionCheck($fresh['page']===$stale['page']&&$fresh['visual_review']===$stal
 $expected=array_map(fn($name)=>D::contract($name),$names);
 projectionCheck(P::expandContracts($projected['related_contracts'])===$expected,'all7 complete original contracts including every default/field/condition/unit/enum/runtime constraint expand exactly');
 projectionCheck(str_contains($projected['related_contracts']['reference_rule'],'display-only')&&str_contains($projected['related_contracts']['reference_rule'],'uncompressed'),'schema references are discovery-only and never operation fields');
-projectionCheck(count($projected['component_catalog']['rows'])===46,'all46 components remain discoverable');
+projectionCheck(count($projected['component_catalog']['rows'])===count(C::summary()['components']),'all components remain discoverable');
 projectionCheck(count($projected['links']['currently_configured'])===1&&$projected['links']['currently_configured'][0]===$page['data'][1]['content']['data'][0]['link'],'configured link values complete, other links discoverable');
 projectionCheck(count($projected['material_summary'])===1&&$projected['material_summary'][0]['stable_uri']==='/uploads/owned.png','only current authorized identity projected');
 projectionCheck($projected['material_summary'][0]['kind']==='slot'&&$projected['material_summary'][0]['id']===11&&$projected['material_summary'][0]['source']==='tenant'&&$projected['material_summary'][0]['authorized_for_current_sources']===true,'material kind/id/source and revalidated authorization remain explicit');

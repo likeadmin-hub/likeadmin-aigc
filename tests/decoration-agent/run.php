@@ -11,7 +11,8 @@ $n=0;
 function check($ok,$label) { global $n; if (!$ok) throw new RuntimeException($label); $n++; }
 function rejects($fn,$label) { try {$fn();} catch (InvalidArgumentException $e) {check(true,$label);return;} check(false,$label); }
 function page($names=['title-bar','banner']) { $data=[];foreach($names as $i=>$name)$data[]=C::create($name,'w'.$i);return ['data'=>$data,'meta'=>[],'name'=>'首页']; }
-check(count(C::summary()['components'])===46,'46 contracts');
+$names=array_column(C::summary()['components'],'name');
+check(count($names)===47 && count(array_unique($names))===47 && in_array('cw-tool-collection',$names,true),'47 distinct contracts including copywriting tools');
 check(strlen(C::hash())===64,'hash');
 $p=page(); $p['data'][0]['content']['future_vendor']=['secret'=>'keep']; $p['future_page']='keep';
 $r=O::apply($p,[['type'=>'update_component','widget_id'=>'w0','fields'=>['content.title'=>'欢迎']]],['scope'=>'selected','selected_id'=>'w0']);

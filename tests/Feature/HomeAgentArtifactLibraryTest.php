@@ -16,5 +16,16 @@ Db::startTrans();try{
  check(count(A::lists($tenant,$user,$tenant))===35,'Session-scoped inline history changed');check(A::lists($tenant,$user,0)===[],'Legacy empty-session behavior changed');
  $videos=A::lists($tenant,$user,0,0,true,'video');check(count($videos)===51&&array_unique(array_column($videos,'kind'))===['video'],'Global kind filter incomplete');
  check(A::lists($tenant+1,$user,0,0,true)===[]&&A::lists($tenant,$user+1,0,0,true)===[],'Library crossed ownership boundary');
- echo "Home Agent artifact library passed: all conversations, legacy session scope, pagination, type filter and ownership; rolled back\n";
+ $oldest=end($next);
+ $title="旧方案_50% 'Alpha'";
+ S::table('artifact')->where('id',$oldest['id'])->update(['title'=>$title]);
+ $found=A::lists($tenant,$user,0,0,true,'all',"  方案_50% 'Alpha'  ");
+ check(array_column($found,'id')===[$oldest['id']],'Search stopped at the first page or lost punctuation');
+ foreach(['%','_'] as $literal)check(array_column(A::lists($tenant,$user,0,0,true,'',$literal),'id')===[$oldest['id']],'Wildcard matched unrelated titles');
+ check(A::lists($tenant,$user,0,0,true,'video','旧方案')===[],'Search ignored kind');
+ check(A::lists($tenant,$user,$tenant+1,0,false,'','旧方案')===[],'Search crossed sessions');
+ check(A::lists($tenant,$user,0,(int)$oldest['id'],true,'','旧方案')===[],'Search ignored cursor');
+ check(A::lists($tenant+1,$user,0,0,true,'','旧方案')===[]&&A::lists($tenant,$user+1,0,0,true,'','旧方案')===[],'Search crossed ownership');
+ try{A::lists($tenant,$user,0,0,true,'',str_repeat('测',101));check(false,'Oversized query accepted');}catch(InvalidArgumentException $e){}
+ echo "Home Agent artifact library passed: session scope, pagination, title search, type filter and ownership; rolled back\n";
 }finally{Db::rollback();}

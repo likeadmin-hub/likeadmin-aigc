@@ -18,10 +18,15 @@ try{
  $video=M::video($dir.'/clip.mp4',$dir,0);check($video['has_audio']&&$video['has_video']&&count($video['visuals'])===4&&$video['next_offset']===null,'Video sampling/track information wrong');check(count($video['frame_times'])===4&&str_contains($video['content'],'画面'),'Visual evidence must be explicitly described');
  file_put_contents($dir.'/playlist.m3u8',"#EXTM3U\n#EXTINF:1,\n/etc/passwd\n");reject(fn()=>M::probe($dir.'/playlist.m3u8'));
  check(filesize(M::audio($dir.'/clip.mp4',$dir))>1000,'Audio track not extracted');
+ require_once dirname(__DIR__).'/Support/HomeAgentFixture.php';
+ HomeAgentFixture::isolatedWallets();
  Db::startTrans();try{
   $now=time();$p=['mode'=>'ask','models'=>['text'=>'fixture']];
   $id=S::table('run')->insertGetId(['tenant_id'=>1,'user_id'=>1,'session_id'=>0,'message_id'=>0,'request_id'=>'understanding-'.bin2hex(random_bytes(10)),'payload_hash'=>str_repeat('f',64),'content'=>'理解素材','preferences'=>S::encode($p),'attachments'=>'[]','status'=>'running','phase'=>'tools','reply'=>'','lease_token'=>'test','lease_until'=>$now+600,'create_time'=>$now,'update_time'=>$now]);
-  $quote=T::quote(1);$prepared=['run_id'=>$id,'inputs'=>['file_id'=>'of_'.str_repeat('f',32)],'quote'=>$quote];
+  $quote=T::quote(1);
+  check($quote['tenant']>=0&&$quote['user']>=0&&$quote['snapshot']['api_code']==='stt','Invalid listed STT quote');
+  $tenantBefore=(float)Db::name('tenant')->where('id',1)->value('point_balance');
+  $prepared=['run_id'=>$id,'inputs'=>['file_id'=>'of_'.str_repeat('f',32)],'quote'=>$quote];
   $sid=S::table('step')->insertGetId(['tenant_id'=>1,'user_id'=>1,'run_id'=>$id,'step_key'=>hash('sha256','stt-fixture'),'title'=>'转写验收','tool_code'=>T::CODE,'prepared'=>'{}','status'=>'submitting','result'=>'','create_time'=>$now,'update_time'=>$now]);$prepared['step_id']=$sid;
   $reserve=new ReflectionMethod(T::class,'reserve');$finish=new ReflectionMethod(T::class,'finish');$uncertain=new ReflectionMethod(T::class,'uncertain');
   $before=(float)Db::name('user')->where('id',1)->value('user_money');$r=$reserve->invoke(null,1,1,$prepared);$repeat=$reserve->invoke(null,1,1,$prepared);check(!$repeat['fresh']&&$repeat['task_id']===$r['task_id'],'STT replay created another charge');
@@ -34,6 +39,7 @@ try{
   $finish->invoke(null,$second['consumption_id'],false,['error'=>'Fixture explicit rejection']);$finish->invoke(null,$second['consumption_id'],false,['error'=>'Duplicate rejection']);
   check(abs((float)Db::name('user')->where('id',1)->value('user_money')-$after)<0.001,'Failed STT did not refund exactly once');
   check(T::query(1,1,$second['task_id'])['billing_status']==='refunded','Transcription retry cannot verify refund');
+  check(abs($tenantBefore-(float)Db::name('tenant')->where('id',1)->value('point_balance')-$quote['tenant'])<0.001,'Tenant STT charge/refund mismatch');
   S::table('step')->where('id',$sid2)->delete();
   S::table('step')->where('id',$sid)->update(['status'=>'success']);$run=S::run(1,1,$id);check(T::resume($run),'STT completion did not resume answer');$new=S::run(1,1,$id);check($new['phase']==='chat'&&$new['status']==='queued'&&!T::resume($new),'STT continuation repeated');
  }finally{Db::rollback();}

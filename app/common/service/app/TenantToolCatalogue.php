@@ -11,6 +11,13 @@ use think\facade\Db;
 
 final class TenantToolCatalogue
 {
+    // Keep Agent capabilities in the application registry and access checks.
+    // Only standalone tools have a destination in PC catalogues and decoration.
+    public static function isStandalone(string $code): bool
+    {
+        return $code !== 'aigc_ppt';
+    }
+
     private const DEFAULT_GROUPS = [
         'image' => ['图像创作', ['aigc_image', 'aigc_depth_replication']],
         'image_editing' => ['图片编辑', ['aigc_layer_decomposition', 'aigc_local_redraw', 'aigc_outpaint', 'aigc_background_removal',
@@ -40,7 +47,7 @@ final class TenantToolCatalogue
     public static function forAvailableApps(int $tenantId, array $codes): array
     {
         $document = $tenantId > 0 ? self::readDocument($tenantId) : self::defaults();
-        $available = array_fill_keys($codes, true);
+        $available = array_fill_keys(array_filter($codes, [self::class, 'isStandalone']), true);
         $filter = static fn(array $items): array => array_values(array_filter($items, static fn(string $code): bool => isset($available[$code])));
         foreach ($document['categories'] as &$category) {
             $category['app_codes'] = $filter($category['app_codes']);
@@ -106,7 +113,7 @@ final class TenantToolCatalogue
     {
         $codes = App::whereIn('status', [AppRegistryService::STATUS_INSTALLED, AppRegistryService::STATUS_DISABLED])
             ->whereNotIn('code', RetiredAppService::CODES)->column('code');
-        return array_values(array_unique([...$codes, ...AppAccessService::DISPLAY_MANAGED_APP_CODES]));
+        return array_values(array_filter(array_unique([...$codes, ...AppAccessService::DISPLAY_MANAGED_APP_CODES]), [self::class, 'isStandalone']));
     }
 
     private static function validate(array $payload, array $codes): array

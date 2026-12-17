@@ -21,6 +21,7 @@ class AiTaskJobService
     public const TYPE_STORY_COMMERCE = 'story_commerce';
     public const TYPE_STORE_VISIT = 'store_visit';
     public const TYPE_SMART_CLIP = 'native_smart_clip';
+    public const TYPE_PPT_STUDIO = \app\common\service\app\aigc_ppt\Projects::JOB;
     public const TYPE_PROCESS_RESULT = 'process_result';
     public const TYPE_TRANSFER_RESULT = 'transfer_result';
     public const TYPE_SETTLE = 'settle';
@@ -175,12 +176,15 @@ class AiTaskJobService
     }
 
     /** @return array<int,array<string,mixed>> */
-    public static function claim(string $worker, int $leaseSeconds, int $batch, string $appCode = '', int $consumptionId = 0): array
+    public static function claim(string $worker, int $leaseSeconds, int $batch, string $appCode = '', int $consumptionId = 0, bool $pptLive = false): array
     {
+        if ($pptLive && ($appCode !== 'aigc_ppt' || $consumptionId !== 0)) {
+            throw new \InvalidArgumentException('Invalid live question scope');
+        }
         $jobs = [];
         $batch = max(1, min(100, $batch));
         for ($index = 0; $index < $batch; $index++) {
-            $claimed = Db::transaction(function () use ($worker, $leaseSeconds, $appCode, $consumptionId) {
+            $claimed = Db::transaction(function () use ($worker, $leaseSeconds, $appCode, $consumptionId, $pptLive) {
                 $now = time();
                 $job = AiTaskJob::where(function ($query) use ($now) {
                     $query->where(function ($pending) use ($now) {
@@ -188,10 +192,20 @@ class AiTaskJobService
                     })->whereOr(function ($expired) use ($now) {
                         $expired->where('status', 'running')->where('lease_expire_time', '<=', $now);
                     });
-                })->whereIn('job_type', [self::TYPE_QUERY_RESULT, self::TYPE_IMAGE_SUBMIT_RETRY, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PROCESS_RESULT, self::TYPE_TRANSFER_RESULT, self::TYPE_SETTLE, self::TYPE_REFUND, self::TYPE_ADMIN_ACTION])
-                    ->when($appCode !== '', function ($query) use ($appCode) {
+                })->whereIn('job_type', [self::TYPE_QUERY_RESULT, self::TYPE_IMAGE_SUBMIT_RETRY, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PPT_STUDIO, self::TYPE_PROCESS_RESULT, self::TYPE_TRANSFER_RESULT, self::TYPE_SETTLE, self::TYPE_REFUND, self::TYPE_ADMIN_ACTION])
+                    // Use the normal atomic lease. The general consumer is still a fallback.
+                    ->when($pptLive, static function ($query) {
+                        $query->where(['job_type'=>self::TYPE_PPT_STUDIO, 'priority'=>1,
+                            'app_task_id'=>0,'consumption_id'=>0,'result_asset_id'=>0]);
+                    })
+                    ->when(!$pptLive && $appCode !== '', function ($query) use ($appCode) {
                         $query->where(function ($owned) use ($appCode) {
                             $owned->whereIn('app_task_id', Db::raw(AiAppTask::where('app_code', $appCode)->field('id')->buildSql()));
+                            if ($appCode === 'aigc_ppt') {
+                                $owned->whereOr(function ($native) {
+                                    $native->where('app_task_id', 0)->where('consumption_id', 0)->where('job_type', self::TYPE_PPT_STUDIO);
+                                });
+                            }
                             if (in_array($appCode, ['aigc_story_commerce','aigc_store_visit'], true)) {
                                 $nativeType = $appCode === 'aigc_store_visit' ? self::TYPE_STORE_VISIT : self::TYPE_STORY_COMMERCE;
                                 // Native story jobs exist before the first paid model call creates ai_app_task.
@@ -215,6 +229,7 @@ class AiTaskJobService
                     ->lock(true)
                     ->findOrEmpty();
                 if ($job->isEmpty()) return null;
+                $leaseSeconds = $job['job_type'] === self::TYPE_PPT_STUDIO ? max($leaseSeconds, 600) : $leaseSeconds;
                 $token = $worker . '-' . bin2hex(random_bytes(8));
                 $job->save([
                     'status' => 'running',
@@ -234,6 +249,9 @@ class AiTaskJobService
             });
             if ($claimed === null) break;
             $jobs[] = $claimed;
+            // One PPT step can wait minutes on the provider. Leave subsequent leases
+            // available to other workers instead of letting them expire in this batch.
+            if ($claimed['job_type'] === self::TYPE_PPT_STUDIO) break;
         }
         return $jobs;
     }
@@ -285,6 +303,7 @@ class AiTaskJobService
         if ($type === self::TYPE_MOTION_SYNC_SUBMIT) return \app\common\service\app\aigc_motion_sync\MotionSyncJobs::run((int)$job['consumption_id']);
         if ($type === self::TYPE_ANIMATE_REPLACE_SUBMIT) return \app\common\service\app\aigc_animate_replace\AnimateReplaceTasks::run((int)$job['consumption_id']);
         if ($type === self::TYPE_STORE_VISIT) return \app\common\service\app\aigc_store_visit\StoreVisitWorker::runQueue((array)$job['payload']);
+        if ($type === self::TYPE_PPT_STUDIO) return \app\common\service\app\aigc_ppt\StudioWorker::runQueue((array)$job['payload']);
         if ($type === self::TYPE_STORY_COMMERCE) return \app\common\service\app\aigc_story_commerce\StoryCommerceWorker::runQueue((array)$job['payload']);
         if ($type === self::TYPE_SMART_CLIP) return \app\common\service\app\smart_clip\SmartClipTaskRuntime::run((int)$job['app_task_id']);
         if ($type === self::TYPE_IMAGE_SUBMIT_RETRY) {
@@ -415,7 +434,7 @@ class AiTaskJobService
 
     private static function rescheduleDelay(array $job, int $delay): int
     {
-        if (!in_array((string)($job['job_type'] ?? ''), [self::TYPE_QUERY_RESULT, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PROCESS_RESULT], true)) {
+        if (!in_array((string)($job['job_type'] ?? ''), [self::TYPE_QUERY_RESULT, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PPT_STUDIO, self::TYPE_PROCESS_RESULT], true)) {
             return max(1, $delay);
         }
 

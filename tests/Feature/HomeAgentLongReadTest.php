@@ -33,7 +33,21 @@ namespace {
   $run=S::run(1,1,$id);L::begin($run,$file);L::begin($run,$file);check(count(L::view(S::run(1,1,$id)))===1&&Fake::$calls===[],'Scheduling duplicated work or charged');
   check(L::queue($run),'Did not hand off to reading worker');
   $work=static function()use($id){S::table('run')->where('id',$id)->update(['status'=>'running','lease_token'=>bin2hex(random_bytes(12)),'lease_until'=>time()+1500]);L::work(S::run(1,1,$id));return S::run(1,1,$id);};
-  $first=$work();check(L::view($first)[0]['offset']===4000,'First chunk not persisted');
+  // Roll only the cursor back to simulate losing a worker after a paid
+  // segment. Use the real saved receipt and forbid a second model call.
+  $initial=S::run(1,1,$id);
+  Db::startTrans();
+  try {
+    $pilot=S::json($initial['preferences']);$pilot['_task_mode']='pilot';
+    S::update($initial,['preferences'=>S::encode($pilot)]);
+    $work();
+    $saved=S::json(S::owner('event',1,1)->where(['run_id'=>$id,'event_type'=>'checkpoint.saved'])->order('id','desc')->value('payload'));
+    check($saved['kind']==='segment','missing segment checkpoint');
+  } finally { Db::rollback(); }
+  S::update($initial,['status'=>'running','lease_token'=>'replacement','lease_until'=>time()+1500]);
+  L::work(S::run(1,1,$id),$saved);
+  $first=S::run(1,1,$id);
+  check(L::view($first)[0]['offset']===4000&&count(Fake::$calls)===1,'Saved segment lost or charged twice');
   // A stop arriving during a paid response saves that completed chunk, then stops scheduling.
   Fake::$after=static fn()=>S::table('run')->where('id',$id)->update(['cancel_requested'=>1]);$stopped=$work();Fake::$after=null;
   check($stopped['status']==='canceled'&&L::view($stopped)[0]['offset']===8000,'Stop lost a paid chunk');
