@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 use app\common\service\agent\TaskCoordinator;
-use app\common\service\app\aigc_llm\agent\{CreativeDelivery,AgentMediaOptions,AgentToolDelivery};
+use app\common\service\app\aigc_llm\agent\{CreativeDelivery,AgentMediaOptions,AgentToolDelivery,AgentPresentation,AgentTurn};
 
 require dirname(__DIR__,2).'/vendor/autoload.php';
 
@@ -17,6 +17,27 @@ CreativeDelivery::capture($p,$run['content']);
 checklist(array_column($p['_deliverables'],'kind')===['poster','video','copy'] && $p['_deliverables'][2]['count']===2,'wrong goals');
 checklist(array_column(CreativeDelivery::targets('请制作一张海报和一条视频'),'tool')===['aigc_image','aigc_video'],'shared verb');
 checklist(array_column(CreativeDelivery::targets('请用海报制作5秒视频，导出一份带有文案的 Word 文档'),'tool')===['aigc_video','document'],'source became a target');
+$deck=['mode'=>'ask','_task_mode'=>'pilot','_decision_version'=>18,'_ppt_client'=>true,'_turn'=>['id'=>'slides','output'=>'presentation']];
+foreach (['请直接制作一份共4页的新人培训PPT，包含封面、入职准备、团队协作、首周行动。通用企业场景，全篇只用文字和几何图形，不生图，不配图，关闭视觉审稿。',
+          '生成4页幻灯片包括封面、目录和正文','制作一份演示文稿，封面用蓝色，配图2张'] as $text) {
+    CreativeDelivery::capture($deck,$text);
+    checklist(array_column($deck['_deliverables'],'kind')===['slides']
+        && AgentPresentation::direct($deck),'slide outline removed the presentation tool');
+    if (str_contains($text,'新人培训')) {
+        checklist(AgentTurn::deckCard($deck,$text),'complete first-turn brief did not request a slide proposal');
+        checklist(AgentTurn::deckLimits($text,4,2)===0,'no-image constraint lost');
+    }
+}
+foreach (['制作一份PPT，另外生成一张封面','制作一份PPT和一张封面图','制作一份PPT，含封面、正文，另做一张海报'] as $text) {
+    CreativeDelivery::capture($deck,$text);
+    checklist(array_column($deck['_deliverables'],'tool')===['presentation','aigc_image']
+        && !AgentPresentation::direct($deck),'lost separate image order');
+}
+foreach (['制作一份4页PPT','生成4页中文PPT','制作4页新人培训PPT，先问我公司名','做4页新人培训PPT，只写大纲',
+          '做4页新人培训PPT，先别创建任务','制作4页新人培训PPT，另生成一张封面','制作4页新人培训PPT可以吗？'] as $text) {
+    CreativeDelivery::capture($deck,$text);
+    checklist(!AgentTurn::deckCard($deck,$text),'proposal forced for a question, missing subject or mixed request');
+}
 $poster=['tool_code'=>'aigc_image','id'=>7,'task_id'=>81,'artifact_ids'=>[6],'status'=>'success','params'=>['ratio'=>'9:16']];
 $video=['tool_code'=>'aigc_video','id'=>8,'task_id'=>82,'artifact_ids'=>[9],'status'=>'success','params'=>['duration'=>5]];
 $observe=static function(array $prefs,array $views,int $pending=0) use($run) {

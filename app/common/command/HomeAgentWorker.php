@@ -1,5 +1,6 @@
 <?php
 namespace app\common\command;
+use app\common\service\app\aigc_ppt\WorkerSource;
 use think\console\{Command,Input,Output};
 use think\console\input\Option;
 use app\common\service\app\aigc_llm\agent\{AgentExecutionService,AgentWorkerWakeup};
@@ -12,6 +13,7 @@ final class HomeAgentWorker extends Command
         foreach(["tenant", "run"] as $key)if(filter_var($input->getOption($key),FILTER_VALIDATE_INT)===false)throw new \InvalidArgumentException('Invalid worker scope');
         $tenant=(int)$input->getOption('tenant');$run=(int)$input->getOption('run');
         if($tenant<0 || $run<0 || ($run>0 && $tenant<=0))throw new \InvalidArgumentException('A scoped run requires its tenant');
+        $pptSource=($tenant||$run||$input->getOption('once'))?null:WorkerSource::watch(true);
         $running=true;$lastReconcile=0;$health=null;
         if(function_exists('pcntl_signal')){pcntl_async_signals(true);$stop=static function()use(&$running){$running=false;};pcntl_signal(SIGTERM,$stop);pcntl_signal(SIGINT,$stop);}
         try{
@@ -19,6 +21,7 @@ final class HomeAgentWorker extends Command
             do{
             $health->beat('busy');
             if(function_exists('aigc_runtime_generation_changed')&&\aigc_runtime_generation_changed())break;
+            if($pptSource?->changed(time()))return WorkerSource::RELOAD;
             if(!$tenant && !$run && time()-$lastReconcile>=60){
                 try{\app\common\service\app\aigc_llm\agent\AgentTranscriptionRecovery::scan();}
                 catch(\Throwable $e){\think\facade\Log::error('Home Agent STT recovery: '.get_class($e));}

@@ -3,6 +3,7 @@
 namespace app\common\command;
 
 use app\common\service\ai\AiTaskJobService;
+use app\common\service\app\aigc_ppt\WorkerSource;
 use app\common\service\app\aigc_short_drama\ShortDramaCanvasPosterJobService;
 use think\console\Command;
 use think\console\Input;
@@ -59,6 +60,8 @@ class AiTaskWorker extends Command
         $lease = max(10, (int)$input->getOption('lease'));
         $batch = max(1, min(100, (int)$input->getOption('batch')));
         $worker = gethostname() . ':' . getmypid();
+        $pptSource = !$consumptionId && !$input->getOption('once') && in_array($appCode, ['', 'aigc_ppt'], true)
+            ? WorkerSource::watch(false) : null;
         $running = true;
         $clipSweepAt = 0;
         $stop = static function () use (&$running): void { $running = false; };
@@ -74,6 +77,8 @@ class AiTaskWorker extends Command
                     $output->writeln('Runtime generation changed; worker drained and stopped.');
                     break;
                 }
+                // Inspect only between complete batches, never while holding a claim.
+                if ($pptSource?->changed(time())) return WorkerSource::RELOAD;
                 if (!$consumptionId && ($appCode === '' || $appCode === 'smart_clip') && time() >= $clipSweepAt) { \app\common\service\app\smart_clip\SmartClipTaskRuntime::sweep($batch); $clipSweepAt = time() + 30; }
                 if (!$consumptionId && ($appCode === '' || $appCode === 'aigc_short_drama')) \app\common\service\app\aigc_short_drama\ShortDramaCanvasService::reconcilePendingRuns();
                 if (!$consumptionId && $appCode === '') ShortDramaCanvasPosterJobService::recoverExpired();

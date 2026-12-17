@@ -32,7 +32,9 @@ def stop(*args):
  with (r/'stopped').open('a') as f:f.write(f'{os.getpid()} {cmd}\\n')
  sys.exit(0)
 signal.signal(signal.SIGTERM,stop)
-while True:time.sleep(.05)
+while True:
+ if os.environ.get('AIGC_PPT_WATCH')=='1' and (r/str(os.getpid())).exists():sys.exit(75)
+ time.sleep(.05)
 ''');fake.chmod(0o755)
  sleeper=Path(tmp)/'sleep';sleeper.write_text('#!/bin/sh\nif [ "$1" = 60 ]; then exec /bin/sleep 0.1; fi\nexec /bin/sleep "$@"\n');sleeper.chmod(0o755)
  env=dict(os.environ,PHP_BIN=str(fake),PATH=tmp+':'+os.environ['PATH'])
@@ -45,6 +47,14 @@ while True:time.sleep(.05)
   assert {r.split()[1] for r in ai}==expected and len(ai)==len(expected),'existing workers restarted or omitted'
   assert len([r for r in rows if r.endswith('virtualpay:maintain')])==2,'failed iteration did not retry once'
   time.sleep(.25);assert entries()==rows,'maintenance iterations overlapped'
+  if '--ppt-reload' in sys.argv:
+   for target in ('home-agent:worker','ai:task-worker','ai:task-worker/ppt-live1','ai:task-worker/ppt-live2'):
+    old=next(row.split()[0] for row in ai if row.split()[1]==target)
+    (site/'runtime'/old).touch()
+    until(lambda:len(entries())>len(rows),'did not reload '+target)
+    updated=entries()
+    assert updated[:-1]==rows and updated[-1].split()[1]==target,'unexpected group reload'
+    rows=updated
   if '--group' in sys.argv:os.killpg(p.pid,signal.SIGTERM)
   else:p.send_signal(signal.SIGTERM)
   time.sleep(.3)

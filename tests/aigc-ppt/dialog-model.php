@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 // Exercise the real Agent default, PPT policy and quote digest without a database or provider.
-use app\common\service\app\aigc_ppt\{ModelPolicy,Projects};
+use app\common\service\app\aigc_ppt\{ModelPolicy,Projects,WorkerSource};
 
 if (PHP_SAPI!=='cli') exit(2);
 function request(): object
@@ -42,6 +42,13 @@ final class DialogFixture
     }
     public static function set(string $key,string $value,int $ttl): void { self::$cache[$key]=$value; }
     public static function get(string $key): string { return self::$cache[$key]; }
+    public static function access(int $tenant,int $user): void { if ($tenant!==7||$user!==9) throw new RuntimeException('wrong owner'); }
+    public static function assertTenantCanUse(int $tenant,string $code,int $user,bool $userAccess,bool $initialize): bool
+    {
+        self::access($tenant,$user);
+        if ($code!=='aigc_ppt'||!$userAccess||$initialize) throw new RuntimeException('wrong PPT access check');
+        return false;
+    }
     public static function tenantCanUse(int $tenant,string $code,bool $initialize): bool
     {
         if ($tenant!==7||$code!=='aigc_llm'||$initialize) throw new RuntimeException('wrong scope');
@@ -74,10 +81,27 @@ final class DialogFixture
 foreach (['think\facade\Db','think\facade\Cache','app\common\service\app\AppAccessService',
     'app\common\service\app\aigc_llm\AigcLlmService','app\common\service\power\MarketTextModelRuntimeService',
     'app\common\service\power\MarketImageModelRuntimeService'] as $name) class_alias(DialogFixture::class,$name);
+class_alias(DialogFixture::class,app\common\service\app\aigc_llm\agent\AgentStore::class);
+use app\common\service\app\aigc_llm\agent\AgentPresentation;
 $root=dirname(__DIR__,2).'/app/common/service';
 require "$root/power/MarketCatalogReadScope.php";
 require "$root/app/aigc_llm/agent/AgentComposerSettings.php";
-foreach (['Assets','Deck','ModelPolicy','SlideProof','TaskModelPolicy','WorkPlan','CreativeDirection','Projects'] as $file) require "$root/app/aigc_ppt/$file.php";
+require "$root/app/aigc_llm/agent/AgentPresentation.php";
+require "$root/app/aigc_llm/agent/AgentTurn.php";
+require "$root/agent/AgentPilot.php";
+foreach (['WorkerSource','Assets','Deck','ModelPolicy','SlideProof','TaskModelPolicy','WorkPlan','CreativeDirection','Projects'] as $file) require "$root/app/aigc_ppt/$file.php";
+
+$source=tempnam(sys_get_temp_dir(),'ppt-worker-');
+try {
+    file_put_contents($source,'v1');
+    $watch=new WorkerSource([$source]);
+    check(!$watch->changed(1),'unchanged policy does not retire a worker');
+    file_put_contents($source,'v2');
+    check(!$watch->changed(2)&&$watch->changed(4),'detect same-size policy updates between batches');
+    check(!(new WorkerSource([$source]))->changed(5),'replacement consumer accepts the current policy');
+} finally {
+    unlink($source);
+}
 
 $roles=array_fill_keys(array_keys(ModelPolicy::ROLES),[]);
 $draft=['status'=>1,'max_pages'=>10,'max_new_images'=>0,'max_user_points'=>100,'roles'=>$roles];
@@ -99,6 +123,9 @@ $models=$admin['effective'];
 check($models['agent']['source']==='dialog'&&$models['agent']['id']==='2'&&$models['writing']['id']==='2'&&$models['layout']['id']==='2','market product identity and dependent role inheritance');
 check(count($models)===3 && Projects::config(7)['ai_ready'] && !Projects::config(7)['vision_ready']
     && Projects::config(7)['max_new_images']===0,'one tool-capable text model enables slide creation without image or vision models');
+$run=['tenant_id'=>7,'user_id'=>9,'content'=>'给我生成一份4页的新人培训ppt'];
+check(AgentPresentation::preflight($run,[])===null,'dialogue default reaches Agent slide generation without an explicit model');
+check(AgentPresentation::preflight(array_replace($run,['content'=>'生成99页新人培训ppt']),[])['reason']==='page_limit','page cap still applies');
 $draft['roles']['writing']['model']='1';
 check(ModelPolicy::resolve(7,$draft)['models']['writing']['id']==='1','explicit writing override survives');
 $draft['roles']['agent']['backup']='2';
@@ -118,6 +145,7 @@ foreach (['market_text_3'=>'工具调用','market_text_4'=>'计费规格','marke
     check($admin['dialog_model']['id']==='' && !isset($admin['effective']['agent']) && str_contains($admin['issues']['agent'],$reason),'no silent fallback for '.$code);
     rejected(fn()=>ModelPolicy::save(7,1,$draft),$reason);
     check(!Projects::config(7)['ai_ready'],'generation unavailable for '.$code);
+    check(AgentPresentation::preflight($run,[])['reason']==='unavailable','preflight fails closed for '.$code);
 }
 DialogFixture::$configured='market_text_2';
 DialogFixture::$enabled=false;

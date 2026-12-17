@@ -251,17 +251,26 @@ final class AgentPresentation
             'context'=>['type'=>'string','description'=>'仅在接续同一话题时补充前文已确认的资料和要求，不重复本轮原话','maxLength'=>1200],
         ]];
         if ($first) unset($schema['properties']['context']); // No prior conversation to carry over.
-        $count=AgentStore::json($run['preferences'])['_ppt_options']['pages']??0;
-        if (\app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences']))) {
+        $prefs=AgentStore::json($run['preferences']);
+        $count=$prefs['_ppt_options']['pages']??0;
+        if (AgentPilot::active($prefs)) {
             $limits=Projects::config((int)$run['tenant_id']);
             $schema['properties']['pages']['maximum']=(int)$limits['max_pages'];
             $schema['properties']['images']['maximum']=(int)$limits['max_new_images'];
+        }
+        if ($first&&($prefs['_turn']['id']??'')==='slides') {
+            [$pages,,$noImages]=AgentTurn::deckConstraints(self::deckRequest($run['content'],$prefs));
+            if (!$count&&$pages>0&&$pages<=$schema['properties']['pages']['maximum']) $count=$pages;
+            if ($noImages) {
+                $schema['properties']['images']['maximum']=0;
+                $schema['properties']['images']['description']='本轮不生成图片，封面也使用文字和版式。';
+            }
         }
         if ($count>0) {
             $schema['properties']['pages']['enum']=[(int)$count];
             $schema['properties']['pages']['description']="本轮固定共 {$count} 页，包含封面。";
         }
-        if (!empty(AgentStore::json($run['preferences'])['_brief_intake'])) {
+        if (!empty($prefs['_brief_intake'])) {
             $schema['properties']['title']['description']='根据已明确的内容方向拟定作品标题。尚需追问主题时不调用。';
             $schema['properties']['approach']['description']='可直接确认的具体内容安排或修订说明。不要在这里向用户索取决定方向的信息，不编造事实、费用或进度。';
             return $schema+['description'=>'主题有依据或用户明确委托选题后准备可确认的演示文稿方案。缺少方向直接询问，不调用此工具。'];

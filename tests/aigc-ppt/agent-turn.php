@@ -82,6 +82,8 @@ verify(AgentTurn::activity('running','presentation.read')==='deck_read'&&AgentTu
 verify(AgentTurn::previewOnly('只给一份海报方案')&&AgentTurn::previewOnly('暂时不要提交'),'automatic entry also respects preview');
 verify(!AgentTurn::directPreview($preview,'只讨论怎么制作海报，先出方案')&&AgentTurn::inquiry('只回答问题'),'consultation cannot opt into creation');
 verify(AgentTurn::deckLimits('共12页，不配图',12,1)===0,'forbid paid images');
+verify(AgentTurn::deckLimits('制作4页新人培训PPT，包含封面，不生图',4,2)===0,'cover slide does not override no image generation');
+verify(AgentTurn::deckLimits('制作4页PPT，主题为《不生图》，需要1张配图',4,1)===1,'quoted title is not a generation constraint');
 invalid(fn()=>AgentTurn::deckLimits('做一份4页演示，第3页有表格',3,0),'do not silently change pages');
 invalid(fn()=>AgentTurn::deckLimits('生成2张配图',5,1),'do not silently change image count');
 AgentTurn::deckLimits('用第3页的素材，做一份5页演示。',5,0);
@@ -284,6 +286,13 @@ foreach (['做模板','附上咨询方式','待填处留空','原样保留'] as 
 }
 verify(AgentDocument::body($notice,$emptyContact,'必须保留联系电话')===$emptyContact,'respect template requirements in the guide');
 
+$brief=['content'=>'请直接制作一份共4页的新人培训PPT，包含封面、入职准备、团队协作、首周行动。不生图。',
+    'preferences'=>['_turn'=>['id'=>'slides']]];
+$shape=AgentPresentation::proposalSchema($brief,true)['properties'];
+verify($shape['pages']['enum']===[4]&&$shape['images']['maximum']===0,'bind explicit slide count and no-image instructions in first proposal');
+$brief['content']='做一份PPT，主题为《共8页，不配图》';
+$shape=AgentPresentation::proposalSchema($brief,true)['properties'];
+verify(!isset($shape['pages']['enum'])&&$shape['images']['maximum']>0,'quoted title cannot set proposal requirements');
 $cardPrefs=['_ppt_client'=>'pc-v1']+$pilot;
 $cardReq='请制作一份4页中文PPT，主题为植物繁殖。先给出制作方案，不要提交。';
 verify(AgentTurn::deckCard($cardPrefs,$cardReq),'explicit ask for a presentation plan calls the card tool');

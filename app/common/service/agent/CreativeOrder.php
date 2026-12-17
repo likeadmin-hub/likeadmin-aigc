@@ -195,6 +195,9 @@ final class CreativeOrder
         if (($missing=self::missingItems($text))!==null) return $missing;
         $items=[];
         $text=self::receiptWording($text);
+        // Split an inline slide outline just like "PPT，包含封面、目录…".
+        // Only normalize the checklist, never the original execution citation.
+        $text=preg_replace('/(幻灯片|演示文稿|pptx?|\bslide deck)\h*(?=(?:包含|包括|含有|含|分为|包含以下|including\b)\h*[：:]?\h*(?:封面|目录|首页|正文|标题页|cover\b))/iu','$1，',$text);
         $text=preg_replace('/(?:设计|制作|做)(?:一套)?\h*VI\h*[，,]\h*(?:包括|包含|含)/iu','设计',$text);
         $text=preg_replace('/((?:做完|生成完|制作完|写完)[^，,；;。！？\n]{1,40}?)(?:之|以)?后\h*(?=再(?:做|生成|制作|设计|导出|写|画))/u','$1，',$text);
         $text=preg_replace('/(?<=Word|PPT)(?=\h*再(?:做|出|生成|制作))/iu','，',$text);
@@ -235,6 +238,12 @@ final class CreativeOrder
             $parts=preg_split('/(?:以及|、|并且|同时|还有|还要|\h+and\h+|(?:和|及|并)(?=[^，。]{0,14}(?:图|海报|主视觉|片|视频|音乐|配乐|试衣|文案|脚本|品牌名|封面|配音|文档|word|标志|logo|ppt|幻灯片|分镜|宣传语|广告语|名片)))/iu',$clause,-1,PREG_SPLIT_NO_EMPTY);
             foreach ($parts as $i=>$part) {
                 $part=trim($part);
+                // A slide's cover is part of the deck. Stop verb carry into its
+                // sections, but keep explicit follow-up orders ("另生成一张封面").
+                if ($carry && end($items)['kind']==='slides'
+                    && preg_match('/^(?:(?:内容|页面|大纲|结构|章节|第一页|第1页)\h*)?(?:(?:包含|包括|含有|含|分为|包含以下|包括以下|including\b|includes\b)\h*)?[：:]?\h*(?:封面(?:页)?|目录|首页|正文|标题页|cover\b)/iu',$part)) {
+                    $carry=false;
+                }
                 if ($part==='名片' && $carry) {
                     $items[]=['kind'=>'business_card','tool'=>'aigc_image','label'=>'名片','count'=>1];
                     continue;
