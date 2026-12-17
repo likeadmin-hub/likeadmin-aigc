@@ -14,6 +14,46 @@ class OfficialSiteConfigTest extends TestCase
     }
     private function normalize(array $input): array { return $this->call('normalize', $input); }
 
+    public function testOemClientDefaultsAndLegacyCopyAreBrandNeutral(): void
+    {
+        $latest = $this->normalize([]);
+        $module = array_column($latest['modules'], null, 'key')['oem_clients'];
+        $this->assertCount(6, $module['cards']);
+        foreach ($module['cards'] as $card) {
+            foreach (['title','description','tab_label'] as $field) {
+                $this->assertDoesNotMatchRegularExpression('/ESPN|Vertex CGI|麦当娜|杜嘉班纳|Gabbana|Kasiuha|Netflix|Hulu|Boxel|Lacoste|SuperStep|Sinecera|One of One|AdQUA/i', $card[$field]);
+            }
+        }
+
+        $oldTitle = '为 Netflix 和 Hulu 创作的制作工作室';
+        $old = [
+            'template_version'=>15,
+            'modules'=>[['key'=>'oem_clients','enabled'=>0,'cards'=>[
+                ['title'=>'租户自有标题','description'=>'One of One','tab_label'=>'我的标签','media'=>'uploads/my-campaign.mp4','enabled'=>0],
+                ['title'=>$oldTitle,'description'=>'我们为 Netflix 制作广告','tab_label'=>$oldTitle,'icon_url'=>'uploads/my-logo.webp'],
+            ]]],
+            'translations'=>['en'=>[$oldTitle=>'Our film team'], 'zh-TW'=>['One of One'=>'球賽轉播']],
+        ];
+        $upgraded = $this->normalize($old);
+        $clients = array_column($upgraded['modules'], null, 'key')['oem_clients'];
+        self::assertSame(0, $clients['enabled']);
+        self::assertSame(['租户自有标题','影视内容制作工作室'], array_column($clients['cards'], 'title'));
+        self::assertSame(['体育与娱乐','我们为 Netflix 制作广告'], array_column($clients['cards'], 'description'));
+        self::assertSame(['我的标签','影视内容制作工作室'], array_column($clients['cards'], 'tab_label'));
+        self::assertSame(0, $clients['cards'][0]['enabled']);
+        self::assertSame('uploads/my-campaign.mp4', $clients['cards'][0]['media']);
+        self::assertSame('uploads/my-logo.webp', $clients['cards'][1]['icon_url']);
+        self::assertSame(['影视内容制作工作室'=>'Our film team'], $upgraded['translations']['en']);
+        self::assertSame(['体育与娱乐'=>'球賽轉播'], $upgraded['translations']['zh-TW']);
+        self::assertSame($upgraded, $this->normalize($upgraded));
+
+        // If the tenant intentionally uses the former wording in the new editor, keep it.
+        $old['template_version'] = $latest['template_version'];
+        $current = array_column($this->normalize($old)['modules'], null, 'key')['oem_clients'];
+        self::assertSame($oldTitle, $current['cards'][1]['title']);
+        self::assertSame('One of One', $current['cards'][0]['description']);
+    }
+
     public function testTranslationsAreTenantCopyOnlyAndSurviveNormalization(): void
     {
         $base = $this->normalize([]);
@@ -360,7 +400,7 @@ class OfficialSiteConfigTest extends TestCase
     public function testNewArchitectureUsesActualToolsAndRequestedEntries(): void
     {
         $config = $this->normalize([]);
-        self::assertSame(15, $config['template_version']);
+        self::assertSame(16, $config['template_version']);
         self::assertSame(['应用工具','模型','API','价格','企业服务','OEM贴牌','帮助'], array_column($config['navigation'], 'label'));
         self::assertSame(['工作室','图片','视频'], array_column($config['navigation'][0]['groups'], 'title'));
         self::assertSame(['dropdown','dropdown','dropdown','link','link','link','link'], array_column($config['navigation'], 'mode'));

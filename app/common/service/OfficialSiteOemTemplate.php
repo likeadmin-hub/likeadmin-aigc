@@ -1,9 +1,55 @@
 <?php
 namespace app\common\service;
 
-/** OEM presentation defaults, based on the owner's selected Higgsfield reference sections. */
+/** OEM landing page defaults. */
 class OfficialSiteOemTemplate
 {
+    private const CLIENTS = [
+        2 => ['title'=>'制作广泛传播的混合现实营销作品', 'description'=>'混合现实营销',
+            'legacy'=>['description'=>'ESPN · Vertex CGI']],
+        5 => ['title'=>'时尚广告创意制作', 'description'=>'创意策划',
+            'legacy'=>['title'=>'麦当娜和杜嘉班纳的创意总监', 'description'=>'Dolce & Gabbana · Sasha Kasiuha']],
+        1 => ['title'=>'影视内容制作工作室', 'description'=>'影视制作',
+            'legacy'=>['title'=>'为 Netflix 和 Hulu 创作的制作工作室', 'description'=>'Boxel Studio']],
+        6 => ['title'=>'服饰广告制作工作室', 'description'=>'商业广告',
+            'legacy'=>['title'=>'为 Lacoste 和 SuperStep 创作的制作工作室', 'description'=>'Lacoste · Sinecera']],
+        3 => ['title'=>'专注于体育和娱乐的 AI 工作室', 'description'=>'体育与娱乐',
+            'legacy'=>['description'=>'One of One']],
+        4 => ['title'=>'韩国领先的创意工作室', 'description'=>'视觉创意',
+            'legacy'=>['description'=>'AdQUA']],
+    ];
+
+    public static function upgradeClientCopy(array $cards, array &$translations): array
+    {
+        $changes = [];
+        foreach (self::CLIENTS as $client) {
+            foreach ($client['legacy'] as $field => $old) {
+                $changes[$field][$old] = $client[$field];
+            }
+        }
+        // Older editors also saved the card title as its default tab label.
+        $changes['tab_label'] = $changes['title'];
+        foreach ($cards as &$card) {
+            if (!is_array($card)) continue;
+            foreach ($changes as $field => $replacements) {
+                $old = $card[$field] ?? null;
+                if (!is_string($old) || !isset($replacements[$old])) continue;
+                $new = $replacements[$old];
+                // Translations are keyed by source text. Keep both tenant phrases
+                // when moving the key would merge two different custom translations.
+                foreach (['en', 'zh-TW'] as $locale) {
+                    if (isset($translations[$locale][$old], $translations[$locale][$new])
+                        && $translations[$locale][$old] !== $translations[$locale][$new]) continue 2;
+                }
+                $card[$field] = $new;
+                foreach (['en', 'zh-TW'] as $locale) {
+                    if (isset($translations[$locale][$old])) $translations[$locale][$new] = $translations[$locale][$old];
+                }
+            }
+        }
+        return $cards;
+    }
+
     public static function modules(): array
     {
         $artwork = [
@@ -22,14 +68,6 @@ class OfficialSiteOemTemplate
         ];
         $asset = static fn($name) => $artwork[$name];
         $block = static fn($key, $title, $description = '') => ['key'=>$key, 'enabled'=>1, 'sort'=>0, 'title'=>$title, 'description'=>$description, 'cards'=>[]];
-        $clients = [
-            [2, '制作广泛传播的混合现实营销作品', 'ESPN · Vertex CGI'],
-            [5, '麦当娜和杜嘉班纳的创意总监', 'Dolce & Gabbana · Sasha Kasiuha'],
-            [1, '为 Netflix 和 Hulu 创作的制作工作室', 'Boxel Studio'],
-            [6, '为 Lacoste 和 SuperStep 创作的制作工作室', 'Lacoste · Sinecera'],
-            [3, '专注于体育和娱乐的 AI 工作室', 'One of One'],
-            [4, '韩国领先的创意工作室', 'AdQUA'],
-        ];
         $features = [
             [1, '多模型创作', '多模型生图与视频创作', '通过系统已配置的生图与视频通道，使用文字或参考素材发起创作，查看生成结果。', 'image'],
             [2, 'AI 商品图', '为商品制作场景展示图', '上传商品图片，选择场景分类与模板，生成适合电商展示的商品图。', 'image'],
@@ -57,11 +95,11 @@ class OfficialSiteOemTemplate
                     ['title'=>'按业务节奏选择与续期', 'description'=>'选择适合当前阶段的套餐与服务周期。业务持续开展时，可为已有站点续期，继续经营熟悉的品牌入口。', 'icon'=>'renew', 'tab_label'=>'灵活续期'],
                 ],
             ]),
-            array_merge($block('oem_clients', '已有行业领先企业加入'), ['eyebrow'=>'企业客户', 'cards'=>array_map(static fn($row) => [
-                'title'=>$row[1], 'description'=>$row[2], 'media'=>'', 'media_type'=>'image',
-                'icon_url'=>$asset('logo-primary-'.$row[0].'.webp'),
-                'secondary_icon_url'=>$row[0]===1?'':$asset('logo-secondary-'.$row[0].'.webp'),
-            ], $clients)]),
+            array_merge($block('oem_clients', '已有行业领先企业加入'), ['eyebrow'=>'企业客户', 'cards'=>array_map(static fn($id, $client) => [
+                'title'=>$client['title'], 'description'=>$client['description'], 'media'=>'', 'media_type'=>'image',
+                'icon_url'=>$asset('logo-primary-'.$id.'.webp'),
+                'secondary_icon_url'=>$id===1?'':$asset('logo-secondary-'.$id.'.webp'),
+            ], array_keys(self::CLIENTS), self::CLIENTS)]),
             array_merge($block('oem_features', '创意能力'), ['cards'=>array_map(static function($row) use ($asset) {
                 return ['tab_label'=>$row[1], 'title'=>$row[2], 'description'=>$row[3], 'preview_layout'=>$row[4],
                     'media'=>'', 'media_type'=>'image',

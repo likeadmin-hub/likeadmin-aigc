@@ -11,7 +11,9 @@ class OfficialSiteService
 {
     private const TYPE = 'official_site';
     private const KEY = 'config';
-    private const TEMPLATE_VERSION = 15;
+    private const TEMPLATE_VERSION = 16;
+    // v16 is copy-only. Apply it on read and persist it on the tenant's next save.
+    private const LAST_STORAGE_UPGRADE = 15;
 
     public static function get(): array
     {
@@ -29,7 +31,7 @@ class OfficialSiteService
         // Existing tenants receive the default template on first read.
         if (!is_array($stored) || $stored === []) {
             ConfigService::set(self::TYPE, self::KEY, self::toStorage($config));
-        } elseif ((int)($stored['template_version'] ?? 1) < self::TEMPLATE_VERSION) {
+        } elseif ((int)($stored['template_version'] ?? 1) < self::LAST_STORAGE_UPGRADE) {
             // Tenant-scoped, recoverable upgrade; do not make the next release
             // infer template history from an already-upgraded public response.
             if ((int)($stored['template_version'] ?? 1) < 6 && ConfigService::get(self::TYPE, 'config_before_v6', null) === null) {
@@ -157,6 +159,7 @@ class OfficialSiteService
         $basic['accent_color'] = preg_match('/^#[0-9a-fA-F]{6}$/', $basic['accent_color']) ? $basic['accent_color'] : '#2563eb';
 
         $inputModules = is_array($input['modules'] ?? null) ? $input['modules'] : [];
+        $translations = is_array($input['translations'] ?? null) ? $input['translations'] : [];
         $moduleMap = [];
         foreach ($inputModules as $module) {
             if (is_array($module) && isset($module['key'])) $moduleMap[(string)$module['key']] = $module;
@@ -180,6 +183,9 @@ class OfficialSiteService
                 $override = array_intersect_key($override, ['enabled' => 1, 'sort' => 1]);
             }
             $source = array_merge($default, $override);
+            if ($default['key'] === 'oem_clients' && (int)($input['template_version'] ?? 1) < 16 && is_array($source['cards'])) {
+                $source['cards'] = OfficialSiteOemTemplate::upgradeClientCopy($source['cards'], $translations);
+            }
             // The retired third-party hero mark has no replacement or editable slot.
             if ($default['key'] === 'oem_hero') {
                 $source['icon_url'] = '';
@@ -289,7 +295,7 @@ class OfficialSiteService
         }
 
         $config = OfficialSiteFields::clean(['template_version' => self::TEMPLATE_VERSION, 'enabled' => $enabled, 'basic' => $basic, 'navigation' => self::normalizeNavigation($input['navigation'] ?? null), 'modules' => $modules]);
-        $config['translations'] = OfficialSiteTranslations::clean($config, $input['translations'] ?? []);
+        $config['translations'] = OfficialSiteTranslations::clean($config, $translations);
         return $config;
     }
 
