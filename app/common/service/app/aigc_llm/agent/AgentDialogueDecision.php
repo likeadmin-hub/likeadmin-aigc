@@ -111,8 +111,13 @@ final class AgentDialogueDecision
             return true;
         }
         $work=$prefs['_work_request']??null;
-        if ($work && in_array(CreativeToolRegistry::definition($work['item']['tool'])['adapter'],['specialist','reader'],true)) {
-            return false; // These executors use the registered tool loop.
+        if (!empty($work['reader_inputs'])) return false;
+        if ($work) {
+            $stage=$prefs['_sequence']['active']['tool_code']??null;
+            $tools=$stage===null?array_column(AgentWorkRequest::items($work),'tool'):[$stage];
+            foreach (array_unique($tools) as $code) {
+                if (in_array(CreativeToolRegistry::definition($code)['adapter'],['specialist','reader'],true)) return false;
+            }
         }
         if (!empty($prefs['_work_request']['references'])) {
             // The selected files are execution inputs. The dialogue uses the
@@ -170,13 +175,13 @@ final class AgentDialogueDecision
 
     /** Only the read-only projection may share a catalogue snapshot.
      * Permission checks run for each tool. Admission and pricing stay fresh. */
-    private static function offers(array $run,array $turn,?array $active,string $changes,?TurnPolicy $policy,array &$models): array
+    private static function offers(array $run,array $prefs,?array $active,string $changes,?TurnPolicy $policy,array &$models): array
     {
         $offers=[];
         $codes=$policy?->extended ? CreativeToolRegistry::direct() : array_keys(self::MEDIA);
         foreach ($codes as $code) {
             $name=self::MEDIA[$code];
-            if (!AgentTurn::allows($turn,$code)) continue;
+            if (!CreativeToolRegistry::inScope($prefs,$code)) continue;
             if ($policy ? !$policy->offers($code) : ($active&&$changes===''&&$active['tool_code']!==$code)) continue;
             try {
                 [$native,$schema]=self::native($run,$code);
@@ -235,32 +240,44 @@ TEXT;
             return new self($menu,self::authoringInstructions($prefs,$prompt),$native?new DecisionTools():null,$input,$intake==='greeting'?null:$intake);
         }
         $readOnly=$policy?->readOnly??(!$active&&(AgentTurn::inquiry($latest)||AgentTurn::briefAdvice($latest)));
-        [$offers,$facts]=MarketCatalogReadScope::run(static function()use($run,$turn,$active,$changes,$policy,$readOnly,$live) {
+        [$offers,$facts]=MarketCatalogReadScope::run(static function()use($run,$prefs,$active,$changes,$policy,$readOnly,$live) {
             $models=[];
-            $offers=$readOnly?[]:self::offers($run,$turn,$active,$changes,$policy,$models);
+            $offers=$readOnly?[]:self::offers($run,$prefs,$active,$changes,$policy,$models);
             return [$offers,$live?AgentCapabilityQuery::facts($run,'overview',$models):[]];
         });
         $creative=AgentPilot::creative($prefs);
         $skill=$creative&&!$turn?CreativeSkills::selected($run):null;
         $handoffs=$partialHistory&&!$active&&!($policy?->noTools)?['history']:[];
         if (isset($prefs['_image_input'])) $handoffs=[];
-        $general=(!$turn || (!empty($prefs['_work_request']) && ($turn['id']??'')==='chat'))&&!$readOnly&&!$active&&empty($prefs['_image_input']);
+        $general=!$turn&&!$readOnly&&!$active&&empty($prefs['_image_input']);
         $proposals=[];
         if ($general&&(!$hasMaterials||CreativePresentationSources::allowsUploads($run))&&(!$partialHistory || ($prefs['_work_request']['item']['tool']??'')==='presentation')&&$policy?->offers('presentation')
             &&isset($facts['available']['presentation'])&&AgentPresentation::direct($prefs)) {
             $proposals['presentation']=AgentPresentation::proposalSchema($run,($prefs['_topic']['decision']??'')==='new');
         }
         $work=$prefs['_work_request']??null;
-        if ($work && !$readOnly && !$active && !$visibleDraft && !$skill) {
+        if (isset($work['item']) && !$readOnly && !$active && !$visibleDraft && !$skill) {
             $code=$work['item']['tool'];
             $draft=array_intersect_key($offers,[$code=>true]);
             $proposal=array_intersect_key($proposals,[$code=>true]);
-            $document=$code==='document' && $general && $policy->offers('document');
+            $document=$code==='document' && CreativeToolRegistry::inScope($prefs,'document') && $policy->offers('document');
+            $quantityIssue=null;
+            if ($work['item']['count']>1) {
+                if ($code==='aigc_image') {
+                    $quantityIssue=AgentTurn::quantityConflict(['quantity_options'=>$draft[$code]['fields']['quantity']??[]],$work['item']['count']);
+                } elseif ($turn) {
+                    $quantityIssue='这个入口每次制作一份作品。请询问用户先做哪一份，或提示回到常规创作对话分步制作。';
+                }
+                if ($quantityIssue!==null) {
+                    $draft=$proposal=[];
+                    $document=false;
+                }
+            }
             $menu=new TurnDecision($draft,automatic:$policy->canSubmit(),document:$document,continuity:true,userRequest:$latest,
                 policy:$policy,explainSelections:true,proposals:$proposal,requiresProposal:true);
             $prompt='用户已要求交付'.CreativeToolRegistry::definition($code)['name'].'。结合当前消息和同话题资料完成可执行的方案或文件。'
                 .'仅缺少必需信息或要求无法满足时询问，通用内容可按合理默认值处理。';
-            if (!$draft && !$proposal && !$document) $prompt.="\n当前没有可用的制作工具，请向用户说明。";
+            if (!$draft && !$proposal && !$document) $prompt.="\n".($quantityIssue??'当前没有可用的制作工具，请向用户说明。');
             if ($proposal) $prompt.="\n".AgentPresentation::proposalInstructions(true);
             if ($document) $prompt.="\n".AgentDocument::instructions('text');
             if ($tenantPrompt!=='') $prompt.="\n租户要求：".$tenantPrompt;
@@ -298,7 +315,7 @@ TEXT;
         $redirects=$turn&&!$readOnly?array_diff($entries,[$turn['id']]):[];
         $document=$general||(!$readOnly&&($turn['output']??'')==='document')
             ||(($native||$policy)&&$active&&($changes!==''||$active['tool_code']==='document'));
-        if ($policy) $document=$document && $policy->offers('document');
+        if ($policy) $document=$document && $policy->offers('document') && CreativeToolRegistry::inScope($prefs,'document');
         $then=$general||$changes!==''?array_keys($offers):[];
         if ($document&&($general||$changes!=='')) $then[]='document';
         if ($policy?->extended && ($general || $changes!=='')) {
@@ -314,7 +331,8 @@ TEXT;
             $then,$document,true,$changes!==''?$active['tool_code']:'',$latest,
             $native && ($prefs['_decision_version']??0)>=11 && ($turn['output']??'')==='document' && !$active,
             $policy,$pair,($prefs['_decision_version']??0)>=15,$proposals,
-            $creative && $changes!=='' ? count($prefs['_sequence']['completed'])+2 : 1);
+            $creative && $changes!=='' ? count($prefs['_sequence']['completed'])+2 : 1,
+            isset($work['items']) && !$active && !$readOnly && !$visibleDraft && !$skill);
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
             $pending=$policy?($policy->pending&&!$readOnly&&!$policy->draftOnly):!empty($prefs['_prior_plan']);
@@ -515,7 +533,7 @@ EDIT;
     {
         $code=$choice['tool'];$prefs=AgentStore::json($run['preferences']);
         if (!in_array($choice['action'],['draft','create'],true)||(!self::supports($prefs)&&!self::continuation($prefs))||!isset(self::MEDIA[$code])
-            ||!AgentTurn::allows($prefs['_turn']??[],$code)) {
+            ||!CreativeToolRegistry::inScope($prefs,$code)) {
             throw new InvalidArgumentException('当前工具不支持此创作类型。');
         }
         [$native,$schema]=self::native($run,$code);

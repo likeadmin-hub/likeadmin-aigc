@@ -129,9 +129,7 @@ final class AgentExecutionService
         AgentPilot::configureDecision($preferences,$textModel);
         // Keep the original instructions and menu for already admitted requests.
         if (AgentPilot::creative($preferences)) $preferences['_brief_intake']=true;
-        if (AgentPilot::orchestrated($preferences) && empty($preferences['_workspace']) && ($preferences['_turn']['id']??'chat')==='chat') {
-            $preferences['_work_contract']=1;
-        }
+        if (AgentPilot::orchestrated($preferences)) $preferences['_work_contract']=2;
         CreativeBudget::capture($preferences,$content,$params['task_limit']??null);
         CreativeDelivery::capture($preferences,$content);
         if (AgentPilot::orchestrated($preferences)) {
@@ -533,13 +531,10 @@ final class AgentExecutionService
         self::checkpoint($run);
         $code=(string)($input['tool_code']??'');AgentSequenceService::assertTool($run,$code);$params=(array)($input['parameters']??[]);
         $prefs=AgentStore::json($run['preferences']);
-        if (isset($prefs['_work_request']) && $prefs['_work_request']['item']['tool']!==$code) {
-            throw new \InvalidArgumentException('创作工具与本轮所需作品不一致。');
-        }
         if (AgentPilot::active($prefs)&&AgentDialogueDecision::isMedia($code)) {
             $params=AgentMediaOptions::reconcile(AgentComposerSettings::parameters($prefs,$code),$params);
         }
-        $params=AgentWorkRequest::attachReferences($run,$code,AgentSequenceService::bindInputs($run,$code,$params));
+        $params=AgentWorkRequest::bindParameters($run,$code,AgentSequenceService::bindInputs($run,$code,$params));
         return AgentCapabilityCatalog::prepare($run,$code,$params);
     }
 
@@ -557,7 +552,8 @@ final class AgentExecutionService
         $prefs=AgentStore::json($current['preferences']);
         // The same stage cannot authorize a second generation or a batch.
         $sequence=$prefs['_sequence']??[];
-        $gaps=TaskRequirements::gaps($prefs,$input['tool_code'],$then,$input['writing']??[],(int)($prepared['params']['quantity']??1));
+        $sourceRead=$input['tool_code']===AgentTranscriptionTool::CODE && !empty($prefs['_work_request']['reader_inputs']);
+        $gaps=$sourceRead?[]:TaskRequirements::gaps($prefs,$input['tool_code'],$then,$input['writing']??[],(int)($prepared['params']['quantity']??1));
         if ($gaps) $reviewOnly=true;
         $creativeAuto=AgentPilot::creative($prefs)&&($prefs['mode']??'ask')==='auto';
         if ($creativeAuto && !$reviewOnly && in_array($input['tool_code'],['aigc_image','aigc_video'],true)) {
@@ -879,8 +875,8 @@ final class AgentExecutionService
                 $run=self::checkpoint($run);
                 $prefs=AgentStore::json($run['preferences']);
                 if (!isset($prefs['_work_request']) && !empty($prefs['_work_contract']) && $decision->intakeTool!==null) {
-                    $item=CreativeDelivery::targets('制作'.CreativeToolRegistry::definition($decision->intakeTool)['name'],true)[0]??null;
-                    if ($item && $item['tool']===$decision->intakeTool) {
+                    $item=CreativeToolRegistry::workItem($decision->intakeTool);
+                    if ($item && CreativeToolRegistry::enabled($run,$decision->intakeTool)) {
                         $prefs['_work_request']=['origin'=>(int)$run['id'],'item'=>$item];
                     }
                 }
@@ -1172,9 +1168,7 @@ final class AgentExecutionService
             if ($remaining=$context['continuity']['unfinished']['targets']??[]) {
                 $run=self::checkpoint($run);
                 $preferences=AgentStore::json($run['preferences']);
-                // Resuming an interrupted multi-step plan always requires a fresh review.
-                if (isset($preferences['_requirements_version'])) $preferences['mode']='ask';
-                CreativeDelivery::capture($preferences,$run['content'],$remaining);
+                CreativeDelivery::resumePlan($preferences,$run['content'],$remaining);
                 $run['preferences']=AgentStore::encode($preferences);
                 if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
                 Db::transaction(static function()use($run,$preferences){
@@ -1188,8 +1182,8 @@ final class AgentExecutionService
             $preferences=AgentStore::json($run['preferences']);
             $work=AgentWorkRequest::resolve($run,$preferences,$context);
             if ($work!==null) {
-                if (empty($preferences['_deliverables'])) {
-                    CreativeDelivery::capture($preferences,$run['content'],[$work['item']]);
+                if (empty($preferences['_deliverables']) && ($work['item']['tool']??null)!==AgentTranscriptionTool::CODE) {
+                    CreativeDelivery::capture($preferences,$run['content'],AgentWorkRequest::items($work));
                 }
                 $preferences['_work_request']=$work;
                 if ($refs=AgentWorkRequest::references($preferences,$context,$run)) $preferences['_work_request']['references']=$refs;
@@ -1277,24 +1271,19 @@ final class AgentExecutionService
         $requestCard=$boundProposal||($canPrepareDeck&&$fresh&&$focus==='presentation'&&AgentPresentation::eligible($run)
             &&AgentTurn::deckCard($preferences,$run['content']));
         $readOnly=!$floor&&!$visualAssets&&!$preview&&(AgentTopicService::state($run)['reader']??'')==='read_presentation';
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$explicitPreview,$focus,$advice,$readOnly,$requestCard,$creative){
+        $expectWork=!$readOnly && !$policy?->readOnly && !$policy?->noTools && $handoff!=='history' && empty($sequence['active']);
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$explicitPreview,$focus,$advice,$readOnly,$expectWork,$requestCard,$creative){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
-            $work=AgentStore::json($current['preferences'])['_work_request']??null;
-            if ($work && !$readOnly) {
+            $currentPrefs=AgentStore::json($current['preferences']);
+            $work=$expectWork?($currentPrefs['_work_request']??null):null;
+            if ($work) {
                 // A read may inform another tool call. Only a persisted effect or an
                 // explicit intake question can end the work without a model call.
                 $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])
                     ->where('run_id',$run['id'])->select()->toArray();
-                if (AgentWorkRequest::canFinishTurn($current,$work,$steps)) {
-                    $reply=match (true) {
-                        !empty($work['needs_input'])=>(string)$current['reply'],
-                        $work['item']['tool']==='presentation'=>AgentPresentation::preparedReply($current),
-                        $work['item']['tool']==='document'=>'文档已保存。',
-                        default=>'生成方案已就绪。',
-                    };
-                    return ['content'=>$reply];
-                }
+                $reply=AgentWorkRequest::receiptReply($current,$work,$steps);
+                if ($reply!==null) return ['content'=>$reply];
                 $params['tool_choice']='required';
             }
             // Constrained proposals and short, stand-alone advice can use the short path. Reasoning
@@ -1432,6 +1421,23 @@ final class AgentExecutionService
             ? CreativeToolRegistry::planned($run,$policy) : [];
         $planFields=['tool_code'=>$string('工具编码'),'title'=>$string('面向用户的步骤说明'),
             'parameters'=>['type'=>'object','additionalProperties'=>true]];
+        $work=$expectWork?($preferences['_work_request']??null):null;
+        $sourceRead=!empty($work['reader_inputs']);
+        $workActions=[];
+        if ($work) {
+            $workCodes=array_column(AgentWorkRequest::items($work),'tool');
+            if ($sourceRead) $workCodes[]=AgentTranscriptionTool::CODE;
+            $quoted=[];
+            foreach (array_unique($workCodes) as $code) {
+                if (!CreativeToolRegistry::enabled($run,$code)) continue;
+                $action=CreativeToolRegistry::definition($code)['action'];
+                $workActions[$action]=true;
+                if ($action==='plan_creation') $quoted[]=$code;
+            }
+            if (isset($work['items']) && $futureCodes) $workActions['plan_creation_followups']=true;
+            if ($quoted) $planFields['tool_code']['enum']=$quoted;
+            if (count($quoted)===1) $planFields['parameters']=AgentCapabilityCatalog::schema($quoted[0]);
+        }
         if ($changes!=='') $planFields['replace']=$string('更换当前工具时，逐字引用本阶段用户要求更换的原话');
         if ($policy?->canSubmit()) $planFields['authorization']=$string('仅本轮要求直接制作时，逐字引用该要求的完整分句。其余只保存方案。');
         $writing=\app\common\service\agent\CreativeOrder::writingSchema($policy?->targets??[]);
@@ -1551,7 +1557,15 @@ final class AgentExecutionService
                 :(!$policy&&$preferences['mode']==='auto'?'自动执行，无需用户再次确认':'咨询模式，通过方案卡片按钮确认后执行'));
         }
         if(isset($preferences['generation']))$instructions.="\n本轮用户生成偏好（custom 的明确参数优先，auto 或未指定参数由你按需求规划；与收费确认模式相互独立）：".AgentStore::encode($preferences['generation']);
-        $selected=[];foreach(array_keys(AgentCapabilityCatalog::TYPES) as $code){if(!AgentTurn::allows($turn,$code))continue;try{$selected[$code]=AgentCapabilityCatalog::describe($run,$code)['selected_model'];}catch(\InvalidArgumentException){$selected[$code]=['available'=>false];}}
+        $selected=[];
+        foreach (array_keys(AgentCapabilityCatalog::TYPES) as $code) {
+            if (!CreativeToolRegistry::inScope($preferences,$code)) continue;
+            try {
+                $selected[$code]=AgentCapabilityCatalog::describe($run,$code)['selected_model'];
+            } catch (\InvalidArgumentException) {
+                $selected[$code]=['available'=>false];
+            }
+        }
         $instructions.="\n本轮模型与服务（权威信息，覆盖历史回复中的名称；不得猜测报价）：".AgentStore::encode($selected);
         if(isset($preferences['_audio_defaults']))$instructions.="\n文本模型由后台指定，前台只设置图片和视频偏好，不要要求用户选择文本模型。音乐使用后台默认渠道；配音由服务端按正文长度选择可用服务，使用默认音色。不要要求用户选择音乐模型、配音偏好或同步/异步接口，不要声称这些是用户预选的模型。缺少音频服务时说明暂不可用；不能改用别的创作工具。仍须 plan_creation 获得报价，按运行模式确认或执行。";
         if ($creative) {
@@ -1725,9 +1739,8 @@ final class AgentExecutionService
             }
             if ($policy->noTools) $tools=[];
         }
-        if (isset($preferences['_work_request']) && !$readOnly) {
-            $target=CreativeToolRegistry::definition($preferences['_work_request']['item']['tool'])['action'];
-            $tools=array_values(array_filter($tools,static fn($tool)=>$tool->getName()===$target
+        if ($work) {
+            $tools=array_values(array_filter($tools,static fn($tool)=>isset($workActions[$tool->getName()])
                 || AgentToolSession::isRead($tool->getName())));
             $tools[]=new AgentFunctionTool('ask_for_detail','只有在资料缺失或规格确实无法满足时，说明需要用户补充的信息。',
                 $object(['text'=>$string('需要用户回答的具体问题')],['text']),static function(array $args)use($run) {
@@ -1740,8 +1753,10 @@ final class AgentExecutionService
                     AgentReplyService::publish($current,$question,true);
                     return ['needs_input'=>true];
                 },1);
-            $instructions.="\n本轮要交付".CreativeToolRegistry::definition($preferences['_work_request']['item']['tool'])['name']
+            $names=implode('、',array_column(AgentWorkRequest::items($work),'label'));
+            $instructions.="\n本轮要交付".$names
                 ."。读取资料后请调用相应创作工具。缺少决定性信息时调用 ask_for_detail。";
+            if ($sourceRead) $instructions.="\n需要听取所选素材中的语音时，可先准备转写方案。转写回执会恢复原任务。";
         }
         $rows=[];$attachments=self::conversationAttachments($run);
         $instructions.=CreativeEstimate::guidance($preferences);
@@ -1827,7 +1842,7 @@ final class AgentExecutionService
             }
             $current=self::checkpoint($run);
             $work=AgentStore::json($current['preferences'])['_work_request']??null;
-            if ($work && !AgentWorkRequest::canFinishTurn($current,$work,$steps)) {
+            if ($work && AgentWorkRequest::receiptReply($current,$work,$steps)===null) {
                 $notice='本次未取得所请求作品的方案或文件，未完成制作。';
                 AgentReplyService::publish($current,$notice,true);
                 self::finish($current,'failed',$notice);

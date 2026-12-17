@@ -184,7 +184,7 @@ final class AgentPresentation
     public static function eligible(array $run): bool
     {
         $prefs = AgentStore::json($run['preferences']);
-        return (empty($prefs['_turn'])||AgentTurn::allows($prefs['_turn'],'presentation'))
+        return CreativeToolRegistry::inScope($prefs,'presentation')
             && !empty($prefs['_ppt_client']) && AgentWorkspaceScope::app() === 'aigc_llm'
             && empty($prefs['_workspace']) && (empty($prefs['_sequence'])||self::terminal($prefs))
             && (empty(AgentStore::json($run['attachments'])) || CreativePresentationSources::allowsUploads($run))

@@ -409,6 +409,26 @@ final class AgentContextService
         return $materials;
     }
 
+    public static function transcripts(array $run,array $files): array
+    {
+        $remaining=array_fill_keys($files,true);
+        if (!$remaining) return [];
+        $found=[];
+        $runs=self::owned('run',$run)->where('id','<=',$run['id'])->column('id');
+        $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->whereIn('run_id',$runs)
+            ->where(['tool_code'=>AgentTranscriptionTool::CODE,'status'=>'success'])->order('id','desc')->field('prepared,result')->select();
+        foreach ($steps as $step) {
+            $file=AgentStore::json($step['prepared'])['inputs']['file_id']??'';
+            if (!isset($remaining[$file])) continue;
+            $transcript=AgentStore::json($step['result'])['transcription']??null;
+            if (!is_array($transcript)) continue;
+            $found[$file]=$transcript;
+            unset($remaining[$file]);
+            if (!$remaining) break;
+        }
+        return $found;
+    }
+
     public static function readAsset(array $run,string $file,int $offset=0,int $transcriptOffset=0,bool $semantic=false,int $readChars=self::READ_CHARS): array
     {
         $found=self::asset($run,$file);$asset=$found['asset'];$data=AgentStore::json($found['artifact']['data']??'');
@@ -418,10 +438,7 @@ final class AgentContextService
             return $out+['content_available'=>true]+AgentMediaReader::withFile((int)$run['tenant_id'],(int)$run['user_id'],$file,static fn($path,$dir)=>AgentMediaReader::pdf($path,$dir,$offset));
         }
         if(preg_match('~^(audio|video)/~',$asset['mime']??'')){
-            $runs=self::owned('run',$run)->where('id','<=',$run['id'])->column('id');$transcript=null;
-            foreach(AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->whereIn('run_id',$runs)->where(['tool_code'=>AgentTranscriptionTool::CODE,'status'=>'success'])->order('id','desc')->select()->toArray() as $step){
-                if((AgentStore::json($step['prepared'])['inputs']['file_id']??'')===$file){$transcript=AgentStore::json($step['result'])['transcription']??null;break;}
-            }
+            $transcript=self::transcripts($run,[$file])[$file]??null;
             if(str_starts_with($asset['mime'],'video/'))return $out+['content_available'=>true,'transcription'=>$transcript===null?null:self::page((string)($transcript['text']??''),$transcriptOffset)]+AgentMediaReader::withFile((int)$run['tenant_id'],(int)$run['user_id'],$file,static fn($path,$dir)=>AgentMediaReader::video($path,$dir,$offset));
             if($transcript!==null)return $out+['content_available'=>true,'source'=>'speech_transcription','instruction'=>'这是识别出的语音，可能有错字；不是音乐或音效分析。']+self::page((string)($transcript['text']??''),$offset);
             return $out+['content_available'=>false,'instruction'=>'尚未转写。需要读取内容时用 audio_transcription 调用 plan_creation，确认后转写，完成后自动恢复回答。'];

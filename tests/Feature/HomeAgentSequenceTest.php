@@ -52,24 +52,31 @@ namespace app\common\service\power {
   public static array $calls=[]; public static bool $missing=false; public static array $streamViews=[]; public static bool $interrupt=false;
   public static array $followups=[['tool_code'=>'aigc_video','title'=>'将生成图制作成视频','instruction'=>'使用上一步生成的图片制作5秒视频']];
   public static function textOptions(int $t): array {
-   // Preserve the locally configured role ids. Model transport remains entirely fake.
-   $options=[];
+   // The catalogue and dialogue resolver must agree on both metered SKUs
+   // when the local PPT policy follows the conversation's model.
+   $dialog=\app\common\service\app\aigc_llm\AigcLlmService::executionConfig($t)['config_json']['agent_text_model']??'';
+   $ids=[preg_match('/^market_text_(\d+)$/D',$dialog,$matches)?(int)$matches[1]:900001];
    $rates=['usage_unit_size'=>1000000,'platform_price'=>1,'tenant_price'=>2];
    foreach ([0,$t] as $tenant) {
     $settings=\app\common\service\app\aigc_ppt\ModelPolicy::current($tenant);
     foreach ($settings['roles'] as $role) {
      foreach (['model','backup'] as $key) {
       if (!$id=($role[$key]??'')) continue;
-      $options[$id]=['market_product_id'=>(int)$id,'model_code'=>'fixture','name'=>'Fixture','input'=>$rates,'output'=>$rates,
-       'protocol'=>'openai_chat','supports_vision'=>false];
+      $ids[]=(int)$id;
      }
     }
    }
-   return array_values($options);
+   return array_values(array_map(static fn($id)=>['id'=>$id,'market_product_id'=>$id,'model_code'=>'fixture-'.$id,'name'=>'Fixture',
+     'input'=>['sku_id'=>1]+$rates,'output'=>['sku_id'=>2]+$rates,'protocol'=>'openai_chat','supports_vision'=>false],array_unique($ids)));
   }
-  public static function resolveAgentModel(int $t,string $m,bool $vision=false):array{return [];}
+  public static function resolveAgentModel(int $t,string $m,bool $vision=false):array{
+   if (str_starts_with($m,'market_text_')) {
+    foreach (self::textOptions($t) as $candidate) if ($m==='market_text_'.$candidate['id']) return $candidate;
+   }
+   return [];
+  }
   public static function resolveModel(int $t,$m,bool $vision=false):array{throw new \InvalidArgumentException('offline');}
-  public static function modelGroups(int $t):array{return [];}
+  public static function modelGroups(int $t):array{return [['options'=>self::textOptions($t)]];}
   public static function generate(int $t,int $u,array $params,?callable $event=null):array{
    $S=\app\common\service\app\aigc_llm\agent\AgentStore::class;$Q=\app\common\service\app\aigc_llm\agent\AgentSequenceService::class;
    $run=$S::run($t,$u,(int)$params['business_id']);$active=$Q::state($run)['active']??null;

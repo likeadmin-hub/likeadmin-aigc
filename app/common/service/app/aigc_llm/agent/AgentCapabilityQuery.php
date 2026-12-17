@@ -107,7 +107,7 @@ final class AgentCapabilityQuery
         $facts=['available'=>['text'=>'文字对话、写作与分析']];
         foreach (self::TOPICS as $code=>[$label]) {
             if ($target!=='overview'&&$target!==$code) continue;
-            if (!AgentTurn::allows($prefs['_turn']??[],$code)) {
+            if (!CreativeToolRegistry::inScope($prefs,$code)) {
                 if ($target===$code) $facts['outside_scope']=$label;
                 continue;
             }

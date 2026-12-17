@@ -38,7 +38,19 @@ final class CreativeDelivery
             $prefs['_requires_receipt']=!$policy->readOnly && !$policy->draftOnly
                 && !preg_match('/方案|报价|估价|大纲|提纲|先看|先聊|确认后|选定后|(?:不要|不必|别|暂不|先不)(?:再|直接)?(?:生成|制作)(?:任何)?(?:成品|文件|作品)?(?:[，,；;。！\s]|$)|\b(?:price|draft|outline|advice|before approval)\b/iu',$plain)
                 && (bool)array_filter($prefs['_deliverables'],static fn($item)=>$item['tool']!=='text');
+            // A scoped entrance can answer or suggest switching tools. That
+            // reply has no outstanding file receipt outside the selected scope.
+            if (!empty($prefs['_turn']) && !array_filter($prefs['_deliverables'],
+                static fn($item)=>$item['tool']!=='text' && AgentTurn::allows($prefs['_turn'],$item['tool']))) {
+                $prefs['_requires_receipt']=false;
+            }
         }
+    }
+
+    public static function resumePlan(array &$prefs,string $content,array $remaining): void
+    {
+        if (isset($prefs['_requirements_version'])) $prefs['mode']='ask';
+        self::capture($prefs,$content,$remaining);
     }
 
     /** Only an explicit continuation can carry a prior user's checklist past

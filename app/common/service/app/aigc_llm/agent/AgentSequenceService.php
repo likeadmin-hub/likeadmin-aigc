@@ -146,8 +146,7 @@ final class AgentSequenceService
     public static function assertTool(array $run,string $code): void
     {
         $prefs=AgentStore::json($run['preferences']);
-        $turn=$prefs['_turn']??[];
-        if ($turn&&!AgentTurn::allows($turn,$code)) throw new \InvalidArgumentException('此操作与本轮选定的创作方式不符');
+        if (!CreativeToolRegistry::inScope($prefs,$code)) throw new \InvalidArgumentException('此操作与本轮选定的创作方式不符');
         $state=self::state($run);
         if (($state['state']??'')==='needs_input') throw new \InvalidArgumentException('需要确认新的素材或安排后才能继续。');
         if (($state['state']??'')==='stopped') throw new \InvalidArgumentException('已停止后续执行');

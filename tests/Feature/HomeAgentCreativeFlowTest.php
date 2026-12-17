@@ -23,7 +23,7 @@ foreach (['继续原计划。'=>true,'后面的安排不变。先看方案。'=>
     $orders::capture($turn,$request);
     $rest=$orders::remaining($turn,$request,$pending,$original);
     flowCheck(count($rest)===2,'missing inherited original scope');
-    $orders::capture($turn,$request,$rest);
+    $orders::resumePlan($turn,$request,$rest);
     flowCheck($turn['_requires_receipt']===$required && $turn['mode']==='ask'
         && count(array_unique(array_column($turn['_deliverables'],'target_id')))===2
         && !isset($turn['_approval_scope']), 'lost acceptance or inherited old execution '.$request);
