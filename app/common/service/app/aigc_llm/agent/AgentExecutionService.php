@@ -114,6 +114,7 @@ final class AgentExecutionService
         if(AgentWorkspaceScope::app()==='aigc_canvas'&&$subjectIds)throw new \InvalidArgumentException('请先将短剧主体导入当前项目，再从 @ 中引用');
         if(AgentWorkspaceScope::app()!=='aigc_canvas'&&$projectReferences)throw new \InvalidArgumentException('项目引用只能用于当前画布');
         $assets=[];foreach($attachments as $id)$assets[]=OpenAssets::detail($tenant,$user,$id);
+        if (isset($turn['template'])) $preferences['_media_template']=AgentMediaTemplate::capture($tenant,$turn,$assets);
         if (isset($preferences['_pilot_limit'])) foreach ($assets as $asset) {
             if (!AgentDocumentReader::supports($asset['name']??'')||preg_match('~^(image|video|audio)/~',$asset['mime']??'')) {
                 throw new \InvalidArgumentException('限额试点仅支持文字和文本文档。');
@@ -535,6 +536,10 @@ final class AgentExecutionService
             $params=AgentMediaOptions::reconcile(AgentComposerSettings::parameters($prefs,$code),$params);
         }
         $params=AgentWorkRequest::bindParameters($run,$code,AgentSequenceService::bindInputs($run,$code,$params));
+        if (($prefs['_media_template']['tool']??null)===$code) {
+            $params['prompt']=$run['content'];
+            $params['negative_prompt']=$prefs['_media_template']['negative_prompt'];
+        }
         return AgentCapabilityCatalog::prepare($run,$code,$params);
     }
 

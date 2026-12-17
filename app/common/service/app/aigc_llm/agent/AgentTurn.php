@@ -26,9 +26,10 @@ final class AgentTurn
     {
         if (!is_array($input)||!is_string($id=$input['id']??null)
             ||(!isset(self::OUTPUT[$id])&&!preg_match('/^custom_[a-f0-9]{24}$/D',$id))
-            ||($id==='slides')!==$presentation||array_diff(array_keys($input),['id','direction','style','quantity','duration']))
+            ||($id==='slides')!==$presentation||array_diff(array_keys($input),['id','direction','style','quantity','duration','template']))
             throw new InvalidArgumentException('请重新选择创作方式');
         $result=['id'=>$id];
+        if (array_key_exists('template',$input)) $result['template']=AgentMediaTemplate::selection($input['template'],$id);
         foreach (['style'=>self::STYLES,'direction'=>self::DIRECTIONS] as $key=>$choices) {
             if (!array_key_exists($key,$input)) continue;
             if (!in_array($input[$key],$choices[$id]??[],true)) throw new InvalidArgumentException('创作选项与当前工具不匹配');

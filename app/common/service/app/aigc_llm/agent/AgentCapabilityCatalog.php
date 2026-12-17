@@ -159,11 +159,19 @@ final class AgentCapabilityCatalog
         $tenant=(int)$run['tenant_id'];$user=(int)$run['user_id'];self::authorize($tenant,$user,$code);
         // Only fields declared by this native adapter are accepted from the model.
         unset($params['model_id'],$params['channel']);
-        $params=array_replace($params,AgentComposerSettings::parameters(AgentStore::json($run['preferences']),$code));
+        $prefs=AgentStore::json($run['preferences']);
+        $params=array_replace($params,AgentComposerSettings::parameters($prefs,$code));
+        $template=$prefs['_media_template']??null;
+        $useTemplate=($template['tool']??null)===$code;
+        if ($useTemplate) {
+            $params['reference_images']=array_column(array_filter($template['references'],static fn($asset)=>$asset['type']==='image'),'uri');
+        }
         OpenSchema::validateRequest($params,self::schema($code),true);
-        OpenPolicy::validateInput($params);$inputs=$params;
-        $params=OpenMaterials::resolve($tenant,$user,$params);OpenMaterials::checkUrls($tenant,$user,$params);
+        $inputs=$params;
         $type=self::TYPES[$code];$model=self::selection($run,$type);
+        if ($useTemplate) $params+=AgentMediaTemplate::parameters($template,$model,$inputs);
+        OpenPolicy::validateInput($params);
+        $params=OpenMaterials::resolve($tenant,$user,$params);OpenMaterials::checkUrls($tenant,$user,$params);
         if($model==='')throw new \InvalidArgumentException($type==='music'?'音乐生成服务暂不可用，请联系管理员配置默认渠道':'请先在模型偏好中选择'.$type.'模型');
         $params['model_id']=$model;$params['channel']=$model;
         if($code==='aigc_music')$quote=OpenToolPricing::applicationMusicBudget($tenant,$user,$params);
