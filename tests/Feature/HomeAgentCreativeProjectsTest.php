@@ -198,5 +198,27 @@ try {
     denyProject($projectSessions);
     projectCheck(Store::preferences(1,1)===$before,'model or favorite changed');
     echo "PASS project context, citations, new conversations, isolation, deletion, updates, forgetting, stale writes and defaults\n";
+    $workspace=$manage(['action'=>'create','name'=>'会话归档']);
+    $target=$workspace['id'];
+    $ordinary=$session('写一个简报标题，只要文字',null);
+    $chat=(int)$ordinary['session_id'];
+    $move=static fn($to,$from)=>CreativeProjects::manage(1,1,['action'=>'move_chat','session_id'=>$chat,'id'=>$to,'from'=>$from]);
+    $move($target,'');
+    $continued=$session('请继续，只要文字',null,$chat);
+    projectCheck($continued['creative_project_id']===$target,'moved chat did not inherit new project');
+    $workspace=$manage(['action'=>'save_reply','id'=>$target,'version'=>1,'message_id'=>(int)$continued['message_id']]);
+    projectCheck(count($workspace['sources'])===1 && $workspace['sources'][0]['kind']==='reply','missing saved response');
+    $nextInProject=$session('再写一份简报',$target);
+    $context=CreativeProjects::context(Store::run(1,1,(int)$nextInProject['id']));
+    projectCheck($context['sources'][0]['excerpt']===$workspace['sources'][0]['text'],'saved source unavailable to new chat');
+    $move('',$target);
+    $move('',$target);
+    projectCheck(empty($session('继续普通对话',null,$chat)['creative_project_id']),'removed chat still bound to project');
+    denyProject(fn()=>$manage(['action'=>'save_reply','id'=>$target,'version'=>3,'message_id'=>(int)$continued['message_id']]));
+    $manage(['action'=>'remove','id'=>$target,'version'=>3,'delete_chats'=>true]);
+    $sessions=Db::name('aigc_llm_session');
+    projectCheck((int)$sessions->where('id',(int)$nextInProject['session_id'])->value('delete_time')>0,'did not delete member chat');
+    projectCheck((int)Db::name('aigc_llm_session')->where('id',$chat)->value('delete_time')===0,'deleted moved-out chat');
+    echo "PASS move in/out, resume, save reply as shared project context, and selective deletion\n";
     (require dirname(__DIR__).'/Support/HomeAgentProjectVersions.php')($manage,$session,$settings);
 } finally { Db::rollback(); }

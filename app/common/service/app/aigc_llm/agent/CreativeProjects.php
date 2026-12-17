@@ -29,12 +29,24 @@ final class CreativeProjects
         return self::PREFIX.$id;
     }
 
-    public static function assertReadable(int $tenant, int $user, mixed $id): void
+    public static function assertReadable(int $tenant, int $user, mixed $id, bool $lock = false): void
     {
         $key = self::key($id);
-        if (!self::enabled($tenant) || !AgentStore::owner('preference', $tenant, $user)->where('workspace_key', $key)->value('id')) {
+        if (!self::enabled($tenant) || !AgentStore::owner('preference', $tenant, $user)->where('workspace_key', $key)->lock($lock)->value('id')) {
             throw new InvalidArgumentException('项目不存在或已移除');
         }
+    }
+
+    public static function forgetSession(int $tenant, int $user, string $id, int $session): void
+    {
+        $project = self::row($tenant, $user, $id, true);
+        if (!$project) return;
+        foreach (['facts','latest','works','pins'] as $key) {
+            if (isset($project[$key])) $project[$key] = array_filter($project[$key], static fn($ref) => (int)$ref['session'] !== $session);
+        }
+        if (($project['pinned']['session'] ?? 0) == $session) unset($project['pinned']);
+        ++$project['version'];
+        self::save($tenant, $user, $project);
     }
 
     private static function row(int $t,int $u,string $id,bool $lock=false): array
@@ -61,7 +73,8 @@ final class CreativeProjects
     {
         if (!self::enabled($t)||!is_array($input)) throw new InvalidArgumentException('当前无法使用创作项目');
         $action=$input['action']??'';
-        if (!in_array($action,['create','view','edit','forget','remove','pin','unpin','resolve'],true)) throw new InvalidArgumentException('项目操作无效');
+        if ($action === 'move_chat') return CreativeProjectSessions::move($t, $u, $input);
+        if (!in_array($action,['create','view','edit','forget','remove','pin','unpin','resolve','add_file','save_reply','remove_source'],true)) throw new InvalidArgumentException('项目操作无效');
         $extended=CreativeSkillBook::enabled($t);
         if ($action==='resolve') {
             if (!$extended || !is_int($input['version']??null)) throw new InvalidArgumentException('请重新选择项目作品。');
@@ -93,10 +106,15 @@ final class CreativeProjects
                 ++$project['version'];
             }
             if ($action==='remove') {
+                $delete = $input['delete_chats'] ?? false;
+                if (!is_bool($delete) && !in_array($delete, [0,1,'0','1'], true)) throw new InvalidArgumentException('项目操作无效');
+                CreativeProjectSessions::remove($t, $u, $project['id'], (bool)$delete);
                 AgentStore::owner('preference',$t,$u)->where('workspace_key',self::key($project['id']))->delete();
                 return [];
             }
-            if ($action==='forget') {
+            if (in_array($action, ['add_file','save_reply','remove_source'], true)) {
+                CreativeProjectSources::edit($t, $u, $project, $input);
+            } elseif ($action==='forget') {
                 $project['facts']=$project['latest']=$project['works']=[];
                 unset($project['pinned'],$project['pins'],$project['brand_history']);
             } elseif ($extended && in_array($action,['pin','unpin'],true)) {
@@ -148,14 +166,12 @@ final class CreativeProjects
             return;
         }
         if ($session) {
-            // Membership is chosen at creation, even if a later turn temporarily lacks project capabilities.
-            $prior=AgentStore::owner('run',$t,$u)->where('session_id',$session)->order('id','asc')->value('preferences');
-            $bound=AgentStore::json($prior??'')['_creative_project']['id']??null;
+            $bound=self::enabled($t) ? (CreativeProjectSessions::current($t,$u,$session) ?: null) : null;
             if ($id!==null && $bound!==$id) throw new InvalidArgumentException('请新建对话后切换创作项目');
             $id=$bound;
         }
         if ($id===null) return;
-        $project=self::enabled($t)?self::row($t,$u,$id,$expected!==null):[];
+        $project=self::enabled($t)?self::row($t,$u,$id,true):[];
         if ($expected!==null && ($project['version']??0)!==$expected) throw new InvalidArgumentException('项目已更新，请重新打开');
         if (!$project) {
             if (!$session) throw new InvalidArgumentException('项目不存在或已移除');
@@ -251,6 +267,7 @@ final class CreativeProjects
         $project=self::row($t,$u,$link['id']);
         if (!$project||$project['version']!==$link['version']) return [];
         $data=self::display($t,$u,$project,(int)$run['session_id'],AgentPilot::orchestrated($prefs));
+        $data['sources']=CreativeProjectSources::context($data['sources'] ?? []);
         unset($data['before'],$data['brand_history']);
         foreach (['facts','recent'] as $part) {
             foreach ($data[$part] as &$item) unset($item['source_run'],$item['source_session']);
@@ -349,6 +366,7 @@ final class CreativeProjects
     private static function display(int $t,int $u,array $project,int $excludeSession=0,bool $extended=false,int $before=0): array
     {
         $view=array_intersect_key($project,array_flip(['id','name','brief','version']))+['facts'=>[],'recent'=>[],'works'=>[]];
+        if (!empty($project['sources'])) $view['sources']=CreativeProjectSources::visible($t,$u,$project['sources']);
         $pinned=$project['pinned']['artifact']??0;
         $works=($pinned?[$pinned=>$project['pinned']]:[])+($project['works']??[]);
         if ($extended) {

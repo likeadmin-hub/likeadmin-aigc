@@ -26,14 +26,12 @@ final class AgentSessionHistory
         }
 
         $query = AgentWorkspaceScope::sessions($tenant, $user)->alias('s');
+        $membership = AgentWorkspaceScope::app() === 'aigc_llm' && AgentWorkspaceScope::filter('aigc_llm_agent_preference')
+            ? CreativeProjectSessions::membershipSql() : "''";
         if (($params['view'] ?? '') === 'project') {
             $projectId = $params['creative_project_id'] ?? null;
             CreativeProjects::assertReadable($tenant, $user, $projectId);
-            // Read the creation turn with the session_owner index, just as CreativeProjects::bind does.
-            $runs = AgentStore::table('run')->getTable();
-            $query->whereRaw("(SELECT JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(r.preferences), r.preferences, NULL), '$._creative_project.id'))
-                FROM `{$runs}` r WHERE r.tenant_id = s.tenant_id AND r.user_id = s.user_id AND r.session_id = s.id
-                ORDER BY r.id ASC LIMIT 1) = ?", [$projectId]);
+            $query->whereRaw($membership.' = ?', [$projectId]);
         }
         if ($id !== null) {
             $query->where('s.id', (int)$id);
@@ -56,6 +54,7 @@ final class AgentSessionHistory
             $query->whereRaw("(LOCATE(?, s.title) > 0 OR LOCATE(?, $snippet) > 0)", [$search, $search]);
         }
         $items = $query->field('s.id,s.title,s.model_code,s.last_message_at,s.update_time')
+            ->fieldRaw($membership.' AS creative_project_id')
             ->fieldRaw("COALESCE($snippet, '') AS last_message")
             ->order(['s.last_message_at' => 'desc', 's.id' => 'desc'])
             ->limit(self::SIZE + 1)->select()->toArray();
