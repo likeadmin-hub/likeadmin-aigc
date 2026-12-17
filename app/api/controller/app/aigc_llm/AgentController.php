@@ -66,6 +66,14 @@ class AgentController extends BaseApiController
         });
     }
     public function messages(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\AigcLlmService::messageLists($t,$u,(int)$this->request->get('session_id',0)));}
+    public function pinSession()
+    {
+        return $this->handle(function($tenant,$user) {
+            \app\common\service\app\aigc_llm\agent\AgentSessionHistory::setPinned($tenant,$user,
+                (int)$this->request->post('session_id',0),$this->request->post('is_pinned'));
+            return [];
+        });
+    }
     public function renameSession(){return $this->handle(function($t,$u){\app\common\service\app\aigc_llm\AigcLlmService::renameSession($t,$u,(int)$this->request->post('session_id',0),(string)$this->request->post('title',''));return [];});}
     public function deleteSession(){return $this->handle(function($t,$u){
         $id=(int)$this->request->post('session_id',0);

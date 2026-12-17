@@ -56,6 +56,19 @@ try {
     $moreMatches = History::page(1, $user, ['search'=>'阅读记录', 'cursor'=>$matches['next_cursor']]);
     checkSessions(count($moreMatches['items'])===20 && (int)$moreMatches['items'][0]['id']===$expected[19], 'search cursor');
 
+    // Pin a conversation beyond the first three pages, and cover a page boundary inside the pinned group.
+    foreach (array_slice($ids,0,22) as $id) History::setPinned(1,$user,$id,1);
+    $pinned = History::page(1,$user,[]);
+    $next = History::page(1,$user,['cursor'=>$pinned['next_cursor']]);
+    checkSessions(count(array_filter(array_column($pinned['items'],'is_pinned')))===20 &&
+        count(array_filter(array_column($next['items'],'is_pinned')))===2 && (int)$next['items'][1]['id']===$ids[0], 'pinned sessions precede recent activity across pages');
+    foreach ([[2,$user,$ids[0]], [1,$user+1,$ids[0]], [1,$user,$canvas]] as [$tenant,$account,$id]) {
+        try {History::setPinned($tenant,$account,$id,0); throw new RuntimeException('accepted foreign pin');}
+        catch (InvalidArgumentException) {}
+    }
+    foreach (array_slice($ids,0,22) as $id) History::setPinned(1,$user,$id,0);
+    checkSessions((int)History::page(1,$user,['session_id'=>$ids[0]])['items'][0]['is_pinned']===0,'unpin persisted');
+
     $scoped = AgentWorkspaceScope::within(['app'=>'aigc_canvas','project_id'=>1,'page_id'=>'main'], static fn()=>History::page(1, $user, []));
     checkSessions(count($scoped['items'])===1 && (int)$scoped['items'][0]['id']===$canvas, 'canvas isolation');
     checkSessions(count(AigcLlmService::sessionLists(1, $user))===50, 'legacy array');
