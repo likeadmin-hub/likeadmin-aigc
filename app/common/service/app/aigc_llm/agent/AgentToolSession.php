@@ -6,6 +6,11 @@ namespace app\common\service\app\aigc_llm\agent;
  * controls scheduling, scope, supersession and when to yield. */
 final class AgentToolSession
 {
+    public static function isRead(string $name): bool
+    {
+        return in_array($name,['read_session_context','read_presentation','read_long_asset','find_creation_tools','describe_creation_tool','read_creative_skill'],true);
+    }
+
     public static function registry(array $tools): array
     {
         $registry=[];
@@ -16,7 +21,7 @@ final class AgentToolSession
             // declaring an SDK approval gate must use the native gate instead.
             if ($tool->requiresApproval()!==false || isset($registry[$name])) throw new \LogicException('Invalid agent tool registration');
             $registry[$name]=[
-                'read'=>in_array($name,['read_session_context','read_presentation','read_long_asset','find_creation_tools','describe_creation_tool','read_creative_skill'],true),
+                'read'=>self::isRead($name),
                 'limit'=>$tool->getMaxRuns()??4,
                 'reusable'=>in_array($name,['plan_creation','create_document','plan_creation_followups'],true),
                 'validate'=>$tool->validateCall(...),

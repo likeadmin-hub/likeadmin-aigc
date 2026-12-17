@@ -199,10 +199,11 @@ final class AgentPresentation
         return !array_filter(TaskRequirements::gaps($prefs,'presentation'),static fn($item)=>$item['tool']!=='text');
     }
 
-    /** A fresh, single-deck order can only produce a proposal or a genuine clarification. */
+    /** Older admitted turns must reconstruct their original decision menu on recovery. */
     public static function standaloneOrder(array $run,array $prefs): bool
     {
         $items=$prefs['_deliverables']??[];
+        if (!empty($prefs['_work_contract'])) return false;
         if (empty($prefs['_ppt_continuous'])||empty($prefs['_requires_receipt'])
             ||($prefs['_topic']['decision']??'')!=='new'||!empty($prefs['_sequence'])||!empty($prefs['_guided'])
             ||!empty($prefs['_creative_project'])||!empty($prefs['_prior_plan'])||!empty($prefs['_ppt_options']['asset_ids'])

@@ -20,19 +20,16 @@ final class CreativeDelivery
         return CreativeOrder::requested($content,$extended);
     }
 
-    /** The only override is the verified checklist from remaining(). Its
-     * goals still need receipts, but it grants no prior spending authority. */
-    public static function capture(array &$prefs,string $content,?array $remaining=null): void
+    /** An inherited goal can supply a verified target. The current turn owns
+     * confirmation mode, spending authority and the required delivery receipt. */
+    public static function capture(array &$prefs,string $content,?array $targets=null): void
     {
         if (!AgentPilot::creative($prefs)) return;
         $extended=AgentPilot::orchestrated($prefs);
-        $prefs['_deliverables']=$remaining??self::targets($content,$extended);
+        $order=!empty($prefs['_work_contract'])?AgentWorkRequest::orderText($content):$content;
+        $prefs['_deliverables']=$targets??self::targets($order,$extended);
         if ($extended) {
-            if ($remaining!==null) {
-                // Never change the approval or checkpoint format in flight.
-                if (!isset($prefs['_requirements_version'])) return;
-                $prefs['mode']='ask';
-            }
+            if ($targets!==null && !isset($prefs['_requirements_version'])) return;
             TaskRequirements::identify($prefs);
             $plain=CreativeOrder::receiptWording($content);
             $policy=CreativeAccess::policy(TurnInput::fromEvents($plain,null,''),false,false,'',false,extended:true);
@@ -75,7 +72,7 @@ final class CreativeDelivery
      * checklist. Explicit scope changes replace the relevant open targets. */
     public static function amend(array &$prefs,string $content,string $edit): void
     {
-        unset($prefs['_presentation_needs_input']);
+        unset($prefs['_presentation_needs_input'],$prefs['_work_request']);
         if (!AgentPilot::creative($prefs)) return;
         if (AgentPilot::orchestrated($prefs)) {
             $prefs['_deliverables']??=self::targets($content,true);
@@ -185,7 +182,7 @@ final class CreativeDelivery
     {
         if (!AgentPilot::creative($prefs)) return $delivery;
         $sequence=$prefs['_sequence']??[];
-        $waiting=$needsOriginal || ($sequence['state']??'')==='needs_input' || (!$studio && !empty($prefs['_presentation_needs_input']));
+        $waiting=$needsOriginal || ($sequence['state']??'')==='needs_input' || (!$studio && (!empty($prefs['_presentation_needs_input']) || !empty($prefs['_work_request']['needs_input'])));
         $writing=$prefs['_delivered_writing']??[];
         $extended=AgentPilot::orchestrated($prefs);
         if (!$delivery && !$waiting && !$writing && !$studio

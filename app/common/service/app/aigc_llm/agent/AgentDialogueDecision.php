@@ -17,7 +17,8 @@ final class AgentDialogueDecision
     private const MEDIA=['aigc_image'=>'图片','aigc_video'=>'视频','aigc_music'=>'音乐'];
 
     private function __construct(public readonly TurnDecision $menu, private string $instructions,
-        public readonly ?DecisionTools $functions = null, public readonly ?TurnInput $input = null) {}
+        public readonly ?DecisionTools $functions = null, public readonly ?TurnInput $input = null,
+        public readonly ?string $intakeTool = null) {}
 
     public static function isMedia(string $code): bool
     {
@@ -108,6 +109,15 @@ final class AgentDialogueDecision
         if ($intake!==null) {
             $context['intake']=$intake;
             return true;
+        }
+        $work=$prefs['_work_request']??null;
+        if ($work && in_array(CreativeToolRegistry::definition($work['item']['tool'])['adapter'],['specialist','reader'],true)) {
+            return false; // These executors use the registered tool loop.
+        }
+        if (!empty($prefs['_work_request']['references'])) {
+            // The selected files are execution inputs. The dialogue uses the
+            // topic's script and the textual brief; the renderer receives the files.
+            return self::supports($prefs) && $prefs['_work_request']['references']===array_column($assets,'file_id');
         }
         if (isset($prefs['_image_input'])) {
             $source=$prefs['_image_input'];
@@ -222,7 +232,7 @@ TEXT;
             }
             if ($tenantPrompt!=='') $prompt.="\n租户要求：".$tenantPrompt;
             if (!$native) $prompt.="\n只输出一个 JSON 对象，action 为 reply，text 为直接给用户的答复。";
-            return new self($menu,self::authoringInstructions($prefs,$prompt),$native?new DecisionTools():null,$input);
+            return new self($menu,self::authoringInstructions($prefs,$prompt),$native?new DecisionTools():null,$input,$intake==='greeting'?null:$intake);
         }
         $readOnly=$policy?->readOnly??(!$active&&(AgentTurn::inquiry($latest)||AgentTurn::briefAdvice($latest)));
         [$offers,$facts]=MarketCatalogReadScope::run(static function()use($run,$turn,$active,$changes,$policy,$readOnly,$live) {
@@ -234,11 +244,30 @@ TEXT;
         $skill=$creative&&!$turn?CreativeSkills::selected($run):null;
         $handoffs=$partialHistory&&!$active&&!($policy?->noTools)?['history']:[];
         if (isset($prefs['_image_input'])) $handoffs=[];
-        $general=!$turn&&!$readOnly&&!$active&&empty($prefs['_image_input']);
+        $general=(!$turn || (!empty($prefs['_work_request']) && ($turn['id']??'')==='chat'))&&!$readOnly&&!$active&&empty($prefs['_image_input']);
         $proposals=[];
-        if ($general&&(!$hasMaterials||CreativePresentationSources::allowsUploads($run))&&!$partialHistory&&$policy?->offers('presentation')
+        if ($general&&(!$hasMaterials||CreativePresentationSources::allowsUploads($run))&&(!$partialHistory || ($prefs['_work_request']['item']['tool']??'')==='presentation')&&$policy?->offers('presentation')
             &&isset($facts['available']['presentation'])&&AgentPresentation::direct($prefs)) {
             $proposals['presentation']=AgentPresentation::proposalSchema($run,($prefs['_topic']['decision']??'')==='new');
+        }
+        $work=$prefs['_work_request']??null;
+        if ($work && !$readOnly && !$active && !$visibleDraft && !$skill) {
+            $code=$work['item']['tool'];
+            $draft=array_intersect_key($offers,[$code=>true]);
+            $proposal=array_intersect_key($proposals,[$code=>true]);
+            $document=$code==='document' && $general && $policy->offers('document');
+            $menu=new TurnDecision($draft,automatic:$policy->canSubmit(),document:$document,continuity:true,userRequest:$latest,
+                policy:$policy,explainSelections:true,proposals:$proposal,requiresProposal:true);
+            $prompt='用户已要求交付'.CreativeToolRegistry::definition($code)['name'].'。结合当前消息和同话题资料完成可执行的方案或文件。'
+                .'仅缺少必需信息或要求无法满足时询问，通用内容可按合理默认值处理。';
+            if (!$draft && !$proposal && !$document) $prompt.="\n当前没有可用的制作工具，请向用户说明。";
+            if ($proposal) $prompt.="\n".AgentPresentation::proposalInstructions(true);
+            if ($document) $prompt.="\n".AgentDocument::instructions('text');
+            if ($tenantPrompt!=='') $prompt.="\n租户要求：".$tenantPrompt;
+            if ($native) return new self($menu,self::authoringInstructions($prefs,$prompt),
+                AgentDecisionFunctions::forTurn($menu,false,false,true,false,false),$input);
+            return new self($menu,self::authoringInstructions($prefs,$prompt)."\n只输出一个 JSON 动作对象。可用操作："
+                .AgentStore::encode($menu->modelMenu()),null,$input);
         }
         if ($proposals&&!$hasMaterials&&!$visibleDraft&&!$skill&&AgentPresentation::standaloneOrder($run,$prefs)) {
             $menu=new TurnDecision([],policy:$policy,proposals:$proposals,requiresProposal:true);
@@ -456,6 +485,9 @@ EDIT;
         $messages=self::messages($context,$this->input);
         $schemas=$this->functions?->schemas()??[];
         $instructions=$this->instructions.CreativeEstimate::guidance($prefs);
+        if (!empty($prefs['_work_request']['references'])) {
+            $instructions.="\n用户本轮选择的参考图由系统绑定到生成工具。根据同话题已有描述和本轮要求编写创作指令，无需填写文件地址或复述整段对话。";
+        }
         if (isset($prefs['_image_input'])) {
             $instructions.="\n用户选定的唯一原图由服务端直接绑定给制图工具。你无法查看图片，不要声称已看图，不要索要重传或输出文件引用。依据文字和本轮要求准备制图方案，明确告诉制图工具要保留原图的哪些内容。参考图重绘可能改变细节，不能承诺精确复制。";
         }

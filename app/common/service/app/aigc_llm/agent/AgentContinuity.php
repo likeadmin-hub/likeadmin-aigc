@@ -101,17 +101,22 @@ final class AgentContinuity
         foreach (['tenant_id','user_id','session_id'] as $field) {
             if ((int)$run[$field] !== (int)$previous[$field]) return [];
         }
-        $messages=array_column($recent,null,'id');
-        $reply=$messages[$previous['message_id']]??[];
-        $source=$messages[$reply['parent_user_message_id']??0]??[];
-        if (($reply['role']??'')!=='assistant' || ($source['role']??'')!=='user'
-            || $source['content']!==$previous['content']) return [];
+        if (!self::hasExchange($previous,$recent)) return [];
         $work=TaskPlanner::openWork($before['_sequence'],$previous['status']);
         if ($work && AgentPilot::orchestrated($prefs)
             && ($targets=CreativeDelivery::remaining($prefs,(string)($run['content']??''),$work,$before['_deliverables']??[]))) {
             $work['targets']=$targets;
         }
         return $work;
+    }
+
+    public static function hasExchange(array $previous,array $recent): bool
+    {
+        $messages=array_column($recent,null,'id');
+        $reply=$messages[$previous['message_id']]??[];
+        $source=$messages[$reply['parent_user_message_id']??0]??[];
+        return ($reply['role']??'')==='assistant' && ($source['role']??'')==='user'
+            && $source['content']===$previous['content'];
     }
 
     /** Only the currently offered work must be untouched. An earlier

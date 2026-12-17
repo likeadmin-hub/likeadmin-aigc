@@ -129,6 +129,9 @@ final class AgentExecutionService
         AgentPilot::configureDecision($preferences,$textModel);
         // Keep the original instructions and menu for already admitted requests.
         if (AgentPilot::creative($preferences)) $preferences['_brief_intake']=true;
+        if (AgentPilot::orchestrated($preferences) && empty($preferences['_workspace']) && ($preferences['_turn']['id']??'chat')==='chat') {
+            $preferences['_work_contract']=1;
+        }
         CreativeBudget::capture($preferences,$content,$params['task_limit']??null);
         CreativeDelivery::capture($preferences,$content);
         if (AgentPilot::orchestrated($preferences)) {
@@ -530,10 +533,13 @@ final class AgentExecutionService
         self::checkpoint($run);
         $code=(string)($input['tool_code']??'');AgentSequenceService::assertTool($run,$code);$params=(array)($input['parameters']??[]);
         $prefs=AgentStore::json($run['preferences']);
+        if (isset($prefs['_work_request']) && $prefs['_work_request']['item']['tool']!==$code) {
+            throw new \InvalidArgumentException('创作工具与本轮所需作品不一致。');
+        }
         if (AgentPilot::active($prefs)&&AgentDialogueDecision::isMedia($code)) {
             $params=AgentMediaOptions::reconcile(AgentComposerSettings::parameters($prefs,$code),$params);
         }
-        $params=AgentSequenceService::bindInputs($run,$code,$params);
+        $params=AgentWorkRequest::attachReferences($run,$code,AgentSequenceService::bindInputs($run,$code,$params));
         return AgentCapabilityCatalog::prepare($run,$code,$params);
     }
 
@@ -788,7 +794,7 @@ final class AgentExecutionService
     private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage,?string &$handoff,?array $recovery=null): bool
     {
         $decision=self::dialogueMenu($run,$preferences,$context);
-        if ($recovery===null&&$decision->menu->requiresProposal&&($plan=AgentPresentation::namedBrief($run,$preferences))!==null) {
+        if ($recovery===null&&$decision->menu->requiresProposal&&isset($decision->menu->proposals['presentation'])&&($plan=AgentPresentation::namedBrief($run,$preferences))!==null) {
             if (AgentGuidance::handoff($run,true)) return true;
             $choice=$decision->menu->accept((object)(['action'=>'proposal','tool'=>'presentation']+$plan));
             return self::commitDecision($run,$decision,$choice,'user_brief',true);
@@ -869,10 +875,17 @@ final class AgentExecutionService
         [$run,$choice]=Db::transaction(static function()use($run,$choice,$decision,$source){
             AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']
                 +($source!==''?['source'=>$source]:[]));
-            if ($choice['action']==='clarify'&&$decision->menu->requiresProposal) {
+            if (($choice['action']==='clarify'&&$decision->menu->requiresProposal) || $decision->intakeTool!==null) {
                 $run=self::checkpoint($run);
                 $prefs=AgentStore::json($run['preferences']);
-                $prefs['_presentation_needs_input']=true;
+                if (!isset($prefs['_work_request']) && !empty($prefs['_work_contract']) && $decision->intakeTool!==null) {
+                    $item=CreativeDelivery::targets('制作'.CreativeToolRegistry::definition($decision->intakeTool)['name'],true)[0]??null;
+                    if ($item && $item['tool']===$decision->intakeTool) {
+                        $prefs['_work_request']=['origin'=>(int)$run['id'],'item'=>$item];
+                    }
+                }
+                if (isset($prefs['_work_request'])) $prefs['_work_request']['needs_input']=true;
+                elseif ($decision->intakeTool===null) $prefs['_presentation_needs_input']=true;
                 $run['preferences']=AgentStore::encode($prefs);
                 AgentStore::update($run,['preferences'=>$run['preferences']]);
             }
@@ -1061,7 +1074,8 @@ final class AgentExecutionService
             if (isset($result)) self::recordDecisionUsage($run,$result,$usage);
         }
         self::checkpoint($run);
-        AgentStore::event($run,'model.completed',['tool_names'=>[]]);
+        AgentStore::event($run,'model.completed',['tool_names'=>array_values(array_map(
+            static fn($call)=>(string)($call['function']['name']??''),(array)($result['tool_calls']??[])))]);
         return $result;
     }
 
@@ -1158,6 +1172,8 @@ final class AgentExecutionService
             if ($remaining=$context['continuity']['unfinished']['targets']??[]) {
                 $run=self::checkpoint($run);
                 $preferences=AgentStore::json($run['preferences']);
+                // Resuming an interrupted multi-step plan always requires a fresh review.
+                if (isset($preferences['_requirements_version'])) $preferences['mode']='ask';
                 CreativeDelivery::capture($preferences,$run['content'],$remaining);
                 $run['preferences']=AgentStore::encode($preferences);
                 if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
@@ -1167,6 +1183,19 @@ final class AgentExecutionService
                         AgentStore::event($run,'requirements.resumed',TaskRequirements::journal($preferences));
                     }
                 });
+            }
+            $run=self::checkpoint($run);
+            $preferences=AgentStore::json($run['preferences']);
+            $work=AgentWorkRequest::resolve($run,$preferences,$context);
+            if ($work!==null) {
+                if (empty($preferences['_deliverables'])) {
+                    CreativeDelivery::capture($preferences,$run['content'],[$work['item']]);
+                }
+                $preferences['_work_request']=$work;
+                if ($refs=AgentWorkRequest::references($preferences,$context,$run)) $preferences['_work_request']['references']=$refs;
+                $run['preferences']=AgentStore::encode($preferences);
+                if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
+                AgentStore::update($run,['preferences'=>$run['preferences']]);
             }
             $reference=CreativeImageReference::resolve($run,$preferences,$context);
             if (isset($reference['reason'])) {
@@ -1251,6 +1280,23 @@ final class AgentExecutionService
         $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$explicitPreview,$focus,$advice,$readOnly,$requestCard,$creative){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
+            $work=AgentStore::json($current['preferences'])['_work_request']??null;
+            if ($work && !$readOnly) {
+                // A read may inform another tool call. Only a persisted effect or an
+                // explicit intake question can end the work without a model call.
+                $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])
+                    ->where('run_id',$run['id'])->select()->toArray();
+                if (AgentWorkRequest::canFinishTurn($current,$work,$steps)) {
+                    $reply=match (true) {
+                        !empty($work['needs_input'])=>(string)$current['reply'],
+                        $work['item']['tool']==='presentation'=>AgentPresentation::preparedReply($current),
+                        $work['item']['tool']==='document'=>'文档已保存。',
+                        default=>'生成方案已就绪。',
+                    };
+                    return ['content'=>$reply];
+                }
+                $params['tool_choice']='required';
+            }
             // Constrained proposals and short, stand-alone advice can use the short path. Reasoning
             // settings for complex, multi-tool, guided or resumed requests remain unchanged.
             if ($readOnly||$advice||$focus!=='') $params['enable_thinking']=false;
@@ -1296,7 +1342,8 @@ final class AgentExecutionService
             if ($independent) $params=ToolRound::request($params);
             MarketNeuronProvider::fitContext($params['messages'],$params['system_prompt'],$params['tools'],$inputBudget);
             $text='';$last=0.;
-            $listen=function(string $event,array $data)use($run,&$stageText,&$text,&$last,$scoped){
+            $listen=function(string $event,array $data)use($run,&$stageText,&$text,&$last,$scoped,$work){
+                if($work)return;
                 if($event!=='delta')return;
                 $text.=(string)($data['delta']??'');
                 // Hold short preambles until we know if this turn is just calling a tool.
@@ -1332,6 +1379,9 @@ final class AgentExecutionService
             $usage[]=['consumption_id'=>$result['consumption_id']??0,'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
             AgentStore::event($run,'model.completed',['tool_names'=>array_values(array_map(static fn($call)=>(string)($call['function']['name']??''),(array)($result['tool_calls']??[])))]);
             AigcLlmMessage::where('id',$run['message_id'])->where('tenant_id',$run['tenant_id'])->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
+            if ($work && !$readOnly && empty($result['tool_calls'])) {
+                throw new \InvalidArgumentException('模型未返回本轮所需的工具操作，未完成制作。');
+            }
             // Account for discarded replies before releasing the lease. Never execute obsolete tool calls.
             if (AgentGuidance::handoff($run,!AgentPilot::active(AgentStore::json($run['preferences'])))) throw new AgentPlanRequeued();
             // Preserve streamed content and final replies. Tool activity has its own UI.
@@ -1675,6 +1725,24 @@ final class AgentExecutionService
             }
             if ($policy->noTools) $tools=[];
         }
+        if (isset($preferences['_work_request']) && !$readOnly) {
+            $target=CreativeToolRegistry::definition($preferences['_work_request']['item']['tool'])['action'];
+            $tools=array_values(array_filter($tools,static fn($tool)=>$tool->getName()===$target
+                || AgentToolSession::isRead($tool->getName())));
+            $tools[]=new AgentFunctionTool('ask_for_detail','只有在资料缺失或规格确实无法满足时，说明需要用户补充的信息。',
+                $object(['text'=>$string('需要用户回答的具体问题')],['text']),static function(array $args)use($run) {
+                    $question=trim($args['text']);
+                    if ($question==='') throw new \InvalidArgumentException('请说明缺少的必要信息。');
+                    $current=self::checkpoint($run);
+                    $prefs=AgentStore::json($current['preferences']);
+                    $prefs['_work_request']['needs_input']=true;
+                    AgentStore::update($current,['preferences'=>AgentStore::encode($prefs)]);
+                    AgentReplyService::publish($current,$question,true);
+                    return ['needs_input'=>true];
+                },1);
+            $instructions.="\n本轮要交付".CreativeToolRegistry::definition($preferences['_work_request']['item']['tool'])['name']
+                ."。读取资料后请调用相应创作工具。缺少决定性信息时调用 ask_for_detail。";
+        }
         $rows=[];$attachments=self::conversationAttachments($run);
         $instructions.=CreativeEstimate::guidance($preferences);
         $history=$context['recent'];
@@ -1755,6 +1823,14 @@ final class AgentExecutionService
                     if (!empty($prefs['_prior_plan'])) AgentContinuity::retire($run);
                     self::finish($run,'success');
                 });
+                return;
+            }
+            $current=self::checkpoint($run);
+            $work=AgentStore::json($current['preferences'])['_work_request']??null;
+            if ($work && !AgentWorkRequest::canFinishTurn($current,$work,$steps)) {
+                $notice='本次未取得所请求作品的方案或文件，未完成制作。';
+                AgentReplyService::publish($current,$notice,true);
+                self::finish($current,'failed',$notice);
                 return;
             }
             self::finish($run,'success');return;

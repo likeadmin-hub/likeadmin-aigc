@@ -24,14 +24,14 @@ final class AgentDecisionFunctions
         $menu = $decision->modelMenu();
         $review=$decision->policy?->reviewTool();
         $review=$review!==null && isset(((array)$menu['drafts'])[$review]) && !$revising && !$pending ? $review : null;
-        $tools = new DecisionTools($disposition);
+        $tools = new DecisionTools($disposition || $decision->requiresProposal);
         $text = ['type'=>'string'];
         $goal = DecisionTools::object([
             'set'=>['type'=>'object','additionalProperties'=>$text],
             ...($cited ? ['revoke'=>['type'=>'object','additionalProperties'=>$text]]
                 : ['remove'=>['type'=>'array','items'=>$text,'maxItems'=>16]])
         ]);
-        $tools->register('update_context', '用户明确设定、纠正或撤销长期要求时，记录变化并回答。普通聊天直接回复。',
+        if (!$decision->requiresProposal) $tools->register('update_context', '用户明确设定、纠正或撤销长期要求时，记录变化并回答。普通聊天直接回复。',
             DecisionTools::object(['text'=>$text,'goal'=>$goal], ['text','goal']), ['action'=>'reply']);
         if ($pending && !$atomicReplacement) {
             $tools->register('withdraw_draft','用户明确撤销待确认草案。withdraw 逐字引用要求撤销的原话。',
@@ -125,6 +125,10 @@ final class AgentDecisionFunctions
             if ($decision->policy?->extended && $writing) $schema['properties']['writing']=$writing;
             if ($requiredWriting) $schema['required'][]='writing';
             $tools->register('prepare_'.$code,$schema['description'],$schema,['action'=>'proposal','tool'=>$code]);
+        }
+        if ($decision->requiresProposal) {
+            $tools->register('ask_for_detail','只在缺少必需素材、要求无法满足或需明确关键信息时向用户说明。',
+                DecisionTools::object(['text'=>$text],['text']),['action'=>'clarify']);
         }
         if ($menu['handoffs']) {
             $tools->register('delegate',self::delegation($decision),

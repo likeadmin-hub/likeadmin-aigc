@@ -33,9 +33,10 @@ final class WorkerSource
 
         $files = [__DIR__.'/ModelPolicy.php', __DIR__.'/Projects.php', __DIR__.'/TaskModelPolicy.php'];
         if ($agent) {
-            $files[] = dirname(__DIR__).'/aigc_llm/agent/AgentPresentation.php';
-            $files[] = dirname(__DIR__).'/aigc_llm/agent/AgentTurn.php';
-            $files[] = dirname(__DIR__,2).'/agent/CreativeOrder.php';
+            // The HTTP submitter and this long-lived consumer must agree on
+            // decision schemas, source binding and receipts for all home tools.
+            array_push($files,__FILE__,...(glob(dirname(__DIR__).'/aigc_llm/agent/*.php') ?: []),
+                ...(glob(dirname(__DIR__,2).'/agent/*.php') ?: []));
         } else {
             $files[] = __DIR__.'/StudioWorker.php';
         }

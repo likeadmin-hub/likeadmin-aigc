@@ -83,7 +83,8 @@ class OfflineMediaTransport {
       }
       if ($turn===13) return $answer(str_repeat("有层次的解释和示例。\n",40)."\n    return data;\n");
       if ($turn>=14&&$turn<=22) {
-          $menu=json_decode(explode('本轮菜单：',$params['system_prompt'])[1],true,32,JSON_THROW_ON_ERROR);
+          $menuLine=explode("\n",explode('本轮菜单：',$params['system_prompt'],2)[1],2)[0];
+          $menu=json_decode($menuLine,true,32,JSON_THROW_ON_ERROR);
           if (in_array('slides',$menu['suggest_only'],true)) throw new RuntimeException('slide client assumed');
           if ($menu['automatic']!==in_array($turn,[14,15,17,18,21,22],true)) throw new RuntimeException('wrong execution scope');
           if ($turn===14) return $answer('短视频是以较短时长讲述内容的视频形式。');
