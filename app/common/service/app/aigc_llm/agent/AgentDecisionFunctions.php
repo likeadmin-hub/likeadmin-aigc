@@ -18,6 +18,20 @@ final class AgentDecisionFunctions
             :'需要演示文稿、配音等专业制作选 specialist。');
     }
 
+    public static function wordDraft(array $fields): DecisionTools
+    {
+        $text=['type'=>'string'];
+        $values=DecisionTools::object(array_fill_keys($fields,$text),$fields);
+        $values['description']='填写已知事实；无法确定的字段使用空字符串。';
+        $tools=new DecisionTools(true);
+        $tools->register('save_document','生成已选模板的可编辑 Word 草稿。',
+            DecisionTools::object(['title'=>$text,'text'=>$text,'format'=>['type'=>'string','enum'=>['docx']],
+                'layout'=>DecisionTools::object(['fields'=>$values],['fields']),
+                'reply_on_success'=>\app\common\service\agent\ToolRound::replySchema()],['title','text','layout']),
+            ['action'=>'document']);
+        return $tools;
+    }
+
     public static function forTurn(TurnDecision $decision, bool $revising, bool $pending, bool $cited=false,
         bool $atomicReplacement=false, bool $disposition=false): DecisionTools
     {

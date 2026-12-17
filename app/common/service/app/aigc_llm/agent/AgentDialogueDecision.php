@@ -4,6 +4,7 @@ namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\service\agent\{AgentPilot,CreativeAccess,DecisionTools,PlanRevision,TaskPlanner,TurnDecision,TurnInput,TurnPolicy};
 use app\common\service\open_platform\OpenSchema;
+use app\common\service\app\aigc_word\WordTurn;
 use app\common\service\power\MarketCatalogReadScope;
 use InvalidArgumentException;
 
@@ -333,6 +334,14 @@ TEXT;
             $policy,$pair,($prefs['_decision_version']??0)>=15,$proposals,
             $creative && $changes!=='' ? count($prefs['_sequence']['completed'])+2 : 1,
             isset($work['items']) && !$active && !$readOnly && !$visibleDraft && !$skill);
+        if ($native && $document && !$active && !$visibleDraft && !$partialHistory && !$hasMaterials
+            && empty($prefs['_guided']) && empty($prefs['_work_request']) && !$policy?->pending
+            && WordTurn::ordersSelectedTemplate($prefs,$latest)) {
+            $tools=AgentDecisionFunctions::wordDraft($prefs['_word_template']['fields']);
+            $instructions="按选定模板起草用户要求的文件。".AgentDocument::instructions('text');
+            if ($tenantPrompt!=='') $instructions.="\n租户要求：".$tenantPrompt;
+            return new self($menu,$instructions,$tools,$input);
+        }
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
             $pending=$policy?($policy->pending&&!$readOnly&&!$policy->draftOnly):!empty($prefs['_prior_plan']);
@@ -505,7 +514,7 @@ EDIT;
         $messages=self::messages($context,$this->input);
         $schemas=$this->functions?->schemas()??[];
         $instructions=$this->instructions.CreativeEstimate::guidance($prefs);
-        if (isset($prefs['_word_template'])) $instructions.=\app\common\service\app\aigc_word\WordTurn::INSTRUCTION;
+        $instructions.=WordTurn::instructions($prefs);
         if (!empty($prefs['_work_request']['references'])) {
             $instructions.="\n用户本轮选择的参考图由系统绑定到生成工具。根据同话题已有描述和本轮要求编写创作指令，无需填写文件地址或复述整段对话。";
         }

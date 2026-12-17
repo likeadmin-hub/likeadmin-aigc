@@ -155,6 +155,7 @@ final class AgentExecutionService
             if (AgentWorkspaceScope::app()==='aigc_llm') {
                 $template=\app\common\service\app\aigc_word\WordTurn::bind($tenant,$user,$sessionId,$preferences['_turn']??[],array_column($assets,'file_id'));
                 if ($template) $preferences['_word_template']=$template;
+                if (($preferences['_turn']['id']??'')==='document') $preferences['_word_draft']=true;
             }
             AgentPresentation::bindProjectImage($tenant,$user,$preferences,$content);
             if (!$assets) CreativeSkillBook::follow($tenant,$user,$sessionId,$preferences,$content);
@@ -1802,8 +1803,8 @@ final class AgentExecutionService
         }
         $rows=[];$attachments=self::conversationAttachments($run);
         $instructions.=CreativeEstimate::guidance($preferences);
+        $instructions.=\app\common\service\app\aigc_word\WordTurn::instructions($preferences);
         if (isset($preferences['_word_template'])) {
-            $instructions.=\app\common\service\app\aigc_word\WordTurn::INSTRUCTION;
             $context['continuity']['word_template']=$preferences['_word_template'];
         }
         $history=$context['recent'];

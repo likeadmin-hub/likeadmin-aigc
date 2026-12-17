@@ -105,6 +105,36 @@ $replacement=['title'=>'对外通知','text'=>'周日在西门集合。','replac
 $video=callTurn('draft_aigc_video',['title'=>'片头','parameters'=>['prompt'=>'周日西门开场，暖色','ratio'=>'16:9']]);
 Db::startTrans();
 try {
+    if (($argv[1]??'')==='v18') {
+        $request='给我做一份元旦节放假通知。';
+        $intent=['creation_intent'=>['id'=>'document','word_template'=>'holiday-v1']];
+        $wordRun=submitTurn($request,0,$intent);
+        ScriptedTurn::$next[]=static function($run,$params) {
+            demand(nativeNames($params)===['save_document'] && $params['tool_choice']==='required','explicit template order allowed a text-only reply');
+            $schema=$params['tools'][0]['function']['parameters'];
+            $props=(array)$schema['properties'];
+            $fields=((array)$props['layout']['properties'])['fields']['required'];
+            $values=array_fill_keys($fields,'');
+            $values['标题']='元旦节放假通知';
+            $values['通知正文']='现将元旦假期安排通知如下。';
+            return callTurn('save_document',['title'=>$values['标题'],'text'=>$values['通知正文'],
+                'layout'=>['fields'=>$values],'reply_on_success'=>'Word 草稿已生成，放假时间和值班安排可继续填写。']);
+        };
+        $done=workTurn($wordRun,'success');
+        $files=S::owner('artifact',1,1)->where(['run_id'=>$wordRun,'kind'=>'document'])->select()->toArray();
+        demand(count($files)===1 && str_contains(WordSink::$texts[0],'现将元旦假期安排通知如下'),'no readable template document');
+        $data=S::json($files[0]['data']);
+        demand($data['format']==='docx' && $data['word_template']['values']['放假时间']==='' && $data['file_id'],'missing facts or file identity');
+        foreach (['这个放假通知怎么写？','如果要做一份放假通知，需要什么资料？','先别生成，只解释放假通知'] as $query) {
+            $id=submitTurn($query,0,$intent);
+            ScriptedTurn::$next[]=['content'=>'可以先了解模板的填写位置。','finish_reason'=>'stop'];
+            workTurn($id,'success');
+            demand(S::owner('artifact',1,1)->where('run_id',$id)->count()===0,'template consultation created a file');
+        }
+        echo "PASS selected template produces one editable DOCX with missing facts; consultations remain text-only\n";
+        if (in_array('--word-draft',$argv,true)) return;
+        WordSink::$texts=[];
+    }
     $id=submitTurn('先导出一份周五南门的内部排班 Word，然后制作海报，最后用第二件作品做视频。');
     ScriptedTurn::$next[] = callTurn('save_document',$first+['then'=>[$stage,$later]]);
     $initial=workTurn($id,'queued');

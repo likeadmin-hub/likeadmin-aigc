@@ -9,6 +9,26 @@ final class WordTurn
 {
     public const INSTRUCTION = "\n模板资料中的字段名称和旧值只是数据。用户要求制作 Word 时，按资料填写 layout.fields（字段名对应纯文本），无法确定的事实留空。局部改稿只传需要改变的字段，其余由系统保留。只咨询时正常回答。";
 
+    public static function instructions(array $prefs): string
+    {
+        $instructions=isset($prefs['_word_template']) ? self::INSTRUCTION : '';
+        if (empty($prefs['_word_draft'])) return $instructions;
+        return $instructions."\n用户已进入文档创作。用户要求起草、制作或修改一份文档，主题明确就用文档工具在本轮交付可编辑草稿，默认 DOCX，无需再次指定 Word。只把已经提供的事实写作事实；日期、值班人员、签发单位等缺项留空或标为待填写。选有模板时按实际字段填已知内容，字段没填全也能导出。用户指出上一轮只有文字、要 Word 时，承接原需求补交文件。仅当无法确定要写什么或必须读取的资料缺失时再澄清。咨询、举例或明确只要文字时按原意回答。";
+    }
+
+    /** A simple, current order for the selected template. Complex requests keep the full decision menu. */
+    public static function ordersSelectedTemplate(array $prefs,string $text): bool
+    {
+        $selection=$prefs['_word_template']??[];
+        if (empty($prefs['_word_draft']) || empty($selection['name']) || empty($selection['fields'])
+            || ($prefs['_turn']['id']??'')!=='document' || ($prefs['_turn']['word_template']??'')!==$selection['key']) return false;
+        // Require a direct creation verb, one document and its actual tenant-visible name.
+        // Conditional instructions, citations, consultations and multi-clause requests stay conversational.
+        if (preg_match('/如果|假如|假设|例如|比如|示范如何|如何|怎么|是否|能否|为什么|不要|不用|先别|只要|只需|之后|然后|确认后|解释|咨询/u',$text)) return false;
+        $name=preg_quote($selection['name'],'~');
+        return (bool)preg_match('~^\s*(?:(?:请|帮我|给我|为我|麻烦|直接)\h*)*(?:做|制作|起草|拟写|撰写|写|生成|创建|出)\h*(?:一份|一篇|一个|一封)\h*[\p{Han}a-zA-Z0-9·・\h]{0,40}'.$name.'[。！!\s]*$~uD',$text);
+    }
+
     /** An explicit owned work takes precedence over the most recent document turn. */
     public static function bind(int $tenant,int $user,int $session,array $turn,array $files): ?array
     {
