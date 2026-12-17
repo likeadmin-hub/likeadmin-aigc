@@ -4,6 +4,7 @@ namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\service\app\AppCaseService;
 use app\common\service\open_platform\OpenAssets;
+use app\common\service\open_platform\OpenCallContext;
 use app\common\service\storage\Driver;
 use app\common\service\storage\StorageConfigService;
 use app\common\service\storage\UploadExtension;
@@ -73,7 +74,12 @@ final class AgentMediaTemplate
         if (!WorkspaceAssetService::isFileVisible($tenant,$user,$asset)) {
             // A published slot can outlive the publisher's personal library entry.
             // Keep the private receipt deleted and register a distinct, verified template object.
-            $asset = self::copyPublishedSlot($tenant, (int)$id, $asset);
+            try {
+                $asset = self::copyPublishedSlot($tenant, (int)$id, $asset);
+            } catch (\Exception $error) {
+                OpenCallContext::rethrowLostAuthority($error);
+                throw new InvalidArgumentException('模板素材读取失败，请重试或替换素材', 0, $error);
+            }
         }
         return OpenAssets::registerReference($tenant,$user,$key,$asset);
     }
