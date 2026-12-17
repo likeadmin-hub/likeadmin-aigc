@@ -8,11 +8,12 @@ final class WordLayout
     public const SCHEMA = [
         'type'=>'object', 'additionalProperties'=>false,
         'properties'=>[
+            // Older tool calls may carry this metadata. It has no effect on layout.
             'genre'=>['type'=>'string','enum'=>['notice','report','minutes','general']],
+            'first_line_indent'=>['type'=>'boolean','description'=>'仅在用户或所给排版样例要求正文首行缩进时设为 true。'],
             'signatures'=>['type'=>'array','maxItems'=>4,'items'=>['type'=>'string'],
-                'description'=>'通知或信函的署名和日期，照用户提供的内容逐行填写。写入正文之后，不要编造。'],
+                'description'=>'用户指定的落款，逐行写入正文末尾。'],
         ],
-        'required'=>['genre'],
     ];
 
     /** Providers may give a closing in the body, the layout, or both. */
@@ -38,12 +39,7 @@ final class WordLayout
 
     public static function outline(string $title, string $content, bool $markup, array $layout = []): array
     {
-        $genre = $layout['genre'] ?? match (true) {
-            (bool)preg_match('/纪要|会議録|meeting minutes/iu', $title) => 'minutes',
-            (bool)preg_match('/通知|函$|通告|notice|letter/iu', $title) => 'notice',
-            (bool)preg_match('/报告|報告|方案|report|proposal/iu', $title) => 'report',
-            default => 'general',
-        };
+        $indent = ($layout['first_line_indent'] ?? false) === true;
         $lines = preg_split('/\R/u', $content);
         $blocks = [];
         $signatures = [];
@@ -57,7 +53,7 @@ final class WordLayout
         }
         for ($i=0, $count=count($lines); $i<$count; $i++) {
             $line = $lines[$i];
-            $role = $genre==='notice' ? 'prose' : 'body';
+            $role = $indent ? 'prose' : 'body';
             if ($markup) {
                 if (trim($line)==='') continue;
                 if (!$blocks && trim(preg_replace('/^#{1,6}\h+/u','',trim($line)), "* \t") === $title) continue;
@@ -77,19 +73,16 @@ final class WordLayout
                 if (preg_match('/^(#{1,6})\h+(.+)$/u', trim($line), $match)) {
                     $role = strlen($match[1])>2 ? 'subheading' : 'heading';
                     $line = $match[2];
-                    if ($genre==='notice' && !$blocks && preg_match('/[：:]$/u',$line)) $role='recipient';
                 } elseif (preg_match('/^\h*[-*]\h+([^\d\s].*)$/u', $line, $match)) {
                     $role = 'list';
                     $line = '• '.$match[1];
-                } elseif (isset($signatures[$i])) {
-                    $role = 'signature';
-                } elseif ($genre==='notice' && !$blocks && preg_match('/[：:]$/u',trim($line))) {
+                } elseif ($indent && !$blocks && preg_match('/[：:]$/u',trim($line))) {
                     $role = 'recipient';
                 }
             }
-            $blocks[] = ['role'=>$role,'text'=>$line];
+            $blocks[] = ['role'=>isset($signatures[$i]) ? 'signature' : $role,'text'=>$line];
         }
-        return ['genre'=>$genre,'markup'=>$markup,'blocks'=>$blocks];
+        return ['genre'=>$layout['genre'] ?? 'general','markup'=>$markup,'blocks'=>$blocks];
     }
 
     private static function cells(string $line): array
