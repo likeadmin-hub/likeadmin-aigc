@@ -49,6 +49,7 @@ final class AgentArtifactService
                     if(!$state && (int)$row['favorite']===1)$state=WorkspaceAssetService::update($tenant,$user,['refs'=>[$ref],'favorite'=>1])['states'][0];
                     $row['favorite']=(int)($state['favorite']??0);
                 }
+                if (!empty($data['download_attachment'])) $asset['download_url']=$asset['url'];
                 $output[]=array_intersect_key($row,array_flip(['id','run_id','step_id','title','kind','favorite','create_time']))+$asset+['library_ref'=>$ref,'content'=>$data['content']??'','generation'=>self::generationMetadata($row)];
                 if(count($output)===100)return $output;
             }
@@ -308,17 +309,23 @@ final class AgentArtifactService
                     \app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences'])),AgentDocument::interpretMarkup($run));
                 $mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
             }
-            $config=StorageConfigService::getEffectiveConfig((int)$run['tenant_id']);$driver=new Driver($config);$driver->setUploadFileByReal($path);
+            $config=StorageConfigService::getEffectiveConfig((int)$run['tenant_id']);
+            $base=preg_replace('/\.'.$format.'$/i','',$title);
+            $base=preg_replace('~[\\\\/:*?"<>|\x00-\x1f\x7f]~u','-',trim($base));
+            $name=($base!==''?mb_substr($base,0,100):'document').'.'.$format;
+            $attachment=$format==='txt' && in_array($config['default']??'', ['qcloud','aliyun'],true);
+            $driver=new Driver($config);
+            $driver->setUploadFileByReal($path,downloadName:$attachment?$name:null);
             $dir='uploads/aigc_llm/documents/'.$run['tenant_id'].'/'.date('Ymd');
             if(!$driver->upload($dir))throw new \RuntimeException('文档保存失败');
             $uri=$dir.'/'.str_replace('\\','/',$driver->getFileName());$storage=['storage_scope'=>$config['scope']??'tenant','storage_engine'=>$config['default']??'local','storage_domain'=>StorageConfigService::getStorageDomain($config)];
-            TenantFile::create(['tenant_id'=>$run['tenant_id'],'cid'=>0,'type'=>FileEnum::FILE_TYPE,'name'=>mb_substr(preg_replace('/\.'.$format.'$/i','',$title),0,100).'.'.$format,'uri'=>$uri,'source'=>FileEnum::SOURCE_USER,'source_id'=>$run['user_id'],'create_time'=>time()]+$storage);
+            TenantFile::create(['tenant_id'=>$run['tenant_id'],'cid'=>0,'type'=>FileEnum::FILE_TYPE,'name'=>$name,'uri'=>$uri,'source'=>FileEnum::SOURCE_USER,'source_id'=>$run['user_id'],'create_time'=>time()]+$storage);
             $file=OpenAssets::registerResult((int)$run['tenant_id'],(int)$run['user_id'],'aigc_llm',['file_uri'=>$uri,'mime'=>$mime,'size'=>filesize($path)]+$storage);
             if(!$file)throw new \RuntimeException('文档归属保存失败');
             // Storage I/O precedes the short transaction. Until the local
             // receipt commits, 'writing' remains deliberately non-replayable.
-            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved,$format) {
-                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest,'format'=>$format]);
+            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved,$format,$attachment) {
+                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest,'format'=>$format,'download_attachment'=>$attachment]);
                 $receipt=['created'=>true,'title'=>$title,'file_id'=>$file,'format'=>$format];
                 if ($onSaved) $onSaved($receipt);
                 return $receipt;

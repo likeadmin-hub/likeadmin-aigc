@@ -42,9 +42,9 @@ class Driver
      * @param string $filePath
      * @return mixed
      */
-    public function setUploadFileByReal($filePath, ?string $targetName = null)
+    public function setUploadFileByReal($filePath, ?string $targetName = null, ?string $downloadName = null)
     {
-        return $this->engine->setUploadFileByReal($filePath, $targetName);
+        return $this->engine->setUploadFileByReal($filePath, $targetName, $downloadName);
     }
 
     /**
