@@ -1097,6 +1097,40 @@ final class AgentExecutionService
             ->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
     }
 
+    /** A submitted remix already binds a native tool, an edited prompt and owned references. */
+    private static function planMediaTemplate(array $run,array $prefs): bool
+    {
+        $code=$prefs['_media_template']['tool']??null;
+        if (!$code || $code!==($prefs['_turn']['output']??null) || !empty($prefs['_sequence'])
+            || !empty($prefs['_guided']) || ($prefs['_topic']['decision']??'')==='clarify'
+            || AgentTurn::briefAdvice($run['content']) || AgentTurn::inquiry($run['content'])) return false;
+        $policy=AgentDialogueDecision::policy($run,$prefs,!empty($prefs['_prior_plan']));
+        if (!$policy || !$policy->offers($code)) return false;
+        $assets=array_column(AgentStore::json($run['attachments']),'file_id');
+        if (array_diff($assets,array_column($prefs['_media_template']['references'],'uri'))) return false;
+
+        $input=['tool_code'=>$code,'parameters'=>[]];
+        $review=true;
+        if ($policy->canSubmit()) {
+            foreach (\app\common\service\agent\CreativeAccess::clauses($run['content']) as $clause) {
+                if ($policy->authorized($clause,$code)) { $review=false; break; }
+            }
+        }
+        if (AgentGuidance::handoff($run,true)) return true;
+        try {
+            $prepared=self::prepareProposal($run,$input);
+            Db::transaction(static function()use($run,$input,$prepared,$review){
+                $receipt=self::commitProposal($run,$input,$prepared,[],$review);
+                $reply=$receipt['plan_notice']??'';
+                if ($reply!=='') AgentReplyService::publish($run,$reply,true);
+                self::completeChat($run,0,$reply);
+            });
+        } catch (\InvalidArgumentException|OpenException $e) {
+            self::finishBlocked($run,['tool'=>$code],$e->getMessage());
+        }
+        return true;
+    }
+
     private static function chatInScope(array $run): void
     {
         CreativeProjectHistory::recheck($run);
@@ -1169,6 +1203,7 @@ final class AgentExecutionService
         // Topic selection freezes a new routing context on this run.
         $preferences=AgentStore::json($run['preferences']);
         $stageText=AgentReplyService::begin($run);$floor=(int)(AgentSequenceService::state($run)['step_floor']??0);
+        if (!$floor && $query===null && self::planMediaTemplate($run,$preferences)) return;
         $context=AgentContextService::build($run);
         if (!$floor && $query===null && AgentPilot::orchestrated($preferences)) {
             if ($remaining=$context['continuity']['unfinished']['targets']??[]) {
@@ -1231,7 +1266,6 @@ final class AgentExecutionService
             return;
         }
         $beforeTurn=$stageText;
-        $scoped=!empty($turn)&&$turn['output']!=='text';
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
         $native=($preferences['_decision_channel']??'')==='native';
         $unified=AgentDialogueDecision::unified($preferences)&&($turn['id']??'')!=='slides'
@@ -1278,7 +1312,7 @@ final class AgentExecutionService
             &&AgentTurn::deckCard($preferences,$run['content']));
         $readOnly=!$floor&&!$visualAssets&&!$preview&&(AgentTopicService::state($run)['reader']??'')==='read_presentation';
         $expectWork=!$readOnly && !$policy?->readOnly && !$policy?->noTools && $handoff!=='history' && empty($sequence['active']);
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$explicitPreview,$focus,$advice,$readOnly,$expectWork,$requestCard,$creative){
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$preview,$explicitPreview,$focus,$advice,$readOnly,$expectWork,$requestCard){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
             $currentPrefs=AgentStore::json($current['preferences']);
@@ -1337,12 +1371,11 @@ final class AgentExecutionService
             if ($independent) $params=ToolRound::request($params);
             MarketNeuronProvider::fitContext($params['messages'],$params['system_prompt'],$params['tools'],$inputBudget);
             $text='';$last=0.;
-            $listen=function(string $event,array $data)use($run,&$stageText,&$text,&$last,$scoped,$work){
-                if($work)return;
-                if($event!=='delta')return;
+            // A tool-capable round may end with a call, even after a long prose preamble.
+            $canStream=!$work && empty($params['tools']);
+            $listen=function(string $event,array $data)use($run,&$stageText,&$text,&$last,$canStream){
+                if (!$canStream || $event!=='delta' || !empty($data['reasoning'])) return;
                 $text.=(string)($data['delta']??'');
-                // Hold short preambles until we know if this turn is just calling a tool.
-                if($scoped&&mb_strlen($text)<72)return;
                 if(AgentCreationContext::unsupportedPlanClaim($text))return;
                 if(microtime(true)-$last<0.15)return;$last=microtime(true);
                 AgentReplyService::publish($run,AgentReplyService::append($stageText,$text));
@@ -1386,10 +1419,7 @@ final class AgentExecutionService
             $body=(string)($result['content']??'');
             if($text!==''&&str_starts_with($text,$body))$body=$text;
             elseif($text!==''&&!str_starts_with($body,$text))$body=AgentReplyService::append($text,$body);
-            if($creative&&!empty($result['tool_calls'])) {
-                // A model preamble must not survive as evidence of delivery.
-                if ($last>0.) AgentReplyService::publish($run,$beforeTurn);
-            } elseif(!($scoped&&!empty($result['tool_calls'])&&$last===0.)&&!AgentCreationContext::unsupportedPlanClaim($body)){
+            if ($canStream && empty($result['tool_calls']) && !AgentCreationContext::unsupportedPlanClaim($body)) {
                 $stageText=AgentReplyService::append($stageText,$body);
                 AgentReplyService::publish($run,$stageText);
             }
