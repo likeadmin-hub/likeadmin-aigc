@@ -4,7 +4,9 @@ namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\service\app\AppCaseService;
 use app\common\service\open_platform\OpenAssets;
+use app\common\service\storage\Driver;
 use app\common\service\storage\StorageConfigService;
+use app\common\service\storage\UploadExtension;
 use app\common\service\WorkspaceAssetService;
 use InvalidArgumentException;
 
@@ -69,9 +71,42 @@ final class AgentMediaTemplate
             if ($asset['storage_engine']!=='local') $asset['storage_domain']=StorageConfigService::getStorageDomain($config);
         }
         if (!WorkspaceAssetService::isFileVisible($tenant,$user,$asset)) {
-            throw new InvalidArgumentException('模板原始素材不可用，请替换后再发送');
+            // A published slot can outlive the publisher's personal library entry.
+            // Keep the private receipt deleted and register a distinct, verified template object.
+            $asset = self::copyPublishedSlot($tenant, (int)$id, $asset);
         }
         return OpenAssets::registerReference($tenant,$user,$key,$asset);
+    }
+
+    private static function copyPublishedSlot(int $tenant, int $caseId, array $asset): array
+    {
+        return AgentMediaReader::withStorage($tenant, $asset, static function (string $path) use ($tenant, $caseId, $asset): array {
+            $extensions = [
+                'image' => ['jpg','png','gif','webp'],
+                'video' => ['mp4','mov','webm'],
+                'audio' => ['mp3','wav','ogg','flac','aac','m4a','opus'],
+            ];
+            $extension = UploadExtension::fromContent($path);
+            if (!in_array($extension, $extensions[$asset['type']], true)) {
+                throw new InvalidArgumentException('模板素材的内容与类型不符，请替换后再发送');
+            }
+            $source = $path . '.' . $extension;
+            if (!rename($path, $source)) throw new \RuntimeException('模板素材读取失败，请重试');
+            $checksum = hash_file('sha256', $source);
+            $size = filesize($source);
+            $config = StorageConfigService::getEffectiveConfig($tenant);
+            $directory = 'uploads/agent_case/' . $tenant . '/' . $caseId;
+            $name = 'asset-' . $caseId . '-' . $checksum . '.' . $extension;
+            $driver = new Driver($config);
+            $driver->setUploadFileByReal($source, $name);
+            if (!$driver->uploadManaged($directory, $checksum, $size)) throw new \RuntimeException('模板素材保存失败，请重试');
+            return [
+                'uri' => $directory . '/' . $name, 'type' => $asset['type'],
+                'name' => ($asset['name'] ?? '') ?: basename(parse_url($asset['uri'], PHP_URL_PATH)),
+                'size' => $size, 'storage_scope' => $config['scope'], 'storage_engine' => $config['default'],
+                'storage_domain' => StorageConfigService::getStorageDomain($config),
+            ];
+        });
     }
 
     /** Copy declared controls from the published case, and bind roles only to this turn's owned uploads. */

@@ -56,7 +56,7 @@ class Local extends Server
         $lock = null;
         try {
             if (!$this->isInternal || $bytes < 1 || !preg_match('/^[a-f0-9]{64}$/D', $checksum)
-                || !preg_match('~^uploads/ai_result/[0-9]+/[0-9]+$~D', $saveDir)
+                || !preg_match('~^uploads/(?:ai_result|agent_case)/[0-9]+/[0-9]+$~D', $saveDir)
                 || !preg_match('/^asset-[1-9][0-9]*-' . $checksum . '\\.[a-z0-9]+$/D', (string)$this->fileName)
                 || !self::matches($this->getRealPath(), $checksum, $bytes)) {
                 throw new \RuntimeException('受管结果文件或目标无效');

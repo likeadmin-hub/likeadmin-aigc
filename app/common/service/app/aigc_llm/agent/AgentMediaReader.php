@@ -17,7 +17,8 @@ final class AgentMediaReader
         if(!$row||(int)$row['size']>self::MAX_BYTES)throw new \InvalidArgumentException('素材不存在或超过50MB');
         return self::withStorage($tenant,$row,$read);
     }
-    private static function withStorage(int $tenant,array $row,callable $read,bool $output=false): mixed
+    /** Read a storage receipt already authorized by its owning service. */
+    public static function withStorage(int $tenant,array $row,callable $read,bool $output=false): mixed
     {
         $dir=sys_get_temp_dir().'/agent-media-'.bin2hex(random_bytes(12));
         if(!mkdir($dir,0700))throw new \RuntimeException('无法准备素材');
