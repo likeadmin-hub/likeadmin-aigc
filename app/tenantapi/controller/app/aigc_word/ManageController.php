@@ -64,15 +64,26 @@ final class ManageController extends BaseAdminController
     {
         return $this->respond('upload','POST',function($tenant){
             $file = $this->request->file('file');
-            if (!$file || strtolower($file->getOriginalExtension())!=='docx') throw new \InvalidArgumentException('请选择 DOCX 文件');
-            return Templates::upload($tenant,(string)$this->request->post('name'),$file->getRealPath());
+            $key=(string)$this->request->post('key','');
+            if ((!$file && !$key) || ($file && strtolower($file->getOriginalExtension())!=='docx')) throw new \InvalidArgumentException('请选择 DOCX 文件');
+            return Templates::save($tenant,$key,(string)$this->request->post('name'),$file ? $file->getRealPath() : null);
         });
     }
 
     public function withdraw()
     {
         return $this->respond('withdraw','POST',function($tenant){
-            Templates::withdraw($tenant,(string)$this->request->post('key'));
+            $state=(string)$this->request->post('state','withdrawn');
+            if (!in_array($state,['withdrawn','published'],true)) throw new InvalidArgumentException('模板状态无效');
+            Templates::status($tenant,(string)$this->request->post('key'),$state);
+            return [];
+        });
+    }
+
+    public function remove()
+    {
+        return $this->respond('remove','POST',function($tenant){
+            Templates::status($tenant,(string)$this->request->post('key'),'deleted');
             return [];
         });
     }

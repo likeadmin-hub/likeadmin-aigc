@@ -340,8 +340,10 @@ final class Projects
         }
         $import=isset($p['document']);
         if (isset($p['template_key'])) {
-            if (!$import || !in_array($p['template_key'],TemplateDraft::TEMPLATES,true)) throw new InvalidArgumentException('模板版本不可用');
-            $brief['template_key']=$p['template_key'];
+            if (!$import || !is_string($p['template_key'])) throw new InvalidArgumentException('模板版本不可用');
+            $template=SlideTemplates::select($t,$p['template_key']);
+            $p['document']=SlideTemplates::apply($p['document'],$template['fields']);
+            $brief['template_key']=$template['key'];
             $brief['template_materials']=array_map(static fn($row)=>array_diff_key($row,['text'=>true]),TemplateDraft::materials($t,$u,$ids));
         }
         if (!$import&&!$prompt&&!$ids) throw new InvalidArgumentException('请描述主题或上传资料');

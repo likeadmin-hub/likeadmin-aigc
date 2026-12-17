@@ -34,5 +34,11 @@
     "name": "创作记录",
     "api_path": "app.aigc_word.manage/lists",
     "api_method": "GET"
+  },
+  {
+    "permission_key": "aigc_word:manage:remove",
+    "name": "删除模板",
+    "api_path": "app.aigc_word.manage/remove",
+    "api_method": "POST"
   }
 ]

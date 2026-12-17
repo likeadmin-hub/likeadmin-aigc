@@ -34,5 +34,23 @@
     "name": "查看详情",
     "api_path": "app.aigc_ppt.manage/record",
     "api_method": "GET"
+  },
+  {
+    "permission_key": "aigc_ppt:manage:templates",
+    "name": "幻灯片模板",
+    "api_path": "app.aigc_ppt.manage/templates",
+    "api_method": "GET"
+  },
+  {
+    "permission_key": "aigc_ppt:manage:savetemplate",
+    "name": "保存模板",
+    "api_path": "app.aigc_ppt.manage/savetemplate",
+    "api_method": "POST"
+  },
+  {
+    "permission_key": "aigc_ppt:manage:templatestatus",
+    "name": "模板上下架与删除",
+    "api_path": "app.aigc_ppt.manage/templatestatus",
+    "api_method": "POST"
   }
 ]
