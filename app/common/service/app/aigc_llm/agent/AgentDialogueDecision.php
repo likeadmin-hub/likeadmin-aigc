@@ -240,6 +240,23 @@ TEXT;
             &&isset($facts['available']['presentation'])&&AgentPresentation::direct($prefs)) {
             $proposals['presentation']=AgentPresentation::proposalSchema($run,($prefs['_topic']['decision']??'')==='new');
         }
+        if ($proposals&&!$hasMaterials&&!$visibleDraft&&!$skill&&AgentPresentation::standaloneOrder($run,$prefs)) {
+            $menu=new TurnDecision([],policy:$policy,proposals:$proposals,requiresProposal:true);
+            $prompt=AgentPresentation::proposalInstructions(true);
+            if ($native) {
+                $tools=new DecisionTools(true);
+                $tools->register('prepare_presentation',$proposals['presentation']['description'],$proposals['presentation'],
+                    ['action'=>'proposal','tool'=>'presentation']);
+                $tools->register('ask_for_detail','仅在缺少必需信息或要求无法满足时向用户说明。',
+                    DecisionTools::object(['text'=>['type'=>'string']],['text']),['action'=>'clarify']);
+                $prompt.="\n内容方向明确时调用 prepare_presentation。只有缺少必需信息时才调用 ask_for_detail。";
+            } else {
+                $tools=null;
+                $prompt.="\n只输出一个 JSON 对象。资料足够时使用 action=proposal、tool=presentation，按以下字段准备文稿，缺少必需信息时使用 action=clarify 和 text。".AgentStore::encode($proposals['presentation']);
+            }
+            if ($tenantPrompt!=='') $prompt.="\n租户要求：".$tenantPrompt;
+            return new self($menu,self::authoringInstructions($prefs,$prompt),$tools,$input);
+        }
         if ($general) $handoffs[]='specialist';
         if ($creative && $general && !$skill && !$policy->draftOnly && !$visibleDraft) {
             array_push($handoffs,...CreativeSkills::targets($prefs));

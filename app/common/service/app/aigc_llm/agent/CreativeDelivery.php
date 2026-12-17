@@ -75,6 +75,7 @@ final class CreativeDelivery
      * checklist. Explicit scope changes replace the relevant open targets. */
     public static function amend(array &$prefs,string $content,string $edit): void
     {
+        unset($prefs['_presentation_needs_input']);
         if (!AgentPilot::creative($prefs)) return;
         if (AgentPilot::orchestrated($prefs)) {
             $prefs['_deliverables']??=self::targets($content,true);
@@ -184,7 +185,7 @@ final class CreativeDelivery
     {
         if (!AgentPilot::creative($prefs)) return $delivery;
         $sequence=$prefs['_sequence']??[];
-        $waiting=$needsOriginal || ($sequence['state']??'')==='needs_input';
+        $waiting=$needsOriginal || ($sequence['state']??'')==='needs_input' || (!$studio && !empty($prefs['_presentation_needs_input']));
         $writing=$prefs['_delivered_writing']??[];
         $extended=AgentPilot::orchestrated($prefs);
         if (!$delivery && !$waiting && !$writing && !$studio

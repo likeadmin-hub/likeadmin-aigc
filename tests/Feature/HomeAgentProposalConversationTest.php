@@ -41,6 +41,13 @@ final class OfflineProposalTransport
         $prompt=$params['system_prompt'];
         $history=Store::encode($params['messages']);
         if ($n>=30) {
+            if ($n===39) throw new RuntimeException('A named direct brief should reach the studio without a routing call');
+            if (in_array($n,[30,31,40,41],true)) {
+                verifyFlow($tools===['prepare_presentation','ask_for_detail']&&$params['tool_choice']==='required',
+                    'standalone presentation allowed a text-only success on turn '.$n);
+                if ($n===40) return self::tool('ask_for_detail',['text'=>'要介绍哪个团队的工作流程？'],$tools);
+                if ($n===41) return ['content'=>'我会制作这份 PPT。','finish_reason'=>'stop'];
+            }
             $plan=['title'=>'新人入职培训','pages'=>4,'images'=>0,'approach'=>'从入职准备、团队分工到首周实践。'];
             if ($n===34) { $plan['pages']=8; $plan['images']=2; }
             if ($n===37) {
@@ -242,21 +249,35 @@ try {
         ['auto','请制作4页新人入职培训PPT，先让我看大纲。',false],
         ['auto','请制作4页新人入职培训PPT，先给报价。',false],
         ['auto','请直接制作一份共4页的新人培训PPT，包含封面，不生图。',true],
-        ['auto','请制作4页新人入职培训PPT。',false]] as $n=>[$mode,$text,$automatic]) {
+        ['auto','请制作4页新人入职培训PPT。',false],
+        ['auto','请制作4页《新人入职指南》PPT，包含封面、入职准备、团队协作和首周行动。面向新同事，采用简洁商务风格。不生成图片。',true],
+        ['ask','请制作4页团队培训PPT。',false],
+        ['auto','请制作4页团队培训PPT。',false]] as $n=>[$mode,$text,$automatic]) {
         OfflineProposalTransport::$index=$n;
         Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>$n===33?'':'openai_chat openai_responses anthropic_messages',
             'decision_version'=>18],'agent_engine');
         $input=['request_id'=>$prefix.$n,'session_id'=>0,'content'=>$text,'preferences'=>['mode'=>$mode]+$settings,
             'task_client'=>'pc-v2','presentation_client'=>'pc-v2'];
         if ($n===37) $input+=['creation_intent'=>['id'=>'slides'],'presentation_options'=>['pages'=>4]];
+        if ($n===39) $input['task_limit']=70;
+        if ($n===38) $walletBefore=Db::name('user')->where(['tenant_id'=>1,'id'=>1])->value('user_money');
         $submitted=Engine::submit(1,1,$input);
         $id=(int)$submitted['id'];
         verifyFlow(Engine::tick(1,$id)===1,'deck worker not claimed');
         $d=Engine::detail(1,1,$id);
+        if ($n===40||$n===41) {
+            verifyFlow(empty($d['presentation']['project_id']),'unexpected project on clarification or invalid reply');
+            if ($n===40) verifyFlow($d['task']['delivery']['phase']==='needs_input'&&$d['task']['state']==='waiting',
+                'clarification did not wait for input: '.Store::encode([$d['status'],$d['error'],$d['reply'],$d['task']['state'],$d['task']['delivery']['phase']??null]));
+            else verifyFlow($d['status']!=='success'&&!str_contains($d['reply'],'我会制作'),'accepted a bare promise as a delivered deck');
+            echo 'PASS '.($n===40?'clarification waits for input':'bare provider promise cannot complete a deck order').PHP_EOL;
+            continue;
+        }
         if ($n===38) {
             $links=Store::owner('event',1,1)->where(['run_id'=>$id,'event_type'=>'task.linked'])->count();
             verifyFlow(!$links&&empty($d['presentation']['project_id'])&&str_contains($d['reply'].$d['error'],'不足'),
                 'unfunded automatic deck should stop before enqueue: '.$d['reply'].' '.$d['error']);
+            Db::name('user')->where(['tenant_id'=>1,'id'=>1])->update(['user_money'=>$walletBefore]);
             echo "PASS insufficient test wallet leaves no submitted deck\n";
             continue;
         }
@@ -265,6 +286,11 @@ try {
         verifyFlow($saved['pages']===4&&$saved['images']===0,'did not respect the requested deck scope');
         $book=(int)$d['presentation']['project_id'];
         verifyFlow($automatic===($book>0),'unexpected confirmation count on turn '.$n);
+        if ($n===39) {
+            verifyFlow(!isset(OfflineProposalTransport::$calls[$n])&&$saved['title']==='新人入职指南','lost the explicit brief');
+            verifyFlow($d['task']['state']==='running'&&($d['task']['delivery']['phase']??null)!=='incomplete',
+                'a queued presentation must not be reported missing');
+        }
         $offer=AgentPresentation::dispatch(1,1,['agent_run_id'=>$id],false);
         if ($automatic) {
             verifyFlow(($offer['project_id']??0)===$book,'repeat estimate lost the queued document');

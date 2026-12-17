@@ -788,6 +788,11 @@ final class AgentExecutionService
     private static function decideDialogue(array $run,array $preferences,array $context,int $budget,array &$usage,?string &$handoff,?array $recovery=null): bool
     {
         $decision=self::dialogueMenu($run,$preferences,$context);
+        if ($recovery===null&&$decision->menu->requiresProposal&&($plan=AgentPresentation::namedBrief($run,$preferences))!==null) {
+            if (AgentGuidance::handoff($run,true)) return true;
+            $choice=$decision->menu->accept((object)(['action'=>'proposal','tool'=>'presentation']+$plan));
+            return self::commitDecision($run,$decision,$choice,'user_brief',true);
+        }
         try {
             $request=$decision->request($run,$context,$budget);
         } catch (AgentContextCapacityExceeded $e) {
@@ -864,6 +869,13 @@ final class AgentExecutionService
         [$run,$choice]=Db::transaction(static function()use($run,$choice,$decision,$source){
             AgentStore::event($run,'decision.selected',['action'=>$choice['action'],'target'=>$choice['tool']??$choice['target']??'']
                 +($source!==''?['source'=>$source]:[]));
+            if ($choice['action']==='clarify'&&$decision->menu->requiresProposal) {
+                $run=self::checkpoint($run);
+                $prefs=AgentStore::json($run['preferences']);
+                $prefs['_presentation_needs_input']=true;
+                $run['preferences']=AgentStore::encode($prefs);
+                AgentStore::update($run,['preferences'=>$run['preferences']]);
+            }
             AgentContinuity::record($run,$choice['goal']??[],$decision->input);
             unset($choice['goal']);
             return AgentSequenceService::sealChoice($run,$choice,$decision->menu->menu());

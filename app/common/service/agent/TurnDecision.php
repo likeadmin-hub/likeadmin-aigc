@@ -17,7 +17,8 @@ final class TurnDecision
         private array $followups = [], private bool $document = false, private bool $continuity = false,
         private string $revising = '', private ?string $userRequest = null, public readonly bool $documentReply = false,
         public readonly ?TurnPolicy $policy = null, public readonly bool $pairedPreview = false,
-        private readonly bool $explainSelections = false, public readonly array $proposals = [], public readonly int $preceding = 1) {}
+        private readonly bool $explainSelections = false, public readonly array $proposals = [], public readonly int $preceding = 1,
+        public readonly bool $requiresProposal = false) {}
 
     /**
      * Supporting evidence for an automatic action, never a grant on its own.
@@ -32,7 +33,7 @@ final class TurnDecision
 
     public function menu(): array
     {
-        $actions=['reply','clarify'];
+        $actions=$this->requiresProposal?['clarify']:['reply','clarify'];
         if ($this->offers) $actions[]='draft';
         if ($this->automatic&&$this->offers&&!$this->revising) $actions[]='create';
         if ($this->handoffs) $actions[]='handoff';

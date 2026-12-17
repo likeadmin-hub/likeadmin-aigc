@@ -199,6 +199,31 @@ final class AgentPresentation
         return !array_filter(TaskRequirements::gaps($prefs,'presentation'),static fn($item)=>$item['tool']!=='text');
     }
 
+    /** A fresh, single-deck order can only produce a proposal or a genuine clarification. */
+    public static function standaloneOrder(array $run,array $prefs): bool
+    {
+        $items=$prefs['_deliverables']??[];
+        if (empty($prefs['_ppt_continuous'])||empty($prefs['_requires_receipt'])
+            ||($prefs['_topic']['decision']??'')!=='new'||!empty($prefs['_sequence'])||!empty($prefs['_guided'])
+            ||!empty($prefs['_creative_project'])||!empty($prefs['_prior_plan'])||!empty($prefs['_ppt_options']['asset_ids'])
+            ||array_column($items,'tool')!==['presentation']||(int)$items[0]['count']!==1) return false;
+        [,$images,$noImages]=AgentTurn::deckConstraints($run['content']);
+        return self::orderedDeck($run['content'])&&CreativeAccess::canMakeDeck(AgentGuidance::accepted($run),$noImages||!$images);
+    }
+
+    /** The user supplied the title, page count and whole brief. The studio will author the deck. */
+    public static function namedBrief(array $run,array $prefs): ?array
+    {
+        $text=$run['content'];
+        [$pages,$images,$noImages]=AgentTurn::deckConstraints($text);
+        if (!$pages||($prefs['mode']??'ask')!=='auto'||!empty($prefs['_ppt_options']['review_plan'])
+            ||!preg_match('/^\s*(?:(?:请|帮我|给我|麻烦|直接|现在)\h*)*(?:制作|生成|做|设计|创建)\h*(?:一[份套个]\h*)?(?:共?\h*[\d一二三四五六七八九十两]+\h*页\h*的?\h*)?《([^《》\n]{1,48})》\h*的?\h*(?:PPTX?|幻灯片|演示文稿)(?:[，,。；;！!\s]|$)/iu',$text,$match)) return null;
+        // Leave unspecified artwork to the dialogue planner when the user asked for it.
+        if (!$noImages&&$images===null&&preg_match('/配图|插[画图]|图片|图像|生图|illustrat|\bimages?\b/iu',$text)) return null;
+        $plan=['title'=>trim($match[1]),'pages'=>$pages,'images'=>$noImages?0:($images??0),'approach'=>''];
+        return $plan['title']!==''&&self::automaticAllowed($run,$prefs,$plan)?$plan:null;
+    }
+
     private static function assertCoverage(array $prefs): void
     {
         if ($gaps=TaskRequirements::gaps($prefs,'presentation')) {
