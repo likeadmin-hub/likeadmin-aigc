@@ -283,7 +283,7 @@ TEXT;
             if ($document) $prompt.="\n".AgentDocument::instructions('text');
             if ($tenantPrompt!=='') $prompt.="\n租户要求：".$tenantPrompt;
             if ($native) return new self($menu,self::authoringInstructions($prefs,$prompt),
-                AgentDecisionFunctions::forTurn($menu,false,false,true,false,false),$input);
+                AgentDecisionFunctions::forTurn($menu,false,false,true,false,false,$prefs),$input);
             return new self($menu,self::authoringInstructions($prefs,$prompt)."\n只输出一个 JSON 动作对象。可用操作："
                 .AgentStore::encode($menu->modelMenu()),null,$input);
         }
@@ -336,7 +336,7 @@ TEXT;
             isset($work['items']) && !$active && !$readOnly && !$visibleDraft && !$skill);
         if ($native && $document && !$active && !$visibleDraft && !$partialHistory && !$hasMaterials
             && empty($prefs['_guided']) && empty($prefs['_work_request']) && !$policy?->pending
-            && WordTurn::ordersSelectedTemplate($prefs,$latest)) {
+            && !WordTurn::usesDeliveryContract($prefs) && WordTurn::ordersSelectedTemplate($prefs,$latest)) {
             $tools=AgentDecisionFunctions::wordDraft($prefs['_word_template']['fields']);
             $instructions="按选定模板起草用户要求的文件。".AgentDocument::instructions('text');
             if ($tenantPrompt!=='') $instructions.="\n租户要求：".$tenantPrompt;
@@ -348,7 +348,7 @@ TEXT;
             $atomic=($prefs['_decision_version']??0)>=7 && $pending;
             $disposition=!$creative && $atomic && $visibleDraft && !$readOnly && !$active && ($prefs['_decision_version']??0)>=8;
             $functions=$creative && $readOnly && !$handoffs ? new DecisionTools()
-                : AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition);
+                : AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition,$prefs);
             if ($creative) return new self($menu,CreativeBrief::direct($menu,$turn,$tenantPrompt,$facts,CreativeSkills::brief($skill,$prefs),!empty($prefs['_brief_intake'])),$functions,$input);
             if ($policy && ($prefs['_decision_version']??0)>=13) {
                 $prompt=AgentDecisionFunctions::turnInstructions($menu,$policy,$disposition,$turn,$tenantPrompt);

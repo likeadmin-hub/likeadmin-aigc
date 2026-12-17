@@ -6,6 +6,7 @@ use think\facade\{Db,Log};
 use NeuronAI\Agent\Agent;
 use NeuronAI\Chat\Messages\{UserMessage,AssistantMessage};
 use app\common\service\app\aigc_llm\AigcLlmService;
+use app\common\service\app\aigc_word\WordTurn;
 use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
@@ -153,9 +154,9 @@ final class AgentExecutionService
             CreativeProjectHistory::bindInputs($tenant,$user,$preferences,$workIds,$assets);
             if (!$assets && !$workIds) CreativeProjects::namedPresentation($tenant,$user,$preferences,$content);
             if (AgentWorkspaceScope::app()==='aigc_llm') {
-                $template=\app\common\service\app\aigc_word\WordTurn::bind($tenant,$user,$sessionId,$preferences['_turn']??[],array_column($assets,'file_id'));
+                $template=WordTurn::bind($tenant,$user,$sessionId,$preferences['_turn']??[],array_column($assets,'file_id'));
                 if ($template) $preferences['_word_template']=$template;
-                if (($preferences['_turn']['id']??'')==='document') $preferences['_word_draft']=true;
+                if (($preferences['_turn']['id']??'')==='document') $preferences['_word_draft']=WordTurn::DELIVERY_VERSION;
             }
             AgentPresentation::bindProjectImage($tenant,$user,$preferences,$content);
             if (!$assets) CreativeSkillBook::follow($tenant,$user,$sessionId,$preferences,$content);
@@ -834,7 +835,8 @@ final class AgentExecutionService
         $choice=AgentRuntime::decide(
             $decision->menu,
             $generate,
-            static function(string $text,bool $final)use($run): void {
+            static function(string $text,bool $final)use($run,$preferences): void {
+                if (WordTurn::usesDeliveryContract($preferences)) return;
                 self::checkpoint($run);
                 if (AgentGuidance::view($run)['guide_pending']??false) return;
                 AgentReplyService::publish($run,$text,$final);
@@ -847,6 +849,9 @@ final class AgentExecutionService
             $decision->functions
         );
         if ($choice===null) return true;
+        if (WordTurn::usesDeliveryContract($preferences) && in_array($choice['action'],['reply','clarify'],true)) {
+            $choice['text']=WordTurn::discussion($choice['text']);
+        }
         if ($choice['action']==='handoff') {
             if ($recovery!==null) return false; // A local recovery cannot start another billed model loop.
             AgentStore::event($run,'decision.selected',['action'=>'handoff','target'=>$choice['target']]);
@@ -1318,11 +1323,20 @@ final class AgentExecutionService
             &&AgentTurn::deckCard($preferences,$run['content']));
         $readOnly=!$floor&&!$visualAssets&&!$preview&&(AgentTopicService::state($run)['reader']??'')==='read_presentation';
         $expectWork=!$readOnly && !$policy?->readOnly && !$policy?->noTools && $handoff!=='history' && empty($sequence['active']);
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$preview,$explicitPreview,$focus,$advice,$readOnly,$expectWork,$requestCard){
+        $wordTurn=WordTurn::usesDeliveryContract($preferences);
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$preview,$explicitPreview,$focus,$advice,$readOnly,$expectWork,$requestCard,$wordTurn){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
             $currentPrefs=AgentStore::json($current['preferences']);
             $work=$expectWork?($currentPrefs['_work_request']??null):null;
+            $documentRound=$wordTurn && in_array('create_document',array_column(array_column($params['tools'],'function'),'name'),true);
+            if ($documentRound && !$work) {
+                $receipt=AgentRuntime::singleReceipt($params['messages'],'create_document');
+                if ($receipt && AgentArtifactService::savedDocument($current,$receipt)) return ['content'=>self::documentReply($receipt)];
+                $answer=AgentRuntime::singleReceipt($params['messages'],'answer_document_question');
+                if (isset($answer['text'])) return ['content'=>WordTurn::discussion($answer['text'])];
+                $params['tool_choice']='required';
+            }
             if ($work) {
                 // A read may inform another tool call. Only a persisted effect or an
                 // explicit intake question can end the work without a model call.
@@ -1378,7 +1392,7 @@ final class AgentExecutionService
             MarketNeuronProvider::fitContext($params['messages'],$params['system_prompt'],$params['tools'],$inputBudget);
             $text='';$last=0.;
             // A tool-capable round may end with a call, even after a long prose preamble.
-            $canStream=!$work && empty($params['tools']);
+            $canStream=!$work && !$wordTurn && empty($params['tools']);
             $listen=function(string $event,array $data)use($run,&$stageText,&$text,&$last,$canStream){
                 if (!$canStream || $event!=='delta' || !empty($data['reasoning'])) return;
                 $text.=(string)($data['delta']??'');
@@ -1413,7 +1427,7 @@ final class AgentExecutionService
             $usage[]=['consumption_id'=>$result['consumption_id']??0,'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
             AgentStore::event($run,'model.completed',['tool_names'=>array_values(array_map(static fn($call)=>(string)($call['function']['name']??''),(array)($result['tool_calls']??[])))]);
             AigcLlmMessage::where('id',$run['message_id'])->where('tenant_id',$run['tenant_id'])->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
-            if ($work && !$readOnly && empty($result['tool_calls'])) {
+            if (($documentRound || ($work && !$readOnly)) && empty($result['tool_calls'])) {
                 throw new \InvalidArgumentException('模型未返回本轮所需的工具操作，未完成制作。');
             }
             // Account for discarded replies before releasing the lease. Never execute obsolete tool calls.
@@ -1422,6 +1436,7 @@ final class AgentExecutionService
             // The shared transport may substitute reasoning when a tool turn has
             // no final text. Strip that fallback before persisting any snapshot.
             $result=MarketNeuronProvider::visibleResult($result);
+            if ($wordTurn && empty($result['tool_calls'])) WordTurn::discussion((string)($result['content']??''));
             $body=(string)($result['content']??'');
             if($text!==''&&str_starts_with($text,$body))$body=$text;
             elseif($text!==''&&!str_starts_with($body,$text))$body=AgentReplyService::append($text,$body);
@@ -1577,7 +1592,7 @@ final class AgentExecutionService
                 }),
             new AgentFunctionTool('create_document','按用户指定格式将完整正文导出为 TXT 或 Word 并保存为当前会话作品。纯文本文件必须传 format=txt。'
                 .AgentDocument::instructions('content'),
-                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文'),'format'=>AgentDocument::FORMAT_SCHEMA,'layout'=>WordLayout::SCHEMA]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
+                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文'),'format'=>AgentDocument::FORMAT_SCHEMA,'layout'=>WordTurn::layoutSchema($preferences)]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
                 AgentTopicService::assertResolved($run);
                 AgentSequenceService::assertTool(self::checkpoint($run),'document');
                 if (isset($p['writing'])) CreativeDelivery::record($run,$p['writing']);
@@ -1801,9 +1816,14 @@ final class AgentExecutionService
                 ."。读取资料后请调用相应创作工具。缺少决定性信息时调用 ask_for_detail。";
             if ($sourceRead) $instructions.="\n需要听取所选素材中的语音时，可先准备转写方案。转写回执会恢复原任务。";
         }
+        if ($wordTurn && !$work && in_array('create_document',array_map(static fn($tool)=>$tool->getName(),$tools),true)) {
+            $tools[]=new AgentFunctionTool('answer_document_question',WordTurn::DISCUSSION,
+                $object(['text'=>$string('咨询答复或需要补充的信息')],['text']),
+                static fn(array $p)=>['text'=>WordTurn::discussion($p['text'])]);
+        }
         $rows=[];$attachments=self::conversationAttachments($run);
         $instructions.=CreativeEstimate::guidance($preferences);
-        $instructions.=\app\common\service\app\aigc_word\WordTurn::instructions($preferences);
+        $instructions.=WordTurn::instructions($preferences);
         if (isset($preferences['_word_template'])) {
             $context['continuity']['word_template']=$preferences['_word_template'];
         }

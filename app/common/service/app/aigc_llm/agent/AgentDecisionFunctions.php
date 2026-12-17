@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\service\agent\{DecisionTools, TurnDecision, TurnPolicy};
+use app\common\service\app\aigc_word\WordTurn;
 
 /** Build the wire contract from the SAME filtered offers the executor uses. */
 final class AgentDecisionFunctions
@@ -33,12 +34,13 @@ final class AgentDecisionFunctions
     }
 
     public static function forTurn(TurnDecision $decision, bool $revising, bool $pending, bool $cited=false,
-        bool $atomicReplacement=false, bool $disposition=false): DecisionTools
+        bool $atomicReplacement=false, bool $disposition=false, array $documentPrefs=[]): DecisionTools
     {
         $menu = $decision->modelMenu();
         $review=$decision->policy?->reviewTool();
         $review=$review!==null && isset(((array)$menu['drafts'])[$review]) && !$revising && !$pending ? $review : null;
-        $tools = new DecisionTools($disposition || $decision->requiresProposal);
+        $word=WordTurn::usesDeliveryContract($documentPrefs) && in_array('document',$menu['actions'],true);
+        $tools = new DecisionTools($disposition || $decision->requiresProposal || $word);
         $text = ['type'=>'string'];
         $goal = DecisionTools::object([
             'set'=>['type'=>'object','additionalProperties'=>$text],
@@ -87,7 +89,7 @@ final class AgentDecisionFunctions
                     +['description'=>'仅当用户还要一份待确认方案时填写。选且只选一个工具字段填入完整参数，summary 说明具体方案。与 then 互斥。'];
             }
             $tools->register('save_document','用户要求可下载的 TXT 或 Word 文档时保存，TXT 必须传 format=txt。text 只含完整正文。',
-                DecisionTools::object(['title'=>$text,'text'=>$text,'format'=>AgentDocument::FORMAT_SCHEMA,'layout'=>WordLayout::SCHEMA,'goal'=>$goal]+$future+$reply, ['title','text',...$requiredWriting]),
+                DecisionTools::object(['title'=>$text,'text'=>$text,'format'=>AgentDocument::FORMAT_SCHEMA,'layout'=>WordTurn::layoutSchema($documentPrefs),'goal'=>$goal]+$future+$reply, ['title','text',...$requiredWriting]),
                 ['action'=>'document']);
         }
         foreach ($menu['drafts'] as $code=>$offer) {
@@ -143,6 +145,10 @@ final class AgentDecisionFunctions
         if ($decision->requiresProposal) {
             $tools->register('ask_for_detail','只在缺少必需素材、要求无法满足或需明确关键信息时向用户说明。',
                 DecisionTools::object(['text'=>$text],['text']),['action'=>'clarify']);
+        }
+        if ($word && !$decision->requiresProposal) {
+            $tools->register('answer_document_question',WordTurn::DISCUSSION,
+                DecisionTools::object(['text'=>$text],['text']),['action'=>'reply']);
         }
         if ($menu['handoffs']) {
             $tools->register('delegate',self::delegation($decision),

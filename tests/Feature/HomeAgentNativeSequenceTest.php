@@ -110,8 +110,9 @@ try {
         $intent=['creation_intent'=>['id'=>'document','word_template'=>'holiday-v1']];
         $wordRun=submitTurn($request,0,$intent);
         ScriptedTurn::$next[]=static function($run,$params) {
-            demand(nativeNames($params)===['save_document'] && $params['tool_choice']==='required','explicit template order allowed a text-only reply');
-            $schema=$params['tools'][0]['function']['parameters'];
+            $names=nativeNames($params);
+            demand(in_array('save_document',$names,true) && $params['tool_choice']==='required','template order allowed a text-only reply');
+            $schema=$params['tools'][array_search('save_document',$names,true)]['function']['parameters'];
             $props=(array)$schema['properties'];
             $fields=((array)$props['layout']['properties'])['fields']['required'];
             $values=array_fill_keys($fields,'');
@@ -127,11 +128,43 @@ try {
         demand($data['format']==='docx' && $data['word_template']['values']['放假时间']==='' && $data['file_id'],'missing facts or file identity');
         foreach (['这个放假通知怎么写？','如果要做一份放假通知，需要什么资料？','先别生成，只解释放假通知'] as $query) {
             $id=submitTurn($query,0,$intent);
-            ScriptedTurn::$next[]=['content'=>'可以先了解模板的填写位置。','finish_reason'=>'stop'];
+            ScriptedTurn::$next[]=static function($run,$params) {
+                $answer='可以先了解模板的填写位置。';
+                return in_array('answer_document_question',nativeNames($params),true)
+                    ?callTurn('answer_document_question',['text'=>$answer]):['content'=>$answer,'finish_reason'=>'stop'];
+            };
             workTurn($id,'success');
             demand(S::owner('artifact',1,1)->where('run_id',$id)->count()===0,'template consultation created a file');
         }
-        echo "PASS selected template produces one editable DOCX with missing facts; consultations remain text-only\n";
+        // Resume a thread with a focused artifact through the multi-round reader, as happens
+        // after a longer exchange. The contract does not depend on the wording or template name.
+        $continueWord=static function(string $text)use($done,$wordRun): int {
+            $id=submitTurn($text,(int)$done['session_id'],['creation_intent'=>['id'=>'document']]);
+            $prefs=S::json(S::run(1,1,$id)['preferences']);
+            $prefs['_topic']=['version'=>1,'decision'=>'continue','root_run_id'=>$wordRun];
+            S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+            return $id;
+        };
+        foreach (['重新给我创建一个','没看到文件啊','Send the editable copy again.'] as $i=>$followup) {
+            $id=$continueWord($followup);
+            ScriptedTurn::$next[]=static function($run,$params)use($i) {
+                demand($params['tool_choice']==='required' && in_array('create_document',nativeNames($params),true),'reader allowed prose to finish a Word turn');
+                $patch=$i===0?['落款单位'=>'行政部']:(object)[];
+                return callTurn('create_document',['payload'=>['title'=>'放假安排','content'=>'见模板正文','layout'=>['fields'=>$patch]]]);
+            };
+            $view=workTurn($id,'success');
+            $file=S::owner('artifact',1,1)->where(['run_id'=>$id,'kind'=>'document'])->find();
+            demand($file && S::json($file['data'])['file_id']!==$data['file_id']
+                && in_array((int)$file['id'],$view['stages'][0]['artifact_ids'],true),'new reply missing its own file card');
+            $body=end(WordSink::$texts);
+            demand(str_contains($body,'行政部') && str_contains($body,'现将元旦假期安排通知如下'),'lost prior fields on re-export');
+        }
+        $id=$continueWord('请把这一版留给我');
+        $claim='已重新创建 Word 文档《通知.docx》。';
+        ScriptedTurn::$next[]=['content'=>$claim,'finish_reason'=>'stop'];
+        $failed=workTurn($id,'failed');
+        demand(!str_contains($failed['reply'],$claim) && !S::owner('artifact',1,1)->where('run_id',$id)->count(),'prose became an attachment');
+        echo "PASS first draft, consultations and three follow-ups with new receipt-backed cards; ignored tool choice rejected\n";
         if (in_array('--word-draft',$argv,true)) return;
         WordSink::$texts=[];
         ScriptedTurn::$calls=[];
