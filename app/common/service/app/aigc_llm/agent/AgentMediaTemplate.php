@@ -5,6 +5,7 @@ namespace app\common\service\app\aigc_llm\agent;
 use app\common\service\app\AppCaseService;
 use app\common\service\open_platform\OpenAssets;
 use app\common\service\storage\StorageConfigService;
+use app\common\service\WorkspaceAssetService;
 use InvalidArgumentException;
 
 final class AgentMediaTemplate
@@ -41,7 +42,7 @@ final class AgentMediaTemplate
     private static function published(int $tenant,string $kind,int $id,int $revision): array
     {
         $row=AppCaseService::detail($tenant, 'aigc_'.$kind, $id);
-        if ((int)$row['status'] !== 1 || $row['media_type'] !== $kind || ($revision && $revision !== (int)$row['update_time'])) {
+        if ((int)$row['status'] !== 1 || $row['media_type'] !== $kind || ($revision && $revision !== $row['generation_revision'])) {
             throw new InvalidArgumentException('模板已更新或下架，请重新选择');
         }
         return $row['generation_request'];
@@ -66,6 +67,9 @@ final class AgentMediaTemplate
             $asset['storage_scope']=$config['scope'];
             $asset['storage_engine']=is_file(public_path().ltrim($asset['uri'],'/')) ? 'local' : $config['default'];
             if ($asset['storage_engine']!=='local') $asset['storage_domain']=StorageConfigService::getStorageDomain($config);
+        }
+        if (!WorkspaceAssetService::isFileVisible($tenant,$user,$asset)) {
+            throw new InvalidArgumentException('模板原始素材不可用，请替换后再发送');
         }
         return OpenAssets::registerReference($tenant,$user,$key,$asset);
     }

@@ -299,6 +299,8 @@ class AppCaseService
     private static function formatRow(array $row): array
     {
         $row = CaseGenerationService::present($row);
+        $updated = $row['update_time'] ?? 0;
+        $row['generation_revision'] = is_numeric($updated) ? (int)$updated : (int)strtotime((string)$updated);
         $cover = (string)($row['cover_uri'] ?? '');
         $media = (string)($row['media_uri'] ?? '');
         $config = (array)($row['config_json'] ?? []);
