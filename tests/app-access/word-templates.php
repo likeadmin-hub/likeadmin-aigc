@@ -9,6 +9,9 @@ foreach (['system_menu','system_role_menu','aigc_llm_agent_artifact'] as $table)
     if (!preg_match('~^CREATE TABLE(?: IF NOT EXISTS)? `la_'.$table.'`\s*\(.*?^\)\s*ENGINE\s*=\s*InnoDB\b[^;]*;~msi',$schema,$match)) throw new RuntimeException('missing '.$table);
     $pdo->exec($match[0]);
 }
+// Upgraded sites can still have the retired per-user template archive.
+$pdo->exec("CREATE TABLE la_aigc_ppt_template (id BIGINT PRIMARY KEY,tenant_id INT,user_id INT,definition TEXT)");
+$pdo->exec("INSERT INTO la_aigc_ppt_template VALUES(1,9101,7,'archived')");
 $upgrade = file_get_contents(root_path().'upgrade/20261218_aigc_word.sql');
 $pdo->exec($upgrade);
 $pdo->exec(file_get_contents(root_path().'upgrade/20261218_tenant_document_templates.sql'));
@@ -64,6 +67,7 @@ Templates::status(9101,$custom['key'],'deleted');
 check(count(Templates::catalogue(9101,true))===2 && Templates::one(9101,$custom['key'],true)['revision']===2,'delete Word only from tenant catalogue');
 $pdo->exec(file_get_contents(root_path().'upgrade/20261218_tenant_document_templates.sql'));
 check(count(Templates::catalogue(9101))===1,'upgrade does not resurrect deleted builtin');
+check(Db::name('aigc_ppt_template')->where('id',1)->value('definition')==='archived','legacy private PPT archive preserved');
 $slides=SlideTemplates::catalogue(9101);
 check(count($slides)===4 && $slides[0]['key']==='profile@1','four PPT defaults');
 SlideTemplates::change(9101,['id'=>'profile','revision'=>1,'name'=>'本公司介绍','style'=>'paper','fields'=>['0:1'=>'本公司的资料']]);

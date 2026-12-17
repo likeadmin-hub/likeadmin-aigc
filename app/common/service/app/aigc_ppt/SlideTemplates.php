@@ -16,7 +16,7 @@ final class SlideTemplates
             $items[$style]=['id'=>$style,'key'=>$style.'@1','name'=>$name,'style'=>$style,
                 'revision'=>1,'builtin'=>true,'state'=>'published','fields'=>[]];
         }
-        foreach (Db::name('aigc_ppt_template')->where('tenant_id',$tenant)->order('id')->select() as $row) {
+        foreach (Db::name('aigc_ppt_studio_template')->where('tenant_id',$tenant)->order('id')->select() as $row) {
             $id=$row['template_id'];
             $items[$id]=['id'=>$id,'key'=>$id.'@'.$row['revision'],'name'=>$row['name'],'style'=>$row['style'],
                 'revision'=>(int)$row['revision'],'builtin'=>false,'state'=>$row['state'],
@@ -64,7 +64,7 @@ final class SlideTemplates
             if (strlen($encoded)>60000) throw new InvalidArgumentException('模板文字过长');
             $values=['name'=>$name,'style'=>$style,'fields'=>$encoded,
                 'state'=>$state,'revision'=>1+($current['revision']??0)];
-            Db::name('aigc_ppt_template')->duplicate($values)->insert(['tenant_id'=>$tenant,'template_id'=>$id?:'custom-'.bin2hex(random_bytes(10))]+$values);
+            Db::name('aigc_ppt_studio_template')->duplicate($values)->insert(['tenant_id'=>$tenant,'template_id'=>$id?:'custom-'.bin2hex(random_bytes(10))]+$values);
         });
     }
 

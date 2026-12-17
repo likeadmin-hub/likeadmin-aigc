@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS `la_aigc_word_template_setting` (
   PRIMARY KEY (tenant_id,family)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS `la_aigc_ppt_template` (
+CREATE TABLE IF NOT EXISTS `la_aigc_ppt_studio_template` (
   id bigint unsigned NOT NULL AUTO_INCREMENT,
   tenant_id int unsigned NOT NULL,
   template_id varchar(40) NOT NULL,
