@@ -67,8 +67,8 @@ final class CreativeEstimate
 
     public static function guidance(array $prefs): string
     {
-        if (empty($prefs['_sample_prices'])||!empty($prefs['_sequence'])||!empty($prefs['_guided'])) return '';
-        return "\n当前模型的单项制作费示例（算力，视频 duration 单位为秒）".AgentStore::encode($prefs['_sample_prices'])
-            .'。系统会另列明细。对话本身可能已经产生费用。你看不到最终扣款，不能声称“没有扣费”或整轮免费，只能说明未提交媒体制作。比较方向时说明分别需要多少张图、多少条视频，复用主视觉还是另做。只按示例估算，未列出的项目费用未知，文字费用另计。fixed=false 表示无法承诺最高费用。示例不能授权或触发生产，正式报价以制作方案为准。';
+        $display="\n平台费用由需要用户确认的操作卡展示。对话正文不列平台报价、扣费或结算明细。用户资料中的商品价格和业务预算照常用于创作。";
+        if (empty($prefs['_sample_prices']) || !empty($prefs['_sequence']) || !empty($prefs['_guided'])) return $display;
+        return $display.'比较创作方向时，说明分别需要哪些成品、素材能否复用。';
     }
 }

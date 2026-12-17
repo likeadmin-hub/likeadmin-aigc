@@ -1662,7 +1662,7 @@ final class AgentExecutionService
             if ($policy->noTools) $tools=[];
         }
         $rows=[];$attachments=self::conversationAttachments($run);
-        if ($creative && !$readOnly) $instructions.=CreativeEstimate::guidance($preferences);
+        $instructions.=CreativeEstimate::guidance($preferences);
         $history=$context['recent'];
         foreach($history as $item){
             $text=(string)$item['content'];$assets=$attachments[$item['id']]??[];

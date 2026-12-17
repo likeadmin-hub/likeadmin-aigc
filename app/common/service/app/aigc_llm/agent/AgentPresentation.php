@@ -936,7 +936,7 @@ final class AgentPresentation
                 $payload['creation_limit']=CreativeBudget::remaining($current,$prefs);
             }
             if (!$create) return Projects::quote($t,$u,$payload);
-            $result=Projects::create($t,$u,$payload+['quote_id'=>$input['quote_id']]);
+            $result=Projects::create($t,$u,$payload+['quote_id'=>$input['quote_id']],$current['content']);
             Db::name(Projects::BOOK)->where(Projects::owner($t,$u)+['id'=>$result['id'],'request_key'=>$plan['key']])->update(['title'=>$plan['title']]);
             if (($prefs['_task_mode']??'')==='observe'||AgentPilot::active($prefs))
                 AgentStore::event($current,'task.linked',['kind'=>'presentation','artifact_id'=>(int)$result['id'],

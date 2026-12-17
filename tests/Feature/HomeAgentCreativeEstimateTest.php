@@ -44,8 +44,8 @@ try {
     }
     $decision=AgentDialogueDecision::create($run,$prefs,'',false);
     $wire=$decision->request($run,['recent'=>[['role'=>'user','content'=>$text]],'tasks'=>[]],100000);
-    checkExample(str_contains($wire['system_prompt'],S::encode($examples)),'no pricing context');
-    checkExample(!CreativeEstimate::guidance(['_guided'=>true]+$prefs),'stale assumptions after correction');
+    checkExample(!str_contains($wire['system_prompt'],S::encode($examples))&&str_contains($wire['system_prompt'],'平台费用由需要用户确认的操作卡展示'),'keep platform prices in the confirmation UI');
+    checkExample(CreativeEstimate::guidance(['_guided'=>true]+$prefs)===CreativeEstimate::guidance([]),'no stale price examples after correction');
     S::table('run')->where('id',$id)->update(['status'=>'success','reply'=>'两个方向均未制作']);
     $detail=Engine::detail(1,1,$id);
     checkExample($detail['sample_prices']===$examples&&empty($detail['steps'])&&empty($detail['approval_hash']),'preview is not a pending order');

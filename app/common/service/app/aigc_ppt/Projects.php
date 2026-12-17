@@ -62,7 +62,7 @@ final class Projects
             'run_id'=>(int)$b['active_run'],'state'=>$r['state']??'done','error'=>$r['error']??'','events'=>$r['events']??[],
             'creative'=>isset($c['design'])?array_intersect_key($c['design'],array_flip(['concepts','choice','direction'])):null,
             'audits'=>$c['audits']??[],'planned_pages'=>count($c['plan']??[]),
-            'chat'=>$c['chat']??[],'question'=>$c['question']??null,'plan'=>$c['plan']??[],'warnings'=>$c['warnings']??[],
+            'chat'=>PptAgent::displayChat($b,$c['chat']??[]),'question'=>$c['question']??null,'plan'=>$c['plan']??[],'warnings'=>$c['warnings']??[],
             'proposal'=>$c['proposal']??null,'retryable'=>($c['resume']??'')!=='proposal'&&empty($c['uncertain'])&&in_array($r['state']??'',['failed','canceled','paused'],true),'pages'=>$r['policy']['pages']??0,'images'=>$r['policy']['images']??0];
     }
     public static function detail(int $t,int $u,int $id): array
@@ -297,7 +297,7 @@ final class Projects
             'limit'=>$p['max_user_points'],'creative_retry'=>$p['creative_retry'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
     }
 
-    public static function create(int $t,int $u,array $p): array
+    public static function create(int $t,int $u,array $p,?string $agentRequest=null): array
     {
         $owner=self::owner($t,$u);
         $where=$owner+['request_key'=>self::key($p['request_key']??null)];
@@ -312,6 +312,7 @@ final class Projects
         if (count($ids)>8) throw new InvalidArgumentException('最多上传八份资料');
         Assets::owned($t,$u,$ids);
         $brief=['prompt'=>$prompt,'asset_ids'=>$ids,'style'=>Deck::text($p['style']??'',800),'language'=>Deck::text($p['language']??'zh-CN',30),'review_plan'=>!empty($p['review_plan'])];
+        if ($agentRequest!==null) $brief['user_request']=$agentRequest;
         $import=isset($p['document']);
         if (!$import&&!$prompt&&!$ids) throw new InvalidArgumentException('请描述主题或上传资料');
         if (isset($p['action'])) throw new InvalidArgumentException('请求用途无效');
