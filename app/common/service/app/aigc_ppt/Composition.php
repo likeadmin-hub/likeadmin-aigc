@@ -7,6 +7,7 @@ use InvalidArgumentException;
 /** A scene is a fresh arrangement of references, never executable model output. */
 final class Composition
 {
+    public const MIN_BODY_SIZE=18;
     public const RULES=<<<'TEXT'
 你是一位同时擅长字体、信息可视化和艺术指导的演示设计师。独立设计两种可以交付的整页构图。先看内容的关系，再决定视觉重心、阅读路径、比例和留白。两稿要有不同的空间逻辑和视觉主角。结合受众、风格与相邻页，避免仅改色、对调左右、复制上页。不要照抄原画面。
 以一个强焦点带动整页，可让核心文案、主图、数据或有意义的几何图解成为主角。通过标题与细节的尺度反差、对齐与疏密组织信息。允许非对称、出血、反白和张力。留白要服务焦点，避免整片无主空区。不要为每条文案套底框、序号圆点、色条或图标，避免等分卡片墙、空容器、通用页眉、信息无关的装饰和假数据。节点必须有对应内容，只有标题和一句话的页面不要延续上一页的时间轴。不要复制同一种仪表盘。用原生图形表达内容关系，拒绝用无含义的矩形拼图。
@@ -65,7 +66,7 @@ TEXT;
             $anchors[]=[$x+$w/2,$y+$h/2];
             if ($o['kind']!=='text') continue;
             $sizes[]=$size=$o['fontSize']??28;
-            if ($size<18) ++$small;
+            if ($size<self::MIN_BODY_SIZE) ++$small;
             foreach ($shapes as $n=>[$a,$b,$c,$d]) {
                 if ($x>=$a-2&&$x+$w<=$a+$c+2&&$y>=$b-2&&$y+$h<=$b+$d+2) $enclosures[$n]=true;
             }

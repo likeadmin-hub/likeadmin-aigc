@@ -88,7 +88,7 @@ final class PresentationProgress
             'total'=>$total,'completed'=>$written,'timeline'=>count($timeline)>64?array_merge(array_slice($timeline,0,8),array_slice($timeline,-56)):$timeline,'uncertain'=>!empty($ctx['uncertain'])||!empty($ctx['reconcile']['pending']),
             'applied_commands'=>array_keys(array_filter($ctx['applied_copy']??[],static fn($page)=>$page<=$written)),
             'guide_from'=>WorkPlan::fromPage(['state'=>$phase,'policy'=>$policy,'context'=>$ctx]),
-            'quality'=>['measured'=>!empty($q['measured']),'auto_review'=>$audit,'reviewed'=>$reviewed,
+            'quality'=>['measured'=>!empty($q['measured']),'review_pending'=>StudioCheck::reviewPending($q,$audit),'auto_review'=>$audit,'reviewed'=>$reviewed,
                 'review_pages'=>array_values($proof),'unreviewed'=>$unreviewed,'deferred_pages'=>array_values($deferred),
                 'pending_verification'=>array_values($pending),'issue_pages'=>array_values($issuesByPage),
                 'interrupted'=>$missed,'unfinished'=>$unfinished,

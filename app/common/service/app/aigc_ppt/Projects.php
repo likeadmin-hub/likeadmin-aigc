@@ -41,6 +41,7 @@ final class Projects
         }
         if (!empty($c['reconcile']['pending'])&&in_array($r['state'],self::ACTIVE,true)) $activity='reconciling';
         $quality=($c['quality']['revision']??-1)==$b['revision']?$c['quality']:null;
+        if ($quality) $quality['review_pending']=StudioCheck::reviewPending($quality,!empty($r['policy']['auto_review']));
         $page=match($r['state']??'') {
             'compose'=>PptPlanner::page($c),
             'reflow','jury','illustrate'=>array_search($r['state']==='illustrate'?($c['slots'][0]['slide_id']??''):($c['reflow'][0]??''),array_column($b['document']['slides'],'slide_id'),true),
@@ -621,6 +622,9 @@ final class Projects
                         throw new InvalidArgumentException('任务状态已经改变，请刷新');
                     }
                     StudioCheck::finishReview($b,$ctx);
+                    self::advance($b,$r,'done',$ctx);
+                } elseif ($action==='layout_review'&&$state==='done') {
+                    StudioCheck::reviewLayout($b,$ctx,$p,!empty($r['policy']['auto_review']));
                     self::advance($b,$r,'done',$ctx);
                 } elseif ($action==='layout_check'&&$state==='done') {
                     StudioCheck::measure($b,$ctx,$p);

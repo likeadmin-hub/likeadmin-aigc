@@ -12,20 +12,27 @@ final class StudioCheck
         return empty($o['locked'])&&empty($o['manual_fields'])&&empty($o['rotation'])&&empty($o['group']);
     }
 
-    /** Use free space immediately below a small heading, without moving neighbouring objects. */
-    private static function emphasize(array $slide,int $index,array &$o): void
+    /** Enlarge type within its own column and backing surface. */
+    private static function enlargeText(array $slide,int $index,array &$o,array $signals): void
     {
-        if (($o['name']??'')!=='heading'||($o['fontSize']??28)>=38||
-            !in_array('主次文字都偏小',Composition::signals($slide),true)) return;
         [$x,$y,$w,$h]=$o['box'];
-        $target=min(44,(int)floor(($o['fontSize']??28)*1.3));
-        if ($target<38) return;
-        $limit=min(720-$y,$h+24);
+        $size=$o['fontSize']??28;
+        if (($o['name']??'')==='heading'&&$size<38&&in_array('主次文字都偏小',$signals,true)) {
+            $minimum=38;
+            $target=min(44,(int)floor($size*1.3));
+            $limit=$h+24;
+        } elseif ($size<Composition::MIN_BODY_SIZE&&in_array('多处正文过小',$signals,true)) {
+            $minimum=Composition::MIN_BODY_SIZE;
+            $target=24;
+            $limit=max($h,ArtDirection::textExtent($o['text'],$target,max(1,(int)$w))['height']+4);
+        } else return;
+        if ($target<$minimum) return;
+        $limit=min(720-$y,$limit);
         foreach ($slide['objects'] as $j=>$other) {
             if ($j===$index) continue;
             [$a,$b,$c,$d]=$other['box'];
             if ($a+$c<=$x||$a>=$x+$w||$b+$d<=$y+$h) continue;
-            // A panel behind the entire title is its surface. Only its bottom edge limits growth.
+            // A panel behind the text bounds the available height.
             if ($j<$index&&$other['kind']==='shape'&&!isset($other['points'])&&($other['geometry']??'rect')==='rect'&&
                 ($other['name']??'')!=='配图'&&$a<=$x&&$b<=$y&&$a+$c>=$x+$w&&$b+$d>=$y+$h) {
                 $limit=min($limit,$b+$d-$y-8);
@@ -38,7 +45,7 @@ final class StudioCheck
         $trial['fontSize']=$target;
         $trial['box'][3]=max($h,$limit);
         ArtDirection::fitText($trial);
-        if ($trial['fontSize']<38) return;
+        if ($trial['fontSize']<$minimum) return;
         $candidate=$slide;
         $candidate['objects'][$index]=$trial;
         if (!array_diff(ArtDirection::inspect($candidate),ArtDirection::inspect($slide))) $o=$trial;
@@ -48,6 +55,8 @@ final class StudioCheck
     public static function repair(array &$slide,array $rules=[]): int
     {
         $count=0;
+        $original=$slide;
+        $signals=null;
         foreach ($slide['objects'] as $i=>$o) {
             if (!self::editable($o)) continue;
             if ($o['kind']==='table'&&ArtDirection::contrast('#f2f5fa',$o['color']??'#172021')<3) {
@@ -56,11 +65,15 @@ final class StudioCheck
             }
             if ($o['kind']!=='text') continue;
             $before=$o;
-            if (($o['fontSize']??28)>14) {
+            if (empty($rules['fixed_size'])&&($o['fontSize']??28)>14) {
                 ArtDirection::fitText($o);
                 if (($before['fontSize']??28)===$o['fontSize']&&!isset($before['fontSize'])) unset($o['fontSize']);
             }
-            if (empty($rules['fixed_size'])) self::emphasize($slide,$i,$o);
+            $size=$o['fontSize']??28;
+            if (empty($rules['fixed_size'])&&($size<Composition::MIN_BODY_SIZE||(($o['name']??'')==='heading'&&$size<38))) {
+                $signals??=Composition::signals($original);
+                self::enlargeText($slide,$i,$o,$signals);
+            }
             $surface=ArtDirection::surfaceAt($slide,$i);
             $minimum=!empty($rules['intent'])&&($o['fontSize']??28)<38?4.5:3;
             if (ArtDirection::contrast($surface,$o['color']??'#172021')<$minimum) {
@@ -179,7 +192,44 @@ final class StudioCheck
         Projects::write($book,$next,'layout_check');
     }
 
-    /** One bounded browser pass for the exact finished generation. Never accept a replacement document. */
+    public static function reviewPending(array $q,bool $visualReview=false): bool
+    {
+        $metrics=$q['benchmark']??[];
+        return !empty($q['slides']) && empty($q['layout_reviewed']) &&
+            (!empty($q['issues']) || !empty($q['unresolved']) || !empty($q['review_interrupted']) ||
+            !empty($metrics['overflow']) || !empty($metrics['deferred']) ||
+            ($visualReview && (int)($metrics['reviewed']??0)<count($q['slides'])));
+    }
+
+    /** Revisit only reported pages from this generation. An unchanged candidate never creates a revision. */
+    public static function reviewLayout(array &$book,array &$ctx,array $p,bool $visualReview): void
+    {
+        $q=$ctx['quality']??[];
+        if (!self::reviewPending($q,$visualReview) || (int)$q['revision']!==(int)$book['revision'] ||
+            (int)($p['base_revision']??-1)!==(int)$book['revision']) throw new InvalidArgumentException('版本冲突，请刷新');
+        $doc=$book['document'];
+        $affected=array_merge(array_column($q['issues']??[],'page'),$q['unresolved']??[],$q['benchmark']['risk_pages']??[]);
+        $improved=0;
+        foreach ($doc['slides'] as $index=>$slide) {
+            $id=$slide['slide_id'];
+            if (($affected&&!in_array($index+1,$affected,true)) || !in_array($id,$q['slides'],true)) continue;
+            $rules=$ctx['page_constraints'][$id]??$ctx['constraints']??[];
+            $before=DesignReview::signals($slide,$rules);
+            if (!$before) continue;
+            $changes=DesignReview::style($slide,$rules)+self::repair($slide,$rules);
+            $after=DesignReview::signals($slide,$rules);
+            if (!$changes || count($after)>=count($before) || array_diff($after,$before)) continue;
+            $doc['slides'][$index]=$slide;
+            $improved+=$changes;
+        }
+        if ($improved) self::save($book,$doc);
+        $q['repaired']=($q['repaired']??0)+$improved;
+        $q['layout_reviewed']=true;
+        $q['measured']=false;
+        self::updateQuality($book,$ctx,$q);
+    }
+
+    /** Accept measurements for this revision only. New clients remeasure each saved adjustment. */
     public static function measure(array &$book,array &$ctx,array $p): void
     {
         $q=$ctx['quality']??[];
@@ -195,6 +245,10 @@ final class StudioCheck
             $pending[$id]=$size;
         }
         $doc=$book['document'];
+        $q['unresolved']=[];
+        $fits=0;
+        $passes=(int)($q['fit_passes']??0);
+        $verifyChanges=($p['verify_changes']??false)===true;
         foreach ($doc['slides'] as $i=>$s) {
             if (!in_array($s['slide_id'],$q['slides'],true)) continue;
             foreach ($s['objects'] as $j=>$o) {
@@ -203,22 +257,32 @@ final class StudioCheck
                 $size=$pending[$id];unset($pending[$id]);
                 if (!in_array($o['kind'],['text','table','chart'],true)) throw new InvalidArgumentException('无效格式');
                 $old=$o['fontSize']??match($o['kind']) {'text'=>28,'table'=>20,'chart'=>18};
-                if (!$size||!self::editable($o)||$size<ceil($old*.7)) {
+                if ($size>=$old) throw new InvalidArgumentException('无效格式');
+                $rules=$ctx['page_constraints'][$s['slide_id']]??$ctx['constraints']??[];
+                if (!$size||!self::editable($o)||!empty($rules['fixed_size'])||$size<ceil($old*.7)||$passes>=1) {
                     $q['unresolved'][]=$i+1;
                     continue;
                 }
-                if ($size>=$old) throw new InvalidArgumentException('无效格式');
                 $doc['slides'][$i]['objects'][$j]['fontSize']=$size;
-                ++$q['fitted'];
+                ++$fits;
             }
         }
         if ($pending) throw new InvalidArgumentException('无效格式');
-        if ($q['fitted']) self::save($book,$doc);
+        if ($fits) {
+            self::save($book,$doc);
+            $q['fitted']=($q['fitted']??0)+$fits;
+            $q['fit_passes']=$passes+1;
+        }
+        $q['measured']=!$fits||!$verifyChanges;
+        self::updateQuality($book,$ctx,$q);
+    }
+
+    private static function updateQuality(array $book,array &$ctx,array $q): void
+    {
         $q['issues']=self::issues($book['document'],$q['slides'],$ctx['constraints']??[],$ctx['page_constraints']??[]);
         array_push($q['issues'],...CreativeDirection::requirements($book['document'],$q['slides'],$ctx['delivery_prompt']??''));
-        $q['unresolved']=array_values(array_unique($q['unresolved']));
+        $q['unresolved']=array_values(array_unique($q['unresolved']??[]));
         $q['revision']=(int)$book['revision'];
-        $q['measured']=true;
         $ctx['quality']=$q;
         $ctx['quality']['benchmark']=DesignBenchmark::evaluate($book['document'],$ctx);
     }

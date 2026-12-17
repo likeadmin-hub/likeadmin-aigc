@@ -177,8 +177,27 @@ if (NoCharge::$count!==1||$v['state']!=='done'||count($v['document']['slides'])!
 expectTurn(count($v['quality']['slides'])===2&&!$v['quality']['measured'],'automatic native check also runs without paid vision');
 $target=$v['document']['slides'][0]['objects'][0];
 try{sendCommand($t,$u,$v,'layout_check',['measurements'=>[['object_id'=>'foreign','size'=>18]]]);throw new Exception('foreign id accepted');}catch(InvalidArgumentException $e){}
-$measured=sendCommand($t,$u,$v,'layout_check',['measurements'=>[['object_id'=>$target['object_id'],'size'=>40]]]);
-expectTurn($measured['revision']===$v['revision']+1&&$measured['quality']['fitted']===1&&$measured['document']['slides'][0]['objects'][0]['fontSize']==40,'browser repair is versioned and restricted to generated type');
+$resized=sendCommand($t,$u,$v,'layout_check',['verify_changes'=>true,'measurements'=>[['object_id'=>$target['object_id'],'size'=>40]]]);
+expectTurn($resized['revision']===$v['revision']+1&&$resized['quality']['fitted']===1&&!$resized['quality']['measured']&&$resized['document']['slides'][0]['objects'][0]['fontSize']==40,'a browser adjustment must be measured at its saved revision');
+try{sendCommand($t,$u,$v,'layout_check',['measurements'=>[]]);throw new Exception('accepted stale browser results');}catch(InvalidArgumentException $e){}
+Db::startTrans();
+try {
+    $calls=[NoCharge::$textCalls,NoCharge::$count];
+    $needsReview=sendCommand($t,$u,$resized,'layout_check',['verify_changes'=>true,'measurements'=>[['object_id'=>$target['object_id'],'size'=>30]]]);
+    expectTurn($needsReview['revision']===$resized['revision']&&$needsReview['quality']['review_pending']&&$needsReview['quality']['unresolved']===[1],
+        'an unresolved saved page requests review without repeatedly shrinking its text');
+    $review=['project_id'=>$needsReview['id'],'command_id'=>Deck::id(),'expected_state'=>'done','action'=>'layout_review',
+        'base_revision'=>$needsReview['revision'],'run_id'=>$needsReview['run_id']];
+    $native=Projects::command($t,$u,$review,['layout_review']);
+    $again=Projects::command($t,$u,$review,['layout_review']);
+    expectTurn(!$native['quality']['review_pending']&&!$native['quality']['measured']&&$native['revision']===$again['revision']&&
+        $native['events']===$again['events'],'replaying a lost review response neither edits twice nor puts the page back in the queue');
+    $finalCheck=sendCommand($t,$u,$native,'layout_check',['verify_changes'=>true,'measurements'=>[['object_id'=>$target['object_id'],'size'=>0]]]);
+    expectTurn($finalCheck['quality']['measured']&&!$finalCheck['quality']['review_pending']&&$finalCheck['quality']['unresolved']===[1]&&
+        !NoCharge::$jobs&&$calls===[NoCharge::$textCalls,NoCharge::$count],'a persistent defect stays visible after the automatic review limit without starting another model task');
+} finally { Db::rollback(); }
+$measured=sendCommand($t,$u,$resized,'layout_check',['verify_changes'=>true,'measurements'=>[]]);
+expectTurn($measured['revision']===$resized['revision']&&$measured['quality']['measured']&&$measured['quality']['fitted']===1&&!$measured['quality']['unresolved'],'the final check confirms saved geometry without writing another revision');
 try{sendCommand($t,$u,$measured,'layout_check',['measurements'=>[]]);throw new Exception('duplicate pass accepted');}
 catch(InvalidArgumentException $e){expectTurn(!NoCharge::$jobs,'no repeated check, model charge or job');}
 $v=$measured;

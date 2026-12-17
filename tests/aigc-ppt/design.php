@@ -504,6 +504,24 @@ $lockedSize=$panel;
 check($lockedSize['objects'][2]['fontSize']===36&&$panel['objects'][2]['fontSize']>=40&&$panel['objects'][2]['box'][3]<=116&&
     !ArtDirection::inspect($panel),'grow a small heading inside a backing panel without crossing its subtitle or overriding a size lock');
 
+$labels=['background'=>'#FFFFFF','objects'=>[
+    ['kind'=>'shape','box'=>[70,460,800,240],'fill'=>'#F2F5FA'],
+    ['kind'=>'text','box'=>[100,530,200,38],'text'=>'每天记录一件协作中的小事','fontSize'=>14],
+    ['kind'=>'text','box'=>[340,530,200,38],'text'=>'对照团队约定并写下一个例子','fontSize'=>14],
+    ['kind'=>'text','box'=>[600,530,200,38],'text'=>'我的备注','fontSize'=>14,'manual_fields'=>['fontSize']],
+    ['kind'=>'text','box'=>[900,530,140,38],'text'=>'固定标注','fontSize'=>14,'locked'=>true]]];
+$kept=$labels;
+\app\common\service\app\aigc_ppt\StudioCheck::repair($labels);
+check(array_column(array_slice($labels['objects'],1,2),'fontSize')===[24,24]&&
+    $labels['objects'][1]['box'][1]+$labels['objects'][1]['box'][3]<=700&&
+    array_column($labels['objects'],'text')===array_column($kept['objects'],'text')&&
+    array_slice($labels['objects'],3)===array_slice($kept['objects'],3)&&
+    \app\common\service\app\aigc_ppt\StudioCheck::repair($labels)===0,'repair all small generated labels in one pass and preserve manual labels');
+$labels=$kept;
+$labels['objects'][1]['fontSize']=48;
+\app\common\service\app\aigc_ppt\StudioCheck::repair($labels,['fixed_size'=>true]);
+check($labels['objects'][1]['fontSize']===48&&$labels['objects'][2]['box']===$kept['objects'][2]['box'],'an explicit size survives overflow and local layout review');
+
 $deep=['cursor'=>1,'plan'=>array_fill(0,16,[]),'guides'=>[['from'=>2,'instruction'=>'优先排第十四页']]];
 PptPlanner::init($deep,['depends'=>[['page'=>14,'after'=>10]]]);
 foreach ([10=>'prerequisite',14=>'requested',2=>'join'] as $page=>$reason) {

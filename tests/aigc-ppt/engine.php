@@ -6,7 +6,7 @@ use app\common\service\app\aigc_ppt\PresentationProgress;
 
 $src=dirname(__DIR__,2).'/app/common/service/';
 foreach (['agent/AgentTask','agent/TaskCharges','app/aigc_ppt/Projects','app/aigc_ppt/PptPlanner',
-    'app/aigc_ppt/WorkPlan','app/aigc_ppt/PresentationProgress'] as $file) require_once $src.$file.'.php';
+    'app/aigc_ppt/WorkPlan','app/aigc_ppt/StudioCheck','app/aigc_ppt/PresentationProgress'] as $file) require_once $src.$file.'.php';
 function expectTask(bool $good,string $why): void {
     if (!$good) throw new RuntimeException($why);
     echo "PASS $why\n";
@@ -19,6 +19,11 @@ $book=['id'=>6,'revision'=>2,'page_count'=>2];
 $ctx=['audits'=>[['stage'=>'proof','pages'=>[1,2]]],'quality'=>['revision'=>2,'measured'=>true,'benchmark'=>['pages'=>2,'overflow'=>0,'reviewed'=>2]]];
 $adapter=static fn($state,$patch=[])=>PresentationProgress::describe($book,['state'=>$state]+$native,
     array_replace_recursive($ctx,$patch),['auto_review'=>true,'pages'=>2],[['seq'=>4,'stage'=>$state,'time'=>10,'secret'=>'hidden']]);
+$coverage=['quality'=>['slides'=>['a','b'],'benchmark'=>['reviewed'=>1]]];
+expectTask($adapter('done',$coverage)['quality']['review_pending'],'an incomplete visual review also triggers one local layout check');
+$coverage['quality']['layout_reviewed']=true;
+expectTask(!$adapter('done',$coverage)['quality']['review_pending']&&$adapter('done',$coverage)['state']==='attention',
+    'completing local checks does not invent a missing visual review or restart it');
 foreach(['queued'=>'running','proof'=>'checking','await_plan'=>'waiting','paused'=>'paused','canceled'=>'canceled',
          'failed'=>'failed','done'=>'delivered','unexpected'=>'attention'] as $stage=>$result) {
     $s=AgentTask::snapshot($root,$adapter($stage));
