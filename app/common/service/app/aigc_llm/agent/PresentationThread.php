@@ -27,7 +27,10 @@ final class PresentationThread
             $book=Projects::book($tenant,$user,$id,true);
             if (empty($book['brief']['template_key'])) throw new InvalidArgumentException('请选择模板文稿');
             $previous=(int)($book['brief']['template_session_id']??0);
-            if ($previous && AgentWorkspaceScope::sessions($tenant,$user)->where('id',$previous)->find()) return $previous;
+            if ($previous && AgentWorkspaceScope::sessions($tenant,$user)->where('id',$previous)->find()) {
+                self::restoreTurn($book);
+                return $previous;
+            }
             $session=AigcLlmService::createSession($tenant,$user,['title'=>$book['title']]);
             $sessionId=(int)$session['id'];
             AgentStore::table('preference')->insert(Projects::owner($tenant,$user)+['workspace_key'=>self::PREFIX.$sessionId,
@@ -47,12 +50,40 @@ final class PresentationThread
             +['workspace_key'=>self::PREFIX.$session])->delete();
     }
 
+    /** A run already in flight during an upgrade can finish on an older consumer. */
+    private static function restoreTurn(array $book): void
+    {
+        $scope=Projects::owner($book['tenant_id'],$book['user_id'])+['session_id'=>$book['brief']['template_session_id']];
+        $last=AigcLlmMessage::where($scope+['role'=>'user'])->order('seq','desc')->find();
+        if (!$last) return;
+        $chat=Projects::run($book)['context']['chat']??[];
+        $responses=[];
+        foreach (array_reverse($chat) as $entry) {
+            if ($entry['role']==='user') {
+                if ($entry['text']!==$last['content'] || !$responses) return;
+                $responses=array_reverse($responses);
+                $saved=AigcLlmMessage::where($scope+['parent_user_message_id'=>$last['id'],'role'=>'assistant'])
+                    ->order('seq')->column('content');
+                if ($saved===array_slice(array_column($responses,'text'),0,count($saved))) {
+                    self::append($book,array_slice($responses,count($saved)));
+                }
+                return;
+            }
+            if (self::visible($entry)) $responses[]=$entry;
+        }
+    }
+
+    private static function visible(array $entry): bool
+    {
+        return in_array($entry['role']??'',['user','assistant'],true) && empty($entry['transient'])
+            && ($entry['channel']??'')!=='work' && trim($entry['text']??'')!=='';
+    }
+
     public static function append(array $book,array $entries): void
     {
         $sessionId=(int)($book['brief']['template_session_id']??0);
         if (!$sessionId || !$entries) return;
-        $entries=array_filter($entries, static fn($line)=>in_array($line['role']??'',['user','assistant'],true)
-            && empty($line['transient']) && ($line['channel']??'')!=='work' && trim($line['text']??'')!=='');
+        $entries=array_filter($entries,[self::class,'visible']);
         if (!$entries) return;
         $owner=Projects::owner($book['tenant_id'],$book['user_id']);
         $session=AgentWorkspaceScope::sessions($book['tenant_id'],$book['user_id'])->where('id',$sessionId)->lock(true)->find();
