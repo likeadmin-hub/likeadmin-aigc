@@ -142,6 +142,15 @@ final class StudioWorker
                     Projects::advance($b,$r,'done',$prior);
                     return true;
                 }
+                if (isset($c['template_result'])) {
+                    $result=$c['template_result'];
+                    unset($c['template_result']);
+                    Projects::write($b,$result['document'],'generate');
+                    if ($result['title']!=='' && isset($c['template_start_title'])) {
+                        Db::name(Projects::BOOK)->where(Projects::owner($t,$u)+['id'=>$b['id'],'title'=>$c['template_start_title']])->update(['title'=>$result['title']]);
+                    }
+                    $c['chat'][]=['role'=>'assistant','text'=>'已按模板写入 '.count($b['document']['slides']).' 页，可继续选择页面修改。'];
+                }
                 $publish=$c['publish']??[];
                 unset($c['publish']);
                 if ($publish) {
@@ -664,6 +673,9 @@ final class StudioWorker
                 return $next==='done'?PptPlanner::dispatch($c,($p['review_seconds']??300)-(time()-$c['proof_started']),!empty($p['page_batches'])):$next;
             },
             'discuss'=>static function() use($b,$p,$r,&$c): string {
+                if (!empty($c['template_fill'])) {
+                    return TemplateDraft::write($b,$c,static fn($system,$data)=>self::ask($r,'agent',$system,$data,3000));
+                }
                 if (!empty($p['collaboration'])) {
                     $designer=!empty($p['aside'])&&!empty($p['design_advice']);
                     $briefing=$designer?"\n这是只读设计咨询。根据提问时可见的对象、配图和文字给出具体版式建议。尚未渲染的页面仅可讨论构想，不能声称见过。":'';
