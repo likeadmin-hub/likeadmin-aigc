@@ -70,7 +70,7 @@ foreach($allConfigCodes as $code) {
    catch(\app\common\service\open_platform\OpenException $e){check($e->getMessage()==='当前应用已关闭','published tool closure returned wrong reason '.$scope.'/'.$code);}
   }
   if(in_array($code,['aigc_image','aigc_video','aigc_music','aigc_fitting'],true)) {
-   try {\app\common\service\app\aigc_llm\agent\AgentCapabilityCatalog::describe(['tenant_id'=>9101,'user_id'=>71],$code);check(false,'Agent tool bypassed config '.$scope.'/'.$code);}
+   try {\app\common\service\app\aigc_llm\agent\AgentCapabilityCatalog::describe(['tenant_id'=>9101,'user_id'=>71,'preferences'=>'{}'],$code);check(false,'Agent tool bypassed config '.$scope.'/'.$code);}
    catch(\Throwable $e){check($e->getMessage()==='当前账号不可使用此工具','Agent closure not checked first '.$scope.'/'.$code);}
   }
   if($scope===9101)check(Access::tenantCanUse(9102,$code,false),'service config leaked tenants '.$code);

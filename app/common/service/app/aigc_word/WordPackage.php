@@ -47,7 +47,7 @@ final class WordPackage
                 }
                 $seen[$name] = true;
                 if (str_ends_with($name,'/')) continue;
-                if (!preg_match('~^(?:\[Content_Types\]\.xml|_rels/\.rels|docProps/(?:app|core|custom)\.xml|docProps/thumbnail\.(?:jpeg|png)|word/(?:document|header\d+|footer\d+|styles|settings|numbering|fontTable|webSettings|endnotes|footnotes|theme/theme\d+)\.xml|word/_rels/(?:document|header\d+|footer\d+)\.xml\.rels|word/media/[\w.-]+\.(?:png|jpe?g|gif))$~iD',$name)) {
+                if (!preg_match('~^(?:\[Content_Types\]\.xml|_rels/\.rels|customXml/(?:item(?:Props)?\d+\.xml|_rels/item\d+\.xml\.rels)|docProps/(?:app|core|custom)\.xml|docProps/thumbnail\.(?:jpeg|png)|word/(?:document|header\d+|footer\d+|styles(?:WithEffects)?|settings|numbering|fontTable|webSettings|endnotes|footnotes|theme/theme\d+)\.xml|word/_rels/(?:document|header\d+|footer\d+)\.xml\.rels|word/media/[\w.-]+\.(?:png|jpe?g|gif))$~iD',$name)) {
                     throw new InvalidArgumentException('模板仅支持普通 DOCX 正文、页眉页脚、表格和内嵌图片');
                 }
                 if (!preg_match('/\.(?:xml|rels)$/iD',$name)) continue;
@@ -59,8 +59,14 @@ final class WordPackage
                 }
                 $x = new DOMXPath($doc);
                 $x->registerNamespace('w',self::W);
-                if ($x->query('//*[local-name()="Relationship" and (@TargetMode="External" or contains(@Target,":"))] | //w:fldSimple | //w:instrText | //w:object | //w:altChunk')->length) {
+                if ($x->query('//*[local-name()="Relationship" and (@TargetMode="External" or contains(@Target,":"))] | //w:object | //w:altChunk')->length) {
                     throw new InvalidArgumentException('请移除外部链接、动态域和嵌入对象后上传');
+                }
+                // Word commonly uses PAGE/NUMPAGES in headers and footers.
+                foreach ($x->query('//w:fldSimple/@w:instr | //w:instrText') as $fieldCode) {
+                    if (!preg_match('/^\s*(?:PAGE|NUMPAGES)(?:\s+\\\\\*\s+(?:MERGEFORMAT|ARABIC|ROMAN))?\s*$/iD',$fieldCode->nodeValue)) {
+                        throw new InvalidArgumentException('模板动态域仅支持页码与总页数');
+                    }
                 }
                 if ($name==='word/document.xml') {
                     foreach ($x->query('//w:body//w:p') as $p) {

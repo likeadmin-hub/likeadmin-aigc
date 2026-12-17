@@ -18,17 +18,19 @@ final class WordTurn
         }
         if (!in_array($turn['id']??'chat',['chat','document'],true)) return null;
         $source = null;
+        $hasReferencedDocument = false;
         foreach ($files as $file) {
             $row = AgentStore::owner('artifact',$tenant,$user)->where('kind','document')
                 ->whereRaw("JSON_VALID(data) AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.file_id')) = ?",[$file])->field('id,data')->find();
             if (!$row) continue;
+            $hasReferencedDocument = true;
             $template = AgentStore::json($row['data'])['word_template']??null;
             if (!$template) continue;
             if ($source) throw new InvalidArgumentException('请一次选择一份需要修改的 Word 模板作品');
             $source = $template;
             $source['base_id'] = (int)$row['id'];
         }
-        if (!$files && $session && !$source) {
+        if (!$hasReferencedDocument && $session && !$source) {
             $previous = AgentStore::owner('run',$tenant,$user)->where('session_id',$session)->order('id','desc')->field('id,preferences')->find();
             $source = $previous ? (AgentStore::json($previous['preferences'])['_word_template']??null) : null;
             if ($source) {
