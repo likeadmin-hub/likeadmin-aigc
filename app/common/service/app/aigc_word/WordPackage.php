@@ -20,6 +20,7 @@ final class WordPackage
         if (stripos($xml, '<!DOCTYPE') !== false || !$doc->loadXML($xml, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING) || $doc->doctype) {
             throw new InvalidArgumentException('DOCX 中的 XML 无效');
         }
+        $doc->encoding = 'UTF-8';
         return $doc;
     }
 
