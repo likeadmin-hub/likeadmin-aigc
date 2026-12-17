@@ -12,15 +12,22 @@ final class AgentDocument
         'description'=>'按用户要求选择输出格式。TXT 或纯文本文件用 txt，Word 用 docx；未指定格式时默认 docx。',
     ];
 
+    public const WORD_INSTRUCTIONS = 'Word 请给出 layout.genre：通知和函件用 notice，报告和方案用 report，会议纪要用 minutes，其余用 general。通知写称呼与安排，已有署名日期放在最后几行并逐行原样填入 layout.signatures；报告先结论再分析，纪要先会议信息再决定与待办。用 Markdown 标题区分章节。多条逐日安排、指标对比及有负责人与期限的待办用带表头和分隔行的 Markdown 表格，简单安排用段落。原样转录保留原文。只用用户提供的单位和标识，沿用资料中的事实，TXT 不加排版标记。';
+
     public static function instructions(string $body): string
     {
-        return "TXT 只写入原始 UTF-8 正文，title 仅作文件名，保留指定的换行和标点。Word 的 title 是文件内唯一的主标题，{$body} 从正文开始，不要补写第二个主标题。修改已有作品时按资料中 title 和 {$body} 的结构保留未要求修改的部分。保留标题时逐字使用原 title。";
+        return "TXT 只写入原始 UTF-8 正文，title 仅作文件名，保留指定的换行和标点。Word 的 title 是文件内唯一的主标题，{$body} 从正文开始，不要补写第二个主标题。修改已有作品时按资料中 title 和 {$body} 的结构保留未要求修改的部分。保留标题时逐字使用原 title。".self::WORD_INSTRUCTIONS;
     }
 
     public static function interpretMarkup(array $run): bool
     {
         return AgentPilot::active(AgentStore::json($run['preferences']))
-            &&!preg_match('/原样|原文|不改|逐字|纯文本|保留.{0,6}(?:格式|标记|星号)|Markdown|verbatim|plain text/iu',$run['content']);
+            && self::allowsMarkup($run);
+    }
+
+    public static function allowsMarkup(array $run): bool
+    {
+        return !preg_match('/原样|原文|不改|逐字|纯文本|保留.{0,6}(?:格式|标记|星号)|Markdown|verbatim|plain text/iu',$run['content']);
     }
 
     /** Do not silently turn a generic invitation into a promise about admission.
@@ -56,46 +63,8 @@ final class AgentDocument
         return $clean;
     }
 
-    /** Supported subset only. All text, including unsupported markup, is XML-escaped. */
     public static function paragraphs(string $title,string $content,bool $interpretMarkup=true): string
     {
-        $xml=self::paragraph($title,1,$interpretMarkup);
-        $first=true;
-        foreach (preg_split('/\r\n?|\n/',$content) as $line) {
-            if (!$interpretMarkup) {
-                $xml.=self::paragraph($line,0,false);
-                continue;
-            }
-            $level=0;
-            if (preg_match('/^#{1,4}\h+(.+)$/u',$line,$m)) {
-                $line=trim($m[1]);
-                $level=2;
-            } elseif (preg_match('/^\h*[-*]\h+([^\d\s].*)$/u',$line,$m)) {
-                $line='• '.$m[1];
-            }
-            if ($first) {
-                if (trim($line)==='') continue;
-                $first=false;
-                if (trim($line)===trim($title)||trim($line)==='**'.trim($title).'**') continue;
-            }
-            $xml.=self::paragraph($line,$level);
-        }
-        return $xml;
-    }
-
-    private static function paragraph(string $text,int $level,bool $interpretMarkup=true): string
-    {
-        $title=$level===1;
-        $space=$level?200:80;
-        $size=$title?36:($level?28:23);
-        $xml='<w:p><w:pPr>'.($level?'<w:keepNext/>':'').'<w:spacing w:after="'.$space.'" w:line="340" w:lineRule="auto"/>'
-            .($title?'<w:jc w:val="center"/>':'').'</w:pPr>';
-        $parts=$interpretMarkup?preg_split('/(?<!\*)\*\*([^*\r\n]+)\*\*(?!\*)/u',$text,-1,PREG_SPLIT_DELIM_CAPTURE):[$text];
-        foreach ($parts as $index=>$part) {
-            if ($part==='') continue;
-            $xml.='<w:r><w:rPr>'.(($level||$index%2)?'<w:b/>':'').'<w:sz w:val="'.$size.'"/></w:rPr>'
-                .'<w:t xml:space="preserve">'.htmlspecialchars($part,ENT_XML1|ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8').'</w:t></w:r>';
-        }
-        return $xml.'</w:p>';
+        return WordLayout::xml($title, WordLayout::outline($title,$content,$interpretMarkup));
     }
 }

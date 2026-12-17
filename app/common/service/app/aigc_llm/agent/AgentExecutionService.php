@@ -1022,7 +1022,7 @@ final class AgentExecutionService
             $receipt=AgentArtifactService::document($run,$choice['title'],$body,static function(array $receipt)use($run,$floor,$answer,$preview){
                 if (!AgentArtifactService::savedDocument($run,$receipt)) throw new \RuntimeException('未找到已保存的文档。');
                 AgentRecovery::mark($run,'final',['text'=>self::documentReply($receipt,$answer),'floor'=>$floor,'document'=>$receipt]+$preview);
-            },$format);
+            },$format,$choice['layout']??[]);
             $reply=self::documentReply($receipt,$answer);
             AgentReplyService::publish($run,$reply,true);
             self::completeChat($run,$floor,$reply);
@@ -1535,15 +1535,15 @@ final class AgentExecutionService
                     return self::propose($current,$p,[],$reviewOnly);
                 }),
             new AgentFunctionTool('create_document','按用户指定格式将完整正文导出为 TXT 或 Word 并保存为当前会话作品。纯文本文件必须传 format=txt。'
-                .(($preferences['_tool_rounds']??0)>=2?AgentDocument::instructions('content'):''),
-                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文'),'format'=>AgentDocument::FORMAT_SCHEMA]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
+                .AgentDocument::instructions('content'),
+                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文'),'format'=>AgentDocument::FORMAT_SCHEMA,'layout'=>WordLayout::SCHEMA]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
                 AgentTopicService::assertResolved($run);
                 AgentSequenceService::assertTool(self::checkpoint($run),'document');
                 if (isset($p['writing'])) CreativeDelivery::record($run,$p['writing']);
                 $body=(string)$p['content'];
                 $format=$p['format']??'docx';
                 if ($focus==='document' && $format==='docx') $body=AgentDocument::body($run,$body,(string)($config['config_json']['system_prompt']??''));
-                return AgentArtifactService::document($run,(string)$p['title'],$body,format:$format);
+                return AgentArtifactService::document($run,(string)$p['title'],$body,format:$format,layout:$p['layout']??[]);
             },finish:$finishDocument),
         ];
         $tools=array_merge($tools,\app\common\service\app\aigc_canvas\CanvasConversationTools::tools($run));

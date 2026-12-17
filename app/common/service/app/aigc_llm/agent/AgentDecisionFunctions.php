@@ -73,7 +73,7 @@ final class AgentDecisionFunctions
                     +['description'=>'仅当用户还要一份待确认方案时填写。选且只选一个工具字段填入完整参数，summary 说明具体方案。与 then 互斥。'];
             }
             $tools->register('save_document','用户要求可下载的 TXT 或 Word 文档时保存，TXT 必须传 format=txt。text 只含完整正文。',
-                DecisionTools::object(['title'=>$text,'text'=>$text,'format'=>AgentDocument::FORMAT_SCHEMA,'goal'=>$goal]+$future+$reply, ['title','text',...$requiredWriting]),
+                DecisionTools::object(['title'=>$text,'text'=>$text,'format'=>AgentDocument::FORMAT_SCHEMA,'layout'=>WordLayout::SCHEMA,'goal'=>$goal]+$future+$reply, ['title','text',...$requiredWriting]),
                 ['action'=>'document']);
         }
         foreach ($menu['drafts'] as $code=>$offer) {

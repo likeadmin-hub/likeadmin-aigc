@@ -390,6 +390,7 @@ DOC;
 用户明确要求先产出一件作品、再用其结果继续制作时，必须在首件作品的 draft、create 或 document 对象同级附加 "then":[{"tool_code":"then 菜单内的编码","title":"后续作品标题","instruction":"如何使用上一步的真实结果和应保留的约束"}]。按顺序最多三步。只为第一步填写当前的创作参数，不能遗漏后续步骤，也不能提前执行。只提到用途、假设或备选方案时不添加 then。
 PLAN;
         if ($policy?->extended) $instructions=str_replace('按顺序最多三步。','按后续步骤上限规划。',$instructions);
+        if ($document) $instructions.="\n".AgentDocument::WORD_INSTRUCTIONS;
         $instructions.=\app\common\service\agent\GoalLedger::instructions();
         $instructions.="\npending 是本话题仍可确认的方案。咨询、解释、假设、先保留都不撤销它。只有用户明确撤销这份方案时，使用 reply 并附加 withdraw 字段，逐字引用当前消息中要求撤销的片段。新方案准备好后会替换之前的待确认方案。";
         if ($active) $instructions.="\n前序文件已保存，真实内容随资料提供。stage 是之前安排的下一步，以实际资料和用户的新要求为准。不要重复导出文件。"

@@ -40,4 +40,14 @@ $revised=AgentDocument::paragraphs('邀请函','周日见。',false);
 expectDelivery($revised===str_replace('六','日',$original));
 $literal=AgentDocument::paragraphs('邀请函',"# 不是标题\n**原样**\n- <内容>",false);
 expectDelivery(str_contains($literal,'# 不是标题')&&str_contains($literal,'**原样**')&&str_contains($literal,'- &lt;内容&gt;'));
+$layout=['genre'=>'notice','signatures'=>['行政部','12月20日']];
+$body="各位同事：\n按下表交接。\n| 日期 | 值班人 |\n| --- | --- |\n| 周一 | 林宁 |\n行政部\n12月20日";
+$outline=\app\common\service\app\aigc_llm\agent\WordLayout::outline('值班通知',$body,true,$layout);
+expectDelivery(array_column($outline['blocks'],'role')===['recipient','prose','table','signature','signature']);
+$word=\app\common\service\app\aigc_llm\agent\WordLayout::xml('值班通知',$outline);
+expectDelivery(str_contains($word,'<w:tbl>') && substr_count($word,'<w:tc>')===4 && substr_count($word,'w:val="right"')===2);
+foreach (['report','minutes'] as $genre) {
+    $other=\app\common\service\app\aigc_llm\agent\WordLayout::outline('讨论记录',"## 重点\n一段说明。",true,['genre'=>$genre]);
+    expectDelivery(array_column($other['blocks'],'role')===['heading','body']);
+}
 echo "PASS tool-neutral delivery, stable document layout, retired steps, pending charges, scoped billing links\n";
