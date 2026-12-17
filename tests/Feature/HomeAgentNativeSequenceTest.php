@@ -32,7 +32,7 @@ final class WordSink
 {
     public static array $texts=[];
     private string $path;
-    public function setUploadFileByReal(string $path): void { $this->path=$path; }
+    public function setUploadFileByReal(string $path, ?string $downloadName=null): void { $this->path=$path; }
     public function upload(string $dir): bool
     {
         self::$texts[]=AgentDocumentReader::extract($this->path,'result.docx');
