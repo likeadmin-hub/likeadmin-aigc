@@ -917,7 +917,8 @@ final class AgentPresentation
     public static function importDeck(int $t,int $u,array $input): array
     {
         if (AgentWorkspaceScope::app()!=='aigc_llm'
-            ||array_diff(array_keys($input),['document','request_key','title','template_key'])
+            ||array_diff(array_keys($input),['document','request_key','title','template_key','asset_ids'])
+            ||(isset($input['asset_ids'])&&(!isset($input['template_key'])||!is_array($input['asset_ids'])))
             ||!is_array($input['document']??null)||!is_string($input['request_key']??null)
             ||str_starts_with(strtolower($input['request_key']),'home_ppt_')
             ||!is_string($input['title']??'')) throw new InvalidArgumentException('请重新选择要导入的 PPTX 文件');

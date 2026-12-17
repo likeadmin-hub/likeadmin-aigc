@@ -53,7 +53,7 @@ final class Projects
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
         return ['agent'=>PptAgent::present($r,$quality),'can_finish_review'=>($r['state']??'')==='failed'&&StudioCheck::canFinishReview($b,$r,$c),'layout_families'=>$c['director']??[],'schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
-            'template_key'=>$b['brief']['template_key']??null,'pinned'=>!empty($b['brief']['pinned']),'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
+            'template_key'=>$b['brief']['template_key']??null,'template_materials'=>$b['brief']['template_materials']??[],'pinned'=>!empty($b['brief']['pinned']),'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
             'live_reply'=>LiveReply::read($b,$r),'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>PptAgent::execution($c['kernel']['log']??[]),'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
             'activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
@@ -181,6 +181,11 @@ final class Projects
                 || !empty($input['selected']) || !empty($input['read_only']) || !empty($input['images']))) {
                 throw new InvalidArgumentException('请选择模板副本并确认整稿创作范围');
             }
+            if (isset($input['template_material_ids'])) {
+                if ($action!=='collaborate' || empty($book['brief']['template_key']) || !is_array($input['template_material_ids'])) throw new InvalidArgumentException('请选择可读取正文的参考资料');
+                TemplateDraft::materials($t,$u,$input['template_material_ids']);
+            }
+            if (!empty($input['template_fill']) && (!is_int($input['template_pages']??0) || ($input['template_pages']??0)<0 || ($input['template_pages']??0)>$p['max_pages'])) throw new InvalidArgumentException('页数或生图数量超出限制');
             if ($action==='retry'||$action==='outline') $previous=self::run($book);
             if ($action==='ask_live') {
                 $parent=self::run($book);
@@ -332,6 +337,7 @@ final class Projects
         if (isset($p['template_key'])) {
             if (!$import || !in_array($p['template_key'],TemplateDraft::TEMPLATES,true)) throw new InvalidArgumentException('模板版本不可用');
             $brief['template_key']=$p['template_key'];
+            $brief['template_materials']=array_map(static fn($row)=>array_diff_key($row,['text'=>true]),TemplateDraft::materials($t,$u,$ids));
         }
         if (!$import&&!$prompt&&!$ids) throw new InvalidArgumentException('请描述主题或上传资料');
         if (isset($p['action'])) throw new InvalidArgumentException('请求用途无效');
@@ -678,7 +684,7 @@ final class Projects
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt','writing','writing_receipts','proof_retry','template_fill','template_start_title']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt','writing','writing_receipts','proof_retry','template_fill','template_start_title','template_pages']));
                         $stage=TaskModelPolicy::stage('retry',$r);
                         if ($stage==='plan'&&isset($next['writing'])) {
                             // A newly authorized retry may fill exhausted holes, never rewrite accepted pages.
@@ -722,6 +728,12 @@ final class Projects
                         }
                         if (!in_array($stage,self::ACTIVE,true)) throw new InvalidArgumentException('请使用新指令继续编辑');
                     } elseif ($action==='collaborate') {
+                        if (isset($p['template_material_ids'])) {
+                            $materials=TemplateDraft::materials($t,$u,$p['template_material_ids']);
+                            $b['brief']['asset_ids']=array_column($materials,'id');
+                            $b['brief']['template_materials']=array_map(static fn($row)=>array_diff_key($row,['text'=>true]),$materials);
+                            self::saveBrief($b);
+                        }
                         if ($followUp) {
                             $next['held']=$ctx['held']??['proposal'=>$ctx['proposal'],'revision'=>$r['base_revision'],
                                 'instruction'=>$ctx['instruction']??'','warnings'=>$ctx['warnings']??[]];
@@ -744,6 +756,7 @@ final class Projects
                             // Explicit discussion and page-limited edits keep the regular scoped collaboration path.
                             if (!Collaboration::readOnly($instruction) && !TemplateDraft::localEdit($instruction)) {
                                 $next['template_fill']=true;
+                                $next['template_pages']=$p['template_pages']??0;
                                 $next['template_start_title']=$b['title'];
                             }
                         }

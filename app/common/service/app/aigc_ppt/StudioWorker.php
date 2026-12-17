@@ -674,7 +674,8 @@ final class StudioWorker
             },
             'discuss'=>static function() use($b,$p,$r,&$c): string {
                 if (!empty($c['template_fill'])) {
-                    return TemplateDraft::write($b,$c,static fn($system,$data)=>self::ask($r,'agent',$system,$data,3000));
+                    $materials=TemplateDraft::materials($b['tenant_id'],$b['user_id'],$b['brief']['asset_ids']??[]);
+                    return TemplateDraft::write($b,$c,static fn($system,$data)=>self::ask($r,'agent',$system,$data,3000),$p['max_pages'],$materials);
                 }
                 if (!empty($p['collaboration'])) {
                     $designer=!empty($p['aside'])&&!empty($p['design_advice']);
