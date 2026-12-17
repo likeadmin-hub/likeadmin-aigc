@@ -82,6 +82,9 @@ final class Projects
         if ((int)($p['run_id']??0)===(int)$b['active_run']) {
             $info['events']=array_values(array_filter($info['events'],static fn($v)=>$v['seq']>(int)($p['since']??0)));
         }
+        if ($info['template_session_id'] && $info['events'] && !in_array($info['state'],self::ACTIVE,true)) {
+            PresentationThread::syncCompleted($b);
+        }
         return $info;
     }
     public const COVER = "JSON_EXTRACT(document, '$.slides[0]') AS cover";

@@ -50,6 +50,16 @@ final class PresentationThread
             +['workspace_key'=>self::PREFIX.$session])->delete();
     }
 
+    public static function syncCompleted(array $book): void
+    {
+        Db::transaction(static function() use($book) {
+            $current=Projects::book($book['tenant_id'],$book['user_id'],$book['id'],true);
+            if ($current['active_run']===$book['active_run'] && !empty($current['brief']['template_session_id'])) {
+                self::restoreTurn($current);
+            }
+        });
+    }
+
     /** A run already in flight during an upgrade can finish on an older consumer. */
     private static function restoreTurn(array $book): void
     {
