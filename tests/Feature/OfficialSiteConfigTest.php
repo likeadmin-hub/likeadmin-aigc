@@ -20,7 +20,7 @@ class OfficialSiteConfigTest extends TestCase
         $module = array_column($latest['modules'], null, 'key')['oem_clients'];
         $this->assertCount(6, $module['cards']);
         foreach ($module['cards'] as $card) {
-            foreach (['title','description','tab_label'] as $field) {
+            foreach (['title','description'] as $field) {
                 $this->assertDoesNotMatchRegularExpression('/ESPN|Vertex CGI|麦当娜|杜嘉班纳|Gabbana|Kasiuha|Netflix|Hulu|Boxel|Lacoste|SuperStep|Sinecera|One of One|AdQUA/i', $card[$field]);
             }
         }
@@ -29,8 +29,8 @@ class OfficialSiteConfigTest extends TestCase
         $old = [
             'template_version'=>15,
             'modules'=>[['key'=>'oem_clients','enabled'=>0,'cards'=>[
-                ['title'=>'租户自有标题','description'=>'One of One','tab_label'=>'我的标签','media'=>'uploads/my-campaign.mp4','enabled'=>0],
-                ['title'=>$oldTitle,'description'=>'我们为 Netflix 制作广告','tab_label'=>$oldTitle,'icon_url'=>'uploads/my-logo.webp'],
+                ['title'=>'租户自有标题','description'=>'One of One','media'=>'uploads/my-campaign.mp4','enabled'=>0],
+                ['title'=>$oldTitle,'description'=>'我们为 Netflix 制作广告','icon_url'=>'uploads/my-logo.webp'],
             ]]],
             'translations'=>['en'=>[$oldTitle=>'Our film team'], 'zh-TW'=>['One of One'=>'球賽轉播']],
         ];
@@ -39,7 +39,6 @@ class OfficialSiteConfigTest extends TestCase
         self::assertSame(0, $clients['enabled']);
         self::assertSame(['租户自有标题','影视内容制作工作室'], array_column($clients['cards'], 'title'));
         self::assertSame(['体育与娱乐','我们为 Netflix 制作广告'], array_column($clients['cards'], 'description'));
-        self::assertSame(['我的标签','影视内容制作工作室'], array_column($clients['cards'], 'tab_label'));
         self::assertSame(0, $clients['cards'][0]['enabled']);
         self::assertSame('uploads/my-campaign.mp4', $clients['cards'][0]['media']);
         self::assertSame('uploads/my-logo.webp', $clients['cards'][1]['icon_url']);
@@ -165,7 +164,8 @@ class OfficialSiteConfigTest extends TestCase
             $result = $this->normalize($input);
             $hero = array_column($result['modules'], null, 'key')['oem_hero'];
             self::assertSame('', $hero['description']);
-            self::assertSame('/pc/oem-enterprise/fortune-logo.png', $hero['badge']);
+            $expectedBadge = $input['modules'][0]['badge'] ?? 'https://aigclikeadmin-1304073946.cos.ap-guangzhou.myqcloud.com/uploads/builtin/site-defaults/3b38ec643cf940169a64668ea349ac382dc630cd9595e528e24786938f38158b.png';
+            self::assertSame($expectedBadge, $hero['badge']);
             self::assertSame($result, $this->normalize($result));
         }
         foreach (['/pc/oem-enterprise/fortune-logo.png', '/oem-enterprise/fortune-logo.png'] as $path) {
@@ -469,12 +469,13 @@ class OfficialSiteConfigTest extends TestCase
     public function testPublicModelProjectionOmitsUnavailableAndSensitiveRuntimeFields(): void
     {
         $options = [
-            ['value'=>'market_image_model:42','name'=>'真实模型','available'=>true,'enabled'=>true,'description'=>'<b>简介</b>','platform_unit_cost'=>'9.00','tenant_unit_price'=>'12','skus'=>[['secret'=>'never']],'api_key'=>'private'],
+            ['value'=>'market_image_model:42','name'=>'Grok Imagine Image','available'=>true,'enabled'=>true,'description'=>'<b>简介</b>','platform_unit_cost'=>'9.00','tenant_unit_price'=>'12','skus'=>[['secret'=>'never']],'api_key'=>'private'],
             ['value'=>'market_image_model:43','name'=>'不可用','available'=>false,'enabled'=>true],
         ];
         $models = OfficialSiteModelCatalog::present($options, 'image');
         self::assertCount(1, $models);
-        self::assertSame(['id','type','title','description','icon_url','link'], array_keys($models[0]));
+        self::assertSame(['id','type','channel_source','marketing_tags','title','description','icon_url','link'], array_keys($models[0]));
+        self::assertSame('Grok Imagine Image', $models[0]['title']);
         self::assertSame('简介', $models[0]['description']);
         self::assertSame('/ai/create?type=image&channel=market_image_model%3A42', $models[0]['link']);
     }

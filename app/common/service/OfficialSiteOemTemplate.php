@@ -27,8 +27,6 @@ class OfficialSiteOemTemplate
                 $changes[$field][$old] = $client[$field];
             }
         }
-        // Older editors also saved the card title as its default tab label.
-        $changes['tab_label'] = $changes['title'];
         foreach ($cards as &$card) {
             if (!is_array($card)) continue;
             foreach ($changes as $field => $replacements) {
