@@ -13,38 +13,6 @@
       "api_path": "app.aigc_word.manage/templates",
       "api_method": "GET",
       "permission_key": "aigc_word:manage:templates",
-      "scene": "platform_admin",
-      "need_login": 1,
-      "need_role_permission": 1
-    },
-    {
-      "api_path": "app.aigc_word.manage/detail",
-      "api_method": "GET",
-      "permission_key": "aigc_word:manage:detail",
-      "scene": "platform_admin",
-      "need_login": 1,
-      "need_role_permission": 1
-    },
-    {
-      "api_path": "app.aigc_word.manage/setup",
-      "api_method": "POST",
-      "permission_key": "aigc_word:manage:setup",
-      "scene": "platform_admin",
-      "need_login": 1,
-      "need_role_permission": 1
-    },
-    {
-      "api_path": "app.aigc_word.manage/lists",
-      "api_method": "GET",
-      "permission_key": "aigc_word:manage:lists",
-      "scene": "platform_admin",
-      "need_login": 1,
-      "need_role_permission": 1
-    },
-    {
-      "api_path": "app.aigc_word.manage/templates",
-      "api_method": "GET",
-      "permission_key": "aigc_word:manage:templates",
       "scene": "tenant_admin",
       "need_login": 1,
       "need_role_permission": 1

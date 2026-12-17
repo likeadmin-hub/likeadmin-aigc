@@ -11,6 +11,7 @@ foreach (['system_menu','system_role_menu','aigc_llm_agent_artifact'] as $table)
 $upgrade = file_get_contents(root_path().'upgrade/20261218_aigc_word.sql');
 $pdo->exec($upgrade);
 AppRegistryService::installFromLocal('aigc_word');
+check(!Db::name('system_menu')->where('app_code','aigc_word')->count() && !Db::name('app_api')->where(['app_code'=>'aigc_word','scene'=>'platform_admin'])->count(),'tenant-only administration');
 check(AppAccessService::tenantCanUse(9101,'aigc_word',false),'default access after update');
 check(count(Templates::catalogue(9102))===2,'built-ins on independent tenant');
 $source = base_path().'apps/aigc_word/templates/holiday-v1.docx';

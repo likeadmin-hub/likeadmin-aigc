@@ -12,7 +12,6 @@
   "expire_policy": "allow",
   "sort": 878,
   "frontends": [
-    "platform",
     "tenant",
     "pc"
   ],
@@ -29,15 +28,6 @@
       "status": 1
     },
     {
-      "terminal": "platform",
-      "entry_key": "aigc_word_platform",
-      "name": "AI 文档",
-      "path": "/platform/aigc-word/templates",
-      "icon": "el-icon-Document",
-      "sort": 93,
-      "status": 1
-    },
-    {
       "terminal": "pc",
       "entry_key": "aigc_word",
       "name": "AI 文档",
@@ -48,6 +38,5 @@
     }
   ],
   "menus": "menus/tenant.json",
-  "platform_menus": "menus/platform.json",
   "permissions": "permissions/tenant.json"
 }

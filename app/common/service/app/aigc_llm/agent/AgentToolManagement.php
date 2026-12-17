@@ -113,7 +113,7 @@ final class AgentToolManagement
 
     private static function destination(string $code, string $app, bool $platform): array
     {
-        if ($code === 'document') return ['app.aigc_word.manage/detail', 'apps/aigc_word/detail'];
+        if ($code === 'document') return $platform ? ['', ''] : ['app.aigc_word.manage/detail', 'apps/aigc_word/detail'];
         if ($code === 'presentation') return ['app.aigc_ppt.manage/detail', 'apps/aigc_ppt/detail'];
         if (in_array($code, ['speech_synthesis', 'audio_transcription'], true)) return ['', ''];
         if ($platform && in_array($code, ['aigc_image', 'aigc_music'], true)) {
