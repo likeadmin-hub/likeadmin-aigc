@@ -26,7 +26,7 @@ final class PptTemplateDraftTest extends TestCase
         $title = '溪桥社区商业空间运营有限公司';
         $state = TemplateDraft::write($book, $context, function ($system, $data) use ($title) {
             self::assertCount(1, $data['frames']);
-            self::assertSame('公司全称', $data['frames'][0]['role']);
+            self::assertSame('公司全称', $data['frames'][0]['example_role']);
             return ['slides'=>[['layout'=>1,'texts'=>[1=>$title]]], 'title'=>$title];
         },10);
         $expected = $book['document'];
