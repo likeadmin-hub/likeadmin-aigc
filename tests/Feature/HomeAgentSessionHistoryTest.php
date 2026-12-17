@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\app\aigc_llm\agent\{AgentSessionHistory as History, AgentWorkspaceScope};
+use app\common\service\app\aigc_llm\agent\{AgentSessionHistory as History, AgentStore, AgentWorkspaceScope, CreativeProjects};
 use app\common\service\app\aigc_llm\AigcLlmService;
 use think\facade\Db;
 
@@ -67,6 +67,35 @@ try {
         catch (InvalidArgumentException) {}
     }
     echo "PASS recent sessions 20+20+20+4, cursor, scopes, search and legacy response\n";
+    \think\facade\Config::set(['pilot'=>'1', 'decision_version'=>18], 'agent_engine');
+    $project = CreativeProjects::manage(1, $user, ['action'=>'create', 'name'=>'同名项目'])['project']['id'];
+    $other = CreativeProjects::manage(1, $user, ['action'=>'create', 'name'=>'同名项目'])['project']['id'];
+    $turn = static function(int $sid, ?string $pid, int $owner) {
+        AgentStore::table('run')->insert([
+            'tenant_id'=>1, 'user_id'=>$owner, 'session_id'=>$sid, 'message_id'=>1, 'request_id'=>bin2hex(random_bytes(12)),
+            'payload_hash'=>'', 'content'=>'', 'preferences'=>AgentStore::encode($pid ? ['_creative_project'=>['id'=>$pid]] : []),
+            'attachments'=>'[]', 'reply'=>'', 'status'=>'failed', 'create_time'=>time(), 'update_time'=>time()
+        ]);
+    };
+    $wanted = array_slice($expected, 23, 24);
+    foreach ($wanted as $sid) $turn($sid, $project, $user);
+    $turn($wanted[0], $project, $user);
+    $turn($wanted[1], null, $user);
+    $turn($expected[0], $other, $user);
+    $turn($expected[1], $project, $user+1);
+    $turn($canvas, $project, $user);
+    $turn($add(['delete_time'=>time()]), $project, $user);
+    $params = ['view'=>'project', 'creative_project_id'=>$project];
+    $first = History::page(1, $user, $params);
+    $last = History::page(1, $user, $params + ['cursor'=>$first['next_cursor']]);
+    checkSessions(count($first['items'])===20 && $last['next_cursor']===null &&
+        array_map('intval', array_column(array_merge($first['items'], $last['items']), 'id'))===$wanted,
+        'all and only project sessions, once each, even beyond the recent page');
+    foreach ([[1,$user+1,$project], [2,$user,$project], [1,$user,'invalid'], [1,$user,null]] as [$t,$u,$p]) {
+        try { History::page($t, $u, ['view'=>'project','creative_project_id'=>$p]); throw new RuntimeException('accepted inaccessible project'); }
+        catch (InvalidArgumentException) {}
+    }
+    echo "PASS project membership, pagination, repeated and failed turns, deletion, tenant/user/workspace isolation\n";
 } finally {
     Db::rollback();
 }

@@ -29,6 +29,14 @@ final class CreativeProjects
         return self::PREFIX.$id;
     }
 
+    public static function assertReadable(int $tenant, int $user, mixed $id): void
+    {
+        $key = self::key($id);
+        if (!self::enabled($tenant) || !AgentStore::owner('preference', $tenant, $user)->where('workspace_key', $key)->value('id')) {
+            throw new InvalidArgumentException('项目不存在或已移除');
+        }
+    }
+
     private static function row(int $t,int $u,string $id,bool $lock=false): array
     {
         $query=AgentStore::owner('preference',$t,$u)->where('workspace_key',self::key($id));
@@ -140,7 +148,8 @@ final class CreativeProjects
             return;
         }
         if ($session) {
-            $prior=AgentStore::owner('run',$t,$u)->where('session_id',$session)->order('id','desc')->value('preferences');
+            // Membership is chosen at creation, even if a later turn temporarily lacks project capabilities.
+            $prior=AgentStore::owner('run',$t,$u)->where('session_id',$session)->order('id','asc')->value('preferences');
             $bound=AgentStore::json($prior??'')['_creative_project']['id']??null;
             if ($id!==null && $bound!==$id) throw new InvalidArgumentException('请新建对话后切换创作项目');
             $id=$bound;

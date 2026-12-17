@@ -190,8 +190,12 @@ try {
     projectCheck(!$read()['facts']&&!$read()['recent']&&$read()['brief']==='窗框改成暖色','forgotten source revived');
     $continued=$session('换一句，只要文字',null,(int)$next['session_id']);
     projectCheck($continued['creative_project_id']===$a['id']&&str_contains(end(OfflineProjectTransport::$messages),'窗框改成暖色'),'lost binding');
+    $projectSessions=static fn()=>\app\common\service\app\aigc_llm\agent\AgentSessionHistory::page(1,1,['view'=>'project','creative_project_id'=>$a['id']]);
+    $listed=array_map('intval',array_column($projectSessions()['items'],'id'));
+    projectCheck(in_array((int)$continued['session_id'],$listed,true)&&!in_array($sid,$listed,true),'project directory after forgetting memory and deleting a session');
     $manage(['action'=>'remove','id'=>$a['id'],'version'=>$clean['version']]);
     denyProject($read);
+    denyProject($projectSessions);
     projectCheck(Store::preferences(1,1)===$before,'model or favorite changed');
     echo "PASS project context, citations, new conversations, isolation, deletion, updates, forgetting, stale writes and defaults\n";
     (require dirname(__DIR__).'/Support/HomeAgentProjectVersions.php')($manage,$session,$settings);

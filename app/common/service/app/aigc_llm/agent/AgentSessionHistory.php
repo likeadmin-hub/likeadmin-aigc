@@ -26,6 +26,15 @@ final class AgentSessionHistory
         }
 
         $query = AgentWorkspaceScope::sessions($tenant, $user)->alias('s');
+        if (($params['view'] ?? '') === 'project') {
+            $projectId = $params['creative_project_id'] ?? null;
+            CreativeProjects::assertReadable($tenant, $user, $projectId);
+            // Read the creation turn with the session_owner index, just as CreativeProjects::bind does.
+            $runs = AgentStore::table('run')->getTable();
+            $query->whereRaw("(SELECT JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(r.preferences), r.preferences, NULL), '$._creative_project.id'))
+                FROM `{$runs}` r WHERE r.tenant_id = s.tenant_id AND r.user_id = s.user_id AND r.session_id = s.id
+                ORDER BY r.id ASC LIMIT 1) = ?", [$projectId]);
+        }
         if ($id !== null) {
             $query->where('s.id', (int)$id);
         }

@@ -59,7 +59,7 @@ class AgentController extends BaseApiController
     {
         return $this->handle(function ($t, $u) {
             $params = $this->request->get();
-            if (($params['view'] ?? '') === 'recent') {
+            if (in_array($params['view'] ?? '', ['recent', 'project'], true)) {
                 return \app\common\service\app\aigc_llm\agent\AgentSessionHistory::page($t, $u, $params);
             }
             return \app\common\service\app\aigc_llm\AigcLlmService::sessionLists($t, $u);
