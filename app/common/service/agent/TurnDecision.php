@@ -210,6 +210,11 @@ final class TurnDecision
                 unset($object['reply_on_success']);
             }
         }
+        if ($action==='document' && array_key_exists('format',$object)) {
+            if (!in_array($object['format'],['docx','txt'],true)) throw self::invalid();
+            $notes['format']=$object['format'];
+            unset($object['format']);
+        }
         if (array_key_exists('preview',$object)) {
             if ($action!=='document' || array_key_exists('then',$object)) throw self::invalid();
             $draft=$this->preview($object['preview']);

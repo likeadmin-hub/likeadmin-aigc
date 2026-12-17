@@ -955,7 +955,7 @@ final class AgentExecutionService
     private static function documentReply(array $receipt,string $answer=''): string
     {
         if (trim($answer)!=='' && !AgentCreationContext::unsupportedPlanClaim($answer)) return $answer;
-        return '已保存 Word 文件「'.$receipt['title'].'」。';
+        return '已保存 '.(($receipt['format']??'docx')==='txt'?'TXT':'Word').' 文件「'.$receipt['title'].'」。';
     }
 
     /** A rejected proposal has no output to advance the sequence. Commit the
@@ -1011,7 +1011,8 @@ final class AgentExecutionService
             if (isset($choice['then'])) AgentSequenceService::configure($run,$choice['then'],'document',isset($choice['preview']),$live);
             $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
             if (isset($choice['writing'])) CreativeDelivery::record($run,$choice['writing']);
-            $body=AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
+            $format=$choice['format']??'docx';
+            $body=$format==='txt'?$choice['text']:AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');
             $answer=$choice['reply_on_success']??'';
             if ($gaps=TaskRequirements::gaps($preferences,'document',$choice['then']??[],$choice['writing']??[])) {
@@ -1021,7 +1022,7 @@ final class AgentExecutionService
             $receipt=AgentArtifactService::document($run,$choice['title'],$body,static function(array $receipt)use($run,$floor,$answer,$preview){
                 if (!AgentArtifactService::savedDocument($run,$receipt)) throw new \RuntimeException('未找到已保存的文档。');
                 AgentRecovery::mark($run,'final',['text'=>self::documentReply($receipt,$answer),'floor'=>$floor,'document'=>$receipt]+$preview);
-            });
+            },$format);
             $reply=self::documentReply($receipt,$answer);
             AgentReplyService::publish($run,$reply,true);
             self::completeChat($run,$floor,$reply);
@@ -1312,7 +1313,7 @@ final class AgentExecutionService
             if ($focus==='document'&&preg_match('/一(?:份|封|篇|个|则)/u',$run['content'])&&!preg_match('/同时|另外|再给|再写|粘贴|贴出|展示|也发|也给|全文|另附|附上|多份|两份|[2-9]份/u',$run['content'])
                 &&($receipt=AgentRuntime::singleReceipt($params['messages'],'create_document'))
                 &&AgentArtifactService::savedDocument($current,$receipt)) {
-                return ['content'=>'Word 文档已保存。'];
+                return ['content'=>self::documentReply($receipt)];
             }
             $closing=AgentPresentation::closingReply($current,$params['messages']);
             if($closing!==null)return ['content'=>trim($stageText)!==''?$stageText:$closing];
@@ -1533,15 +1534,16 @@ final class AgentExecutionService
                     }
                     return self::propose($current,$p,[],$reviewOnly);
                 }),
-            new AgentFunctionTool('create_document','将已经创作的内容导出 DOCX 并保存为当前会话作品。正文使用段落或简单 Markdown。'
+            new AgentFunctionTool('create_document','按用户指定格式将完整正文导出为 TXT 或 Word 并保存为当前会话作品。纯文本文件必须传 format=txt。'
                 .(($preferences['_tool_rounds']??0)>=2?AgentDocument::instructions('content'):''),
-                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文')]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
+                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文'),'format'=>AgentDocument::FORMAT_SCHEMA]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
                 AgentTopicService::assertResolved($run);
                 AgentSequenceService::assertTool(self::checkpoint($run),'document');
                 if (isset($p['writing'])) CreativeDelivery::record($run,$p['writing']);
                 $body=(string)$p['content'];
-                if ($focus==='document') $body=AgentDocument::body($run,$body,(string)($config['config_json']['system_prompt']??''));
-                return AgentArtifactService::document($run,(string)$p['title'],$body);
+                $format=$p['format']??'docx';
+                if ($focus==='document' && $format==='docx') $body=AgentDocument::body($run,$body,(string)($config['config_json']['system_prompt']??''));
+                return AgentArtifactService::document($run,(string)$p['title'],$body,format:$format);
             },finish:$finishDocument),
         ];
         $tools=array_merge($tools,\app\common\service\app\aigc_canvas\CanvasConversationTools::tools($run));

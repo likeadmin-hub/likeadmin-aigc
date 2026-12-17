@@ -14,7 +14,7 @@ final class AgentCapabilityQuery
         'aigc_video'=>['视频生成','视频|短视频|短片|动画'],
         'aigc_music'=>['音乐生成','音乐|歌曲|配乐|作曲'],
         'presentation'=>['幻灯片','PPT|幻灯片|演示文稿'],
-        'document'=>['Word 文档','Word(?:文档)?|docx|文档'],
+        'document'=>['Word 或 TXT 文档','Word(?:文档)?|docx|txt(?:文件|文档)?|纯文本文件|文档'],
         'speech_synthesis'=>['文字配音','配音|文字转语音|语音合成'],
         'audio_transcription'=>['语音转文字','语音转文字|语音识别|音频转写'],
         'aigc_fitting'=>['AI 试衣','(?:AI)?试衣|虚拟试穿']

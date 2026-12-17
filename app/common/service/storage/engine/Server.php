@@ -176,6 +176,7 @@ abstract class Server
     protected static function mimeByExtension(string $extension): string
     {
         return match (strtolower($extension)) {
+            'txt' => 'text/plain',
             'mp4', 'm4v' => 'video/mp4',
             'mov' => 'video/quicktime',
             'webm' => 'video/webm',

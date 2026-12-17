@@ -7,9 +7,14 @@ use app\common\service\agent\AgentPilot;
 /** Formatting and narrow checks for newly authored Word documents, before saving or hashing. */
 final class AgentDocument
 {
+    public const FORMAT_SCHEMA = [
+        'type'=>'string', 'enum'=>['docx','txt'],
+        'description'=>'按用户要求选择输出格式。TXT 或纯文本文件用 txt，Word 用 docx；未指定格式时默认 docx。',
+    ];
+
     public static function instructions(string $body): string
     {
-        return "保存文档时，title 是文件内唯一的主标题，{$body} 从正文开始，不要补写第二个主标题。修改已有作品时按资料中 title 和 {$body} 的结构保留未要求修改的部分。保留标题时逐字使用原 title。";
+        return "TXT 只写入原始 UTF-8 正文，title 仅作文件名，保留指定的换行和标点。Word 的 title 是文件内唯一的主标题，{$body} 从正文开始，不要补写第二个主标题。修改已有作品时按资料中 title 和 {$body} 的结构保留未要求修改的部分。保留标题时逐字使用原 title。";
     }
 
     public static function interpretMarkup(array $run): bool

@@ -17,7 +17,7 @@ final class CreativeOrder
         'image'=>['aigc_image','图片','宣传图|产品图|商品图|配图|插画|插图|图片|图像|首帧图|效果图|写真|\bimages?\b'],
         'video'=>['aigc_video','视频','宣传片|短片|视频|\bvideos?\b'],
         'music'=>['aigc_music','音乐','音乐|配乐|歌曲|\bmusic\b|\bsongs?\b'],
-        'document'=>['document','文档','文档|(?<![a-z])(?:word|docx)(?![a-z])'],
+        'document'=>['document','文档','文档|(?<![a-z])(?:word|docx|txt)(?![a-z])'],
         'slides'=>['presentation','幻灯片','幻灯片|演示文稿|pptx?|\bslide deck\b'],
         'speech'=>['speech_synthesis','配音','语音|配音|朗读音频'],
         'fitting'=>['aigc_fitting','试衣图','试衣图|试穿图'],
@@ -70,7 +70,7 @@ final class CreativeOrder
         // A file explicitly containing copy remains a document, not a
         // separate commission to write, render and deliver several files.
         if (preg_match('/(?:以及|和|、|及|并且|同时|另做|另生成|还有|\hand\h)(?:一|两|[0-9]|封面|主视觉|海报|标志|logo|文案|图片|视频|配乐|文档|音乐)/iu',$object)) return null;
-        if (preg_match('/(?:文档|(?<![a-z])(?:word|docx))(?:文件)?\h*$/iu',$object)) return self::item('document',$object);
+        if (preg_match('/(?:文档|(?<![a-z])(?:word|docx|txt))(?:文件)?\h*$/iu',$object)) return self::item('document',$object);
         if (preg_match('/(?:幻灯片|演示文稿|pptx?|slide deck)\h*$/iu',$object)) return self::item('slides',$object);
         foreach (['script','copy','name'] as $key) {
             if (preg_match('/(?:'.self::OUTPUTS[$key][2].')/iu',$object)) return self::item($key,$object);
@@ -172,7 +172,7 @@ final class CreativeOrder
     public static function receiptWording(string $text): string
     {
         $text=CreativeAccess::unquoted($text);
-        $file='(?:PPTX?|Word|DOCX|文档|幻灯片|演示文稿)';
+        $file='(?:PPTX?|Word|DOCX|TXT|文档|幻灯片|演示文稿)';
         $subject='(?:方案书?|报价单|预算表|提纲|大纲)';
         // "活动方案 PPT", "把方案保存成 Word", "根据之前的方案做海报".
         $text=preg_replace('/'.$subject.'(?=的?\h*(?:[一二两三四五六七八九十\d]+\h*页的?\h*)?'.$file.')/iu','材料',$text);
@@ -235,7 +235,7 @@ final class CreativeOrder
             }
             $clause=preg_replace('/^(?:请|帮我|请帮我)?(?:沿用|复用|使用)(?=.{1,24}?(?:版|原图|原件).{0,8}?(?:做|设计|生成|制作|导出|写|画))/u','用',$clause);
             $clause=preg_replace('/^(?:先|再|请|请先)?给我(?=\h*[一二两三四五六七八九十\d]+\h*[张条幅支份个篇款])/u','制作',$clause);
-            $parts=preg_split('/(?:以及|、|并且|同时|还有|还要|\h+and\h+|(?:和|及|并)(?=[^，。]{0,14}(?:图|海报|主视觉|片|视频|音乐|配乐|试衣|文案|脚本|品牌名|封面|配音|文档|word|标志|logo|ppt|幻灯片|分镜|宣传语|广告语|名片)))/iu',$clause,-1,PREG_SPLIT_NO_EMPTY);
+            $parts=preg_split('/(?:以及|、|并且|同时|还有|还要|\h+and\h+|(?:和|及|并)(?=[^，。]{0,14}(?:图|海报|主视觉|片|视频|音乐|配乐|试衣|文案|脚本|品牌名|封面|配音|文档|word|txt|标志|logo|ppt|幻灯片|分镜|宣传语|广告语|名片)))/iu',$clause,-1,PREG_SPLIT_NO_EMPTY);
             foreach ($parts as $i=>$part) {
                 $part=trim($part);
                 // A slide's cover is part of the deck. Stop verb carry into its
@@ -250,7 +250,7 @@ final class CreativeOrder
                 }
                 $each=$carry && preg_match('/^分别(?:配|写|给)/u',$part) && end($items)['count']>1;
                 $part=preg_replace('/^(?:再发我|再出|给我(?=[一两二三四五六七八九十\d]+个品牌名)|(?:分别)?配(?=\h*[一两二三四五六七八九十\d]+条(?:文案|宣传语|广告语)))/u','制作',$part);
-                $part=preg_replace('/^(?:把|将).{1,36}?整理成(?=.{0,14}(?:word|ppt|文档|幻灯片))/iu','制作',$part);
+                $part=preg_replace('/^(?:把|将).{1,36}?整理成(?=.{0,14}(?:word|txt|ppt|文档|幻灯片))/iu','制作',$part);
                 if (preg_match('/^(?:请|再|但|也|先|并|我|还)*(?:不|别|无需|禁止|不要|取消|去掉|删掉|仅讨论|只讨论|假设|比如|例如|如果|是否|可以|怎么|如何|能否)|^(?:no|without|do not|if|can you|how)\b/iu',$part)) {
                     $carry=false;
                     continue;
@@ -275,7 +275,7 @@ final class CreativeOrder
                 // These colloquial forms identify requested results only.
                 // Do not expand them in a payment citation.
                 $part=preg_replace('/^((?:(?:请|帮我|然后|最后|再|继续|接着)\h*)*)拿(?=.{1,32}?(?:做|生成|制作|导出|转成))/u','$1用',$part);
-                $part=preg_replace('/存成(?=.{0,12}(?:Word|docx|文档|pptx?|幻灯片))/iu','保存成',$part);
+                $part=preg_replace('/存成(?=.{0,12}(?:Word|docx|txt|文档|pptx?|幻灯片))/iu','保存成',$part);
                 $item=self::order($part);
                 // “设计品牌 Logo、开业海报、15 秒宣传视频、两条社交文案”
                 // A bare noun can only inherit a preceding explicit order.

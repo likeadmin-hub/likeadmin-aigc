@@ -284,36 +284,42 @@ final class AgentArtifactService
         return ($data['file_id']??'')===$receipt['file_id']&&trim((string)($data['content']??''))!=='';
     }
 
-    public static function document(array $run,string $title,string $content,?callable $onSaved=null): array
+    public static function document(array $run,string $title,string $content,?callable $onSaved=null,string $format='docx'): array
     {
+        if (!in_array($format,AgentDocument::FORMAT_SCHEMA['enum'],true)) throw new \InvalidArgumentException('不支持的文档格式');
         if(trim($content)===''||mb_strlen($content)>100000)throw new \InvalidArgumentException('文档正文须为1至100000字');
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
         if($current['lease_token']!==$run['lease_token']||(int)$current['cancel_requested'])throw new \InvalidArgumentException('执行已停止');
         $digest=hash('sha256',$title."\n".$content);
         foreach(AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->select()->toArray() as $row) {
             $data=AgentStore::json($row['data']);
-            if (($data['digest']??'')!==$digest) continue;
-            $receipt=['created'=>true,'title'=>$row['title'],'file_id'=>$data['file_id']??''];
+            if (($data['digest']??'')!==$digest || ($data['format']??'docx')!==$format) continue;
+            $receipt=['created'=>true,'title'=>$row['title'],'file_id'=>$data['file_id']??'','format'=>$format];
             if ($onSaved) $onSaved($receipt);
             return $receipt;
         }
-        $temp=tempnam(sys_get_temp_dir(),'agent_doc_');if($temp===false)throw new \RuntimeException('无法创建临时文件');$path=$temp.'.docx';
+        $temp=tempnam(sys_get_temp_dir(),'agent_doc_');if($temp===false)throw new \RuntimeException('无法创建临时文件');$path=$temp.'.'.$format;
         try{
-            // Literal text still uses the same document layout on revision.
-            self::writeDocx($path,$title,$content,
-                \app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences'])),AgentDocument::interpretMarkup($run));
+            if ($format==='txt') {
+                if (file_put_contents($path,$content)!==strlen($content)) throw new \RuntimeException('文档写入失败');
+                $mime='text/plain';
+            } else {
+                self::writeDocx($path,$title,$content,
+                    \app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences'])),AgentDocument::interpretMarkup($run));
+                $mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            }
             $config=StorageConfigService::getEffectiveConfig((int)$run['tenant_id']);$driver=new Driver($config);$driver->setUploadFileByReal($path);
             $dir='uploads/aigc_llm/documents/'.$run['tenant_id'].'/'.date('Ymd');
             if(!$driver->upload($dir))throw new \RuntimeException('文档保存失败');
             $uri=$dir.'/'.str_replace('\\','/',$driver->getFileName());$storage=['storage_scope'=>$config['scope']??'tenant','storage_engine'=>$config['default']??'local','storage_domain'=>StorageConfigService::getStorageDomain($config)];
-            TenantFile::create(['tenant_id'=>$run['tenant_id'],'cid'=>0,'type'=>FileEnum::FILE_TYPE,'name'=>mb_substr($title,0,100).'.docx','uri'=>$uri,'source'=>FileEnum::SOURCE_USER,'source_id'=>$run['user_id'],'create_time'=>time()]+$storage);
-            $file=OpenAssets::registerResult((int)$run['tenant_id'],(int)$run['user_id'],'aigc_llm',['file_uri'=>$uri,'mime'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','size'=>filesize($path)]+$storage);
+            TenantFile::create(['tenant_id'=>$run['tenant_id'],'cid'=>0,'type'=>FileEnum::FILE_TYPE,'name'=>mb_substr(preg_replace('/\.'.$format.'$/i','',$title),0,100).'.'.$format,'uri'=>$uri,'source'=>FileEnum::SOURCE_USER,'source_id'=>$run['user_id'],'create_time'=>time()]+$storage);
+            $file=OpenAssets::registerResult((int)$run['tenant_id'],(int)$run['user_id'],'aigc_llm',['file_uri'=>$uri,'mime'=>$mime,'size'=>filesize($path)]+$storage);
             if(!$file)throw new \RuntimeException('文档归属保存失败');
             // Storage I/O precedes the short transaction. Until the local
             // receipt commits, 'writing' remains deliberately non-replayable.
-            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved) {
-                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest]);
-                $receipt=['created'=>true,'title'=>$title,'file_id'=>$file];
+            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved,$format) {
+                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest,'format'=>$format]);
+                $receipt=['created'=>true,'title'=>$title,'file_id'=>$file,'format'=>$format];
                 if ($onSaved) $onSaved($receipt);
                 return $receipt;
             };

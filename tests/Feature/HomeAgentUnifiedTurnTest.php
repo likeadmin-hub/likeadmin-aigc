@@ -122,6 +122,9 @@ $paired=new TurnDecision($offers,followups:['aigc_image'],document:true,continui
 $functions=AgentDecisionFunctions::forTurn($paired,false,false,true);
 $save=static fn(array $args)=>$functions->decode($paired,['finish_reason'=>'tool_calls','tool_calls'=>[['id'=>'test','function'=>[
     'name'=>'save_document','arguments'=>json_encode(['title'=>'通知','text'=>'明天集合。']+$args)]]]]);
+$check($save(['format'=>'txt'])['format']==='txt','TXT format lost in native decision');
+$check($paired->decode('{"action":"document","title":"通知","text":"明天集合。","format":"txt"}')['format']==='txt','TXT format lost in JSON decision');
+$refuse(fn()=>$save(['format'=>'html']));
 $preview=['title'=>'海报','summary'=>'海报用一只橙色小船。','aigc_image'=>['prompt'=>'橙色纸船']];
 $combined=$save(['preview'=>$preview]);
 $check($combined['then']===[['tool_code'=>'aigc_image','title'=>'海报','instruction'=>$preview['summary']]]

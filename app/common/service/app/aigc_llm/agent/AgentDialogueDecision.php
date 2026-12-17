@@ -383,7 +383,7 @@ REDIRECT;
 HANDOFF;
         if ($document) $instructions.=<<<'DOC'
 
-仅当用户明确要交付 Word 或 DOCX 文件时，使用 {"action":"document","title":"文档标题","text":"完整正文"}。讨论或撰写文案无需导出。 文件单独显示标题，正文不重复标题。不要增添未经用户提供的日期、承诺、名额或报名规则。
+用户明确要求导出 TXT 纯文本或 Word 文件时，使用 {"action":"document","format":"txt 或 docx","title":"文档标题","text":"完整正文"}，按所需格式填写 format，未指定时默认 docx。讨论或撰写文案无需导出。 TXT 只写正文，Word 文件单独显示标题，正文不重复标题。不要增添未经用户提供的日期、承诺、名额或报名规则。
 DOC;
         if ($general) $instructions.=<<<'PLAN'
 

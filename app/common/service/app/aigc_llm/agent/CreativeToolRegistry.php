@@ -20,7 +20,7 @@ final class CreativeToolRegistry
         'aigc_fitting'=>['AI 试衣','plan_creation','image','image_file','specialist','quote','fitting'],
         'speech_synthesis'=>['文字配音','plan_creation','audio','audio_file','specialist','quote','speech'],
         'audio_transcription'=>['语音转文字','plan_creation','text','transcript','reader','quote','transcript'],
-        'document'=>['Word 文档','create_document','document','document_file','document','turn','document'],
+        'document'=>['Word 或 TXT 文档','create_document','document','document_file','document','turn','document'],
         'presentation'=>['幻灯片','prepare_presentation','presentation','verified_revision','presentation','studio_quote','slides'],
     ];
 

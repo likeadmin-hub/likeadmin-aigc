@@ -52,7 +52,7 @@ final class CreativeAccess
         }
         $review=self::requiresReview($all) || ($extended && CreativeLimit::requiresReview($all));
         $readOnly=$noTools || $noSave || (($stage===''||$revising) && ($conversation || ($noJob&&!$wantsPreview)));
-        $draftOnly=!$readOnly && ($noJob || ($wantsPreview && $review && !preg_match('/(?:导出|保存|另存).{0,12}(?:文档|Word|DOCX)/iu',$text)));
+        $draftOnly=!$readOnly && ($noJob || ($wantsPreview && $review && !preg_match('/(?:导出|保存|另存).{0,12}(?:文档|Word|DOCX|TXT)/iu',$text)));
         return new TurnPolicy($input,$readOnly,$auto&&!$review&&!$noJob,$pending,$stage,$revising,$draftOnly,$noTools,true,$stageClause,$methodPrefix,($readOnly||$stage!=='')?[]:$targets,$extended,$extended&&$boundImage);
     }
 
