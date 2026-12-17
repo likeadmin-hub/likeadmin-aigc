@@ -54,6 +54,7 @@ final class AgentSessionHistory
             $query->whereRaw("(LOCATE(?, s.title) > 0 OR LOCATE(?, $snippet) > 0)", [$search, $search]);
         }
         $items = $query->field('s.id,s.title,s.model_code,s.last_message_at,s.update_time')
+            ->fieldRaw(($membership === "''" ? '0' : PresentationThread::bookSql()).' AS template_book_id')
             ->fieldRaw($membership.' AS creative_project_id')
             ->fieldRaw("COALESCE($snippet, '') AS last_message")
             ->order(['s.last_message_at' => 'desc', 's.id' => 'desc'])

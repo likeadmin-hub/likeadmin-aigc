@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_ppt;
 
+use app\common\service\app\aigc_llm\agent\PresentationThread;
+
 use app\common\service\ai\AiTaskJobService;
 use app\common\service\point\PointService;
 use InvalidArgumentException;
@@ -53,7 +55,7 @@ final class Projects
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
         return ['agent'=>PptAgent::present($r,$quality),'can_finish_review'=>($r['state']??'')==='failed'&&StudioCheck::canFinishReview($b,$r,$c),'layout_families'=>$c['director']??[],'schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
-            'template_key'=>$b['brief']['template_key']??null,'template_materials'=>$b['brief']['template_materials']??[],'pinned'=>!empty($b['brief']['pinned']),'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
+            'template_session_id'=>(int)($b['brief']['template_session_id']??0),'template_key'=>$b['brief']['template_key']??null,'template_materials'=>$b['brief']['template_materials']??[],'pinned'=>!empty($b['brief']['pinned']),'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
             'live_reply'=>LiveReply::read($b,$r),'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>PptAgent::execution($c['kernel']['log']??[]),'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
             'activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
@@ -432,6 +434,7 @@ final class Projects
             $summary['outline'][]=['page'=>$i+1,'title'=>$entry['title'],'summary'=>mb_substr($entry['summary'],0,120)];
         }
         // The plan is not evidence of a committed slide. Keep the snapshot separate from the user's request.
+        PresentationThread::append($b,[['role'=>'user','text'=>$question]]);
         self::start($b,$policy,'assist',[
             'instruction'=>$question,'chat'=>$chat,'live_snapshot'=>$summary,'current'=>$current,'scope'=>[],'selected'=>[]]);
     }
@@ -488,6 +491,9 @@ final class Projects
             PptPlanner::schedule($context);
             PptPlanner::strategy($context,PptPlanner::page($context));
         }
+        $entries=array_slice($context['chat']??[],count($run['context']['chat']??[]));
+        if ($state==='failed' && $error!=='') $entries[]=['role'=>'assistant','text'=>$error];
+        PresentationThread::append($b,$entries);
         $step=(int)$run['step']+1;
         $events=$run['events'];
         $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time(),
@@ -558,6 +564,7 @@ final class Projects
                 $b['brief']['pinned']=(int)$p['pinned'];
                 Db::name(self::BOOK)->where(self::owner($t,$u)+['id'=>$id])->update(['brief'=>Deck::encode($b['brief'])]);
             } elseif ($action==='rename'||$action==='delete') {
+                if ($action==='delete') PresentationThread::detach($b);
                 if (($active||isset($b['brief']['aside']))&&$action==='delete') throw new InvalidArgumentException('请先停止当前任务');
                 if ($action==='delete') Db::name(PptMemory::TABLE)->where(self::owner($t,$u)+['project_id'=>$id])->delete();
                 $delta=$action==='rename'?['title'=>Deck::text($p['title']??'',120,true)]:['delete_time'=>time()];
@@ -813,6 +820,7 @@ final class Projects
                         $next['requirements']=array_slice($next['requirements'],-20);
                     }
                     if ($stage!==$policy['task_stage']) throw new InvalidArgumentException('任务状态已经改变，请刷新');
+                    if ($action!=='retry') PresentationThread::append($b,[['role'=>'user','text'=>$next['instruction']??$next['chat'][array_key_last($next['chat'])]['text']??'']]);
                     self::start($b,$policy,$stage,$next);
                 } else throw new InvalidArgumentException('当前状态无法执行此操作');
             }

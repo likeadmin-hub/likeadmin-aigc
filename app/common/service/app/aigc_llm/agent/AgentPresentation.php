@@ -913,6 +913,12 @@ final class AgentPresentation
         return $out;
     }
 
+    public static function openTemplateThread(int $tenant,int $user,int $book): array
+    {
+        self::access($tenant,$user);
+        return ['session_id'=>PresentationThread::open($tenant,$user,$book)];
+    }
+
     /** An uploaded PPTX opens as an editable document, without a generation job or quote. */
     public static function importDeck(int $t,int $u,array $input): array
     {
@@ -923,7 +929,12 @@ final class AgentPresentation
             ||str_starts_with(strtolower($input['request_key']),'home_ppt_')
             ||!is_string($input['title']??'')) throw new InvalidArgumentException('请重新选择要导入的 PPTX 文件');
         self::access($t,$u);
-        return Projects::create($t,$u,$input);
+        if (!isset($input['template_key'])) return Projects::create($t,$u,$input);
+        return Db::transaction(static function() use ($t,$u,$input) {
+            $book=Projects::create($t,$u,$input);
+            $book['template_session_id']=PresentationThread::open($t,$u,(int)$book['id']);
+            return $book;
+        });
     }
 
     /** No client-supplied brief, identity, model, price or document is accepted here. */

@@ -30,6 +30,7 @@ final class ProjectController extends StudioEndpoint
 
     public function manage()
     {
-        return $this->handle('POST',fn($t,$u,$p,$id)=>Projects::command($t,$u,$p,['rename','delete','pin']));
+        return $this->handle('POST',fn($t,$u,$p,$id)=>($p['action']??'')==='open_thread'
+            ?AgentPresentation::openTemplateThread($t,$u,$id) : Projects::command($t,$u,$p,['rename','delete','pin']));
     }
 }
