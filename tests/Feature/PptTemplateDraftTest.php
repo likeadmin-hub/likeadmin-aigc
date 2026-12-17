@@ -55,6 +55,8 @@ final class PptTemplateDraftTest extends TestCase
     public function testExplicitPageEditTakesPrecedenceOverTemplateMode(): void
     {
         self::assertTrue(TemplateDraft::localEdit('只改第3页，把开业培训换成开业陪跑'));
+        self::assertFalse(TemplateDraft::localEdit('按整个模板做我的演示，只改文字，保留配色和版式'));
+        self::assertTrue(TemplateDraft::localEdit('第3页把原来的服务名改成开业陪跑'));
         self::assertFalse(TemplateDraft::localEdit('做公司介绍，第3页介绍服务，第5页介绍流程'));
     }
 }

@@ -12,7 +12,9 @@ final class TemplateDraft
 
     public static function localEdit(string $instruction): bool
     {
-        return (bool)preg_match('/(?:只|仅|僅)(?:需|能)?(?:改|修|调|調|重|编|編)|(?:修改|改动|改動|调整|調整|编辑|編輯)\s*(?:当前|當前|第|封面)|\b(?:only (?:edit|change)|(?:edit|change|modify) (?:only )?(?:slide|page) \d)/iu',$instruction);
+        $target = '(?:第\s*[一二三四五六七八九十百兩两\d]+\s*[页頁]|(?:[当當]前|这|這|本)[页頁]|封面|公司名(?:称|稱)?|副?[标標][题題]|所[选選](?:文字|[对對]象))';
+        $edit = '(?:[修更替]?[改换換]|[调調]整|[编編][辑輯]|重[做排]|[优優]化)';
+        return (bool)preg_match('/'.$edit.'(?:一下|写|寫)?\s*'.$target.'|'.$target.'[^。；!?！？\n]{0,25}?(?:改成|改为|改為|替换为|替換為)|\b(?:edit|change|modify) (?:only )?(?:the current (?:slide|page)|(?:slide|page) \d+)/iu', $instruction);
     }
 
     public static function slots(array $document): array
@@ -48,6 +50,8 @@ final class TemplateDraft
         $system = '你正在将用户资料写入已选演示模板。样例文字只说明栏位用途，不是用户的事实。按用户语言写作，仅使用本轮或本稿对话里的资料，不借用其他公司资料。'
             .'资料不足以识别主题或用户只是提问时返回 {"question":"一句具体的问题或答复"}。资料充分时直接返回 {"title":"文稿名称","texts":{"1":"文字","2":"文字"}}。'
             .'每个栏位必须提供一条成稿，保留公司专名。第几个服务对应第几栏。不要写占位符、捏造数据或塞入模板以外的条目。'
+            .'用户没有提供的价格、周期、服务套餐、合作模式、指标及客户现状，都不能作为事实补写。若栏目需要这些信息，改写为一个待沟通的问题或用户已提供的下一步；不要用宣传常识推断出合同条款。'
+            .'除非用户要求硬换行，每个文本框使用连续文字，交给文本框自动折行。公司全称不得插入换行或空格。'
             .'每行最多 line_length 个中文全角字符，最多 lines 行，优先简洁。使用普通文本；数字编号、页脚装饰和样式已由模板定义。';
         $input = ['instruction'=>$context['instruction'], 'frames'=>$frames,
             'history'=>array_slice(\app\common\service\agent\AgentRuntime::dialogue($context['chat']), -8)];
@@ -65,7 +69,7 @@ final class TemplateDraft
                 $errors[] = $i + 1;
                 continue;
             }
-            $value = trim($value);
+            $value = Deck::text(trim($value), 1600, true);
             $lines = 0;
             foreach (preg_split('/\R/u', $value) as $line) {
                 $lines += max(1, (int)ceil(mb_strwidth($line, 'UTF-8') / (2 * $slot['columns'])));
