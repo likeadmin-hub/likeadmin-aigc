@@ -36,7 +36,7 @@ final class WordLayout
         }
         for ($i=0, $count=count($lines); $i<$count; $i++) {
             $line = $lines[$i];
-            $role = 'body';
+            $role = $genre==='notice' ? 'prose' : 'body';
             if ($markup) {
                 if (trim($line)==='') continue;
                 if (!$blocks && trim(preg_replace('/^#{1,6}\h+/u','',trim($line)), "* \t") === $title) continue;
@@ -63,8 +63,6 @@ final class WordLayout
                     $role = 'signature';
                 } elseif ($genre==='notice' && !$blocks && preg_match('/[：:]$/u',trim($line))) {
                     $role = 'recipient';
-                } elseif ($genre==='notice') {
-                    $role = 'prose';
                 }
             }
             $blocks[] = ['role'=>$role,'text'=>$line];
