@@ -37,14 +37,13 @@ final class CreativeProjects
         }
     }
 
-    public static function forgetSession(int $tenant, int $user, string $id, int $session): void
+    public static function removeSessionFromRecent(int $tenant, int $user, string $id, int $session): void
     {
         $project = self::row($tenant, $user, $id, true);
         if (!$project) return;
-        foreach (['facts','latest','works','pins'] as $key) {
-            if (isset($project[$key])) $project[$key] = array_filter($project[$key], static fn($ref) => (int)$ref['session'] !== $session);
-        }
-        if (($project['pinned']['session'] ?? 0) == $session) unset($project['pinned']);
+        // Moving a chat changes the directory and recent excerpts. Saved project
+        // notes, works and pinned versions retain their original source pointers.
+        $project['latest'] = array_filter($project['latest'], static fn($ref) => (int)$ref['session'] !== $session);
         ++$project['version'];
         self::save($tenant, $user, $project);
     }

@@ -64,7 +64,7 @@ final class CreativeProjectSessions
             if ($previous !== $destination) {
                 if (($input['from'] ?? null) !== $previous) throw new InvalidArgumentException('项目已更新，请重新打开');
                 self::requireIdle($tenant, $user, [$id]);
-                if ($previous !== '') CreativeProjects::forgetSession($tenant, $user, $previous, $id);
+                if ($previous !== '') CreativeProjects::removeSessionFromRecent($tenant, $user, $previous, $id);
                 self::assign($tenant, $user, $id, $destination);
             }
             return ['creative_project_id'=>$destination, 'creative_projects'=>CreativeProjects::catalogue($tenant, $user)];
