@@ -78,6 +78,7 @@ check(SlideTemplates::select(9102,'profile@1')['name']==='公司介绍','PPT def
 try { SlideTemplates::select(9101,'profile@1'); check(false,'stale PPT'); } catch (InvalidArgumentException) {check(true,'stale PPT blocked');}
 SlideTemplates::change(9101,['name'=>'新模板','style'=>'moss']);
 $extra=SlideTemplates::catalogue(9101)[4];
+check(count(SlideTemplates::catalogue(9101,builtinOnly:true))===3,'guest catalogue excludes private and overridden slide content');
 try {SlideTemplates::select(9102,$extra['key']);check(false,'cross tenant PPT');} catch (InvalidArgumentException) {check(true,'PPT private');}
 SlideTemplates::change(9101,['id'=>$extra['id'],'revision'=>1,'state'=>'withdrawn'],true);
 check(count(SlideTemplates::catalogue(9101))===4 && count(SlideTemplates::catalogue(9101,true))===5,'PPT withdraw');

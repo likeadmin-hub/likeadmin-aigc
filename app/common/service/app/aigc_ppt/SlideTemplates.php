@@ -25,10 +25,10 @@ final class SlideTemplates
         return $items;
     }
 
-    public static function catalogue(int $tenant,bool $admin=false): array
+    public static function catalogue(int $tenant,bool $admin=false,bool $builtinOnly=false): array
     {
         return array_values(array_filter(self::rows($tenant),static fn($item)=>
-            $item['state']==='published' || ($admin && $item['state']==='withdrawn')));
+            (!$builtinOnly || $item['builtin']) && ($item['state']==='published' || ($admin && $item['state']==='withdrawn'))));
     }
 
     public static function select(int $tenant,string $key): array

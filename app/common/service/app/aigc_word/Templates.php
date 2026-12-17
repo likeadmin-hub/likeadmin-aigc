@@ -73,7 +73,7 @@ final class Templates
     {
         if (isset(self::BUILTIN[$key])) return self::BUILTIN[$key];
         $title = self::owned($tenant,$key)->value('title');
-        if (!$title) throw new InvalidArgumentException('文档模板不可用');
+        if ($title===null || $title===false) throw new InvalidArgumentException('文档模板不可用');
         return $title;
     }
 
@@ -129,6 +129,8 @@ final class Templates
             self::lockTenant($tenant);
             $items=self::families($tenant);
             $family=$key==='' ? $name : self::family($tenant,$key);
+            // The legacy title index uses the database collation (including case-insensitive matches).
+            if ($key==='') $family=(string)(Db::name('aigc_word_template')->where(['tenant_id'=>$tenant,'title'=>$name])->value('title')??$family);
             foreach ($items as $other=>$item) {
                 if (!empty($item['deleted']) || $item['name']!==$name || (string)$other===$family) continue;
                 if ($key!=='') throw new InvalidArgumentException('模板名称已被使用');
