@@ -294,6 +294,7 @@ final class AgentArtifactService
     public static function document(array $run,string $title,string $content,?callable $onSaved=null,string $format='docx',array $layout=[]): array
     {
         if (!in_array($format,AgentDocument::FORMAT_SCHEMA['enum'],true)) throw new \InvalidArgumentException('不支持的文档格式');
+        if ($format==='docx' && trim($content)!=='') $content=WordLayout::withSignatures($content,$layout['signatures']??[]);
         if(trim($content)===''||mb_strlen($content)>100000)throw new \InvalidArgumentException('文档正文须为1至100000字');
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
         if($current['lease_token']!==$run['lease_token']||(int)$current['cancel_requested'])throw new \InvalidArgumentException('执行已停止');

@@ -10,10 +10,31 @@ final class WordLayout
         'properties'=>[
             'genre'=>['type'=>'string','enum'=>['notice','report','minutes','general']],
             'signatures'=>['type'=>'array','maxItems'=>4,'items'=>['type'=>'string'],
-                'description'=>'正文结尾已有的署名、日期原行，按原顺序。没有则留空。'],
+                'description'=>'通知或信函的署名和日期，照用户提供的内容逐行填写。写入正文之后，不要编造。'],
         ],
         'required'=>['genre'],
     ];
+
+    /** Providers may give a closing in the body, the layout, or both. */
+    public static function withSignatures(string $content, array $signatures): string
+    {
+        $closing = [];
+        foreach ($signatures as $line) {
+            if (!is_string($line) || trim($line)==='') continue;
+            if (count($closing)>=4 || mb_strlen($line)>200 || preg_match('/\R/u',$line)) {
+                throw new \InvalidArgumentException('文档署名须为简短的单行文字。');
+            }
+            $closing[] = trim($line);
+        }
+        if (!$closing) return $content;
+        $body = preg_split('/\R/u', rtrim($content));
+        $tail = array_values(array_filter(array_map('trim',$body),static fn($line)=>$line!==''));
+        for ($overlap=count($closing); $overlap>0; $overlap--) {
+            if (array_slice($tail,-$overlap)===array_slice($closing,0,$overlap)) break;
+        }
+        $missing = array_slice($closing,$overlap);
+        return $missing ? rtrim($content)."\n".implode("\n",$missing) : $content;
+    }
 
     public static function outline(string $title, string $content, bool $markup, array $layout = []): array
     {
@@ -56,6 +77,7 @@ final class WordLayout
                 if (preg_match('/^(#{1,6})\h+(.+)$/u', trim($line), $match)) {
                     $role = strlen($match[1])>2 ? 'subheading' : 'heading';
                     $line = $match[2];
+                    if ($genre==='notice' && !$blocks && preg_match('/[：:]$/u',$line)) $role='recipient';
                 } elseif (preg_match('/^\h*[-*]\h+([^\d\s].*)$/u', $line, $match)) {
                     $role = 'list';
                     $line = '• '.$match[1];

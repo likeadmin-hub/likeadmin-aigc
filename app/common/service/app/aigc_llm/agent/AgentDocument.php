@@ -12,7 +12,7 @@ final class AgentDocument
         'description'=>'按用户要求选择输出格式。TXT 或纯文本文件用 txt，Word 用 docx；未指定格式时默认 docx。',
     ];
 
-    public const WORD_INSTRUCTIONS = 'Word 请给出 layout.genre：通知和函件用 notice，报告和方案用 report，会议纪要用 minutes，其余用 general。通知写称呼与安排，已有署名日期放在最后几行并逐行原样填入 layout.signatures；报告先结论再分析，纪要先会议信息再决定与待办。用 Markdown 标题区分章节。多条逐日安排、指标对比及有负责人与期限的待办用带表头和分隔行的 Markdown 表格，简单安排用段落。原样转录保留原文。只用用户提供的单位和标识，沿用资料中的事实，TXT 不加排版标记。';
+    public const WORD_INSTRUCTIONS = 'Word 请给出 layout.genre：通知和函件用 notice，报告和方案用 report，会议纪要用 minutes，其余用 general。通知写称呼与安排，将用户指定的署名、日期逐行填入 layout.signatures，导出时自动加在正文结尾；报告先结论再分析，纪要先会议信息再决定与待办。用 Markdown 标题区分章节。多条逐日安排、指标对比及有负责人与期限的待办用带表头和分隔行的 Markdown 表格，简单安排用段落。原样转录保留原文。只用用户提供的单位和标识，沿用资料中的事实，TXT 不加排版标记。';
 
     public static function instructions(string $body): string
     {

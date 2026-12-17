@@ -46,6 +46,9 @@ $outline=\app\common\service\app\aigc_llm\agent\WordLayout::outline('值班通�
 expectDelivery(array_column($outline['blocks'],'role')===['recipient','prose','table','signature','signature']);
 $word=\app\common\service\app\aigc_llm\agent\WordLayout::xml('值班通知',$outline);
 expectDelivery(str_contains($word,'<w:tbl>') && substr_count($word,'<w:tc>')===4 && substr_count($word,'w:val="right"')===2);
+foreach (["正文","正文\n行政部","正文\n行政部\n12月20日"] as $variant) {
+    expectDelivery(\app\common\service\app\aigc_llm\agent\WordLayout::withSignatures($variant,$layout['signatures'])==="正文\n行政部\n12月20日");
+}
 foreach (['report','minutes'] as $genre) {
     $other=\app\common\service\app\aigc_llm\agent\WordLayout::outline('讨论记录',"## 重点\n一段说明。",true,['genre'=>$genre]);
     expectDelivery(array_column($other['blocks'],'role')===['heading','body']);
