@@ -26,11 +26,17 @@ final class OpenAssets
     {
         $asset=\app\common\service\WorkspaceMediaPickerService::resolve($tenantId,$userId,$assetId);
         if (!empty($asset['file_id'])) return self::detail($tenantId,$userId,$asset['file_id']);
+        return self::registerReference($tenantId,$userId,$assetId,$asset);
+    }
+
+    /** The caller has already resolved and authorized the storage receipt. */
+    public static function registerReference(int $tenantId,int $userId,string $assetId,array $asset): array
+    {
         $storage=array_intersect_key($asset,array_flip(['storage_scope','storage_engine','storage_domain']));
         $mime=self::storedMime((string)($asset['mime'] ?? ''),$asset['uri']);
         if ($mime==='' || $mime==='application/octet-stream') $mime=in_array($asset['type'],['image','video','audio'],true) ? $asset['type'].'/*' : 'application/octet-stream';
         $id='of_'.substr(hash('sha256',OpenStore::encode([$tenantId,$userId,'workspace_media',$assetId,$asset['uri'],$storage])),0,32);
-        $row=['tenant_id'=>$tenantId,'user_id'=>$userId,'file_id'=>$id,'uri'=>$asset['uri'],'name'=>$asset['name'] ?: basename((string)(parse_url($asset['uri'],PHP_URL_PATH) ?: $asset['uri'])),'mime'=>$mime,'size'=>max(0,(int)($asset['size'] ?? 0))]+$storage+OpenStore::timestamp();
+        $row=['tenant_id'=>$tenantId,'user_id'=>$userId,'file_id'=>$id,'uri'=>$asset['uri'],'name'=>($asset['name'] ?? '') ?: basename((string)(parse_url($asset['uri'],PHP_URL_PATH) ?: $asset['uri'])),'mime'=>$mime,'size'=>max(0,(int)($asset['size'] ?? 0))]+$storage+OpenStore::timestamp();
         // Resolve authorization before every retry, including already registered references.
         $existing=OpenStore::table('file')->where('file_id',$id)->find();
         if (!$existing) {

@@ -3,6 +3,8 @@ declare(strict_types=1);
 namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\service\app\AppCaseService;
+use app\common\service\open_platform\OpenAssets;
+use app\common\service\storage\StorageConfigService;
 use InvalidArgumentException;
 
 final class AgentMediaTemplate
@@ -32,12 +34,40 @@ final class AgentMediaTemplate
     public static function capture(int $tenant, array $turn, array $assets): array
     {
         $selection=$turn['template'];
-        $row=AppCaseService::detail($tenant, 'aigc_'.$turn['id'], $selection['id']);
-        if ((int)$row['status'] !== 1 || $row['media_type'] !== $turn['id']
-            || ($selection['revision'] && $selection['revision'] !== (int)$row['update_time'])) {
+        $request=self::published($tenant,$turn['id'],$selection['id'],$selection['revision']);
+        return self::snapshot($turn['id'], $request, $selection['slots'], $assets);
+    }
+
+    private static function published(int $tenant,string $kind,int $id,int $revision): array
+    {
+        $row=AppCaseService::detail($tenant, 'aigc_'.$kind, $id);
+        if ((int)$row['status'] !== 1 || $row['media_type'] !== $kind || ($revision && $revision !== (int)$row['update_time'])) {
             throw new InvalidArgumentException('模板已更新或下架，请重新选择');
         }
-        return self::snapshot($turn['id'], $row['generation_request'], $selection['slots'], $assets);
+        return $row['generation_request'];
+    }
+
+    /** Load only the published slot identified by the client, never a caller-supplied URL. */
+    public static function reference(int $tenant,int $user,string $key): array
+    {
+        if (!preg_match('/^case:(image|video):([1-9][0-9]{0,12}):([0-9]{1,12}):([0-7])$/D',$key,$match)) {
+            throw new InvalidArgumentException('请重新选择模板素材');
+        }
+        [, $kind, $id, $revision, $index]=$match;
+        AgentCapabilityCatalog::assertEntry($tenant,$user,'aigc_'.$kind);
+        $request=self::published($tenant,$kind,(int)$id,(int)$revision);
+        $asset=!empty($request['reference_assets']) ? ($request['reference_assets'][$index] ?? []) :
+            ['uri'=>$request['reference_images'][$index] ?? '', 'type'=>'image'];
+        if (empty($asset['uri']) || !in_array($asset['type'] ?? '', ['image','video','audio'],true)
+            || !preg_match('~^(?:https?://|/?(?:uploads|resource|static)/)~i',$asset['uri'])
+            || str_contains($asset['uri'],'..')) throw new InvalidArgumentException('模板原始素材不可用，请替换后再发送');
+        if (empty($asset['storage_engine']) && !preg_match('~^https?://~i',$asset['uri'])) {
+            $config=StorageConfigService::getEffectiveConfig($tenant);
+            $asset['storage_scope']=$config['scope'];
+            $asset['storage_engine']=is_file(public_path().ltrim($asset['uri'],'/')) ? 'local' : $config['default'];
+            if ($asset['storage_engine']!=='local') $asset['storage_domain']=StorageConfigService::getStorageDomain($config);
+        }
+        return OpenAssets::registerReference($tenant,$user,$key,$asset);
     }
 
     /** Copy declared controls from the published case, and bind roles only to this turn's owned uploads. */
@@ -74,9 +104,9 @@ final class AgentMediaTemplate
     {
         $controls=$model === $template['model'] ? $template['controls'] : [];
         $sameSpec=count($template['references']) === $template['source_count'];
-        foreach (['ratio'=>'ratio','duration'=>'duration','resolution'=>'resolution','quality'=>'quality'] as $key=>$field) {
+        foreach (['ratio','duration','resolution','quality'] as $key) {
             $saved=$controls[$key] ?? ($key === 'resolution' ? $controls['quality'] ?? null : null);
-            if (isset($inputs[$field], $saved) && strcasecmp((string)$saved,(string)$inputs[$field]) !== 0) $sameSpec=false;
+            if (isset($inputs[$key], $saved) && strcasecmp((string)$saved,(string)$inputs[$key]) !== 0) $sameSpec=false;
         }
         if (!$sameSpec) unset($controls['market_sku_id']);
         unset($controls['ratio'],$controls['quality'],$controls['resolution'],$controls['duration']);

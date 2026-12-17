@@ -1,7 +1,7 @@
 <?php
 namespace app\api\controller\app\aigc_llm;
 use app\api\controller\BaseApiController;
-use app\common\service\app\aigc_llm\agent\{AgentStore,AgentExecutionService,AgentCapabilityCatalog,AgentArtifactService,AgentWorkspaceScope};
+use app\common\service\app\aigc_llm\agent\{AgentStore,AgentExecutionService,AgentCapabilityCatalog,AgentMediaTemplate,AgentArtifactService,AgentWorkspaceScope};
 use app\common\service\open_platform\{OpenAssets,OpenException};
 
 class AgentController extends BaseApiController
@@ -155,6 +155,7 @@ class AgentController extends BaseApiController
         $assetId=$this->request->post('asset_id',null);
         if ($assetId !== null) {
             if (!is_string($assetId) || $this->request->file('file')) throw new \InvalidArgumentException('素材引用参数无效');
+            if (str_starts_with($assetId,'case:') && AgentWorkspaceScope::app()==='aigc_llm') return AgentMediaTemplate::reference($t,$u,$assetId);
             return OpenAssets::referenceWorkspaceMedia($t,$u,$assetId);
         }
         $file=$this->request->file('file');if(!$file||$file->getSize()>50*1024*1024)throw new \InvalidArgumentException('请选择50MB以内的素材');
