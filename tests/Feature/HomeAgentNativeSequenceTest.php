@@ -134,6 +134,7 @@ try {
         echo "PASS selected template produces one editable DOCX with missing facts; consultations remain text-only\n";
         if (in_array('--word-draft',$argv,true)) return;
         WordSink::$texts=[];
+        ScriptedTurn::$calls=[];
     }
     $id=submitTurn('先导出一份周五南门的内部排班 Word，然后制作海报，最后用第二件作品做视频。');
     ScriptedTurn::$next[] = callTurn('save_document',$first+['then'=>[$stage,$later]]);
