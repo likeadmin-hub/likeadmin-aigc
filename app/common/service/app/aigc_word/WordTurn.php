@@ -55,7 +55,8 @@ final class WordTurn
         $instructions=isset($prefs['_word_template']) ? self::INSTRUCTION : '';
         if (empty($prefs['_word_draft'])) return $instructions;
         if (self::usesDeliveryContract($prefs)) $instructions.="\n".self::DISCUSSION." 只有本轮保存成功才交付文件。旧消息中的文件名或成功说明不能作为回执。模板保留实际底稿版式，仅说明文件实际具有的格式。";
-        return $instructions."\n用户已进入文档创作。用户要求起草、制作或修改一份文档，主题明确就用文档工具在本轮交付可编辑草稿，默认 DOCX，无需再次指定 Word。只把已经提供的事实写作事实；日期、值班人员、签发单位等缺项留空或标为待填写。选有模板时按实际字段填已知内容，字段没填全也能导出。用户指出上一轮只有文字、要 Word 时，承接原需求补交文件。仅当无法确定要写什么或必须读取的资料缺失时再澄清。咨询、举例或明确只要文字时按原意回答。";
+        $entry=($prefs['_turn']['id']??'')==='document'?'用户已进入文档创作。':'用户要求交付文档。';
+        return $instructions."\n".$entry."用户要求起草、制作或修改一份文档，主题明确就用文档工具在本轮交付可编辑草稿，默认 DOCX，无需再次指定 Word。只把已经提供的事实写作事实；日期、值班人员、签发单位等缺项留空或标为待填写。选有模板时按实际字段填已知内容，字段没填全也能导出。用户指出上一轮只有文字、要 Word 时，承接原需求补交文件。仅当无法确定要写什么或必须读取的资料缺失时再澄清。咨询、举例或明确只要文字时按原意回答。";
     }
 
     /** A simple, current order for the selected template. Complex requests keep the full decision menu. */

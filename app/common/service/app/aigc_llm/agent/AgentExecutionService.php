@@ -156,7 +156,11 @@ final class AgentExecutionService
             if (AgentWorkspaceScope::app()==='aigc_llm') {
                 $template=WordTurn::bind($tenant,$user,$sessionId,$preferences['_turn']??[],array_column($assets,'file_id'));
                 if ($template) $preferences['_word_template']=$template;
-                if (($preferences['_turn']['id']??'')==='document') $preferences['_word_draft']=WordTurn::DELIVERY_VERSION;
+                $singleDocument=empty($preferences['_turn']) && !empty($preferences['_requires_receipt'])
+                    && array_column($preferences['_deliverables']??[],'tool')===['document'];
+                if (($preferences['_turn']['id']??'')==='document' || $singleDocument) {
+                    $preferences['_word_draft']=WordTurn::DELIVERY_VERSION;
+                }
             }
             AgentPresentation::bindProjectImage($tenant,$user,$preferences,$content);
             if (!$assets) CreativeSkillBook::follow($tenant,$user,$sessionId,$preferences,$content);
@@ -1323,16 +1327,15 @@ final class AgentExecutionService
             &&AgentTurn::deckCard($preferences,$run['content']));
         $readOnly=!$floor&&!$visualAssets&&!$preview&&(AgentTopicService::state($run)['reader']??'')==='read_presentation';
         $expectWork=!$readOnly && !$policy?->readOnly && !$policy?->noTools && $handoff!=='history' && empty($sequence['active']);
+        $documentReceipt=null;
         $wordTurn=WordTurn::usesDeliveryContract($preferences);
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$preview,$explicitPreview,$focus,$advice,$readOnly,$expectWork,$requestCard,$wordTurn){
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$preview,$explicitPreview,$focus,$advice,$readOnly,$expectWork,$requestCard,$wordTurn,&$documentReceipt){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
             $currentPrefs=AgentStore::json($current['preferences']);
             $work=$expectWork?($currentPrefs['_work_request']??null):null;
-            $documentRound=$wordTurn && in_array('create_document',array_column(array_column($params['tools'],'function'),'name'),true);
+            $documentRound=$wordTurn && !$documentReceipt && in_array('create_document',array_column(array_column($params['tools'],'function'),'name'),true);
             if ($documentRound && !$work) {
-                $receipt=AgentRuntime::singleReceipt($params['messages'],'create_document');
-                if ($receipt && AgentArtifactService::savedDocument($current,$receipt)) return ['content'=>self::documentReply($receipt)];
                 $answer=AgentRuntime::singleReceipt($params['messages'],'answer_document_question');
                 if (isset($answer['text'])) return ['content'=>WordTurn::discussion($answer['text'])];
                 $params['tool_choice']='required';
@@ -1436,7 +1439,7 @@ final class AgentExecutionService
             // The shared transport may substitute reasoning when a tool turn has
             // no final text. Strip that fallback before persisting any snapshot.
             $result=MarketNeuronProvider::visibleResult($result);
-            if ($wordTurn && empty($result['tool_calls'])) WordTurn::discussion((string)($result['content']??''));
+            if ($wordTurn && !$documentReceipt && empty($result['tool_calls'])) WordTurn::discussion((string)($result['content']??''));
             $body=(string)($result['content']??'');
             if($text!==''&&str_starts_with($text,$body))$body=$text;
             elseif($text!==''&&!str_starts_with($body,$text))$body=AgentReplyService::append($text,$body);
@@ -1501,9 +1504,8 @@ final class AgentExecutionService
         $extra=$writing ? ['writing'=>$writing] : [];
         $planFields+=$extra;
         $requiredWriting=$policy?->needsWriting()?['writing']:[];
-        $documentReceipt=null;
         $finishDocument=null;
-        if (($preferences['_tool_rounds']??0)>=2 && ($turn['output']??'')==='document' && !$sequence) {
+        if (!$sequence && ((($preferences['_tool_rounds']??0)>=2 && ($turn['output']??'')==='document') || ($wordTurn && AgentPilot::active($preferences)))) {
             $finishDocument=static function($result,string $answer)use($run,&$documentReceipt): string {
                 $receipt=AgentStore::json((string)$result);
                 $live=self::checkpoint($run);
@@ -1592,14 +1594,19 @@ final class AgentExecutionService
                 }),
             new AgentFunctionTool('create_document','按用户指定格式将完整正文导出为 TXT 或 Word 并保存为当前会话作品。纯文本文件必须传 format=txt。'
                 .AgentDocument::instructions('content'),
-                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文'),'format'=>AgentDocument::FORMAT_SCHEMA,'layout'=>WordTurn::layoutSchema($preferences)]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
+                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文'),'format'=>AgentDocument::FORMAT_SCHEMA,'layout'=>WordTurn::layoutSchema($preferences)]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config,$wordTurn,&$documentReceipt){
                 AgentTopicService::assertResolved($run);
                 AgentSequenceService::assertTool(self::checkpoint($run),'document');
                 if (isset($p['writing'])) CreativeDelivery::record($run,$p['writing']);
                 $body=(string)$p['content'];
                 $format=$p['format']??'docx';
                 if ($focus==='document' && $format==='docx') $body=AgentDocument::body($run,$body,(string)($config['config_json']['system_prompt']??''));
-                return AgentArtifactService::document($run,(string)$p['title'],$body,format:$format,layout:$p['layout']??[]);
+                $receipt=AgentArtifactService::document($run,(string)$p['title'],$body,format:$format,layout:$p['layout']??[]);
+                if ($wordTurn) {
+                    if (!AgentArtifactService::savedDocument(self::checkpoint($run),$receipt)) throw new \RuntimeException('未找到已保存的文档。');
+                    $documentReceipt=$receipt;
+                }
+                return $receipt;
             },finish:$finishDocument),
         ];
         $tools=array_merge($tools,\app\common\service\app\aigc_canvas\CanvasConversationTools::tools($run));
@@ -1801,8 +1808,8 @@ final class AgentExecutionService
             $tools=array_values(array_filter($tools,static fn($tool)=>isset($workActions[$tool->getName()])
                 || AgentToolSession::isRead($tool->getName())));
             $tools[]=new AgentFunctionTool('ask_for_detail','只有在资料缺失或规格确实无法满足时，说明需要用户补充的信息。',
-                $object(['text'=>$string('需要用户回答的具体问题')],['text']),static function(array $args)use($run) {
-                    $question=trim($args['text']);
+                $object(['text'=>$string('需要用户回答的具体问题')],['text']),static function(array $args)use($run,$wordTurn) {
+                    $question=$wordTurn?WordTurn::discussion($args['text']):trim($args['text']);
                     if ($question==='') throw new \InvalidArgumentException('请说明缺少的必要信息。');
                     $current=self::checkpoint($run);
                     $prefs=AgentStore::json($current['preferences']);

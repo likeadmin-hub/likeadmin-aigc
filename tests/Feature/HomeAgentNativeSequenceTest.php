@@ -150,7 +150,8 @@ try {
             ScriptedTurn::$next[]=static function($run,$params)use($i) {
                 demand($params['tool_choice']==='required' && in_array('create_document',nativeNames($params),true),'reader allowed prose to finish a Word turn');
                 $patch=$i===0?['落款单位'=>'行政部']:(object)[];
-                return callTurn('create_document',['payload'=>['title'=>'放假安排','content'=>'见模板正文','layout'=>['fields'=>$patch]]]);
+                return callTurn('create_document',['payload'=>['title'=>'放假安排','content'=>'见模板正文','layout'=>['fields'=>$patch]],
+                    'reply_on_success'=>'文档已保存。']);
             };
             $view=workTurn($id,'success');
             $file=S::owner('artifact',1,1)->where(['run_id'=>$id,'kind'=>'document'])->find();
@@ -164,6 +165,26 @@ try {
         ScriptedTurn::$next[]=['content'=>$claim,'finish_reason'=>'stop'];
         $failed=workTurn($id,'failed');
         demand(!str_contains($failed['reply'],$claim) && !S::owner('artifact',1,1)->where('run_id',$id)->count(),'prose became an attachment');
+        $id=submitTurn('Draft a supplier onboarding checklist.',0,['creation_intent'=>['id'=>'document']]);
+        ScriptedTurn::$next[]=static function($run,$params) {
+            demand($params['tool_choice']==='required','untemplated request allowed an unverified completion');
+            return callTurn('save_document',['title'=>'Supplier checklist','text'=>'Confirm the delivery address.']);
+        };
+        $blank=workTurn($id,'success');
+        demand(count($blank['stages'][0]['artifact_ids'])===1 && str_contains(end(WordSink::$texts),'Confirm the delivery address.'),'missing untemplated Word');
+        // A text-only transport receives structured JSON decisions. A fabricated reply still
+        // cannot stand in for the document action or leak through an incremental preview.
+        $id=submitTurn('请整理一份内部指南',0,['creation_intent'=>['id'=>'document']]);
+        $prefs=S::json(S::run(1,1,$id)['preferences']);
+        unset($prefs['_decision_channel']);
+        S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+        ScriptedTurn::$next[]=static function($run,$params,$listen)use($claim) {
+            $body=S::encode(['action'=>'reply','text'=>$claim]);
+            $listen('delta',['delta'=>substr($body,0,-2)]);
+            return ['content'=>$body,'finish_reason'=>'stop'];
+        };
+        $failed=workTurn($id,'failed');
+        demand(!str_contains($failed['reply'],$claim) && !$failed['stages'][0]['artifact_ids'],'unverified JSON reply survived');
         echo "PASS first draft, consultations and three follow-ups with new receipt-backed cards; ignored tool choice rejected\n";
         if (in_array('--word-draft',$argv,true)) return;
         WordSink::$texts=[];
