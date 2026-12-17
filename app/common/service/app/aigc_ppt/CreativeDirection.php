@@ -154,7 +154,9 @@ TEXT;
         $changed=[];
         foreach ($c['copy_stops'] as $n) {
             $i=$n-1;
-            if (!isset($c['plan'][$i])||!ConversionEvidence::repair($c['plan'][$i],$c['facts'])) continue;
+            if (!isset($c['plan'][$i])) continue;
+            self::restoreListCaptions($c['plan'][$i],$c['facts']);
+            if (!ConversionEvidence::repair($c['plan'][$i],$c['facts'])) continue;
             $entry=$c['plan'][$i];
             if ($submitted!==null&&(($submitted[$i]['recalculated']??null)!==true||
                 ($submitted[$i]['rows']??[])!==($entry['rows']??[]))) throw new InvalidArgumentException('大纲已重新核算，请刷新后查看最新数据');
@@ -173,7 +175,7 @@ TEXT;
      * User-supplied exercises, blank templates and quoted placeholders remain unchanged. */
     public static function unresolvedDraft(array $plan,string $facts): array
     {
-        if (preg_match('/模板|範本|占位|佔位|待填|留空|填空|\[XX\]|\btemplate\b/iu',$facts)||Deck::hasUnfilledSlot($facts)) return [];
+        if (self::fillInTemplate($facts)) return [];
         $pages=[];
         foreach ($plan as $i=>$page) {
             $copy=implode("\n",self::copy($page));
@@ -195,10 +197,92 @@ TEXT;
         }
     }
 
+    /** Numbered captions are list structure. Identify the entire ordered list
+     * before dropping its prefixes so quantities in actual claims still get checked. */
+    public static function stripListNumbers(array &$pages,string $facts): void
+    {
+        if (self::fillInTemplate($facts)) return;
+        foreach ($pages as &$page) {
+            $blocks=$page['blocks']??[];
+            if (!is_array($blocks)||!array_is_list($blocks)||count($blocks)<2) continue;
+            $labels=[];
+            foreach ($blocks as $i=>$line) {
+                if (!is_string($line)||!preg_match('/^\h*(\d{1,2})([.)）、]\h*|\h+)([\p{L}].*)$/u',$line,$match)
+                    ||(int)$match[1]!==$i+1||(trim($match[2])===''&&$match[1]!==sprintf('%02d',$i+1))
+                    ||preg_match('/^(?:人|位|个|月|天|年|元|万|公斤|件|台)(?:$|\h)|^(?:kg|ms|days?|hours?|people|units?)\b/iu',$match[3])) break;
+                $labels[]=$match[3];
+            }
+            if (count($labels)===count($blocks)&&!str_contains($facts,implode("\n",$blocks))) $page['blocks']=$labels;
+        }
+    }
+
+    /** Old drafts have lost the actual ordinal. Restore only a complete set
+     * of captions independently repeated verbatim as a list on the same page. */
+    private static function restoreListCaptions(array &$page,string $facts): void
+    {
+        $blocks=$page['blocks']??[];
+        if (count($blocks)<3||self::fillInTemplate($facts)) return;
+        $labels=[];
+        foreach ($blocks as $line) {
+            if (!preg_match('/^\[XX\]\h+([\p{L}][\p{L}\h]{1,47})$/u',$line,$match)) return;
+            $labels[]=$match[1];
+        }
+        $reference=implode("\n",[$facts,$page['visual']??'',$page['summary']??'',$page['notes']??'']);
+        if (str_contains($reference,implode('、',$labels))) $page['blocks']=$labels;
+    }
+
+    /** A confirmed first draft can omit unsupported generated claims. A blank
+     * exercise supplied by the author is intentional and keeps its form. */
+    public static function omitUnsupported(array &$pages,string $facts,string $language): array
+    {
+        if (self::fillInTemplate($facts)) return [];
+        $invalid=static fn(string $s)=>str_contains($s,'[XX]')||Deck::hasUnfilledSlot($s);
+        $omitted=[];
+        foreach ($pages as $i=>&$page) {
+            if (empty($page['missing'])&&!self::unresolvedDraft([$page],'')) continue;
+            self::restoreListCaptions($page,$facts);
+            $original=$page;
+            foreach (['title','summary','notes','visual'] as $field) {
+                if (!$invalid($page[$field])) continue;
+                $parts=preg_split('/(?<=[。！？\n])|(?<=[.!?])(?=\s)/u',$page[$field]);
+                $page[$field]=trim(implode('',array_filter($parts,static fn($part)=>!$invalid($part))));
+            }
+            $page['blocks']=array_values(array_filter($page['blocks'],static fn($line)=>!$invalid($line)));
+            if ($page['rows']&&empty($page['worksheet'])) {
+                $validRow=static fn($row)=>!in_array('',$row,true)&&!$invalid(implode(' ',$row));
+                $rows=array_values(array_filter($page['rows'],$validRow));
+                if (count($rows)!==count($page['rows'])) {
+                    $page['rows']=count($rows)>1&&$validRow($page['rows'][0])?$rows:[];
+                    if ($page['rows']) $page['native_chart']='table';
+                    else unset($page['native_chart']);
+                }
+            }
+            if ($page['title']==='') {
+                if ($page['summary']!==''&&mb_strlen($page['summary'])<=120) {
+                    $page['title']=$page['summary'];
+                    $page['summary']='';
+                } elseif (isset($page['blocks'][0])&&mb_strlen($page['blocks'][0])<=120) {
+                    $page['title']=array_shift($page['blocks']);
+                } else $page['title']=str_starts_with($language,'zh')?'资料说明':'Source material';
+            }
+            if (!$page['blocks']&&!$page['rows']&&$page['summary']==='') {
+                $page['summary']=str_starts_with($language,'zh')?'现有资料未提供更多可核实的信息。':'The available material does not provide further verified details.';
+            }
+            if ($page!==$original) $omitted[]=$i+1;
+            unset($page['missing']);
+        }
+        return $omitted;
+    }
+
+    private static function fillInTemplate(string $facts): bool
+    {
+        return (bool)preg_match('/模板|範本|占位|佔位|待填|留空|填空|\[XX\]|\btemplate\b/iu',$facts)||Deck::hasUnfilledSlot($facts);
+    }
+
     /** First machine-written outline only. Do not edit a user outline, a revision or a fill-in template. */
     public static function checkDraft(array &$plan,string $facts): array
     {
-        if (preg_match('/模板|範本|占位|佔位|待填|留空|填空|\[XX\]|\btemplate\b/iu',$facts)||Deck::hasUnfilledSlot($facts)) return [];
+        if (self::fillInTemplate($facts)) return [];
         $changes=[];
         foreach ($plan as $i=>&$page) {
             // A writer sometimes repeats both cover lines as body keys. Fix

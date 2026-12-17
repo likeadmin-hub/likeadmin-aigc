@@ -34,7 +34,9 @@ final class AgentExecutionService
                 &&in_array($params['save_preferences']??null,[true,1,'1'],true)) {
                 $remember=array_diff_key($preferences,['_workspace'=>true]);
             }
-            if (($params['presentation_client']??null)==='pc-v1') $preferences['_ppt_client']=true;
+            $deckClient=$params['presentation_client']??null;
+            if (in_array($deckClient,['pc-v1','pc-v2'],true)) $preferences['_ppt_client']=true;
+            if ($deckClient==='pc-v2') $preferences['_ppt_continuous']=true;
             if (($params['task_client']??'')==='pc-v2') AgentPilot::enroll($tenant,'pc-v2',$preferences);
             if (!empty($preferences['_ppt_client'])||AgentPilot::active($preferences)) {
                 $preferences['_allow_guide']=true;
@@ -968,13 +970,13 @@ final class AgentExecutionService
             try {
                 $block=AgentPresentation::preflight($run,AgentStore::json($run['preferences']));
                 if ($block) throw new \InvalidArgumentException($block['reply']);
-                Db::transaction(static function()use($run,$choice,$floor) {
+                Db::transaction(static function()use($run,$choice,$floor,$live) {
                     if (isset($choice['writing'])) CreativeDelivery::record($run,$choice['writing']);
                     AgentPresentation::prepare($run,$choice['parameters']);
                     $saved=self::checkpoint($run);
                     $reply=AgentPresentation::preparedReply($saved);
                     AgentReplyService::publish($saved,$reply,true);
-                    self::completeChat($saved,$floor,$reply);
+                    self::completeChat($saved,$floor,$reply,false,!$live);
                 });
             } catch (\InvalidArgumentException $e) {
                 self::finishBlocked($run,['parameter'=>'presentation'],$e->getMessage());
@@ -1181,10 +1183,10 @@ final class AgentExecutionService
             return;
         }
         if (AgentPresentation::terminal($preferences) && empty($sequence['revision_from'])) {
-            // The planner already supplied the brief. Turn that intention into
-            // a reviewable studio proposal, never into an approved project.
+            // Previous stages have receipts. The studio still admits the deck
+            // under the mode and restrictions of this specific user turn.
             self::applyDecision($run,['action'=>'proposal','tool'=>'presentation',
-                'parameters'=>AgentPresentation::stageProposal($run,$preferences)]);
+                'parameters'=>AgentPresentation::stageProposal($run,$preferences)],true);
             return;
         }
         $beforeTurn=$stageText;
@@ -1556,8 +1558,8 @@ final class AgentExecutionService
         if ((empty($sequence['active'])||AgentPresentation::terminal($preferences))&&AgentPresentation::eligible($run)&&$canPrepareDeck) {
             $tools[]=AgentPresentation::tool($run,$fresh&&!$boundProposal);
             $options=AgentStore::json($run['preferences'])['_ppt_options']??[];
-            if (!empty($options['asset_ids'])) $instructions.="\n用户已提交文稿资料，确认后由文稿工作室读取。不要声称已读资料，不要要求再次上传。用 prepare_presentation 准备方案。";
-            $instructions.="\n制作可编辑投屏汇报、PPT、幻灯片或 slide deck 时使用专用 prepare_presentation。这个工具独立于 plan_creation，必须单独使用。用户明确要做稿且方向够用就直接调用，不先复述、不逐页写出大纲、不播报工具动作。不确定要什么交付物或方向时只问影响最大的一个问题。纯讨论、比较、只给建议、明确不要生成、已有文稿的修改不得新建。涉及已有文稿请提示从原作品卡进入继续修改。缺数据保留待填项，禁止虚构。已指定页数和禁止配图必须遵守。制作要等用户在会话卡确认，任何时候不要把方案说成已提交或已生成。";
+            if (!empty($options['asset_ids'])) $instructions.="\n已附资料会随制作要求交给工作室读取，不要要求再次上传或声称已经看过。";
+            $instructions.="\n制作可编辑投屏汇报、PPT、幻灯片或 slide deck 时使用专用 prepare_presentation。这个工具独立于 plan_creation，必须单独使用。用户明确要做稿且方向够用就直接调用。仅在用户明确要看大纲时，在 approach 给出逐页要点。不确定要什么交付物或方向时只问影响最大的一个问题。纯讨论、比较、只给建议、明确不要生成、已有文稿的修改不得新建。涉及已有文稿请提示从原作品卡进入继续修改。以原始资料为依据，遵守指定页数和配图限制。由系统按模式提交，生成状态以实际文稿为准。";
         }
         if (!empty($preferences['_ppt_client'])||AgentPilot::active($preferences)) {
             $instructions.=AgentTurn::instructions($preferences);
@@ -1718,7 +1720,7 @@ final class AgentExecutionService
             $state=$agent->chat($messages);
             $final=(string)($state->getMessage()?->getContent()??'');
         }
-        self::checkpoint($run);
+        $run=self::checkpoint($run);
         if($final!==''&&!str_ends_with($stageText,$final))$stageText=AgentReplyService::append($stageText,$final);
         $finalPoint=['text'=>$stageText,'floor'=>$floor];
         if ($documentReceipt) $finalPoint['document']=$documentReceipt;
@@ -1734,9 +1736,11 @@ final class AgentExecutionService
         $pending=array_values(array_filter($steps,static fn($s)=>$s['status']==='proposed'&&(int)$s['id']>$floor));
         if(!$pending){
             if(AgentSequenceService::advance($run))return;
-            if (!empty(AgentStore::json($run['preferences'])['_prior_plan'])&&AgentPresentation::prepared(self::checkpoint($run))) {
-                Db::transaction(static function()use($run) {
-                    AgentContinuity::retire($run);
+            $prefs=AgentStore::json($run['preferences']);
+            if ((!empty($prefs['_ppt_continuous'])||!empty($prefs['_prior_plan']))&&AgentPresentation::prepared($run)) {
+                Db::transaction(static function()use($run,$recovered,$prefs) {
+                    if (!$recovered) AgentPresentation::startIfAutomatic($run);
+                    if (!empty($prefs['_prior_plan'])) AgentContinuity::retire($run);
                     self::finish($run,'success');
                 });
                 return;

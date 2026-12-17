@@ -16,7 +16,7 @@
 ## 兼容和范围
 
 1. 配置位于 config/agent_engine.php。agent_engine.observe_tenants 与 agent_engine.pilot_tenants 接受逗号分隔的租户编号。缺省均为空。两者有交集时采用 pilot。不要把本机名单提交到仓库。
-2. 主对话 PC 客户端同时带 presentation_client=pc-v1 与 task_client=pc-v2，服务端为新运行写入模式。observe 只登记起始信息。旧端继续读取原有 run.status 和 presentation。隐藏试点入口不改变已开始任务所属的执行方。
+2. 主对话 PC 客户端带 `presentation_client=pc-v2` 与 `task_client=pc-v2`。直接生成模式下，服务端为明确的制稿请求试算后入队。询问模式在会话卡确认一次后入队。制稿沿用本轮费用上限，后台执行大纲、排版和检查。历史运行和 `pc-v1` 客户端沿用各自的确认流程。
 3. 复用原有运行、事件、项目、子运行、版本及价格表。未新增数据库结构、应用编码、菜单、套餐或后台队列。扩展字段为可选。不要在用户编辑的内容或模型参数里携带服务端权限。
 4. 关闭或缩小租户名单后按本机部署方式重载服务和长期运行的队列进程。先确认没有正在处理的任务。恢复前核账并核对作品版本。不要启动第二个执行方补交已受理的动作。
 
@@ -37,7 +37,7 @@ quality 的可选数组都用从 1 开始的页码。review_pages 是拿到初�
 
 长稿试点复用现有报价和审稿时限。先分批写入和初审，再按页风险排序。每次重排前核对剩余时间，优先保留生成候选与比较所需时间，余量充足才尝试第二个设计。未处理的页单列显示。运行中的排程存于既有任务上下文，不增加数据库表。
 
-新增 POST taskCommand。请求包含 run_id（根任务）、session_id、command_id（16 至 96 位字母数字、下划线或连字符）、plan_version、revision、child_id、action。可按动作附 instruction、from_page。专业执行器决定动作是否合法，PPT 允许 guide、replace、steer、cancel。相同命令重试返回当前快照并保留原命令回执，不重做操作。异参复用同键、陈旧版本和跨会话请求被拒绝。付费制作仍需原有报价与确认。
+新增 POST taskCommand。请求包含 run_id（根任务）、session_id、command_id（16 至 96 位字母数字、下划线或连字符）、plan_version、revision、child_id、action。可按动作附 instruction、from_page。专业执行器决定动作是否合法，PPT 允许 guide、replace、steer、cancel。相同命令重试返回当前快照并保留原命令回执，不重做操作。异参复用同键、陈旧版本和跨会话请求被拒绝。制稿采用服务端报价，按本轮生成模式取得授权。
 
 ## 接入另一个执行器
 

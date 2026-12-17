@@ -731,6 +731,21 @@ $manual=[['title'=>'营收 [XX]','summary'=>'数据待确认','blocks'=>[],'miss
     ['title'=>'行动','summary'=>'回访','blocks'=>['电话【待补】'],'missing'=>true,'rows'=>[['A','B'],['项目','']]]];
 check(CreativeDirection::unresolvedDraft($manual,'不猜数据')===[1,2]&&!CreativeDirection::unresolvedDraft($manual,'请做待填模板'),'stop before paying for unconfirmed generated copy only');
 $blocked=false;
+$captions=['账号与设备','办公环境','制度与流程','资料清单'];
+$old=['facts'=>'四页新人培训，包含封面','copy_stops'=>[2],'plan'=>[[],[
+    'title'=>'入职准备','summary'=>'提前准备，方便入职','notes'=>'','visual'=>implode('、',$captions).'四项',
+    'blocks'=>array_map(static fn($s)=>'[XX] '.$s,$captions),'rows'=>[],'missing'=>true]]];
+$restored=CreativeDirection::recheck($old);
+check($restored['plan'][1]['blocks']===$captions&&$old['plan'][1]['blocks']!==$captions,'restore only independently repeated captions in a historical outline without changing the stored draft');
+CreativeDirection::approveDraft($restored['plan'],[2]);
+$old['plan'][1]['visual']='';
+check(CreativeDirection::recheck($old)['plan']===$old['plan'],'leave old unsupported amounts without cross-referenced captions for review');
+$amounts=[['blocks'=>['01 kg','02 kg']]];
+CreativeDirection::stripListNumbers($amounts,'比较重量');
+check($amounts[0]['blocks']===['01 kg','02 kg'],'padded quantities are not structural list numbers');
+$evidence=ArtDirection::evidence([['title'=>'门店数据','summary'=>'甲店数据可核实。','rows'=>[['门店','人数'],['甲店','0'],['乙店','907']]]],'甲店人数为0。',1);
+CreativeDirection::omitUnsupported($evidence,'甲店人数为0。','zh-CN');
+check($evidence[0]['rows']===[['门店','人数'],['甲店','0']]&&$evidence[0]['native_chart']==='table','retain verified zero and omit the unsupported row without making it a zero');
 try { CreativeDirection::approveDraft($manual,[1,2]); } catch (InvalidArgumentException) { $blocked=true; }
 check($blocked,'unresolved outline cannot be approved by a replay');
 $manual[0]['title']='本周经营概况';$manual[1]['blocks']=['安排回访'];

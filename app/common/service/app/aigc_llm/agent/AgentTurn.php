@@ -388,8 +388,10 @@ final class AgentTurn
 没有工具回执不得声称已创建。文字不代表确认，不播报过程，不泄露内部标识，不猜测费用。超出可用范围只解释限制和下一步。
 TEXT;
         $prompt.=self::boundNote($preferences);
+        $handoff=empty($preferences['_ppt_continuous'])?'媒体和幻灯片只准备待确认方案。'
+            :'幻灯片由系统按本轮模式提交。询问模式通过会话卡确认，直接生成模式沿用用户指令。';
         return $prompt."\n租户创作要求：".$tenant."\n可用服务：".AgentStore::encode($available)
-            ."\n生成偏好：".AgentStore::encode($generation)."\n媒体和幻灯片只准备待确认方案。";
+            ."\n生成偏好：".AgentStore::encode($generation)."\n".$handoff;
     }
 
     /** A request to see the proposed work is never permission to render it. */

@@ -5,15 +5,15 @@ namespace app\common\service\app\aigc_llm\agent;
 use app\common\service\app\AppAccessService;
 use app\common\service\app\aigc_ppt\Projects;
 use app\common\service\app\aigc_ppt\Assets;
-use app\common\service\agent\{AgentRuntime,AgentTask,AgentPilot,TaskCharges,TaskJournal,TaskCoordinator,TaskRequirements};
+use app\common\service\agent\{AgentRuntime,AgentTask,AgentPilot,CreativeAccess,CreativeOrder,TaskCharges,TaskJournal,TaskCoordinator,TaskRequirements};
 use app\common\service\app\aigc_ppt\PptMemory;
 use app\common\service\app\aigc_ppt\PresentationProgress;
 use InvalidArgumentException;
 use think\facade\Db;
 
 /**
- * A home turn may propose one deck. Only the PPT endpoints issue the quote and
- * create the document. The private request key joins both records across reloads.
+ * A home turn owns one deck request key. Worker and manual submissions share
+ * the same locked admission, quote and idempotent studio creation.
  */
 final class AgentPresentation
 {
@@ -129,8 +129,7 @@ final class AgentPresentation
         self::checkProjectImage($run,false,true);
     }
 
-    /** A chained deck is the last node. Earlier jobs must have real
-     * receipts and the studio always owns a separate confirmation. */
+    /** A chained deck is the last node and requires real earlier receipts. */
     public static function terminal(array $prefs): bool
     {
         $state=$prefs['_sequence']??[];
@@ -236,8 +235,8 @@ final class AgentPresentation
 
     public static function proposalInstructions(bool $intake=false): string
     {
-        if ($intake) return '想做幻灯片只表明成品类型。用户要制稿或看制作方案，且从当前要求、相关前文、已绑定的资料或用户明确委托选题能确定内容方向时，才用 prepare_presentation。主题不明时直接问一个问题，不能把追问或占位内容写成方案。示例、页数、模板设置都不能代替主题。已有主题、补齐主题、要求重做或只改页数时直接沿用有效要求，不重复确认。咨询、讨论、仅写提纲或读取文件直接按相应意图处理。总页数含封面，接续资料用 context。方案供确认，不能声称已制稿。';
-        return '用户要制作演示文稿、要看制作方案，或接着前文给出了所缺的主题时，用 prepare_presentation。只咨询、讨论、写提纲或读取已制作的文件时不建方案。总页数含封面。接续时用 context 带上仍有效的主题、受众和具体要求。要求重做时保留有效约束，给出实质不同的内容或讲法。方案只供确认，不能声称已开始制作。';
+        if ($intake) return '想做幻灯片只表明成品类型。用户要制稿或看制作方案，且从当前要求、相关前文、已绑定的资料或用户明确委托选题能确定内容方向时，才用 prepare_presentation。主题不明时直接问一个问题，不能把追问或占位内容写成方案。示例、页数、模板设置都不能代替主题。已有主题、补齐主题、要求重做或只改页数时直接沿用有效要求，不重复确认。咨询、讨论、仅写提纲或读取文件直接按相应意图处理。总页数含封面，接续资料用 context。由系统按运行模式提交，交付状态以实际文稿为准。';
+        return '用户要制作演示文稿、要看制作方案，或接着前文给出了所缺的主题时，用 prepare_presentation。只咨询、讨论、写提纲或读取已制作的文件时不建方案。总页数含封面。接续时用 context 带上仍有效的主题、受众和具体要求。要求重做时保留有效约束，给出实质不同的内容或讲法。由系统按运行模式提交，交付状态以实际文稿为准。';
     }
 
     public static function proposalSchema(array $run,bool $first=false): array
@@ -258,7 +257,7 @@ final class AgentPresentation
             $schema['properties']['pages']['maximum']=(int)$limits['max_pages'];
             $schema['properties']['images']['maximum']=(int)$limits['max_new_images'];
         }
-        if ($first&&($prefs['_turn']['id']??'')==='slides') {
+        if (($first||!empty($prefs['_ppt_continuous']))&&($prefs['_turn']['id']??'')==='slides') {
             [$pages,,$noImages]=AgentTurn::deckConstraints(self::deckRequest($run['content'],$prefs));
             if (!$count&&$pages>0&&$pages<=$schema['properties']['pages']['maximum']) $count=$pages;
             if ($noImages) {
@@ -269,6 +268,11 @@ final class AgentPresentation
         if ($count>0) {
             $schema['properties']['pages']['enum']=[(int)$count];
             $schema['properties']['pages']['description']="本轮固定共 {$count} 页，包含封面。";
+        }
+        if (!empty($prefs['_ppt_continuous'])) {
+            unset($schema['properties']['outline_first']);
+            $schema['properties']['approach']['description']='用用户的语言简述内容和受众。用户明确要先看大纲时，写出各页标题与要点供本次确认。排版与事实核对由工作室自动完成。';
+            return $schema+['description'=>'有明确的主题和制稿需求时准备文稿。主题不明时直接问一个问题。系统根据运行模式决定立即制作或显示确认卡。'];
         }
         if (!empty($prefs['_brief_intake'])) {
             $schema['properties']['title']['description']='根据已明确的内容方向拟定作品标题。尚需追问主题时不调用。';
@@ -595,7 +599,15 @@ final class AgentPresentation
         if (!empty($options['asset_ids'])) Assets::owned($t,$u,$options['asset_ids']);
         $pages=($options['pages']??0) ?: (int)($args['pages']??0);
         $images=(int)($args['images']??0);
-        $images=AgentTurn::deckLimits(self::deckRequest($run['content'],$preferences),$pages,$images);
+        $request=self::deckRequest($run['content'],$preferences);
+        if (!empty($preferences['_ppt_continuous'])) {
+            [$wantedPages,$wantedImages,$noImages]=AgentTurn::deckConstraints($request);
+            $pages=($options['pages']??0)?:($wantedPages??$pages);
+            if ($noImages) $images=0;
+            elseif ($wantedImages!==null) $images=$wantedImages;
+            elseif (($preferences['mode']??'ask')==='auto'&&!preg_match('/配图|插图|插画|生成.{0,8}图|\billustrat|\bimages?\b/iu',$request)) $images=0;
+        }
+        $images=AgentTurn::deckLimits($request,$pages,$images);
         if ($title===''||mb_strlen($title)>48||$pages<1||$pages>$config['max_pages']||$images<0||
             $images>min($pages,$config['max_new_images'])) throw new InvalidArgumentException('请检查标题、页数或配图数量，不可擅自减少用户指定页数');
         $context=trim((string)($args['context']??''));
@@ -604,11 +616,14 @@ final class AgentPresentation
         if (mb_strlen($context)>1200||mb_strlen($prompt)>6000) throw new InvalidArgumentException('演示文稿资料过长，请先精简');
         $approach=trim((string)($args['approach']??''));
         $pilot=AgentPilot::active($preferences);
+        $continuous=!empty($preferences['_ppt_continuous']);
         $selected=!empty($preferences['_turn']);
         if (!$pilot&&(!self::safeSummary($approach,$selected?$pages:null)||($selected&&$pages!==(int)($args['pages']??0)))) $approach='';
-        $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>!empty($options['review_plan'])||!empty($args['outline_first']),'approach'=>$approach];
+        $outlineReview=$pilot||$continuous
+            ?AgentTurn::outlineApproval($run['content'],!empty($options['review_plan']),!$continuous&&!empty($args['outline_first']))
+            :(!empty($options['review_plan'])||!empty($args['outline_first']));
+        $data=['title'=>$title,'pages'=>$pages,'images'=>$images,'context'=>$context,'review_plan'=>$outlineReview,'approach'=>$approach];
         if ($pilot) {
-            $data['review_plan']=AgentTurn::outlineApproval($run['content'],!empty($options['review_plan']),!empty($args['outline_first']));
             $data['approach']=self::proposalSummary($run['content'],$pages===(int)($args['pages']??0)?$approach:'',$data['review_plan'],$pages);
             $review=AgentTurn::reviewRequest($run['content']);
             if ($review===true&&empty($config['auto_review_ready'])) throw new InvalidArgumentException('未启用视觉审稿');
@@ -642,7 +657,9 @@ final class AgentPresentation
                 AgentStore::update($row,['preferences'=>AgentStore::encode($prefs)]);
             }
             $saved=$prefs[self::KEY];
-            return ['title'=>$saved['title'],'pages'=>$saved['pages'],'instruction'=>'根据用户的要求说明方案。会话卡显示报价，用户在卡片确认后才开始制作。'];
+            return ['title'=>$saved['title'],'pages'=>$saved['pages'],'instruction'=>!empty($prefs['_ppt_continuous'])
+                ?'简短说明文稿的主题和内容安排。系统按本轮运行模式处理提交和确认，无需再向用户发问，不宣称文稿已经完成。'
+                :'根据用户的要求说明方案。会话卡显示报价，用户在卡片确认后才开始制作。'];
         });
     }
 
@@ -696,8 +713,12 @@ final class AgentPresentation
 
     public static function preparedReply(array $run): string
     {
-        $plan=AgentStore::json($run['preferences'])[self::KEY];
-        $fixed=AgentStore::json($run['preferences'])['_ppt_options']['pages']??0;
+        $prefs=AgentStore::json($run['preferences']);
+        $plan=$prefs[self::KEY];
+        $fixed=$prefs['_ppt_options']['pages']??0;
+        if (!empty($prefs['_ppt_continuous'])&&($prefs['mode']??'ask')==='auto'&&empty($plan['review_plan'])) {
+            return '《'.$plan['title'].'》，共'.($fixed?:$plan['pages']).'页。';
+        }
         if ($fixed && ((int)$plan['pages']!==$fixed||empty($plan['approach']))) {
             return "确认后，我会按选定的 {$fixed} 页制作这份演示文稿。";
         }
@@ -885,16 +906,69 @@ final class AgentPresentation
         if ((!is_int($id)&&!is_string($id))||!preg_match('/^[1-9][0-9]*$/D',(string)$id)
             ||array_diff(array_keys($input),$create?['agent_run_id','quote_id']:['agent_run_id'])
             ||($create&&(!is_string($input['quote_id']??null)||$input['quote_id']===''))) throw new InvalidArgumentException('请从原对话确认演示文稿');
+        return self::submitPlan($t,$u,(int)$id,$create,$input['quote_id']??null);
+    }
+
+    public static function startIfAutomatic(array $run): void
+    {
+        $prefs=AgentStore::json($run['preferences']);
+        if (empty($prefs['_ppt_continuous'])||($prefs['mode']??'ask')!=='auto'||empty($run['lease_token'])) return;
+        self::submitPlan((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id'],true,null,$run['lease_token']);
+    }
+
+    private static function automaticAllowed(array $run,array $prefs,array $plan): bool
+    {
+        if (empty($prefs['_ppt_continuous'])||($prefs['mode']??'ask')!=='auto'||!empty($plan['review_plan'])
+            ||!AgentStore::confirmationAllowed($prefs)) return false;
+        $input=AgentGuidance::accepted($run);
+        $text=$input->current();
+        if (AgentCapabilityQuery::intent($text)!==null||AgentTurn::inquiry($text)||AgentTurn::previewOnly($text)||AgentTurn::briefAdvice($text)
+            ||!CreativeAccess::canMakeDeck($input,empty($plan['images']))) return false;
+        // Model output and attached files cannot select a paid deliverable.
+        // A subject-only follow-up can complete an unfinished human request.
+        $selected=($prefs['_turn']['output']??'')==='presentation';
+        if (!$selected&&!self::orderedDeck($text)) {
+            $topic=AgentTopicService::runIds($run)??[];
+            $previous=array_values(array_filter($topic,static fn($id)=>(int)$id<(int)$run['id']));
+            if (!$previous) return false;
+            $prior=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],max($previous));
+            if ($prior['status']!=='success'||(self::prepared($prior)&&!self::unsubmitted($prior))
+                ||!self::orderedDeck($prior['content'])||!CreativeAccess::canMakeDeck(AgentGuidance::accepted($prior),empty($plan['images']))) return false;
+        }
+        if ($plan['images']>0) {
+            [, $requestedImages]=AgentTurn::deckConstraints(self::deckRequest($run['content'],$prefs));
+            if ($requestedImages!==$plan['images']) return false;
+        }
+        return true;
+    }
+
+    private static function orderedDeck(string $text): bool
+    {
+        foreach (CreativeAccess::clauses(CreativeAccess::unquoted($text)) as $clause) {
+            $clause=preg_replace('/^我(?:想要|需要|想做|要)\h*/u','做',$clause);
+            if ((CreativeOrder::order($clause)['tool']??'')==='presentation') return true;
+            if (preg_match('/^(?:(?:请|帮我|给我|直接|现在|麻烦)\h*)*(?:制作|做|生成|创建|设计)\h*(?:一[份个套])?(?:共?\d+页的?)?\h*(?:PPTX?|幻灯片|演示文稿)\h*(?=介绍|讲解|展示|主题是|关于|用于)/iu',$clause)
+                ||preg_match('/^(?:please\h+)?(?:create|make|generate|build|design)\h+(?:me\h+)?(?:an?\h+)?(?:\d+[-\s](?:slide|page)s?\h+)?(?:presentation|powerpoint|slide deck)\b(?:\h+(?:about|on|for|covering)\b|\h*$)/iu',$clause)) return true;
+        }
+        return false;
+    }
+
+    private static function submitPlan(int $t,int $u,int $id,bool $create,?string $quoteId,?string $lease=null): array
+    {
         self::access($t,$u);
         AgentWorkspaceScope::assertRun($t,$u,(int)$id);
         $run=AgentStore::run($t,$u,(int)$id);
-        return Db::transaction(static function()use($t,$u,$id,$run,$input,$create){
+        return Db::transaction(static function()use($t,$u,$id,$run,$quoteId,$create,$lease){
             $session=AgentWorkspaceScope::sessions($t,$u)->where('id',$run['session_id'])->lock(true)->find();
             $current=AgentStore::owner('run',$t,$u)->where(['id'=>$id,'session_id'=>$run['session_id']])->lock(true)->find();
-            if (!$session||!$current||$current['status']!=='success'||$current['cancel_requested']||!self::eligible($current)
+            $expectedStatus=$lease===null?'success':'running';
+            if (!$session||!$current||$current['status']!==$expectedStatus||$current['cancel_requested']
+                ||($lease!==null&&($current['lease_token']!==$lease||(int)$current['lease_until']<time()))||!self::eligible($current)
                 ||!self::prepared($current)||!self::stepsReady($current))
                 throw new InvalidArgumentException('当前会话没有可确认的文稿');
             $plan=self::plan($current);
+            $prefs=AgentStore::json($current['preferences']);
+            if ($lease!==null&&!self::automaticAllowed($current,$prefs,$plan)) return [];
             $book=self::book($current,$plan);
             if ($book) {
                 if (!empty($book['delete_time'])) throw new InvalidArgumentException('项目不存在或无权访问');
@@ -903,7 +977,6 @@ final class AgentPresentation
             if (AgentStore::owner('run',$t,$u)->where('session_id',$run['session_id'])->where('id','>',$id)->count()
                 &&AgentContinuity::pendingPresentation($t,$u,(int)$run['session_id'])!==(int)$id)
                 throw new InvalidArgumentException('要求已更新，请使用最新的方案');
-            $prefs=AgentStore::json($current['preferences']);
             self::assertCoverage($prefs);
             self::checkProjectImage($current);
             if (!empty($prefs['_ppt_options']['chat_sources'])) {
@@ -919,7 +992,7 @@ final class AgentPresentation
                 if (mb_strlen($prompt.$copy)>6000) throw new InvalidArgumentException('文稿资料过长，请精简后再继续。');
                 $prompt.=$copy;
             }
-            if (($prefs['_decision_version']??0)>=16&&!empty($plan['approach'])) {
+            if (empty($prefs['_ppt_continuous'])&&($prefs['_decision_version']??0)>=16&&!empty($plan['approach'])) {
                 // An instruction such as "redo it" is not a standalone brief.
                 // Keep the user's own material intact within the studio input
                 // limit. The approved structure is content, never authority.
@@ -930,13 +1003,20 @@ final class AgentPresentation
             $payload=['prompt'=>$prompt,
                 'style'=>$plan['style']??'','asset_ids'=>$plan['asset_ids']??[],
                 'request_key'=>$plan['key'],'pages'=>$plan['pages'],'images'=>$plan['images'],'review_plan'=>$plan['review_plan']];
+            if (!empty($prefs['_ppt_continuous'])) {
+                $payload['brief_confirmed']=true;
+                $payload['review_plan']=false;
+                if (!empty($plan['approach'])) $payload['approach']=$plan['approach'];
+            }
             if (isset($plan['auto_review'])) $payload['auto_review']=$plan['auto_review'];
             if (AgentPilot::active($prefs)) $payload['agent_engine']=true;
             if (CreativeBudget::textLimit($prefs)!==null) {
                 $payload['creation_limit']=CreativeBudget::remaining($current,$prefs);
             }
             if (!$create) return Projects::quote($t,$u,$payload);
-            $result=Projects::create($t,$u,$payload+['quote_id'=>$input['quote_id']],$current['content']);
+            // An automatic turn accepts only the current, server-calculated quote.
+            $quoteId??=Projects::quote($t,$u,$payload)['quote_id'];
+            $result=Projects::create($t,$u,$payload+['quote_id'=>$quoteId],$current['content']);
             Db::name(Projects::BOOK)->where(Projects::owner($t,$u)+['id'=>$result['id'],'request_key'=>$plan['key']])->update(['title'=>$plan['title']]);
             if (($prefs['_task_mode']??'')==='observe'||AgentPilot::active($prefs))
                 AgentStore::event($current,'task.linked',['kind'=>'presentation','artifact_id'=>(int)$result['id'],

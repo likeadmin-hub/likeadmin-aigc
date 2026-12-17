@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-// Keep the complete session, decision, publication and quote paths. Replace
-// only the provider, never confirm generation, and roll back every turn.
+// Exercise the real session, decision, quote and queue paths with an offline
+// provider and temporary wallets. The transaction never publishes a worker job.
 use app\common\service\app\aigc_llm\agent\{
     AgentExecutionService as Engine, AgentStore as Store, AgentTextAdmission, AgentPresentation, AgentContinuity
 };
@@ -40,6 +40,21 @@ final class OfflineProposalTransport
         $tools=array_column(array_column($params['tools']??[],'function'),'name');
         $prompt=$params['system_prompt'];
         $history=Store::encode($params['messages']);
+        if ($n>=30) {
+            $plan=['title'=>'新人入职培训','pages'=>4,'images'=>0,'approach'=>'从入职准备、团队分工到首周实践。'];
+            if ($n===34) { $plan['pages']=8; $plan['images']=2; }
+            if ($n===37) {
+                $index=array_search('prepare_presentation',$tools,true);
+                $schema=$params['tools'][$index]['function']['parameters']['properties']['payload']['properties']??[];
+                verifyFlow($index!==false&&($schema['pages']['enum']??[])===[4]&&($schema['images']['maximum']??null)===0,
+                    'selected slides lost the user’s fixed scope');
+                return self::tool('prepare_presentation',['payload'=>$plan],$tools);
+            }
+            if ($n===38) Db::name('user')->where(['tenant_id'=>1,'id'=>1])->update(['user_money'=>'0.00']);
+            return isset($params['response_format'])
+                ?['content'=>Store::encode(['action'=>'proposal','tool'=>'presentation']+$plan)]
+                :self::tool('prepare_presentation',$plan,$tools);
+        }
         if ($n>=11) {
             $json=isset($params['response_format']);
             if (in_array($n,[11,12,16],true)) {
@@ -218,6 +233,52 @@ try {
             if ($n===16) verifyFlow(in_array('capability.requested',$events,true)&&!empty($d['pending_proposal']),'document question superseded PPT');
         }
         echo 'PASS intake '.$n.' '.$text.PHP_EOL;
+    }
+    foreach ([30=>['auto','请制作4页新人入职培训PPT。',true],
+        ['ask','请制作4页新人入职培训PPT。',false],
+        ['auto','请先给我4页新人入职培训PPT的方案，确认后再生成。',false],
+        ['auto','请制作4页新人入职培训PPT。',true],
+        ['auto','请制作4页《新人入职培训》PPT，包含封面，不生成图片。',true],
+        ['auto','请制作4页新人入职培训PPT，先让我看大纲。',false],
+        ['auto','请制作4页新人入职培训PPT，先给报价。',false],
+        ['auto','请直接制作一份共4页的新人培训PPT，包含封面，不生图。',true],
+        ['auto','请制作4页新人入职培训PPT。',false]] as $n=>[$mode,$text,$automatic]) {
+        OfflineProposalTransport::$index=$n;
+        Config::set(['pilot'=>'1','observe'=>'','native_protocols'=>$n===33?'':'openai_chat openai_responses anthropic_messages',
+            'decision_version'=>18],'agent_engine');
+        $input=['request_id'=>$prefix.$n,'session_id'=>0,'content'=>$text,'preferences'=>['mode'=>$mode]+$settings,
+            'task_client'=>'pc-v2','presentation_client'=>'pc-v2'];
+        if ($n===37) $input+=['creation_intent'=>['id'=>'slides'],'presentation_options'=>['pages'=>4]];
+        $submitted=Engine::submit(1,1,$input);
+        $id=(int)$submitted['id'];
+        verifyFlow(Engine::tick(1,$id)===1,'deck worker not claimed');
+        $d=Engine::detail(1,1,$id);
+        if ($n===38) {
+            $links=Store::owner('event',1,1)->where(['run_id'=>$id,'event_type'=>'task.linked'])->count();
+            verifyFlow(!$links&&empty($d['presentation']['project_id'])&&str_contains($d['reply'].$d['error'],'不足'),
+                'unfunded automatic deck should stop before enqueue: '.$d['reply'].' '.$d['error']);
+            echo "PASS insufficient test wallet leaves no submitted deck\n";
+            continue;
+        }
+        verifyFlow($d['status']==='success'&&isset($d['presentation']),'deck admission '.$n.' '.$d['status'].' '.$d['error'].' '.$d['reply']);
+        $saved=AgentPresentation::proposalContext(Store::run(1,1,$id));
+        verifyFlow($saved['pages']===4&&$saved['images']===0,'did not respect the requested deck scope');
+        $book=(int)$d['presentation']['project_id'];
+        verifyFlow($automatic===($book>0),'unexpected confirmation count on turn '.$n);
+        $offer=AgentPresentation::dispatch(1,1,['agent_run_id'=>$id],false);
+        if ($automatic) {
+            verifyFlow(($offer['project_id']??0)===$book,'repeat estimate lost the queued document');
+        } else {
+            verifyFlow(isset($offer['quote_id'])&&!Engine::detail(1,1,$id)['presentation']['project_id'],'reading quote created a job');
+            $approved=['agent_run_id'=>$id,'quote_id'=>$offer['quote_id']];
+            $first=AgentPresentation::dispatch(1,1,$approved,true);
+            $book=(int)$first['id'];
+            verifyFlow($book>0&&(int)AgentPresentation::dispatch(1,1,$approved,true)['id']===$book,'confirmation queued a duplicate');
+        }
+        $child=Db::name(\app\common\service\app\aigc_ppt\Projects::RUN)->where('project_id',$book)->select()->toArray();
+        verifyFlow(count($child)===1&&$child[0]['state']==='queued'&&!empty(Store::json($child[0]['policy'])['brief_confirmed']),'studio lost approved brief');
+        verifyFlow((int)Engine::submit(1,1,$input)['id']===$id,'a retried message created another run');
+        echo 'PASS continuous '.$n.' '.$mode.' '.($automatic?'automatic':'single confirmation').PHP_EOL;
     }
 } finally {
     Db::rollback();

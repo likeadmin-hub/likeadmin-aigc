@@ -35,6 +35,7 @@ final class TaskModelPolicy
         if (empty($p['auto_pages'])&&($copy=WorkPlan::supplied($brief['prompt'],(int)$p['pages']))!==null) {
             return 'direct';
         }
+        if (!empty($p['brief_confirmed'])) return 'plan';
         return CreativeDirection::direct($brief,$p)?'plan':'brief';
     }
 
@@ -152,7 +153,7 @@ final class TaskModelPolicy
     {
         $out=['status'=>$p['status'],'max_user_points'=>$p['max_user_points'],'models'=>[]];
         $out+=array_intersect_key($p,array_flip(['task_stage','auto_review','compare_visual','allow_reflow','creative_retry',
-            'auto_pages','page_batches','no_art','image_counts','redesign','collaboration','aside','design_advice','agent_allowance']));
+            'brief_confirmed','auto_pages','page_batches','no_art','image_counts','redesign','collaboration','aside','design_advice','agent_allowance']));
         if (in_array($p['task_stage'],self::GENERATING,true)) $out['max_pages']=$p['max_pages'];
         if (array_intersect(ModelPolicy::IMAGES,array_keys($p['models']))) $out['max_new_images']=$p['max_new_images'];
         if (!empty($p['auto_review'])) {

@@ -9,6 +9,25 @@ namespace app\common\service\agent;
  */
 final class CreativeAccess
 {
+    /** Scope a refusal of new images to slide artwork only. Keep every other
+     * spending restriction, including earlier accepted amendments, in force. */
+    public static function canMakeDeck(TurnInput $input,bool $noImages): bool
+    {
+        foreach ($input->utterances() as $text) {
+            $text=preg_replace('/(^|[，,；;。\n])\h*(?:无需|不必|不用|不需要)(?:再|另行)?(?:确认|询问我)\h*(?=$|[，,；;。！\n])/u','$1',$text);
+            if ($noImages) {
+                $text=preg_replace('/(^|[，,；;。\n])\h*(?:不(?:要|用|需要)?(?:新)?(?:生成|制作|使用|添加|生|配)|不要|无需|不需要)(?:任何)?(?:新)?(?:图片|配图|插图|图像|图)\h*(?=$|[，,；;。！？！\n])/u','$1',$text);
+                $text=preg_replace('/\bwithout (?:new )?images\b/iu','with text',$text);
+            }
+            // A book title attached directly to the requested file is data.
+            // Keep quoted instructions and conditions reviewable.
+            $text=preg_replace_callback('/《([^《》\n]{1,48})》(?=\h*的?\h*(?:PPTX?|幻灯片|演示文稿))/iu',
+                static fn($m)=>self::requiresReview($m[1])?$m[0]:'主题',$text);
+            if (!self::policy(TurnInput::fromEvents($text,null,''),true,false,'',false,extended:true)->canSubmit()) return false;
+        }
+        return true;
+    }
+
     public static function policy(TurnInput $input, bool $auto, bool $pending, string $stage, bool $revising,?string $stageClause=null,string $methodPrefix='',array $targets=[],bool $extended=false,bool $boundImage=false): TurnPolicy
     {
         $text=self::unquoted($input->current());

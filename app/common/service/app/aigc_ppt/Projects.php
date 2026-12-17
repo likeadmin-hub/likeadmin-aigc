@@ -237,6 +237,7 @@ final class Projects
             if ($p['no_art']&&$stage==='illustrate'&&empty($base['auto_review'])) $p['finish_locally']=true;
             if ($previous['state']==='paused') $resume['active_update']=implode("\n",$resume['interruption']??$resume['updates']??[]);
         }
+        if (($action==='create'&&!empty($input['brief_confirmed']))||!empty($base['brief_confirmed'])) $p['brief_confirmed']=true;
         $p['auto_pages']=$action==='retry'?($base['auto_pages']??false):(in_array($action,['create','outline'],true)&&!empty($input['auto_pages']));
         $p['auto_review']=$action==='retry'?($base['auto_review']??false):(!$p['collaboration']&&in_array($action,['create','outline'],true)&&!empty($input['auto_review']));
         if ($action==='outline'&&($previous['state']??'')==='await_plan') $p['auto_review']=!empty($previous['policy']['auto_review']);
@@ -285,7 +286,13 @@ final class Projects
         if ($check) {
             $key=self::key($input['quote_id']??null);
             if (Cache::get('ppt_quote_'.$key)!==$digest) throw new InvalidArgumentException('报价已过期或配置已变更，请重新试算');
-            PointService::assertCanConsumeAmounts($t,$u,(float)$estimate['total_tenant_cost'],(float)$estimate['total_user_price']);
+            try {
+                PointService::assertCanConsumeAmounts($t,$u,(float)$estimate['total_tenant_cost'],(float)$estimate['total_user_price']);
+            } catch (\RuntimeException $e) {
+                // Surface wallet admission errors in chat. Database and transport failures keep their normal handling.
+                if (empty($p['brief_confirmed'])||get_class($e)!==\RuntimeException::class) throw $e;
+                throw new InvalidArgumentException($e->getMessage(),0,$e);
+            }
             return $p;
         }
         $key=bin2hex(random_bytes(16));
@@ -293,7 +300,7 @@ final class Projects
         return ['design_advice'=>$action==='ask_live'&&!empty($p['design_advice']),
             'can_ask_designer'=>$canAskDesigner,
             'conversation_turns'=>$p['collaboration']?Collaboration::TURNS:0,'quote_id'=>$key,'expires_at'=>time()+300,
-            'points'=>$estimate['total_user_price'],'images'=>isset($p['image_counts'])?array_sum($p['image_counts']):$images,
+            'terms_id'=>$digest,'points'=>$estimate['total_user_price'],'images'=>isset($p['image_counts'])?array_sum($p['image_counts']):$images,
             'limit'=>$p['max_user_points'],'creative_retry'=>$p['creative_retry'],'allow_reflow'=>$p['allow_reflow'],'compare_visual'=>$p['compare_visual'],'auto_review'=>$p['auto_review'],'auto_pages'=>$p['auto_pages'],'pages'=>$pages,'review_rounds'=>$p['auto_review']?$p['review_rounds']:0];
     }
 
@@ -312,7 +319,10 @@ final class Projects
         if (count($ids)>8) throw new InvalidArgumentException('最多上传八份资料');
         Assets::owned($t,$u,$ids);
         $brief=['prompt'=>$prompt,'asset_ids'=>$ids,'style'=>Deck::text($p['style']??'',800),'language'=>Deck::text($p['language']??'zh-CN',30),'review_plan'=>!empty($p['review_plan'])];
-        if ($agentRequest!==null) $brief['user_request']=$agentRequest;
+        if ($agentRequest!==null) {
+            $brief['user_request']=$agentRequest;
+            if (!empty($p['brief_confirmed'])&&!empty($p['approach'])) $brief['approach']=mb_substr($p['approach'],0,6000);
+        }
         $import=isset($p['document']);
         if (!$import&&!$prompt&&!$ids) throw new InvalidArgumentException('请描述主题或上传资料');
         if (isset($p['action'])) throw new InvalidArgumentException('请求用途无效');
@@ -628,7 +638,12 @@ final class Projects
                     unset($ctx['question']);
                     self::advance($b,$r,'plan',$ctx);
                 } elseif ($action==='approve_plan'&&$state==='await_plan') {
+                    $original=$ctx['plan'];
                     $ctx=CreativeDirection::recheck($ctx,is_array($p['plan']??null)?$p['plan']:[]);
+                    foreach (is_array($p['plan']??null)?$p['plan']:[] as $i=>$page) {
+                        if (isset($page['blocks'],$original[$i]['blocks'])&&$page['blocks']===$original[$i]['blocks'])
+                            $p['plan'][$i]['blocks']=$ctx['plan'][$i]['blocks'];
+                    }
                     $ctx['plan']=self::editedPlan($ctx,$p);
                     CreativeDirection::approveDraft($ctx['plan'],$ctx['copy_stops']??[]);
                     unset($ctx['copy_stops']);

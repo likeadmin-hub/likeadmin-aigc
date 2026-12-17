@@ -12,6 +12,7 @@ require 'runtime-loader.php';
 if (!in_array(Db::connect()->getConfig('hostname'),['localhost','127.0.0.1','::1'],true)||Db::connect()->getConfig('prefix')!=='la_') throw new RuntimeException('local la_ database required');
 
 class NoCharge {
+    static ?array $writingFixture=null;
     static $outline=[],$pending=null,$pollFail=false,$textCalls=0;
     static $adviceAction='';
     static $layouts=[],$decisions=[],$inputs=[],$interrupt=null,$denied=false;
@@ -56,7 +57,7 @@ class NoCharge {
         if (isset($data['page_task'])) self::$layouts[]=$data['page_task'];
         $value=match($params['action_code']){
           'ppt_agent'=>isset($data['instruction'])?['message'=>'优化','changes'=>[['object_id'=>$data['slides'][0]['objects'][1]['object_id'],'set'=>['color'=>'#cc3300']]]]:['tool'=>'clarify','message'=>'请确认','question'=>'受众？','choices'=>['管理层'],'direction'=>[]],
-          'ppt_writing'=>['plan'=>[['title'=>'复盘','summary'=>'汇报','visual'=>'建筑'],['title'=>'计划','summary'=>'总结']]],
+          'ppt_writing'=>['plan'=>self::$writingFixture??[['title'=>'复盘','summary'=>'汇报','visual'=>'建筑'],['title'=>'计划','summary'=>'总结']]],
           'ppt_layout'=>isset($data['story'])?['concepts'=>['散点','网格'],'choice'=>2,'reason'=>'可对照','shots'=>[['page'=>2,'scene'=>'楼宇']]]:
             ['candidates'=>[['background'=>'#ffffff','objects'=>array_merge([
               ['kind'=>'text','ref'=>'title','box'=>[50,40,430,100],'fontSize'=>45],
@@ -938,3 +939,28 @@ $deny(fn()=>AgentGuidance::request($t,$u,['run_id'=>96]+$edit),'never replace a 
 expectTurn(!AgentGuidance::view(['cancel_requested'=>1]+$active)&&!AgentGuidance::view(['status'=>'success']+$active),'stop and terminal states cannot be amended');
 Db::name('aigc_llm_session')->where('id',71)->update(['delete_time'=>time()]);
 $deny(fn()=>AgentPresentation::dispatch($t,$u,$confirmed,true),'deleted session cannot reopen a delegated project');
+
+// The confirmed chat brief goes through every actual queue stage. The model
+// fixture deliberately invents one number and numbers its list captions.
+NoCharge::$writingFixture=[
+    ['title'=>'新人入职培训','summary'=>'从准备到实践'],
+    ['title'=>'入职准备','blocks'=>['01 账号与设备','02 办公环境','03 制度与流程','04 资料清单']],
+    ['title'=>'团队协作','summary'=>'先对齐分工。成功率提升99%。','notes'=>'介绍各岗位。平均节省99小时。'],
+    ['title'=>'首周行动','blocks'=>['了解团队目标','和同事复盘进展']]
+];
+$brief=['request_key'=>Deck::id(),'prompt'=>'制作四页新人培训PPT，不生图。','pages'=>4,'images'=>0,'brief_confirmed'=>true,'review_plan'=>false];
+$admission=Projects::quote($t,$u,$brief);
+$result=Projects::create($t,$u,$brief+['quote_id'=>$admission['quote_id']],$brief['prompt']);
+$states=[];
+while (NoCharge::$jobs&&count($states)<32) {
+    $result=runNext($t,$u,$result['id']);
+    $states[]=$result['state'];
+}
+expectTurn($result['state']==='done'&&!array_intersect(['brief','await_plan','await_answer'],$states)
+    &&count($result['document']['slides'])===4&&count($result['quality']['slides'])===4,
+    'four editable pages pass native quality checks with no intake, outline or review interruption');
+$content=Deck::encode($result['document']);
+foreach (['账号与设备','办公环境','制度与流程','资料清单','先对齐分工'] as $caption)
+    expectTurn(str_contains($content,$caption),'the finished deck retains '.$caption);
+expectTurn(!str_contains($content,'[XX]')&&!str_contains($content,'99%')&&!str_contains($content,'99小时'),
+    'unverified generated figures are omitted from visible copy and speaker notes');
