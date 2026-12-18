@@ -1,1 +1,0 @@
-import{u as t,a1 as s,D as u}from"./entry.d0f73c43.js";import{c as a}from"./creation-model-preference.42ae060c.js";function c(){const n=t(),e=s();return a(()=>{var r,o;return{tenantId:u(n)||((r=e.userInfo)==null?void 0:r.tenant_id),userId:(o=e.userInfo)==null?void 0:o.id,loggedIn:e.isLogin}})}export{c as u};

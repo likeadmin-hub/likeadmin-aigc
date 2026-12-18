@@ -47,9 +47,12 @@ final class PcWechatLoginTest extends TestCase
         foreach ([
             'tenant' => 'id INTEGER PRIMARY KEY, sn TEXT, tactics INTEGER DEFAULT 0, delete_time INTEGER',
             'tenant_config' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, type TEXT, name TEXT, value TEXT',
-            'user' => "id INTEGER PRIMARY KEY, tenant_id INTEGER, sn TEXT, account TEXT, mobile TEXT DEFAULT '', password TEXT DEFAULT '', nickname TEXT DEFAULT '', avatar TEXT DEFAULT '', is_new_user INTEGER DEFAULT 0, is_disable INTEGER DEFAULT 0, user_money NUMERIC DEFAULT 0, login_time INTEGER, login_ip TEXT, create_time INTEGER, update_time INTEGER, delete_time INTEGER",
+            'user' => "id INTEGER PRIMARY KEY, tenant_id INTEGER, sn TEXT, account TEXT, mobile TEXT DEFAULT '', password TEXT DEFAULT '', nickname TEXT DEFAULT '', avatar TEXT DEFAULT '', channel INTEGER DEFAULT 0, is_new_user INTEGER DEFAULT 0, is_disable INTEGER DEFAULT 0, user_money NUMERIC DEFAULT 0, login_time INTEGER, login_ip TEXT, create_time INTEGER, update_time INTEGER, delete_time INTEGER",
             'user_auth' => "id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, appid TEXT DEFAULT '', openid TEXT, unionid TEXT DEFAULT '', terminal INTEGER, create_time INTEGER, update_time INTEGER, UNIQUE(tenant_id,terminal,appid,openid)",
             'user_session' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, terminal INTEGER, token TEXT, expire_time INTEGER, create_time INTEGER, update_time INTEGER',
+            'user_membership' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, user_id INTEGER, plan_id INTEGER, plan_name TEXT, app_codes TEXT, features TEXT, status INTEGER DEFAULT 1, start_time INTEGER, expire_time INTEGER, create_time INTEGER, update_time INTEGER',
+            'membership_plan' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, name TEXT, status INTEGER DEFAULT 1, monthly_price NUMERIC DEFAULT 0, yearly_price NUMERIC DEFAULT 0, features TEXT, delete_time INTEGER',
+            'membership_plan_app' => 'id INTEGER PRIMARY KEY, tenant_id INTEGER, plan_id INTEGER, app_code TEXT',
         ] as $table => $columns) Db::execute("CREATE TABLE la_{$table} ({$columns})");
         Db::name('tenant')->insertAll([['id' => 1, 'sn' => 'one'], ['id' => 2, 'sn' => 'two']]);
         Db::name('user')->insertAll([
@@ -85,7 +88,7 @@ final class PcWechatLoginTest extends TestCase
         catch (RuntimeException $e) { self::assertStringContainsString($contains, $e->getMessage()); }
     }
 
-    public function testBindLoginUnbindNeverCreatesUserOrChangesAssets(): void
+    public function testBindLoginUnbindKeepsOriginalAssetsAndUnboundScanAutoRegisters(): void
     {
         $before = Db::name('user')->select()->toArray();
         self::assertSame('bound', $this->complete($this->start())['pc_wechat_bind_status']);
@@ -96,24 +99,41 @@ final class PcWechatLoginTest extends TestCase
         $live = (new UserTokenCache())->getUserInfo($login['token']);
         self::assertSame(10, (int)$live['user_id']);
         self::assertSame(1, (int)$live['tenant_id']);
+        self::assertSame(0, (int)$login['is_new_user']);
         self::assertSame(3, Db::name('user')->count());
         $this->service->unbind($live);
-        $this->fails(fn() => $this->complete($this->start('login'), 'login'), PcWechatService::NOT_BOUND);
+        // After unbinding with no other UnionID link, scanning registers a brand-new user without touching Alice's assets.
+        $registered = $this->complete($this->start('login'), 'login');
+        $newLive = (new UserTokenCache())->getUserInfo($registered['token']);
+        self::assertSame(1, (int)$registered['is_new_user']);
+        self::assertNotSame(10, (int)$newLive['user_id']);
+        self::assertSame(1, (int)$newLive['tenant_id']);
+        self::assertSame(4, Db::name('user')->count());
+        self::assertSame(1, Db::name('user_auth')->count());
         self::assertSame(88, (int)User::find(10)->user_money);
+        // A second scan with the same OpenID logs into the newly registered user instead of creating another one.
+        $again = $this->complete($this->start('login'), 'login');
+        self::assertSame(0, (int)$again['is_new_user']);
+        self::assertSame((int)$newLive['user_id'], (int)(new UserTokenCache())->getUserInfo($again['token'])['user_id']);
+        self::assertSame(4, Db::name('user')->count());
     }
-    public function testUnknownOrUnionOnlyIdentityCannotLogin(): void
+    public function testSameTenantUnionIdLinksExistingAccountWithoutDuplicateUser(): void
     {
         Db::name('user_auth')->insert(['tenant_id' => 1, 'user_id' => 10, 'openid' => 'mini-openid', 'unionid' => 'same-union', 'terminal' => 1]);
-        $this->fails(fn() => $this->complete($this->start('login'), 'login'), PcWechatService::NOT_BOUND);
+        $login = $this->complete($this->start('login'), 'login');
+        $live = (new UserTokenCache())->getUserInfo($login['token']);
+        self::assertSame(10, (int)$live['user_id']);
+        self::assertSame(0, (int)$login['is_new_user']);
         self::assertSame(3, Db::name('user')->count());
-        self::assertSame(1, Db::name('user_auth')->count());
+        self::assertSame(2, Db::name('user_auth')->count());
     }
-    public function testLegacyRequiresLoggedInOwnerToReconfirm(): void
+    public function testLegacyPcBindingUpgradesAppIdOnLogin(): void
     {
         Db::name('user_auth')->insert(['tenant_id' => 1, 'user_id' => 10, 'openid' => 'wx-openid', 'terminal' => 4]);
         self::assertSame('reconfirm_required', $this->service->bindingStatus(10)['pc_wechat_bind_status']);
-        $this->fails(fn() => $this->complete($this->start('login'), 'login'), PcWechatService::NOT_BOUND);
-        $this->complete($this->start());
+        $login = $this->complete($this->start('login'), 'login');
+        $live = (new UserTokenCache())->getUserInfo($login['token']);
+        self::assertSame(10, (int)$live['user_id']);
         self::assertSame(1, Db::name('user_auth')->count());
         self::assertSame(self::APP, Db::name('user_auth')->value('appid'));
     }
@@ -177,7 +197,9 @@ final class PcWechatLoginTest extends TestCase
         ]);
         $this->service->unbind($this->actor);
         self::assertSame(2, Db::name('user_auth')->count());
-        $this->fails(fn() => $this->complete($this->start('login'), 'login'), PcWechatService::NOT_BOUND);
+        $registered = $this->complete($this->start('login'), 'login');
+        self::assertSame(1, (int)$registered['is_new_user']);
+        self::assertSame(3, Db::name('user_auth')->count());
     }
     public function testSecretEncryptionMaskAndEnablement(): void
     {
@@ -199,13 +221,15 @@ final class PcWechatLoginTest extends TestCase
         $this->fails(fn() => $this->start('login', ['origin' => 'https://other.test']), '不一致');
         self::assertSame('/t/1/ai?tenant_id=1', PcWechatService::returnPath('/t/1/ai?tenant_id=1',1));
     }
-    public function testChangingAppIdRequiresRebinding(): void
+    public function testChangingAppIdLinksSameUnionIdOnLogin(): void
     {
         $this->complete($this->start());
         PcWechatConfigService::save(['app_id' => 'wxabcdef1234567890', 'app_secret' => 'new-secret']);
         self::assertSame('reconfirm_required', $this->service->bindingStatus(10)['pc_wechat_bind_status']);
-        $this->fails(fn() => $this->complete($this->start('login'), 'login'), PcWechatService::NOT_BOUND);
-        self::assertSame(1, Db::name('user_auth')->count());
+        $login = $this->complete($this->start('login'), 'login', 'new-app-openid');
+        $live = (new UserTokenCache())->getUserInfo($login['token']);
+        self::assertSame(10, (int)$live['user_id']);
+        self::assertSame(2, Db::name('user_auth')->count());
     }
     public function testSplitTenantBindingUsesShardAndDoesNotTouchBaseIdentity(): void
     {

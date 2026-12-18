@@ -1,1 +1,0 @@
-import{d as e,ay as a,y as s,aE as o,a as t,e as n,bK as r}from"./index-db9fd28c.js";const u=e({__name:"webview-content",props:{decorationTabSlot:{type:Number,default:void 0}},setup(e){a();const u=s("");return o((e=>{u.value=decodeURIComponent(e.url)})),(e,a)=>{const s=r;return t(),n(s,{src:u.value},null,8,["src"])}}});export{u as _};

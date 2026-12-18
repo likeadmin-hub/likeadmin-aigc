@@ -33,6 +33,42 @@ class MarketTextModelPayloadContractTest extends TestCase
         self::assertArrayNotHasKey('_short_agent_proposal', $body);
     }
 
+    public function testShortDramaK3MapsThinkingOptOutToLowEffortAndReservesHeadroom(): void
+    {
+        $shortDramaParams = new ReflectionMethod(MarketTextModelRuntimeService::class, 'shortDramaK3Params');
+        $shortDramaMax = new ReflectionMethod(MarketTextModelRuntimeService::class, 'shortDramaK3MaxTokens');
+        $retry = new ReflectionMethod(MarketTextModelRuntimeService::class, 'compatibleGenerationParams');
+
+        $kimi = ['model_code' => 'kimi-k3', 'protocol' => 'openai_chat', 'context_window' => 0, 'max_tokens' => 0];
+        $qwen = ['model_code' => 'Qwen3.8-Omni-Flash', 'protocol' => 'openai_chat', 'context_window' => 1000000, 'max_output_tokens' => 131072];
+        $params = ['stream_options' => ['include_usage' => true], 'enable_thinking' => false];
+
+        $adapted = $shortDramaParams->invoke(null, $kimi, ['source_app_code' => 'aigc_short_drama'], 'aigc_short_drama', $params);
+        self::assertSame(['stream_options' => ['include_usage' => true], 'reasoning_effort' => 'low'], $adapted);
+        self::assertSame($params, $shortDramaParams->invoke(null, $kimi, ['source_app_code' => 'aigc_llm'], 'aigc_llm', $params));
+        self::assertSame($params, $shortDramaParams->invoke(null, $qwen, ['source_app_code' => 'aigc_short_drama'], 'aigc_short_drama', $params));
+
+        $responsesAdapted = $shortDramaParams->invoke(null, ['protocol' => 'openai_responses'] + $kimi, ['source_app_code' => 'aigc_short_drama'], 'aigc_short_drama', $params);
+        self::assertSame(['effort' => 'low'], $responsesAdapted['reasoning'] ?? null);
+        self::assertArrayNotHasKey('enable_thinking', $responsesAdapted);
+
+        $messages = [['role' => 'user', 'content' => '生成短剧剧本 JSON']];
+        self::assertSame(16384, $shortDramaMax->invoke(null, $kimi, [], 'aigc_short_drama', 1200, $messages, 'system'));
+        self::assertSame(16384, $shortDramaMax->invoke(null, $kimi, [], 'aigc_short_drama', 4096, $messages, 'system'));
+        self::assertSame(20480, $shortDramaMax->invoke(null, $kimi, [], 'aigc_short_drama', 8192, $messages, 'system'));
+        self::assertSame(24288, $shortDramaMax->invoke(null, $kimi, [], 'aigc_short_drama', 12000, $messages, 'system'));
+        self::assertSame(8192, $shortDramaMax->invoke(null, array_replace($kimi, ['max_output_tokens' => 8192]), [], 'aigc_short_drama', 4096, $messages, 'system'));
+        self::assertSame(4096, $shortDramaMax->invoke(null, $qwen, [], 'aigc_short_drama', 4096, $messages, 'system'));
+        self::assertSame(4096, $shortDramaMax->invoke(null, $kimi, [], 'aigc_llm', 4096, $messages, 'system'));
+
+        self::assertSame([
+            'params' => ['stream_options' => ['include_usage' => true]],
+            'reason' => 'provider_unsupported_optional_parameter',
+            'removed_params' => ['reasoning_effort'],
+            'temperature' => null,
+        ], $retry->invoke(null, 'InvalidParameter: reasoning_effort is not supported', $adapted));
+    }
+
     public function testFirstTextRequestKeepsLocalBillingFieldsOffEveryNativeProtocol(): void
     {
         $initial = new ReflectionMethod(MarketTextModelRuntimeService::class, 'initialTransportOptions');

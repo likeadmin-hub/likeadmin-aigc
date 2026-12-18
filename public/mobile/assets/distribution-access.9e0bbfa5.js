@@ -1,1 +1,0 @@
-import{cK as a,s as e,bC as n,bD as s,at as i,ao as t,P as d}from"./index-db9fd28c.js";async function o(){const o=await a(),r=1===Number(null==o?void 0:o.enabled);return e().config.distribution_enabled=r?1:0,!!r||(n({url:s({path:"/pages/index/index"})||i[0],fail:()=>t({url:d("/pages/index/index")})}),!1)}export{o as e};

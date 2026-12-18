@@ -18,6 +18,11 @@ final class MnpSubscribeWechatClient
         self::$transportHook = $hook;
     }
 
+    public static function hasTransportHook(): bool
+    {
+        return self::$transportHook !== null;
+    }
+
     public static function getCategory(int $tenantId): array
     {
         $res = self::call($tenantId, 'wxaapi/newtmpl/getcategory', 'GET');

@@ -36,8 +36,22 @@ final class OpenKeyService
     public static function authenticate($request): array
     {
         $auth=(string)$request->header('authorization','');$raw=str_starts_with(strtolower($auth),'bearer ')?trim(substr($auth,7)):trim((string)$request->header('x-api-key',''));
-        if(!str_starts_with($raw,'sk-la-'))throw new OpenException('invalid_api_key','API Key 无效',401);
-        $key=OpenStore::table('key')->where('key_hash',hash('sha256',$raw))->find();if(!$key||(int)$key['status']!==1||((int)$key['expires_at']>0&&(int)$key['expires_at']<=time()))throw new OpenException('invalid_api_key','API Key 无效或已失效',401);
+        $debugKeyId=(int)$request->header('x-open-debug-key-id',0);
+        if(!str_starts_with($raw,'sk-la-') && (string)$request->header('x-open-debug','')==='1' && $debugKeyId>0){
+            $sessionToken=trim((string)$request->header('token',''));
+            if($sessionToken==='')$sessionToken=$raw;
+            if($sessionToken==='')throw new OpenException('invalid_api_key','登录会话已失效，请重新登录',401);
+            $live=(new \app\common\cache\UserTokenCache())->getUserInfo($sessionToken);
+            $sessionTenant=(int)($live['tenant_id']??0);$sessionUser=(int)($live['user_id']??0);
+            if($sessionTenant<=0||$sessionUser<=0)throw new OpenException('invalid_api_key','登录会话已失效，请重新登录',401);
+            $config=OpenStore::requireEnabled($sessionTenant);
+            if(empty($config['features']['playground'])||empty(OpenStore::settings(0)['features']['playground']))throw new OpenException('feature_disabled','在线调试已关闭',403);
+            $key=OpenStore::owner('key',$sessionTenant,$sessionUser)->where('id',$debugKeyId)->find();
+            if(!$key||(int)$key['status']!==1||((int)$key['expires_at']>0&&(int)$key['expires_at']<=time()))throw new OpenException('invalid_api_key','所选 API 密钥不可用或已失效',401);
+        }else{
+            if(!str_starts_with($raw,'sk-la-'))throw new OpenException('invalid_api_key','API Key 无效',401);
+            $key=OpenStore::table('key')->where('key_hash',hash('sha256',$raw))->find();if(!$key||(int)$key['status']!==1||((int)$key['expires_at']>0&&(int)$key['expires_at']<=time()))throw new OpenException('invalid_api_key','API Key 无效或已失效',401);
+        }
         // REMOTE_ADDR is trusted; do not accept spoofable forwarded IP headers here.
         if(!OpenPolicy::ipAllowed((string)$request->server('REMOTE_ADDR',''),OpenStore::json($key['ip_allowlist'])))throw new OpenException('permission_denied','调用 IP 不在白名单',403);
         $tenantId=(int)$key['tenant_id'];$request->tenantId=$tenantId;

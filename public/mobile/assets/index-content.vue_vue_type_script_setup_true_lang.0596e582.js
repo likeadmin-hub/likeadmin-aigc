@@ -1,1 +1,0 @@
-import{d as o,ay as t,a,e as n}from"./index-db9fd28c.js";import{G as e}from"./GenerationEditor.600bad90.js";const s=o({__name:"index-content",props:{decorationTabSlot:null},setup:o=>(t(),(t,s)=>(a(),n(e,{"decoration-tab-slot":o.decorationTabSlot},null,8,["decoration-tab-slot"])))});export{s as _};

@@ -56,7 +56,7 @@ class AuthMiddleware
 
         // 当前访问路径
         $accessUri = strtolower($request->controller() . '/' . $request->action());
-        $marketPricingAction = in_array($accessUri, ['power.market/pricingrules', 'power.market/previewpricing', 'power.market/applypricing'], true);
+        $marketPricingAction = in_array($accessUri, ['power.market/pricingrules', 'power.market/previewpricing', 'power.market/applypricing', 'power.market/savemodelpolicy'], true);
         if ($marketPricingAction) $accessUri = 'power.market/saveprices';
         $toolCatalogueAction = in_array($accessUri, ['app/toolcatalogue', 'app/savetoolcatalogue'], true);
         if ($toolCatalogueAction) $accessUri = 'app/market';

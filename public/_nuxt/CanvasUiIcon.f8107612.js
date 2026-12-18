@@ -1,1 +1,0 @@
-import{d as a,b as e,e as n,ak as c,V as o}from"./entry.d0f73c43.js";const r=a({__name:"CanvasUiIcon",props:{src:{}},setup(t){return(s,_)=>(e(),n("span",{class:"canvas-ui-icon","aria-hidden":"true",style:c({maskImage:`url(${JSON.stringify(s.src)})`,WebkitMaskImage:`url(${JSON.stringify(s.src)})`})},null,4))}});const p=o(r,[["__scopeId","data-v-cfc33574"]]);export{p as C};

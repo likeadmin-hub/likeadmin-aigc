@@ -205,10 +205,14 @@ class MarketTextModelRuntimeService
             $model['input']['cached_tenant_price'] = 0;
         }
         if ($executionPolicy !== null) $executionPolicy->prepareReceipt();
+        $action = (string)($params['action_code'] ?? $params['source_type'] ?? 'text_generate');
+        $appCode = self::safeCode((string)($params['source_app_code'] ?? $params['app_code'] ?? 'aigc_short_drama'), 'aigc_short_drama');
         $modelConfig = self::modelConfig($params);
         $maxTokens = self::resolveMaxTokens($model, $modelConfig, !empty($params['_use_provider_output_budget']));
+        $maxTokens = self::shortDramaK3MaxTokens($model, $params, $appCode, $maxTokens, $messages, (string)($params['system_prompt'] ?? ''));
         $generationParams = self::generationParams($model, $modelConfig);
         $generationParams = self::proposalParams($model, $params, $generationParams);
+        $generationParams = self::shortDramaK3Params($model, $params, $appCode, $generationParams);
         if (!empty($params['_strict_output_budget']) && in_array($params['source_app_code'] ?? '', ['aigc_ppt','aigc_llm'], true)) {
             // Keep the explicit application output ceiling authoritative over market metadata aliases.
             $generationParams = array_diff_key($generationParams, self::OUTPUT_TOKEN_PARAMS);
@@ -238,8 +242,6 @@ class MarketTextModelRuntimeService
                 $generationParams[$key] = $params[$key];
             }
         }
-        $action = (string)($params['action_code'] ?? $params['source_type'] ?? 'text_generate');
-        $appCode = self::safeCode((string)($params['source_app_code'] ?? $params['app_code'] ?? 'aigc_short_drama'), 'aigc_short_drama');
         $businessTable = self::safeCode((string)($params['business_table'] ?? ($appCode === 'aigc_canvas' ? 'aigc_canvas_run' : 'aigc_short_drama_script_task')), $appCode === 'aigc_canvas' ? 'aigc_canvas_run' : 'aigc_short_drama_script_task');
         $businessId = (int)($params['business_id'] ?? 0);
         $homeAgent = in_array($appCode, ['aigc_llm', 'aigc_canvas'], true) && $businessTable === 'aigc_llm_agent_run';
@@ -668,6 +670,7 @@ class MarketTextModelRuntimeService
     {
         $products = PowerMarketProduct::where(['resource_type' => PowerMarketService::TYPE_MODEL, 'model_type' => 'text', 'status' => 1])
             ->order(['update_time' => 'desc', 'id' => 'desc'])->select()->toArray();
+        $products = TenantModelPolicyService::filterProducts($tenantId, $products);
         TenantPowerMarketService::applyProductDisplays($tenantId, $products);
         $catalogueSkus = MarketCatalogSkuReader::forProducts($tenantId, array_column($products, 'id'));
         $options = [];
@@ -1185,12 +1188,16 @@ class MarketTextModelRuntimeService
         if (!str_contains($message, 'unsupported')
             && !str_contains($message, 'unknown parameter')
             && !str_contains($message, 'invalid parameter')
+            && !str_contains($message, 'invalidparameter')
+            && !str_contains($message, 'unrecognized')
             && !str_contains($message, 'not support')) {
             return null;
         }
         $parameterHints = [
             'stream_options' => ['stream_options', 'include_usage'],
             'enable_thinking' => ['enable_thinking', 'thinking'],
+            'reasoning_effort' => ['reasoning_effort', 'reasoning'],
+            'reasoning' => ['reasoning'],
             'response_format' => ['response_format', 'json_object', 'json schema'],
             'tools' => ['tools', 'tool_calls', 'function calling', 'function_call'],
             'tool_choice' => ['tool_choice'],
@@ -1402,6 +1409,63 @@ class MarketTextModelRuntimeService
         unset($generation['enable_thinking'], $generation['thinking']);
         $generation['reasoning_effort'] ??= 'low';
         return $generation;
+    }
+
+    /** Short-drama structured JSON stages pass small output budgets assuming
+     * enable_thinking=false disables reasoning. Kimi K3 always reasons and
+     * ignores boolean thinking opt-outs, so lower its native reasoning effort
+     * on short-drama requests without altering other apps or planning signatures. */
+    private static function shortDramaK3Params(array $model, array $request, string $appCode, array $generation): array
+    {
+        if ($appCode !== 'aigc_short_drama'
+            || !empty($request['_agent_tool_history'])
+            || \app\common\service\open_platform\OpenCallContext::active()
+            || strtolower(trim((string)($model['model_code'] ?? ''))) !== 'kimi-k3') {
+            return $generation;
+        }
+        $protocol = self::protocolForModel($model);
+        if (!in_array($protocol, ['openai_chat', 'openai_responses'], true)) {
+            return $generation;
+        }
+        unset($generation['enable_thinking'], $generation['thinking']);
+        if ($protocol === 'openai_chat') {
+            $generation['reasoning_effort'] ??= 'low';
+        } elseif (!isset($generation['reasoning']) && !isset($generation['reasoning_effort'])) {
+            $generation['reasoning'] = ['effort' => 'low'];
+        }
+        return $generation;
+    }
+
+    /** Reserve shared reasoning-token headroom for Kimi K3 on short-drama
+     * structured JSON calls so mandatory reasoning_content cannot exhaust a
+     * small max_tokens budget before final JSON content finishes. */
+    private static function shortDramaK3MaxTokens(array $model, array $request, string $appCode, ?int $maxTokens, array $messages, string $system): ?int
+    {
+        if ($maxTokens === null
+            || $maxTokens <= 0
+            || $appCode !== 'aigc_short_drama'
+            || !empty($request['_agent_tool_history'])
+            || !empty($request['_strict_output_budget'])
+            || \app\common\service\open_platform\OpenCallContext::active()
+            || strtolower(trim((string)($model['model_code'] ?? ''))) !== 'kimi-k3') {
+            return $maxTokens;
+        }
+        $target = max($maxTokens, min(32768, max(16384, $maxTokens + 12288)));
+        $resolved = TextModelCapacity::output($model, $target, self::DEFAULT_MAX_OUTPUT_TOKENS);
+        $capacity = TextModelCapacity::metadata($model);
+        $contextWindow = (int)($capacity['context_window'] ?? 0);
+        if ($contextWindow > 0) {
+            $inputChars = mb_strlen($system, 'UTF-8')
+                + array_sum(array_map(static fn(array $message): int => self::messageContentLength($message['content'] ?? ''), $messages));
+            $estimatedInput = max(1, (int)ceil($inputChars / 1.5));
+            $remaining = max(0, $contextWindow - $estimatedInput - 1024);
+            if ($remaining > $maxTokens) {
+                $resolved = min($resolved, $remaining);
+            } elseif ($remaining > 0) {
+                return $maxTokens;
+            }
+        }
+        return max($maxTokens, $resolved);
     }
 
     /** @return array<int,string> */

@@ -222,7 +222,7 @@ final class OpenGateway
             elseif($task!==''&&!$failed&&$op['role']==='submit'){$fields+=['upstream_task_id'=>$task,'status'=>'running','next_run_time'=>time()+30];\app\common\model\ai\AiConsumptionLog::where('consume_no',$row['request_id'])->update(['upstream_task_id'=>$task,'run_status'=>'running']);}
             else{$fields+=['status'=>$failed?'failed':'success'];if(!empty($op['billable'])){if($stream)$data=self::streamUsage($wire['body']);self::settleKnownResult($row,$data,$failed);}else $fields+=['active'=>0,'next_run_time'=>0];}
             $financeRow=$row;
-            if($op['history']){$owner=self::ownedTask(['tenant_id'=>$row['tenant_id'],'user_id'=>$row['user_id']],$op);$financeRow=$owner;if($failed){if(!self::marketQueryFailureSafe($wire,$owner['upstream_task_id'],$op))$wire['acceptance_uncertain']=true;}elseif(self::marketQueryAccepted($wire,$owner['upstream_task_id'],$op))self::observeTask($owner,$data);else $wire['acceptance_uncertain']=true;}
+            if($op['history']){$owner=self::ownedTask(['tenant_id'=>$row['tenant_id'],'user_id'=>$row['user_id']],$op);$financeRow=$owner;$fields['upstream_task_id']=(string)$owner['upstream_task_id'];if($failed){if(!self::marketQueryFailureSafe($wire,$owner['upstream_task_id'],$op))$wire['acceptance_uncertain']=true;}elseif(self::marketQueryAccepted($wire,$owner['upstream_task_id'],$op))self::observeTask($owner,$data);else $wire['acceptance_uncertain']=true;}
             if(($op['response_adapter']??'')===OpenMarketResponse::ADAPTER||!empty($wire['acceptance_uncertain'])){
                 $financeRow=OpenStore::table('request')->where('id',$financeRow['id'])->find();
                 $wire=self::marketWire($row,$financeRow,$wire,$fields);$data=OpenStore::json($wire['body']);

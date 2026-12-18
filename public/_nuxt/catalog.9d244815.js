@@ -1,1 +1,0 @@
-import{_ as o}from"./pc-settings-entry.vue.9d0c6028.js";import{d as e,b as n,q as a}from"./entry.d0f73c43.js";const p=e({__name:"catalog",setup(c){return(_,r)=>{const t=o;return n(),a(t)}}});export{p as default};

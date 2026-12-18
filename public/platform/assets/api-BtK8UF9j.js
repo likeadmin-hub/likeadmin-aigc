@@ -1,0 +1,1 @@
+import{r as a}from"./index-DpkYC0tJ.js";function r(t){return a.get({url:"/app.aigc_llm.config/detail",params:t})}function e(t){return a.post({url:"/app.aigc_llm.config/setup",params:t})}function g(t){return a.get({url:"/app.aigc_llm.tenant/stat",params:t})}export{g as a,r as g,e as s};

@@ -4,6 +4,7 @@ namespace app\common\service\wechat;
 
 use app\common\enum\user\UserTerminalEnum;
 use app\common\service\PointUnitService;
+use think\facade\Cache;
 use think\facade\Db;
 use think\facade\Log;
 
@@ -300,7 +301,7 @@ final class MnpSubscribeService
 
                 // Tier 2: Load categories & public template titles once lazily
                 if ($categories === null) {
-                    $categories = MnpSubscribeWechatClient::getCategory($tenantId);
+                    $categories = self::loadCategories($tenantId, $appid);
                 }
                 $catIds = array_values(array_filter(array_map(static fn($c) => (string)($c['id'] ?? ''), $categories)));
                 if (!$catIds) {
@@ -314,7 +315,7 @@ final class MnpSubscribeService
                 }
 
                 if ($publicTitles === null) {
-                    $publicTitles = self::loadPublicTitles($tenantId, $catIds);
+                    $publicTitles = self::loadPublicTitles($tenantId, $catIds, $appid);
                 }
 
                 $candidates = self::findPublicCandidates($publicTitles, (array)$meta['title_keywords']);
@@ -468,7 +469,9 @@ final class MnpSubscribeService
 
     public static function searchPublicTemplates(int $tenantId, string $keyword = '', int $page = 1, int $limit = 30): array
     {
-        $categories = MnpSubscribeWechatClient::getCategory($tenantId);
+        $ctx = MnpSubscribeTokenService::resolveContext($tenantId);
+        $appid = (string)($ctx['appid'] ?? '');
+        $categories = self::loadCategories($tenantId, $appid);
         $catIds = array_values(array_filter(array_map(static fn($c) => (string)($c['id'] ?? ''), $categories)));
         if (!$catIds) {
             return ['categories' => [], 'lists' => [], 'count' => 0];
@@ -482,8 +485,8 @@ final class MnpSubscribeService
                 'count' => $res['count'],
             ];
         }
-        // Scan up to 3 pages (90 templates) for keyword filtering
-        $all = self::loadPublicTitles($tenantId, $catIds);
+        // Scan up to 3 pages (90 templates) for keyword filtering (cached 10 minutes per tenant/appid/categories)
+        $all = self::loadPublicTitles($tenantId, $catIds, $appid);
         $needle = mb_strtolower(trim($keyword), 'UTF-8');
         $filtered = array_values(array_filter($all, static function (array $item) use ($needle): bool {
             return mb_stripos((string)($item['title'] ?? ''), $needle) !== false
@@ -1087,8 +1090,35 @@ final class MnpSubscribeService
         return trim($openid);
     }
 
-    private static function loadPublicTitles(int $tenantId, array $catIds): array
+    private static function loadCategories(int $tenantId, string $appid = ''): array
     {
+        $useCache = !MnpSubscribeWechatClient::hasTransportHook() && $appid !== '';
+        $cacheKey = 'mnp_sub_cat_' . $tenantId . '_' . md5($appid);
+        if ($useCache) {
+            $cached = Cache::get($cacheKey);
+            if (is_array($cached) && $cached !== []) {
+                return $cached;
+            }
+        }
+        $categories = MnpSubscribeWechatClient::getCategory($tenantId);
+        if ($useCache && $categories !== []) {
+            Cache::set($cacheKey, $categories, 600);
+        }
+        return $categories;
+    }
+
+    private static function loadPublicTitles(int $tenantId, array $catIds, string $appid = ''): array
+    {
+        $sortedIds = array_values(array_unique(array_filter(array_map('strval', $catIds), static fn($v) => $v !== '')));
+        sort($sortedIds);
+        $useCache = !MnpSubscribeWechatClient::hasTransportHook() && $appid !== '' && $sortedIds !== [];
+        $cacheKey = 'mnp_sub_pub_titles_' . $tenantId . '_' . md5($appid . '|' . implode(',', $sortedIds));
+        if ($useCache) {
+            $cached = Cache::get($cacheKey);
+            if (is_array($cached) && $cached !== []) {
+                return $cached;
+            }
+        }
         $all = [];
         for ($start = 0; $start < 90; $start += 30) {
             $res = MnpSubscribeWechatClient::getPubTemplateTitles($tenantId, $catIds, $start, 30);
@@ -1100,6 +1130,9 @@ final class MnpSubscribeService
             if (count($batch) < 30 || count($all) >= (int)($res['count'] ?? 0)) {
                 break;
             }
+        }
+        if ($useCache && $all !== []) {
+            Cache::set($cacheKey, $all, 600);
         }
         return $all;
     }

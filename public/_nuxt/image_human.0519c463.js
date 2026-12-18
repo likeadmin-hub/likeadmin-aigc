@@ -1,1 +1,0 @@
-import{d as a,ae as t,o as _,b as o,e as s,V as n}from"./entry.d0f73c43.js";const c={class:"redirect-page"},r=a({__name:"image_human",setup(u){const e=t();return _(()=>{e.replace({path:"/ai/avatar",query:{tab:"image_human"}})}),(m,p)=>(o(),s("div",c))}});const d=n(r,[["__scopeId","data-v-b69a1ca4"]]);export{d as default};

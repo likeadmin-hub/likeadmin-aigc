@@ -169,14 +169,14 @@ class CanvasModelRouterService
         }
         if (!empty($selection['market_sku_id']) && empty($selection['channel']) && empty($selection['model_id'])) {
             $product = self::productForSku((int)$selection['market_sku_id']);
-            if ($product !== []) {
+            if ($product !== [] && \app\common\service\power\TenantModelPolicyService::isAllowedForTenant($tenantId, $product)) {
                 $selection['channel'] = self::videoChannelForProduct($product);
                 $selection['model_id'] = $selection['channel'];
             }
         }
         if (!empty($selection['market_product_id']) && empty($selection['channel']) && empty($selection['model_id'])) {
             $product = PowerMarketProduct::where(['id' => (int)$selection['market_product_id'], 'status' => 1])->findOrEmpty();
-            if (!$product->isEmpty()) {
+            if (!$product->isEmpty() && \app\common\service\power\TenantModelPolicyService::isAllowedForTenant($tenantId, $product->toArray())) {
                 $selection['channel'] = self::videoChannelForProduct($product->toArray());
                 $selection['model_id'] = $selection['channel'];
             }
@@ -214,6 +214,7 @@ class CanvasModelRouterService
                 if ($product->isEmpty() || (string)$product['resource_type'] !== PowerMarketService::TYPE_MODEL || (string)$product['model_type'] !== 'image') {
                     throw new Exception('所选 SKU 不是可用的图片模型');
                 }
+                \app\common\service\power\TenantModelPolicyService::assertAllowedForTenant($tenantId, $product->toArray());
                 if (self::usesImageRuntimeSelection((string)$product['upstream_model_code'])) {
                     return self::resolveImageProductSku($tenantId, $product->toArray(), ['market_sku_id' => $skuId] + $params);
                 }
@@ -226,7 +227,9 @@ class CanvasModelRouterService
             if ($product->isEmpty()) {
                 throw new Exception('所选图片模型已下架');
             }
-            return self::resolveImageProductSku($tenantId, $product->toArray(), $params);
+            $productData = $product->toArray();
+            \app\common\service\power\TenantModelPolicyService::assertAllowedForTenant($tenantId, $productData);
+            return self::resolveImageProductSku($tenantId, $productData, $params);
         }
 
         $products = PowerMarketProduct::where([
@@ -234,6 +237,7 @@ class CanvasModelRouterService
             'model_type' => 'image',
             'status' => 1,
         ])->order(['update_time' => 'desc', 'id' => 'desc'])->select()->toArray();
+        $products = \app\common\service\power\TenantModelPolicyService::filterProducts($tenantId, $products);
         foreach ($products as $product) {
             try {
                 return self::resolveImageProductSku($tenantId, $product, $params);

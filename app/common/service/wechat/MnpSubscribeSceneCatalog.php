@@ -171,7 +171,7 @@ final class MnpSubscribeSceneCatalog
                 'description' => '用户剩余算力低于预警阈值时推送提醒（联动点数提醒模块）',
                 'default_page' => '/packages/pages/recharge/recharge',
                 'subscribe_trigger_hint' => '用户在「点数提醒」页或个人中心点击「开启微信提醒」时触发订阅',
-                'title_keywords' => ['余额不足', '点数不足', '额度不足', '余量提醒', '余额变动', '账户余额'],
+                'title_keywords' => ['余额不足', '余额变动', '账户余额', '额度不足', '点数不足', '余量提醒', '消费提醒', '积分变动', '账户变动'],
                 'available_vars' => [
                     ['key' => 'balance', 'label' => '当前余额', 'example' => '5.00算力', 'rule' => 'thing'],
                     ['key' => 'threshold', 'label' => '预警阈值', 'example' => '10.00算力', 'rule' => 'thing'],

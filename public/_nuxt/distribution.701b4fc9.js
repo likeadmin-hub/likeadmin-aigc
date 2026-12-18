@@ -1,1 +1,0 @@
-import{_ as n}from"./pc-settings-entry.vue.9d0c6028.js";import{d as o,b as e,q as r}from"./entry.d0f73c43.js";const m=o({__name:"distribution",setup(s){return(_,c)=>{const t=n;return e(),r(t)}}});export{m as default};

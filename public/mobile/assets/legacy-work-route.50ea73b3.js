@@ -1,0 +1,1 @@
+import{y as a,S as r,cj as o,O as s}from"./index-97fb65cf.js";import{m as e}from"./asset-location.bd8b5472.js";function t(t){const i=a(!1),u=a(!1),l=()=>s({url:e(t),fail:()=>{u.value=!0}});return r((a=>{i.value=o(a||{}),i.value||l()})),{showDetail:i,routeError:u,redirect:l}}export{t as u};

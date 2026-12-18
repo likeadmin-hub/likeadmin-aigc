@@ -4,17 +4,22 @@ namespace app\api\service;
 
 use app\api\logic\LoginLogic;
 use app\common\cache\UserTokenCache;
+use app\common\enum\user\UserTerminalEnum;
+use app\common\enum\YesNoEnum;
 use app\common\model\user\User;
 use app\common\model\user\UserAuth;
 use app\common\service\ConfigService;
+use app\common\service\distribution\DistributionService;
+use app\common\service\membership\MembershipService;
 use app\common\service\SubmitLockService;
+use app\common\service\user\RegisterBonusService;
 use app\common\service\wechat\PcWechatConfigService;
 use think\facade\Cache;
 use think\facade\Db;
 use think\facade\Log;
 use WpOrg\Requests\Requests;
 
-/** PC identities never create users or infer a login from another terminal's UnionID. */
+/** PC WeChat scan/OAuth login auto-registers unbound identities and links same-tenant UnionIDs. */
 class PcWechatService
 {
     private const TTL = 600;
@@ -103,11 +108,11 @@ class PcWechatService
             });
             // No database transaction is held while contacting WeChat.
             $identity = $this->exchange($config, $params['code']);
-            $result = $this->locked('identity:' . $tenant, function () use ($purpose, $actor, $identity, $config, $record) {
+            $result = $this->locked('identity:' . $tenant, function () use ($purpose, $actor, $identity, $config, $record, $params) {
                 if (!hash_equals($record['fingerprint'], $this->fingerprint($this->config()))) throw new \RuntimeException('微信配置已变化，请重新授权');
                 if ($purpose === 'bind') $this->assertActor($actor);
-                return Db::transaction(function () use ($purpose, $actor, $identity, $config) {
-                    return $purpose === 'bind' ? $this->bind($config, $identity, $actor) : $this->login($config, $identity);
+                return Db::transaction(function () use ($purpose, $actor, $identity, $config, $params) {
+                    return $purpose === 'bind' ? $this->bind($config, $identity, $actor) : $this->login($config, $identity, $params);
                 });
             });
             $this->audit($purpose, 'success', $state);
@@ -142,16 +147,119 @@ class PcWechatService
         return ['openid' => $data['openid'], 'unionid' => (string)($data['unionid'] ?? '')];
     }
 
-    private function login(array $config, array $identity): array
+    private function login(array $config, array $identity, array $params = []): array
     {
+        $tenant = $this->tenant();
         $auth = $this->authQuery($config['app_id'])->where('openid', $identity['openid'])->findOrEmpty();
-        if ($auth->isEmpty()) throw new \RuntimeException(self::NOT_BOUND);
-        $user = $this->activeUser((int)$auth->user_id);
-        $token = UserTokenService::setToken($user, 4);
+        $user = null;
+        $isNewUser = false;
+
+        if (!$auth->isEmpty()) {
+            $user = $this->activeUser((int)$auth->user_id);
+            if ($auth->unionid === '' && $identity['unionid'] !== '') {
+                $this->authQuery($config['app_id'])->where('id', $auth->id)->update(['unionid' => $identity['unionid']]);
+            }
+        } else {
+            // Upgrade legacy PC binding (appid = '') for the same openid in this tenant.
+            $legacy = $this->authQuery('')->where('openid', $identity['openid'])->findOrEmpty();
+            if (!$legacy->isEmpty()) {
+                $legacyUser = User::where(['tenant_id' => $tenant, 'id' => (int)$legacy->user_id])->findOrEmpty();
+                if (!$legacyUser->isEmpty()) {
+                    if ($legacyUser->is_disable) {
+                        throw new \RuntimeException('账号不可用，请联系管理员');
+                    }
+                    $this->authQuery('')->where(['id' => $legacy->id, 'user_id' => (int)$legacyUser->id])->update([
+                        'appid' => $config['app_id'],
+                        'unionid' => $identity['unionid'] !== '' ? $identity['unionid'] : (string)$legacy->unionid,
+                    ]);
+                    $user = $legacyUser;
+                }
+            }
+
+            // Link to an existing same-tenant account when the same WeChat UnionID already exists on another terminal.
+            if ($user === null && $identity['unionid'] !== '') {
+                $ownerIds = array_values(array_unique(array_filter(array_map(
+                    'intval',
+                    UserAuth::where(['tenant_id' => $tenant, 'unionid' => $identity['unionid']])->column('user_id')
+                ))));
+                if ($ownerIds !== []) {
+                    $matchedUsers = User::where('tenant_id', $tenant)->whereIn('id', $ownerIds)->select();
+                    if (count($matchedUsers) > 1) {
+                        throw new \RuntimeException('微信身份关联多个账号，请使用手机号登录后联系客服处理');
+                    }
+                    if (count($matchedUsers) === 1) {
+                        $matched = $matchedUsers[0];
+                        if ($matched->is_disable) {
+                            throw new \RuntimeException('账号不可用，请联系管理员');
+                        }
+                        $existingPcAuth = $this->authQuery($config['app_id'])->where('user_id', (int)$matched->id)->findOrEmpty();
+                        if ($existingPcAuth->isEmpty()) {
+                            UserAuth::create([
+                                'tenant_id' => $tenant,
+                                'user_id' => (int)$matched->id,
+                                'terminal' => UserTerminalEnum::PC,
+                                'appid' => $config['app_id'],
+                                'openid' => $identity['openid'],
+                                'unionid' => $identity['unionid'],
+                            ]);
+                        }
+                        $user = $matched;
+                    }
+                }
+            }
+
+            // No bound account yet: automatically register and bind a new user.
+            if ($user === null) {
+                $user = $this->registerUser($config, $identity, $params);
+                $isNewUser = true;
+            }
+        }
+
+        $token = UserTokenService::setToken($user, UserTerminalEnum::PC);
         if (empty($token['token'])) throw new \RuntimeException('登录失败，请重新发起');
         LoginLogic::updateLoginInfo((int)$user->id);
-        return ['token' => $token['token'], 'mobile' => (string)$user->mobile,
-            'require_mobile' => (int)ConfigService::get('login', 'coerce_mobile', config('project.login.coerce_mobile')) === 1 && empty($user->mobile)];
+        return [
+            'token' => $token['token'],
+            'mobile' => (string)$user->mobile,
+            'is_new_user' => $isNewUser ? 1 : 0,
+            'require_mobile' => (int)ConfigService::get('login', 'coerce_mobile', config('project.login.coerce_mobile')) === 1 && empty($user->mobile),
+        ];
+    }
+
+    private function registerUser(array $config, array $identity, array $params = []): User
+    {
+        $tenant = $this->tenant();
+        $defaultAvatar = config('project.default_image.user_avatar');
+        $avatar = (string)ConfigService::get('default_image', 'user_avatar', $defaultAvatar);
+        $userSn = User::createUserSn();
+
+        $user = new User();
+        $user->tenant_id = $tenant;
+        $user->sn = $userSn;
+        $user->account = 'u' . $userSn;
+        $user->nickname = '用户' . $userSn;
+        $user->avatar = $avatar;
+        $user->channel = UserTerminalEnum::PC;
+        $user->is_new_user = YesNoEnum::YES;
+        $user->save();
+
+        RegisterBonusService::grantIfEnabled((int)$user->id);
+        MembershipService::grantDefaultFreeMembership($tenant, (int)$user->id);
+        $inviteCode = trim((string)($params['invite_code'] ?? request()->post('invite_code', '')));
+        if ($inviteCode !== '' && DistributionService::isEnabled($tenant)) {
+            DistributionService::bindInviteCode($tenant, (int)$user->id, $inviteCode, 'wechat_register');
+        }
+
+        UserAuth::create([
+            'tenant_id' => $tenant,
+            'user_id' => (int)$user->id,
+            'terminal' => UserTerminalEnum::PC,
+            'appid' => $config['app_id'],
+            'openid' => $identity['openid'],
+            'unionid' => $identity['unionid'],
+        ]);
+
+        return $user;
     }
 
     private function bind(array $config, array $identity, array $actor): array

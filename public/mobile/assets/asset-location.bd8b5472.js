@@ -1,0 +1,1 @@
+import{bT as o,bU as t,P as n,bV as r}from"./index-97fb65cf.js";function e(n){const r=o(n);if("all"!==r.tool)return r;try{const o=decodeURIComponent(String((null==n?void 0:n.tool)||""));if(t.some((t=>t.appCode===o)))return{...r,tool:o}}catch{}return r}function a(o){return n(r(o,!0))}export{e as a,a as m};

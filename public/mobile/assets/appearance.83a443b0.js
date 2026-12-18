@@ -1,1 +1,0 @@
-import{ab as a,z as e,bH as o,aA as r}from"./index-db9fd28c.js";function t(){const t=a(),f=e((()=>t.appearanceMode)),n=e((()=>o[f.value]));return r((()=>({frontColor:"dark"===f.value?"#ffffff":"#000000",backgroundColor:n.value["--pc-theme-page"]}))),{mode:f,paletteStyle:n}}export{t as u};

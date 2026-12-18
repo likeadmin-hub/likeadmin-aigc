@@ -52,6 +52,11 @@ class Crontab extends Command
         } catch (\Throwable $e) {
             // Subscribe message delivery must never block scheduled jobs.
         }
+        try {
+            \app\common\service\open_platform\OpenRecovery::tick(20);
+        } catch (\Throwable $e) {
+            // Open platform async recovery/settlement fallback must never block scheduled jobs.
+        }
         $lists = CrontabModel::where('status', CrontabEnum::START)->select()->toArray();
         if (empty($lists)) {
             return false;

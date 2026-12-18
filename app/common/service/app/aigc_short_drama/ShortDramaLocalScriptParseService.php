@@ -97,6 +97,7 @@ final class ShortDramaLocalScriptParseService
             'system_prompt' => $systemPrompt,
             'content' => $userContent,
             'max_tokens' => $maxTokens,
+            'enable_thinking' => false,
             '_require_final_content' => true,
         ];
 

@@ -94,6 +94,7 @@ class MarketImageModelRuntimeService
             'model_type' => 'image',
             'status' => 1,
         ])->order(['update_time' => 'desc', 'id' => 'desc'])->select()->toArray();
+        $products = TenantModelPolicyService::filterProducts($tenantId, $products);
         TenantPowerMarketService::applyProductDisplays($tenantId, $products);
         $catalogueSkus = MarketCatalogSkuReader::forProducts($tenantId, array_column($products, 'id'));
         $options = [];
@@ -1187,6 +1188,7 @@ class MarketImageModelRuntimeService
             $product = $products->where('id', (int)$sku['product_id'])->findOrEmpty();
             if ($product->isEmpty()) throw new Exception('所选图片模型已下架');
             $productData = $product->toArray();
+            TenantModelPolicyService::assertAllowedForTenant($tenantId, $productData);
             if (IdeogramV3Generation::matches((string)$productData['upstream_model_code'])) {
                 $locked = self::arrayValue($sku['locked_params'] ?? []);
                 if (isset($locked['generation_type']) && !in_array($locked['generation_type'], IdeogramV3Generation::MODES, true)) {
@@ -1217,7 +1219,9 @@ class MarketImageModelRuntimeService
         if ($productId <= 0) throw new Exception('请选择算力市场图片模型');
         $product = $products->where('id', $productId)->findOrEmpty();
         if ($product->isEmpty()) throw new Exception('所选图片模型已下架');
-        return self::resolveProduct($tenantId, $product->toArray(), $selection);
+        $productData = $product->toArray();
+        TenantModelPolicyService::assertAllowedForTenant($tenantId, $productData);
+        return self::resolveProduct($tenantId, $productData, $selection);
     }
 
     /** @return array{product:array<string,mixed>,sku:array<string,mixed>,tenant_price:float} */

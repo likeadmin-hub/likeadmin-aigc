@@ -1,1 +1,0 @@
-import{d as n,u as s,ee as o,b as r,e as c,cq as p,C as _,D as u}from"./entry.d0f73c43.js";const h=n({__name:"index",async setup(i){let e,t;const a=s();return[e,t]=o(()=>p(_({path:"/app/aigc_llm",query:{agent:"chat",tool:"slides"}},u(a)),{replace:!0})),await e,t(),(l,m)=>(r(),c("div"))}});export{h as default};

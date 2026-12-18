@@ -1,1 +1,0 @@
-import{d as _,u as a,ee as c,b as r,e as o,cq as n,V as p}from"./entry.d0f73c43.js";const i={class:"smart-clip-redirect"},l=_({__name:"smart_clip",async setup(u){let e,t;const s=a();return[e,t]=c(()=>n({path:"/ai/smart_clip",query:s.query},{replace:!0})),await e,t(),(m,d)=>(r(),o("div",i))}});const y=p(l,[["__scopeId","data-v-4cef5fe2"]]);export{y as default};

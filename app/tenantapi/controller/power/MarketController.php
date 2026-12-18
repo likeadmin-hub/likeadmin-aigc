@@ -4,12 +4,35 @@ namespace app\tenantapi\controller\power;
 
 use app\common\service\power\MarketHealth;
 use app\common\service\power\MarketModelFilter;
+use app\common\service\power\TenantModelPolicyService;
 use app\common\service\power\TenantPowerMarketService;
 use app\tenantapi\controller\BaseAdminController;
 use Exception;
 
 class MarketController extends BaseAdminController
 {
+    public function modelPolicy()
+    {
+        return $this->success('获取成功', TenantModelPolicyService::settings((int)$this->adminInfo['tenant_id']));
+    }
+
+    public function saveModelPolicy()
+    {
+        try {
+            $raw = $this->request->post('third_party_models_enabled', null);
+            if (!in_array($raw, [0, 1, '0', '1', true, false], true)) {
+                return $this->fail('三方模型开关参数无效');
+            }
+            $data = TenantModelPolicyService::setThirdPartyEnabled(
+                (int)$this->adminInfo['tenant_id'],
+                (bool)$raw
+            );
+            return $this->success('设置成功', $data, 1, 1);
+        } catch (Exception $e) {
+            return $this->fail($e->getMessage());
+        }
+    }
+
     public function models()
     {
         return $this->catalogResponse(TenantPowerMarketService::models(

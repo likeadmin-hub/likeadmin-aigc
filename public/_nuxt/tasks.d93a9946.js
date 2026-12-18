@@ -1,1 +1,0 @@
-import{_ as e}from"./pc-settings-entry.vue.9d0c6028.js";import{d as n,b as o,q as s}from"./entry.d0f73c43.js";const p=n({__name:"tasks",setup(_){return(a,c)=>{const t=e;return o(),s(t)}}});export{p as default};

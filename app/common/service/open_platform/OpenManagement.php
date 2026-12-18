@@ -146,6 +146,12 @@ final class OpenManagement
             $count=Db::name('power_market_product')->whereIn('id',$ids)->whereIn('resource_type',['model','app_api'])->count();
             if($count!==count($ids))throw new OpenException('not_found','商城能力不存在',404);
         }
+        if($enabled&&!$platform&&!\app\common\service\power\TenantModelPolicyService::isThirdPartyEnabled($tenantId)){
+            $selectedProducts=Db::name('power_market_product')->whereIn('id',$ids)->field('id,resource_type,upstream_channel_code,source_payload')->select()->toArray();
+            foreach($selectedProducts as $p){
+                if(\app\common\service\power\TenantModelPolicyService::isThirdPartyProduct($p))throw new OpenException('permission_denied','当前租户已关闭三方模型，无法加入 API 调用',403);
+            }
+        }
         return Db::transaction(function()use($tenantId,$ids,$enabled,$platform){
             OpenStore::table('setting')->where('tenant_id',$tenantId)->lock(true)->find();
             $setting=self::adminSettings($tenantId);$global=OpenStore::settings(0);$strings=array_map('strval',$ids);
@@ -175,11 +181,21 @@ final class OpenManagement
     {
         $local=OpenStore::settings($tenantId);$global=OpenStore::settings(0);$rows=[];
         $published=OpenStore::filterModelContracts(OpenStore::table('contract')->where('status','published')->order('id','desc')->select()->toArray());
+        $allowThirdParty=\app\common\service\power\TenantModelPolicyService::isThirdPartyEnabled($tenantId);
+        $blockedProductIds=[];
+        if(!$allowThirdParty){
+            $marketProductIds=array_values(array_unique(array_filter(array_map(static fn($r)=>$r['kind']==='market'?(int)$r['product_id']:0,$published))));
+            if($marketProductIds){
+                foreach(Db::name('power_market_product')->whereIn('id',$marketProductIds)->field('id,resource_type,upstream_channel_code,source_payload')->select()->toArray() as $p){
+                    if(\app\common\service\power\TenantModelPolicyService::isThirdPartyProduct($p))$blockedProductIds[(int)$p['id']]=true;
+                }
+            }
+        }
         foreach($published as $row){
             $config=OpenContracts::decodeConfig($row['config']);$app=(string)($config['app_code']??'');$product=(string)$row['product_id'];
             if($row['kind']==='tool'&&!OpenToolRegistry::supported($row['method'],$row['path']))continue;
             if($row['kind']==='tool'&&(!in_array($app,$local['apps'],true)||!in_array($app,$global['apps'],true)))continue;
-            if($row['kind']==='market'&&(int)$product>0&&(!in_array($product,$local['models'],true)||!in_array($product,$global['models'],true)))continue;
+            if($row['kind']==='market'&&(int)$product>0&&(!in_array($product,$local['models'],true)||!in_array($product,$global['models'],true)||isset($blockedProductIds[(int)$product])))continue;
             unset($config['verification']);$row['config']=OpenContracts::encodeConfig($config);$rows[]=$row;
         }return $rows;
     }
@@ -191,20 +207,207 @@ final class OpenManagement
         if(!empty($filters['task_id']))$q->where(function($sub)use($filters){$sub->where('tool_task_id',(string)$filters['task_id'])->whereOr('upstream_task_id',(string)$filters['task_id']);});
         if(!empty($filters['start']))$q->where('create_time','>=',(int)$filters['start']);if(!empty($filters['end']))$q->where('create_time','<=',(int)$filters['end']);
         if(filter_var($filters['tasks']??false,FILTER_VALIDATE_BOOLEAN))$q->where('method','POST')->whereNotLike('path','%/cancel')->where(function($q){$q->where('tool_task_id','<>','')->whereOr('upstream_task_id','<>','');});
+        if(filter_var($filters['exclude_polling']??false,FILTER_VALIDATE_BOOLEAN)){
+            $q->where(function($sub){
+                $sub->where('method','<>','GET')
+                    ->whereOr(function($getSub){
+                        $getSub->whereNotLike('path','/api/v1/tasks/%')
+                            ->whereNotLike('path','/api/v1/tools/%/tasks/%');
+                    });
+            });
+        }
         if(filter_var($filters['exceptions']??false,FILTER_VALIDATE_BOOLEAN))$q->whereIn('billing_status',['pending_confirmation','pending_usage','settlement_failed']);
         $count=(clone $q)->count();$rows=$q->withoutField('response_blob,snapshot,idempotency_hash,payload_hash,lease_token')->order('id','desc')->page(max(1,(int)($filters['page_no']??1)),min(100,max(1,(int)($filters['page_size']??20))))->select()->toArray();
-        if($userId!==null)foreach($rows as &$row){unset($row['budget_tenant'],$row['actual_tenant']);$row['consumption_ids']=OpenStore::json($row['consumption_ids']);}
+        if($userId!==null){
+            $contractIds=array_values(array_unique(array_filter(array_map('intval',array_column($rows,'contract_id')))));
+            $keyIds=array_values(array_unique(array_filter(array_map('intval',array_column($rows,'key_id')))));
+            $contractMeta=[];
+            if($contractIds){
+                foreach(OpenStore::table('contract')->whereIn('id',$contractIds)->field('id,code,config')->select()->toArray() as $c){
+                    $cfg=OpenContracts::decodeConfig($c['config']);
+                    $contractMeta[(int)$c['id']]=[
+                        'title'=>(string)($cfg['title']??$c['code']??''),
+                        'model'=>(string)($cfg['model']??''),
+                        'channel'=>(string)($cfg['routing_channel']??''),
+                        'role'=>(string)($cfg['role']??''),
+                    ];
+                }
+            }
+            $keyMeta=[];
+            if($keyIds){
+                foreach(OpenStore::table('key')->where(['tenant_id'=>$tenantId,'user_id'=>$userId])->whereIn('id',$keyIds)->field('id,name,prefix')->select()->toArray() as $k){
+                    $keyMeta[(int)$k['id']]=['name'=>(string)($k['name']??''),'key_prefix'=>(string)($k['prefix']??'')];
+                }
+            }
+            foreach($rows as &$row){
+                unset($row['budget_tenant'],$row['actual_tenant']);
+                $row['consumption_ids']=OpenStore::json($row['consumption_ids']);
+                if(($row['upstream_task_id']??'')===''&&self::isPollingTaskPath((string)($row['method']??''),(string)($row['path']??''))){
+                    $row['upstream_task_id']=self::extractTaskIdFromPath((string)($row['path']??''));
+                }
+                $cMeta=$contractMeta[(int)($row['contract_id']??0)]??[];
+                $kMeta=$keyMeta[(int)($row['key_id']??0)]??[];
+                $row['interface_title']=$cMeta['title']??'';
+                $row['model_code']=$cMeta['model']??'';
+                $row['channel_code']=$cMeta['channel']??'';
+                $row['key_name']=$kMeta['name']??'';
+                $row['key_prefix']=$kMeta['key_prefix']??'';
+                $row['is_polling']=self::isPollingTaskPath((string)($row['method']??''),(string)($row['path']??''));
+            }
+            unset($row);
+        }
         if($userId===null)foreach($rows as &$adminRow){$adminRow['platform_scope']=$platform;if(!$platform)unset($adminRow['upstream_task_id']);$adminRow['error_message']=$adminRow['error_code']!==''?'错误详情请结合关联记录核对。':'';}unset($adminRow);
         return ['lists'=>$rows,'count'=>$count];
     }
     public static function detail(int $tenantId,?int $userId,string $id): array
     {
-        $q=OpenStore::table('request')->where('request_id',$id);if($tenantId>=0)$q->where('tenant_id',$tenantId);if($userId!==null)$q->where('user_id',$userId);$row=$q->withoutField('response_blob,lease_token,idempotency_hash,payload_hash')->find();if(!$row)throw new OpenException('not_found','请求不存在',404);
+        $q=OpenStore::table('request')->where('request_id',$id);if($tenantId>=0)$q->where('tenant_id',$tenantId);if($userId!==null)$q->where('user_id',$userId);
+        $without=$userId!==null?'lease_token,idempotency_hash,payload_hash':'response_blob,lease_token,idempotency_hash,payload_hash';
+        $row=$q->withoutField($without)->find();if(!$row)throw new OpenException('not_found','请求不存在',404);
         $row['consumption_ids']=OpenStore::json($row['consumption_ids']);$row['snapshot']=OpenStore::json($row['snapshot']);if($userId!==null){
-            $row['consumptions']=$row['consumption_ids']?Db::name('ai_consumption_log')->where(['tenant_id'=>$tenantId,'user_id'=>$userId])->whereIn('id',$row['consumption_ids'])->field('consume_no,run_status,billing_status,actual_user_price,create_time')->select()->toArray():[];
+            $responseBlob=(string)($row['response_blob']??'');
+            unset($row['response_blob']);
+            $snapshot=$row['snapshot'];
+            $isPolling=self::isPollingTaskPath((string)($row['method']??''),(string)($row['path']??''));
+            if(($row['upstream_task_id']??'')===''&&$isPolling){
+                $row['upstream_task_id']=self::extractTaskIdFromPath((string)($row['path']??''));
+            }
+            $row['consumptions']=$row['consumption_ids']?Db::name('ai_consumption_log')->where(['tenant_id'=>$tenantId,'user_id'=>$userId])->whereIn('id',$row['consumption_ids'])->field('consume_no,run_status,billing_status,reserved_user_price,actual_user_price,create_time')->select()->toArray():[];
             $row['point_logs']=self::pointLogs($row,$tenantId,$userId);
+            $keyRow=(int)($row['key_id']??0)>0?OpenStore::table('key')->where(['id'=>(int)$row['key_id'],'tenant_id'=>$tenantId,'user_id'=>$userId])->field('id,name,prefix')->find():null;
+            $contractSnap=(array)($snapshot['contract']??[]);
+            $marketSnap=(array)($snapshot['native_media']['market_snapshot']??[]);
+            $row['interface_title']=(string)($contractSnap['title']??'');
+            $row['model_code']=(string)($snapshot['native_text_model']['model_code']??$marketSnap['model_code']??$contractSnap['model']??'');
+            $row['model_name']=(string)($marketSnap['market_metadata']['model_name']??'');
+            $row['channel_code']=(string)($marketSnap['channel_code']??$contractSnap['routing_channel']??'');
+            $row['request_role']=$isPolling?'query':(string)($contractSnap['role']??($row['method']==='GET'?'query':'submit'));
+            $row['is_polling']=$isPolling;
+            $row['key_name']=(string)($keyRow['name']??'');
+            $row['key_prefix']=(string)($keyRow['prefix']??'');
+            $reservedPoints=0.;$settledPoints=0.;$refundedPoints=0.;
+            foreach($row['consumptions'] as $c){
+                $reservedPoints+=(float)($c['reserved_user_price']??0);
+                $settledPoints+=(float)($c['actual_user_price']??0);
+            }
+            foreach($row['point_logs'] as $log){
+                if((int)($log['action']??0)===1)$refundedPoints+=(float)($log['change_amount']??0);
+            }
+            if($reservedPoints<=0.&&$row['billing_status']==='pending'&&(float)($row['actual_user']??0)>0.){
+                $reservedPoints=(float)$row['actual_user'];
+            }
+            if($settledPoints<=0.&&$row['billing_status']==='settled'&&(float)($row['actual_user']??0)>0.){
+                $settledPoints=(float)$row['actual_user'];
+            }
+            $row['reserved_points']=round($reservedPoints,2);
+            $row['settled_points']=round($settledPoints,2);
+            $row['refunded_points']=round($refundedPoints,2);
+            $row['owner_request']=null;
+            if($isPolling&&($row['upstream_task_id']??'')!==''){
+                $owner=OpenStore::owner('request',$tenantId,$userId)->where('method','POST')->where('upstream_task_id',(string)$row['upstream_task_id'])->field('request_id,method,path,status,billing_status,actual_user,budget_user,create_time,finish_time')->order('id','desc')->find();
+                if($owner)$row['owner_request']=$owner;
+            }
+            $row['response_preview']=self::safeResponsePreview($responseBlob);
+            if(!$isPolling&&($row['upstream_task_id']??'')!==''){
+                $taskResult=null;
+                if(!empty($row['consumptions'])){
+                    $appTaskId=(int)Db::name('ai_consumption_log')->where(['tenant_id'=>$tenantId,'user_id'=>$userId,'consume_no'=>$row['request_id']])->value('app_task_id');
+                    if($appTaskId>0){
+                        $rawSummary=Db::name('ai_app_task')->where('id',$appTaskId)->value('result_summary');
+                        $decodedSummary=is_string($rawSummary)?json_decode($rawSummary,true):$rawSummary;
+                        if(is_array($decodedSummary)&&$decodedSummary)$taskResult=self::previewFromArray($decodedSummary);
+                    }
+                }
+                if($taskResult!==null){
+                    $row['response_preview']=$taskResult;
+                }elseif($row['response_preview']===null||empty($row['response_preview']['media'])){
+                    $latestPoll=OpenStore::owner('request',$tenantId,$userId)->where('method','GET')->where('path','/api/v1/tasks/'.(string)$row['upstream_task_id'])->field('response_blob')->order('id','desc')->find();
+                    if($latestPoll&&!empty($latestPoll['response_blob'])){
+                        $pollPreview=self::safeResponsePreview((string)$latestPoll['response_blob']);
+                        if($pollPreview!==null&&(!empty($pollPreview['media'])||($pollPreview['task_status']??'')!==''&&($pollPreview['task_status']??'')!==($row['response_preview']['task_status']??''))){
+                            $row['response_preview']=$pollPreview;
+                        }
+                    }
+                }
+            }
             unset($row['actual_tenant'],$row['budget_tenant'],$row['snapshot']);
         }return $row;
+    }
+    private static function previewFromArray(array $decoded): array
+    {
+        $media=[];
+        self::collectMediaUrls($decoded,$media);
+        $pretty=json_encode($decoded,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT);
+        if(!is_string($pretty))$pretty='';
+        $truncated=mb_strlen($pretty)>16000;
+        return [
+            'format'=>'json',
+            'body'=>$truncated?mb_substr($pretty,0,16000)."\n…(已截断)":$pretty,
+            'truncated'=>$truncated,
+            'media'=>array_values(array_slice($media,0,8)),
+            'task_status'=>is_string($decoded['data']['status']??null)?(string)$decoded['data']['status']:(is_string($decoded['status']??null)?(string)$decoded['status']:''),
+        ];
+    }
+    private static function isPollingTaskPath(string $method,string $path): bool
+    {
+        if(strtoupper($method)!=='GET')return false;
+        return (bool)preg_match('#^/api/v1/(?:tasks/[^/]+|tools/[^/]+/tasks/[^/]+)$#D',$path);
+    }
+    private static function extractTaskIdFromPath(string $path): string
+    {
+        if(preg_match('#^/api/v1/(?:tasks|tools/[^/]+/tasks)/([^/?]+)$#D',$path,$m))return rawurldecode($m[1]);
+        return '';
+    }
+    private static function safeResponsePreview(string $blob): ?array
+    {
+        if($blob==='')return null;
+        try{$raw=OpenVault::open($blob);}catch(\Throwable){return null;}
+        if($raw==='')return null;
+        $decoded=json_decode($raw,true);
+        $media=[];
+        if(is_array($decoded)){
+            self::collectMediaUrls($decoded,$media);
+            $pretty=json_encode($decoded,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT);
+            if(!is_string($pretty))$pretty=$raw;
+            $truncated=mb_strlen($pretty)>16000;
+            return [
+                'format'=>'json',
+                'body'=>$truncated?mb_substr($pretty,0,16000)."\n…(已截断)":$pretty,
+                'truncated'=>$truncated,
+                'media'=>array_values(array_slice($media,0,8)),
+                'task_status'=>is_string($decoded['data']['status']??null)?(string)$decoded['data']['status']:(is_string($decoded['status']??null)?(string)$decoded['status']:''),
+            ];
+        }
+        $truncated=mb_strlen($raw)>8000;
+        return [
+            'format'=>'text',
+            'body'=>$truncated?mb_substr($raw,0,8000)."\n…(已截断)":$raw,
+            'truncated'=>$truncated,
+            'media'=>[],
+            'task_status'=>'',
+        ];
+    }
+    private static function collectMediaUrls(mixed $node,array &$media,string $hint='',int $depth=0): void
+    {
+        if($depth>6||count($media)>=8)return;
+        if(is_string($node)){
+            if(preg_match('#^https?://#i',$node)){
+                $lower=strtolower($node);
+                $type='';
+                if(str_contains($hint,'video')||preg_match('/\.(mp4|webm|mov)(\?|$)/',$lower))$type='video';
+                elseif(str_contains($hint,'audio')||str_contains($hint,'music')||preg_match('/\.(mp3|wav|ogg|m4a|flac)(\?|$)/',$lower))$type='audio';
+                elseif(str_contains($hint,'image')||str_contains($hint,'img')||str_contains($hint,'cover')||str_contains($hint,'url')||preg_match('/\.(png|jpe?g|webp|gif|bmp)(\?|$)/',$lower))$type='image';
+                if($type!==''&&!isset($media[$node]))$media[$node]=['url'=>$node,'type'=>$type];
+            }
+            return;
+        }
+        if(!is_array($node))return;
+        $explicitType=is_string($node['type']??null)?strtolower((string)$node['type']):'';
+        foreach($node as $k=>$v){
+            $nextHint=is_string($k)?strtolower($k):$hint;
+            if($explicitType!==''&&in_array($explicitType,['image','video','audio'],true))$nextHint=$explicitType;
+            self::collectMediaUrls($v,$media,$nextHint,$depth+1);
+        }
     }
     /** Read-only diagnosis. Resuming tracking can settle an existing admitted request. */
     public static function recoveryPreview(int $tenantId,string $id): array

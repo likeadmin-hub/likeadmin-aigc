@@ -31,6 +31,7 @@ class TenantPowerMarketService
         $rows = $query->order(['update_time' => 'desc', 'id' => 'desc'])
             ->select()
             ->toArray();
+        $rows = TenantModelPolicyService::filterProducts($tenantId, $rows);
         $rows = MarketModelFilter::products($rows, $filters);
         if ($agentOnly || in_array('text', array_column($rows, 'model_type'), true)) {
             $agentModels = array_column(AgentComposerSettings::textOptions($tenantId)['models'], null, 'market_product_id');
@@ -168,7 +169,7 @@ class TenantPowerMarketService
     private static function readDetail(int $tenantId, int $productId): array
     {
         $product = PowerMarketProduct::where(['id' => $productId, 'status' => 1])->findOrEmpty();
-        if ($product->isEmpty()) {
+        if ($product->isEmpty() || !TenantModelPolicyService::isAllowedForTenant($tenantId, $product->toArray())) {
             return [];
         }
         $data = PowerMarketService::detail($productId);
@@ -190,6 +191,7 @@ class TenantPowerMarketService
     private static function readCatalogueProducts(int $tenantId): array
     {
         $products = PowerMarketProduct::where('status', 1)->order('id', 'asc')->select()->toArray();
+        $products = TenantModelPolicyService::filterProducts($tenantId, $products);
         if (!$products) return [];
         $skus = PowerMarketSku::whereIn('product_id', array_column($products, 'id'))->select()->toArray();
         $skus = self::applyTenantPrices($tenantId, array_values(array_filter($skus, [self::class, 'isPlatformAvailableSku'])));
@@ -215,6 +217,7 @@ class TenantPowerMarketService
         $query = PowerMarketProduct::where('status', 1);
         if ($ids !== null) $query->whereIn('id', $ids);
         $products = $query->order('id', 'asc')->select()->toArray();
+        $products = TenantModelPolicyService::filterProducts($tenantId, $products);
         if (!$products) return [];
         $skus = PowerMarketSku::whereIn('product_id', array_column($products, 'id'))->where('status', 1)->select()->toArray();
         $skus = self::applyTenantPrices($tenantId, $skus);
@@ -418,7 +421,8 @@ class TenantPowerMarketService
             $query->whereIn('id', $productIds);
         }
 
-        $products = MarketModelFilter::products($query->select()->toArray(), $filters);
+        $products = TenantModelPolicyService::filterProducts($tenantId, $query->select()->toArray());
+        $products = MarketModelFilter::products($products, $filters);
         self::attachProductStats($tenantId, $products);
         $products = array_values(array_filter($products, static function (array $product) use ($all, $status): bool {
             if ((int)($product['platform_status'] ?? 0) !== 1) {

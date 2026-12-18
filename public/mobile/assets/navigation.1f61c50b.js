@@ -1,1 +1,0 @@
-import{a6 as a,m as s,O as t,ao as l,bC as n,bD as i,at as e}from"./index-db9fd28c.js";const o="/pages/index/index";function r(r=o){const u=a(),d=u[u.length-2],f=String((null==d?void 0:d.route)||""),p=()=>{r===o?n({url:i({path:o})||e[0],fail:()=>l({url:o})}):t({url:r,fail:()=>l({url:o})})};d&&f&&!/(^|\/)404(?:\/|$)/.test(f)?s({delta:1,fail:p}):p()}export{r as n};

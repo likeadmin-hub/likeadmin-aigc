@@ -58,6 +58,9 @@ class MarketVideoRuntimeService
             $where['model_type'] = $appCode === 'aigc_motion_sync' ? 'other' : 'video';
         }
         $products = PowerMarketProduct::where($where)->order(['update_time' => 'desc', 'id' => 'desc'])->select()->toArray();
+        if ($resourceType === PowerMarketService::TYPE_MODEL) {
+            $products = TenantModelPolicyService::filterProducts($tenantId, $products);
+        }
         foreach ($products as $product) {
             MarketCatalogReadScope::remember('video_product:'.$product['id'], static fn(): array => $product);
             MarketCatalogReadScope::remember('market_price_product:'.$product['id'], static fn(): array => array_intersect_key($product, array_flip(['resource_type','upstream_api_code'])));
@@ -955,6 +958,7 @@ class MarketVideoRuntimeService
                 if ($sku === []) throw new Exception('所选视频规格已下架');
                 $product = self::catalogProduct((int)$sku['product_id']);
                 if ($product === [] || !self::productAllowed($product, $resourceType, $appCode)) throw new Exception('所选视频商品已下架');
+                TenantModelPolicyService::assertAllowedForTenant($tenantId, $product);
                 $market = self::marketRow($tenantId, $product, $sku);
                 try {
                     self::assertSkuMatchesSelection($market, $selection);
@@ -982,6 +986,7 @@ class MarketVideoRuntimeService
         $productId = $requestedProductId; if ($productId <= 0) throw new Exception('请选择算力市场视频模型');
         $product = self::catalogProduct($productId);
         if ($product === [] || !self::productAllowed($product, $resourceType, $appCode)) throw new Exception('所选视频商品已下架');
+        TenantModelPolicyService::assertAllowedForTenant($tenantId, $product);
         return self::resolveProduct($tenantId, $product, $selection);
     }
 
