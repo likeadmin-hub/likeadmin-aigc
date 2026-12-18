@@ -11,7 +11,7 @@ use think\facade\Db;
  */
 final class ConversationExecution
 {
-    public static function claim(int $tenant,int $user,int $runId,int $seconds=180): ?array
+    public static function claim(int $tenant,int $user,int $runId,int $seconds=660): ?array
     {
         return Db::transaction(function () use ($tenant,$user,$runId,$seconds): ?array {
             [$run,$thread,$outbox]=self::locked($tenant,$user,$runId);
@@ -338,7 +338,7 @@ final class ConversationExecution
      * retained during HTTP; disabling after this handoff cannot cancel an
      * already submitted request and must use reconciliation, never resubmit.
      */
-    public static function authorizeSubmission(int $tenant,int $user,int $runId,string $token,int $fence,int $timeoutSeconds=120): string
+    public static function authorizeSubmission(int $tenant,int $user,int $runId,string $token,int $fence,int $timeoutSeconds=600): string
     {
         if ($timeoutSeconds<1 || $timeoutSeconds>3600) throw new RuntimeException('INVALID_PROVIDER_TIMEOUT');
         return Db::transaction(function () use ($tenant,$user,$runId,$token,$fence,$timeoutSeconds): string {

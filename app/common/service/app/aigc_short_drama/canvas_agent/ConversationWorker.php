@@ -45,7 +45,7 @@ final class ConversationWorker
                     .(($workflowStage==='' || ConversationCreativePolicy::enabled((array)($messageContext['workflow']??$intentRouting['workflow_candidate']??[]))) ? ConversationCreativePolicy::instruction() : '')
                     .($intentRouting ? '' : ConversationCreativePrompt::forStage((array)($messageContext['workflow']??[])))
                     .($intentRouting ? '' : ConversationShotTiming::instruction((array)($messageContext['workflow']??[]))),
-                'request_timeout_seconds'=>120,'automatic_retry'=>false,
+                'request_timeout_seconds'=>600,'automatic_retry'=>false,
             ];
             if (ConversationAgentDecision::enabled($context)) {
                 $request['system_prompt']=ConversationDialoguePolicy::instruction().ConversationCreativePolicy::instruction().ConversationAgentDecision::instruction($intentRouting);

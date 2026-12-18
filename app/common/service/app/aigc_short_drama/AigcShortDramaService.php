@@ -2632,6 +2632,7 @@ class AigcShortDramaService
             'source_app_code' => self::APP_CODE, 'action_code' => 'skill_optimize',
             'business_table' => 'aigc_short_drama_skill', 'business_id' => (int)($params['id'] ?? 0),
             'max_tokens' => 6000,
+            '_use_provider_output_budget' => true,
         ], null, true);
         $text = trim((string)($result['content'] ?? ''));
         $text = preg_replace('/^```(?:json)?\s*|\s*```$/u', '', $text);
@@ -17992,6 +17993,9 @@ class AigcShortDramaService
                 continue;
             }
             try {
+                if (empty($params['_strict_output_budget'])) {
+                    $params['_use_provider_output_budget'] = true;
+                }
                 self::recordScriptPromptRequest($tenantId, $userId, $request, $params, $stage);
                 $result = $onEvent
                     ? MarketTextModelRuntimeService::generate($tenantId, $userId, $params, $onEvent)

@@ -80,7 +80,8 @@ final class MarketTextConversationProvider implements ConversationProviderInterf
             'model_selection'=>(array)($settings['reasoning_model']??[]),
             'business_table'=>ConversationStore::PREFIX.'run',
             'business_id'=>(int)($request['run_id']??0),
-            'request_timeout_seconds'=>min(120,max(10,(int)($request['request_timeout_seconds']??120))),
+            'request_timeout_seconds'=>min(600,max(10,(int)($request['request_timeout_seconds']??600))),
+            '_use_provider_output_budget'=>true,
             // The durable Agent outbox already owns retries/reconciliation.
             // Do not issue a second paid request after a transient outcome.
             '_disable_transient_retry'=>true,
