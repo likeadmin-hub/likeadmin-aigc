@@ -6,7 +6,7 @@ use app\common\service\power\{MarketTextModelRuntimeService as Text,TextModelExe
 use app\common\service\point\PointService;
 use app\common\service\ai\AiTaskJobService as Queue;
 use InvalidArgumentException;
-use think\facade\Db;
+use think\facade\{Cache,Db};
 final class StoryCommerceJobs
 {
     public static function table(){return StoryCommerceService::table('job');}
@@ -17,6 +17,7 @@ final class StoryCommerceJobs
             'estimated_user_charge_points'=>isset($req['quote']['user_charge_points'])?(float)$req['quote']['user_charge_points']:null,
             'configuration'=>StoryCommerceService::publicBody($b,$t),'result'=>StoryCommerceService::publicBody(StoryCommercePolicy::json($r['result_json']),$t),
             'error'=>$r['error']===''?'':($r['status']==='unknown'?'任务受理或费用待核对，请勿重复提交':'创作未完成，请检查配置、素材或余额后重试'),'create_time'=>(int)$r['create_time']];
+        if($r['action']==='analysis'&&in_array($r['status'],['queued','running'],true)){$preview=Cache::get(StoryCommerceWorker::streamCacheKey((int)$r['id']));if(is_array($preview))$v['stream_preview']=$preview;}
         if($admin){$c=!empty($r['consumption_id'])?Db::name('ai_consumption_log')->where(['id'=>$r['consumption_id'],'tenant_id'=>$t,'user_id'=>$r['user_id'],'app_code'=>StoryCommercePolicy::APP])->find():[];$v+=['tenant_id'=>$t,'user_id'=>(int)$r['user_id'],'app_task_id'=>(int)$r['app_task_id'],'consumption_id'=>(int)$r['consumption_id'],'upstream_task_id'=>$c['upstream_task_id']??'','model_name'=>$req['quote']['model_name']??''];}return $v;
     }
     public static function lists(int $t,int $u,array $p,bool $admin=false): array {
@@ -63,7 +64,8 @@ final class StoryCommerceJobs
         return Db::transaction(static function()use($t,$u,$p,$key,$i){$project=StoryCommerceService::owned($t,$u,(int)$p['project_id'],true);if((int)$project['revision']!==(int)$p['revision'])throw new InvalidArgumentException('草稿已修改');
             $old=self::table()->where(['tenant_id'=>$t,'user_id'=>$u,'idempotency_key'=>$key])->find();if($old)return self::dto($old);
             $quote=StoryCommerceService::table('quote')->where(['tenant_id'=>$t,'user_id'=>$u,'project_id'=>$project['id'],'token'=>(string)($p['quote_token']??''),'input_hash'=>$i['hash']])->lock(true)->find();if(!$quote||(int)$quote['expires_at']<time()||$quote['consumed_job_id'])throw new InvalidArgumentException('报价已变化、过期或使用，请重新核对');
-            $id=self::table()->insertGetId(['tenant_id'=>$t,'user_id'=>$u,'project_id'=>$project['id'],'project_revision'=>$project['revision'],'action'=>$i['request']['action'],'idempotency_key'=>$key,'input_hash'=>$i['hash'],'status'=>'queued','request_json'=>StoryCommercePolicy::encode($i['request']),'receipt_json'=>'{}','result_json'=>'{}','next_run_at'=>time(),'create_time'=>time(),'update_time'=>time()]);
+            $nextRunAt=$i['request']['action']==='analysis'?time()+3:time();
+            $id=self::table()->insertGetId(['tenant_id'=>$t,'user_id'=>$u,'project_id'=>$project['id'],'project_revision'=>$project['revision'],'action'=>$i['request']['action'],'idempotency_key'=>$key,'input_hash'=>$i['hash'],'status'=>'queued','request_json'=>StoryCommercePolicy::encode($i['request']),'receipt_json'=>'{}','result_json'=>'{}','next_run_at'=>$nextRunAt,'create_time'=>time(),'update_time'=>time()]);
             StoryCommerceService::table('quote')->where('id',$quote['id'])->update(['consumed_job_id'=>$id]);Queue::enqueue(Queue::TYPE_STORY_COMMERCE,0,0,['story_job_id'=>$id,'tenant_id'=>$t,'user_id'=>$u],0,false,'story_commerce:'.$id);return self::dto(self::owned($t,$u,$id));});
     }
     public static function recover(int $t,int $u,int $id): array {$r=self::owned($t,$u,$id);StoryCommerceWorker::reconcile($r);return self::dto(self::owned($t,$u,$id));}

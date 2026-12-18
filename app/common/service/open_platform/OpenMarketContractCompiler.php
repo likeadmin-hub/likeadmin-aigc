@@ -24,7 +24,9 @@ final class OpenMarketContractCompiler
 
     public static function plan(int $tenantId, array $reviews = [], array $productIds = []): array
     {
-        self::tenant($tenantId); $products = TenantPowerMarketService::catalogueProducts($tenantId);$modelCounts=[];foreach($products as $product)if($product['resource_type']==='model')$modelCounts[$product['upstream_model_code']]=($modelCounts[$product['upstream_model_code']]??0)+1;
+        self::tenant($tenantId); $products = TenantPowerMarketService::catalogueProducts($tenantId);
+        if (OpenPolicy::MODEL_API_ONLY) $products = array_values(array_filter($products, static fn($p) => ($p['resource_type'] ?? '') === 'model'));
+        $modelCounts=[];foreach($products as $product)if($product['resource_type']==='model')$modelCounts[$product['upstream_model_code']]=($modelCounts[$product['upstream_model_code']]??0)+1;
         if ($productIds) $products = array_values(array_filter($products, static fn($p) => in_array((int)$p['id'], array_map('intval', $productIds), true)));
         $auxiliary = [];
         foreach (Db::name('power_market_product')->where(['resource_type' => 'app_api', 'status' => 1])->field('id,upstream_app_code,upstream_api_code,source_payload')->select()->toArray() as $row) {

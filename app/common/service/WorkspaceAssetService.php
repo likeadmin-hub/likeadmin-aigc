@@ -326,8 +326,9 @@ final class WorkspaceAssetService
         }
         if ($source === 'agent') return self::ownedAgentArtifact($tenant, $user, (int)$id);
         if ($source === 'upload') {
+            $ext = "LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(uri, '?', 1), '#', 1), '.', -1))";
             $file = ($includeDeleted ? TenantFile::withTrashed() : TenantFile::where([]))->where(['id' => (int)$id, 'tenant_id' => $tenant, 'source' => FileEnum::SOURCE_USER, 'source_id' => $user, 'upload_origin' => 'local'])
-                ->whereRaw('(type IN (10, 20) OR (type = 30 AND LOWER(uri) LIKE ?))', ['%.webm'])->find();
+                ->whereRaw("(type IN (10, 20) OR (type = 30 AND {$ext} IN ('webm','mp3','wav','ogg','flac','aac','m4a','opus')))")->find();
             return $file ? self::presentUpload($file->toArray()) : null;
         }
         $prefix = self::SOURCES[$source] ?? null;

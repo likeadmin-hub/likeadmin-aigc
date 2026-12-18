@@ -51,6 +51,7 @@ class RechargeLogic extends BaseLogic
             'min_amount' => ConfigService::get('recharge', 'min_amount', 0),
             'point_unit' => PointUnitService::unit(),
             'recharge_ratio' => CustomRechargeService::ratio(),
+            'insufficient_points_action' => PointUnitService::insufficientAction(),
         ];
 
         return $config;
@@ -76,6 +77,9 @@ class RechargeLogic extends BaseLogic
             }
             if (isset($params['point_unit'])) {
                 ConfigService::set('recharge', 'point_unit', PointUnitService::normalize($params['point_unit']));
+            }
+            if (isset($params['insufficient_points_action'])) {
+                ConfigService::set('recharge', 'insufficient_points_action', PointUnitService::normalizeInsufficientAction($params['insufficient_points_action']));
             }
             if ($ratio !== null) ConfigService::set('recharge', 'recharge_ratio', $ratio);
             return true;

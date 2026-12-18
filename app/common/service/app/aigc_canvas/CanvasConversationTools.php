@@ -103,8 +103,11 @@ final class CanvasConversationTools
             $before=AgentStore::encode([$nodes,$edges,$pages]);
             $result=$call($nodes,$edges,$pages[$pageIndex]);
             if($write&&$before!==AgentStore::encode([$nodes,$edges,$pages])){
+                [$beforeNodes,$beforeEdges]=json_decode($before,true);
                 $viewport['pages']=$pages;$viewport['currentCanvasId']??=$pages[0]['id'];
                 $viewport['agentRevision']=(int)($viewport['agentRevision']??0)+1;
+                $viewport['agentPatches']=CanvasAgentPatch::record((array)($viewport['agentPatches']??[]),$viewport['agentRevision'],
+                    CanvasAgentPatch::diff((array)$beforeNodes,$nodes,(array)$beforeEdges,$edges,(string)$scope['page_id']));
                 $project->save(['nodes_json'=>$nodes,'edges_json'=>$edges,'viewport_json'=>$viewport,'update_time'=>time()]);
                 AgentStore::event($run,'canvas.updated',['project_id'=>$scope['project_id'],'page_id'=>$scope['page_id'],'revision'=>$viewport['agentRevision']]);
             }

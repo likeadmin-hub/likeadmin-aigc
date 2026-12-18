@@ -1,1 +1,1 @@
-{"component":true,"usingComponents":{"generation-state":"../../../components/creation-studio/GenerationState","mobile-agent-reply":"./MobileAgentReply","mobile-agent-plan-editor":"./MobileAgentPlanEditor"}}
+{"component":true,"usingComponents":{"generation-state":"../../../components/creation-studio/GenerationState","studio-icon":"../../../components/creation-studio/StudioIcon","mobile-agent-reply":"./MobileAgentReply","mobile-agent-plan-editor":"./MobileAgentPlanEditor"}}

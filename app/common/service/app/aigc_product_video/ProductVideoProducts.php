@@ -42,7 +42,7 @@ final class ProductVideoProducts
         $images=[];
         foreach(array_slice($data['images'],0,6) as $source){
             try{$file=OpenSafeHttp::get($source,10485760,10);$info=@getimagesizefromstring($file['body']);if(!$info||!in_array($info['mime']??'',['image/png','image/jpeg','image/webp'],true))continue;
-                $stored=AigcImageAssetService::persistGeneratedImage('data:'.$info['mime'].';base64,'.base64_encode($file['body']),$tenant,$user);$images[]=['uri'=>$stored['uri']];
+                $stored=AigcImageAssetService::persistGeneratedImage('data:'.$info['mime'].';base64,'.base64_encode($file['body']),$tenant,$user,false,0,\app\common\service\storage\StorageConfigService::getEffectiveConfig($tenant));$images[]=['uri'=>$stored['uri']];
             }catch(\Throwable){}
         }
         if(!$images)throw new InvalidArgumentException('商品图片下载失败，请改用本地上传');

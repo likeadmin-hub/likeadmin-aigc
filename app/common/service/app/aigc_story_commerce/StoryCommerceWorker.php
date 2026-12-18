@@ -1,10 +1,10 @@
 <?php
 declare(strict_types=1);
 namespace app\common\service\app\aigc_story_commerce;
-use app\common\service\ai\StudioMediaInputService;
+use app\common\service\ai\{ScriptAnalysisStreamFormatter,StudioMediaInputService};
 use app\common\service\power\{MarketTextModelRuntimeService as Text,TextModelExecutionPolicy,TextSettlementPending};
 use RuntimeException;
-use think\facade\Db;
+use think\facade\{Cache,Db};
 
 final class StoryCommerceWorker
 {
@@ -50,7 +50,56 @@ final class StoryCommerceWorker
         $task=Db::name('ai_app_task')->where(['tenant_id'=>$row['tenant_id'],'user_id'=>$row['user_id'],'app_code'=>StoryCommercePolicy::APP,'business_table'=>'aigc_story_commerce_job','business_id'=>$row['id']])->order('id','desc')->find();
         if(!$task)return null;$c=$q->where('app_task_id',$task['id'])->order('id','desc')->find();if($c)self::write((int)$row['id'],['app_task_id'=>$task['id'],'consumption_id'=>$c['id']]);return $c;
     }
-    private static function run(array $row,bool $reconcile=false): void
+    public static function streamCacheKey(int $id): string
+    {return 'story_commerce:stream:'.$id;}
+    public static function stream(array $row): void
+    {
+        $id=(int)$row['id'];$tenant=(int)$row['tenant_id'];$user=(int)$row['user_id'];
+        if(!in_array($row['status'],['queued','running'],true)){ScriptAnalysisStreamFormatter::sendSse('done',['job'=>StoryCommerceJobs::dto($row)]);return;}
+        $lastSent=['text'=>'','observations'=>''];
+        $emit=static function(string $event,array $payload=[])use(&$lastSent): void {
+            if($event==='heartbeat'){ScriptAnalysisStreamFormatter::sendHeartbeat();return;}
+            if($event==='preview'){
+                $text=(string)($payload['text']??'');$obs=(string)($payload['observations']??'');
+                if($text===$lastSent['text']&&$obs===$lastSent['observations'])return;
+                $lastSent=['text'=>$text,'observations'=>$obs];
+                ScriptAnalysisStreamFormatter::sendSse('preview',$lastSent);
+            }
+        };
+        $lock=fopen(runtime_path().'story_commerce_'.$id.'.lock','c');
+        if($lock&&flock($lock,LOCK_EX|LOCK_NB)){
+            $lease=bin2hex(random_bytes(16));$claimed=false;
+            try{
+                $fresh=StoryCommerceJobs::table()->where('id',$id)->find();
+                if($fresh&&$fresh['status']==='queued'&&(int)$fresh['lease_until']<time()){
+                    $claimed=(bool)StoryCommerceJobs::table()->where('id',$id)->where('status','queued')->where('lease_until','<',time())->update(['lease_until'=>time()+600,'lease_token'=>$lease]);
+                }
+                if($claimed){
+                    self::run(StoryCommerceJobs::table()->where('id',$id)->find(),false,$emit);
+                    ScriptAnalysisStreamFormatter::sendSse('done',['job'=>StoryCommerceJobs::dto(StoryCommerceJobs::owned($tenant,$user,$id))]);
+                    return;
+                }
+            }finally{
+                if($claimed)StoryCommerceJobs::table()->where(['id'=>$id,'lease_token'=>$lease])->update(['lease_until'=>0,'lease_token'=>'']);
+                flock($lock,LOCK_UN);fclose($lock);
+            }
+        }elseif($lock){fclose($lock);}
+        $deadline=microtime(true)+190.0;$lastPing=microtime(true);
+        while(microtime(true)<$deadline&&!connection_aborted()){
+            $cached=Cache::get(self::streamCacheKey($id));
+            if(is_array($cached))$emit('preview',$cached);
+            $fresh=StoryCommerceJobs::table()->where(['id'=>$id,'tenant_id'=>$tenant,'user_id'=>$user,'delete_time'=>0])->find();
+            if(!$fresh||!in_array($fresh['status'],['queued','running'],true)){
+                if($fresh)ScriptAnalysisStreamFormatter::sendSse('done',['job'=>StoryCommerceJobs::dto($fresh)]);
+                return;
+            }
+            if(microtime(true)-$lastPing>=3.0){ScriptAnalysisStreamFormatter::sendHeartbeat();$lastPing=microtime(true);}
+            usleep(250000);
+        }
+        $fresh=StoryCommerceJobs::table()->where(['id'=>$id,'tenant_id'=>$tenant,'user_id'=>$user,'delete_time'=>0])->find();
+        if($fresh)ScriptAnalysisStreamFormatter::sendSse('done',['job'=>StoryCommerceJobs::dto($fresh)]);
+    }
+    private static function run(array $row,bool $reconcile=false,?callable $streamEmit=null): void
     {
         if(in_array($row['status'],['success','canceled'],true))return;
         $id=(int)$row['id'];$tenant=(int)$row['tenant_id'];$user=(int)$row['user_id'];$r=StoryCommercePolicy::json($row['request_json']);$action=$row['action'];
@@ -84,12 +133,32 @@ final class StoryCommerceWorker
             if(!hash_equals($r['model_fingerprint'],TextModelExecutionPolicy::fingerprint($model)))throw new RuntimeException('分析模型或费率已变化，请重新确认');
             $content=[['type'=>'text','text'=>$r['content']]];
             foreach(StudioMediaInputService::visionInputs($r['images']) as $url)$content[]=['type'=>'image_url','image_url'=>['url'=>$url]];
+            $streamRaw='';$lastStreamPush=0.0;$streamKey=self::streamCacheKey($id);$streamImages=$r['images']??[];
             $result=Text::generate($tenant,$user,['content'=>$r['content'],'messages'=>[['role'=>'user','content'=>$content]],'system_prompt'=>$r['system'],
                 'model_id'=>$r['selection']['model_id'],'requires_vision'=>true,'source_app_code'=>StoryCommercePolicy::APP,'business_table'=>'aigc_story_commerce_job','business_id'=>$id,
                 'action_code'=>$action,'_disable_model_fallback'=>true,'_disable_transient_retry'=>true,'_disable_compatibility_retry'=>true,'_require_final_content'=>true,
                 '_story_commerce_preserve_uncertain'=>true,'request_timeout_seconds'=>180,'model_config'=>['max_tokens'=>6000,'reasoning_effort'=>'low'],
                 '_result_validator'=>static function(array $value)use($id){self::write($id,['receipt_json'=>StoryCommercePolicy::encode($value)]);}],
-                static function($event,$data)use($id){if($event==='app_task')self::write($id,['app_task_id'=>(int)$data['app_task_id'],'consumption_id'=>(int)$data['consumption_id']]);});
+                static function($event,$data)use($id,$streamEmit,&$streamRaw,&$lastStreamPush,$streamKey,$streamImages){
+                    if($event==='app_task'){self::write($id,['app_task_id'=>(int)$data['app_task_id'],'consumption_id'=>(int)$data['consumption_id']]);return;}
+                    if($event==='heartbeat'){if($streamEmit)$streamEmit('heartbeat',[]);return;}
+                    if($event==='delta'){
+                        $delta=(string)($data['delta']??'');if($delta==='')return;
+                        $streamRaw.=$delta;$now=microtime(true);
+                        if($now-$lastStreamPush<0.12)return;
+                        $lastStreamPush=$now;
+                        $preview=ScriptAnalysisStreamFormatter::formatPreview($streamRaw,$streamImages,'商品卖点','商品参考');
+                        if($preview['text']!==''||$preview['observations']!==''){
+                            Cache::set($streamKey,$preview,300);
+                            if($streamEmit)$streamEmit('preview',$preview);
+                        }
+                    }
+                });
+            if($streamRaw!==''){
+                $preview=ScriptAnalysisStreamFormatter::formatPreview($streamRaw,$streamImages,'商品卖点','商品参考');
+                if($preview['text']!==''||$preview['observations']!==''){if($streamEmit)$streamEmit('preview',$preview);}
+            }
+            Cache::delete($streamKey);
             self::write($id,['receipt_json'=>StoryCommercePolicy::encode($result)]);$c=self::consumption(StoryCommerceJobs::table()->where('id',$id)->find());
             if(!$c||$c['billing_status']!=='settled'){self::write($id,['status'=>'unknown','error'=>'已保留结果，等待实际用量结算','next_run_at'=>time()+30]);return;}
             self::finish($row,$result,$c);
@@ -112,8 +181,7 @@ final class StoryCommerceWorker
     public static function parse(array $row,array $receipt): array
     {
         if($row['action']==='video'){if(empty($receipt['videos']))throw new RuntimeException('视频尚未完成入库');return ['videos'=>$receipt['videos']];}
-        $r=StoryCommercePolicy::json($row['request_json']);$text=trim((string)($receipt['content']??''));$text=preg_replace('/^```(?:json)?\s*|\s*```$/u','',$text);$data=json_decode($text,true,64,JSON_THROW_ON_ERROR);
-        if(!is_array($data)||array_is_list($data))throw new RuntimeException('剧情分析返回格式不正确');
+        $r=StoryCommercePolicy::json($row['request_json']);$data=ScriptAnalysisStreamFormatter::extractJsonObject((string)($receipt['content']??''));
         $observations=StoryCommercePolicy::analysisObservations($data);
         return ['product_observations'=>$observations,'script'=>StoryCommercePolicy::script((array)($data['script']??[]),(int)$r['snapshot']['video_selection']['duration'],$r['snapshot'])];
     }

@@ -1,0 +1,1 @@
+import{d as s,u as o,ee as r,b as c,e as n,cq as _}from"./entry.d0f73c43.js";const m=s({__name:"smart_clip",async setup(p){let e,t;const a=o();return[e,t]=r(()=>_({path:"/ai/tools/smart_clip",query:a.query,hash:a.hash},{replace:!0})),await e,t(),(u,i)=>(c(),n("div"))}});export{m as default};

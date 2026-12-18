@@ -333,7 +333,7 @@ final class DecorationAgentAssetReferences
     private static function storageAsset(array $image,int $portableTenant=0): ?array
     {
         $uri=$image['image_uri']??null;$scope=$image['storage_scope']??null;$engine=$image['storage_engine']??null;$domain=$image['storage_domain']??'';
-        if(!is_string($uri)||!is_string($domain)||!in_array($scope,['tenant','platform'],true)||!in_array($engine,['local','qiniu','aliyun','qcloud'],true))return null;
+        if(!is_string($uri)||!is_string($domain)||!\app\common\service\storage\StorageConfigService::isValidScope(is_string($scope)?$scope:null)||!in_array($engine,['local','qiniu','aliyun','qcloud'],true))return null;
         // Stored keys only. Provider URLs, signatures, traversal and alternate separators are not identities.
         if($uri===''||preg_match('~[\\\\\x00-\x20?#]|^[a-z][a-z0-9+.-]*:|^//~i',$uri))return null;
         $key=ltrim($uri,'/');

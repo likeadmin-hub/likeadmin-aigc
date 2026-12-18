@@ -18,6 +18,7 @@ return [
         'home-agent:worker' => 'app\\common\\command\\HomeAgentWorker',
 
         'virtualpay:maintain' => 'app\\common\\command\\VirtualPayMaintain',
+        'power-market:price-sync' => 'app\\common\\command\\PowerMarketPriceSync',
         'brand:worker' => 'app\\common\\command\\BrandWorker',
         'brand:maintain' => 'app\\common\\command\\BrandMaintain',
         'decoration:agent-worker' => 'app\\common\\command\\DecorationAgentWorker',
@@ -29,6 +30,8 @@ return [
         // 定时任务
         'site-license:refresh' => 'app\common\command\SiteLicenseRefresh',
         'crontab' => 'app\common\command\Crontab',
+        // 微信小程序订阅消息派发与会员到期扫描
+        'mnp-subscribe:dispatch' => 'app\common\command\MnpSubscribeWorker',
         // 退款查询
         'query_refund' => 'app\common\command\QueryRefund',
         // 到期分销佣金结算

@@ -65,9 +65,10 @@ class AiTaskBusinessResultService
         if ($adapter==='story_commerce') return \app\common\service\app\aigc_story_commerce\StoryCommerceWorker::wake($context['consumption'],(int)$context['business_id']);
         if ($adapter==='sale_video') return self::wakeSale($context['consumption'], (int)$context['business_id']);
         if ($adapter==='video_replication') return self::wakeReplication($context['consumption'], (int)$context['business_id']);
-        if ($adapter==='product_video') return \app\common\service\app\aigc_product_video\ProductVideoWorker::wake($context['consumption'],(int)$context['business_id']);
+        if ($adapter==='product_video') { $woke = \app\common\service\app\aigc_product_video\ProductVideoWorker::wake($context['consumption'],(int)$context['business_id']); if ($woke) \app\common\service\wechat\MnpSubscribeEventHook::onAiTaskTerminal($context['consumption'], (string)$context['business_table']); return $woke; }
         if (in_array($adapter,['micro_segment','micro_frame'],true)) return self::acceptRetiredVideoReceipt($context['consumption'],(int)$context['business_id'],$adapter==='micro_frame'?'frame':'segment');
         self::syncByConsumptionId($consumptionId);
+        \app\common\service\wechat\MnpSubscribeEventHook::onAiTaskTerminal($context['consumption'], (string)$context['business_table']);
         return true;
     }
 

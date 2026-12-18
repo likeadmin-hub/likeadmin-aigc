@@ -39,6 +39,10 @@ final class OpenMarketOperations
         if ($productIds !== null) $ids = array_values(array_intersect($ids, $productIds));
         if (!$ids) return [];
         $products = TenantPowerMarketService::documentationProducts($tenantId, $ids);
+        if (OpenPolicy::MODEL_API_ONLY) {
+            $products = array_values(array_filter($products, static fn($product) => ($product['resource_type'] ?? '') === 'model'));
+        }
+        if (!$products) return [];
         $models = array_unique(array_column(array_filter($products, static fn($product) => $product['resource_type'] === 'model'), 'upstream_model_code'));
         $modelCounts = $models ? Db::name('power_market_product')->where(['status'=>1, 'resource_type'=>'model'])
             ->whereIn('upstream_model_code', $models)->group('upstream_model_code')
@@ -54,8 +58,9 @@ final class OpenMarketOperations
     public static function forRequest(int $tenantId, string $method, string $path, array $params, array $published): array
     {
         if (!in_array($method, ['POST', 'PUT', 'DELETE'], true)) return [];
+        if (OpenPolicy::MODEL_API_ONLY && OpenPolicy::isToolOrAppPath($path)) return [];
         $query = Db::name('power_market_product')->where('status', 1);
-        if (preg_match('#^/api/v1/apps/([a-z0-9_]+)/([a-z0-9_]+)$#D', $path, $match)) {
+        if (!OpenPolicy::MODEL_API_ONLY && preg_match('#^/api/v1/apps/([a-z0-9_]+)/([a-z0-9_]+)$#D', $path, $match)) {
             $query->where(['resource_type'=>'app_api', 'upstream_app_code'=>$match[1], 'upstream_api_code'=>$match[2]]);
         } elseif (is_string($params['model'] ?? null) && $params['model'] !== '') {
             $query->where(['resource_type'=>'model', 'upstream_model_code'=>$params['model']]);

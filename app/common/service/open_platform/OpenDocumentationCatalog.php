@@ -9,11 +9,15 @@ final class OpenDocumentationCatalog
     public static function build(int $tenantId, ?array &$marketRows = null): array
     {
         $local=OpenStore::settings($tenantId);$global=OpenStore::settings(0);
-        $published=OpenStore::table('contract')->where('status','published')->order('id','asc')->select()->toArray();
+        $published=OpenStore::filterModelContracts(OpenStore::table('contract')->where('status','published')->order('id','asc')->select()->toArray());
         $byProduct=[];$byTool=[];$marketRows=[];
         $marketPublished=array_values(array_filter($published,static fn($row)=>$row['kind']==='market'));
         foreach($published as $row){if($row['kind']==='market')$byProduct[(int)$row['product_id']][]=$row;else $byTool[$row['method'].' '.$row['path']]=$row;}
-        $products=TenantPowerMarketService::documentationProducts($tenantId);$modelCounts=[];
+        $products=TenantPowerMarketService::documentationProducts($tenantId);
+        if(OpenPolicy::MODEL_API_ONLY){
+            $products=array_values(array_filter($products,static fn($product)=>($product['resource_type']??'')==='model'));
+        }
+        $modelCounts=[];
         $healthOptions = array_map(static fn(array $product): array => ['market_product_id' => (int)$product['id']], $products);
         $healthByProduct = array_column(MarketHealth::attachOptions($healthOptions), 'health_24h', 'market_product_id');
         foreach($products as $product)if($product['resource_type']==='model')$modelCounts[$product['upstream_model_code']]=($modelCounts[$product['upstream_model_code']]??0)+1;
@@ -59,14 +63,16 @@ final class OpenDocumentationCatalog
                 $entries[]=self::sanitize($first);
             }
         }
-        foreach(OpenToolRegistry::all() as $app=>$tool)foreach($tool['operations'] as $route=>$registered){
-            if(!OpenToolRegistry::executable($registered))continue;
-            [$method,$suffix]=explode(' ',$route,2);$path='/api/v1/tools/'.$app.'/'.$suffix;$row=$byTool[$method.' '.$path]??null;
-            $op=$row?self::published($row):self::reference('documentation.tool.'.$app.'.'.$suffix,$tool['name'].' · '.($registered['description']??$suffix),$registered['input'],[],[]);
-            $op['key']='tool:'.$method.' '.$path;$op['method']=$method;$op['path']=$path;$op['section']='工具 API';$op['category']=$tool['name'];$op['group']=$tool['name'];
-            $op['description']=$op['description']??$registered['description']??'';$op['x-billable']=(bool)$registered['billable'];$op['x-published']=$row!==null;if(!$row&&$method==='GET'){unset($op['requestBody']);foreach($registered['input']['properties']??[] as $name=>$field)$op['parameters'][]=['name'=>$name,'in'=>'query','required'=>in_array($name,$registered['input']['required']??[],true),'schema'=>$field,'description'=>$field['description']??''];}preg_match_all('/\{([a-z_]+)\}/',$path,$captures);foreach($row?[]:$captures[1] as $name)$op['parameters'][]=['name'=>$name,'in'=>'path','required'=>true,'schema'=>['type'=>'string']];$op['x-api-selected']=in_array($app,$local['apps'],true)&&in_array($app,$global['apps'],true);
-            $history=in_array($route,['GET tasks','GET tasks/{task_id}','GET results'],true);$op['x-builtin-history']=$history;$op['x-callable']=$history||($row!==null&&$op['x-api-selected']&&$local['enabled']&&$global['enabled']&&OpenToolRegistry::ready($app,$registered));if($history)$op['x-billing-description']='只读历史记录，不新增生成，不重复计费；只能读取当前用户的任务与结果。';
-            $op['x-catalog-entry']=true;$entries[]=self::sanitize($op);
+        if(!OpenPolicy::MODEL_API_ONLY){
+            foreach(OpenToolRegistry::all() as $app=>$tool)foreach($tool['operations'] as $route=>$registered){
+                if(!OpenToolRegistry::executable($registered))continue;
+                [$method,$suffix]=explode(' ',$route,2);$path='/api/v1/tools/'.$app.'/'.$suffix;$row=$byTool[$method.' '.$path]??null;
+                $op=$row?self::published($row):self::reference('documentation.tool.'.$app.'.'.$suffix,$tool['name'].' · '.($registered['description']??$suffix),$registered['input'],[],[]);
+                $op['key']='tool:'.$method.' '.$path;$op['method']=$method;$op['path']=$path;$op['section']='工具 API';$op['category']=$tool['name'];$op['group']=$tool['name'];
+                $op['description']=$op['description']??$registered['description']??'';$op['x-billable']=(bool)$registered['billable'];$op['x-published']=$row!==null;if(!$row&&$method==='GET'){unset($op['requestBody']);foreach($registered['input']['properties']??[] as $name=>$field)$op['parameters'][]=['name'=>$name,'in'=>'query','required'=>in_array($name,$registered['input']['required']??[],true),'schema'=>$field,'description'=>$field['description']??''];}preg_match_all('/\{([a-z_]+)\}/',$path,$captures);foreach($row?[]:$captures[1] as $name)$op['parameters'][]=['name'=>$name,'in'=>'path','required'=>true,'schema'=>['type'=>'string']];$op['x-api-selected']=in_array($app,$local['apps'],true)&&in_array($app,$global['apps'],true);
+                $history=in_array($route,['GET tasks','GET tasks/{task_id}','GET results'],true);$op['x-builtin-history']=$history;$op['x-callable']=$history||($row!==null&&$op['x-api-selected']&&$local['enabled']&&$global['enabled']&&OpenToolRegistry::ready($app,$registered));if($history)$op['x-billing-description']='只读历史记录，不新增生成，不重复计费；只能读取当前用户的任务与结果。';
+                $op['x-catalog-entry']=true;$entries[]=self::sanitize($op);
+            }
         }
         return $entries;
     }

@@ -58,7 +58,7 @@ final class ProductVideoImport
             if (in_array($session['status'], ['success', 'failed'], true)) return self::dto($session, $tenant, $user);
             $fetch = ($session['provider'] ?? 'amazon') === 'tiktok' ? [SaleVideoWorkflow::class, 'fetchShop'] : [ProductVideoAmazon::class, 'fetch'];
             $session = self::advance($session, $fetch, static function (string $bytes, string $mime) use ($tenant, $user): array {
-                return AigcImageAssetService::persistGeneratedImage('data:' . $mime . ';base64,' . base64_encode($bytes), $tenant, $user, true, 40000000);
+                return AigcImageAssetService::persistGeneratedImage('data:' . $mime . ';base64,' . base64_encode($bytes), $tenant, $user, true, 40000000, \app\common\service\storage\StorageConfigService::getEffectiveConfig($tenant));
             });
             Cache::set($key, $session, self::TTL);
             return self::dto($session, $tenant, $user);

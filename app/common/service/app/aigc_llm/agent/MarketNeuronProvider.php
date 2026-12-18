@@ -77,8 +77,15 @@ final class MarketNeuronProvider implements AIProviderInterface
         }
         foreach ((array)($result['tool_calls']??[]) as $call) {
             $arguments=$call['function']['arguments']??'{}';
-            if (is_string($arguments)) $arguments=json_decode($arguments,true,32,JSON_THROW_ON_ERROR);
-            if (!is_array($arguments)) throw new \RuntimeException('模型返回了无效工具参数');
+            if (is_string($arguments)) {
+                $trimmed=trim($arguments);
+                try {
+                    $arguments=$trimmed===''?[]:json_decode($trimmed,true,32,JSON_THROW_ON_ERROR);
+                } catch (\JsonException $e) {
+                    throw new \InvalidArgumentException('模型返回的工具参数格式不完整，请重试或缩小本次请求范围',0,$e);
+                }
+            }
+            if (!is_array($arguments)) throw new \InvalidArgumentException('模型返回了无效工具参数，请重试');
             $id=$call['id']??null;
             $name=$call['function']['name']??null;
             if (!is_string($id)||trim($id)===''||!is_string($name)||trim($name)==='') {

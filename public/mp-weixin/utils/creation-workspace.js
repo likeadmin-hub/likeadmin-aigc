@@ -1,1 +1,0 @@
-"use strict";const e=require("./decoration-tabbar.js"),i={"/apps/aigc_image/pages/index/index":"image","/apps/aigc_video/pages/index/index":"video"};exports.creationEntryLink=function(a){if(!(null==a?void 0:a.path)||"mini_program"===a.type)return a;const n=e.normalizeDecorationLink(a),r=i[n.path];return r?{...n,path:"/creation/pages/index",canTab:!1,query:{...n.query,mode:r}}:a};

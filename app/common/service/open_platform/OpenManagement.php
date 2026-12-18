@@ -21,8 +21,14 @@ final class OpenManagement
         foreach(['rpm','concurrency','user_concurrency','tenant_concurrency'] as $field){$value=(int)($input[$field]??$config[$field]);if($value<1||$value>100000)throw new OpenException('invalid_limits','请配置有效请求频率和并发上限');$config[$field]=$value;}
         $global=OpenStore::settings(0);
         if(!$platform)foreach(['rpm','concurrency','user_concurrency','tenant_concurrency'] as $field)$config[$field]=min($config[$field],$global[$field],$old['grant_limits'][$field]??$global[$field]);
-        $apps=array_values(array_unique(array_map('strval',(array)($input['apps']??$config['apps']))));foreach($apps as $app){OpenToolRegistry::get($app);if(!$platform&&!in_array($app,$old['apps'],true)&&(!in_array($app,$global['apps'],true)||!in_array($app,$old['grant_apps']??$global['apps'],true)))throw new OpenException('permission_denied','工具超出平台开放范围',403);}$config['apps']=$apps;
-        $config['models']=array_values(array_unique(array_map('strval',(array)($input['models']??$config['models']))));if(!$platform&&array_diff($config['models'],$old['models'],$global['models']))throw new OpenException('permission_denied','商城能力超出平台范围',403);
+        if(OpenPolicy::MODEL_API_ONLY){
+            $config['apps']=[];
+            $config['models']=OpenStore::filterModelIds(array_values(array_unique(array_map('strval',(array)($input['models']??$config['models'])))));
+            if(!$platform&&array_diff($config['models'],$old['models'],$global['models']))throw new OpenException('permission_denied','模型能力超出平台范围',403);
+        }else{
+            $apps=array_values(array_unique(array_map('strval',(array)($input['apps']??$config['apps']))));foreach($apps as $app){OpenToolRegistry::get($app);if(!$platform&&!in_array($app,$old['apps'],true)&&(!in_array($app,$global['apps'],true)||!in_array($app,$old['grant_apps']??$global['apps'],true)))throw new OpenException('permission_denied','工具超出平台开放范围',403);}$config['apps']=$apps;
+            $config['models']=array_values(array_unique(array_map('strval',(array)($input['models']??$config['models']))));if(!$platform&&array_diff($config['models'],$old['models'],$global['models']))throw new OpenException('permission_denied','商城能力超出平台范围',403);
+        }
         foreach($config['features'] as $name=>$value){$config['features'][$name]=(bool)($input['features'][$name]??$value)&&($platform||(!empty($global['features'][$name])&&($old['grant_features'][$name]??true)));}
         if($platform&&$tenantId>0){
             $config['grant_limits']=array_intersect_key($config,array_flip(['rpm','concurrency','user_concurrency','tenant_concurrency']));
@@ -55,6 +61,10 @@ final class OpenManagement
         if(!$platform){
             // The published visibility policy remains authoritative for tenant admins.
             $ids=array_column(self::contractsForTenant($tenantId),'id');
+            $q->whereIn('id',$ids?:[0]);
+        }elseif(OpenPolicy::MODEL_API_ONLY){
+            $all=OpenStore::table('contract')->field('id,kind,path,product_id')->select()->toArray();
+            $ids=array_column(OpenStore::filterModelContracts($all),'id');
             $q->whereIn('id',$ids?:[0]);
         }
         self::adminListFilters($q,$filters,['code','path']);
@@ -107,11 +117,19 @@ final class OpenManagement
     {
         if($tenantId<0||($tenantId>0&&!Db::name('tenant')->where('id',$tenantId)->find()))throw new OpenException('not_found','租户不存在',404);
         $global=OpenStore::settings(0);
-        return OpenStore::settings($tenantId)+['platform_enabled'=>$global['enabled'],'platform_models'=>$global['models'],'platform_apps'=>$global['apps']];
+        $settings=OpenStore::settings($tenantId);
+        if(OpenPolicy::MODEL_API_ONLY){
+            $settings['models']=OpenStore::filterModelIds($settings['models']);
+            $global['models']=OpenStore::filterModelIds($global['models']);
+            $settings['apps']=[];
+            $global['apps']=[];
+        }
+        return $settings+['platform_enabled'=>$global['enabled'],'platform_models'=>$global['models'],'platform_apps'=>$global['apps']];
     }
     /** Market API exposure is independent from price and SKU shelf settings. */
     public static function setMarketExposure(int $tenantId,array $productIds,bool $enabled,bool $platform,array $appCodes=[]): array
     {
+        if(OpenPolicy::MODEL_API_ONLY&&$enabled&&$appCodes)throw new OpenException('invalid_request','当前仅开放模型 API，应用 API 暂未开放');
         if($appCodes){
             if(count($appCodes)>500)throw new OpenException('invalid_request','所选应用过多');
             foreach($appCodes as $code)if(!is_string($code)||!preg_match('/^[a-z0-9_]{1,100}$/D',$code))throw new OpenException('invalid_request','应用编码无效');
@@ -121,8 +139,13 @@ final class OpenManagement
         $ids=array_values(array_unique(array_map('intval',$productIds)));
         if(!$ids||count($ids)>500||min($ids)<1)throw new OpenException('invalid_request','请选择有效商城能力');
         if(!$platform&&$tenantId<=0)throw new OpenException('permission_denied','租户范围无效',403);
-        $count=Db::name('power_market_product')->whereIn('id',$ids)->whereIn('resource_type',['model','app_api'])->count();
-        if($count!==count($ids))throw new OpenException('not_found','商城能力不存在',404);
+        if(OpenPolicy::MODEL_API_ONLY&&$enabled){
+            $modelCount=Db::name('power_market_product')->whereIn('id',$ids)->where('resource_type','model')->count();
+            if($modelCount!==count($ids))throw new OpenException('invalid_request','当前仅开放模型 API，应用 API 暂未开放');
+        }else{
+            $count=Db::name('power_market_product')->whereIn('id',$ids)->whereIn('resource_type',['model','app_api'])->count();
+            if($count!==count($ids))throw new OpenException('not_found','商城能力不存在',404);
+        }
         return Db::transaction(function()use($tenantId,$ids,$enabled,$platform){
             OpenStore::table('setting')->where('tenant_id',$tenantId)->lock(true)->find();
             $setting=self::adminSettings($tenantId);$global=OpenStore::settings(0);$strings=array_map('strval',$ids);
@@ -151,7 +174,8 @@ final class OpenManagement
     public static function contractsForTenant(int $tenantId): array
     {
         $local=OpenStore::settings($tenantId);$global=OpenStore::settings(0);$rows=[];
-        foreach(OpenStore::table('contract')->where('status','published')->order('id','desc')->select()->toArray() as $row){
+        $published=OpenStore::filterModelContracts(OpenStore::table('contract')->where('status','published')->order('id','desc')->select()->toArray());
+        foreach($published as $row){
             $config=OpenContracts::decodeConfig($row['config']);$app=(string)($config['app_code']??'');$product=(string)$row['product_id'];
             if($row['kind']==='tool'&&!OpenToolRegistry::supported($row['method'],$row['path']))continue;
             if($row['kind']==='tool'&&(!in_array($app,$local['apps'],true)||!in_array($app,$global['apps'],true)))continue;

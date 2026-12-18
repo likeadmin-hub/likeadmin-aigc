@@ -1486,7 +1486,7 @@ class DecorateTemplateService
             'divider', 'image-hotspot', 'image-showcase', 'page-meta', 'pc-banner', 'pc-tool-config',
             'pc-hero-entry', 'pc-tool-carousel', 'pc-case-feed', 'pc-rich-media',
             'pc-sidebar', 'pc-home-hero-grid', 'pc-text', 'pc-button',
-            'rich-text', 'spacer', 'audio-player', 'button-group', 'tabs', 'video-player', 'floating-action', 'popup-promo',
+            'rich-text', 'spacer', 'audio-player', 'button-group', 'tabs', 'video-player', 'floating-action', 'popup-promo', 'mnp-ad',
             'section', 'grid', 'stack', 'horizontal-scroll', 'masonry', 'card',
             'image-nav', 'magic-grid', 'tutorial-carousel', 'case-feed', 'app-collection', 'cw-tool-collection',
             'creation-entry-grid', 'recent-tasks', 'media-card', 'user-hero', 'membership-card',

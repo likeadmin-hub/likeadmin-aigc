@@ -79,7 +79,8 @@ class SmartClipAssetService
         @rename($tmp, $tmpPath);
         file_put_contents($tmpPath, $content);
         try {
-            $uri = self::uploadLocalFile($tmpPath, $tenantId, $userId);
+            $config = \app\common\service\ai\AiTaskResultStorageService::resolveStorageConfig($tenantId);
+            $uri = self::uploadLocalFile($tmpPath, $tenantId, $userId, $config);
         } finally {
             @unlink($tmpPath);
         }
@@ -88,12 +89,15 @@ class SmartClipAssetService
             'width' => 0,
             'height' => 0,
             'stored' => true,
+            'storage_scope' => (string)($config['scope'] ?? 'tenant'),
+            'storage_engine' => (string)($config['default'] ?? 'local'),
+            'storage_domain' => StorageConfigService::getStorageDomain($config),
         ];
     }
 
-    private static function uploadLocalFile(string $filePath, int $tenantId, int $userId): string
+    private static function uploadLocalFile(string $filePath, int $tenantId, int $userId, ?array $config = null): string
     {
-        $config = StorageConfigService::getEffectiveConfig($tenantId);
+        $config = $config ?: \app\common\service\ai\AiTaskResultStorageService::resolveStorageConfig($tenantId);
         $saveDir = 'uploads/smart_clip/' . date('Ymd');
         $driver = new StorageDriver($config);
         $driver->setUploadFileByReal($filePath);
@@ -109,7 +113,7 @@ class SmartClipAssetService
             'uri' => $uri,
             'storage_scope' => $config['scope'] ?? 'tenant',
             'storage_engine' => $config['default'] ?? 'local',
-            'storage_domain' => StorageConfigService::getEffectiveDomain($tenantId),
+            'storage_domain' => StorageConfigService::getStorageDomain($config),
             'source' => FileEnum::SOURCE_USER,
             'source_id' => $userId,
             'create_time' => time(),

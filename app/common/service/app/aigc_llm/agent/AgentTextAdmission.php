@@ -39,7 +39,14 @@ final class AgentTextAdmission
         $t=(int)$run['tenant_id'];$u=(int)$run['user_id'];
         $prefs=AgentStore::json($run['preferences']);
         if (!AgentPilot::active($prefs)) {
-            return MarketTextModelRuntimeService::generate($t,$u,$params,$listen);
+            try {
+                return MarketTextModelRuntimeService::generate($t,$u,$params,$listen);
+            } catch (MarketTextModelProviderException $e) {
+                if ($e->requestNotSent()) {
+                    throw new AgentRequestNotSent('暂时连不上模型，本次请求未发出。请稍后再试。',0,$e);
+                }
+                throw $e;
+            }
         }
         // This path owns recovery. A second generic retry or model swap
         // could repeat a request already accepted upstream.

@@ -283,6 +283,14 @@ class MembershipService
                 'update_time' => time(),
             ]);
             \app\common\service\distribution\DistributionService::onMembershipPaid($orderSn);
+            \app\common\service\wechat\MnpSubscribeEventHook::onMembershipPaid(
+                (int)$order['tenant_id'],
+                (int)$order['user_id'],
+                $orderSn,
+                (string)($order['plan_name'] ?? '会员套餐'),
+                (float)($order['order_amount'] ?? 0),
+                $afterExpireTime
+            );
         });
     }
 

@@ -418,4 +418,40 @@ class UserLogic extends BaseLogic
         }
     }
 
+    /**
+     * @notes 注销当前用户账号（软删除 + 解除微信绑定 + 全端退出）
+     */
+    public static function cancelAccount(int $userId, int $tenantId = 0): bool
+    {
+        try {
+            $effectiveTenantId = Db::transaction(function () use ($userId, $tenantId) {
+                $user = User::where('id', $userId)->lock(true)->findOrEmpty();
+                if ($user->isEmpty()) {
+                    throw new \Exception('用户不存在或已注销');
+                }
+
+                $resolvedTenantId = $tenantId > 0 ? $tenantId : (int)$user->tenant_id;
+                UserAuth::where('user_id', $userId)->delete();
+
+                $now = time();
+                User::where('id', $userId)->update([
+                    'account' => 'cancelled_' . $userId,
+                    'mobile' => '',
+                    'password' => '',
+                    'is_disable' => 1,
+                    'delete_time' => $now,
+                    'update_time' => $now,
+                ]);
+
+                return $resolvedTenantId;
+            });
+
+            UserTokenService::expireAllUserTokens($effectiveTenantId, $userId);
+            return true;
+        } catch (\Exception $e) {
+            self::setError($e->getMessage());
+            return false;
+        }
+    }
+
 }

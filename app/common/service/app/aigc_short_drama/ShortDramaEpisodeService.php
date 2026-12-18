@@ -202,16 +202,94 @@ class ShortDramaEpisodeService
         $control=ShortDramaEpisodeRange::view($rows);
         foreach($rows as &$row) if($control!==null) $row['awaiting_confirmation']=(int)$row['episode_number']>$control['confirmed_end'];
         unset($row);
+        $runningTaskIds = array_values(array_unique(array_filter(array_map(
+            static fn(array $r): string => ($r['status'] ?? '') === 'running' ? trim((string)($r['task_id'] ?? '')) : '',
+            $rows
+        ))));
+        $runningTaskMeta = [];
+        if ($runningTaskIds !== []) {
+            $runningTasks = AigcShortDramaScriptTask::where(['tenant_id' => $tenantId, 'user_id' => $userId, 'delete_time' => 0])
+                ->whereIn('task_id', $runningTaskIds)
+                ->field('task_id,progress,current_step,result_json')
+                ->select()
+                ->toArray();
+            foreach ($runningTasks as $rt) {
+                $decoded = self::decode($rt['result_json'] ?? '');
+                $shots = is_array($decoded['__script_checkpoint']['storyboard'] ?? null) ? count($decoded['__script_checkpoint']['storyboard']) : 0;
+                $runningTaskMeta[(string)$rt['task_id']] = [
+                    'progress' => max(0, min(99, (int)($rt['progress'] ?? 0))),
+                    'current_step' => trim((string)($rt['current_step'] ?? '')),
+                    'streaming_shot_count' => $shots,
+                    'stream_preview' => self::extractReadableStreamPreview($decoded),
+                ];
+            }
+        }
         return ['generation_control'=>$control,'project_id' => $projectId, 'title' => $project['title'], 'multi_episode' => (bool)$project['multi_episode'],
             'episode_count' => (int)$project['episode_count'], 'outline_task_id' => $project['last_task_id'],
             'completed_count' => $completed, 'started' => count($rows) > 0,
             'paused' => ($control!==null && ($control['paused'] || ($first && (int)$first['episode_number']>$control['confirmed_end'])))
                 || ($first && (in_array($first['status'], ['failed', 'canceled'], true) || !empty($first['needs_review']))),
-            'lists' => array_map(static function (array $row) use ($storyboardCovers): array {
+            'lists' => array_map(static function (array $row) use ($storyboardCovers, $runningTaskMeta): array {
                 $episode = self::summary($row);
                 $episode['cover_url'] = (string)($storyboardCovers[(int)($row['production_project_id'] ?? 0)]['url'] ?? '');
+                $tid = trim((string)($row['task_id'] ?? ''));
+                if (($episode['status'] ?? '') === 'running' && $tid !== '' && isset($runningTaskMeta[$tid])) {
+                    $meta = $runningTaskMeta[$tid];
+                    $episode['progress'] = max((int)($episode['progress'] ?? 0), (int)$meta['progress']);
+                    $episode['current_step'] = $meta['current_step'];
+                    $episode['streaming_shot_count'] = $meta['streaming_shot_count'];
+                    $episode['stream_preview'] = $meta['stream_preview'];
+                }
                 return $episode;
             }, $rows)];
+    }
+
+    /**
+     * Extract only human-readable prose for episode card streaming previews.
+     * Never expose raw JSON braces, field keys, or technical IDs.
+     */
+    public static function extractReadableStreamPreview(array $decoded): string
+    {
+        $rawStream = trim((string)($decoded['__stream_content'] ?? ''));
+        if ($rawStream !== '') {
+            if (preg_match_all('/"(?:visual_description|action|dialogue|story_outline)"\s*:\s*"((?:[^"\\\\]|\\\\.)*)/su', $rawStream, $matches) && !empty($matches[1])) {
+                for ($idx = count($matches[1]) - 1; $idx >= 0; $idx--) {
+                    $fragment = (string)$matches[1][$idx];
+                    $fragment = preg_replace('/\\\\(?:u[0-9a-fA-F]{0,3})?$/', '', $fragment) ?? $fragment;
+                    $unescaped = json_decode('"' . $fragment . '"');
+                    $text = is_string($unescaped) ? $unescaped : stripcslashes($fragment);
+                    $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+                    if ($text !== '' && self::isCleanReadableText($text)) {
+                        return mb_strlen($text, 'UTF-8') > 96 ? (mb_substr($text, 0, 96, 'UTF-8') . '…') : $text;
+                    }
+                }
+            }
+        }
+
+        $storyboard = is_array($decoded['__script_checkpoint']['storyboard'] ?? null)
+            ? $decoded['__script_checkpoint']['storyboard']
+            : [];
+        for ($i = count($storyboard) - 1; $i >= 0; $i--) {
+            $shot = is_array($storyboard[$i] ?? null) ? $storyboard[$i] : [];
+            $scene = trim((string)($shot['scene_name'] ?? ''));
+            $desc = trim((string)($shot['visual_description'] ?? $shot['action'] ?? $shot['shot_title'] ?? ''));
+            if ($desc !== '' && self::isCleanReadableText($desc)) {
+                $combined = $scene !== '' ? ($scene . '：' . $desc) : $desc;
+                return mb_strlen($combined, 'UTF-8') > 96 ? (mb_substr($combined, 0, 96, 'UTF-8') . '…') : $combined;
+            }
+        }
+        return '';
+    }
+
+    private static function isCleanReadableText(string $text): bool
+    {
+        if (mb_strlen($text, 'UTF-8') < 4) {
+            return false;
+        }
+        if (preg_match('/^\s*[\{\[]|"\s*:|\b(?:shot_id|scene_ref_id|subject_ref_ids|recommended_duration_seconds|frame_type)\b/i', $text)) {
+            return false;
+        }
+        return true;
     }
 
     public static function summary(array $row): array

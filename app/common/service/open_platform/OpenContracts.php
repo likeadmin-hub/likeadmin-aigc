@@ -7,6 +7,9 @@ final class OpenContracts
     {
         $kind=(string)($input['kind']??'market');
         $path=(string)($input['path']??'');$method=strtoupper((string)($input['method']??''));$code=(string)($input['code']??'');$config=(array)($input['config']??[]);
+        if(OpenPolicy::MODEL_API_ONLY&&($kind==='tool'||OpenPolicy::isToolOrAppPath($path)||((int)($input['product_id']??0)>0&&!OpenStore::isModelProductId((int)$input['product_id'])))){
+            throw new OpenException('invalid_contract','当前仅开放模型 API，暂不支持保存或发布工具/应用 API 契约');
+        }
         if($kind==='tool'){$registered=OpenToolRegistry::match($method,$path);$config['executor']='tool';$config['billable']=$registered['billable'];$config['app_code']=$registered['app_code'];$config['route']=$registered['route'];}elseif($kind!=='market')throw new OpenException('invalid_contract','接口种类无效');
         if(($kind==='market'&&!preg_match('#^/api/v1/(?:models(?:/detail)?|chat/completions|completions|responses|messages|tasks(?:/\{task_id\}(?:/cancel)?)?|apps(?:/[a-z0-9_-]+(?:/[a-z0-9_-]+)?)?|files(?:/\{file_id\})?|upload|user/(?:balance|usage))$#D',$path))||!in_array($method,['GET','POST','DELETE','PUT'],true)||!preg_match('/^[a-z0-9_.-]{1,160}$/D',$code))throw new OpenException('invalid_contract','接口方法、路径或编码不在可注册范围');
         if($kind==='market'&&($config['executor']??'')==='tool')throw new OpenException('invalid_contract','商城接口不可使用工具执行器');
@@ -160,6 +163,7 @@ final class OpenContracts
 
     public static function tool(string $method, string $path): array
     {
+        if (OpenPolicy::MODEL_API_ONLY) throw new OpenException('not_found','当前仅开放模型 API，工具与应用 API 暂未开放',404);
         $registered = OpenToolRegistry::match($method, $path);
         $matched = null;
         foreach (self::publishedRows('tool', $method, $path) as $row) {
@@ -212,7 +216,10 @@ final class OpenContracts
 
     public static function match(string $method, string $path, array $params, bool $normalize=false, int $tenantId=0): array
     {
-        $published = self::publishedRows('market', $method, $path);
+        if (OpenPolicy::MODEL_API_ONLY && OpenPolicy::isToolOrAppPath($path)) {
+            throw new OpenException('not_found','当前仅开放模型 API，工具与应用 API 暂未开放',404);
+        }
+        $published = OpenStore::filterModelContracts(self::publishedRows('market', $method, $path));
         $matched = self::uniqueMatch($published, $method, $path, $params, $normalize);
         if ($matched === null && $tenantId > 0) {
             $market = OpenMarketOperations::forRequest($tenantId, $method, $path, $params, $published);
@@ -251,6 +258,9 @@ final class OpenContracts
             $row = array_column($rows, null, 'code')[$code] ?? null;
         }
         if (!$row) throw new OpenException('not_found', '请选择已开放的商城接口', 404);
+        if (OpenPolicy::MODEL_API_ONLY && OpenStore::filterModelContracts([$row]) === []) {
+            throw new OpenException('not_found', '当前仅开放模型 API，工具与应用 API 暂未开放', 404);
+        }
         $config = OpenStore::json($row['config']);
         $normalize = $row['method'] === 'GET' || self::contentType($config) === 'multipart/form-data';
         // The console sends URL/form values as text, even when its editor uses JSON.

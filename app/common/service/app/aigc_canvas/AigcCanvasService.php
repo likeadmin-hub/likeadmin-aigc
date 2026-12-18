@@ -397,9 +397,26 @@ class AigcCanvasService
         $fingerprint = hash('sha256', json_encode(array_intersect_key($params, array_flip(['name','nodes','edges','viewport','thumbnail'])), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
         $receipt = $storedViewport['saveReceipt'] ?? [];
         unset($incomingViewport['saveReceipt']);
+        // The Agent patch log is server-owned; a browser can neither forge nor drop it.
+        unset($incomingViewport['agentPatches']);
+        if (isset($storedViewport['agentPatches'])) $incomingViewport['agentPatches'] = $storedViewport['agentPatches'];
         if ($requestId !== '' && ($receipt['id'] ?? '') === $requestId) {
             if (($receipt['hash'] ?? '') !== $fingerprint) throw new Exception('保存请求内容已变化，请保留草稿后重试');
             if (($receipt['revision'] ?? -1) === $storedViewport['saveRevision'] && ($receipt['agentRevision'] ?? -1) === $storedViewport['agentRevision']) return self::formatProject($project->toArray(), true);
+        }
+        $rebased = null;
+        $storedAgent = (int)($storedViewport['agentRevision'] ?? 0);
+        $incomingAgent = (int)($incomingViewport['agentRevision'] ?? 0);
+        if ($storedAgent > $incomingAgent && (int)($storedViewport['saveRevision'] ?? 0) === (int)($incomingViewport['saveRevision'] ?? 0)) {
+            // Behind the Agent only: replay the Agent's own edits instead of discarding the user's work.
+            $rebased = CanvasAgentPatch::replay((array)($storedViewport['agentPatches'] ?? []), $incomingAgent, $storedAgent,
+                self::normalizeList($params['nodes'] ?? []), self::normalizeList($params['edges'] ?? []), $incomingViewport['pages'] ?? null);
+            if ($rebased !== null) {
+                $params['nodes'] = $rebased['nodes'];
+                $params['edges'] = $rebased['edges'];
+                if ($rebased['pages'] !== null) $incomingViewport['pages'] = $rebased['pages'];
+                $incomingViewport['agentRevision'] = $storedAgent;
+            }
         }
         if ((int)($storedViewport['agentRevision']??0)!==(int)($incomingViewport['agentRevision']??0)) throw new Exception('Agent 已更新页面，请刷新后再保存，当前编辑尚未覆盖服务端');
         if (!empty($storedViewport['pages']) && empty($incomingViewport['pages'])) {
@@ -1727,6 +1744,7 @@ class AigcCanvasService
         $viewport['agentRevision']=max(0,(int)($value['agentRevision']??0));
         $viewport['saveRevision']=max(0,(int)($value['saveRevision']??0));
         if (is_array($value['saveReceipt'] ?? null)) $viewport['saveReceipt'] = $value['saveReceipt'];
+        if (is_array($value['agentPatches'] ?? null)) $viewport['agentPatches'] = array_values($value['agentPatches']);
         if (!empty($value['pages']) && is_array($value['pages'])) {
             $pages = [];
             foreach ($value['pages'] as $page) {
@@ -1806,6 +1824,7 @@ class AigcCanvasService
             foreach ($data['nodes'] as &$node) $node['metadata']=CanvasTemplateMediaStorage::refresh($node['metadata'] ?? [],(int)$row['tenant_id']);
             unset($node);
             $data['viewport'] = self::normalizeViewport($row['viewport_json'] ?? []);
+            unset($data['viewport']['agentPatches']);
             $data['registered_assets'] = self::projectRegisteredAssets((int)$row['tenant_id'], (int)$row['user_id'], (int)$row['id']);
         }
         return $data;

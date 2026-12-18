@@ -273,7 +273,11 @@ class PowerMarketService
 
     public static function syncFromUpstream(bool $modelsOnly = false, ?array $modelTypes = null, bool $appsOnly = false, bool $bounded = false): array
     {
-        return UpstreamPricingService::withCatalogBatch(static fn(): array => self::readUpstreamSync($modelsOnly, $modelTypes, $appsOnly, $bounded));
+        $summary = UpstreamPricingService::withCatalogBatch(static fn(): array => self::readUpstreamSync($modelsOnly, $modelTypes, $appsOnly, $bounded));
+        if (!$modelsOnly && $modelTypes === null && !$appsOnly && !$bounded && empty($summary['partial_success'])) {
+            PowerMarketPriceSyncService::recordFullSync($summary);
+        }
+        return $summary;
     }
 
     private static function readUpstreamSync(bool $modelsOnly, ?array $modelTypes, bool $appsOnly, bool $bounded): array

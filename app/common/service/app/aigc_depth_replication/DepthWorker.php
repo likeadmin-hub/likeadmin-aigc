@@ -100,7 +100,7 @@ final class DepthWorker
             $out = $work.'/result.mp4';
             $report = self::run([$python,$script,'render',$cache.'/source',$cache,'--tables',$work.'/lut.json','--output',$out],$work);
             $result = json_decode($report,true,512,JSON_THROW_ON_ERROR);
-            $result['asset'] = AigcVideoAssetService::persistGeneratedVideoFile($out,$tenant,$user);
+            $result['asset'] = AigcVideoAssetService::persistGeneratedVideoFile($out,$tenant,$user,\app\common\service\ai\AiTaskResultStorageService::resolveStorageConfig($tenant));
             return $result;
         } finally { self::remove($work); }
     }

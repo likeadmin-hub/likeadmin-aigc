@@ -45,11 +45,35 @@ class PcWechatService
         $callback = $config['callback_url'];
         parse_str((string)parse_url($callback, PHP_URL_QUERY), $query);
         if (!isset($query['tenant_id'])) $callback .= (str_contains($callback, '?') ? '&' : '?') . 'tenant_id=' . $tenant;
-        return ['url' => 'https://open.weixin.qq.com/connect/qrconnect?' . http_build_query([
+        $url = 'https://open.weixin.qq.com/connect/qrconnect?' . http_build_query([
             'appid' => $config['app_id'], 'redirect_uri' => $callback, 'response_type' => 'code',
             'scope' => 'snsapi_login', 'state' => $state,
-        ], '', '&', PHP_QUERY_RFC3986) . '#wechat_redirect', 'state' => $state,
-            'tenant_id' => $tenant, 'expires_in' => self::TTL];
+        ], '', '&', PHP_QUERY_RFC3986) . '#wechat_redirect';
+        $payload = ['url' => $url, 'state' => $state, 'tenant_id' => $tenant, 'expires_in' => self::TTL];
+        if ($purpose === 'login' && !empty($params['qr'])) {
+            $ticket = $this->fetchQrTicket($config['app_id'], $callback, $state);
+            if ($ticket !== null) $payload += $ticket;
+        }
+        return $payload;
+    }
+
+    protected function fetchQrTicket(string $appId, string $callback, string $state): ?array
+    {
+        try {
+            $qrPageUrl = 'https://open.weixin.qq.com/connect/qrconnect?' . http_build_query([
+                'appid' => $appId, 'redirect_uri' => $callback, 'response_type' => 'code',
+                'scope' => 'snsapi_login', 'state' => $state, 'login_type' => 'jssdk', 'self_redirect' => 'false',
+            ], '', '&', PHP_QUERY_RFC3986);
+            $response = Requests::get($qrPageUrl, [], ['timeout' => 8, 'connect_timeout' => 4]);
+            if ($response->status_code === 200 && is_string($response->body)
+                && preg_match('#/connect/qrcode/([A-Za-z0-9_-]{8,128})#', $response->body, $match)) {
+                $uuid = $match[1];
+                return ['uuid' => $uuid, 'qrcode_url' => 'https://open.weixin.qq.com/connect/qrcode/' . $uuid];
+            }
+        } catch (\Throwable $e) {
+            Log::warning('pc_wechat qr_ticket_failed tenant=' . $this->tenant());
+        }
+        return null;
     }
 
     public function complete(string $purpose, array $params, array $actor = []): array

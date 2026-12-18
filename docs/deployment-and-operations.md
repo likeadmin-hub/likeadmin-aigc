@@ -459,7 +459,7 @@ AI 智能装修默认可用，无需添加环境开关；历史 `[DECORATION_AGE
 /www/wwwroot/likeadmin_aigc_saas/server/scripts/start-ai-task-worker.sh
 ```
 
-脚本每次启动都会停止同一项目遗留的 Worker，再统一启动结果、短剧分集、规划、短剧画布 Agent、画布子 Agent 和装修 Agent 队列。宝塔中只配置这一条守护命令，不要为任一子 Worker 再建额外守护项。默认 PHP 路径为 `/www/server/php/82/bin/php`；安装路径不同时，通过 `PHP_BIN` 指向已通过平台检查的 PHP 8.2，例如：
+脚本每次启动都会停止同一项目遗留的 Worker，再统一启动结果、短剧分集、规划、短剧画布 Agent、画布子 Agent 和装修 Agent 等队列，并内置隔离的支付核对（`virtualpay:maintain`）与每日上游算力价格自动同步（`power-market:price-sync`，默认每小时检查一次、每 24 小时同步一次全量上游价格，上游接口异常不会中断或重启核心队列 Worker；如需立即手动同步可执行 `php think power-market:price-sync --force`）。宝塔中只配置这一条守护命令，不要为任一子 Worker 再建额外守护项。默认 PHP 路径为 `/www/server/php/82/bin/php`；安装路径不同时，通过 `PHP_BIN` 指向已通过平台检查的 PHP 8.2，例如：
 
 ```bash
 PHP_BIN=/www/server/php/82/bin/php /bin/sh /www/wwwroot/likeadmin_aigc_saas/server/scripts/start-ai-task-worker.sh

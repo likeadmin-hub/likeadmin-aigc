@@ -17,8 +17,9 @@ final class OpenKeyService
     {
         $config=OpenStore::settings($tenantId);
         $name=trim((string)($params['name']??'')); if ($name==='' || mb_strlen($name)>100) throw new OpenException('invalid_request','请输入不超过 100 字的密钥名称');
+        $allowedModels=OpenStore::filterModelIds($config['models']);
         $scopes=array_values(array_unique(array_map('strval',(array)($params['scopes']??[]))));
-        foreach($scopes as $scope) if (!in_array($scope,['market','assets'],true) && !in_array($scope,$config['apps'],true) && !in_array($scope,$config['models'],true)) throw new OpenException('permission_denied','密钥权限超出本站开放范围',403);
+        foreach($scopes as $scope) if (!in_array($scope,['market','assets'],true) && !in_array($scope,$config['apps'],true) && !in_array($scope,$allowedModels,true)) throw new OpenException('permission_denied','密钥权限超出本站开放范围',403);
         $ips=array_values((array)($params['ip_allowlist']??[])); foreach($ips as $ip) {[$address,$bits]=array_pad(explode('/',(string)$ip,2),2,null);$packed=@inet_pton($address);if($packed===false || ($bits!==null && (!ctype_digit($bits)||(int)$bits>strlen($packed)*8))) throw new OpenException('invalid_request','IP 白名单无效');}
         $expires=(int)($params['expires_at']??0);if($expires>0 && $expires<=time()) throw new OpenException('invalid_request','有效期必须晚于当前时间');
 

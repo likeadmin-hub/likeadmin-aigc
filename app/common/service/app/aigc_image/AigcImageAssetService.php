@@ -23,7 +23,7 @@ class AigcImageAssetService
     }
 
     /** SVG is an explicit output format and must pass the static-image sanitizer before storage. */
-    public static function persistGeneratedSvg(string $url, int $tenantId, int $userId = 0): array
+    public static function persistGeneratedSvg(string $url, int $tenantId, int $userId = 0, ?array $storageConfig = null): array
     {
         if (str_starts_with($url, 'data:')) {
             if (strlen($url) > 6990600 || !preg_match('~^data:image/svg\+xml;base64,([a-zA-Z0-9+/=]+)$~D', $url, $parts)) {
@@ -35,7 +35,7 @@ class AigcImageAssetService
             $bytes = \app\common\service\open_platform\OpenSafeHttp::get($url, 5 * 1024 * 1024)['body'];
         }
         $clean = \app\common\service\storage\SvgSanitizer::sanitize($bytes);
-        return self::persistBinary($clean, $tenantId, $userId, 'svg', verifiedSvg: true);
+        return self::persistBinary($clean, $tenantId, $userId, 'svg', storageConfig: $storageConfig, verifiedSvg: true);
     }
 
     /** Byte measurement only: never uploads, rewrites a URL or creates a file row. */
@@ -96,7 +96,7 @@ class AigcImageAssetService
         $size = $verifiedSize ?? (@getimagesize($tmpPath) ?: []);
         try {
             $stored = $resultAssetId > 0
-                ? \app\common\service\ai\AiTaskManagedFileService::persist($tmpPath, $resultAssetId, $tenantId, $userId, $storageConfig ?? StorageConfigService::getEffectiveConfig($tenantId), ['width' => (int)($size[0] ?? 0), 'height' => (int)($size[1] ?? 0)])
+                ? \app\common\service\ai\AiTaskManagedFileService::persist($tmpPath, $resultAssetId, $tenantId, $userId, $storageConfig ?? \app\common\service\ai\AiTaskResultStorageService::resolveStorageConfig($tenantId), ['width' => (int)($size[0] ?? 0), 'height' => (int)($size[1] ?? 0)])
                 : self::uploadLocalFile($tmpPath, $tenantId, $userId,$storageConfig);
         } finally {
             @unlink($tmpPath);
@@ -124,7 +124,7 @@ class AigcImageAssetService
 
     private static function uploadLocalFile(string $filePath, int $tenantId, int $userId, ?array $storageConfig = null): array
     {
-        $config = $storageConfig??StorageConfigService::getEffectiveConfig($tenantId);
+        $config = $storageConfig ?? \app\common\service\ai\AiTaskResultStorageService::resolveStorageConfig($tenantId);
         $saveDir = 'uploads/aigc_image/' . date('Ymd');
         $driver = new StorageDriver($config);
         $driver->setUploadFileByReal($filePath);

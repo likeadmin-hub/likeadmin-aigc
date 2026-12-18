@@ -4,6 +4,35 @@ namespace app\common\service\open_platform;
 /** Pure protocol/security rules; no DB or request globals. */
 final class OpenPolicy
 {
+    /** Open Platform currently exposes Model APIs only; Tool and App APIs remain closed. */
+    public const MODEL_API_ONLY = true;
+    public const HIDDEN_TOOL_DOC_SLUGS = ['open-platform-image-tools', 'open-platform-music-tools'];
+
+    public static function isToolOrAppPath(string $path): bool
+    {
+        return $path === '/api/v1/tools'
+            || str_starts_with($path, '/api/v1/tools/')
+            || $path === '/api/v1/apps'
+            || str_starts_with($path, '/api/v1/apps/');
+    }
+
+    public static function isRestrictedContract(array $row, ?array $modelProductIds = null): bool
+    {
+        if (!self::MODEL_API_ONLY) return false;
+        if (($row['kind'] ?? '') === 'tool') return true;
+        if (self::isToolOrAppPath((string)($row['path'] ?? ''))) return true;
+        $productId = (int)($row['product_id'] ?? 0);
+        if ($modelProductIds !== null && ($row['kind'] ?? '') === 'market' && $productId > 0 && !isset($modelProductIds[$productId])) {
+            return true;
+        }
+        return false;
+    }
+
+    public static function isHiddenDocumentSlug(string $slug): bool
+    {
+        return self::MODEL_API_ONLY && in_array($slug, self::HIDDEN_TOOL_DOC_SLUGS, true);
+    }
+
     public static function matches(string $template, string $path): ?array
     {
         $names = [];

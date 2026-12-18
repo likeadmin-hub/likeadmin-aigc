@@ -148,7 +148,7 @@ class RefundLogic extends BaseLogic
     /** A provider-confirmed refund and its commission reversal commit together. */
     public static function markSuccess(int $logId, int $recordId, array $metadata = []): void
     {
-        \think\facade\Db::transaction(function () use ($logId, $recordId, $metadata) {
+        $notified = \think\facade\Db::transaction(function () use ($logId, $recordId, $metadata) {
             $record = RefundRecord::where('id', $recordId)->lock(true)->findOrEmpty();
             if ($record->isEmpty()) {
                 throw new \RuntimeException('退款记录不存在');
@@ -173,7 +173,22 @@ class RefundLogic extends BaseLogic
                 $fields['refund_msg'] = $metadata['refund_msg'];
             }
             RefundLog::update($fields, ['id' => $logId]);
+            return [
+                'tenant_id' => (int)($record['tenant_id'] ?? 0),
+                'user_id' => (int)($record['user_id'] ?? 0),
+                'order_sn' => (string)($record['order_sn'] ?? $record['sn'] ?? $recordId),
+                'refund_amount' => (float)($record['refund_amount'] ?? 0),
+            ];
         });
+        if (is_array($notified ?? null)) {
+            \app\common\service\wechat\MnpSubscribeEventHook::onRefundResult(
+                $notified['tenant_id'],
+                $notified['user_id'],
+                $notified['order_sn'],
+                $notified['refund_amount'],
+                true
+            );
+        }
     }
 
 
@@ -197,6 +212,17 @@ class RefundLogic extends BaseLogic
             'refund_status' => RefundEnum::REFUND_ERROR,
             'refund_msg' => $msg,
         ], ['id' => $refundRecordId]);
+        $record = RefundRecord::where('id', $refundRecordId)->findOrEmpty();
+        if (!$record->isEmpty()) {
+            \app\common\service\wechat\MnpSubscribeEventHook::onRefundResult(
+                (int)($record['tenant_id'] ?? 0),
+                (int)($record['user_id'] ?? 0),
+                (string)($record['order_sn'] ?? $record['sn'] ?? $refundRecordId),
+                (float)($record['refund_amount'] ?? 0),
+                false,
+                (string)$msg
+            );
+        }
     }
 
 

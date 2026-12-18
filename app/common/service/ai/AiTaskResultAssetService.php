@@ -120,7 +120,7 @@ class AiTaskResultAssetService
         }
         $tenantId = (int)$asset['tenant_id'];
         $userId = (int)$asset['user_id'];
-        $storageConfig = self::shortDramaStorageConfig($asset, $tenantId) ?? \app\common\service\storage\StorageConfigService::getEffectiveConfig($tenantId);
+        $storageConfig = self::shortDramaStorageConfig($asset, $tenantId) ?? AiTaskResultStorageService::resolveStorageConfig($tenantId);
         try {
             $stored = AiTaskManagedFileService::recover($asset, $storageConfig) ?? match ((string)$asset['asset_type']) {
                 'image' => AigcImageAssetService::persistGeneratedImage($url, $tenantId, $userId, true,0,$storageConfig,$assetId),

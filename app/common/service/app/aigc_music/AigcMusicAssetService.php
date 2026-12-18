@@ -340,8 +340,9 @@ class AigcMusicAssetService
         file_put_contents($tmpPath, $content);
         $duration = MediaDurationService::detect($tmpPath);
         try {
-            if ($resultAssetId > 0) return \app\common\service\ai\AiTaskManagedFileService::persist($tmpPath, $resultAssetId, $tenantId, $userId, $storageConfig ?: StorageConfigService::getEffectiveConfig($tenantId), ['duration' => $duration, 'mime_type' => $mime ?: self::mimeByExt($ext)]);
-            $stored = self::uploadLocalGeneratedFile($tmpPath, $tenantId, $userId, $storageConfig ?: StorageConfigService::getEffectiveConfig($tenantId));
+            $resolvedConfig = $storageConfig ?: \app\common\service\ai\AiTaskResultStorageService::resolveStorageConfig($tenantId);
+            if ($resultAssetId > 0) return \app\common\service\ai\AiTaskManagedFileService::persist($tmpPath, $resultAssetId, $tenantId, $userId, $resolvedConfig, ['duration' => $duration, 'mime_type' => $mime ?: self::mimeByExt($ext)]);
+            $stored = self::uploadLocalGeneratedFile($tmpPath, $tenantId, $userId, $resolvedConfig);
         } finally {
             @unlink($tmpPath);
         }

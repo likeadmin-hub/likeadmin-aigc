@@ -133,8 +133,10 @@ final class WorkspaceMediaPickerService
 
     private static function uploads(): array
     {
-        return ['table'=>'tenant_file', 'owner'=>'source_id', 'type'=>"CASE WHEN r.type=10 THEN 'image' ELSE 'video' END",
-            'name'=>'r.name', 'uri'=>'r.uri', 'where'=>"r.source=".FileEnum::SOURCE_USER." AND r.upload_origin='local' AND (r.type IN (10,20) OR (r.type=30 AND LOWER(r.uri) LIKE '%.webm'))"];
+        $ext = "LOWER(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(r.uri, '?', 1), '#', 1), '.', -1))";
+        $audio = "(r.type=30 AND {$ext} IN ('mp3','wav','ogg','flac','aac','m4a','opus'))";
+        return ['table'=>'tenant_file', 'owner'=>'source_id', 'type'=>"CASE WHEN r.type=10 THEN 'image' WHEN {$audio} THEN 'audio' ELSE 'video' END",
+            'name'=>'r.name', 'uri'=>'r.uri', 'where'=>"r.source=".FileEnum::SOURCE_USER." AND r.upload_origin='local' AND (r.type IN (10,20) OR (r.type=30 AND {$ext}='webm') OR {$audio})"];
     }
 
     private static function assets(int $tenant, int $user, array $types): array

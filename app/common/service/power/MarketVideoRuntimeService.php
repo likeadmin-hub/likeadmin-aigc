@@ -943,36 +943,43 @@ class MarketVideoRuntimeService
         $frozen=\app\common\service\open_platform\OpenVideoPricing::market($tenantId,$selection);
         if($frozen!==null){self::assertSkuMatchesSelection($frozen,$selection);return $frozen;}
         $skuId = self::intSelection($selection, ['market_sku_id', 'sku_id']);
+        $requestedProductId = self::productId($selection);
         $resourceType = self::resourceType($selection);
         if ($skuId > 0) {
             $sku = MarketCatalogReadScope::remember('video_sku:' . $skuId, static fn(): array => PowerMarketSku::where(['id' => $skuId, 'status' => 1, 'sale_status' => 1])->find()?->toArray() ?? []);
-            if ($sku === []) throw new Exception('所选视频规格已下架');
-            $product = self::catalogProduct((int)$sku['product_id']);
-            if ($product === [] || !self::productAllowed($product, $resourceType, $appCode)) throw new Exception('所选视频商品已下架');
-            $market = self::marketRow($tenantId, $product, $sku);
-            try {
-                self::assertSkuMatchesSelection($market, $selection);
-            } catch (Exception $e) {
-                // The UI can keep a stale SKU while resolution, duration, or
-                // reference input mode changes. Resolve inside the same product
-                // so price and provider payload follow the current selection.
-                if (!in_array($e->getMessage(), [
-                    '所选市场 SKU 不支持当前分辨率',
-                    '所选市场 SKU 不支持当前输入模式',
-                    'selected market SKU does not support current aspect ratio',
-                    'market sku does not support current input mode',
-                    '所选市场 SKU 不支持当前时长',
-                    '所选市场 SKU 不支持当前生成档位',
-                ], true)) {
-                    throw $e;
+            // If the caller explicitly selected a product (e.g. switched models in the
+            // canvas UI), never let a stale SKU from another product hijack resolution.
+            if ($requestedProductId > 0 && ($sku === [] || (int)$sku['product_id'] !== $requestedProductId)) {
+                $selection = self::withoutSku($selection);
+            } else {
+                if ($sku === []) throw new Exception('所选视频规格已下架');
+                $product = self::catalogProduct((int)$sku['product_id']);
+                if ($product === [] || !self::productAllowed($product, $resourceType, $appCode)) throw new Exception('所选视频商品已下架');
+                $market = self::marketRow($tenantId, $product, $sku);
+                try {
+                    self::assertSkuMatchesSelection($market, $selection);
+                } catch (Exception $e) {
+                    // The UI can keep a stale SKU while resolution, duration, or
+                    // reference input mode changes. Resolve inside the same product
+                    // so price and provider payload follow the current selection.
+                    if (!in_array($e->getMessage(), [
+                        '所选市场 SKU 不支持当前分辨率',
+                        '所选市场 SKU 不支持当前输入模式',
+                        'selected market SKU does not support current aspect ratio',
+                        'market sku does not support current input mode',
+                        '所选市场 SKU 不支持当前时长',
+                        '所选市场 SKU 不支持当前生成档位',
+                    ], true)) {
+                        throw $e;
+                    }
+                    $fallback = self::resolveProduct($tenantId, $product, self::withoutSku($selection));
+                    self::assertSkuMatchesSelection($fallback, $selection);
+                    return $fallback;
                 }
-                $fallback = self::resolveProduct($tenantId, $product, self::withoutSku($selection));
-                self::assertSkuMatchesSelection($fallback, $selection);
-                return $fallback;
+                return $market;
             }
-            return $market;
         }
-        $productId = self::productId($selection); if ($productId <= 0) throw new Exception('请选择算力市场视频模型');
+        $productId = $requestedProductId; if ($productId <= 0) throw new Exception('请选择算力市场视频模型');
         $product = self::catalogProduct($productId);
         if ($product === [] || !self::productAllowed($product, $resourceType, $appCode)) throw new Exception('所选视频商品已下架');
         return self::resolveProduct($tenantId, $product, $selection);
@@ -3999,7 +4006,7 @@ class MarketVideoRuntimeService
                     ];
                     continue;
                 }
-                $stored = AigcVideoAssetService::persistGeneratedVideo($url, $tenantId, $userId);
+                $stored = AigcVideoAssetService::persistGeneratedVideo($url, $tenantId, $userId, AiTaskResultStorageService::resolveStorageConfig($tenantId));
                 $rows[] = [
                     'video_uri' => (string)$stored['uri'],
                     'width' => (int)($stored['width'] ?? 0),

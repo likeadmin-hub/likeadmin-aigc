@@ -1,1 +1,1 @@
-<creation-workspace wx:if="{{a}}" u-i="e9e31540-0" bind:__l="__l" u-p="{{a}}"/>
+<generation-editor wx:if="{{a}}" u-i="77c4c60a-0" bind:__l="__l" u-p="{{a}}"/>

@@ -1,1 +1,1 @@
-{"component":true,"usingComponents":{"creation-workspace":"../../../../creation/pages/CreationWorkspace"},"componentPlaceholder":{"creation-workspace":"view"}}
+{"component":true,"usingComponents":{"generation-editor":"./GenerationEditor"}}

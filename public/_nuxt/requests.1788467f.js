@@ -1,0 +1,1 @@
+import{_ as t}from"./pc-settings-entry.vue.9d0c6028.js";import{d as n,b as o,q as s}from"./entry.d0f73c43.js";const p=n({__name:"requests",setup(r){return(_,c)=>{const e=t;return o(),s(e)}}});export{p as default};

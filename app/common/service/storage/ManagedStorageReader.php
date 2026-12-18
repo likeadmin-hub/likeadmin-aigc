@@ -55,7 +55,7 @@ final class ManagedStorageReader
             return BuiltinMediaSource::read($asset, $maxBytes);
         }
         $scope=(string)($receipt['storage_scope']??'');$engine=(string)($receipt['storage_engine']??'');$key=(string)($receipt['uri']??'');
-        if(!in_array($scope,['tenant','platform'],true)||!in_array($engine,['aliyun','qcloud','qiniu'],true)
+        if(!StorageConfigService::isValidScope($scope)||!in_array($engine,['aliyun','qcloud','qiniu'],true)
             ||!self::validKey($key)
             ||$maxBytes<=0||$maxBytes>268435456)throw new RuntimeException('托管素材身份无效');
         if($scope==='platform'&&($public=\app\common\service\app\SharedInspirationMedia::url($key,$engine,(string)($receipt['storage_domain']??'')))){
@@ -134,7 +134,7 @@ final class ManagedStorageReader
     /** Only the exact native COS URL of an authorized object may skip URL admission DNS checks. */
     public static function isNativeCosUrl(array $receipt, int $tenant, string $url): bool
     {
-        if (($receipt['storage_engine'] ?? '') !== 'qcloud' || !in_array($receipt['storage_scope'] ?? '', ['tenant', 'platform'], true)
+        if (($receipt['storage_engine'] ?? '') !== 'qcloud' || !StorageConfigService::isValidScope((string)($receipt['storage_scope'] ?? ''))
             || !self::validKey((string)($receipt['uri'] ?? ''))) {
             return false;
         }

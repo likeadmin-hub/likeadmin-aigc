@@ -122,6 +122,7 @@ class AiTaskOperationService
             match ((string)$item['action']) {
                 self::ACTION_QUERY, self::ACTION_RETRY_QUERY, self::ACTION_COMPLETE_BY_QUERY => self::queueQuery($target, (string)$item['action']),
                 self::ACTION_RECOVER => self::recover($target),
+                self::ACTION_FAIL => self::failUnacceptedImage($target),
                 self::ACTION_RETRY_TRANSFER => self::retryTransfer($target),
                 self::ACTION_DELETE => self::deleteTaskDomain($target, $item),
                 default => throw new \RuntimeException('当前应用不支持安全的失败/取消操作'),
@@ -221,7 +222,49 @@ class AiTaskOperationService
             $count = AiTaskResultAsset::where('consumption_id', (int)$target['consumption_id'])->whereIn('transfer_status', ['retrying', 'failed'])->count();
             return $count > 0 ? ['allowed' => true, 'reason' => ''] : ['allowed' => false, 'reason' => '没有可重试的转存资源'];
         }
+        if ($action === self::ACTION_FAIL) {
+            return self::unacceptedImageDecision($target);
+        }
         return ['allowed' => false, 'reason' => '当前应用未提供安全的上游取消能力'];
+    }
+
+    /** Minimum age before an operator may declare an ambiguous image submit as never accepted. */
+    public const UNACCEPTED_CONFIRM_AFTER = 1800;
+
+    /**
+     * An ambiguous AIGC image submit (no supplier task ID and no receipt) holds
+     * its reservation forever. Only an operator who has checked the supplier
+     * console may release it, and only after the submit window has long passed.
+     */
+    private static function unacceptedImageDecision(array $target): array
+    {
+        if ((string)$target['app_code'] !== 'aigc_image' || (string)$target['business_table'] !== 'aigc_image_task') {
+            return ['allowed' => false, 'reason' => '当前应用未提供安全的上游取消能力'];
+        }
+        $c = AiConsumptionLog::findOrEmpty((int)$target['consumption_id']);
+        if ($c->isEmpty() || (string)$c['provider'] !== 'power_market' || (string)$c['protocol'] !== 'image_generate') {
+            return ['allowed' => false, 'reason' => '仅支持算力市场生图任务'];
+        }
+        if (!in_array((string)$c['run_status'], ['pending_confirmation', 'submitting'], true)
+            || !in_array((string)$c['billing_status'], ['reserved', 'pending_usage'], true)) {
+            return ['allowed' => false, 'reason' => '仅“待确认”且未结算的任务可确认未受理'];
+        }
+        $summary = is_array($c['response_summary']) ? $c['response_summary'] : (json_decode((string)$c['response_summary'], true) ?: []);
+        if (trim((string)$c['upstream_task_id']) !== '' || trim((string)$c['upstream_request_id']) !== ''
+            || !empty($summary['images']) || !empty($summary['pixel_meter_receipt']) || !empty($summary['token_meter_receipt'])) {
+            return ['allowed' => false, 'reason' => '上游已返回任务号或回执，请使用查询核对，不能退款'];
+        }
+        $updatedAt = (int)Db::name('ai_consumption_log')->where('id', (int)$c['id'])->value('update_time');
+        if (time() - $updatedAt < self::UNACCEPTED_CONFIRM_AFTER) {
+            return ['allowed' => false, 'reason' => '提交不足 30 分钟，请稍后核对上游后再确认'];
+        }
+        return ['allowed' => true, 'reason' => ''];
+    }
+
+    private static function failUnacceptedImage(array $target): void
+    {
+        \app\common\service\power\MarketImageModelRuntimeService::fail((int)$target['consumption_id'], '管理员核对上游未受理，已退回预占算力', 'admin_confirmed_unaccepted');
+        \app\common\service\app\aigc_image\AigcImageService::syncMarketTaskResult((int)$target['tenant_id'], (int)$target['business_id']);
     }
 
     private static function queueQuery(array $target, string $action): void
@@ -388,7 +431,8 @@ class AiTaskOperationService
     {
         return match ($action) {
             self::ACTION_DELETE => '已完成删除与回执记录', self::ACTION_RETRY_TRANSFER => '已唤醒转存重试队列',
-            self::ACTION_RECOVER => '已执行补偿恢复查询', default => '已唤醒上游查询队列',
+            self::ACTION_RECOVER => '已执行补偿恢复查询', self::ACTION_FAIL => '已确认上游未受理并退回预占算力',
+            default => '已唤醒上游查询队列',
         };
     }
 }

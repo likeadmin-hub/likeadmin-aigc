@@ -1,0 +1,1 @@
+import{d as a,ay as t,a as e,c as o}from"./index-db9fd28c.js";const s=a({__name:"empty-content",props:{decorationTabSlot:{type:Number,default:void 0}},setup:a=>(t(),(a,t)=>(e(),o("div")))});export{s as _};

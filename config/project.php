@@ -1,7 +1,7 @@
 <?php
 return [
     // 系统版本号
-    'version' => '1.0.464',
+    'version' => '1.0.465',
     // 由发布代码声明，清理 runtime 时不会丢失。
     'deployment_mode' => 'canonical',
     'project_name' => 'Likeadmin-SaaS版',
@@ -152,6 +152,8 @@ return [
     'recharge' => [
         // 积分单位名称
         'point_unit' => '算力',
+        // 点数不足处理：confirm-提示确认 redirect-强制跳转
+        'insufficient_points_action' => 'confirm',
     ],
 
     // 后台装修

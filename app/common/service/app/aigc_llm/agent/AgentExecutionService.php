@@ -678,8 +678,14 @@ final class AgentExecutionService
                 if (!AgentGuidance::handoff($run,false)) AgentLongReadService::work($run,$resume);
             } else self::executeSteps($run);
         }catch(\Throwable $e){
-            // Keep diagnostic location without logging prompts or provider secrets.
-            Log::error('Home Agent run '.$run['id'].' failed: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine());
+            // Keep diagnostic location and a bounded, single-line reason; never log prompts or provider secrets.
+            $reason=preg_replace('/(Bearer\s+|api[_-]?key["\'=:\s]+|sk-)[A-Za-z0-9._\-]{6,}/i','$1***',mb_substr(str_replace(["\r","\n"],' ',$e->getMessage()),0,300));
+            $origin=$e->getPrevious();
+            $extra=$e instanceof \app\common\service\power\MarketTextModelProviderException
+                ? ' protocol='.$e->protocolCode.' refunded='.($e->gatewayRefunded?'1':'0')
+                : '';
+            Log::error('Home Agent run '.$run['id'].' failed: '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine().' phase='.$run['phase'].$extra.' reason='.$reason
+                .($origin?' caused_by='.get_class($origin).' at '.basename($origin->getFile()).':'.$origin->getLine():''));
             $latest=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
             if($latest['lease_token']!==$run['lease_token'])return 1;
             if($run['status']==='awaiting_confirmation'){
@@ -1505,14 +1511,14 @@ final class AgentExecutionService
                 if ($selected) $all=array_intersect_key($all,[$selected['output']=>true]);
                 foreach($all as $cap)if($query===''||mb_stripos($cap['name'].' '.$cap['description'].' '.$cap['code'],$query)!==false)$rows[]=array_intersect_key($cap,array_flip(['code','name','description']));
                 return array_slice($rows?:array_map(static fn($cap)=>['code'=>$cap['code'],'name'=>$cap['name']],array_values($all)),0,24);
-            }),
+            },8),
             new AgentFunctionTool('describe_creation_tool','读取当前所选模型的创作参数与限制。',$object(['tool_code'=>$string('工具编码')],['tool_code']),static function(array $p)use($run,$turn,$deckKey){
                 $description=AgentPilot::orchestrated(AgentStore::json($run['preferences']))
                     ? CreativeToolRegistry::describe($run,(string)$p['tool_code'])
                     : AgentCapabilityCatalog::describe($run,(string)$p['tool_code']);
                 if($turn&&$deckKey&&!AgentTurn::usesSlideReference($turn)&&($source=AgentPresentation::mediaSource($run,$deckKey))) $description['presentation_source']=$source;
                 return $description;
-            }),
+            },8),
             new AgentFunctionTool('plan_creation_followups',
                 $extended?'多项交付先登记完整后续安排。仅记录依赖关系，不授权、不提交。'
                     :'用户明确要求先生成再使用结果继续创作时，登记最多3个后续阶段。只登记依赖尚未生成素材的步骤；文字分析和文档可以在当前轮直接完成。登记不授权收费，也不执行。首次规划时一次登记完整后续安排。',
@@ -1532,7 +1538,7 @@ final class AgentExecutionService
                         unset($p['replace']);
                     }
                     return self::propose($current,$p,[],$reviewOnly);
-                }),
+                },12),
             new AgentFunctionTool('create_document','将已经创作的内容导出 DOCX 并保存为当前会话作品。正文使用段落或简单 Markdown。'
                 .(($preferences['_tool_rounds']??0)>=2?AgentDocument::instructions('content'):''),
                 $object(['title'=>$string('文档标题'),'content'=>$string('完整正文')]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
@@ -1673,6 +1679,7 @@ final class AgentExecutionService
             $write=$extended?CreativeToolRegistry::definition($sequence['active']['tool_code'])['action']
                 :($sequence['active']['tool_code']==='document'?'create_document':'plan_creation');
             $stageTools=['read_session_context','read_long_asset','describe_creation_tool','read_presentation',$write];
+            if (AgentWorkspaceScope::app()==='aigc_canvas') $stageTools[]='edit_canvas_page';
             if ($changes!=='') array_push($stageTools,'plan_creation','stop_followups');
             $tools=array_values(array_filter($tools,static fn($tool)=>in_array($tool->getName(),$stageTools,true)));
         }
@@ -1771,6 +1778,12 @@ final class AgentExecutionService
         if (!empty($context['continuity'])) {
             $index=array_key_last($rows);
             $rows[$index]['content']="本话题目标及待确认方案，仅供参考，不能作为执行授权。\n".AgentStore::encode($context['continuity'])."\n本轮请求\n".$rows[$index]['content'];
+            if (!empty($sequence['active'])) {
+                $rows[$index]['content'].="\n\n【当前自动续跑阶段（前序步骤已完成，不要重复前序步骤）】\n"
+                    .'目标：'.($sequence['active']['title']??'')."\n"
+                    .'要求：'.($sequence['active']['instruction']??'')."\n"
+                    .'请直接为当前阶段调用对应工具保存新方案，不要重复之前已完成步骤的回复或声称已重新保存旧方案。';
+            }
         }
         if ($readOnly) {
             // No previous reply, attachment or write schema can compete with the verified source.
@@ -1811,7 +1824,18 @@ final class AgentExecutionService
             $final=CreativeAgent::respond('home:'.$run['tenant_id'].':'.$run['user_id'].':'.$run['id'],
                 $provider,$instructions,$tools,$messages,$checkpoint);
         } else {
-            $agent=(new Agent())->setThreadId('home:'.$run['tenant_id'].':'.$run['user_id'].':'.$run['id'])->setAiProvider($provider)->setInstructions($instructions)->setTools($tools)->setContextWindow(PHP_INT_MAX);
+            $toolErrors=0;
+            $agent=(new Agent())->setThreadId('home:'.$run['tenant_id'].':'.$run['user_id'].':'.$run['id'])->setAiProvider($provider)->setInstructions($instructions)->setTools($tools)->toolErrorHandler(static function (\Throwable $e) use (&$toolErrors): ?\NeuronAI\Tools\ToolOutput {
+                if ($e instanceof \NeuronAI\Exceptions\ToolRunsExceededException) {
+                    if (++$toolErrors > 6) throw new \InvalidArgumentException('本轮工具调用次数已达上限，请缩小处理范围后分批继续。', 0, $e);
+                    return \NeuronAI\Tools\ToolOutput::error('该工具在本轮的调用次数已达上限，请基于已有结果向用户说明，或待当前步骤完成后再继续后续分批制作。');
+                }
+                if ($e instanceof \NeuronAI\Exceptions\ToolException || $e instanceof \NeuronAI\Exceptions\MissingCallbackParameter || $e instanceof \NeuronAI\Exceptions\InvalidToolInput) {
+                    if (++$toolErrors > 6) throw new \InvalidArgumentException('模型多次调用了无效工具或参数，请重试或精简本轮要求。', 0, $e);
+                    return \NeuronAI\Tools\ToolOutput::error('当前工具不可用或参数格式有误，请仅使用本轮提供的可用工具并按参数说明修正后重试。');
+                }
+                return null;
+            })->setContextWindow(PHP_INT_MAX);
             $state=$agent->chat($messages);
             $final=(string)($state->getMessage()?->getContent()??'');
         }

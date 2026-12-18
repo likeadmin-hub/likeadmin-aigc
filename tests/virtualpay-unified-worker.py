@@ -22,6 +22,7 @@ r=Path(sys.argv[1]).parent/'runtime';cmd=sys.argv[2]
 if cmd=='ai:task-worker' and '--ppt-live' in sys.argv: cmd+='/ppt-live'+os.environ['PPT_LIVE_SLOT']
 if cmd=='product-video:worker' and '--replication' in sys.argv:cmd+='/replication'
 with (r/'started').open('a') as f:f.write(f'{os.getpid()} {cmd}\\n')
+if cmd=='power-market:price-sync':sys.exit(0)
 if cmd=='virtualpay:maintain':
  if not (r/'failed_once').exists():(r/'failed_once').touch();sys.exit(7)
  (r/'active').write_text(str(os.getpid()))
@@ -43,8 +44,9 @@ while True:
  expected={'ai:task-worker','ai:task-worker/ppt-live1','ai:task-worker/ppt-live2','short-drama:episode-worker','short-drama:planning-worker','short-drama:canvas-agent-worker','decoration:agent-worker','brand:worker','home-agent:worker','product-video:worker','product-video:worker/replication','depth-replication:worker','product-detail:worker','copywriting:worker'}
  try:
   until(lambda:(site/'runtime/active').exists(),'unified entry did not recover virtual maintenance after a failed iteration')
-  rows=entries();ai=[r for r in rows if not r.endswith('virtualpay:maintain')]
+  rows=entries();ai=[r for r in rows if not r.endswith(('virtualpay:maintain','power-market:price-sync'))]
   assert {r.split()[1] for r in ai}==expected and len(ai)==len(expected),'existing workers restarted or omitted'
+  assert any(r.endswith('power-market:price-sync') for r in rows),'unified entry did not start price sync maintenance'
   assert len([r for r in rows if r.endswith('virtualpay:maintain')])==2,'failed iteration did not retry once'
   time.sleep(.25);assert entries()==rows,'maintenance iterations overlapped'
   if '--ppt-reload' in sys.argv:

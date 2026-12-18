@@ -44,6 +44,14 @@ class Crontab extends Command
             try { (new \app\common\service\update\ComposerRuntimeUpdateService($GLOBALS['AIGC_RUNTIME_SITE_ROOT']))->scheduleRuntimeCleanup(); }
             catch (\Throwable $e) { /* Optional maintenance cannot prevent scheduled work. */ }
         }
+        try {
+            if ((int)date('i') === 0) {
+                \app\common\service\wechat\MnpSubscribeService::scanMemberExpiring();
+            }
+            \app\common\service\wechat\MnpSubscribeService::dispatchPending(50);
+        } catch (\Throwable $e) {
+            // Subscribe message delivery must never block scheduled jobs.
+        }
         $lists = CrontabModel::where('status', CrontabEnum::START)->select()->toArray();
         if (empty($lists)) {
             return false;

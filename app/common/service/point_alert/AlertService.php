@@ -95,6 +95,16 @@ final class AlertService
             catch(\Throwable $e){$result=['status'=>'unknown','result'=>'发送结果待确认，请检查通道记录'];}
             $status=in_array($result['status']??'',['success','failed','unknown','skipped'],true)?$result['status']:'unknown';
             AlertStore::table('delivery')->where(['id'=>$id,'status'=>'sending'])->update(['status'=>$status,'result'=>mb_substr((string)($result['result']??''),0,255),'update_time'=>time()]);
+            if ((int)($claim['round']['user_id'] ?? 0) > 0 && ($claim['delivery']['channel'] ?? '') === 'in_app') {
+                \app\common\service\wechat\MnpSubscribeEventHook::onQuotaLowAlert(
+                    (int)$claim['round']['tenant_id'],
+                    (int)$claim['round']['user_id'],
+                    (string)$claim['round']['id'],
+                    (float)($claim['round']['balance'] ?? 0),
+                    (float)($claim['round']['threshold'] ?? 0),
+                    (string)($claim['settings']['unit'] ?? '算力')
+                );
+            }
             self::finishRound((int)$claim['round']['id']);$count++;
         }
         // Also finalize rounds whose sole in-flight channel expired to unknown.

@@ -1,0 +1,1 @@
+import{_ as t}from"./pc-settings-entry.vue.9d0c6028.js";import{d as e,b as o,q as _}from"./entry.d0f73c43.js";const p=e({__name:"billing",setup(c){return(r,s)=>{const n=t;return o(),_(n)}}});export{p as default};

@@ -10,10 +10,12 @@ class StorageSettingService
     public static function set(string $scope, ?int $tenantId, string $name, mixed $value): void
     {
         $payload = is_array($value) ? json_encode($value, JSON_UNESCAPED_UNICODE) : $value;
-        $query = ['type' => 'storage', 'name' => $name];
-        $data = ['type' => 'storage', 'name' => $name, 'value' => $payload];
-        $model = $scope === 'tenant' ? new TenantConfig() : new Config();
-        if ($scope === 'tenant') {
+        $isTenantScope = $scope === StorageConfigService::SCOPE_TENANT || $scope === StorageConfigService::SCOPE_TENANT_TRANSFER;
+        $type = $scope === StorageConfigService::SCOPE_TENANT_TRANSFER ? 'storage_transfer' : 'storage';
+        $query = ['type' => $type, 'name' => $name];
+        $data = ['type' => $type, 'name' => $name, 'value' => $payload];
+        $model = $isTenantScope ? new TenantConfig() : new Config();
+        if ($isTenantScope) {
             $query['tenant_id'] = $tenantId;
             $data['tenant_id'] = $tenantId;
         }

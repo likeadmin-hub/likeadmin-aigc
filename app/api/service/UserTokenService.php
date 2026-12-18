@@ -101,4 +101,27 @@ class UserTokenService
         UserSession::where('token', $token)->update(['expire_time' => time()]);
         return (new UserTokenCache())->deleteUserInfo($token);
     }
+
+    public static function expireAllUserTokens(int $tenantId, int $userId): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        $where = ['user_id' => $userId];
+        if ($tenantId > 0) {
+            $where['tenant_id'] = $tenantId;
+        }
+        $tokens = UserSession::where($where)->column('token');
+        UserSession::where($where)->update([
+            'expire_time' => time(),
+            'update_time' => time(),
+        ]);
+        $cache = new UserTokenCache();
+        foreach ($tokens as $token) {
+            $token = trim((string)$token);
+            if ($token !== '') {
+                $cache->deleteUserInfo($token);
+            }
+        }
+    }
 }

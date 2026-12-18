@@ -636,7 +636,7 @@ class AigcBackgroundRemovalService
     private static function resultImageSource(array $result): string
     {
         $uri=trim((string)($result['image_uri']??''));
-        if (($result['storage_engine']??'')==='local' && in_array($result['storage_scope']??'', ['platform','tenant'],true)
+        if (($result['storage_engine']??'')==='local' && \app\common\service\storage\StorageConfigService::isValidScope((string)($result['storage_scope']??''))
             && $uri!=='' && !preg_match('~^[a-z][a-z0-9+.-]*:|[\\x00-\\x1f\\x7f?#]~i',$uri)) return ltrim($uri,'/');
         $url=(string)($result['image_url']??$result['url']??'');
         return $url!=='' || $uri==='' ? $url : FileService::getFileUrlByStorage($uri,

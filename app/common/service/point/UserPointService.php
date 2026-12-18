@@ -155,6 +155,38 @@ class UserPointService
         }
     }
 
+    /**
+     * 发放小程序激励视频广告观看奖励点数（按票据 sourceSn 幂等）。
+     */
+    public static function grantRewardAdPoints(int $tenantId, int $userId, float $points, string $sourceSn, string $remark = '观看激励广告奖励', array $extra = []): float
+    {
+        if ($points <= 0 || $sourceSn === '') {
+            throw new RuntimeException('奖励点数或来源无效');
+        }
+        $user = User::where(['tenant_id' => $tenantId, 'id' => $userId])->lock(true)->findOrEmpty();
+        if ($user->isEmpty()) {
+            throw new RuntimeException('用户不存在');
+        }
+        $exists = UserAccountLog::where([
+            'tenant_id' => $tenantId,
+            'user_id' => $userId,
+            'change_type' => AccountLogEnum::UM_INC_REWARD_AD,
+            'source_sn' => $sourceSn,
+        ])->findOrEmpty();
+        if (!$exists->isEmpty()) {
+            return (float)$user['user_money'];
+        }
+        $newBalance = round((float)$user['user_money'] + $points, 2);
+        $user->user_money = number_format($newBalance, 2, '.', '');
+        if (false === $user->save()) {
+            throw new RuntimeException('激励广告奖励入账失败');
+        }
+        if (false === AccountLogLogic::add($userId, AccountLogEnum::UM_INC_REWARD_AD, AccountLogEnum::INC, $points, $sourceSn, $remark, $extra)) {
+            throw new RuntimeException('激励广告奖励流水记录失败');
+        }
+        return $newBalance;
+    }
+
     private static function hasLog(int $userId, int $changeType, int $action, string $sourceSn, string $remark = ''): bool
     {
         if ($sourceSn === '') {

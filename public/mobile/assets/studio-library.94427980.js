@@ -1,0 +1,1 @@
+import{bG as t}from"./index-db9fd28c.js";import{m as r}from"./generation-task.d1c1badd.js";function a(a){return t.get({url:"/app.aigc_image.result/lists",data:a}).then(r)}function s(r,a,s){return t.get({url:"/workspace_asset/picker",data:{tab:"uploads",types:r,formats:a,cursor:s}},{retryCount:0})}export{a,s as g};

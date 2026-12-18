@@ -4,6 +4,7 @@ namespace app\api\controller\app\aigc_short_drama;
 
 use app\api\controller\BaseApiController;
 use app\common\service\app\aigc_short_drama\AigcShortDramaService;
+use app\common\service\app\aigc_short_drama\ShortDramaLocalScriptParseService;
 use app\common\service\app\aigc_short_drama\ShortDramaStoryDraft;
 use Exception;
 use Throwable;
@@ -67,6 +68,55 @@ class ScriptPlanController extends BaseApiController
         } catch (Throwable $e) {
             Log::error('AI short drama home script parse upload failed: ' . $e->getMessage());
             return $this->fail('剧本解析提交失败，请稍后重试');
+        }
+    }
+
+    /** Stream a single / chunk / merge LLM Q&A step for browser-extracted screenplay text. */
+    public function streamLocalParse()
+    {
+        @ignore_user_abort(true);
+        @set_time_limit(0);
+        @ini_set('zlib.output_compression', '0');
+        @ini_set('implicit_flush', '1');
+        while (ob_get_level() > 0) {
+            @ob_end_flush();
+        }
+        $this->prepareStreamResponse();
+        $this->emitStreamPing();
+
+        try {
+            ShortDramaLocalScriptParseService::streamStep(
+                (int)$this->request->tenantId,
+                $this->userId,
+                $this->streamParams(),
+                function (string $event, array $data) {
+                    $this->emitStreamEvent($event, $data);
+                }
+            );
+        } catch (Exception $e) {
+            Log::write('AI short drama local script stream failed: ' . $e->getMessage(), 'error');
+            $this->emitStreamEvent('error', ['message' => $e->getMessage()]);
+        } catch (Throwable $e) {
+            Log::write('AI short drama local script stream fatal: ' . $e->getMessage(), 'error');
+            $this->emitStreamEvent('error', ['message' => '剧本流式解析失败，请点击重试继续']);
+        }
+        exit;
+    }
+
+    /** Persist a browser-assembled screenplay plan directly into a ready story_outline_v2 task. */
+    public function commitLocalParse()
+    {
+        try {
+            return $this->success('剧本解析完成', AigcShortDramaService::commitLocalScriptParse(
+                (int)$this->request->tenantId,
+                $this->userId,
+                $this->streamParams()
+            ));
+        } catch (Exception $e) {
+            return $this->fail($e->getMessage());
+        } catch (Throwable $e) {
+            Log::error('AI short drama local script commit failed: ' . $e->getMessage());
+            return $this->fail('剧本保存失败，请稍后重试');
         }
     }
 

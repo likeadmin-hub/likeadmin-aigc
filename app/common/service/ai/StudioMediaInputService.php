@@ -344,7 +344,7 @@ final class StudioMediaInputService
         // A local legacy row can have no domain. Do not freeze a request-dependent
         // host into its identity: a queue worker has a different HTTP context.
         if ($storage['storage_domain'] === '' && $storage['storage_engine'] !== 'local') $storage['storage_domain'] = StorageConfigService::getStorageDomain($config);
-        if (!in_array($storage['storage_scope'], ['platform', 'tenant'], true) || !in_array($storage['storage_engine'], ['local', 'aliyun', 'qcloud', 'qiniu'], true)) throw new RuntimeException('素材存储配置无效');
+        if (!StorageConfigService::isValidScope($storage['storage_scope']) || !in_array($storage['storage_engine'], ['local', 'aliyun', 'qcloud', 'qiniu'], true)) throw new RuntimeException('素材存储配置无效');
         return $storage;
     }
 

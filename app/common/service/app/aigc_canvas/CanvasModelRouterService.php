@@ -201,22 +201,26 @@ class CanvasModelRouterService
     private static function resolveImageMarket(int $tenantId, array $params): array
     {
         $skuId = (int)($params['market_sku_id'] ?? $params['sku_id'] ?? $params['image_sku_id'] ?? 0);
+        $productId = self::marketProductId($params, 'market_image_model:');
         if ($skuId > 0) {
             $sku = PowerMarketSku::where(['id' => $skuId, 'status' => 1, 'sale_status' => 1])->findOrEmpty();
-            if ($sku->isEmpty()) {
-                throw new Exception('所选图片 SKU 已下架');
+            if ($productId > 0 && ($sku->isEmpty() || (int)$sku['product_id'] !== $productId)) {
+                unset($params['market_sku_id'], $params['sku_id'], $params['image_sku_id']);
+            } else {
+                if ($sku->isEmpty()) {
+                    throw new Exception('所选图片 SKU 已下架');
+                }
+                $product = PowerMarketProduct::where(['id' => (int)$sku['product_id'], 'status' => 1])->findOrEmpty();
+                if ($product->isEmpty() || (string)$product['resource_type'] !== PowerMarketService::TYPE_MODEL || (string)$product['model_type'] !== 'image') {
+                    throw new Exception('所选 SKU 不是可用的图片模型');
+                }
+                if (self::usesImageRuntimeSelection((string)$product['upstream_model_code'])) {
+                    return self::resolveImageProductSku($tenantId, $product->toArray(), ['market_sku_id' => $skuId] + $params);
+                }
+                return self::marketRow($tenantId, $product->toArray(), $sku->toArray());
             }
-            $product = PowerMarketProduct::where(['id' => (int)$sku['product_id'], 'status' => 1])->findOrEmpty();
-            if ($product->isEmpty() || (string)$product['resource_type'] !== PowerMarketService::TYPE_MODEL || (string)$product['model_type'] !== 'image') {
-                throw new Exception('所选 SKU 不是可用的图片模型');
-            }
-            if (self::usesImageRuntimeSelection((string)$product['upstream_model_code'])) {
-                return self::resolveImageProductSku($tenantId, $product->toArray(), ['market_sku_id' => $skuId] + $params);
-            }
-            return self::marketRow($tenantId, $product->toArray(), $sku->toArray());
         }
 
-        $productId = self::marketProductId($params, 'market_image_model:');
         if ($productId > 0) {
             $product = PowerMarketProduct::where(['id' => $productId, 'resource_type' => PowerMarketService::TYPE_MODEL, 'model_type' => 'image', 'status' => 1])->findOrEmpty();
             if ($product->isEmpty()) {

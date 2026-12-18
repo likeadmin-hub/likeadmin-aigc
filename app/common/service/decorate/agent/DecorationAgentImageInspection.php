@@ -111,7 +111,7 @@ final class DecorationAgentImageInspection
     private static function identity(array $asset): array
     {return [ltrim((string)($asset['image_uri']??''),'/'),$asset['storage_scope']??null,$asset['storage_engine']??null,$asset['storage_domain']??''];}
     private static function validIdentity(array $asset): bool
-    {return is_string($asset['image_uri']??null)&&preg_match('#^/?uploads/[a-zA-Z0-9_./-]+\.(?:png|jpe?g|webp)$#iD',$asset['image_uri'])===1&&!preg_match('#(?:^|/)\.\.?(/|$)#',$asset['image_uri'])&&in_array($asset['storage_scope']??'', ['tenant','platform'],true)&&in_array($asset['storage_engine']??'', ['local','qiniu','aliyun','qcloud'],true);}
+    {return is_string($asset['image_uri']??null)&&preg_match('#^/?uploads/[a-zA-Z0-9_./-]+\.(?:png|jpe?g|webp)$#iD',$asset['image_uri'])===1&&!preg_match('#(?:^|/)\.\.?(/|$)#',$asset['image_uri'])&&\app\common\service\storage\StorageConfigService::isValidScope(is_string($asset['storage_scope']??null)?$asset['storage_scope']:null)&&in_array($asset['storage_engine']??'', ['local','qiniu','aliyun','qcloud'],true);}
     private static function response(array $op,array $slot,string $value,array $geometry): array
     {return ['widget_id'=>$op['widget_id'],'field'=>$op['field'],'slot_id'=>(int)$slot['id'],'expected_value'=>$value,'visual_geometry'=>$geometry];}
     private static function reject(string $message): never {throw new InvalidArgumentException($message);}

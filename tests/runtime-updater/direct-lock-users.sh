@@ -41,7 +41,7 @@ PHP
 cat > "$work/think" <<'PHP'
 <?php
 require __DIR__.'/runtime-loader.php';
-if ($argv[1] === 'virtualpay:maintain') exit;
+if (in_array($argv[1], ['virtualpay:maintain', 'power-market:price-sync'], true)) exit;
 pcntl_async_signals(true);
 pcntl_signal(SIGTERM, static function (): void { exit; });
 while (true) sleep(1);
@@ -70,8 +70,8 @@ stopwaitsecs=12
 EOF
 
 "$supervisor_bin/supervisord" -c "$work/supervisord.conf"
-workers() { ps --ppid "$1" -o pid=,args= | awk '/\/think / && !/virtualpay:maintain/ { print $1 }'; }
-check_workers() { test "$(workers "$1" | wc -l)" -eq 9; }
+workers() { ps --ppid "$1" -o pid=,args= | awk '/\/think / && !/virtualpay:maintain/ && !/power-market:price-sync/ { print $1 }'; }
+check_workers() { test "$(workers "$1" | wc -l)" -eq 14; }
 missing_processes() {
     for pid in "$@"; do test ! -d "/proc/$pid" || return 1; done
 }

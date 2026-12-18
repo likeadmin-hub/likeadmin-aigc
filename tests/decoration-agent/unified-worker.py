@@ -37,7 +37,7 @@ if sys.argv[1]=='-r':sys.exit(0)
 if sys.argv[1]=='-d':del sys.argv[1:3]
 root=Path(sys.argv[1]).parent
 command=sys.argv[2]
-if command=='virtualpay:maintain': sys.exit(0)
+if command in ('virtualpay:maintain', 'power-market:price-sync'): sys.exit(0)
 if command=='ai:task-worker' and '--ppt-live' in sys.argv: command+='/ppt-live'+os.environ['PPT_LIVE_SLOT']
 if command=='product-video:worker' and '--replication' in sys.argv:
     command += '/replication'

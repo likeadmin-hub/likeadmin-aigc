@@ -23,7 +23,7 @@ final class PosterRasterService
         if ($remaining <= 0) throw new RuntimeException(self::UNAVAILABLE);
         $scope = (string)($receipt['storage_scope'] ?? '');
         $engine = (string)($receipt['storage_engine'] ?? '');
-        if (!in_array($scope, ['tenant', 'platform'], true) || !in_array($engine, ['local', 'qcloud', 'aliyun', 'qiniu'], true)) {
+        if (!StorageConfigService::isValidScope($scope) || !in_array($engine, ['local', 'qcloud', 'aliyun', 'qiniu'], true)) {
             throw new RuntimeException(self::UNAVAILABLE);
         }
         $builtin = self::builtinAsset($receipt);

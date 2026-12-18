@@ -16,7 +16,7 @@ final class OpenDocuments
     }
     public static function publicLists(int $tenantId,string $search=''): array
     {
-        $q=OpenStore::table('document')->whereIn('tenant_id',[0,$tenantId])->where('status','published');$rows=(clone $q)->order('tenant_id','asc')->order('sort','asc')->select()->toArray();$contracts=OpenManagement::contractsForTenant($tenantId);$allowed=array_column($contracts,'code');$items=[];foreach($rows as $row){if($row['contract_code']!==''&&!in_array($row['contract_code'],$allowed,true))continue;$items[$row['slug']]=$row;}
+        $q=OpenStore::table('document')->whereIn('tenant_id',[0,$tenantId])->where('status','published');$rows=(clone $q)->order('tenant_id','asc')->order('sort','asc')->select()->toArray();$contracts=OpenManagement::contractsForTenant($tenantId);$allowed=array_column($contracts,'code');$items=[];foreach($rows as $row){if(OpenPolicy::isHiddenDocumentSlug((string)($row['slug']??'')))continue;if($row['contract_code']!==''&&!in_array($row['contract_code'],$allowed,true))continue;$items[$row['slug']]=$row;}
         // Detect authored categories before search, so a search miss cannot displace an override.
         $documents=array_values($items);$documents=array_merge($documents,OpenPublicDocumentation::fallbacks($tenantId,$documents,$contracts));
         if($search!==''){$needle=mb_substr($search,0,100);$ids=(clone $q)->where('title|content','like','%'.$needle.'%')->column('id');$documents=array_values(array_filter($documents,static fn($row)=>!empty($row['generated'])?mb_stripos($row['title'].' '.$row['content'],$needle)!==false:in_array($row['id'],$ids)));}
@@ -37,7 +37,7 @@ final class OpenDocuments
         $catalogue=OpenDocumentationCatalog::build($tenantId, $marketRows);$availability=[];
         foreach($catalogue as $entry){$availability[$entry['operationId']]=$entry['x-callable']??false;foreach($entry['x-contract-variants']??[] as $variant)$availability[$variant['code']]=$variant['operation']['x-callable']??false;}
         foreach(self::publicLists($tenantId) as $document)if($document['contract_code']!=='')$introductions[$document['contract_code']]=OpenPublicDocumentation::introduction($document['content']);
-        $published=OpenStore::table('contract')->where('status','published')->order('id','asc')->select()->toArray();
+        $published=OpenStore::filterModelContracts(OpenStore::table('contract')->where('status','published')->order('id','asc')->select()->toArray());
         foreach([...$published,...$marketRows] as $row){
             $c=OpenContracts::decodeConfig($row['config']);$app=$c['app_code']??'';
             if($row['kind']==='tool'&&!OpenToolRegistry::supported($row['method'],$row['path']))continue;

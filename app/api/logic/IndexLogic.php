@@ -191,6 +191,7 @@ class IndexLogic extends BaseLogic
         // 备案信息
         $copyrightPolicy = CopyrightPolicyService::policy();
         $copyright = $copyrightPolicy['items'];
+        $currentUserId = self::currentTenantUserId($tenantId);
 
         return [
             'is_oem' => (bool)\app\common\service\OemBrandService::read(),
@@ -206,6 +207,8 @@ class IndexLogic extends BaseLogic
             'site_license' => CopyrightPolicyService::publicSite(),
             'point_unit' => PointUnitService::unit(),
             'recharge' => PointUnitService::config(),
+            'mnp_subscribe' => \app\common\service\wechat\MnpSubscribeService::publicConfigForMiniapp($tenantId),
+            'mnp_ad' => \app\common\service\wechat\MnpAdConfigService::publicConfigForMiniapp($tenantId, $currentUserId),
         ];
     }
 }

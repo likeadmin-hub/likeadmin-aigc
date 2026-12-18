@@ -277,7 +277,7 @@ final class AiUsageSupportService
 
     private static function storedMedia(array $metadata): bool
     {
-        return in_array($metadata['storage_scope'] ?? '', ['tenant', 'platform'], true)
+        return \app\common\service\storage\StorageConfigService::isValidScope((string)($metadata['storage_scope'] ?? ''))
             && in_array($metadata['storage_engine'] ?? '', ['qiniu', 'aliyun', 'qcloud'], true);
     }
 

@@ -15,12 +15,21 @@ class RechargeCreditService
 {
     public static function complete(string $orderSn, array $extra = []): void
     {
-        \think\facade\Db::transaction(static function () use ($orderSn, $extra) {
-            self::completeLocked($orderSn, $extra);
+        $paid = \think\facade\Db::transaction(static function () use ($orderSn, $extra) {
+            return self::completeLocked($orderSn, $extra);
         });
+        if (is_array($paid)) {
+            \app\common\service\wechat\MnpSubscribeEventHook::onRechargePaid(
+                (int)$paid['tenant_id'],
+                (int)$paid['user_id'],
+                (string)$paid['sn'],
+                (float)$paid['order_amount'],
+                (float)$paid['points']
+            );
+        }
     }
 
-    private static function completeLocked(string $orderSn, array $extra): void
+    private static function completeLocked(string $orderSn, array $extra): ?array
     {
         $order = RechargeOrder::where('sn', $orderSn)->lock(true)->findOrEmpty();
         if ($order->isEmpty()) {
@@ -28,7 +37,7 @@ class RechargeCreditService
         }
 
         if ((int)$order->pay_status === PayEnum::ISPAID) {
-            return;
+            return null;
         }
 
         \app\common\service\pay\CashCheckoutService::claimReceipt($order->toArray(), 'recharge', $orderSn, $extra);
@@ -45,6 +54,13 @@ class RechargeCreditService
         }
         // Supports direct repair/complete callers which do not go through PayNotifyLogic.
         DistributionService::onRechargePaid($orderSn);
+        return [
+            'tenant_id' => (int)$order->tenant_id,
+            'user_id' => (int)$order->user_id,
+            'sn' => (string)$order->sn,
+            'order_amount' => (float)$order->order_amount,
+            'points' => self::points($order),
+        ];
     }
 
     public static function repairPaidOrder(string $orderSn, bool $force = false): array

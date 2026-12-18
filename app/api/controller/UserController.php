@@ -181,6 +181,24 @@ class UserController extends BaseApiController
         return $this->fail(UserLogic::getError());
     }
 
+    /**
+     * @notes 注销当前账号（软删除）
+     */
+    public function cancel()
+    {
+        if (!$this->request->isPost()) {
+            return $this->fail('请求方式错误');
+        }
+        if ((int)$this->request->post('confirm', 0) !== 1) {
+            return $this->fail('请先阅读并同意账号注销须知');
+        }
+        $result = UserLogic::cancelAccount($this->userId, (int)($this->userInfo['tenant_id'] ?? 0));
+        if ($result) {
+            return $this->success('账号已注销', [], 1, 1);
+        }
+        return $this->fail(UserLogic::getError());
+    }
+
     public function wechatPcBindAuthorize() { return $this->pcWechatBindAction(false); }
     public function wechatPcBind() { return $this->pcWechatBindAction(true); }
 

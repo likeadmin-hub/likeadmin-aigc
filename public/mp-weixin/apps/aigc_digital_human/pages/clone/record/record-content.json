@@ -1,1 +1,1 @@
-{"component":true,"usingComponents":{"u-icon":"../../../../../uni_modules/vk-uview-ui/components/u-icon/u-icon","decoration-tab-page":"../../../../../components/decoration-tab-page/decoration-tab-page"}}
+{"component":true,"usingComponents":{"u-icon":"../../../../../uni_modules/vk-uview-ui/components/u-icon/u-icon","decoration-tab-page":"../../../../../components/decoration-tab-page/decoration-tab-page","voiceprint-agreement-modal":"../../../../../components/voiceprint-agreement-modal/voiceprint-agreement-modal"}}

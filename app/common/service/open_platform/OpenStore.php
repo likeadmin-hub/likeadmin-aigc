@@ -17,9 +17,47 @@ final class OpenStore
             $config['grant_features']=$config['grant_features']??$config['features'];
             $config['grant_apps']=$config['grant_apps']??$config['apps'];
         }
+        if(OpenPolicy::MODEL_API_ONLY){
+            $config['apps']=[];
+            if(isset($config['grant_apps']))$config['grant_apps']=[];
+        }
         $authorized=(bool)($row['enabled']??($tenantId===0?1:0));
         $tenantEnabled=(bool)($config['tenant_enabled']??true);
         return ['enabled'=>$authorized&&($tenantId===0||$tenantEnabled),'authorized'=>$authorized,'tenant_enabled'=>$tenantEnabled]+$config;
+    }
+    public static function modelProductIds(array $ids = []): array
+    {
+        $query = Db::name('power_market_product')->where('resource_type', 'model');
+        if ($ids !== []) {
+            $intIds = array_values(array_unique(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)));
+            if (!$intIds) return [];
+            $query->whereIn('id', $intIds);
+        }
+        $found = $query->column('id');
+        return $found ? array_fill_keys(array_map('intval', $found), true) : [];
+    }
+    public static function isModelProductId(int $productId): bool
+    {
+        if ($productId <= 0) return false;
+        return (bool)Db::name('power_market_product')->where(['id' => $productId, 'resource_type' => 'model'])->value('id');
+    }
+    public static function filterModelIds(array $ids): array
+    {
+        if (!OpenPolicy::MODEL_API_ONLY || !$ids) return array_values($ids);
+        $allowed = self::modelProductIds($ids);
+        return array_values(array_filter($ids, static fn($id): bool => isset($allowed[(int)$id])));
+    }
+    public static function filterModelContracts(array $rows): array
+    {
+        if (!OpenPolicy::MODEL_API_ONLY || !$rows) return array_values($rows);
+        $productIds = [];
+        foreach ($rows as $row) {
+            if (($row['kind'] ?? '') === 'market' && (int)($row['product_id'] ?? 0) > 0) {
+                $productIds[] = (int)$row['product_id'];
+            }
+        }
+        $modelIds = $productIds ? self::modelProductIds($productIds) : [];
+        return array_values(array_filter($rows, static fn(array $row): bool => !OpenPolicy::isRestrictedContract($row, $modelIds)));
     }
     public static function limits(int $tenantId): array
     {

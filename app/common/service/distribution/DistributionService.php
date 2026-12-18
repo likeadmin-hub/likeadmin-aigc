@@ -475,6 +475,12 @@ class DistributionService
                 self::changeAccount((int)$locked['tenant_id'], (int)$locked['beneficiary_user_id'], 'available', (float)$locked['commission_amount'],
                     'commission_settle_in', 'commission:' . $locked['id'], '佣金结算到账');
                 $count++;
+                \app\common\service\wechat\MnpSubscribeEventHook::onCommissionSettled(
+                    (int)$locked['tenant_id'],
+                    (int)$locked['beneficiary_user_id'],
+                    'commission:' . $locked['id'],
+                    (float)$locked['commission_amount']
+                );
             });
         }
         return $count;
@@ -696,7 +702,7 @@ class DistributionService
         if ($action === 'paid' && ($paymentSn === '' || mb_strlen($paymentSn) > 128)) {
             throw new RuntimeException('请输入有效的打款流水号');
         }
-        return Db::transaction(function () use ($tenantId, $withdrawalId, $operatorId, $action, $reason, $payment, $paymentSn) {
+        $updated = Db::transaction(function () use ($tenantId, $withdrawalId, $operatorId, $action, $reason, $payment, $paymentSn) {
             $scope = ['tenant_id' => $tenantId, 'id' => $withdrawalId];
             $userId = (int)self::table('withdrawal')->where($scope)->value('user_id');
             if (!$userId) {
@@ -727,6 +733,17 @@ class DistributionService
             }
             return self::table('withdrawal')->where('id', $row['id'])->find();
         });
+        if (is_array($updated)) {
+            \app\common\service\wechat\MnpSubscribeEventHook::onWithdrawalReviewed(
+                $tenantId,
+                (int)($updated['user_id'] ?? 0),
+                (string)($updated['sn'] ?? $withdrawalId),
+                (float)($updated['amount'] ?? 0),
+                $action,
+                $reason
+            );
+        }
+        return $updated;
     }
 
     private static function rejectWithdrawal(array $row, int $operatorId, string $reason, string $status): void

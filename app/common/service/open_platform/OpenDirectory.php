@@ -8,7 +8,9 @@ final class OpenDirectory
 {
     public static function supports(string $method,string $path): bool
     {
-        return $method==='GET'&&(in_array($path,['/api/v1/models','/api/v1/models/detail','/api/v1/apps','/api/v1/tools','/api/v1/tasks','/api/v1/user/balance','/api/v1/user/usage'],true)||(bool)preg_match('#^/api/v1/apps/[a-z0-9_-]+$#D',$path));
+        if($method!=='GET')return false;
+        if(OpenPolicy::MODEL_API_ONLY&&OpenPolicy::isToolOrAppPath($path))return false;
+        return in_array($path,['/api/v1/models','/api/v1/models/detail','/api/v1/apps','/api/v1/tools','/api/v1/tasks','/api/v1/user/balance','/api/v1/user/usage'],true)||(bool)preg_match('#^/api/v1/apps/[a-z0-9_-]+$#D',$path);
     }
     public static function history(string $path): bool {return in_array($path,['/api/v1/tasks','/api/v1/user/balance','/api/v1/user/usage'],true);}
     public static function execute(array $key,string $path,array $params): array
@@ -27,10 +29,10 @@ final class OpenDirectory
     public static function products(array $key): array
     {
         $tenant=(int)$key['tenant_id'];$local=OpenStore::settings($tenant);$global=OpenStore::settings(0);$scopes=OpenStore::json($key['scopes']);$products=[];
-        $published=OpenStore::table('contract')->where(['kind'=>'market','status'=>'published'])->select()->toArray();
+        $published=OpenStore::filterModelContracts(OpenStore::table('contract')->where(['kind'=>'market','status'=>'published'])->select()->toArray());
         $generated=OpenMarketOperations::forTenant($tenant, $published, $scopes&&!in_array('market',$scopes,true)?$scopes:null);
         foreach([...$published,...$generated] as $row){$id=(string)$row['product_id'];if(isset($products[$id])||!in_array($id,$global['models'],true)||!in_array($id,$local['models'],true)||$scopes&&!in_array('market',$scopes,true)&&!in_array($id,$scopes,true))continue;
-            $product=TenantPowerMarketService::detail($tenant,(int)$id);if(!$product||empty($product['status'])||!array_filter($product['skus'],fn($s)=>!empty($s['sale_status'])))continue;$products[$id]=$product;
+            $product=TenantPowerMarketService::detail($tenant,(int)$id);if(!$product||empty($product['status'])||(OpenPolicy::MODEL_API_ONLY&&($product['resource_type']??'')!=='model')||!array_filter($product['skus'],fn($s)=>!empty($s['sale_status'])))continue;$products[$id]=$product;
         }return $products;
     }
     public static function filter(string $path,array $items,array $products): array

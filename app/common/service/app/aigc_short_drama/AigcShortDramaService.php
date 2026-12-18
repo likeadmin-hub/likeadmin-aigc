@@ -2952,6 +2952,582 @@ class AigcShortDramaService
     }
 
     /**
+     * Initialize, fail, or commit a browser-extracted, chunk-parsed screenplay
+     * inside the native story_outline_v2 planning page without file upload.
+     */
+    public static function commitLocalScriptParse(int $tenantId, int $userId, array $params): array
+    {
+        $params = ShortDramaInputContract::withoutSkills($params);
+        $action = trim((string)($params['action'] ?? 'commit'));
+        if ($action === 'init') {
+            return self::initLocalScriptParseTask($tenantId, $userId, $params);
+        }
+        if ($action === 'fail') {
+            return self::failLocalScriptParseTask($tenantId, $userId, $params);
+        }
+
+        $projectId = (int)($params['project_id'] ?? 0);
+        $sourceTaskId = trim((string)($params['task_id'] ?? ''));
+        $isHomeSubmission = $projectId <= 0 && $sourceTaskId === '';
+        $fileName = mb_substr(trim((string)($params['file_name'] ?? '导入剧本')), 0, 180, 'UTF-8');
+        $rawPlan = is_array($params['plan'] ?? null) ? $params['plan'] : self::jsonDecode((string)($params['plan_json'] ?? ''));
+        if ($rawPlan === []) {
+            throw new Exception('剧本解析结果为空，请重新解析');
+        }
+
+        $serializedSelections = $params['model_selections_json'] ?? '';
+        if (is_string($serializedSelections) && $serializedSelections !== '' && empty($params['model_selections'])) {
+            $decodedSelections = self::jsonDecode($serializedSelections);
+            if (is_array($decodedSelections)) {
+                $params['model_selections'] = $decodedSelections;
+            }
+        }
+
+        $submissionKey = trim((string)($params['submission_key'] ?? ''));
+        $idempotencyKey = '';
+        $updatingInitializedTask = false;
+        $existingTask = null;
+        if ($isHomeSubmission) {
+            if ($submissionKey === '' || mb_strlen($submissionKey, 'UTF-8') > 120) {
+                $submissionKey = 'local_' . bin2hex(random_bytes(12));
+            }
+            $idempotencyKey = sha1('short-drama-home-local-script|' . $tenantId . '|' . $userId . '|' . $submissionKey);
+            $existing = AigcShortDramaScriptTask::where([
+                'tenant_id' => $tenantId,
+                'user_id' => $userId,
+                'idempotency_key' => $idempotencyKey,
+                'delete_time' => 0,
+            ])->order('id', 'desc')->findOrEmpty();
+            if (!$existing->isEmpty() && (string)$existing['status'] === self::STATUS_SUCCESS) {
+                return [
+                    'project_id' => (int)$existing['project_id'],
+                    'task_id' => (string)$existing['task_id'],
+                    'status' => self::publicTaskStatus((string)$existing['status']),
+                    'episode_count' => (int)(AigcShortDramaProject::where('id', (int)$existing['project_id'])->value('episode_count') ?: 1),
+                    'redirect_url' => '/ai/short-drama/plan?project_id=' . (int)$existing['project_id'] . '&task_id=' . (string)$existing['task_id'],
+                ];
+            }
+        } else {
+            if ($projectId <= 0 || $sourceTaskId === '') {
+                throw new Exception('请在项目剧本页导入本地剧本');
+            }
+            $project = self::findProject($tenantId, $userId, $projectId);
+            $sourceTask = self::findTask($tenantId, $userId, $sourceTaskId, $projectId);
+            $existingReq = self::jsonDecode((string)$sourceTask['request_json']);
+            if (($existingReq['source'] ?? '') === 'local_script_parse'
+                && in_array((string)$sourceTask['status'], [self::STATUS_PENDING, self::STATUS_QUEUED, self::STATUS_RUNNING, self::STATUS_FAILED], true)) {
+                $updatingInitializedTask = true;
+                $existingTask = $sourceTask;
+            }
+        }
+
+        $supplement = trim((string)($params['supplement'] ?? ''));
+        if (mb_strlen($supplement, 'UTF-8') > 4000) {
+            throw new Exception('剧本补充要求不能超过 4000 字');
+        }
+        $instruction = '按照剧本进行策划';
+        $taskPrompt = $supplement === '' ? $instruction : $instruction . "\n\n补充要求：" . $supplement;
+        self::checkSensitivePrompt($taskPrompt);
+
+        $config = self::publicConfig($tenantId);
+        $preparedPayload = ShortDramaLocalScriptParseService::prepareCommitPayload($rawPlan, $fileName, $params);
+        $episodeCount = count($preparedPayload['episodes']);
+
+        if ($isHomeSubmission) {
+            $sourceRequest = self::normalizeCreateRequest(array_replace($params, [
+                'prompt' => $taskPrompt,
+                'source' => 'local_script_parse',
+                'multi_episode' => true,
+                'episode_count' => $episodeCount,
+                'workflow_variant' => ShortDramaStoryWorkflow::VARIANT,
+                'multi_episode_stage' => self::MULTI_EPISODE_STAGE_STORY,
+            ]), $config);
+            $requestedSubjectIds = array_values(array_unique(array_map('intval', (array)($sourceRequest['subject_ids'] ?? []))));
+            $references = self::selectedSubjectReferences($tenantId, $userId, $requestedSubjectIds);
+            if (count($references) !== count($requestedSubjectIds)) {
+                throw new Exception('所选主体不存在或无权使用，请重新选择');
+            }
+            $references = self::freezeSubjectReferences($references);
+            $sourceRequest['locked_subject_references'] = $references;
+            $sourceRequest['subject_references'] = $references;
+            $sourceRequest['subject_ids'] = array_values(array_map(static fn(array $subject): string => (string)$subject['id'], $references));
+            $sourceRequest['subject_mentions'] = array_values(array_unique(array_filter(array_map(static fn(array $subject): string => (string)$subject['name'], $references))));
+            $sourceRequest['prompt'] = $taskPrompt;
+            $sourceRequest['target_duration_seconds'] = min(7200, max(0, (int)($params['target_duration_seconds'] ?? $params['target_duration'] ?? 0)));
+            $sourceRequest['duration_source'] = $sourceRequest['target_duration_seconds'] > 0 ? 'user' : 'auto';
+        } else {
+            $sourceRequest = self::jsonDecode((string)$sourceTask['request_json']);
+            if ($supplement !== '') {
+                $sourceRequest['prompt'] = $taskPrompt;
+            }
+            if (is_array($params['model_selections'] ?? null) && $params['model_selections'] !== []) {
+                $sourceRequest['model_selections'] = $params['model_selections'];
+            }
+        }
+
+        $sourceRequest = ShortDramaInputContract::begin($sourceRequest);
+        $sourceRequest['_generation_version'] = max(3, (int)($sourceRequest['_generation_version'] ?? 0));
+        $sourceRequest['_input_contract_version'] = max(28, (int)($sourceRequest['_input_contract_version'] ?? 0));
+        unset($sourceRequest['_file_parse_model'], $sourceRequest['_file_parse_fallback'], $sourceRequest['_story_draft'], $sourceRequest['_submission_key'], $sourceRequest['_submission_hash']);
+        $sourceRequest = self::freezeUploadedTimingRule($sourceRequest, $config);
+
+        $selectedModels = [];
+        foreach ((array)($config['model_groups'] ?? []) as $group) {
+            $key = (string)($group['key'] ?? '');
+            $matched = self::matchModelOption((array)($group['options'] ?? []), $sourceRequest['model_selections'][$key] ?? '');
+            if ($key !== '' && $matched) {
+                $selectedModels[$key] = $matched;
+            }
+        }
+        try {
+            $selectedModels['script_plan'] = ShortDramaLocalScriptParseService::resolveParseModel($tenantId, [
+                'model_selections' => $sourceRequest['model_selections'] ?? [],
+                'model_id' => $sourceRequest['model_id'] ?? '',
+            ]);
+        } catch (\Throwable $ignored) {
+        }
+        $sourceRequest['model_selections'] = self::modelSelectionsSnapshot($selectedModels);
+        $sourceRequest['model_id'] = (string)($selectedModels['script_plan']['id'] ?? $sourceRequest['model_id'] ?? '');
+
+        $plan = self::fileQaParsePlan($preparedPayload, $sourceRequest, $fileName);
+        $plan['parse_metadata']['parse_engine'] = 'frontend_chunked_stream';
+        $plan['parse_metadata']['file_name'] = $fileName;
+        $plan['parse_metadata']['imported_script'] = true;
+
+        $sourceRequest = self::finalizeUploadedTimingPolicy($sourceRequest, (int)$plan['episode_count']);
+        $request = array_replace($sourceRequest, [
+            'source' => 'local_script_parse',
+            'script_source' => 'local_frontend',
+            'script_file_name' => $fileName,
+            'imported_script' => true,
+            'preserve_original' => true,
+            'multi_episode' => true,
+            'episode_count' => (int)$plan['episode_count'],
+            'episode_total_count' => (int)$plan['episode_count'],
+            'multi_episode_stage' => self::MULTI_EPISODE_STAGE_STORY,
+            'workflow_variant' => ShortDramaStoryWorkflow::VARIANT,
+            '_imported_outline_snapshot' => $plan,
+        ]);
+        $storyDraft = ShortDramaImportedScript::storyDraft($plan);
+
+        $consumptionIds = array_values(array_unique(array_filter(array_map('intval', (array)($params['consumption_ids'] ?? [])), static fn(int $id): bool => $id > 0)));
+        $tenantCostPoints = 0.0;
+        $userChargePoints = 0.0;
+        $billingStatus = 'none';
+        $primaryAppTaskId = 0;
+        if ($consumptionIds !== []) {
+            $logs = AiConsumptionLog::where(['tenant_id' => $tenantId, 'user_id' => $userId])
+                ->whereIn('id', $consumptionIds)
+                ->field('id,app_task_id,billing_status,actual_tenant_cost,actual_user_price')
+                ->select()
+                ->toArray();
+            if ($logs !== []) {
+                $tenantCostPoints = round(array_sum(array_map(static fn(array $r): float => (float)($r['actual_tenant_cost'] ?? 0), $logs)), 6);
+                $userChargePoints = round(array_sum(array_map(static fn(array $r): float => (float)($r['actual_user_price'] ?? 0), $logs)), 6);
+                $primaryAppTaskId = (int)($logs[0]['app_task_id'] ?? 0);
+                $states = array_column($logs, 'billing_status');
+                $billingStatus = in_array('settlement_failed', $states, true)
+                    ? 'settlement_failed'
+                    : (array_diff($states, ['settled', 'deducted', 'refunded']) ? 'pending_usage' : 'settled');
+            }
+        }
+
+        $parseTaskId = $updatingInitializedTask ? $sourceTaskId : self::makeTaskId('sd_local_parse');
+        $now = time();
+        $projectRatio = self::normalizeGenerationRatio((string)($request['ratio'] ?? ''));
+
+        $committed = Db::transaction(function () use (
+            $tenantId, $userId, $isHomeSubmission, $updatingInitializedTask, $existingTask, $projectId, $sourceTaskId,
+            $parseTaskId, $idempotencyKey, $taskPrompt, $request, $storyDraft, $plan, $selectedModels, $projectRatio,
+            $tenantCostPoints, $userChargePoints, $billingStatus, $primaryAppTaskId, $now
+        ): array {
+            if ($isHomeSubmission) {
+                $project = AigcShortDramaProject::create([
+                    'tenant_id' => $tenantId,
+                    'user_id' => $userId,
+                    'title' => mb_substr((string)$plan['title'], 0, 120, 'UTF-8'),
+                    'prompt' => $taskPrompt,
+                    'ratio' => $projectRatio,
+                    'multi_episode' => 1,
+                    'episode_count' => (int)$plan['episode_count'],
+                    'target_duration_seconds' => (int)($request['target_duration_seconds'] ?? 0),
+                    'input_asset_ids' => self::jsonEncode((array)($request['input_asset_ids'] ?? [])),
+                    'generation_settings_json' => self::jsonEncode(self::projectGenerationSettingsFromRequest($projectRatio, $request, $selectedModels)),
+                    'cover_url' => '',
+                    'status' => self::PROJECT_STATUS_PLAN_REVIEW,
+                    'last_task_id' => $parseTaskId,
+                    'current_agent_run_id' => '',
+                    'create_time' => $now,
+                    'update_time' => $now,
+                    'delete_time' => 0,
+                ]);
+                $targetProjectId = (int)$project['id'];
+                $parentVersionId = 0;
+            } else {
+                ShortDramaEpisodeService::guardRevision($tenantId, $userId, $projectId, $sourceTaskId);
+                $project = AigcShortDramaProject::where(['id' => $projectId, 'tenant_id' => $tenantId, 'user_id' => $userId, 'delete_time' => 0])->lock(true)->findOrEmpty();
+                if ($project->isEmpty()) {
+                    throw new Exception('项目不存在');
+                }
+                $targetProjectId = (int)$project['id'];
+                $parentVersionId = (int)($project['current_version_id'] ?? 0);
+            }
+
+            $request['_prompt_task_id'] = $parseTaskId;
+            $taskFields = [
+                'app_task_id' => $primaryAppTaskId,
+                'status' => self::STATUS_SUCCESS,
+                'progress' => 100,
+                'current_step' => '剧本解析完成',
+                'prompt' => (string)($request['prompt'] ?? $taskPrompt),
+                'request_json' => self::jsonEncode($request),
+                'config_snapshot' => self::jsonEncode([
+                    'model_id' => (string)($request['model_id'] ?? ''),
+                    'model_selections' => $request['model_selections'] ?? [],
+                    'style_id' => (string)($request['style_id'] ?? ''),
+                    'multi_episode_stage' => self::MULTI_EPISODE_STAGE_STORY,
+                    'provider' => 'power_market',
+                ]),
+                'pricing_snapshot' => self::jsonEncode([
+                    'tenant_cost_points' => $tenantCostPoints,
+                    'user_charge_points' => $userChargePoints,
+                    'billing_status' => $billingStatus,
+                ]),
+                'result_json' => self::jsonEncode($storyDraft),
+                'error' => '',
+                'billing_status' => $billingStatus,
+                'tenant_cost_points' => $tenantCostPoints,
+                'user_charge_points' => $userChargePoints,
+                'provider' => 'power_market',
+                'provider_request_id' => '',
+                'provider_task_id' => '',
+                'update_time' => $now,
+                'finished_at' => $now,
+            ];
+
+            if ($updatingInitializedTask && $existingTask !== null) {
+                $existingTask->save($taskFields);
+                $scriptTaskId = (int)$existingTask['id'];
+                $startedAt = (int)($existingTask['started_at'] ?: $now);
+            } else {
+                $scriptTask = AigcShortDramaScriptTask::create($taskFields + [
+                    'tenant_id' => $tenantId,
+                    'user_id' => $userId,
+                    'project_id' => $targetProjectId,
+                    'task_id' => $parseTaskId,
+                    'parent_task_id' => $sourceTaskId,
+                    'idempotency_key' => $idempotencyKey ?: sha1('short-drama-local-script|' . $tenantId . '|' . $userId . '|' . $parseTaskId),
+                    'create_time' => $now,
+                    'started_at' => $now,
+                    'delete_time' => 0,
+                ]);
+                $scriptTaskId = (int)$scriptTask['id'];
+                $startedAt = $now;
+            }
+
+            $version = self::createPlanVersion(
+                $tenantId,
+                $userId,
+                $targetProjectId,
+                $parseTaskId,
+                self::makeTaskId('sd_local_agent'),
+                'local_script_parse',
+                $storyDraft,
+                $parentVersionId,
+                true,
+                $now
+            );
+
+            $project->save([
+                'title' => mb_substr((string)$plan['title'], 0, 120, 'UTF-8'),
+                'multi_episode' => 1,
+                'episode_count' => (int)$plan['episode_count'],
+                'status' => self::PROJECT_STATUS_PLAN_REVIEW,
+                'current_version_id' => (int)$version['id'],
+                'last_task_id' => $parseTaskId,
+                'update_time' => $now,
+            ]);
+
+            self::syncScriptPlanGenerationTask(
+                $tenantId,
+                $userId,
+                $targetProjectId,
+                $parseTaskId,
+                self::STATUS_SUCCESS,
+                $request,
+                $selectedModels['script_plan'] ?? ['provider' => 'power_market', 'name' => '本地分段剧本解析'],
+                [
+                    'provider' => 'power_market',
+                    'progress' => 100,
+                    'result' => ['script_task_id' => $scriptTaskId, 'has_plan' => true, 'version_id' => (int)$version['id']],
+                    'pricing' => [
+                        'tenant_cost_points' => $tenantCostPoints,
+                        'user_charge_points' => $userChargePoints,
+                        'billing_status' => $billingStatus,
+                    ],
+                    'billing_status' => $billingStatus,
+                    'tenant_cost_points' => $tenantCostPoints,
+                    'user_charge_points' => $userChargePoints,
+                    'started_at' => $startedAt,
+                    'finished_at' => $now,
+                ]
+            );
+
+            return [
+                'project_id' => $targetProjectId,
+                'task_id' => $parseTaskId,
+                'status' => self::STATUS_SUCCESS,
+                'episode_count' => (int)$plan['episode_count'],
+                'redirect_url' => '/ai/short-drama/plan?project_id=' . $targetProjectId . '&task_id=' . $parseTaskId,
+            ];
+        });
+
+        return $committed;
+    }
+
+    /** Create an initial running task so homepage upload immediately opens /ai/short-drama/plan. */
+    private static function initLocalScriptParseTask(int $tenantId, int $userId, array $params): array
+    {
+        $projectId = (int)($params['project_id'] ?? 0);
+        $sourceTaskId = trim((string)($params['source_task_id'] ?? $params['task_id'] ?? ''));
+        $isHome = $projectId <= 0 && $sourceTaskId === '';
+        $fileName = mb_substr(trim((string)($params['file_name'] ?? '导入剧本')), 0, 180, 'UTF-8');
+        $baseTitle = preg_replace('/\.[^.]+$/u', '', $fileName) ?: '导入剧本';
+        $supplement = trim((string)($params['supplement'] ?? ''));
+        if (mb_strlen($supplement, 'UTF-8') > 4000) {
+            throw new Exception('剧本补充要求不能超过 4000 字');
+        }
+        $instruction = '按照剧本进行策划';
+        $taskPrompt = $supplement === '' ? $instruction : $instruction . "\n\n补充要求：" . $supplement;
+        self::checkSensitivePrompt($taskPrompt);
+
+        $submissionKey = trim((string)($params['submission_key'] ?? ''));
+        $idempotencyKey = '';
+        if ($isHome) {
+            if ($submissionKey === '' || mb_strlen($submissionKey, 'UTF-8') > 120) {
+                $submissionKey = 'local_init_' . bin2hex(random_bytes(10));
+            }
+            $idempotencyKey = sha1('short-drama-home-local-script|' . $tenantId . '|' . $userId . '|' . $submissionKey);
+            $existing = AigcShortDramaScriptTask::where([
+                'tenant_id' => $tenantId,
+                'user_id' => $userId,
+                'idempotency_key' => $idempotencyKey,
+                'delete_time' => 0,
+            ])->order('id', 'desc')->findOrEmpty();
+            if (!$existing->isEmpty()) {
+                return [
+                    'project_id' => (int)$existing['project_id'],
+                    'task_id' => (string)$existing['task_id'],
+                    'status' => self::publicTaskStatus((string)$existing['status']),
+                    'redirect_url' => '/ai/short-drama/plan?project_id=' . (int)$existing['project_id'] . '&task_id=' . (string)$existing['task_id'],
+                ];
+            }
+        } else {
+            if ($projectId <= 0 || $sourceTaskId === '') {
+                throw new Exception('请在项目剧本页导入本地剧本');
+            }
+            self::findProject($tenantId, $userId, $projectId);
+            $sourceTask = self::findTask($tenantId, $userId, $sourceTaskId, $projectId);
+        }
+
+        $config = self::publicConfig($tenantId);
+        $estCount = min(500, max(1, (int)($params['estimated_episode_count'] ?? 2)));
+        if ($isHome) {
+            $sourceRequest = self::normalizeCreateRequest(array_replace($params, [
+                'prompt' => $taskPrompt,
+                'source' => 'local_script_parse',
+                'multi_episode' => true,
+                'episode_count' => $estCount,
+                'workflow_variant' => ShortDramaStoryWorkflow::VARIANT,
+                'multi_episode_stage' => self::MULTI_EPISODE_STAGE_STORY,
+            ]), $config);
+            $requestedSubjectIds = array_values(array_unique(array_map('intval', (array)($sourceRequest['subject_ids'] ?? []))));
+            $references = self::selectedSubjectReferences($tenantId, $userId, $requestedSubjectIds);
+            if (count($references) !== count($requestedSubjectIds)) {
+                throw new Exception('所选主体不存在或无权使用，请重新选择');
+            }
+            $references = self::freezeSubjectReferences($references);
+            $sourceRequest['locked_subject_references'] = $references;
+            $sourceRequest['subject_references'] = $references;
+            $sourceRequest['subject_ids'] = array_values(array_map(static fn(array $subject): string => (string)$subject['id'], $references));
+            $sourceRequest['subject_mentions'] = array_values(array_unique(array_filter(array_map(static fn(array $subject): string => (string)$subject['name'], $references))));
+            $sourceRequest['prompt'] = $taskPrompt;
+        } else {
+            $sourceRequest = self::jsonDecode((string)$sourceTask['request_json']);
+            if ($supplement !== '') {
+                $sourceRequest['prompt'] = $taskPrompt;
+            }
+            if (is_array($params['model_selections'] ?? null) && $params['model_selections'] !== []) {
+                $sourceRequest['model_selections'] = $params['model_selections'];
+            }
+        }
+
+        $sourceRequest = ShortDramaInputContract::begin($sourceRequest);
+        $sourceRequest['_generation_version'] = max(3, (int)($sourceRequest['_generation_version'] ?? 0));
+        $sourceRequest['_input_contract_version'] = max(28, (int)($sourceRequest['_input_contract_version'] ?? 0));
+        unset($sourceRequest['_file_parse_model'], $sourceRequest['_file_parse_fallback'], $sourceRequest['_story_draft'], $sourceRequest['_imported_outline_snapshot']);
+        $sourceRequest = self::freezeUploadedTimingRule($sourceRequest, $config);
+
+        $selectedModels = [];
+        foreach ((array)($config['model_groups'] ?? []) as $group) {
+            $key = (string)($group['key'] ?? '');
+            $matched = self::matchModelOption((array)($group['options'] ?? []), $sourceRequest['model_selections'][$key] ?? '');
+            if ($key !== '' && $matched) {
+                $selectedModels[$key] = $matched;
+            }
+        }
+        try {
+            $selectedModels['script_plan'] = ShortDramaLocalScriptParseService::resolveParseModel($tenantId, [
+                'model_selections' => $sourceRequest['model_selections'] ?? [],
+                'model_id' => $sourceRequest['model_id'] ?? '',
+            ]);
+        } catch (\Throwable $ignored) {
+        }
+        $sourceRequest['model_selections'] = self::modelSelectionsSnapshot($selectedModels);
+        $sourceRequest['model_id'] = (string)($selectedModels['script_plan']['id'] ?? $sourceRequest['model_id'] ?? '');
+
+        $parseTaskId = self::makeTaskId('sd_local_parse');
+        $now = time();
+        $projectRatio = self::normalizeGenerationRatio((string)($sourceRequest['ratio'] ?? ''));
+        $request = array_replace($sourceRequest, [
+            'source' => 'local_script_parse',
+            'script_source' => 'local_frontend',
+            'script_file_name' => $fileName,
+            'imported_script' => true,
+            'preserve_original' => true,
+            'multi_episode' => true,
+            'episode_count' => $estCount,
+            'episode_total_count' => $estCount,
+            'multi_episode_stage' => self::MULTI_EPISODE_STAGE_STORY,
+            'workflow_variant' => ShortDramaStoryWorkflow::VARIANT,
+            '_prompt_task_id' => $parseTaskId,
+        ]);
+        $initialPreview = ['__story_preview' => ['unit' => 'story', 'episodes' => [], 'content' => '']];
+
+        return Db::transaction(function () use (
+            $tenantId, $userId, $isHome, $projectId, $sourceTaskId, $parseTaskId, $idempotencyKey,
+            $baseTitle, $taskPrompt, $projectRatio, $estCount, $request, $selectedModels, $initialPreview, $now
+        ): array {
+            if ($isHome) {
+                $project = AigcShortDramaProject::create([
+                    'tenant_id' => $tenantId,
+                    'user_id' => $userId,
+                    'title' => mb_substr($baseTitle, 0, 120, 'UTF-8'),
+                    'prompt' => $taskPrompt,
+                    'ratio' => $projectRatio,
+                    'multi_episode' => 1,
+                    'episode_count' => $estCount,
+                    'target_duration_seconds' => (int)($request['target_duration_seconds'] ?? 0),
+                    'input_asset_ids' => self::jsonEncode((array)($request['input_asset_ids'] ?? [])),
+                    'generation_settings_json' => self::jsonEncode(self::projectGenerationSettingsFromRequest($projectRatio, $request, $selectedModels)),
+                    'cover_url' => '',
+                    'status' => self::PROJECT_STATUS_PLANNING,
+                    'last_task_id' => $parseTaskId,
+                    'current_agent_run_id' => '',
+                    'create_time' => $now,
+                    'update_time' => $now,
+                    'delete_time' => 0,
+                ]);
+                $targetProjectId = (int)$project['id'];
+            } else {
+                ShortDramaEpisodeService::guardRevision($tenantId, $userId, $projectId, $sourceTaskId);
+                $project = AigcShortDramaProject::where(['id' => $projectId, 'tenant_id' => $tenantId, 'user_id' => $userId, 'delete_time' => 0])->lock(true)->findOrEmpty();
+                if ($project->isEmpty()) {
+                    throw new Exception('项目不存在');
+                }
+                $targetProjectId = (int)$project['id'];
+                $project->save([
+                    'status' => self::PROJECT_STATUS_PLANNING,
+                    'last_task_id' => $parseTaskId,
+                    'update_time' => $now,
+                ]);
+            }
+
+            AigcShortDramaScriptTask::create([
+                'tenant_id' => $tenantId,
+                'user_id' => $userId,
+                'project_id' => $targetProjectId,
+                'task_id' => $parseTaskId,
+                'parent_task_id' => $sourceTaskId,
+                'status' => self::STATUS_RUNNING,
+                'progress' => 8,
+                'current_step' => '正在解析剧本故事设定…',
+                'prompt' => (string)($request['prompt'] ?? $taskPrompt),
+                'request_json' => self::jsonEncode($request),
+                'config_snapshot' => self::jsonEncode([
+                    'model_id' => (string)($request['model_id'] ?? ''),
+                    'model_selections' => $request['model_selections'] ?? [],
+                    'style_id' => (string)($request['style_id'] ?? ''),
+                    'multi_episode_stage' => self::MULTI_EPISODE_STAGE_STORY,
+                    'provider' => 'power_market',
+                ]),
+                'pricing_snapshot' => '[]',
+                'result_json' => self::jsonEncode($initialPreview),
+                'error' => '',
+                'billing_status' => 'none',
+                'tenant_cost_points' => 0,
+                'user_charge_points' => 0,
+                'provider' => 'power_market',
+                'provider_request_id' => '',
+                'provider_task_id' => '',
+                'idempotency_key' => $idempotencyKey ?: sha1('short-drama-local-script|' . $tenantId . '|' . $userId . '|' . $parseTaskId),
+                'create_time' => $now,
+                'update_time' => $now,
+                'started_at' => $now,
+                'finished_at' => 0,
+                'delete_time' => 0,
+            ]);
+
+            self::syncScriptPlanGenerationTask(
+                $tenantId,
+                $userId,
+                $targetProjectId,
+                $parseTaskId,
+                self::STATUS_RUNNING,
+                $request,
+                $selectedModels['script_plan'] ?? ['provider' => 'power_market', 'name' => '本地分段剧本解析'],
+                [
+                    'provider' => 'power_market',
+                    'progress' => 8,
+                    'started_at' => $now,
+                ]
+            );
+
+            return [
+                'project_id' => $targetProjectId,
+                'task_id' => $parseTaskId,
+                'status' => self::STATUS_RUNNING,
+                'redirect_url' => '/ai/short-drama/plan?project_id=' . $targetProjectId . '&task_id=' . $parseTaskId,
+            ];
+        });
+    }
+
+    private static function failLocalScriptParseTask(int $tenantId, int $userId, array $params): array
+    {
+        $projectId = (int)($params['project_id'] ?? 0);
+        $taskId = trim((string)($params['task_id'] ?? ''));
+        $message = mb_substr(trim((string)($params['error'] ?? '剧本解析未完成，请重试')), 0, 200, 'UTF-8');
+        if ($taskId === '') {
+            return ['status' => self::STATUS_FAILED];
+        }
+        $task = self::findTask($tenantId, $userId, $taskId, $projectId);
+        $request = self::jsonDecode((string)$task['request_json']);
+        if (($request['source'] ?? '') !== 'local_script_parse' || (string)$task['status'] === self::STATUS_SUCCESS) {
+            return ['task_id' => $taskId, 'status' => (string)$task['status']];
+        }
+        $now = time();
+        $task->save([
+            'status' => self::STATUS_FAILED,
+            'current_step' => '剧本解析未完成',
+            'error' => $message,
+            'finished_at' => $now,
+            'update_time' => $now,
+        ]);
+        self::syncScriptPlanGenerationFromTaskRow($tenantId, $userId, $task->toArray());
+        return ['project_id' => (int)$task['project_id'], 'task_id' => $taskId, 'status' => self::STATUS_FAILED];
+    }
+
+    /**
      * Store an uploaded screenplay and submit it to the tenant's file_qa market API.
      * The parser result is deliberately kept asynchronous: a script-plan task is
      * created first and its normal detail endpoint remains the only client poll.
@@ -3869,7 +4445,8 @@ class AigcShortDramaService
             throw new Exception('任务不存在');
         }
         $task = self::findTask($tenantId, $userId, $taskId, $projectId);
-        if (self::isMarketFileQaParseRequest(self::jsonDecode((string)$task['request_json']))) {
+        $taskRequest = self::jsonDecode((string)$task['request_json']);
+        if (self::isMarketFileQaParseRequest($taskRequest) || (($taskRequest['source'] ?? '') === 'local_script_parse')) {
             $result = self::scriptPlanDetail($tenantId, $userId, $taskId, $projectId);
             $emit(($result['status'] ?? '') === self::STATUS_SUCCESS ? 'done' : 'task', $result);
             return $result;
@@ -3896,6 +4473,26 @@ class AigcShortDramaService
         }
         // Episode calls are dispatched exclusively by the durable series worker.
         if (!$episodeWorker && ShortDramaEpisodeService::context($tenantId, $userId, (int)$task['project_id'])) {
+            if (PHP_SAPI !== 'cli' && in_array($task['status'], [self::STATUS_PENDING, self::STATUS_QUEUED, self::STATUS_RUNNING], true)) {
+                // Read-only SSE subscription for active episode storyboard generation.
+                $deadline = microtime(true) + 25;
+                $last = ''; $heartbeat = 0;
+                do {
+                    $task = self::findTask($tenantId, $userId, $taskId, $projectId);
+                    $result = self::formatTask($task->toArray(), true);
+                    $signature = hash('sha256', self::jsonEncode($result));
+                    if ($task['status'] === self::STATUS_SUCCESS) { $emit('done', $result); return $result; }
+                    if (in_array($task['status'], [self::STATUS_FAILED, self::STATUS_CANCELED], true)) {
+                        $emit('error', ['message' => (string)($result['error'] ?? '任务未完成'), 'task' => $result]);
+                        return $result;
+                    }
+                    if ($signature !== $last) { $emit('preview', $result); $last = $signature; }
+                    if (time() - $heartbeat >= 5) { $emit('heartbeat', []); $heartbeat = time(); }
+                    if (connection_aborted()) break;
+                    usleep(250000);
+                } while (microtime(true) < $deadline);
+                return $result;
+            }
             $result = self::formatTask($task->toArray(), true);
             $emit($task['status'] === self::STATUS_SUCCESS ? 'done' : 'task', $result);
             return $result;
@@ -4119,11 +4716,23 @@ class AigcShortDramaService
                             $checkpoint = ShortDramaScriptPreview::project($data);
                             // Replaying durable receipts after restart reconstructs the
                             // engine, but must not rewind a browser's accepted history.
-                            if (count($checkpoint['storyboard'] ?? []) >= count($scriptPreview['checkpoint']['storyboard'] ?? [])) {
+                            $shotCount = count($checkpoint['storyboard'] ?? []);
+                            if ($shotCount >= count($scriptPreview['checkpoint']['storyboard'] ?? [])) {
                                 $scriptPreview['checkpoint'] = $checkpoint;
                                 $scriptPreview['content'] = '';
+                                $progressFloor = max($progressFloor, min(92, $shotCount > 0 ? 45 + min(47, $shotCount * 3) : 34));
+                                $stepLabel = $shotCount > 0
+                                    ? ('正在流式规划分镜（已就绪 ' . $shotCount . ' 个镜头）')
+                                    : '正在拆解分场与剧情节奏';
                                 self::persistScriptPlanStreamState($tenantId, $userId, $taskId, '', $persistedProviderRequestId, '',
                                     (int)$scriptPreview['revision'], $checkpoint, $scriptPreview['unit']);
+                                AigcShortDramaScriptTask::where(['tenant_id' => $tenantId, 'user_id' => $userId, 'task_id' => $taskId,
+                                    'status' => 'running', 'retry_count' => $storyAttempt])->update([
+                                    'progress' => $progressFloor,
+                                    'current_step' => $stepLabel,
+                                    'update_time' => time(),
+                                ]);
+                                $emit('stage', ['status' => self::STATUS_RUNNING, 'progress' => $progressFloor, 'current_step' => $stepLabel]);
                             }
                             return;
                         }
@@ -4151,7 +4760,28 @@ class AigcShortDramaService
                             }
                             if ($event !== 'script_preview_delta' || microtime(true) - $lastStreamFlushAt >= 0.5) {
                                 $lastStreamFlushAt = microtime(true);
+                                $shotCount = count($scriptPreview['checkpoint']['storyboard'] ?? []);
+                                $unitLower = strtolower($scriptPreview['unit']);
+                                $stepLabel = $shotCount > 0
+                                    ? ('正在流式规划分镜（已就绪 ' . $shotCount . ' 个镜头）')
+                                    : (str_contains($unitLower, 'scene') ? '正在流式拆解分场与对白'
+                                        : (str_contains($unitLower, 'shot') || str_contains($unitLower, 'storyboard') ? '正在流式规划分镜镜头'
+                                            : '正在流式规划本集叙事骨架'));
+                                $nextProgress = $shotCount > 0
+                                    ? min(92, max($progressFloor, 48 + min(44, $shotCount * 3)))
+                                    : min(44, max($progressFloor, 18 + (int)min(24, floor(mb_strlen($scriptPreview['content'], 'UTF-8') / 180))));
+                                $progressFloor = $nextProgress;
                                 self::persistScriptPlanStreamState($tenantId, $userId, $taskId, $scriptPreview['content'], $persistedProviderRequestId, '', (int)$scriptPreview['revision'], $scriptPreview['checkpoint'], $scriptPreview['unit']);
+                                if (time() - $lastHeartbeatAt >= 1) {
+                                    $lastHeartbeatAt = time();
+                                    AigcShortDramaScriptTask::where(['tenant_id' => $tenantId, 'user_id' => $userId, 'task_id' => $taskId,
+                                        'status' => 'running', 'retry_count' => $storyAttempt])->update([
+                                        'progress' => $progressFloor,
+                                        'current_step' => $stepLabel,
+                                        'update_time' => time(),
+                                    ]);
+                                    $emit('stage', ['status' => self::STATUS_RUNNING, 'progress' => $progressFloor, 'current_step' => $stepLabel]);
+                                }
                             }
                             return;
                         }

@@ -13,6 +13,7 @@ final class OpenGateway
     public static function handle($request,string $path)
     {
         $key=OpenKeyService::authenticate($request);OpenRateLimiter::admit($key);$method=strtoupper($request->method());$params=$method==='GET'?$request->get():$request->post();$params=(array)$params;
+        if(OpenPolicy::MODEL_API_ONLY&&OpenPolicy::isToolOrAppPath($path))throw new OpenException('not_found','当前仅开放模型 API，工具与应用 API 暂未开放',404);
         $contentType=strtolower((string)$request->header('content-type',''));if($method!=='GET'&&str_contains($contentType,'application/json')){if(strlen($request->getInput())>(int)OpenStore::limits((int)$key['tenant_id'])['body_limit'])throw new OpenException('payload_too_large','请求过大',413);$decoded=json_decode($request->getInput(),false,64);if(!str_starts_with(ltrim($request->getInput()),'{')||json_last_error()!==JSON_ERROR_NONE||!($decoded instanceof \stdClass))throw new OpenException('invalid_request','请求必须是 JSON 对象');$params=(array)$decoded;}
         OpenPolicy::validateInput($params);OpenPolicy::assertCallbackHeader($params);$originalParams=$params;
         $normalize=$method==='GET'||str_contains($contentType,'multipart/form-data');

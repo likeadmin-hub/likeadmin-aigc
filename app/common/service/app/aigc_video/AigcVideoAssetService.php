@@ -205,7 +205,7 @@ class AigcVideoAssetService
         @rename($tmp, $tmpPath);
         file_put_contents($tmpPath, $content);
         try {
-            $config = $storageConfig ?: StorageConfigService::getEffectiveConfig($tenantId);
+            $config = $storageConfig ?: \app\common\service\ai\AiTaskResultStorageService::resolveStorageConfig($tenantId);
             $facts = self::measuredFacts($tmpPath);
             if ($resultAssetId > 0) return \app\common\service\ai\AiTaskManagedFileService::persist($tmpPath, $resultAssetId, $tenantId, $userId, $config, $facts);
             $uri = self::uploadLocalFile($tmpPath, $tenantId, $userId, $config);

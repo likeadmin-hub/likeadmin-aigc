@@ -9,6 +9,10 @@ LOG_DIR="$SERVER_DIR/runtime/log"
 LOG_FILE="$LOG_DIR/ai_task_worker.log"
 START_LOG="$LOG_DIR/ai_task_worker_start.log"
 PHP_BIN=${PHP_BIN:-/www/server/php/82/bin/php}
+PRICE_SYNC_CHECK_INTERVAL=${PRICE_SYNC_CHECK_INTERVAL:-3600}
+case "$PRICE_SYNC_CHECK_INTERVAL" in
+    ''|*[!0-9]*|0) PRICE_SYNC_CHECK_INTERVAL=3600 ;;
+esac
 # Match the exact project Think command. PHP may be invoked as either `php`
 # or an absolute Baota PHP path, so the executable itself must not be part of
 # the process match.
@@ -85,6 +89,7 @@ log_startup "exec: $PHP_BIN $SERVER_DIR/think ai:task-worker"
 # and no queue is silently left behind.
 pids=""
 virtual_pid=""
+price_sync_pid=""
 monitor_sleep=""
 # This bounded side loop is deliberately separate from critical queue consumers:
 # a payment-channel failure must never restart AI/OEM workers or their tasks.
@@ -108,6 +113,27 @@ start_virtual_maintenance() {
     ) &
     virtual_pid=$!
 }
+# Daily upstream price sync runs in an isolated side loop (hourly check with a
+# durable 24h schedule in power-market:price-sync) so upstream pricing API
+# failures never restart in-flight AI/OEM workers.
+start_price_sync_maintenance() {
+    (
+        stopping=0
+        sleeper=""
+        trap 'stopping=1; [ -z "$sleeper" ] || kill -TERM "$sleeper" 2>/dev/null || true' TERM INT
+        while [ "$stopping" -eq 0 ]; do
+            (trap '' TERM INT; exec "$PHP_BIN" "$SERVER_DIR/think" power-market:price-sync) >> "$LOG_FILE" 2>&1 &
+            current=$!
+            while kill -0 "$current" 2>/dev/null; do wait "$current" || true; done
+            [ "$stopping" -eq 0 ] || break
+            sleep "$PRICE_SYNC_CHECK_INTERVAL" &
+            sleeper=$!
+            wait "$sleeper" || true
+            sleeper=""
+        done
+    ) &
+    price_sync_pid=$!
+}
 cleanup() {
     # Supervisor or an operator may send TERM again while a durable operation
     # drains. Keep ownership of every child until it has actually exited.
@@ -118,9 +144,11 @@ cleanup() {
         wait "$monitor_sleep" 2>/dev/null || true
     fi
     [ -z "$virtual_pid" ] || kill -TERM "$virtual_pid" 2>/dev/null || true
+    [ -z "$price_sync_pid" ] || kill -TERM "$price_sync_pid" 2>/dev/null || true
     for pid in $pids; do kill -TERM "$pid" 2>/dev/null || true; done
     for pid in $pids; do wait "$pid" 2>/dev/null || true; done
     [ -z "$virtual_pid" ] || wait "$virtual_pid" 2>/dev/null || true
+    [ -z "$price_sync_pid" ] || wait "$price_sync_pid" 2>/dev/null || true
     if [ "$(cat "$PID_FILE" 2>/dev/null || true)" = "$$" ]; then rm -f "$PID_FILE"; fi
 }
 trap 'exit 143' TERM
@@ -176,7 +204,8 @@ pids="$pids $!"
 "$PHP_BIN" "$SERVER_DIR/think" copywriting:worker >> "$LOG_FILE" 2>&1 &
 pids="$pids $!"
 start_virtual_maintenance
-log_startup "started workers: $pids; virtual maintenance: $virtual_pid"
+start_price_sync_maintenance
+log_startup "started workers: $pids; virtual maintenance: $virtual_pid; price sync: $price_sync_pid"
 # POSIX sh (including dash and older Bash in sh mode) has no wait -n.
 # If a critical queue consumer stops, retain the existing group restart policy.
 while :; do
@@ -184,6 +213,11 @@ while :; do
         wait "$virtual_pid" 2>/dev/null || true
         log_startup "virtual maintenance loop exited; restarting only payment reconciliation"
         start_virtual_maintenance
+    fi
+    if ! kill -0 "$price_sync_pid" 2>/dev/null; then
+        wait "$price_sync_pid" 2>/dev/null || true
+        log_startup "price sync maintenance loop exited; restarting only upstream price sync"
+        start_price_sync_maintenance
     fi
     for pid in $pids; do
         if ! kill -0 "$pid" 2>/dev/null; then

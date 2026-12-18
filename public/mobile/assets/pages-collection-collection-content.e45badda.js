@@ -1,0 +1,1 @@
+import{_ as t}from"./collection-content.vue_vue_type_script_setup_true_lang.3f734e37.js";import"./news-card.0bae7c27.js";import"./u-image.81e8dee4.js";import"./index-db9fd28c.js";import"./u-icon.283349db.js";import"./_plugin-vue_export-helper.1b428a4d.js";import"./z-paging.5388bfc0.js";import"./news.317557b7.js";import"./paging-result.d1672382.js";export{t as default};
