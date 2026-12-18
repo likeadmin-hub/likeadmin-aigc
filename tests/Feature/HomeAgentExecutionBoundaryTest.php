@@ -67,9 +67,9 @@ namespace {
  });
  fixture(function($id,$steps,$session){
   $older=S::run(1,1,$id);
-  $message=AigcLlmMessage::where('id',$older['message_id'])->find()->toArray();
-  unset($message['id']);
-  $newer=AigcLlmMessage::create(array_replace($message,['seq'=>2,'status'=>'streaming','content'=>'new reply']));
+  $newer=AigcLlmMessage::create(['tenant_id'=>1,'user_id'=>1,'session_id'=>$session,'role'=>'assistant',
+   'seq'=>2,'status'=>'streaming','content'=>'new reply','token_usage_json'=>[],'finish_reason'=>'',
+   'create_time'=>time(),'update_time'=>time(),'delete_time'=>0]);
   AigcLlmSession::where('id',$session)->update(['status'=>'streaming']);
   invoke('finish',$older,'success');
   check(AigcLlmSession::where('id',$session)->value('status')==='streaming'
