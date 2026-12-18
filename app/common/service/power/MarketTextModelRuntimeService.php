@@ -1196,6 +1196,7 @@ class MarketTextModelRuntimeService
         $parameterHints = [
             'stream_options' => ['stream_options', 'include_usage'],
             'enable_thinking' => ['enable_thinking', 'thinking'],
+            'thinking' => ['thinking', 'enable_thinking'],
             'reasoning_effort' => ['reasoning_effort', 'reasoning'],
             'reasoning' => ['reasoning'],
             'response_format' => ['response_format', 'json_object', 'json schema'],
@@ -1551,6 +1552,9 @@ class MarketTextModelRuntimeService
             CURLOPT_HTTPHEADER => $headers,
             CURLOPT_CONNECTTIMEOUT => min(self::CONNECT_TIMEOUT_SECONDS, $requestTimeout),
             CURLOPT_TIMEOUT => $requestTimeout,
+            CURLOPT_TCP_KEEPALIVE => 1,
+            CURLOPT_TCP_KEEPIDLE => 30,
+            CURLOPT_TCP_KEEPINTVL => 15,
             CURLOPT_SSL_VERIFYPEER => $sslVerify,
             CURLOPT_SSL_VERIFYHOST => $sslVerify ? 2 : 0,
             CURLOPT_HEADERFUNCTION => static function ($curl, string $line) use (&$state): int {

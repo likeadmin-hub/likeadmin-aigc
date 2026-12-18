@@ -68,12 +68,16 @@ final class ShortDramaLocalScriptParseService
         $chunkIndex = max(1, (int)($params['chunk_index'] ?? 1));
         $totalChunks = max(1, (int)($params['total_chunks'] ?? 1));
 
+        $taskId = trim((string)($params['task_id'] ?? ''));
         $model = self::resolveParseModel($tenantId, $params);
         $stageLabel = match ($mode) {
             'single' => '正在流式解析剧本结构与设定…',
             'chunk' => sprintf('正在流式解析第 %d/%d 段剧本…', $chunkIndex, $totalChunks),
             'merge' => '正在流式汇总全剧人物、场景与分集大纲…',
         };
+        if ($taskId !== '') {
+            AigcShortDramaService::touchLocalScriptParseTask($tenantId, $userId, $taskId, $stageLabel);
+        }
         $emit('stage', [
             'mode' => $mode,
             'chunk_index' => $chunkIndex,
@@ -98,16 +102,26 @@ final class ShortDramaLocalScriptParseService
             'content' => $userContent,
             'max_tokens' => $maxTokens,
             'enable_thinking' => false,
+            '_use_provider_output_budget' => true,
+            '_disable_transient_retry' => true,
+            '_disable_model_fallback' => true,
             '_require_final_content' => true,
         ];
 
         $rawOutput = '';
         $lastHeartbeat = microtime(true);
+        $lastReasoningStage = 0.0;
+        $lastTaskTouch = microtime(true);
         $result = MarketTextModelRuntimeService::generate(
             $tenantId,
             $userId,
             $llmParams,
-            static function (string $event, array $data) use ($emit, $mode, $chunkIndex, $totalChunks, &$rawOutput, &$lastHeartbeat): void {
+            static function (string $event, array $data) use ($emit, $tenantId, $userId, $taskId, $mode, $chunkIndex, $totalChunks, &$rawOutput, &$lastHeartbeat, &$lastReasoningStage, &$lastTaskTouch): void {
+                $now = microtime(true);
+                if ($taskId !== '' && $now - $lastTaskTouch >= 15.0) {
+                    $lastTaskTouch = $now;
+                    AigcShortDramaService::touchLocalScriptParseTask($tenantId, $userId, $taskId);
+                }
                 if ($event === 'delta') {
                     $delta = (string)($data['delta'] ?? '');
                     if ($delta !== '') {
@@ -121,8 +135,23 @@ final class ShortDramaLocalScriptParseService
                     }
                     return;
                 }
+                if ($event === 'reasoning') {
+                    if ($now - $lastReasoningStage >= 3.0) {
+                        $lastReasoningStage = $now;
+                        $lastHeartbeat = $now;
+                        $emit('stage', [
+                            'mode' => $mode,
+                            'chunk_index' => $chunkIndex,
+                            'total_chunks' => $totalChunks,
+                            'progress' => $mode === 'merge' ? 82 : 16,
+                            'message' => $mode === 'chunk'
+                                ? sprintf('模型正在深度分析第 %d/%d 段剧本结构…', $chunkIndex, $totalChunks)
+                                : '模型正在深度分析剧本结构与设定…',
+                        ]);
+                    }
+                    return;
+                }
                 if ($event === 'heartbeat') {
-                    $now = microtime(true);
                     if ($now - $lastHeartbeat >= 3.0) {
                         $lastHeartbeat = $now;
                         $emit('heartbeat', ['mode' => $mode, 'chunk_index' => $chunkIndex]);
@@ -142,8 +171,10 @@ final class ShortDramaLocalScriptParseService
                 $decoded = self::fallbackMergeFromChunks($params['chunks'], $params);
             } elseif ($mode === 'chunk') {
                 $decoded = self::fallbackChunkResult($params);
+            } elseif (($result['finish_reason'] ?? '') === 'length') {
+                throw new Exception('模型输出达到长度上限导致剧本结构被截断，请切换输出上限更大的模型或拆短剧本后重试');
             } else {
-                throw new Exception('模型返回的剧本结构不完整，请点击继续重试');
+                throw new Exception('模型返回的剧本结构不完整，请切换模型或点击继续重试');
             }
         }
 
@@ -559,7 +590,7 @@ TEXT;
             $user = "文件名：{$fileName}\n原文总行数：{$totalLines}\n{$episodeHint}\n"
                 . ($supplement !== '' ? "用户补充要求：{$supplement}\n" : '')
                 . "带行号剧本原文：\n{$numbered}";
-            return [$system, $user, 4096];
+            return [$system, $user, 12288];
         }
 
         if ($mode === 'chunk') {
@@ -586,7 +617,7 @@ TEXT;
                 . ($prevContext !== '' ? "上段结尾衔接状态：{$prevContext}\n" : '')
                 . ($supplement !== '' ? "用户补充要求：{$supplement}\n" : '')
                 . "本段带行号原文：\n{$numbered}";
-            return [$system, $user, 3072];
+            return [$system, $user, 8192];
         }
 
         // merge mode
@@ -608,7 +639,7 @@ TEXT;
         $user = "文件名：{$fileName}\n全文总行数：{$totalLines}\n"
             . ($supplement !== '' ? "用户补充要求：{$supplement}\n" : '')
             . "各分段结构化摘要 JSON：\n{$compactJson}";
-        return [$system, $user, 4096];
+        return [$system, $user, 12288];
     }
 
     /** @return array<string, mixed> */

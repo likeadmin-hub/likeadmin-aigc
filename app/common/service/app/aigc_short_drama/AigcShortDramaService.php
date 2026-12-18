@@ -2962,6 +2962,9 @@ class AigcShortDramaService
         if ($action === 'init') {
             return self::initLocalScriptParseTask($tenantId, $userId, $params);
         }
+        if ($action === 'restart') {
+            return self::restartLocalScriptParseTask($tenantId, $userId, $params);
+        }
         if ($action === 'fail') {
             return self::failLocalScriptParseTask($tenantId, $userId, $params);
         }
@@ -3502,6 +3505,94 @@ class AigcShortDramaService
         });
     }
 
+    public static function touchLocalScriptParseTask(int $tenantId, int $userId, string $taskId, string $step = ''): void
+    {
+        $taskId = trim($taskId);
+        if ($taskId === '') {
+            return;
+        }
+        $update = ['update_time' => time()];
+        if (trim($step) !== '') {
+            $update['current_step'] = mb_substr(trim($step), 0, 120, 'UTF-8');
+        }
+        AigcShortDramaScriptTask::where([
+            'tenant_id' => $tenantId,
+            'user_id' => $userId,
+            'task_id' => $taskId,
+            'delete_time' => 0,
+        ])->whereIn('status', [self::STATUS_PENDING, self::STATUS_QUEUED, self::STATUS_RUNNING])
+            ->update($update);
+    }
+
+    public static function markLocalScriptParseFailed(int $tenantId, int $userId, string $taskId, string $error, int $projectId = 0): void
+    {
+        $taskId = trim($taskId);
+        if ($taskId === '') {
+            return;
+        }
+        try {
+            self::failLocalScriptParseTask($tenantId, $userId, [
+                'project_id' => $projectId,
+                'task_id' => $taskId,
+                'error' => $error,
+            ]);
+        } catch (\Throwable $ignored) {
+        }
+    }
+
+    private static function restartLocalScriptParseTask(int $tenantId, int $userId, array $params): array
+    {
+        $projectId = (int)($params['project_id'] ?? 0);
+        $taskId = trim((string)($params['task_id'] ?? ''));
+        if ($taskId === '') {
+            throw new Exception('剧本解析任务不存在');
+        }
+        $task = self::findTask($tenantId, $userId, $taskId, $projectId);
+        $request = self::jsonDecode((string)$task['request_json']);
+        if (($request['source'] ?? '') !== 'local_script_parse') {
+            throw new Exception('当前任务不支持本地剧本流式重试');
+        }
+        if ((string)$task['status'] === self::STATUS_SUCCESS) {
+            return ['project_id' => (int)$task['project_id'], 'task_id' => $taskId, 'status' => self::STATUS_SUCCESS];
+        }
+        if (is_array($params['model_selections'] ?? null) && $params['model_selections'] !== []) {
+            $request['model_selections'] = $params['model_selections'];
+        }
+        if (!empty($params['model_id'])) {
+            $request['model_id'] = (string)$params['model_id'];
+        }
+        try {
+            $resolved = ShortDramaLocalScriptParseService::resolveParseModel($tenantId, [
+                'model_selections' => $request['model_selections'] ?? [],
+                'model_id' => $request['model_id'] ?? '',
+            ]);
+            $selectedModels = ['script_plan' => $resolved];
+            $request['model_selections'] = array_replace(
+                is_array($request['model_selections'] ?? null) ? $request['model_selections'] : [],
+                self::modelSelectionsSnapshot($selectedModels)
+            );
+            $request['model_id'] = (string)($resolved['id'] ?? $request['model_id'] ?? '');
+        } catch (\Throwable $ignored) {
+        }
+        $snapshot = self::jsonDecode((string)$task['config_snapshot']);
+        $snapshot['model_id'] = (string)($request['model_id'] ?? ($snapshot['model_id'] ?? ''));
+        $snapshot['model_selections'] = $request['model_selections'] ?? ($snapshot['model_selections'] ?? []);
+        $now = time();
+        $task->save([
+            'status' => self::STATUS_RUNNING,
+            'progress' => 8,
+            'current_step' => '正在解析剧本故事设定…',
+            'request_json' => self::jsonEncode($request),
+            'config_snapshot' => self::jsonEncode($snapshot),
+            'error' => '',
+            'started_at' => $now,
+            'finished_at' => 0,
+            'update_time' => $now,
+        ]);
+        self::syncScriptPlanGenerationFromTaskRow($tenantId, $userId, $task->toArray());
+        return ['project_id' => (int)$task['project_id'], 'task_id' => $taskId, 'status' => self::STATUS_RUNNING];
+    }
+
     private static function failLocalScriptParseTask(int $tenantId, int $userId, array $params): array
     {
         $projectId = (int)($params['project_id'] ?? 0);
@@ -3874,8 +3965,18 @@ class AigcShortDramaService
                 self::formatTask($task->toArray(), true)
             );
         }
-        if (ShortDramaStoryWorkflow::workerOwned(self::jsonDecode((string)$task['request_json']))
-            || (int)(self::jsonDecode((string)$task['request_json'])['_generation_version'] ?? 0) >= 3) {
+        $detailRequest = self::jsonDecode((string)$task['request_json']);
+        if (($detailRequest['source'] ?? '') === 'local_script_parse'
+            && in_array((string)$task['status'], [self::STATUS_PENDING, self::STATUS_QUEUED, self::STATUS_RUNNING], true)) {
+            $lastTouched = max((int)($task['update_time'] ?? 0), (int)($task['started_at'] ?? 0), (int)($task['create_time'] ?? 0));
+            if ($lastTouched > 0 && time() - $lastTouched >= 300) {
+                self::markLocalScriptParseFailed($tenantId, $userId, $taskId, '剧本解析连接已中断或超时，请切换模型或点击继续重试', (int)$task['project_id']);
+                $task = self::findTask($tenantId, $userId, $taskId, $projectId);
+            }
+            return self::formatTask($task->toArray(), true);
+        }
+        if (ShortDramaStoryWorkflow::workerOwned($detailRequest)
+            || (int)($detailRequest['_generation_version'] ?? 0) >= 3) {
             return self::formatTask($task->toArray(), true);
         }
         $taskData = self::recoverPartialStreamScriptPlanTask($tenantId, $userId, $task->toArray());

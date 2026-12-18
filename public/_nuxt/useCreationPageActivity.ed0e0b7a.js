@@ -1,0 +1,1 @@
+import{M as o,gi as a,r,aL as n,aZ as s,W as c,j as l}from"./entry.1a5a183a.js";function v(){const t=o(),u=a(t.currentRoute.value.fullPath),e=r(!0);return n(()=>{e.value=!0}),s(()=>{e.value=!1}),c(()=>{e.value=!1}),l(()=>e.value&&a(t.currentRoute.value.fullPath)===u)}export{v as u};

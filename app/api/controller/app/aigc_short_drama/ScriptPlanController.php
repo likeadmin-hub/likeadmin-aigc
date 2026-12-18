@@ -84,21 +84,52 @@ class ScriptPlanController extends BaseApiController
         $this->prepareStreamResponse();
         $this->emitStreamPing();
 
+        $params = $this->streamParams();
+        $taskId = trim((string)($params['task_id'] ?? ''));
+        $projectId = (int)($params['project_id'] ?? 0);
+
         try {
             ShortDramaLocalScriptParseService::streamStep(
                 (int)$this->request->tenantId,
                 $this->userId,
-                $this->streamParams(),
+                $params,
                 function (string $event, array $data) {
                     $this->emitStreamEvent($event, $data);
                 }
             );
         } catch (Exception $e) {
             Log::write('AI short drama local script stream failed: ' . $e->getMessage(), 'error');
-            $this->emitStreamEvent('error', ['message' => $e->getMessage()]);
+            $errorMsg = trim($e->getMessage()) !== '' ? $e->getMessage() : '剧本流式解析失败，请点击重试继续';
+            if ($taskId !== '') {
+                try {
+                    AigcShortDramaService::markLocalScriptParseFailed((int)$this->request->tenantId, $this->userId, $taskId, $errorMsg, $projectId);
+                } catch (Throwable $ignored) {
+                }
+            }
+            $this->emitStreamEvent('error', [
+                'message' => $errorMsg,
+                'retryable' => false,
+                'task_id' => $taskId,
+                'status' => 'failed',
+            ]);
         } catch (Throwable $e) {
             Log::write('AI short drama local script stream fatal: ' . $e->getMessage(), 'error');
-            $this->emitStreamEvent('error', ['message' => '剧本流式解析失败，请点击重试继续']);
+            $errorMsg = '剧本流式解析失败，请点击重试继续';
+            if ($taskId !== '') {
+                try {
+                    AigcShortDramaService::markLocalScriptParseFailed((int)$this->request->tenantId, $this->userId, $taskId, $errorMsg, $projectId);
+                } catch (Throwable $ignored) {
+                }
+            }
+            $this->emitStreamEvent('error', [
+                'message' => $errorMsg,
+                'retryable' => false,
+                'task_id' => $taskId,
+                'status' => 'failed',
+            ]);
+        }
+        if (function_exists('fastcgi_finish_request')) {
+            @fastcgi_finish_request();
         }
         exit;
     }
@@ -176,6 +207,9 @@ class ScriptPlanController extends BaseApiController
         } catch (Throwable $e) {
             Log::write('AI short drama script stream controller fatal: ' . $e->getMessage(), 'error');
             $this->emitStreamEvent('error', ['message' => '生成失败，请稍后重试']);
+        }
+        if (function_exists('fastcgi_finish_request')) {
+            @fastcgi_finish_request();
         }
         exit;
     }
