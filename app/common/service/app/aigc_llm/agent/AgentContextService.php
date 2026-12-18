@@ -184,7 +184,7 @@ final class AgentContextService
         if(AgentTopicService::state($run)){
             $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
             $preferences=AgentStore::json($current['preferences']);$preferences['_topic_focus']=$focus;
-            if(strlen(AgentStore::encode($preferences))>65535)throw new \InvalidArgumentException('创作上下文超出存储容量，未截断或覆盖原目标，请分段设置');
+            if(strlen(AgentStore::encode($preferences))>AgentStore::RUN_SNAPSHOT_BYTES)throw new \InvalidArgumentException('创作上下文超出存储容量，未截断或覆盖原目标，请分段设置');
             AgentStore::update($run,['preferences'=>AgentStore::encode($preferences)]);
             return;
         }

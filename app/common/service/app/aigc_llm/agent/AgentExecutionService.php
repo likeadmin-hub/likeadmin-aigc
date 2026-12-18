@@ -1241,7 +1241,7 @@ final class AgentExecutionService
                 $preferences=AgentStore::json($run['preferences']);
                 CreativeDelivery::resumePlan($preferences,$run['content'],$remaining);
                 $run['preferences']=AgentStore::encode($preferences);
-                if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
+                if (strlen($run['preferences'])>AgentStore::RUN_SNAPSHOT_BYTES) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
                 Db::transaction(static function()use($run,$preferences){
                     AgentStore::update($run,['preferences'=>$run['preferences']]);
                     if (isset($preferences['_requirements_version'])) {
@@ -1259,7 +1259,7 @@ final class AgentExecutionService
                 $preferences['_work_request']=$work;
                 if ($refs=AgentWorkRequest::references($preferences,$context,$run)) $preferences['_work_request']['references']=$refs;
                 $run['preferences']=AgentStore::encode($preferences);
-                if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
+                if (strlen($run['preferences'])>AgentStore::RUN_SNAPSHOT_BYTES) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
                 AgentStore::update($run,['preferences'=>$run['preferences']]);
             }
             $reference=CreativeImageReference::resolve($run,$preferences,$context);
@@ -1277,7 +1277,7 @@ final class AgentExecutionService
                 }
                 $preferences['_image_input']=$reference['input'];
                 $run['preferences']=AgentStore::encode($preferences);
-                if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
+                if (strlen($run['preferences'])>AgentStore::RUN_SNAPSHOT_BYTES) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
                 AgentStore::update($run,['preferences'=>$run['preferences']]);
             }
         }

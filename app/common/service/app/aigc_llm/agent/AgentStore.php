@@ -8,6 +8,7 @@ use app\common\service\app\AppAccessService;
 final class AgentStore
 {
     public const TERMINAL = ['success','partial_success','failed','canceled','needs_review'];
+    public const RUN_SNAPSHOT_BYTES=16777215; // MySQL MEDIUMTEXT in bytes.
     public static function table(string $name) { return Db::name('aigc_llm_agent_'.$name); }
     public static function owner(string $name,int $tenant,int $user) { return self::table($name)->where(['tenant_id'=>$tenant,'user_id'=>$user]); }
     public static function json($value): array { return is_array($value)?$value:(json_decode((string)$value,true)?:[]); }
@@ -31,6 +32,9 @@ final class AgentStore
     }
     public static function update(array $run,array $values): void
     {
+        if (isset($values['preferences']) && strlen($values['preferences'])>self::RUN_SNAPSHOT_BYTES) {
+            throw new \InvalidArgumentException('本轮回复和上下文超过存储上限，请分段继续。');
+        }
         $query=self::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])->where('id',$run['id']);
         if(!empty($run['lease_token']))$query->where('lease_token',$run['lease_token']);
         if(!$query->update($values+['update_time'=>time()])) {

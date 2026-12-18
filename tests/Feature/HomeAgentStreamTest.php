@@ -39,5 +39,10 @@ Db::startTrans();try{
   check(($snapshot['prepared_sources']??null)===$expected&&!str_contains(S::encode($snapshot),'private-candidate'),
       'source count was stale, fabricated or leaked the underlying event');
  }
+ $long=str_repeat('跨段保留',6500);
+ \app\common\service\app\aigc_llm\agent\AgentReplyService::begin($base);
+ \app\common\service\app\aigc_llm\agent\AgentReplyService::publish($base,$long,true);
+ $new=S::run(1,1,$id);
+ check($new['reply']===$long && S::json($new['preferences'])['_reply_stages'][0]['reply']===$long,'Long response changed on reopen');
 }finally{Db::rollback();}
 echo "Home Agent stream passed: live/final snapshots, reconnect, ownership, disconnect and bounded connection; rolled back\n";
