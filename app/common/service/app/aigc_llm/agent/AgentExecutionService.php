@@ -153,7 +153,7 @@ final class AgentExecutionService
             if(!AgentWorkspaceScope::activeRunWorkspace(['tenant_id'=>$tenant,'user_id'=>$user,'preferences'=>$preferences],true))throw new \InvalidArgumentException('项目或页面已删除');
             if($sessionId){$session=AigcLlmSession::where(['tenant_id'=>$tenant,'user_id'=>$user,'id'=>$sessionId,'delete_time'=>0])->lock(true)->findOrEmpty();if($session->isEmpty())throw new \InvalidArgumentException('会话不存在');}
             else $session=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>mb_substr($content,0,30),'model_code'=>$preferences['models']['text'],'status'=>'idle','last_message_at'=>time(),'message_count'=>0,'create_time'=>time(),'update_time'=>time(),'delete_time'=>0]+AgentWorkspaceScope::filter('aigc_llm_session'));
-            if((string)$session['status']==='streaming')throw new \InvalidArgumentException('请等待当前回复完成');
+            if ((string)$session['status']==='streaming') self::recoverFinishedSession($tenant,$user,(int)$session['id']);
             CreativeProjects::bind($tenant,$user,$sessionId,$creativeProject,$preferences,$projectVersion);
             CreativeProjectHistory::bindInputs($tenant,$user,$preferences,$workIds,$assets);
             if (!$assets && !$workIds) CreativeProjects::namedPresentation($tenant,$user,$preferences,$content);
@@ -2153,9 +2153,16 @@ final class AgentExecutionService
     {
         if ($status==='failed' && AgentDialogueDecision::unified(AgentStore::json($run['preferences']))
             && AgentSequenceService::hasPriorDelivery($run)) $status='partial_success';
-        AgentStore::update($run,['status'=>$status,'error'=>mb_substr($error,0,500),'lease_until'=>0,'lease_token'=>'']);
-        self::finishMessage($run,in_array($status,['success','partial_success'],true)?'done':($status==='canceled'?'stopped':'error'));
-        AgentStore::event($run,'run.completed',['status'=>$status,'message'=>$error]);
+        $finished=Db::transaction(static function()use($run,$status,$error) {
+            $current=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])->where('id',$run['id'])->lock(true)->find();
+            if (!$current || in_array($current['status'],AgentStore::TERMINAL,true)
+                || $current['lease_token']!==$run['lease_token']) return false;
+            AgentStore::update($current,['status'=>$status,'error'=>mb_substr($error,0,500),'lease_until'=>0,'lease_token'=>'']);
+            self::finishMessage($current,self::messageStatus($status));
+            AgentStore::event($current,'run.completed',['status'=>$status,'message'=>$error]);
+            return true;
+        });
+        if (!$finished) return;
         if (in_array($status,['success','partial_success'],true) && !empty(AgentStore::json($run['preferences'])['_creative_project'])) {
             try { CreativeProjects::remember($run); }
             catch (\Throwable $e) {
@@ -2164,6 +2171,25 @@ final class AgentExecutionService
             }
         }
     }
+    private static function messageStatus(string $status): string
+    {
+        return in_array($status,['success','partial_success'],true)?'done':($status==='canceled'?'stopped':'error');
+    }
+
+    /** Caller holds the session lock. Only repair a terminal Agent's own last reply. */
+    private static function recoverFinishedSession(int $tenant,int $user,int $id): void
+    {
+        $latest=AigcLlmMessage::where(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$id,'delete_time'=>0])
+            ->order('seq','desc')->order('id','desc')->field('id,role')->find();
+        $runs=AgentStore::owner('run',$tenant,$user)->where('session_id',$id);
+        $ended=$latest && $latest['role']==='assistant'
+            ?(clone $runs)->where('message_id',$latest['id'])->whereIn('status',AgentStore::TERMINAL)->find():null;
+        if (!$ended || $runs->whereIn('status',['queued','running','waiting_tasks'])->count()) {
+            throw new \InvalidArgumentException('请等待当前回复完成');
+        }
+        self::finishMessage($ended,self::messageStatus($ended['status']));
+    }
+
     private static function finishMessage(array $run,string $status): void
     {
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
