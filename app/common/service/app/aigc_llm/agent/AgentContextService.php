@@ -212,8 +212,23 @@ final class AgentContextService
     public static function taskState(array $run,bool $full=false,?array &$previous=null): array
     {
         self::assertSession($run);
-        $rows=self::owned('run',$run)->where('id','<=',$run['id'])->order('id','desc')->limit(4)->select()->toArray();$out=[];$remaining=8;
-        $previous=(int)($rows[0]['id']??0)===(int)$run['id'] ? ($rows[1]??null) : null;
+        $recentRows=self::owned('run',$run)->where('id','<=',$run['id'])->order('id','desc')->limit(4)->select()->toArray();
+        // Always include active background jobs (tools / waiting_tasks / awaiting_confirmation)
+        // in the same session so multi-turn Q&A can always answer real-time task progress.
+        $activeRows=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
+            ->where('session_id',$run['session_id'])
+            ->where('id','<>',$run['id'])
+            ->whereIn('status',['queued','running','waiting_tasks','awaiting_confirmation'])
+            ->order('id','desc')->limit(4)->select()->toArray();
+        $rows=[];$seen=[];
+        foreach(array_merge($recentRows,$activeRows) as $row){
+            $rid=(int)$row['id'];
+            if(isset($seen[$rid]))continue;
+            $seen[$rid]=true;$rows[]=$row;
+        }
+        $out=[];$remaining=12;$liveProbes=0;
+        $previous=(int)($recentRows[0]['id']??0)===(int)$run['id'] ? ($recentRows[1]??null) : null;
+        $queryingProgress=$full || (bool)preg_match('/进度|好了吗|好了没|完成|状态|怎么样|多久|结果|任务|取消|停止|失败|生成中/u',(string)($run['content']??''));
         foreach($rows as $row){
             $steps=AgentStore::owner('step',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$row['id'])->order('id')->limit(8)->select()->toArray();
             $items=[];
@@ -222,9 +237,31 @@ final class AgentContextService
                 $prepared=AgentStore::json($step['prepared']);$params=array_intersect_key($prepared['params']??[],array_flip(['prompt','negative_prompt','duration','resolution','ratio','quality','quantity','model_id']));
                 $truncated=[];
                 if(!$full)foreach($params as $key=>&$value)if(is_string($value)&&mb_strlen($value)>280){$truncated[]=$key;$value=self::excerpt($value,280);}unset($value);
-                $items[]=['step_id'=>(int)$step['id'],'title'=>$step['title'],'tool'=>$step['tool_code'],'status'=>$step['status'],'error'=>self::excerpt((string)($step['error']??''),200),'task_id'=>(int)$step['task_id'],'parameters'=>$params,'parameters_truncated'=>$truncated,'reference_file_ids'=>$prepared['inputs']['reference_images']??[],'estimated_points'=>$prepared['quote']['user']??null];
+                $startedAt=(int)($prepared['_execution']['started_at']??$step['create_time']??0);
+                $elapsed=$startedAt>0?max(0,time()-$startedAt):0;
+                $liveSummary=null;
+                if($queryingProgress && $liveProbes<3 && in_array($step['status'],['running','submitting'],true) && (int)$step['task_id']>0){
+                    ++$liveProbes;
+                    try{
+                        $raw=AgentCapabilityCatalog::query($row,(string)$step['tool_code'],(int)$step['task_id']);
+                        $liveSummary=\app\common\service\agent\contract\AbstractAgentToolProvider::summarizeJobProgress($raw);
+                    }catch(\Throwable){
+                        $liveSummary=null;
+                    }
+                }
+                $items[]=[
+                    'step_id'=>(int)$step['id'],'title'=>$step['title'],'tool'=>$step['tool_code'],
+                    'status'=>$liveSummary['status']??$step['status'],
+                    'stage_label'=>$liveSummary['stage_label']??match($step['status']){'proposed'=>'待确认','submitting'=>'提交中','running'=>'生成中','success'=>'已完成','failed'=>'失败','canceled'=>'已取消','needs_review'=>'待核对',default=>$step['status']},
+                    'progress'=>$liveSummary['progress']??($step['status']==='success'?100:($step['status']==='running'?50:0)),
+                    'elapsed_seconds'=>$elapsed,
+                    'error'=>self::excerpt((string)(($liveSummary['error']??'')?:($step['error']??'')),200),
+                    'task_id'=>(int)$step['task_id'],'parameters'=>$params,'parameters_truncated'=>$truncated,
+                    'reference_file_ids'=>$prepared['inputs']['reference_images']??[],
+                    'estimated_points'=>$prepared['quote']['user']??null,
+                ];
             }
-            $out[]=['run_id'=>(int)$row['id'],'request'=>$full?(string)$row['content']:self::excerpt((string)$row['content'],220),'request_truncated'=>!$full&&mb_strlen((string)$row['content'])>220,'instruction'=>'parameters_truncated 或 request_truncated 非空时只是预览；沿用或修改参数前必须用 task_state 读取完整参数，不能按省略后的提示词重建方案。','status'=>$row['status'],'error'=>self::excerpt((string)($row['error']??''),200),'phase'=>$row['phase'],'cancel_requested'=>(bool)$row['cancel_requested'],'steps'=>$items];
+            $out[]=['run_id'=>(int)$row['id'],'request'=>$full?(string)$row['content']:self::excerpt((string)$row['content'],220),'request_truncated'=>!$full&&mb_strlen((string)$row['content'])>220,'instruction'=>'parameters_truncated 或 request_truncated 非空时只是预览；沿用或修改参数前必须用 task_state 读取完整参数，不能按省略后的提示词重建方案。后台任务正在执行时可如实向用户播报 stage_label、progress 与已耗时，不要重复创建同一任务。','status'=>$row['status'],'error'=>self::excerpt((string)($row['error']??''),200),'phase'=>$row['phase'],'cancel_requested'=>(bool)$row['cancel_requested'],'steps'=>$items];
         }
         return $out;
     }

@@ -6375,7 +6375,47 @@ class AigcShortDramaService
 
     }
 
-    public static function retry(int $tenantId, int $userId, string $taskId, bool $confirmInterrupted = false): array
+    /** Apply optional user-selected model overrides when retrying a failed/canceled plan task. */
+    public static function applyRetryModelOverrides(int $tenantId, array $request, array $overrides = []): array
+    {
+        $rawSelections = is_array($overrides['model_selections'] ?? null) ? $overrides['model_selections'] : [];
+        $rawModelId = trim((string)($overrides['model_id'] ?? ''));
+        if ($rawSelections === [] && $rawModelId === '') {
+            return ['request' => $request, 'config_patch' => [], 'changed' => false];
+        }
+        $merged = $request;
+        $existingSelections = is_array($merged['model_selections'] ?? null) ? $merged['model_selections'] : [];
+        foreach (['script_plan', 'image', 'video'] as $group) {
+            if (!empty($rawSelections[$group]) && is_array($rawSelections[$group])) {
+                $existingSelections[$group] = $rawSelections[$group];
+            }
+        }
+        if ($rawModelId !== '') {
+            $merged['model_id'] = $rawModelId;
+            if (empty($rawSelections['script_plan'])) {
+                $existingSelections['script_plan'] = ['id' => $rawModelId, 'value' => $rawModelId];
+            }
+        }
+        if ($existingSelections !== []) {
+            $merged['model_selections'] = $existingSelections;
+        }
+        $config = self::config($tenantId);
+        $selectedModels = self::resolveSelectedModels($tenantId, $merged, $config);
+        $merged['model_selections'] = self::modelSelectionsSnapshot($selectedModels);
+        $merged['model_id'] = (string)($selectedModels['script_plan']['id'] ?? $merged['model_id'] ?? '');
+        $changed = (string)($merged['model_id'] ?? '') !== (string)($request['model_id'] ?? '');
+        return [
+            'request' => $merged,
+            'config_patch' => [
+                'model_id' => $merged['model_id'],
+                'model_selections' => $merged['model_selections'],
+                'provider' => (string)($selectedModels['script_plan']['provider'] ?? ''),
+            ],
+            'changed' => $changed,
+        ];
+    }
+
+    public static function retry(int $tenantId, int $userId, string $taskId, bool $confirmInterrupted = false, array $overrides = []): array
     {
         $task = self::findTask($tenantId, $userId, $taskId);
         if (self::isMarketFileQaParseRequest(self::jsonDecode((string)$task['request_json']))) {
@@ -6385,17 +6425,20 @@ class AigcShortDramaService
                 (string)$created['task_id'], $created['_dispatch_request']);
         }
         $episode = ShortDramaEpisodeService::context($tenantId, $userId, (int)$task['project_id']);
-        if ($episode) return ShortDramaEpisodeService::retry($tenantId, $userId, (int)$episode['id'], $confirmInterrupted);
+        if ($episode) return ShortDramaEpisodeService::retry($tenantId, $userId, (int)$episode['id'], $confirmInterrupted, $overrides);
         if (!in_array((string)($task['status'] ?? ''), [self::STATUS_FAILED, self::STATUS_CANCELED], true)) {
-            throw new Exception('当前任务不需要重');
+            throw new Exception('当前任务不需要重试');
         }
-        return Db::transaction(function () use ($tenantId, $userId, $taskId, $task, $confirmInterrupted) {
+        return Db::transaction(function () use ($tenantId, $userId, $taskId, $task, $confirmInterrupted, $overrides) {
             $task = AigcShortDramaScriptTask::where(['tenant_id'=>$tenantId,'user_id'=>$userId,'task_id'=>$taskId,'delete_time'=>0])->lock(true)->findOrEmpty();
             if ($task->isEmpty() || !in_array((string)$task['status'], [self::STATUS_FAILED, self::STATUS_CANCELED], true)) {
                 throw new Exception('当前任务不需要重试');
             }
             ShortDramaEpisodeService::guardRevision($tenantId, $userId, (int)$task['project_id'], $taskId);
             $request = self::jsonDecode((string)$task['request_json']);
+            $overrideResult = self::applyRetryModelOverrides($tenantId, $request, $overrides);
+            $request = $overrideResult['request'];
+            $configPatch = $overrideResult['config_patch'];
             if (ShortDramaStoryWorkflow::workerOwned($request)) {
                 try {
                     ShortDramaPlanningUnit::prepareExplicitRetry($tenantId, $userId, $taskId, $confirmInterrupted);
@@ -6407,7 +6450,7 @@ class AigcShortDramaService
                 }
                 $request['_generation_recovery_version'] = 1;
                 $request = ShortDramaInputContract::resumeAfterLimit($request, (string)$task['error']);
-                $task->save([
+                $saveData = [
                     'request_json' => self::jsonEncode($request),
                     'status' => self::STATUS_PENDING,
                     'error' => '',
@@ -6417,7 +6460,13 @@ class AigcShortDramaService
                     'retry_count' => (int)$task['retry_count'] + 1,
                     'current_step' => '等待继续未完成部分',
                     'update_time' => time(),
-                ]);
+                ];
+                if ($configPatch !== []) {
+                    $snapshot = array_replace(self::jsonDecode((string)$task['config_snapshot']), $configPatch);
+                    $saveData['config_snapshot'] = self::jsonEncode($snapshot);
+                    if (!empty($configPatch['provider'])) $saveData['provider'] = (string)$configPatch['provider'];
+                }
+                $task->save($saveData);
                 ShortDramaPlanningState::explicitRetry($tenantId, $userId, $taskId, (int)$task['project_id']);
                 return self::formatTask($task->toArray(), false);
             }

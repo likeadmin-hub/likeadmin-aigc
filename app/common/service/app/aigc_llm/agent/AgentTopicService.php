@@ -60,6 +60,11 @@ final class AgentTopicService
         if (!$reset&&$candidates&&self::plainConversation($run,$history)) {
             $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
             $plain=true;
+        } elseif (!$reset&&$candidates&&count($candidates)===1&&empty(AgentStore::json($run['attachments']))) {
+            // Single-topic ongoing conversation (including progress Q&A while background tools run):
+            // avoid an extra blocking synchronous topic_selection model call that delays first token.
+            $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
+            $plain=true;
         } elseif (!$reset&&count($candidates)===1&&AgentPresentation::directLookup($run,$history,(int)array_key_first($candidates))) {
             $decision=['action'=>'continue','topic_id'=>(int)array_key_first($candidates)];
             $directReader='read_presentation';

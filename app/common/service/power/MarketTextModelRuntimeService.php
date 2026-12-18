@@ -1921,6 +1921,8 @@ class MarketTextModelRuntimeService
         $state['delta_count'] = (int)($state['delta_count'] ?? 0) + 1;
         if (empty($event['reasoning'])) {
             $onEvent('delta', ['delta' => $delta]);
+        } else {
+            $onEvent('reasoning', ['delta' => $delta]);
         }
     }
 

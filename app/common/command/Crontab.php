@@ -57,6 +57,11 @@ class Crontab extends Command
         } catch (\Throwable $e) {
             // Open platform async recovery/settlement fallback must never block scheduled jobs.
         }
+        try {
+            \app\common\service\app\aigc_llm\agent\AgentExecutionService::tickToolsOnly(5);
+        } catch (\Throwable $e) {
+            // Home Agent async tool polling fallback must never block scheduled jobs.
+        }
         $lists = CrontabModel::where('status', CrontabEnum::START)->select()->toArray();
         if (empty($lists)) {
             return false;

@@ -162,6 +162,16 @@ class MembershipService
             }
             \app\common\service\promotion\PackagePromotionService::validateConfiguredPrice($tenantId, 'membership', (int)$plan['id']);
             self::syncPlanApps($tenantId, (int)$plan['id'], $appCodes);
+            // Sync active members' app_codes snapshot so existing VIP subscribers immediately receive updated plan apps.
+            UserMembership::where([
+                'tenant_id' => $tenantId,
+                'plan_id' => (int)$plan['id'],
+                'status' => self::STATUS_ENABLED,
+            ])->where('expire_time', '>', time())->update([
+                'plan_name' => $name,
+                'app_codes' => json_encode($appCodes, JSON_UNESCAPED_UNICODE),
+                'update_time' => time(),
+            ]);
             return $plan;
         });
     }
@@ -415,6 +425,27 @@ class MembershipService
         $expireTime = (int)$current['expire_time'];
         $isActive = $expireTime > time() && (int)$current['status'] === self::STATUS_ENABLED;
         $cycle = self::membershipOrderCycle($current);
+        $memberApps = [];
+        if ($isActive) {
+            $memberApps = (array)($current['app_codes'] ?? []);
+            $planId = (int)($current['plan_id'] ?? 0);
+            if ($planId > 0) {
+                $livePlan = MembershipPlan::where([
+                    'tenant_id' => $tenantId,
+                    'id' => $planId,
+                    'status' => self::STATUS_ENABLED,
+                ])->field('id')->findOrEmpty();
+                if (!$livePlan->isEmpty()) {
+                    // Use live plan-app bindings so newly added VIP apps apply immediately to active subscribers.
+                    // When a plan is deleted or disabled, fall back to the purchased snapshot in user_membership.
+                    $memberApps = MembershipPlanApp::where([
+                        'tenant_id' => $tenantId,
+                        'plan_id' => $planId,
+                    ])->column('app_code');
+                }
+            }
+            $memberApps = array_values(array_unique(array_filter(array_map('strval', $memberApps))));
+        }
         return [
             'is_member' => $isActive ? 1 : 0,
             'is_active_paid_member' => $isActive && self::hasActivePaidMembership($current),
@@ -426,7 +457,7 @@ class MembershipService
             'member_cycle_text' => $cycle['text'],
             'member_expire_time' => $expireTime,
             'member_expire_time_text' => $expireTime > 0 ? date('Y-m-d H:i:s', $expireTime) : '--',
-            'member_apps' => $isActive ? (array)($current['app_codes'] ?? []) : [],
+            'member_apps' => $memberApps,
         ];
     }
 

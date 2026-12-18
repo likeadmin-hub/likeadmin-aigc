@@ -92,7 +92,13 @@ final class ResponsesMessagesAdapter
             }
         }
         if (!empty($response['usage'])) $state['usage'] = array_replace($state['usage'], $response['usage']);
-        if(str_starts_with($type,'response.reasoning') && array_key_exists('delta',$json))$state['native_reasoning_delta_count']=(int)($state['native_reasoning_delta_count']??0)+1;
+        if(str_starts_with($type,'response.reasoning') && array_key_exists('delta',$json)){
+            $state['native_reasoning_delta_count']=(int)($state['native_reasoning_delta_count']??0)+1;
+            if(is_string($json['delta']) && $json['delta']!==''){
+                $state['reasoning'].=$json['delta'];
+                $emit('reasoning',['delta'=>$json['delta']]);
+            }
+        }
         if($type==='response.function_call_arguments.delta')$state['native_function_delta_count']=(int)($state['native_function_delta_count']??0)+1;
         $index = (int)($json['output_index'] ?? 0);
         if (in_array($type, ['response.output_item.added', 'response.output_item.done'], true)) {

@@ -170,6 +170,12 @@ final class ConversationWorker
             return ConversationExecution::complete($tenant,$user,$run,$claim['token'],$claim['fence'],$plan['text'],$plan['nodes'])?'success':'needs_reconciliation';
         } catch (ConversationSafetyViolation $error) {
             return ConversationExecution::rejectAfterSubmit($tenant,$user,$run,$claim['token'],$claim['fence']);
+        } catch (\app\common\service\power\MarketTextModelProviderException $error) {
+            if ($error->partialResult === null && ($error->gatewayRefunded || $error->requestNotSent() || $error->protocolCode !== '')) {
+                return ConversationExecution::rejectProviderError($tenant,$user,$run,$claim['token'],$claim['fence'],$error->getMessage(),$error->protocolCode);
+            }
+            ConversationExecution::unknown($tenant,$user,$run,$claim['token'],$claim['fence']);
+            return 'needs_reconciliation';
         } catch (RuntimeException $error) {
             // The P2 contract accepts text only and never executes tools. A
             // malformed/completion-with-tools response is therefore known bad

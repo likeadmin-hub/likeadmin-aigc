@@ -11,8 +11,11 @@ class AigcMusicSearchService
 {
     public static function search(int $tenantId, int $userId, array $params): array
     {
-        if (AppAccessService::assertTenantCanUse($tenantId, AigcMusicCoverService::APP_CODE, $userId) !== null) {
-            throw new Exception('音乐翻唱应用未开通或当前账号无权限');
+        if (AppAccessService::assertTenantAvailable($tenantId, AigcMusicCoverService::APP_CODE) !== null) {
+            throw new Exception('音乐翻唱应用未开通或未上架');
+        }
+        if ($userId > 0 && !\app\common\service\membership\MembershipService::userCanUseApp($tenantId, $userId, AigcMusicCoverService::APP_CODE)) {
+            throw new Exception('当前会员需订阅包含此应用的套餐后使用');
         }
         $config = AigcMusicCoverService::config($tenantId);
         if ((int)($config['status'] ?? 0) !== 1) {

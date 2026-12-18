@@ -23,7 +23,7 @@ final class ShortDramaCanvasAgentWorker extends Command
             ->setDescription('Dispatch enabled short-drama canvas Agent conversations')
             ->addOption('once',null,Option::VALUE_NONE,'Scan once and exit')
             ->addOption('tenant',null,Option::VALUE_OPTIONAL,'Restrict to one tenant')
-            ->addOption('sleep',null,Option::VALUE_OPTIONAL,'Idle seconds',2);
+            ->addOption('sleep',null,Option::VALUE_OPTIONAL,'Idle seconds (supports fractional, e.g. 0.3)',0.5);
     }
 
     protected function execute(Input $input,Output $output): int
@@ -35,7 +35,7 @@ final class ShortDramaCanvasAgentWorker extends Command
             pcntl_async_signals(true); pcntl_signal(SIGTERM,$stop); pcntl_signal(SIGINT,$stop);
         }
         $tenantOption=max(0,(int)$input->getOption('tenant'));
-        $pause=max(1,min(30,(int)$input->getOption('sleep')));
+        $pauseUs=(int)round(max(0.2,min(30.0,(float)$input->getOption('sleep')))*1000000);
         $provider=new MarketTextConversationProvider();
         do {
                 if (function_exists('aigc_runtime_generation_changed') && \aigc_runtime_generation_changed()) {
@@ -57,7 +57,7 @@ final class ShortDramaCanvasAgentWorker extends Command
                 $processed+=(int)($auto['submitted']??0);
             }
             if ($input->getOption('once')) { $output->writeln('scanned='.$processed); return 0; }
-            if ($processed===0 && $running) sleep($pause);
+            if ($processed===0 && $running) usleep($pauseUs);
         } while ($running);
         return 0;
     }

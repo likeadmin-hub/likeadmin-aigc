@@ -105,6 +105,9 @@ class AgentController extends BaseApiController
         // Authenticate and verify ownership before starting a long-lived response.
         try{$scope=$this->scoped(static function()use($tenant,$user,$id){ AgentWorkspaceScope::assertRun($tenant,$user,$id);return AgentWorkspaceScope::current(); });}
         catch(\InvalidArgumentException|OpenException $e){return $this->fail($e->getMessage());}
+        // Keep settlement and DB persistence intact if the browser disconnects mid-stream.
+        ignore_user_abort(true);
+        @set_time_limit(0);
         @ini_set('zlib.output_compression','0');
         @ini_set('implicit_flush','1');
         while(ob_get_level()>0)@ob_end_flush();
@@ -112,9 +115,26 @@ class AgentController extends BaseApiController
         header('Cache-Control: no-cache, no-transform');
         header('X-Accel-Buffering: no');
         $emit=static function(string $event,array $data): void {
+            if (connection_aborted()) return;
             echo 'event: '.$event."\ndata: ".AgentStore::encode($data)."\n\n";@flush();
         };
-        try{AgentWorkspaceScope::within($scope,static fn()=>\app\common\service\app\aigc_llm\agent\AgentStreamService::follow($tenant,$user,$id,$emit,static fn()=>!connection_aborted()));}
+        $connected=static fn(): bool => !connection_aborted();
+        try{
+            AgentWorkspaceScope::within($scope,static function()use($tenant,$user,$id,$emit,$connected){
+                // Direct SSE streaming for queued chat turns: avoids single-worker serialization
+                // and delivers thinking + reply tokens straight to the client with zero DB-poll hop.
+                $ran=AgentExecutionService::runChatDirectly($tenant,$user,$id,$emit,$connected);
+                if($ran){
+                    $detail=AgentExecutionService::detail($tenant,$user,$id);
+                    $emit('run.snapshot',['run'=>$detail]);
+                    if(!in_array($detail['status'],['queued','running','waiting_tasks'],true)){
+                        $emit('done',['run_id'=>$id]);
+                        return;
+                    }
+                }
+                \app\common\service\app\aigc_llm\agent\AgentStreamService::follow($tenant,$user,$id,$emit,$connected);
+            });
+        }
         catch(\Throwable $e){\think\facade\Log::error('Home Agent stream: '.get_class($e));$emit('error',['message'=>'连接中断，正在重新连接；任务仍在后台执行']);}
         exit;
     }

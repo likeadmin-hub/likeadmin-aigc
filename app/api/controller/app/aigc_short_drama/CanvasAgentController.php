@@ -196,7 +196,7 @@ final class CanvasAgentController extends BaseApiController
                     $lastHeartbeat=microtime(true);
                 } elseif ($emitted) $lastHeartbeat=microtime(true);
                 if ($wait===0 || connection_aborted()) break;
-                usleep(1000000);
+                usleep(250000);
             } while (microtime(true)<$deadline);
         } catch (\Throwable $error) {
             $this->emitStreamEvent('error',['code'=>$this->publicErrorCode($error)]);

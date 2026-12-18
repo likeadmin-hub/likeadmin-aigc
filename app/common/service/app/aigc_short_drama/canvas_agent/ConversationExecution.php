@@ -310,6 +310,30 @@ final class ConversationExecution
         });
     }
 
+    /** Definite upstream provider rejection (already refunded or never sent).
+     * Releases the thread lock and surfaces the sanitized provider reason so the
+     * user can switch models instead of being stuck on reconciliation. */
+    public static function rejectProviderError(int $tenant,int $user,int $runId,string $token,int $fence,string $message,string $protocolCode=''): string
+    {
+        $safeMessage=mb_substr(trim($message),0,240,'UTF-8');
+        $safeCode=preg_match('/^[a-zA-Z0-9_.-]{1,64}$/',$protocolCode) ? $protocolCode : '';
+        return Db::transaction(function () use ($tenant,$user,$runId,$token,$fence,$safeMessage,$safeCode): string {
+            [$run,$thread,$outbox]=self::locked($tenant,$user,$runId);self::identity($outbox,$token,$fence);
+            if ($run['status']==='failed' && $run['error_code']==='UPSTREAM_REJECTED') return 'failed';
+            if ($run['status']==='needs_reconciliation') return 'needs_reconciliation';
+            if ($run['status']!=='running' || $outbox['state']!=='submitting') throw new RuntimeException('STALE_WORKER');
+            if ((int)$outbox['lease_until']<=time()) { self::uncertain($run,$outbox,'WORKER_LEASE_EXPIRED');return 'needs_reconciliation'; }
+            self::state($run,'failed','UPSTREAM_REJECTED');
+            $payload=['status'=>'failed','code'=>'UPSTREAM_REJECTED'];
+            if ($safeMessage!=='') $payload['message']=$safeMessage;
+            if ($safeCode!=='') $payload['reason']=$safeCode;
+            self::event($run,'run.failed',$payload);
+            Db::name(ConversationStore::PREFIX.'outbox')->where('id',$outbox['id'])->update(['state'=>'failed','lease_until'=>0,'update_time'=>time()]);
+            if ((int)$thread['active_run_id']===$runId) Db::name(ConversationStore::PREFIX.'thread')->where('id',$thread['id'])->update(self::terminalThreadUpdate($thread,$run));
+            return 'failed';
+        });
+    }
+
     /** Durable one-time handoff immediately before provider I/O. No locks are
      * retained during HTTP; disabling after this handoff cannot cancel an
      * already submitted request and must use reconciliation, never resubmit.
@@ -393,6 +417,7 @@ final class ConversationExecution
     public static function streamProgress(int $tenant,int $user,int $runId,string $token,int $fence,string $kind,array $payload): void
     {
         if ($kind==='reply.progress' && is_string($payload['text']??null)) $payload=['text'=>mb_substr($payload['text'],0,16000,'UTF-8')];
+        elseif ($kind==='reasoning.progress' && is_string($payload['text']??null)) $payload=['text'=>mb_substr($payload['text'],0,12000,'UTF-8')];
         elseif ($kind==='provider.heartbeat' && is_int($payload['elapsed_ms']??null)) $payload=['elapsed_ms'=>max(0,$payload['elapsed_ms'])];
         else throw new RuntimeException('INVALID_STREAM_EVENT');
         Db::transaction(static function () use ($tenant,$user,$runId,$token,$fence,$kind,$payload): void {

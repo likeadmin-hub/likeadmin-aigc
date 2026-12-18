@@ -382,9 +382,9 @@ class ShortDramaEpisodeService
         return ShortDramaContinuityCache::resolve($tenantId, $userId, (int)$rows[0]['project_id'], $rows, $current, $qualityReviewEnabled);
     }
 
-    public static function retry(int $tenantId, int $userId, int $id, bool $confirmInterrupted = false): array
+    public static function retry(int $tenantId, int $userId, int $id, bool $confirmInterrupted = false, array $overrides = []): array
     {
-        return self::locked($tenantId, $userId, $id, function (array $row) use ($tenantId, $userId, $confirmInterrupted) {
+        return self::locked($tenantId, $userId, $id, function (array $row) use ($tenantId, $userId, $confirmInterrupted, $overrides) {
             $control=ShortDramaEpisodeRange::load($tenantId,$userId,(int)$row['project_id']);
             if($control!==null && (int)$row['episode_number']>(int)$control['confirmed_end'])throw new Exception('请先确认该集所在的生成范围');
             $outlineRequest = self::outlineRequest($tenantId, $userId, $row);
@@ -408,6 +408,9 @@ class ShortDramaEpisodeService
                 $old = AigcShortDramaScriptTask::where(['tenant_id' => $tenantId, 'user_id' => $userId, 'task_id' => $row['task_id'], 'delete_time' => 0])->findOrEmpty();
                 if (!$old->isEmpty()) {
                     $request = self::decode($old['request_json']);
+                    $overrideResult = AigcShortDramaService::applyRetryModelOverrides($tenantId, $request, $overrides);
+                    $request = $overrideResult['request'];
+                    $configPatch = $overrideResult['config_patch'];
                     // Older imported children were normalized back into series
                     // planning. Their paid story receipts cannot produce a film.
                     $recoverProduction = empty($row['completed_once']) && !empty($request['series_context']['current_episode'])
@@ -455,9 +458,14 @@ class ShortDramaEpisodeService
                         && (!$review || ($wasBlockReview && $previousReviewBase === ($request['revision_base_result'] ?? [])))) {
                         ShortDramaPlanningUnit::prepareExplicitRetry($tenantId, $userId, (string)$row['task_id'], $confirmInterrupted);
                         $request = ShortDramaInputContract::resumeAfterLimit($request, (string)($old['error'] ?? ''));
-                        $old->save(['request_json' => self::encode($request), 'status' => 'pending',
+                        $oldSave = ['request_json' => self::encode($request), 'status' => 'pending',
                             'retry_count' => (int)$old['retry_count'] + 1, 'current_step' => '等待继续未完成部分',
-                            'error' => '', 'finished_at' => 0, 'update_time' => time()]);
+                            'error' => '', 'finished_at' => 0, 'update_time' => time()];
+                        if ($configPatch !== []) {
+                            $oldSave['config_snapshot'] = self::encode(array_replace(self::decode((string)($old['config_snapshot'] ?? '')), $configPatch));
+                            if (!empty($configPatch['provider'])) $oldSave['provider'] = (string)$configPatch['provider'];
+                        }
+                        $old->save($oldSave);
                         $newTask = (string)$old['task_id'];
                         ShortDramaPlanningState::explicitRetry($tenantId, $userId, $newTask, (int)$row['production_project_id']);
                     } else {

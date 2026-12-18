@@ -8,7 +8,10 @@ final class ConversationReplyStream
 {
     private string $raw='';
     private string $published='';
+    private string $reasoning='';
+    private string $publishedReasoning='';
     private float $lastText=-1;
+    private float $lastReasoning=-1;
     private float $lastHeartbeat=-1;
     private $publish;
     private $clock;
@@ -23,14 +26,25 @@ final class ConversationReplyStream
 
     public function receive(string $event,array $data): void
     {
-        if (!in_array($event,['delta','heartbeat'],true)) return;
+        if (!in_array($event,['delta','reasoning','heartbeat'],true)) return;
         $now=($this->clock)();
+        if ($event==='reasoning' && is_string($data['delta']??null) && $data['delta']!=='') {
+            $this->reasoning=mb_substr($this->reasoning.$data['delta'],0,12000,'UTF-8');
+            if ($this->lastReasoning<0 || $now-$this->lastReasoning>=0.3) {
+                $trimmed=trim($this->reasoning);
+                if ($trimmed!=='' && $trimmed!==$this->publishedReasoning) {
+                    ($this->publish)('reasoning.progress',['text'=>$trimmed]);
+                    $this->publishedReasoning=$trimmed;
+                    $this->lastReasoning=$now;
+                }
+            }
+        }
         if ($event==='delta' && is_string($data['delta']??null)) {
             // Bound memory even for a malformed provider. Final validation is
             // still authoritative; never truncate the actual provider result.
             $this->raw=substr($this->raw.$data['delta'],0,400000);
         }
-        if ($this->textEnabled && ($this->lastText<0 || $now-$this->lastText>=0.5)) {
+        if ($this->textEnabled && ($this->lastText<0 || $now-$this->lastText>=0.25)) {
             $text=mb_substr(self::visible($this->raw,$this->structured),0,16000,'UTF-8');
             if ($text!=='' && $text!==$this->published) {
                 ($this->publish)('reply.progress',['text'=>$text]);

@@ -259,8 +259,11 @@ class AigcPersonReplacementService
 
     private static function assertAvailable(int $tenantId, int $userId = 0): void
     {
-        if (AppAccessService::assertTenantCanUse($tenantId, self::APP_CODE, $userId) !== null) {
+        if (AppAccessService::assertTenantAvailable($tenantId, self::APP_CODE) !== null) {
             throw new Exception('动作替换应用未开通或未上架');
+        }
+        if ($userId > 0 && !\app\common\service\membership\MembershipService::userCanUseApp($tenantId, $userId, self::APP_CODE)) {
+            throw new Exception('当前会员需订阅包含此应用的套餐后使用');
         }
         $config = self::config($tenantId);
         if ((int)($config['status'] ?? 1) !== 1) {
