@@ -13018,6 +13018,7 @@ INSERT IGNORE INTO `la_app_api` (`app_code`,`api_path`,`api_method`,`permission_
 ('aigc_llm','app.aigc_llm.agent/sessions','GET','aigc_llm:agent:sessions:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
 ('aigc_llm','app.aigc_llm.agent/messages','GET','aigc_llm:agent:messages:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
 ('aigc_llm','app.aigc_llm.agent/renameSession','POST','aigc_llm:agent:renameSession:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
+('aigc_llm','app.aigc_llm.agent/pinSession','POST','aigc_llm:agent:pinSession:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP()),
 ('aigc_llm','app.aigc_llm.agent/deleteSession','POST','aigc_llm:agent:deleteSession:user','user',1,0,1,UNIX_TIMESTAMP(),UNIX_TIMESTAMP());
 -- Canvas template catalog: directly after Skills (descending menu sort).
 INSERT INTO `la_tenant_system_menu` (tenant_id,pid,type,name,icon,sort,perms,paths,component,selected,params,is_cache,is_show,is_disable,app_code,source,source_menu_key,is_core,create_time,update_time)

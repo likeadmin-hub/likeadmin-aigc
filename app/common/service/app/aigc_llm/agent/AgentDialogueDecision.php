@@ -261,7 +261,7 @@ TEXT;
             $code=$work['item']['tool'];
             $draft=array_intersect_key($offers,[$code=>true]);
             $proposal=array_intersect_key($proposals,[$code=>true]);
-            $document=$code==='document' && CreativeToolRegistry::inScope($prefs,'document') && $policy->offers('document');
+            $document=$code==='document' && CreativeToolRegistry::enabled($run,'document') && $policy->offers('document');
             $quantityIssue=null;
             if ($work['item']['count']>1) {
                 if ($code==='aigc_image') {
@@ -316,6 +316,7 @@ TEXT;
         $redirects=$turn&&!$readOnly?array_diff($entries,[$turn['id']]):[];
         $document=$general||(!$readOnly&&($turn['output']??'')==='document')
             ||(($native||$policy)&&$active&&($changes!==''||$active['tool_code']==='document'));
+        $document=$document && CreativeToolRegistry::documentAvailable($run);
         if ($policy) $document=$document && $policy->offers('document') && CreativeToolRegistry::inScope($prefs,'document');
         $then=$general||$changes!==''?array_keys($offers):[];
         if ($document&&($general||$changes!=='')) $then[]='document';

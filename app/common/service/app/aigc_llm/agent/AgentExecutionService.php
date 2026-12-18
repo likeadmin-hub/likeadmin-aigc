@@ -143,6 +143,10 @@ final class AgentExecutionService
             if ($writing) $preferences['_writing_skill']=$writing;
         }
         $preferences=AgentCapabilityCatalog::withGenerationDefaults($tenant,$preferences);
+        if (isset($tool)) {
+            $candidate=['tenant_id'=>$tenant,'user_id'=>$user,'preferences'=>$preferences,'content'=>$content];
+            if (!CreativeToolRegistry::enabled($candidate,$tool)) throw new \InvalidArgumentException('所选工具或模型暂不可用，请重新选择。');
+        }
         CreativeEstimate::capture($tenant,$user,$preferences,$content);
         $preferences['_submission_hash']=$submissionHash;
         try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember,$creativeProject,$projectVersion,$workIds,$continuation){
@@ -1756,6 +1760,9 @@ final class AgentExecutionService
             $tools=array_values(array_filter($tools,static fn($tool)=>in_array($tool->getName(),$stageTools,true)));
         }
         if ($extended && !$futureCodes) $tools=array_values(array_filter($tools,static fn($tool)=>$tool->getName()!=='plan_creation_followups'));
+        if (!CreativeToolRegistry::documentAvailable($run)) {
+            $tools=array_values(array_filter($tools,static fn($tool)=>$tool->getName()!=='create_document'));
+        }
         if ($turn) $tools=array_values(array_filter($tools,static fn($tool)=>AgentTurn::exposes($turn,$tool->getName())));
         if ($preview) {
             // The selected native adapter is known. Validate its real parameters and quote through
