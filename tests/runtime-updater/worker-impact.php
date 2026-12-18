@@ -66,6 +66,18 @@ try {
     impactCheck(!Gate::inspectUpdate($site,$package,$runtime)['requires_stop'],'identical complete dependency payload requires stop');
     impactPut($package.'/composer-runtime/vendor/library.php','<?php // new dependency');
     impactCheck(Gate::inspectUpdate($site,$package,$runtime)['requires_stop'],'dependency change ignored');
+    // Existing site vendor/bin/* symlinks (created by manual composer install) must not block preflight.
+    mkdir($site.'/.composer-runtime/generations/fixture/vendor/bin',0755,true);
+    symlink('../library.php',$site.'/.composer-runtime/generations/fixture/vendor/bin/cli');
+    $symlinkImpact=Gate::inspectUpdate($site,$package,$runtime);
+    impactCheck($symlinkImpact['requires_stop'],'existing vendor symlink should conservatively mark restart needed');
+    unlink($site.'/.composer-runtime/generations/fixture/vendor/bin/cli');
+    rmdir($site.'/.composer-runtime/generations/fixture/vendor/bin');
+    // Incoming package vendor symlinks must still be strictly rejected.
+    mkdir($package.'/composer-runtime/vendor/bin',0755,true);
+    symlink('../library.php',$package.'/composer-runtime/vendor/bin/cli');
+    $pkgLinkBlocked=false;try{Gate::inspectUpdate($site,$package,$runtime);}catch(RuntimeException $e){$pkgLinkBlocked=true;}
+    impactCheck($pkgLinkBlocked,'package vendor symlink must remain rejected');
     impactRemove($package.'/composer-runtime');
     $assetManifest=json_encode(['code'=>'fixture','is_builtin'=>true,'public_assets'=>[['source'=>'frontend/asset.js','target'=>'public/fixture.js']]]);
     impactPut($package.'/files/app/apps/fixture/manifest.json',$assetManifest);

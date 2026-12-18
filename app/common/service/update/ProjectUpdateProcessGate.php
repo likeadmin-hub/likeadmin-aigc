@@ -71,11 +71,17 @@ class ProjectUpdateProcessGate
         }
         if(isset($manifest['composer_runtime'])){
             $payload=rtrim($extract,'/').'/composer-runtime';
-            $before=is_dir($vendor)?self::files($vendor):[];
             $after=is_dir($payload.'/vendor')?self::files($payload.'/vendor'):[];
             if(!$after)throw new RuntimeException('依赖包缺失，无法判定任务进程影响');
-            foreach(array_unique(array_merge(array_keys($before),array_keys($after))) as $path){
-                if(!isset($before[$path],$after[$path]) || !self::sameFile($before[$path],$after[$path])){$reasons[]='任务依赖: vendor/'.$path;break;}
+            try{
+                $before=is_dir($vendor)?self::files($vendor):[];
+                foreach(array_unique(array_merge(array_keys($before),array_keys($after))) as $path){
+                    if(!isset($before[$path],$after[$path]) || !self::sameFile($before[$path],$after[$path])){$reasons[]='任务依赖: vendor/'.$path;break;}
+                }
+            }catch(RuntimeException){
+                // Existing customer sites that ran Composer manually often contain vendor/bin/* symlinks.
+                // Never follow them or block the upgrade; conservatively treat vendor as changed.
+                $reasons[]='任务依赖: vendor';
             }
             foreach(['composer.json','composer.lock'] as $name){
                 $old=is_file($code.'/'.$name)?$code.'/'.$name:$root.'/'.$name;
