@@ -179,7 +179,11 @@ final class AgentCapabilityCatalog
         $params['model_id']=$model;$params['channel']=$model;
         if($code==='aigc_music')$quote=OpenToolPricing::applicationMusicBudget($tenant,$user,$params);
         elseif($code==='aigc_fitting'){
-            $params['mode']='custom';$quote=OpenImagePricing::applicationFittingBudget($tenant,$user,$params);
+            $params['mode']='custom';
+            // The native quote resolves and authorizes its own inputs. Preserve
+            // the owned file IDs here, including generated images without an upload row.
+            $quoteInputs=array_replace($params,array_intersect_key($inputs,array_flip(['garment_images','model_images'])));
+            $quote=OpenImagePricing::applicationFittingBudget($tenant,$user,$quoteInputs);
             $recipe=OpenStore::json(OpenVault::open($quote['snapshot']['native_prepared_blob']))['prepared']['image_payload'];
             if((string)$recipe['model_id']!==$model)throw new \InvalidArgumentException('所选图片模型不支持试衣，请在模型偏好中选择支持的模型');
             foreach(['quality','ratio'] as $field)if(!empty($params[$field])&&(string)$params[$field]!== (string)$recipe[$field])throw new \InvalidArgumentException('所选试衣模型不支持此规格，请调整画质或比例');
