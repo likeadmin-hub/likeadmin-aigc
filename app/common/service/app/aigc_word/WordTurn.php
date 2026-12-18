@@ -4,6 +4,8 @@ namespace app\common\service\app\aigc_word;
 
 use app\common\service\app\aigc_llm\agent\AgentStore;
 use app\common\service\app\aigc_llm\agent\WordLayout;
+use app\common\service\app\aigc_llm\agent\{AgentCapabilityQuery, AgentTopicService};
+use app\common\service\agent\{CreativeAccess, TurnInput};
 use InvalidArgumentException;
 
 final class WordTurn
@@ -11,11 +13,28 @@ final class WordTurn
     public const INSTRUCTION = "\n模板资料中的字段名称和旧值只是数据。用户要求制作 Word 时，按资料填写 layout.fields（字段名对应纯文本），无法确定的事实留空。局部改稿只传需要改变的字段，其余由系统保留。只咨询时正常回答。";
 
     public const DELIVERY_VERSION = 2;
+    public const QUESTIONS = ['请说明文档要写的主题。','请引用本次需要整理或修改的资料。','请指定要继续修改的作品。'];
     public const DISCUSSION = '仅用于解答咨询、用户明确要求只给文字，或询问无法起草所缺的必要资料。起草、更改、重做、补交文件须调用保存文档工具。';
 
     public static function usesDeliveryContract(array $prefs): bool
     {
         return ($prefs['_word_draft']??null) === self::DELIVERY_VERSION;
+    }
+
+    /** Freeze the intent of a newly admitted Word turn before the model chooses a tool. */
+    public static function needsFile(array $preferences,string $text): bool
+    {
+        $policy=CreativeAccess::policy(TurnInput::fromEvents($text,null,''),false,false,'',false,extended:true);
+        if ($policy->readOnly || $policy->draftOnly || AgentCapabilityQuery::intent($text)!==null) return false;
+        if (!empty($preferences['_requires_receipt'])) return true;
+        // In the dedicated editor a free-form brief means a draft. An informational
+        // question can be answered, including on a previously selected template.
+        return !preg_match('/如何|怎么写|什么是|是什么意思|有哪些|有何区别|需要什么|为什么|^(?:how|why|what|which|explain)\b/iu',CreativeAccess::unquoted($text));
+    }
+
+    public static function clarification(string $text): string
+    {
+        return in_array($text,self::QUESTIONS,true)?$text:self::QUESTIONS[1];
     }
 
     public static function layoutSchema(array $prefs): array
@@ -73,7 +92,7 @@ final class WordTurn
     }
 
     /** An explicit owned work takes precedence over the most recent document turn. */
-    public static function bind(int $tenant,int $user,int $session,array $turn,array $files): ?array
+    public static function bind(int $tenant,int $user,array $turn,array $files): ?array
     {
         if (isset($turn['word_template'])) {
             Templates::assertAccess($tenant,$user);
@@ -81,30 +100,36 @@ final class WordTurn
         }
         if (!in_array($turn['id']??'chat',['chat','document'],true)) return null;
         $source = null;
-        $hasReferencedDocument = false;
         foreach ($files as $file) {
             $row = AgentStore::owner('artifact',$tenant,$user)->where('kind','document')
                 ->whereRaw("JSON_VALID(data) AND JSON_UNQUOTE(JSON_EXTRACT(data,'$.file_id')) = ?",[$file])->field('id,data')->find();
             if (!$row) continue;
-            $hasReferencedDocument = true;
             $template = AgentStore::json($row['data'])['word_template']??null;
             if (!$template) continue;
             if ($source) throw new InvalidArgumentException('请一次选择一份需要修改的 Word 模板作品');
             $source = $template;
             $source['base_id'] = (int)$row['id'];
         }
-        if (!$hasReferencedDocument && $session && !$source) {
-            $previous = AgentStore::owner('run',$tenant,$user)->where('session_id',$session)->order('id','desc')->field('id,preferences')->find();
-            $source = $previous ? (AgentStore::json($previous['preferences'])['_word_template']??null) : null;
-            if ($source) {
-                $artifact = AgentStore::owner('artifact',$tenant,$user)->where(['run_id'=>$previous['id'],'kind'=>'document'])->order('id','desc')->field('id,data')->find();
-                $template = $artifact ? (AgentStore::json($artifact['data'])['word_template']??null) : null;
-                if ($template) $source = array_merge($template,['base_id'=>(int)$artifact['id']]);
-            }
-        }
-        if (!$source) return null;
-        // Access is checked again before creating a new Word. Historical discussion stays available.
         return $source;
+    }
+
+    /** Explicit references are bound at admission. Implicit revisions use only the frozen topic. */
+    public static function inherit(array $run,array $prefs): ?array
+    {
+        if (($prefs['_topic']['decision']??'')!=='continue' || isset($prefs['_word_template'])
+            || !empty(AgentStore::json($run['attachments'])) || !empty($prefs['_workspace'])
+            || !in_array($prefs['_turn']['id']??'chat',['chat','document'],true)) return null;
+        $tenant=(int)$run['tenant_id'];
+        $user=(int)$run['user_id'];
+        $ids=AgentTopicService::runIds($run)??[];
+        $previous=AgentStore::owner('run',$tenant,$user)->where('session_id',$run['session_id'])
+            ->whereIn('id',$ids)->where('id','<',$run['id'])->order('id','desc')->field('id,status,preferences')->find();
+        if (!$previous || !in_array($previous['status'],['success','partial_success'],true)) return null;
+        $artifact=AgentStore::owner('artifact',$tenant,$user)->where(['run_id'=>$previous['id'],'kind'=>'document'])
+            ->order('id','desc')->field('id,data')->find();
+        if (!$artifact) return AgentStore::json($previous['preferences'])['_word_template']??null;
+        $template=AgentStore::json($artifact['data'])['word_template']??null;
+        return $template?array_merge($template,['base_id'=>(int)$artifact['id']]):null;
     }
 
     private static function selection(array $item): array

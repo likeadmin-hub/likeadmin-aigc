@@ -154,12 +154,13 @@ final class AgentExecutionService
             CreativeProjectHistory::bindInputs($tenant,$user,$preferences,$workIds,$assets);
             if (!$assets && !$workIds) CreativeProjects::namedPresentation($tenant,$user,$preferences,$content);
             if (AgentWorkspaceScope::app()==='aigc_llm') {
-                $template=WordTurn::bind($tenant,$user,$sessionId,$preferences['_turn']??[],array_column($assets,'file_id'));
+                $template=WordTurn::bind($tenant,$user,$preferences['_turn']??[],array_column($assets,'file_id'));
                 if ($template) $preferences['_word_template']=$template;
                 $singleDocument=empty($preferences['_turn']) && !empty($preferences['_requires_receipt'])
                     && array_column($preferences['_deliverables']??[],'tool')===['document'];
                 if (($preferences['_turn']['id']??'')==='document' || $singleDocument) {
                     $preferences['_word_draft']=WordTurn::DELIVERY_VERSION;
+                    $preferences['_word_needs_file']=WordTurn::needsFile($preferences,$content);
                 }
             }
             AgentPresentation::bindProjectImage($tenant,$user,$preferences,$content);
@@ -854,7 +855,12 @@ final class AgentExecutionService
         );
         if ($choice===null) return true;
         if (WordTurn::usesDeliveryContract($preferences) && in_array($choice['action'],['reply','clarify'],true)) {
-            $choice['text']=WordTurn::discussion($choice['text']);
+            if (!empty($preferences['_word_needs_file'])) {
+                if ($choice['action']==='reply') throw new \InvalidArgumentException('本轮未取得文档文件，请核对本次任务结果。');
+                $choice['text']=WordTurn::clarification($choice['text']);
+            } else {
+                $choice['text']=WordTurn::discussion($choice['text']);
+            }
         }
         if ($choice['action']==='handoff') {
             if ($recovery!==null) return false; // A local recovery cannot start another billed model loop.
@@ -1034,7 +1040,7 @@ final class AgentExecutionService
             $format=$choice['format']??'docx';
             $body=$format==='txt'?$choice['text']:AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');
-            $answer=$choice['reply_on_success']??'';
+            $answer=array_key_exists('_word_needs_file',$preferences)?'':($choice['reply_on_success']??'');
             if ($gaps=TaskRequirements::gaps($preferences,'document',$choice['then']??[],$choice['writing']??[])) {
                 $answer=trim($answer."\n".TaskRequirements::notice($gaps).'这些内容尚未安排。');
             }
@@ -1217,6 +1223,11 @@ final class AgentExecutionService
         if (AgentGuidance::handoff($run,false)) return;
         // Topic selection freezes a new routing context on this run.
         $preferences=AgentStore::json($run['preferences']);
+        if ($query===null && AgentWorkspaceScope::app()==='aigc_llm' && ($template=WordTurn::inherit($run,$preferences))) {
+            $preferences['_word_template']=$template;
+            $run['preferences']=AgentStore::encode($preferences);
+            AgentStore::update($run,['preferences'=>$run['preferences']]);
+        }
         $stageText=AgentReplyService::begin($run);$floor=(int)(AgentSequenceService::state($run)['step_floor']??0);
         if (!$floor && $query===null && self::planMediaTemplate($run,$preferences)) return;
         $context=AgentContextService::build($run);
@@ -1336,7 +1347,7 @@ final class AgentExecutionService
             $work=$expectWork?($currentPrefs['_work_request']??null):null;
             $documentRound=$wordTurn && !$documentReceipt && in_array('create_document',array_column(array_column($params['tools'],'function'),'name'),true);
             if ($documentRound && !$work) {
-                $answer=AgentRuntime::singleReceipt($params['messages'],'answer_document_question');
+                $answer=AgentRuntime::singleReceipt($params['messages'],empty($currentPrefs['_word_needs_file'])?'answer_document_question':'ask_for_detail');
                 if (isset($answer['text'])) return ['content'=>WordTurn::discussion($answer['text'])];
                 $params['tool_choice']='required';
             }
@@ -1439,7 +1450,10 @@ final class AgentExecutionService
             // The shared transport may substitute reasoning when a tool turn has
             // no final text. Strip that fallback before persisting any snapshot.
             $result=MarketNeuronProvider::visibleResult($result);
-            if ($wordTurn && !$documentReceipt && empty($result['tool_calls'])) WordTurn::discussion((string)($result['content']??''));
+            if ($wordTurn && !$documentReceipt && empty($result['tool_calls'])) {
+                if (!empty($currentPrefs['_word_needs_file']) && $expectWork) throw new \InvalidArgumentException('本次未取得文档文件。');
+                WordTurn::discussion((string)($result['content']??''));
+            }
             $body=(string)($result['content']??'');
             if($text!==''&&str_starts_with($text,$body))$body=$text;
             elseif($text!==''&&!str_starts_with($body,$text))$body=AgentReplyService::append($text,$body);
@@ -1511,7 +1525,7 @@ final class AgentExecutionService
                 $live=self::checkpoint($run);
                 if (!AgentArtifactService::savedDocument($live,$receipt)) throw new \RuntimeException('未找到已保存的文档。');
                 $documentReceipt=$receipt;
-                return self::documentReply($receipt,$answer);
+                return self::documentReply($receipt,array_key_exists('_word_needs_file',AgentStore::json($live['preferences']))?'':$answer);
             };
         }
         $tools=[
@@ -1809,7 +1823,7 @@ final class AgentExecutionService
                 || AgentToolSession::isRead($tool->getName())));
             $tools[]=new AgentFunctionTool('ask_for_detail','只有在资料缺失或规格确实无法满足时，说明需要用户补充的信息。',
                 $object(['text'=>$string('需要用户回答的具体问题')],['text']),static function(array $args)use($run,$wordTurn) {
-                    $question=$wordTurn?WordTurn::discussion($args['text']):trim($args['text']);
+                    $question=$wordTurn?(!empty(AgentStore::json($run['preferences'])['_word_needs_file'])?WordTurn::clarification($args['text']):WordTurn::discussion($args['text'])):trim($args['text']);
                     if ($question==='') throw new \InvalidArgumentException('请说明缺少的必要信息。');
                     $current=self::checkpoint($run);
                     $prefs=AgentStore::json($current['preferences']);
@@ -1824,7 +1838,11 @@ final class AgentExecutionService
             if ($sourceRead) $instructions.="\n需要听取所选素材中的语音时，可先准备转写方案。转写回执会恢复原任务。";
         }
         if ($wordTurn && !$work && in_array('create_document',array_map(static fn($tool)=>$tool->getName(),$tools),true)) {
-            $tools[]=new AgentFunctionTool('answer_document_question',WordTurn::DISCUSSION,
+            if (!empty($preferences['_word_needs_file'])) {
+                $tools[]=new AgentFunctionTool('ask_for_detail','仅在缺少主题或必需的原始资料时请求补充。',
+                    $object(['text'=>['type'=>'string','enum'=>WordTurn::QUESTIONS]],['text']),
+                    static fn(array $p)=>['text'=>WordTurn::clarification($p['text'])]);
+            } else $tools[]=new AgentFunctionTool('answer_document_question',WordTurn::DISCUSSION,
                 $object(['text'=>$string('咨询答复或需要补充的信息')],['text']),
                 static fn(array $p)=>['text'=>WordTurn::discussion($p['text'])]);
         }

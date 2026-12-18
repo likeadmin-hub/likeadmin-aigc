@@ -146,7 +146,10 @@ final class AgentDecisionFunctions
             $tools->register('ask_for_detail','只在缺少必需素材、要求无法满足或需明确关键信息时向用户说明。',
                 DecisionTools::object(['text'=>$text],['text']),['action'=>'clarify']);
         }
-        if ($word && !$decision->requiresProposal) {
+        if ($word && !$decision->requiresProposal && !empty($documentPrefs['_word_needs_file'])) {
+            $tools->register('ask_for_detail','仅在缺少主题或必需原始资料时询问。',
+                DecisionTools::object(['text'=>$text+['enum'=>WordTurn::QUESTIONS]],['text']),['action'=>'clarify']);
+        } elseif ($word && !$decision->requiresProposal) {
             $tools->register('answer_document_question',WordTurn::DISCUSSION,
                 DecisionTools::object(['text'=>$text],['text']),['action'=>'reply']);
         }

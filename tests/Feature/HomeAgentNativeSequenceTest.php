@@ -160,6 +160,14 @@ try {
             $body=end(WordSink::$texts);
             demand(str_contains($body,'行政部') && str_contains($body,'现将元旦假期安排通知如下'),'lost prior fields on re-export');
         }
+        $newTopic=submitTurn('换个话题，给我做一份供应商交接清单。',(int)$done['session_id'],['creation_intent'=>['id'=>'document']]);
+        ScriptedTurn::$next[]=static function($run,$params) {
+            demand(!isset(S::json($run['preferences'])['_word_template']),'new topic inherited a prior template');
+            demand(!in_array('answer_document_question',nativeNames($params),true),'receipt-free answer offered for a file order');
+            return callTurn('answer_document_question',['text'=>'文件给你做好了，直接下载《交接清单.docx》。']);
+        };
+        $rejected=workTurn($newTopic,'failed');
+        demand(!$rejected['stages'][0]['artifact_ids'] && !str_contains($rejected['reply'],'交接清单.docx'),'ungrounded file delivery');
         $id=$continueWord('请把这一版留给我');
         $claim='已重新创建 Word 文档《通知.docx》。';
         ScriptedTurn::$next[]=['content'=>$claim,'finish_reason'=>'stop'];
