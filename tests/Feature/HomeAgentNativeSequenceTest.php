@@ -420,14 +420,14 @@ try {
     $n=count(ScriptedTurn::$calls);
     $id=submitTurn('按第二个附件写一份活动单，另存为 Word。',$sid,[
         'creation_intent'=>['id'=>'document'],'attachments'=>$ids]);
-    $words=['title'=>'活动单','text'=>'周五在南门。','reply_on_success'=>'活动单已另存，沿用第二份的周五场次。'];
+    $words=['title'=>'活动单','text'=>'周五在南门。','reply_on_success'=>'已另存为 PDF，并附上第二个版本。'];
     ScriptedTurn::$next[]=callTurn('save_document',$words);
     $row=workTurn($id,'success');
     $req=end(ScriptedTurn::$calls);
     $text=implode("\n",array_column($req['messages'],'content'));
     $ordered=[['kind'=>'document']+$first+['attachment_order'=>2],['kind'=>'document']+$second+['attachment_order'=>1]];
     demand(count(ScriptedTurn::$calls)===$n+1 && str_contains($text,S::encode($ordered)) && !str_contains($text,'of_')
-        && !in_array('draft_aigc_image',nativeNames($req),true) && $row['reply']===$words['reply_on_success']
+        && !in_array('draft_aigc_image',nativeNames($req),true) && $row['reply']==='已保存 Word 文件「活动单」。'
         && $row['task']['delivery']['completed']===1,'reattachment changed the order, scope or verified answer');
     $r=S::run(1,1,$id);
     $c=\app\common\service\app\aigc_llm\agent\AgentContextService::build($r);

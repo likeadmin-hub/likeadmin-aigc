@@ -65,6 +65,37 @@ namespace {
    &&S::table('artifact')->where('run_id',$id)->column('step_id')==[$steps[1]],'Failed sibling lost independent output');
   echo "PASS rejected and refunded sibling: independent output collected, zero resubmission\n";
  });
+ // Shadow only this connection's event table, so a duplicate can simulate a
+ // failing final write without changing any constraint on the installed schema.
+ $events=$db['prefix'].'aigc_llm_agent_event';
+ $shadow='agent_event_'.bin2hex(random_bytes(6));
+ Db::execute("CREATE TEMPORARY TABLE `$shadow` LIKE `$events`");
+ Db::execute("CREATE TEMPORARY TABLE `$events` LIKE `$shadow`");
+ Db::execute("ALTER TABLE `$events` ADD UNIQUE KEY injected_failure (run_id,event_type)");
+ fixture(function($id,$steps,$session){
+  $run=S::run(1,1,$id);
+  AigcLlmMessage::where('id',$run['message_id'])->update(['status'=>'streaming','content'=>'before finish']);
+  AigcLlmSession::where('id',$session)->update(['status'=>'streaming']);
+  S::event($run,'run.completed',[]);
+  try {
+   invoke('finish',$run,'success');
+   throw new \LogicException('Injected event failure did not reach the caller');
+  } catch (\think\db\exception\PDOException $e) {
+   check(str_contains($e->getMessage(),'injected_failure'),'Unexpected event failure');
+  }
+  check(S::run(1,1,$id)['status']==='running'
+   && AigcLlmMessage::where('id',$run['message_id'])->value('content')==='before finish'
+   && AigcLlmSession::where('id',$session)->value('status')==='streaming','Partial terminal state escaped rollback');
+  S::owner('event',1,1)->where('run_id',$id)->delete();
+  invoke('finish',$run,'success');
+  invoke('finish',$run,'success');
+  check(S::run(1,1,$id)['status']==='success'
+   && AigcLlmMessage::where('id',$run['message_id'])->value('content')===$run['reply']
+   && AigcLlmSession::where('id',$session)->value('status')==='idle'
+   && S::owner('event',1,1)->where(['run_id'=>$id,'event_type'=>'run.completed'])->count()===1,
+   'Retry did not commit exactly one terminal receipt');
+  echo "PASS failed completion write rolls back run, message and session; retry commits once\n";
+ });
  check(S::table('run')->order('id')->select()->toArray()===$existingRuns,'An unrelated run was changed');
- echo "Home Agent execution boundaries passed: 17 offline scenarios; all fixtures rolled back.\n";
+ echo "Home Agent execution boundaries passed; all fixtures rolled back.\n";
 }
