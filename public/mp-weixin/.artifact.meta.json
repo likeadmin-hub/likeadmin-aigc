@@ -1,7 +1,7 @@
 {
-  "version": "1.0.466",
-  "source_sha": "a313b8db6bdbc0d4446bb4eba294ea41587e61f3",
-  "built_at": "2026-12-18T11:34:16.561Z",
+  "version": "1.0.467",
+  "source_sha": "f564a1eede03ece69befc2e79881f129167b4fc1",
+  "built_at": "2026-12-18T12:01:03.145Z",
   "file_count": 1927,
   "files": {
     "api/account.js": "26f02b81ddc8cb81ff319cb06b3383496692ebaf6b9a32f30406a1aa2aa9d2cd",
