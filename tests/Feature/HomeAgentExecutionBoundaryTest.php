@@ -65,6 +65,33 @@ namespace {
    &&S::table('artifact')->where('run_id',$id)->column('step_id')==[$steps[1]],'Failed sibling lost independent output');
   echo "PASS rejected and refunded sibling: independent output collected, zero resubmission\n";
  });
+ fixture(function($id,$steps,$session){
+  $older=S::run(1,1,$id);
+  $message=AigcLlmMessage::where('id',$older['message_id'])->find()->toArray();
+  unset($message['id']);
+  $newer=AigcLlmMessage::create(array_replace($message,['seq'=>2,'status'=>'streaming','content'=>'new reply']));
+  AigcLlmSession::where('id',$session)->update(['status'=>'streaming']);
+  invoke('finish',$older,'success');
+  check(AigcLlmSession::where('id',$session)->value('status')==='streaming'
+   && AigcLlmMessage::where('id',$newer['id'])->value('content')==='new reply','Late result released an in-progress reply');
+  try {
+   invoke('recoverFinishedSession',1,1,$session);
+   throw new \LogicException('Recovered a reply without a terminal Agent receipt');
+  } catch (\InvalidArgumentException $e) {
+   check(str_contains($e->getMessage(),'等待'),'Unexpected streaming status error');
+  }
+  $next=array_replace($older,['message_id'=>$newer['id'],'request_id'=>'probe-'.bin2hex(random_bytes(12))]);
+  unset($next['id']);
+  $nextId=S::table('run')->insertGetId($next);
+  $newer->save(['status'=>'done']);
+  invoke('finishMessage',$older,'done');
+  check(AigcLlmSession::where('id',$session)->value('status')==='streaming','Late result released a confirmed native task');
+  invoke('finish',S::run(1,1,$nextId),'success');
+  AigcLlmSession::where('id',$session)->update(['status'=>'streaming']);
+  invoke('recoverFinishedSession',1,1,$session);
+  check(AigcLlmSession::where('id',$session)->value('status')==='idle','Terminal latest receipt did not repair a legacy session');
+  echo "PASS late receipt preserves newer streams and confirmed tasks; legacy terminal session recovers\n";
+ });
  // Shadow only this connection's event table, so a duplicate can simulate a
  // failing final write without changing any constraint on the installed schema.
  $events=$db['prefix'].'aigc_llm_agent_event';

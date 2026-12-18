@@ -1980,8 +1980,7 @@ final class AgentExecutionService
             }
             AgentStore::update($run,['approval_hash'=>$hash,'status'=>$automatic?'queued':'awaiting_confirmation','phase'=>$automatic?'tools':'chat','lease_token'=>'','lease_until'=>0]);
             AgentContinuity::retire($run);
-            self::finishMessage($run,'done');
-            if($automatic)AigcLlmSession::where('id',$run['session_id'])->update(['status'=>'streaming']);
+            self::finishMessage($run,'done',$automatic?'streaming':'idle');
             AgentStore::event($run,'plan.ready',['estimated_points'=>$total,'automatic'=>$automatic]);
         });
     }
@@ -2190,10 +2189,23 @@ final class AgentExecutionService
         self::finishMessage($ended,self::messageStatus($ended['status']));
     }
 
-    private static function finishMessage(array $run,string $status): void
+    private static function finishMessage(array $run,string $status,string $sessionStatus='idle'): void
     {
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
-        AigcLlmMessage::where(['tenant_id'=>$run['tenant_id'],'id'=>$run['message_id']])->update(['content'=>$current['reply'],'status'=>$status,'finish_reason'=>$status,'update_time'=>time()]);
-        AigcLlmSession::where(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],'id'=>$run['session_id']])->update(['status'=>'idle','update_time'=>time()]);
+        $owner=['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id']];
+        $scope=$owner+['session_id'=>$run['session_id']];
+        AigcLlmMessage::where($scope+['id'=>$run['message_id']])->update(['content'=>$current['reply'],'status'=>$status,'finish_reason'=>$status,'update_time'=>time()]);
+        $session=AigcLlmSession::where($owner+['id'=>$run['session_id']]);
+        if ($sessionStatus==='idle') {
+            // A late reconciliation can finish an older message while another turn owns the session.
+            $session->whereNotExists(static function($q)use($scope,$run) {
+                $q->name('aigc_llm_agent_run')->fieldRaw('1')->where($scope)->where('id','<>',$run['id'])
+                    ->whereIn('status',['queued','running','waiting_tasks']);
+            })->whereNotExists(static function($q)use($scope,$run) {
+                $q->name('aigc_llm_message')->fieldRaw('1')->where($scope+['role'=>'assistant','status'=>'streaming','delete_time'=>0])
+                    ->where('id','>',$run['message_id']);
+            });
+        }
+        $session->update(['status'=>$sessionStatus,'update_time'=>time()]);
     }
 }
