@@ -70,10 +70,7 @@ final class AgentTopicService
                     ?['action'=>'continue','topic_id'=>$imageTopic]
                     :self::validate($classify(array_values($candidates)),array_keys($candidates));
             }
-            catch(\app\common\service\power\TextSettlementPending $e){
-                if ((AgentStore::json($run['preferences'])['_task_mode']??'')==='pilot') throw $e;
-                $decision=['action'=>'clarify','topic_id'=>0];
-            }
+            catch(\app\common\service\power\TextSettlementPending $e){throw $e;}
             catch(AgentPlanRequeued|AgentRequestNotSent $e){throw $e;}
             catch(\Throwable){$decision=['action'=>'clarify','topic_id'=>0];}
         }

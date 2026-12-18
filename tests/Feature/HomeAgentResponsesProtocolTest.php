@@ -7,7 +7,7 @@ namespace app\common\service\update {
     }
 }
 namespace app\common\service\power {
-    final class ResponsesWireFixture { public static array $events = []; public static array $payload = []; public static string $rawBody = ''; public static int $chunkSize=7; }
+    final class ResponsesWireFixture { public static array $events = []; public static array $payload = []; public static string $rawBody = ''; public static int $chunkSize=7; public static int $errno=0; }
     function curl_init() { return new \stdClass(); }
     function curl_setopt_array($handle, array $options) { $handle->options = $options; return true; }
     function curl_exec($handle) {
@@ -18,7 +18,7 @@ namespace app\common\service\power {
         foreach (str_split($wire, ResponsesWireFixture::$chunkSize) as $chunk) ($handle->options[CURLOPT_WRITEFUNCTION])($handle, $chunk);
         return true;
     }
-    function curl_errno($handle) { return 0; }
+    function curl_errno($handle) { return ResponsesWireFixture::$errno; }
     function curl_error($handle) { return ''; }
     function curl_getinfo($handle, $option = null) { return $option === null ? ['http_code' => 200] : 200; }
     function curl_close($handle) {}
@@ -193,8 +193,16 @@ namespace {
             'Fragmented or coalesced transport misclassified visible content');
     }
     $choice=$fixture([created(),complete([message($prose)])],$timeline);
-    check($choice===['action'=>'reply','text'=>$prose] && $timeline===[$prose,'complete','sealed'],
+    check($choice===['action'=>'reply','text'=>$prose] && $timeline===['complete','sealed'],
         'Ordinary model text was interpreted as a command');
+    F::$errno=28;
+    $closed=wire([created(),complete([message('完整结果')])],$visible,true);
+    check($closed['content']==='完整结果','Socket timeout discarded the already complete response');
+    try {
+        wire([created(),textDelta(0,0,'片段')],$visible,true);
+        throw new \LogicException('Accepted a timed out partial response');
+    } catch (MarketTextModelProviderException $expected) {}
+    F::$errno=0;
     $gatewayFailure = ['type' => 'response.failed', 'gateway_billing_status' => 'refunded',
         'response' => ['status' => 'failed', 'error' => ['code' => 'provider_stream_incomplete']]];
     foreach ([false,true] as $partial) {
