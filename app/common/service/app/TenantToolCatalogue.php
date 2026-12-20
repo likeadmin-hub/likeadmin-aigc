@@ -22,7 +22,7 @@ final class TenantToolCatalogue
         'image' => ['图像创作', ['aigc_image', 'aigc_depth_replication']],
         'image_editing' => ['图片编辑', ['aigc_layer_decomposition', 'aigc_local_redraw', 'aigc_outpaint', 'aigc_background_removal',
             'aigc_style_transfer', 'aigc_photo_restore', 'aigc_image_translate', 'aigc_one_click_cleanup']],
-        'video' => ['视频创作', ['aigc_video', 'smart_clip', 'aigc_action_transfer', 'aigc_motion_sync', 'aigc_animate_replace',
+        'video' => ['视频创作', ['aigc_video', 'smart_clip', 'aigc_motion', 'aigc_action_transfer', 'aigc_motion_sync', 'aigc_animate_replace',
             'aigc_person_replacement', 'aigc_video_replication', 'aigc_watermark_removal', 'aigc_video_enhance']],
         'audio' => ['音频创作', ['aigc_music', 'aigc_music_cover']],
         'avatar' => ['数字人', ['aigc_digital_human', 'aigc_pic_lipsync', 'image_human']],
@@ -49,11 +49,45 @@ final class TenantToolCatalogue
         $document = $tenantId > 0 ? self::readDocument($tenantId) : self::defaults();
         $available = array_fill_keys(array_filter($codes, [self::class, 'isStandalone']), true);
         $filter = static fn(array $items): array => array_values(array_filter($items, static fn(string $code): bool => isset($available[$code])));
-        foreach ($document['categories'] as &$category) {
+        $assigned = [];
+        $categoryIndexById = [];
+        foreach ($document['categories'] as $idx => &$category) {
             $category['app_codes'] = $filter($category['app_codes']);
+            $categoryIndexById[(string)($category['id'] ?? '')] = $idx;
+            foreach ($category['app_codes'] as $code) {
+                $assigned[$code] = true;
+            }
+        }
+        unset($category);
+        // Automatically attach newly installed/enabled standalone apps to their declared
+        // manifest tool_category (or default group) when not yet placed by the tenant.
+        foreach (array_keys($available) as $code) {
+            if (isset($assigned[$code])) {
+                continue;
+            }
+            $preferredGroup = self::inferCategoryId($code);
+            if ($preferredGroup !== '' && isset($categoryIndexById[$preferredGroup])) {
+                $document['categories'][$categoryIndexById[$preferredGroup]]['app_codes'][] = $code;
+                $assigned[$code] = true;
+            }
         }
         $document['recommended'] = $filter($document['recommended']);
         return $document;
+    }
+
+    private static function inferCategoryId(string $code): string
+    {
+        $meta = AppFrontendManifestService::pcManifestMeta($code);
+        $declared = trim((string)($meta['tool_category'] ?? ''));
+        if ($declared !== '') {
+            return $declared;
+        }
+        foreach (self::DEFAULT_GROUPS as $groupId => [, $groupCodes]) {
+            if (in_array($code, $groupCodes, true)) {
+                return $groupId;
+            }
+        }
+        return '';
     }
 
     public static function save(int $tenantId, array $payload): array

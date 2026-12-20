@@ -44,7 +44,12 @@
       "path": "/app/aigc_motion",
       "icon": "resource/image/common/menu_generator.png",
       "sort": 95,
-      "status": 1
+      "status": 1,
+      "meta": {
+        "tool_category": "video",
+        "badge": "动效视频",
+        "description": "对话式 AI 动效与视频剪辑工作室，支持多风格模板、贴纸滤镜与 1080P/2K/4K 成片导出。"
+      }
     }
   ],
   "menus": "menus/tenant.json",

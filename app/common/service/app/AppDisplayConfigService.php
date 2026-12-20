@@ -51,6 +51,7 @@ class AppDisplayConfigService
         'aigc_music_cover',
         'image_human',
         'smart_clip',
+        'aigc_motion',
         'aigc_hairstyle',
         'aigc_fitting',
         'aigc_product_image',
@@ -75,6 +76,7 @@ class AppDisplayConfigService
     public const PC_APP_TITLES = [
         'aigc_short_drama' => '短剧',
         'smart_clip' => 'AI视频剪辑',
+        'aigc_motion' => 'Motion动画',
         'aigc_image' => '图像创作',
         'aigc_video' => '视频创作',
         'aigc_music' => '音乐创作',
