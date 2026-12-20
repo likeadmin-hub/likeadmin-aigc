@@ -208,24 +208,48 @@ async function detectPlaywright() {
     return null
 }
 
-async function resolveChromiumExecutable() {
-    if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH
-    const candidates = [
+async function resolveChromiumCandidates() {
+    if (process.env.CHROMIUM_PATH) {
+        return [process.env.CHROMIUM_PATH, undefined]
+    }
+    const candidates = []
+    if (process.env.PLAYWRIGHT_PREFER_BUNDLED === '1') {
+        candidates.push(undefined)
+    }
+    const systemPaths = [
         '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
         '/Applications/Chromium.app/Contents/MacOS/Chromium',
         '/usr/bin/chromium',
         '/usr/bin/chromium-browser',
         '/usr/bin/google-chrome'
     ]
-    for (const p of candidates) {
+    for (const p of systemPaths) {
         try {
             await fs.access(p)
-            return p
+            candidates.push(p)
         } catch {
             // Try next
         }
     }
-    return undefined
+    // Always allow Playwright's own bundled Chromium as fallback
+    if (!candidates.includes(undefined)) {
+        candidates.push(undefined)
+    }
+    return candidates
+}
+
+async function launchBrowserWithFallback(chromium) {
+    const args = ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu-sandbox', '--disable-gpu', '--disable-software-rasterizer']
+    const candidates = await resolveChromiumCandidates()
+    let lastError = null
+    for (const executablePath of candidates) {
+        try {
+            return await chromium.launch({ executablePath, args })
+        } catch (err) {
+            lastError = err
+        }
+    }
+    throw lastError || new Error('No usable Chromium executable found')
 }
 
 async function renderSegmentWithChromium(chromium, stageHtmlPath, segment, spec, outFile, framesDir) {
@@ -233,11 +257,7 @@ async function renderSegmentWithChromium(chromium, stageHtmlPath, segment, spec,
     // Render at 15fps capture duplicated cleanly to 30fps or full fps when <= 15s (fast & smooth)
     const captureFps = segment.duration_ms > 15000 ? Math.min(spec.fps, 15) : spec.fps
     const frameCount = Math.max(1, Math.round((segment.duration_ms / 1000) * captureFps))
-    const executablePath = await resolveChromiumExecutable()
-    const browser = await chromium.launch({
-        executablePath,
-        args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu-sandbox']
-    })
+    const browser = await launchBrowserWithFallback(chromium)
     const workRoot = path.resolve(process.env.WORK_ROOT || '/work')
     const port = Number(process.env.PORT || 4190)
     const relStage = path.relative(workRoot, stageHtmlPath).split(path.sep).join('/')

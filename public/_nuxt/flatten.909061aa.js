@@ -1,0 +1,1 @@
+import{f6 as b,fc as h,g_ as m,f4 as r}from"./entry.b2e93cb1.js";var e=b?b.isConcatSpreadable:void 0;function x(n){return h(n)||m(n)||!!(e&&n&&n[e])}function g(n,i,o,a,f){var t=-1,l=n.length;for(o||(o=x),f||(f=[]);++t<l;){var s=n[t];i>0&&o(s)?i>1?g(s,i-1,o,a,f):r(f,s):a||(f[f.length]=s)}return f}function F(n){var i=n==null?0:n.length;return i?g(n,1):[]}export{g as b,F as f};

@@ -1,0 +1,1 @@
+import{g as o,h as s,bM as n,o as r,c,F as _}from"./entry.b2e93cb1.js";const h=o({__name:"motion",async setup(p){let e,t;const a=s();return[e,t]=n(()=>_({path:"/app/aigc_motion",query:a.query,hash:a.hash},{replace:!0})),await e,t(),(i,u)=>(r(),c("div"))}});export{h as default};

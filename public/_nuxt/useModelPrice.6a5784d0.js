@@ -1,0 +1,1 @@
+import{aX as s,O as i,a1 as n}from"./entry.b2e93cb1.js";import{g as u}from"./model-channel-source.353ec026.js";function f(){const{formatPointWithSuffix:t}=s(),{locale:e}=i();return(o,a)=>u(o,a,t,r=>n(r,e.value))}export{f as u};

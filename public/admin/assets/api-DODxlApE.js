@@ -1,0 +1,1 @@
+import{r as o}from"./index-DOS941vM.js";const p="/app.aigc_word.manage/",s={get:(t,a)=>o.get({url:p+t,params:a}),post:(t,a)=>o.post({url:p+t,params:a}),upload(t,a,r){const e=new FormData;return e.append("name",t),a&&e.append("file",a),r&&e.append("key",r),o.post({url:p+"upload",data:e,headers:{"Content-Type":"multipart/form-data"}},{isOpenRetry:!1})}};export{s as w};
