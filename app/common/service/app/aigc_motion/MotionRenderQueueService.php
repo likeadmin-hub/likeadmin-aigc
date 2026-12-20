@@ -186,11 +186,18 @@ final class MotionRenderQueueService
             ]);
 
             $rawOutput = ltrim((string)($result['output_file'] ?? ''), '/');
-            $publicUrl = $rawOutput !== ''
-                ? (str_starts_with($rawOutput, 'http://') || str_starts_with($rawOutput, 'https://') || str_starts_with($rawOutput, '/uploads/')
-                    ? $rawOutput
-                    : '/uploads/motion_exports/' . $rawOutput)
-                : '';
+            $clip->render_progress = 90;
+            $clip->update_time = time();
+            $clip->save();
+
+            $stored = MotionExportStorageService::persistRenderedVideo(
+                $tenantId,
+                (int)($jobData['user_id'] ?? $clip->user_id),
+                $clipId,
+                $rawOutput,
+                (string)($jobData['resolution'] ?? $clip->resolution ?: '1080p')
+            );
+            $publicUrl = (string)$stored['url'];
 
             $clip->render_status = 'success';
             $clip->render_progress = 100;

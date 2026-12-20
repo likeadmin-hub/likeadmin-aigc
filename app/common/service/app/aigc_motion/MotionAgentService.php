@@ -478,16 +478,26 @@ MEDIA;
 推荐导演流程（V2 参数化工业流水线 — 严禁手写任何 HTML/CSS/JS 代码！）：
 1. 调用 `emit_brief` 向用户输出简明《创意简报》（定位、视觉风格、分镜节奏、完整旁白文案）。
 2. **直接调用 `build_storyboard`** 一次性构建完整的多模态分镜成片！
-   - `theme` 按主题选择：`warm_food`（美食教程）/ `vox_collage`（知识科普拼贴）/ `editorial_light`（商业数据）/ `tech_dark`（科技产品）；
-   - `beats` 规划 **4~6 个分镜**，交替组合 6 套内置高质感 GSAP/SVG 场景组件（自带渐进描边曲线、步骤 1-2-3 连线、柱状折线图、弹跳入场与音效）：
-     * `hero_hook`：`props: {"kicker":"...","title":"...","highlight":"高亮词","subtitle":"...","stamp":"印章","image_caption":"..."}` + `visual_prompt`（中文或英文精美插画/美食实景提示词，系统会自动调用平台 AI 生图！）
-     * `collage_story`：同上，适合配图叙事与知识点拼贴 + `visual_prompt`
-     * `flow_steps`：`props: {"kicker":"步骤拆解","title":"...","steps":[{"title":"第一步","desc":"..."},{"title":"第二步","desc":"..."},{"title":"第三步","desc":"..."}]}`（自动绘制 01→02→03 弯曲渐进连线！）
-     * `data_chart`：`props: {"kicker":"数据对比","title":"...","unit":"分","bars":[{"label":"A","value":68},{"label":"B","value":85},{"label":"C","value":96}]}`（自动柱状生长 + 渐进折线描边！）
-     * `split_compare`：`props: {"kicker":"对比拆解","title":"...","left_title":"...","right_title":"...","left_points":["...","..."],"right_points":["...","..."]}`
-     * `outro_cta`：`props: {"kicker":"下期见","title":"...","subtitle":"..."}` + `visual_prompt`
-   - 每个 beat 必须写自然口语化的 `voiceover`（系统会自动调用平台 TTS 合成真实配音并按真实时长切分字幕！）。
-   - 每个 beat 可按画面需要设置 `props.bg_mode`：`auto`（默认智能判断：科技暗色开场/收尾用氛围图、浅色科普/数据/步骤保持纯净质感）、`clean`（纯主题光影质感）、`photo_blur`（柔光配图氛围底）、`photo_full`（全屏实景配图底），不要千篇一律全用配图做背景。
+   - **严禁千篇一律套用同一个 4 镜模板！**必须先判断用户题材，按以下 6 类叙事结构差异化编排（分镜数 3~7 镜灵活调整）：
+     1) **历史/演变/科普历程**（如程序员历史、品牌发展）：选 `ink_minimal` 或 `vox_collage`；结构示例：`hero_hook(layout=centered_poster)` → `timeline_arc`（4 个年代节点）→ `split_compare`（过去 vs 现在）→ `quote_card`（时代金句）→ `outro_cta`。
+     2) **科技产品/新品发布/AI 工具**：选 `tech_dark` 或 `cinematic_neon`；结构示例：`hero_hook(layout=kinetic_typo)` → `big_stat`（核心性能/提效数字）→ `gallery_grid`（3 大卖点卡）→ `data_chart`（跑分/对比柱折图）→ `outro_cta`。
+     3) **美食种草/探店教程**：选 `warm_food`；结构示例：`hero_hook(layout=media_left)` → `flow_steps`（3 步做法）→ `collage_story(layout=polaroid_right)` → `outro_cta`。
+     4) **商业财经/深度盘点/行业趋势**：选 `editorial_light` 或 `magazine_bold`；结构示例：`hero_hook(layout=kinetic_typo)` → `data_chart` → `big_stat` → `gallery_grid` → `quote_card`。
+     5) **观点表达/情感故事/干货金句**：选 `ink_minimal` 或 `cinematic_neon`；结构示例：`quote_card` 开场 → `collage_story(layout=media_left)` → `split_compare` → `hero_hook(layout=centered_poster)` 收尾。
+     6) **攻略清单/避坑指南**：选 `magazine_bold` 或 `vox_collage`；结构示例：`hero_hook(layout=centered_poster)` → `gallery_grid` → `flow_steps` → `split_compare` → `outro_cta`。
+   - **7 套主题**：`warm_food` / `vox_collage` / `editorial_light` / `tech_dark` / `cinematic_neon`（暗夜霓虹影院）/ `magazine_bold`（潮牌杂志撞色）/ `ink_minimal`（东方极简人文）。
+   - **10 套内置 GSAP/SVG 动态场景组件**：
+     * `hero_hook` / `collage_story`：支持 4 种版式 `props.layout`：`centered_poster`（居中海报大字）/ `kinetic_typo`（杂志大字报+背景水印字）/ `media_left`（左全幅实景圆角图+右大标题）/ `polaroid_right`（左文+右拍立得手绘箭头）。禁止连续两镜使用相同 layout！
+     * `timeline_arc`：`props: {"kicker":"演进历程","title":"...","milestones":[{"year":"1950s","title":"...","desc":"..."}, ...]}`（3~4 节点水平时间线+渐进虚线脊柱）
+     * `big_stat`：`props: {"kicker":"关键数据","stat":"10x","unit":"效率提升","title":"...","bullets":["...","...","..."]}`（超大数字圆环+要点胶囊）
+     * `quote_card`：`props: {"kicker":"核心观点","quote":"...","author":"..."}`（大引号+左侧强调色竖条金句页）
+     * `gallery_grid`：`props: {"kicker":"精选盘点","title":"...","cards":[{"tag":"亮点 01","title":"...","desc":"..."}, ...]}`（3 列交错入场亮点卡）
+     * `flow_steps`：`props: {"kicker":"步骤拆解","title":"...","steps":[{"title":"...","desc":"..."}, ...]}`（01→02→03 弯曲渐进连线）
+     * `data_chart`：`props: {"kicker":"数据对比","title":"...","unit":"%","bars":[{"label":"A","value":68}, ...]}`（柱状生长+趋势折线）
+     * `split_compare`：`props: {"kicker":"对比拆解","title":"...","left_title":"...","right_title":"...","left_points":["..."],"right_points":["..."]}`
+     * `outro_cta`：`props: {"kicker":"下期见","title":"...","subtitle":"..."}` + 可选 `visual_prompt`
+   - 每个 beat 必须写自然口语化的 `voiceover`（系统会自动合成真实配音并按真实时长切分字幕）；贴纸可按需在 `beat.sticker` 指定（或省略/写 `"none"`，不要每镜都堆贴纸）。
+   - 每个 beat 可按画面需要设置 `props.bg_mode`：`auto` / `clean` / `photo_blur` / `photo_full`。
 3. 若用户要求修改字幕的字体（黑体 `sans`/宋体 `serif`/圆体 `rounded`/楷体 `calligraphy`/等宽 `mono`）、字号、颜色、背景、描边或某句文案，直接调用 **`style_subtitles`** 实时生效。
 4. 用简洁中文输出最终汇总与下一步微调建议（options）。
 

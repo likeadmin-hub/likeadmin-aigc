@@ -11,6 +11,24 @@ use think\facade\Config;
 final class MotionRenderClient
 {
     /**
+     * Resolve active render worker endpoint and optional auth token.
+     *
+     * @return array{base_url:string,token:string}
+     */
+    public static function resolveWorkerEndpoint(): array
+    {
+        $defaultUrl = is_file('/.dockerenv') ? 'http://host.docker.internal:4190' : 'http://127.0.0.1:4190';
+        $platformCfg = MotionConfigService::getPlatformConfig();
+        $configured = trim((string)($platformCfg['worker_url'] ?? ''));
+        $baseUrl = rtrim($configured !== '' ? $configured : (string)Config::get('aigc_motion.worker_url', $defaultUrl), '/');
+        if ($baseUrl === 'http://127.0.0.1:4190' && is_file('/.dockerenv')) {
+            $baseUrl = 'http://host.docker.internal:4190';
+        }
+        $token = trim((string)($platformCfg['worker_token'] ?? Config::get('aigc_motion.worker_token', '')));
+        return ['base_url' => $baseUrl, 'token' => $token];
+    }
+
+    /**
      * Submit an allowlisted task to the isolated Worker (`POST /task`).
      *
      * @param array<string, mixed> $body
@@ -18,12 +36,9 @@ final class MotionRenderClient
      */
     public static function call(string $action, array $body): array
     {
-        $defaultUrl = is_file('/.dockerenv') ? 'http://host.docker.internal:4190' : 'http://127.0.0.1:4190';
-        $baseUrl = rtrim((string)Config::get('aigc_motion.worker_url', $defaultUrl), '/');
-        if ($baseUrl === 'http://127.0.0.1:4190' && is_file('/.dockerenv')) {
-            $baseUrl = 'http://host.docker.internal:4190';
-        }
-        $token = (string)Config::get('aigc_motion.worker_token', '');
+        $endpoint = self::resolveWorkerEndpoint();
+        $baseUrl = $endpoint['base_url'];
+        $token = $endpoint['token'];
         $timeout = max(10, min(600, (int)Config::get('aigc_motion.timeout_seconds', 300)));
 
         $payload = json_encode(array_merge(['action' => $action], $body), JSON_UNESCAPED_UNICODE);

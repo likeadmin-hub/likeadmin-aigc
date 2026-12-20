@@ -64,7 +64,7 @@ final class MotionAgentToolExecutor
             ['name' => 'list_skills', 'description' => '列出平台已启用的 Motion 风格与工艺 Skill 摘要', 'args' => '{"category"?:string}'],
             ['name' => 'read_skill', 'description' => '按编码读取指定 Skill 的完整 Markdown 规范', 'args' => '{"code":string}'],
             ['name' => 'emit_brief', 'description' => '向用户展示结构化《创意简报》（定位、母题、风格、分镜节奏、声音设计与旁白文案）', 'args' => '{"positioning":string,"motif":string,"visual_style":string,"beats":[{"range":string,"title":string,"visual":string}],"sound_design":string,"voiceover":string}'],
-            ['name' => 'build_storyboard', 'description' => '【V2 核心一键成片工具】提交结构化分镜 JSON（无需手写任何 HTML/CSS！），自动调用平台 AI 生图 + TTS 真实旁白 + 6 套高质感参数化 GSAP/SVG 动态场景并逐镜实时写入时间轴', 'args' => '{"theme":"vox_collage"|"warm_food"|"editorial_light"|"tech_dark","beats":[{"scene_type":"hero_hook"|"collage_story"|"flow_steps"|"data_chart"|"split_compare"|"outro_cta","title":string,"voiceover":string,"visual_prompt"?:string,"props":object}]}'],
+            ['name' => 'build_storyboard', 'description' => '【V2 核心一键成片工具】提交结构化分镜 JSON（无需手写任何 HTML/CSS！），自动调用平台 AI 生图 + TTS 真实旁白 + 7 套主题与 10 套差异化参数化 GSAP/SVG 动态场景并逐镜实时写入时间轴', 'args' => '{"theme":"vox_collage"|"warm_food"|"editorial_light"|"tech_dark"|"cinematic_neon"|"magazine_bold"|"ink_minimal","beats":[{"scene_type":"hero_hook"|"collage_story"|"flow_steps"|"data_chart"|"split_compare"|"timeline_arc"|"big_stat"|"quote_card"|"gallery_grid"|"outro_cta","title":string,"voiceover":string,"visual_prompt"?:string,"sticker"?:string,"props":object}]}'],
             ['name' => 'style_subtitles', 'description' => '批量或按序号调整字幕的字体、字号、文字颜色、背景色、描边、粗细或修改字幕文案', 'args' => '{"font_family"?:"sans"|"serif"|"rounded"|"calligraphy"|"mono","font_size"?:number,"color"?:string,"bg_color"?:string,"stroke_color"?:string,"bold"?:boolean,"target_indices"?:number[],"text_updates"?:[{"index":number,"text":string}]}'],
             ['name' => 'read_timeline', 'description' => '读取当前剪辑的 Timeline JSON、画幅、时长与版本号', 'args' => '{}'],
             ['name' => 'update_timeline', 'description' => '校验并保存修改后的完整 timeline-v1 JSON（支持 start_ms+duration_ms 或 start_ms+end_ms，以及 anchor_ref 词级锚定自动重排）', 'args' => '{"timeline":object}'],
@@ -391,12 +391,12 @@ final class MotionAgentToolExecutor
         if (!$clip) {
             throw new \InvalidArgumentException('剪辑工程不存在。');
         }
-        $allowedThemes = ['vox_collage', 'warm_food', 'editorial_light', 'tech_dark'];
+        $allowedThemes = ['vox_collage', 'warm_food', 'editorial_light', 'tech_dark', 'cinematic_neon', 'magazine_bold', 'ink_minimal'];
         $theme = strtolower(trim((string)($args['theme'] ?? 'vox_collage')));
         if (!in_array($theme, $allowedThemes, true)) {
             $theme = 'vox_collage';
         }
-        $allowedTypes = ['hero_hook', 'collage_story', 'flow_steps', 'data_chart', 'split_compare', 'outro_cta'];
+        $allowedTypes = ['hero_hook', 'collage_story', 'flow_steps', 'data_chart', 'split_compare', 'timeline_arc', 'big_stat', 'quote_card', 'gallery_grid', 'outro_cta'];
         $rawBeats = is_array($args['beats'] ?? null) ? array_values($args['beats']) : [];
         if (empty($rawBeats)) {
             throw new \InvalidArgumentException('beats 分镜列表不能为空。');
@@ -492,7 +492,7 @@ final class MotionAgentToolExecutor
             }
 
             // 2. Generate real AI illustration/photo for visual beats (user-selected model, user-paid via AigcImageService)
-            if (!$disableImages && $visualPrompt !== '' && $imgCount < $maxImagesPerRun && in_array($sceneType, ['hero_hook', 'collage_story', 'outro_cta'], true)) {
+            if (!$disableImages && $visualPrompt !== '' && $imgCount < $maxImagesPerRun && in_array($sceneType, ['hero_hook', 'collage_story', 'quote_card', 'outro_cta'], true)) {
                 $img = MotionMediaPipelineService::generateSceneImage($tenantId, $userId, $clipId, $visualPrompt, $aspectRatio, "配图 · {$title}", $selectedImageModelId);
                 if ($img !== null) {
                     $imgCount++;
@@ -522,16 +522,20 @@ final class MotionAgentToolExecutor
                 ],
             ];
 
-            // 3b. Attach a tasteful die-cut SVG sticker matching this beat's scene_type
-            $sceneStickerMap = [
-                'hero_hook' => ($theme === 'warm_food') ? ['id' => 'chef_hat', 'pos' => 'top_left'] : ['id' => 'wow_bubble', 'pos' => 'top_left'],
-                'collage_story' => ['id' => 'sparkle_trio', 'pos' => 'top_right'],
-                'flow_steps' => ['id' => 'stamp_tip', 'pos' => 'top_right'],
-                'data_chart' => ['id' => 'trend_up', 'pos' => 'top_right'],
-                'split_compare' => ['id' => 'lightning_zap', 'pos' => 'top_right'],
-                'outro_cta' => ['id' => 'heart_pop', 'pos' => 'top_right'],
-            ];
-            $chosenStk = $sceneStickerMap[$sceneType] ?? null;
+            // 3b. Attach stickers selectively so videos feel varied instead of stamping every beat identically
+            $explicitStk = trim((string)($beat['sticker'] ?? ''));
+            $chosenStk = null;
+            if ($explicitStk !== '' && $explicitStk !== 'none' && isset(self::BUILTIN_STICKERS[$explicitStk])) {
+                $chosenStk = ['id' => $explicitStk, 'pos' => ($idx % 2 === 0 ? 'top_left' : 'top_right')];
+            } elseif ($explicitStk !== 'none' && ($idx === 0 || $idx === $totalBeats - 1)) {
+                $sceneStickerMap = [
+                    'hero_hook' => ($theme === 'warm_food') ? ['id' => 'chef_hat', 'pos' => 'top_left'] : ['id' => 'sparkle_trio', 'pos' => 'top_right'],
+                    'big_stat' => ['id' => 'trend_up', 'pos' => 'top_right'],
+                    'split_compare' => ['id' => 'lightning_zap', 'pos' => 'top_right'],
+                    'outro_cta' => ['id' => 'heart_pop', 'pos' => 'top_right'],
+                ];
+                $chosenStk = $sceneStickerMap[$sceneType] ?? null;
+            }
             if ($chosenStk !== null) {
                 $stkId = $chosenStk['id'];
                 $motionItems[] = [

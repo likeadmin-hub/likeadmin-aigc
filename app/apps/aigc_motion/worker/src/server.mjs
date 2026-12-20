@@ -8,6 +8,7 @@
  * - Uses child_process.execFile (argument arrays, never shell interpolation).
  */
 import http from 'node:http'
+import { createReadStream } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
@@ -199,7 +200,9 @@ const MIME_TYPES = {
     '.jpg': 'image/jpeg',
     '.jpeg': 'image/jpeg',
     '.webp': 'image/webp',
-    '.woff2': 'font/woff2'
+    '.woff2': 'font/woff2',
+    '.mp4': 'video/mp4',
+    '.mp3': 'audio/mpeg'
 }
 
 async function serveStaticFile(res, rootDir, relPath) {
@@ -211,10 +214,18 @@ async function serveStaticFile(res, rootDir, relPath) {
         return
     }
     try {
-        const data = await fs.readFile(full)
+        const stat = await fs.stat(full)
+        if (!stat.isFile()) {
+            res.writeHead(404)
+            res.end('not found')
+            return
+        }
         const ext = path.extname(full).toLowerCase()
-        res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' })
-        res.end(data)
+        res.writeHead(200, {
+            'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+            'Content-Length': String(stat.size)
+        })
+        createReadStream(full).pipe(res)
     } catch {
         res.writeHead(404)
         res.end('not found')

@@ -99,6 +99,58 @@
       .theme-warm_food { --bg: #fbf3e4; --bg2: #f5e2c4; --fg: #291d14; --muted: #785a40; --accent: #ea580c; --accent2: #eab308; --card: #fffaf0; --border: #432818; }
       .theme-editorial_light { --bg: #faf9f6; --bg2: #f0eee9; --fg: #111827; --muted: #4b5563; --accent: #2563eb; --accent2: #0ea5e9; --card: #ffffff; --border: #1f2937; }
       .theme-tech_dark { --bg: #0b0e17; --bg2: #151c30; --fg: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --accent2: #a855f7; --card: rgba(23, 30, 50, 0.88); --border: rgba(148, 163, 184, 0.35); }
+      .theme-cinematic_neon { --bg: #0f0a1e; --bg2: #1c1238; --fg: #f8fafc; --muted: #c4b5fd; --accent: #f43f5e; --accent2: #22d3ee; --card: rgba(28, 18, 56, 0.86); --border: rgba(244, 63, 94, 0.4); }
+      .theme-magazine_bold { --bg: #f4f1ea; --bg2: #e7e1d5; --fg: #111111; --muted: #4a4a4a; --accent: #16a34a; --accent2: #f97316; --card: #ffffff; --border: #111111; }
+      .theme-ink_minimal { --bg: #f3f2ee; --bg2: #e5e3dc; --fg: #18181b; --muted: #52525b; --accent: #b91c1c; --accent2: #71717a; --card: #fafaf8; --border: #27272a; }
+
+      .theme-cinematic_neon .bg-backdrop-scrim {
+        background:
+          radial-gradient(circle at 25% 30%, rgba(244, 63, 94, 0.22), transparent 50%),
+          linear-gradient(135deg, rgba(15, 10, 30, 0.78) 0%, rgba(28, 18, 56, 0.6) 55%, rgba(15, 10, 30, 0.88) 100%);
+      }
+      .theme-cinematic_neon .bg-pattern {
+        background-image:
+          radial-gradient(circle at 18% 22%, rgba(244, 63, 94, 0.25), transparent 45%),
+          radial-gradient(circle at 82% 76%, rgba(34, 211, 238, 0.22), transparent 48%);
+        opacity: 1;
+      }
+      .theme-magazine_bold .bg-pattern {
+        background-image: linear-gradient(90deg, rgba(17, 17, 17, 0.04) 1px, transparent 1px);
+        background-size: 96px 96px;
+      }
+      .theme-ink_minimal .bg-pattern {
+        background-image: radial-gradient(circle at 80% 18%, rgba(185, 28, 28, 0.08), transparent 40%);
+        opacity: 1;
+      }
+
+      /* New multi-layout & new scene components */
+      .poster-center { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 26px; }
+      .poster-center .hero-title { font-size: 98px; max-width: 1460px; margin-top: 0; }
+      .poster-center .hero-sub { max-width: 1080px; margin-top: 0; }
+      .poster-frame { width: 100%; height: 580px; border-radius: 28px; overflow: hidden; border: 4px solid var(--border); box-shadow: 0 24px 60px rgba(0,0,0,0.22); position: relative; background: var(--card); }
+      .poster-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+      .kinetic-wrap { height: 100%; display: flex; flex-direction: column; justify-content: center; position: relative; }
+      .kinetic-ghost { position: absolute; right: -20px; top: 40px; font-size: 240px; font-weight: 900; opacity: 0.07; letter-spacing: -0.04em; pointer-events: none; line-height: 1; }
+      .kinetic-stripe { width: 140px; height: 12px; border-radius: 999px; background: var(--accent); margin: 28px 0; }
+      .timeline-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; margin-top: 64px; position: relative; }
+      .timeline-node { background: var(--card); border: 3px solid var(--border); border-radius: 22px; padding: 30px 26px; box-shadow: 0 14px 30px rgba(0,0,0,0.1); position: relative; }
+      .timeline-year { display: inline-block; padding: 6px 16px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 22px; font-weight: 800; margin-bottom: 16px; }
+      .timeline-node-title { font-size: 32px; font-weight: 800; line-height: 1.25; }
+      .timeline-node-desc { font-size: 23px; color: var(--muted); margin-top: 12px; line-height: 1.45; }
+      .bigstat-grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 64px; align-items: center; height: 100%; }
+      .bigstat-circle { width: 480px; height: 480px; border-radius: 999px; border: 10px solid var(--accent); background: var(--card); display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 24px 60px rgba(0,0,0,0.16); margin: 0 auto; }
+      .bigstat-num { font-size: 136px; font-weight: 900; line-height: 1; color: var(--accent); letter-spacing: -0.04em; }
+      .bigstat-unit { font-size: 30px; font-weight: 700; color: var(--muted); margin-top: 14px; }
+      .bigstat-pill { background: var(--card); border: 2px solid var(--border); border-radius: 16px; padding: 20px 26px; font-size: 28px; font-weight: 700; margin-top: 18px; }
+      .quote-wrap { height: 100%; display: flex; flex-direction: column; justify-content: center; max-width: 1440px; margin: 0 auto; padding-left: 48px; border-left: 12px solid var(--accent); }
+      .quote-mark { font-size: 140px; line-height: 0.7; color: var(--accent); opacity: 0.35; font-family: Georgia, serif; }
+      .quote-text { font-size: 70px; font-weight: 900; line-height: 1.28; margin-top: 14px; }
+      .quote-author { font-size: 30px; color: var(--muted); font-weight: 700; margin-top: 28px; }
+      .gallery-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 42px; }
+      .gallery-card { background: var(--card); border: 3px solid var(--border); border-radius: 24px; padding: 32px 28px; box-shadow: 0 16px 34px rgba(0,0,0,0.11); display: flex; flex-direction: column; gap: 14px; }
+      .gallery-tag { display: inline-block; align-self: flex-start; padding: 6px 16px; border-radius: 10px; background: var(--accent2); color: #111; font-size: 22px; font-weight: 800; }
+      .gallery-title { font-size: 36px; font-weight: 900; line-height: 1.2; }
+      .gallery-desc { font-size: 25px; color: var(--muted); line-height: 1.48; }
 
       .theme-vox_collage .bg-pattern,
       .theme-warm_food .bg-pattern {
@@ -470,7 +522,9 @@
             // or when bg_image_url was explicitly provided; keep editorial/chart/flow/compare beats clean & crisp.
             if (p.bg_image_url) {
               usePhotoMode = 'photo_blur';
-            } else if (ownImg && theme === 'tech_dark' && (type === 'hero_hook' || type === 'outro_cta')) {
+            } else if (ownImg && (theme === 'tech_dark' || theme === 'cinematic_neon') && (type === 'hero_hook' || type === 'outro_cta' || type === 'quote_card')) {
+              usePhotoMode = 'photo_blur';
+            } else if (ownImg && String(p.layout || '').toLowerCase() === 'centered_poster') {
               usePhotoMode = 'photo_blur';
             }
           }
@@ -503,37 +557,166 @@
             if (kw && titleHtml.indexOf(esc(kw)) >= 0) {
               titleHtml = titleHtml.replace(esc(kw), '<span class="hl-wrap">' + esc(kw) + '<span class="hl-bar"></span></span>');
             }
-            root.innerHTML =
-              (p.stamp ? '<div class="stamp-badge anim-stamp">' + esc(p.stamp) + '</div>' : '') +
-              '<div class="split-2">' +
-                '<div>' +
-                  '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '知识小课堂') + '</div>' +
+            var layout = String(p.layout || (type === 'collage_story' ? 'media_left' : 'polaroid_right')).toLowerCase();
+            if (layout === 'centered_poster') {
+              root.innerHTML =
+                (p.stamp ? '<div class="stamp-badge anim-stamp">' + esc(p.stamp) + '</div>' : '') +
+                '<div class="poster-center">' +
+                  '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '开场聚焦') + '</div>' +
                   '<h1 class="hero-title anim-title">' + titleHtml + '</h1>' +
                   (p.subtitle ? '<p class="hero-sub anim-sub">' + esc(p.subtitle) + '</p>' : '') +
-                '</div>' +
-                '<div>' + mediaMarkup(p, 580) + '</div>' +
-              '</div>';
+                '</div>';
+              tl.from('.anim-kicker', { y: -28, opacity: 0, duration: 0.45, ease: 'back.out(1.7)', onStart: function(){ playSfx('pop'); } }, 0.05)
+                .from('.anim-title', { scale: 0.88, y: 40, opacity: 0, duration: 0.65, ease: 'power3.out' }, 0.2)
+                .from('.hl-bar', { scaleX: 0, duration: 0.5, ease: 'power2.out' }, 0.6)
+                .from('.anim-sub', { y: 24, opacity: 0, duration: 0.45, ease: 'power2.out' }, 0.55);
+              if (p.stamp) tl.from('.anim-stamp', { scale: 2.0, opacity: 0, rotation: 18, duration: 0.45, ease: 'back.out(2)' }, 0.95);
+            } else if (layout === 'kinetic_typo') {
+              var ghostWord = esc((p.highlight || p.kicker || 'MOTION').slice(0, 6));
+              root.innerHTML =
+                (p.stamp ? '<div class="stamp-badge anim-stamp">' + esc(p.stamp) + '</div>' : '') +
+                '<div class="kinetic-wrap">' +
+                  '<div class="kinetic-ghost anim-ghost">' + ghostWord + '</div>' +
+                  '<div class="kicker-pill anim-kicker" style="align-self:flex-start;">✦ ' + esc(p.kicker || '焦点观点') + '</div>' +
+                  '<h1 class="hero-title anim-title" style="font-size:104px;max-width:1420px;">' + titleHtml + '</h1>' +
+                  '<div class="kinetic-stripe anim-stripe"></div>' +
+                  (p.subtitle ? '<p class="hero-sub anim-sub" style="max-width:1100px;">' + esc(p.subtitle) + '</p>' : '') +
+                '</div>';
+              tl.from('.anim-ghost', { x: 120, opacity: 0, duration: 0.8, ease: 'power3.out' }, 0.05)
+                .from('.anim-kicker', { x: -40, opacity: 0, duration: 0.4, ease: 'power2.out' }, 0.08)
+                .from('.anim-title', { y: 54, opacity: 0, duration: 0.58, ease: 'power3.out', onStart: function(){ playSfx('whoosh'); } }, 0.2)
+                .from('.anim-stripe', { scaleX: 0, transformOrigin: 'left center', duration: 0.45, ease: 'power2.out' }, 0.52)
+                .from('.hl-bar', { scaleX: 0, duration: 0.45, ease: 'power2.out' }, 0.58)
+                .from('.anim-sub', { y: 20, opacity: 0, duration: 0.42 }, 0.65);
+            } else if (layout === 'media_left') {
+              var leftVisual = p.image_url
+                ? '<div class="poster-frame anim-media"><img src="' + esc(p.image_url) + '" alt=""/></div>'
+                : mediaMarkup(p, 560);
+              root.innerHTML =
+                (p.stamp ? '<div class="stamp-badge anim-stamp">' + esc(p.stamp) + '</div>' : '') +
+                '<div class="split-2">' +
+                  '<div>' + leftVisual + '</div>' +
+                  '<div>' +
+                    '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '核心看点') + '</div>' +
+                    '<h1 class="hero-title anim-title" style="font-size:76px;">' + titleHtml + '</h1>' +
+                    (p.subtitle ? '<p class="hero-sub anim-sub">' + esc(p.subtitle) + '</p>' : '') +
+                  '</div>' +
+                '</div>';
+              tl.from('.anim-media', { x: -80, scale: 0.9, opacity: 0, duration: 0.7, ease: 'power3.out', onStart: function(){ playSfx('whoosh'); } }, 0.1)
+                .to('.anim-media img', { scale: 1.07, duration: 6, ease: 'none' }, 0.8)
+                .from('.anim-kicker', { y: -24, opacity: 0, duration: 0.4, ease: 'back.out(1.7)' }, 0.22)
+                .from('.anim-title', { x: 40, opacity: 0, duration: 0.55, ease: 'power3.out' }, 0.32)
+                .from('.hl-bar', { scaleX: 0, duration: 0.45, ease: 'power2.out' }, 0.65)
+                .from('.anim-sub', { y: 20, opacity: 0, duration: 0.42 }, 0.58);
+              if (p.stamp) tl.from('.anim-stamp', { scale: 2.0, opacity: 0, rotation: -16, duration: 0.45, ease: 'back.out(2)' }, 0.95);
+            } else {
+              root.innerHTML =
+                (p.stamp ? '<div class="stamp-badge anim-stamp">' + esc(p.stamp) + '</div>' : '') +
+                '<div class="split-2">' +
+                  '<div>' +
+                    '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '知识小课堂') + '</div>' +
+                    '<h1 class="hero-title anim-title">' + titleHtml + '</h1>' +
+                    (p.subtitle ? '<p class="hero-sub anim-sub">' + esc(p.subtitle) + '</p>' : '') +
+                  '</div>' +
+                  '<div>' + mediaMarkup(p, 580) + '</div>' +
+                '</div>';
 
-            // Progressive curved hand-drawn arrow pointing toward visual
-            overlay.innerHTML =
-              '<path id="draw-arrow" d="M 760 660 C 870 720, 960 680, 1045 585" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round"/>' +
-              '<path id="draw-head" d="M 1012 582 L 1052 578 L 1042 618" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>';
-            var arrowEl = document.getElementById('draw-arrow');
-            var headEl = document.getElementById('draw-head');
-            prepDraw(arrowEl);
-            prepDraw(headEl);
+              overlay.innerHTML =
+                '<path id="draw-arrow" d="M 760 660 C 870 720, 960 680, 1045 585" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round"/>' +
+                '<path id="draw-head" d="M 1012 582 L 1052 578 L 1042 618" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>';
+              var arrowEl = document.getElementById('draw-arrow');
+              var headEl = document.getElementById('draw-head');
+              prepDraw(arrowEl);
+              prepDraw(headEl);
 
-            tl.from('.anim-kicker', { y: -30, opacity: 0, duration: 0.45, ease: 'back.out(1.7)', onStart: function(){ playSfx('pop'); } }, 0.05)
-              .from('.anim-title', { y: 46, opacity: 0, duration: 0.55, ease: 'power3.out' }, 0.2)
-              .from('.hl-bar', { scaleX: 0, duration: 0.5, ease: 'power2.out' }, 0.55)
-              .from('.anim-sub', { y: 24, opacity: 0, duration: 0.45, ease: 'power2.out' }, 0.5)
-              .from('.anim-media', { scale: 0.72, rotation: -6, opacity: 0, duration: 0.75, ease: 'back.out(1.5)', onStart: function(){ playSfx('whoosh'); } }, 0.35)
-              .to('.anim-media img', { scale: 1.07, duration: 6, ease: 'none' }, 0.9)
-              .to(arrowEl, { strokeDashoffset: 0, duration: 0.75, ease: 'power2.inOut' }, 0.9)
-              .to(headEl, { strokeDashoffset: 0, duration: 0.28, ease: 'power2.out', onStart: function(){ playSfx('ding'); } }, 1.55);
-            if (p.stamp) {
-              tl.from('.anim-stamp', { scale: 2.2, opacity: 0, rotation: 24, duration: 0.45, ease: 'back.out(2)', onStart: function(){ playSfx('pop'); } }, 1.15);
+              tl.from('.anim-kicker', { y: -30, opacity: 0, duration: 0.45, ease: 'back.out(1.7)', onStart: function(){ playSfx('pop'); } }, 0.05)
+                .from('.anim-title', { y: 46, opacity: 0, duration: 0.55, ease: 'power3.out' }, 0.2)
+                .from('.hl-bar', { scaleX: 0, duration: 0.5, ease: 'power2.out' }, 0.55)
+                .from('.anim-sub', { y: 24, opacity: 0, duration: 0.45, ease: 'power2.out' }, 0.5)
+                .from('.anim-media', { scale: 0.72, rotation: -6, opacity: 0, duration: 0.75, ease: 'back.out(1.5)', onStart: function(){ playSfx('whoosh'); } }, 0.35)
+                .to('.anim-media img', { scale: 1.07, duration: 6, ease: 'none' }, 0.9)
+                .to(arrowEl, { strokeDashoffset: 0, duration: 0.75, ease: 'power2.inOut' }, 0.9)
+                .to(headEl, { strokeDashoffset: 0, duration: 0.28, ease: 'power2.out', onStart: function(){ playSfx('ding'); } }, 1.55);
+              if (p.stamp) {
+                tl.from('.anim-stamp', { scale: 2.2, opacity: 0, rotation: 24, duration: 0.45, ease: 'back.out(2)', onStart: function(){ playSfx('pop'); } }, 1.15);
+              }
             }
+          } else if (type === 'timeline_arc') {
+            var msList = Array.isArray(p.milestones) && p.milestones.length ? p.milestones.slice(0, 4) : [
+              { year: '阶段 01', title: '起源萌芽', desc: '奠定核心基础' },
+              { year: '阶段 02', title: '快速演进', desc: '生态走向成熟' },
+              { year: '阶段 03', title: '全面爆发', desc: '走进千家万户' },
+              { year: '阶段 04', title: '未来已来', desc: '迈向全新纪元' }
+            ];
+            var cols = msList.length;
+            var nodesHtml = msList.map(function (m, idx) {
+              return '<div class="timeline-node anim-node">' +
+                '<div class="timeline-year">' + esc(m.year || m.tag || ('0' + (idx + 1))) + '</div>' +
+                '<div class="timeline-node-title">' + esc(m.title || '') + '</div>' +
+                (m.desc ? '<div class="timeline-node-desc">' + esc(m.desc) + '</div>' : '') +
+              '</div>';
+            }).join('');
+            root.innerHTML =
+              '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '演进历程') + '</div>' +
+              '<h1 class="hero-title anim-title" style="font-size:66px;margin-top:16px;">' + esc(p.title || '关键时间线') + '</h1>' +
+              '<div class="timeline-row" style="grid-template-columns:repeat(' + cols + ', 1fr);">' + nodesHtml + '</div>';
+            overlay.innerHTML = '<line id="tl-spine" x1="140" y1="360" x2="1780" y2="360" stroke="var(--accent)" stroke-width="6" stroke-dasharray="14 10" stroke-linecap="round"/>';
+            var spine = document.getElementById('tl-spine');
+            prepDraw(spine);
+            tl.from('.anim-kicker', { y: -24, opacity: 0, duration: 0.35 }, 0.05)
+              .from('.anim-title', { y: 28, opacity: 0, duration: 0.45 }, 0.14)
+              .to(spine, { strokeDashoffset: 0, duration: 0.9, ease: 'power2.inOut' }, 0.35)
+              .from('.anim-node', { y: 50, opacity: 0, scale: 0.9, duration: 0.5, stagger: 0.22, ease: 'back.out(1.4)', onStart: function(){ playSfx('pop'); } }, 0.45);
+          } else if (type === 'big_stat') {
+            var bullets = (Array.isArray(p.bullets) ? p.bullets : [p.subtitle || '核心指标显著提升']).slice(0, 3);
+            root.innerHTML =
+              '<div class="bigstat-grid">' +
+                '<div class="bigstat-circle anim-circle">' +
+                  '<div class="bigstat-num anim-num">' + esc(p.stat || '98%') + '</div>' +
+                  '<div class="bigstat-unit">' + esc(p.unit || '核心指标') + '</div>' +
+                '</div>' +
+                '<div>' +
+                  '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '关键数据') + '</div>' +
+                  '<h1 class="hero-title anim-title" style="font-size:70px;">' + esc(p.title || '数据背后的真相') + '</h1>' +
+                  bullets.map(function (b) { return '<div class="bigstat-pill anim-pill">▸ ' + esc(b) + '</div>'; }).join('') +
+                '</div>' +
+              '</div>';
+            tl.from('.anim-circle', { scale: 0.5, opacity: 0, duration: 0.65, ease: 'back.out(1.6)', onStart: function(){ playSfx('ding'); } }, 0.1)
+              .from('.anim-kicker', { y: -20, opacity: 0, duration: 0.35 }, 0.2)
+              .from('.anim-title', { x: 40, opacity: 0, duration: 0.5, ease: 'power3.out' }, 0.3)
+              .from('.anim-pill', { x: 46, opacity: 0, duration: 0.42, stagger: 0.18, ease: 'power2.out' }, 0.6);
+          } else if (type === 'quote_card') {
+            root.innerHTML =
+              '<div class="quote-wrap">' +
+                '<div class="kicker-pill anim-kicker" style="align-self:flex-start;">✦ ' + esc(p.kicker || '核心金句') + '</div>' +
+                '<div class="quote-mark anim-mark">“</div>' +
+                '<div class="quote-text anim-title">' + esc(p.quote || p.title || '好内容自带传播力') + '</div>' +
+                (p.author || p.subtitle ? '<div class="quote-author anim-sub">—— ' + esc(p.author || p.subtitle) + '</div>' : '') +
+              '</div>';
+            tl.from('.anim-kicker', { y: -20, opacity: 0, duration: 0.35 }, 0.05)
+              .from('.anim-mark', { scale: 0.4, opacity: 0, duration: 0.45, ease: 'back.out(1.8)' }, 0.15)
+              .from('.anim-title', { y: 40, opacity: 0, duration: 0.65, ease: 'power3.out', onStart: function(){ playSfx('whoosh'); } }, 0.28)
+              .from('.anim-sub', { y: 20, opacity: 0, duration: 0.42 }, 0.72);
+          } else if (type === 'gallery_grid') {
+            var cardsList = Array.isArray(p.cards) && p.cards.length ? p.cards.slice(0, 3) : [
+              { tag: '亮点 01', title: '质感升级', desc: '细节清晰呈现' },
+              { tag: '亮点 02', title: '节奏紧凑', desc: '信息一目了然' },
+              { tag: '亮点 03', title: '直击痛点', desc: '看完立刻行动' }
+            ];
+            var gHtml = cardsList.map(function (c, idx) {
+              return '<div class="gallery-card anim-gcard">' +
+                '<div class="gallery-tag">' + esc(c.tag || ('要点 0' + (idx + 1))) + '</div>' +
+                '<div class="gallery-title">' + esc(c.title || '') + '</div>' +
+                (c.desc ? '<div class="gallery-desc">' + esc(c.desc) + '</div>' : '') +
+              '</div>';
+            }).join('');
+            root.innerHTML =
+              '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '精选盘点') + '</div>' +
+              '<h1 class="hero-title anim-title" style="font-size:66px;margin-top:16px;">' + esc(p.title || '三大核心看点') + '</h1>' +
+              '<div class="gallery-grid" style="grid-template-columns:repeat(' + cardsList.length + ', 1fr);">' + gHtml + '</div>';
+            tl.from('.anim-kicker', { y: -22, opacity: 0, duration: 0.35 }, 0.05)
+              .from('.anim-title', { y: 26, opacity: 0, duration: 0.45 }, 0.15)
+              .from('.anim-gcard', { y: 64, scale: 0.9, opacity: 0, duration: 0.55, stagger: 0.2, ease: 'back.out(1.4)', onStart: function(){ playSfx('pop'); } }, 0.4);
           } else if (type === 'flow_steps') {
             var steps = Array.isArray(p.steps) && p.steps.length ? p.steps.slice(0, 3) : [
               { title: '第一步', desc: '准备核心食材与工具' },
