@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS `la_aigc_llm_session` (
   `title` varchar(100) NOT NULL DEFAULT '',
   `model_code` varchar(64) NOT NULL DEFAULT '',
   `status` varchar(30) NOT NULL DEFAULT 'idle',
+  `is_pinned` tinyint unsigned NOT NULL DEFAULT 0,
   `last_message_at` int unsigned NOT NULL DEFAULT 0,
   `message_count` int unsigned NOT NULL DEFAULT 0,
   `create_time` int unsigned NOT NULL DEFAULT 0,

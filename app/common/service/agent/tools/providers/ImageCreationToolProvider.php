@@ -55,7 +55,7 @@ final class ImageCreationToolProvider extends AbstractCreationAppToolProvider
         ];
     }
 
-    protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection): array
+    protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection, array $inputs = []): array
     {
         $conflict = AgentTurn::quantityConflict(
             $this->describe($run)['selected_model'],

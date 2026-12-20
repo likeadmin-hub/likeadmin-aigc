@@ -15,7 +15,7 @@ final class TenantToolCatalogue
     // Only standalone tools have a destination in PC catalogues and decoration.
     public static function isStandalone(string $code): bool
     {
-        return $code !== 'aigc_ppt';
+        return !in_array($code, ['aigc_ppt','aigc_word'], true);
     }
 
     private const DEFAULT_GROUPS = [

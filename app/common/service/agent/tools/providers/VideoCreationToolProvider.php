@@ -67,7 +67,7 @@ final class VideoCreationToolProvider extends AbstractCreationAppToolProvider
         ];
     }
 
-    protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection): array
+    protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection, array $inputs = []): array
     {
         $capture = AigcVideoService::openPlatformAdmission($tenantId, $params, $userId);
         $fixed = AgentComposerSettings::parameters(AgentStore::json($run['preferences'] ?? []), 'aigc_video');

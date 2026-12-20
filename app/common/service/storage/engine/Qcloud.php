@@ -59,7 +59,7 @@ class Qcloud extends Server
                 'Key' => $save_dir . '/' . $this->fileName,
                 'Body' => fopen($this->getRealPath(), 'rb'),
                 'ContentType' => $this->fileInfo['mime'] ?? 'application/octet-stream',
-            ]);
+            ] + (isset($this->fileInfo['disposition']) ? ['ContentDisposition' => $this->fileInfo['disposition']] : []));
             return true;
         } catch (Exception $e) {
             $this->error = $e->getMessage();

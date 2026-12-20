@@ -1,0 +1,69 @@
+{
+  "app_code": "aigc_word",
+  "apis": [
+    {
+      "api_path": "app.aigc_word.template/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_word:template:lists",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_word.manage/templates",
+      "api_method": "GET",
+      "permission_key": "aigc_word:manage:templates",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_word.manage/upload",
+      "api_method": "POST",
+      "permission_key": "aigc_word:manage:upload",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_word.manage/withdraw",
+      "api_method": "POST",
+      "permission_key": "aigc_word:manage:withdraw",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_word.manage/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_word:manage:detail",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_word.manage/setup",
+      "api_method": "POST",
+      "permission_key": "aigc_word:manage:setup",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_word.manage/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_word:manage:lists",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_word.manage/remove",
+      "api_method": "POST",
+      "permission_key": "aigc_word:manage:remove",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    }
+  ]
+}

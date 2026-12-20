@@ -110,7 +110,7 @@ foreach ([$attack,'JSON 样例：'.$attack,"    前导空格也保留\n\n".str_r
         foreach(str_split($prose,3) as $chunk) $listen('delta',['delta'=>$chunk]);
         return ['content'=>$prose,'finish_reason'=>'stop'];
     },$show,$noEdit,$notify,$native);
-    verifyNative($reply===['action'=>'reply','text'=>$prose]&&$displayed&&str_starts_with($prose,$displayed[0][0]),'plain reply altered');
+    verifyNative($reply===['action'=>'reply','text'=>$prose]&&$displayed===[],'plain reply altered');
 }
 $displayed=[];
 $reply=AgentRuntime::decide($menu,static function($listen)use($image,$result) {
@@ -120,7 +120,7 @@ $reply=AgentRuntime::decide($menu,static function($listen)use($image,$result) {
     $listen('tool_calls',['tool_calls'=>[$image]]);
     return $result([$image]);
 },$show,$noEdit,$notify,$native);
-verifyNative($displayed===[['临时导语',false],['',false]]&&$activity===['proposal']&&$reply===$expected,'interleaved preamble');
+verifyNative($displayed===[]&&$activity===['proposal']&&$reply===$expected,'interleaved preamble');
 $invalids=[
     ['content_source'=>'reasoning','content'=>'不对外的内容'],['content'=>'half','finish_reason'=>'length'],
     ['content'=>'','finish_reason'=>'tool_calls'],['content'=>'text','tool_calls'=>'bad'],

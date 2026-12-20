@@ -4,6 +4,7 @@ namespace app\common\service\app\aigc_llm\agent;
 
 use app\common\service\agent\{AgentPilot,CreativeAccess,DecisionTools,PlanRevision,TaskPlanner,TurnDecision,TurnInput,TurnPolicy};
 use app\common\service\open_platform\OpenSchema;
+use app\common\service\app\aigc_word\WordTurn;
 use app\common\service\power\MarketCatalogReadScope;
 use InvalidArgumentException;
 
@@ -260,7 +261,7 @@ TEXT;
             $code=$work['item']['tool'];
             $draft=array_intersect_key($offers,[$code=>true]);
             $proposal=array_intersect_key($proposals,[$code=>true]);
-            $document=$code==='document' && CreativeToolRegistry::inScope($prefs,'document') && $policy->offers('document');
+            $document=$code==='document' && CreativeToolRegistry::enabled($run,'document') && $policy->offers('document');
             $quantityIssue=null;
             if ($work['item']['count']>1) {
                 if ($code==='aigc_image') {
@@ -282,7 +283,7 @@ TEXT;
             if ($document) $prompt.="\n".AgentDocument::instructions('text');
             if ($tenantPrompt!=='') $prompt.="\n租户要求：".$tenantPrompt;
             if ($native) return new self($menu,self::authoringInstructions($prefs,$prompt),
-                AgentDecisionFunctions::forTurn($menu,false,false,true,false,false),$input);
+                AgentDecisionFunctions::forTurn($menu,false,false,true,false,false,$prefs),$input);
             return new self($menu,self::authoringInstructions($prefs,$prompt)."\n只输出一个 JSON 动作对象。可用操作："
                 .AgentStore::encode($menu->modelMenu()),null,$input);
         }
@@ -315,6 +316,7 @@ TEXT;
         $redirects=$turn&&!$readOnly?array_diff($entries,[$turn['id']]):[];
         $document=$general||(!$readOnly&&($turn['output']??'')==='document')
             ||(($native||$policy)&&$active&&($changes!==''||$active['tool_code']==='document'));
+        $document=$document && CreativeToolRegistry::documentAvailable($run);
         if ($policy) $document=$document && $policy->offers('document') && CreativeToolRegistry::inScope($prefs,'document');
         $then=$general||$changes!==''?array_keys($offers):[];
         if ($document&&($general||$changes!=='')) $then[]='document';
@@ -333,13 +335,21 @@ TEXT;
             $policy,$pair,($prefs['_decision_version']??0)>=15,$proposals,
             $creative && $changes!=='' ? count($prefs['_sequence']['completed'])+2 : 1,
             isset($work['items']) && !$active && !$readOnly && !$visibleDraft && !$skill);
+        if ($native && $document && !$active && !$visibleDraft && !$partialHistory && !$hasMaterials
+            && empty($prefs['_guided']) && empty($prefs['_work_request']) && !$policy?->pending
+            && !WordTurn::usesDeliveryContract($prefs) && WordTurn::ordersSelectedTemplate($prefs,$latest)) {
+            $tools=AgentDecisionFunctions::wordDraft($prefs['_word_template']['fields']);
+            $instructions="按选定模板起草用户要求的文件。".AgentDocument::instructions('text');
+            if ($tenantPrompt!=='') $instructions.="\n租户要求：".$tenantPrompt;
+            return new self($menu,$instructions,$tools,$input);
+        }
         if ($native) {
             $cited=($prefs['_decision_version']??5)>=6;
             $pending=$policy?($policy->pending&&!$readOnly&&!$policy->draftOnly):!empty($prefs['_prior_plan']);
             $atomic=($prefs['_decision_version']??0)>=7 && $pending;
             $disposition=!$creative && $atomic && $visibleDraft && !$readOnly && !$active && ($prefs['_decision_version']??0)>=8;
             $functions=$creative && $readOnly && !$handoffs ? new DecisionTools()
-                : AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition);
+                : AgentDecisionFunctions::forTurn($menu,$changes!=='',$pending,$cited,$atomic,$disposition,$prefs);
             if ($creative) return new self($menu,CreativeBrief::direct($menu,$turn,$tenantPrompt,$facts,CreativeSkills::brief($skill,$prefs),!empty($prefs['_brief_intake'])),$functions,$input);
             if ($policy && ($prefs['_decision_version']??0)>=13) {
                 $prompt=AgentDecisionFunctions::turnInstructions($menu,$policy,$disposition,$turn,$tenantPrompt);
@@ -383,13 +393,14 @@ REDIRECT;
 HANDOFF;
         if ($document) $instructions.=<<<'DOC'
 
-仅当用户明确要交付 Word 或 DOCX 文件时，使用 {"action":"document","title":"文档标题","text":"完整正文"}。讨论或撰写文案无需导出。 文件单独显示标题，正文不重复标题。不要增添未经用户提供的日期、承诺、名额或报名规则。
+用户明确要求导出 TXT 纯文本或 Word 文件时，使用 {"action":"document","format":"txt 或 docx","title":"文档标题","text":"完整正文"}，按所需格式填写 format，未指定时默认 docx。讨论或撰写文案无需导出。 TXT 只写正文，Word 文件单独显示标题，正文不重复标题。不要增添未经用户提供的日期、承诺、名额或报名规则。
 DOC;
         if ($general) $instructions.=<<<'PLAN'
 
 用户明确要求先产出一件作品、再用其结果继续制作时，必须在首件作品的 draft、create 或 document 对象同级附加 "then":[{"tool_code":"then 菜单内的编码","title":"后续作品标题","instruction":"如何使用上一步的真实结果和应保留的约束"}]。按顺序最多三步。只为第一步填写当前的创作参数，不能遗漏后续步骤，也不能提前执行。只提到用途、假设或备选方案时不添加 then。
 PLAN;
         if ($policy?->extended) $instructions=str_replace('按顺序最多三步。','按后续步骤上限规划。',$instructions);
+        if ($document) $instructions.="\n".AgentDocument::WORD_INSTRUCTIONS;
         $instructions.=\app\common\service\agent\GoalLedger::instructions();
         $instructions.="\npending 是本话题仍可确认的方案。咨询、解释、假设、先保留都不撤销它。只有用户明确撤销这份方案时，使用 reply 并附加 withdraw 字段，逐字引用当前消息中要求撤销的片段。新方案准备好后会替换之前的待确认方案。";
         if ($active) $instructions.="\n前序文件已保存，真实内容随资料提供。stage 是之前安排的下一步，以实际资料和用户的新要求为准。不要重复导出文件。"
@@ -500,9 +511,11 @@ EDIT;
             $context['continuity']['changes']=$this->input
                 ?$this->input->changes(count($state['completed'])+2):PlanRevision::changes($state,$run['content']);
         }
+        if (isset($prefs['_word_template'])) $context['continuity']['word_template']=$prefs['_word_template'];
         $messages=self::messages($context,$this->input);
         $schemas=$this->functions?->schemas()??[];
         $instructions=$this->instructions.CreativeEstimate::guidance($prefs);
+        $instructions.=WordTurn::instructions($prefs);
         if (!empty($prefs['_work_request']['references'])) {
             $instructions.="\n用户本轮选择的参考图由系统绑定到生成工具。根据同话题已有描述和本轮要求编写创作指令，无需填写文件地址或复述整段对话。";
         }

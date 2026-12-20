@@ -1,0 +1,44 @@
+[
+  {
+    "permission_key": "aigc_word:manage:templates",
+    "name": "文档模板",
+    "api_path": "app.aigc_word.manage/templates",
+    "api_method": "GET"
+  },
+  {
+    "permission_key": "aigc_word:manage:upload",
+    "name": "上传模板",
+    "api_path": "app.aigc_word.manage/upload",
+    "api_method": "POST"
+  },
+  {
+    "permission_key": "aigc_word:manage:withdraw",
+    "name": "下架模板",
+    "api_path": "app.aigc_word.manage/withdraw",
+    "api_method": "POST"
+  },
+  {
+    "permission_key": "aigc_word:manage:detail",
+    "name": "创作配置",
+    "api_path": "app.aigc_word.manage/detail",
+    "api_method": "GET"
+  },
+  {
+    "permission_key": "aigc_word:manage:setup",
+    "name": "保存配置",
+    "api_path": "app.aigc_word.manage/setup",
+    "api_method": "POST"
+  },
+  {
+    "permission_key": "aigc_word:manage:lists",
+    "name": "创作记录",
+    "api_path": "app.aigc_word.manage/lists",
+    "api_method": "GET"
+  },
+  {
+    "permission_key": "aigc_word:manage:remove",
+    "name": "删除模板",
+    "api_path": "app.aigc_word.manage/remove",
+    "api_method": "POST"
+  }
+]

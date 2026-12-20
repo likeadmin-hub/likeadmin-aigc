@@ -6,11 +6,17 @@ namespace app\common\service\app\aigc_llm\agent;
 use InvalidArgumentException;
 use think\facade\Db;
 
-/** Read-only session index. Pair activity time with id so equal timestamps
- * and new conversations at the top cannot shift the next page. */
+/** Sort each pin group by activity and use the same tuple for pagination. */
 final class AgentSessionHistory
 {
     private const SIZE = 20;
+
+    public static function setPinned(int $tenant, int $user, int $id, mixed $pinned): void
+    {
+        if (!in_array($pinned, [0,1,'0','1'], true)) throw new InvalidArgumentException('置顶状态无效');
+        AgentWorkspaceScope::assertSession($tenant, $user, $id);
+        AgentWorkspaceScope::sessions($tenant, $user)->where('id', $id)->update(['is_pinned'=>(int)$pinned]);
+    }
 
     public static function page(int $tenant, int $user, array $params): array
     {
@@ -26,15 +32,22 @@ final class AgentSessionHistory
         }
 
         $query = AgentWorkspaceScope::sessions($tenant, $user)->alias('s');
+        $membership = AgentWorkspaceScope::app() === 'aigc_llm' && AgentWorkspaceScope::filter('aigc_llm_agent_preference')
+            ? CreativeProjectSessions::membershipSql() : "''";
+        if (($params['view'] ?? '') === 'project') {
+            $projectId = $params['creative_project_id'] ?? null;
+            CreativeProjects::assertReadable($tenant, $user, $projectId);
+            $query->whereRaw($membership.' = ?', [$projectId]);
+        }
         if ($id !== null) {
             $query->where('s.id', (int)$id);
         }
         if ($cursor !== '') {
-            if (!preg_match('/^([0-9]{1,10})_([1-9][0-9]{0,9})$/D', $cursor, $match)) {
+            if (!preg_match('/^(?:([01])_)?([0-9]{1,10})_([1-9][0-9]{0,9})$/D', $cursor, $match)) {
                 throw new InvalidArgumentException('会话分页参数无效');
             }
-            $query->whereRaw('(s.last_message_at < ? OR (s.last_message_at = ? AND s.id < ?))',
-                [(int)$match[1], (int)$match[1], (int)$match[2]]);
+            $query->whereRaw('(s.is_pinned, s.last_message_at, s.id) < (?, ?, ?)',
+                [(int)$match[1], (int)$match[2], (int)$match[3]]);
         }
 
         // Fetch only the most recent snippet per session in the same query.
@@ -46,15 +59,17 @@ final class AgentSessionHistory
         if ($search !== '') {
             $query->whereRaw("(LOCATE(?, s.title) > 0 OR LOCATE(?, $snippet) > 0)", [$search, $search]);
         }
-        $items = $query->field('s.id,s.title,s.model_code,s.last_message_at,s.update_time')
+        $items = $query->field('s.id,s.title,s.is_pinned,s.model_code,s.last_message_at,s.update_time')
+            ->fieldRaw(($membership === "''" ? '0' : PresentationThread::bookSql()).' AS template_book_id')
+            ->fieldRaw($membership.' AS creative_project_id')
             ->fieldRaw("COALESCE($snippet, '') AS last_message")
-            ->order(['s.last_message_at' => 'desc', 's.id' => 'desc'])
+            ->order(['s.is_pinned' => 'desc', 's.last_message_at' => 'desc', 's.id' => 'desc'])
             ->limit(self::SIZE + 1)->select()->toArray();
         $next = null;
         if (count($items) > self::SIZE) {
             array_pop($items);
             $last = end($items);
-            $next = $last['last_message_at'] . '_' . $last['id'];
+            $next = $last['is_pinned'] . '_' . $last['last_message_at'] . '_' . $last['id'];
         }
         return ['items' => $items, 'next_cursor' => $next];
     }

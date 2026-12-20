@@ -183,7 +183,14 @@ return static function(Closure $manage,Closure $session,array $settings): void {
         $unpin=$manage(['id'=>$id,'action'=>'unpin','artifact_id'=>$ids[1],'version'=>4]);
         projectCheck($unpin['works'][0]['id']===$ids[0]&&$unpin['works'][0]['pinned'],'unpin damaged sibling');
         denyProject(fn()=>$quote($draft));
-        $forget=$manage(['id'=>$id,'action'=>'forget','version'=>5]);
+        CreativeProjects::manage(1,1,['action'=>'move_chat','id'=>'','from'=>$id,'session_id'=>(int)$src['session_id']]);
+        $moved=$view();
+        foreach (['facts','works','brand_history'] as $field) {
+            projectCheck($moved[$field]===$unpin[$field],'moving chat changed project '.$field);
+        }
+        projectCheck(!in_array($src['session_id'],array_column($moved['recent'],'source_session'),true),'moved chat remained in recent excerpts');
+        echo "PASS moving a chat preserves project notes and chosen work versions\n";
+        $forget=$manage(['id'=>$id,'action'=>'forget','version'=>$moved['version']]);
         CreativeProjects::remember($live);
         projectCheck(!$view()['works']&&!$forget['facts']&&empty($forget['brand_history'])&&$forget['brand']['tone']==='轻松','forget resurrected private history');
         echo "PASS regular chat + document to PPT, explicit source, exclusion, replacement, revocation, forget, no jobs charged\n";

@@ -1,7 +1,7 @@
 <?php
 namespace app\api\controller\app\aigc_llm;
 use app\api\controller\BaseApiController;
-use app\common\service\app\aigc_llm\agent\{AgentStore,AgentExecutionService,AgentCapabilityCatalog,AgentArtifactService,AgentWorkspaceScope};
+use app\common\service\app\aigc_llm\agent\{AgentStore,AgentExecutionService,AgentCapabilityCatalog,AgentMediaTemplate,AgentArtifactService,AgentWorkspaceScope};
 use app\common\service\open_platform\{OpenAssets,OpenException};
 
 class AgentController extends BaseApiController
@@ -59,13 +59,21 @@ class AgentController extends BaseApiController
     {
         return $this->handle(function ($t, $u) {
             $params = $this->request->get();
-            if (($params['view'] ?? '') === 'recent') {
+            if (in_array($params['view'] ?? '', ['recent', 'project'], true)) {
                 return \app\common\service\app\aigc_llm\agent\AgentSessionHistory::page($t, $u, $params);
             }
             return \app\common\service\app\aigc_llm\AigcLlmService::sessionLists($t, $u);
         });
     }
     public function messages(){return $this->handle(fn($t,$u)=>\app\common\service\app\aigc_llm\AigcLlmService::messageLists($t,$u,(int)$this->request->get('session_id',0)));}
+    public function pinSession()
+    {
+        return $this->handle(function($tenant,$user) {
+            \app\common\service\app\aigc_llm\agent\AgentSessionHistory::setPinned($tenant,$user,
+                (int)$this->request->post('session_id',0),$this->request->post('is_pinned'));
+            return [];
+        });
+    }
     public function renameSession(){return $this->handle(function($t,$u){\app\common\service\app\aigc_llm\AigcLlmService::renameSession($t,$u,(int)$this->request->post('session_id',0),(string)$this->request->post('title',''));return [];});}
     public function deleteSession(){return $this->handle(function($t,$u){
         $id=(int)$this->request->post('session_id',0);
@@ -175,6 +183,7 @@ class AgentController extends BaseApiController
         $assetId=$this->request->post('asset_id',null);
         if ($assetId !== null) {
             if (!is_string($assetId) || $this->request->file('file')) throw new \InvalidArgumentException('素材引用参数无效');
+            if (str_starts_with($assetId,'case:') && AgentWorkspaceScope::app()==='aigc_llm') return AgentMediaTemplate::reference($t,$u,$assetId);
             return OpenAssets::referenceWorkspaceMedia($t,$u,$assetId);
         }
         $file=$this->request->file('file');if(!$file||$file->getSize()>50*1024*1024)throw new \InvalidArgumentException('请选择50MB以内的素材');

@@ -210,6 +210,16 @@ final class TurnDecision
                 unset($object['reply_on_success']);
             }
         }
+        if ($action==='document' && array_key_exists('format',$object)) {
+            if (!in_array($object['format'],['docx','txt'],true)) throw self::invalid();
+            $notes['format']=$object['format'];
+            unset($object['format']);
+        }
+        if ($action==='document' && isset($object['layout'])) {
+            DecisionTools::validate($object['layout'], \app\common\service\app\aigc_llm\agent\WordLayout::SCHEMA);
+            $notes['layout']=(array)$object['layout'];
+            unset($object['layout']);
+        }
         if (array_key_exists('preview',$object)) {
             if ($action!=='document' || array_key_exists('then',$object)) throw self::invalid();
             $draft=$this->preview($object['preview']);

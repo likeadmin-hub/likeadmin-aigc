@@ -4,7 +4,7 @@ use app\common\service\app\AppAccessService as Access;
 use app\common\service\app\AppRegistryService as Registry;
 /** Owning service fields, deliberately independent of the gate's source inventory. */
 $configApps = [
- 'aigc_image','aigc_video','aigc_digital_human','aigc_llm','aigc_hairstyle','aigc_fitting',
+ 'aigc_image','aigc_video','aigc_digital_human','aigc_llm','aigc_word','aigc_hairstyle','aigc_fitting',
  'aigc_product_image','aigc_style_transfer','aigc_photo_restore','aigc_image_translate',
  'aigc_one_click_cleanup','aigc_product_multi_angle','aigc_product_promo_video','aigc_action_transfer',
  'aigc_outpaint','aigc_product_suite','aigc_local_redraw','aigc_person_replacement','aigc_short_drama',
@@ -70,7 +70,7 @@ foreach($allConfigCodes as $code) {
    catch(\app\common\service\open_platform\OpenException $e){check($e->getMessage()==='当前应用已关闭','published tool closure returned wrong reason '.$scope.'/'.$code);}
   }
   if(in_array($code,['aigc_image','aigc_video','aigc_music','aigc_fitting'],true)) {
-   try {\app\common\service\app\aigc_llm\agent\AgentCapabilityCatalog::describe(['tenant_id'=>9101,'user_id'=>71],$code);check(false,'Agent tool bypassed config '.$scope.'/'.$code);}
+   try {\app\common\service\app\aigc_llm\agent\AgentCapabilityCatalog::describe(['tenant_id'=>9101,'user_id'=>71,'preferences'=>'{}'],$code);check(false,'Agent tool bypassed config '.$scope.'/'.$code);}
    catch(\Throwable $e){check($e->getMessage()==='当前账号不可使用此工具','Agent closure not checked first '.$scope.'/'.$code);}
   }
   if($scope===9101)check(Access::tenantCanUse(9102,$code,false),'service config leaked tenants '.$code);

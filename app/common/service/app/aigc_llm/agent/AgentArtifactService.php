@@ -49,6 +49,8 @@ final class AgentArtifactService
                     if(!$state && (int)$row['favorite']===1)$state=WorkspaceAssetService::update($tenant,$user,['refs'=>[$ref],'favorite'=>1])['states'][0];
                     $row['favorite']=(int)($state['favorite']??0);
                 }
+                if (isset($data['word_layout'])) $asset['word_layout']=$data['word_layout'];
+                if (!empty($data['download_attachment'])) $asset['download_url']=$asset['url'];
                 $output[]=array_intersect_key($row,array_flip(['id','run_id','step_id','title','kind','favorite','create_time']))+$asset+['library_ref'=>$ref,'content'=>$data['content']??'','generation'=>self::generationMetadata($row)];
                 if(count($output)===100)return $output;
             }
@@ -258,16 +260,21 @@ final class AgentArtifactService
         return $out;
     }
     /** Minimal OOXML, with escaped plain paragraphs and no executable or external content. */
-    public static function writeDocx(string $path,string $title,string $content,bool $formatted=false,bool $interpretMarkup=true): void
+    public static function writeDocx(string $path,string $title,string $content,bool $formatted=false,bool $interpretMarkup=true, ?array $outline=null): void
     {
         $escape=static fn($s)=>htmlspecialchars($s,ENT_XML1|ENT_QUOTES,'UTF-8');
         $xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>';
-        if ($formatted) $xml.=AgentDocument::paragraphs($title,$content,$interpretMarkup);
+        if ($formatted) $xml.=WordLayout::xml($title,$outline??WordLayout::outline($title,$content,$interpretMarkup));
         else foreach(array_merge([$title],preg_split('/\r\n|\r|\n/',$content)) as $line)$xml.='<w:p><w:r><w:t xml:space="preserve">'.$escape($line).'</w:t></w:r></w:p>';
         $xml.='<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>';
         $zip=new \ZipArchive();if($zip->open($path,\ZipArchive::CREATE|\ZipArchive::OVERWRITE)!==true)throw new \RuntimeException('无法创建文档');
-        $zip->addFromString('[Content_Types].xml','<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+        $styleType=$formatted?'<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>':'';
+        $zip->addFromString('[Content_Types].xml','<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'.$styleType.'</Types>');
         $zip->addFromString('_rels/.rels','<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+        if ($formatted) {
+            $zip->addFromString('word/styles.xml',WordLayout::styles());
+            $zip->addFromString('word/_rels/document.xml.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+        }
         $zip->addFromString('word/document.xml',$xml);if(!$zip->close())throw new \RuntimeException('文档写入失败');
     }
     /** A storage response alone is insufficient. The UI needs the exact owned, linked artifact. */
@@ -284,36 +291,65 @@ final class AgentArtifactService
         return ($data['file_id']??'')===$receipt['file_id']&&trim((string)($data['content']??''))!=='';
     }
 
-    public static function document(array $run,string $title,string $content,?callable $onSaved=null): array
+    public static function document(array $run,string $title,string $content,?callable $onSaved=null,string $format='docx',array $layout=[]): array
     {
+        if (!in_array($format,AgentDocument::FORMAT_SCHEMA['enum'],true)) throw new \InvalidArgumentException('不支持的文档格式');
+        $template=null;
+        if ($format==='docx' && AgentWorkspaceScope::app()==='aigc_llm') {
+            \app\common\service\app\aigc_word\Templates::assertAccess((int)$run['tenant_id'],(int)$run['user_id']);
+            $selected=AgentStore::json($run['preferences'])['_word_template']??null;
+            if ($selected) $template=\app\common\service\app\aigc_word\WordTurn::fill($selected,$layout['fields']??null,$title);
+        }
+        if (!$template && $format==='docx' && trim($content)!=='') $content=WordLayout::withSignatures($content,$layout['signatures']??[]);
         if(trim($content)===''||mb_strlen($content)>100000)throw new \InvalidArgumentException('文档正文须为1至100000字');
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
         if($current['lease_token']!==$run['lease_token']||(int)$current['cancel_requested'])throw new \InvalidArgumentException('执行已停止');
-        $digest=hash('sha256',$title."\n".$content);
+        $outline=null;
+        if ($format==='docx') {
+            $markup=AgentDocument::allowsMarkup($run);
+            $outline=WordLayout::outline($title,$content,$markup,$layout);
+        }
+        $digest=hash('sha256',$title."\n".$content.($layout && $outline ? "\n".AgentStore::encode($layout) : ''));
         foreach(AgentStore::owner('artifact',(int)$run['tenant_id'],(int)$run['user_id'])->where('run_id',$run['id'])->select()->toArray() as $row) {
             $data=AgentStore::json($row['data']);
-            if (($data['digest']??'')!==$digest) continue;
-            $receipt=['created'=>true,'title'=>$row['title'],'file_id'=>$data['file_id']??''];
+            if (($data['digest']??'')!==$digest || ($data['format']??'docx')!==$format) continue;
+            $receipt=['created'=>true,'title'=>$row['title'],'file_id'=>$data['file_id']??'','format'=>$format];
             if ($onSaved) $onSaved($receipt);
             return $receipt;
         }
-        $temp=tempnam(sys_get_temp_dir(),'agent_doc_');if($temp===false)throw new \RuntimeException('无法创建临时文件');$path=$temp.'.docx';
+        $temp=tempnam(sys_get_temp_dir(),'agent_doc_');if($temp===false)throw new \RuntimeException('无法创建临时文件');$path=$temp.'.'.$format;
         try{
-            // Literal text still uses the same document layout on revision.
-            self::writeDocx($path,$title,$content,
-                \app\common\service\agent\AgentPilot::active(AgentStore::json($run['preferences'])),AgentDocument::interpretMarkup($run));
-            $config=StorageConfigService::getEffectiveConfig((int)$run['tenant_id']);$driver=new Driver($config);$driver->setUploadFileByReal($path);
+            if ($format==='txt') {
+                if (file_put_contents($path,$content)!==strlen($content)) throw new \RuntimeException('文档写入失败');
+                $mime='text/plain';
+            } else {
+                if ($template) {
+                    $outline=\app\common\service\app\aigc_word\Templates::render((int)$run['tenant_id'],$template['key'],$path,$template['values']);
+                    $content=implode("\n",array_map(static fn($block)=>$block['text']??implode("\n",array_map(static fn($row)=>implode("\t",$row),$block['rows'])),$outline['blocks']));
+                    $outline['template']=true;
+                } else {
+                    self::writeDocx($path,$title,$content,true,$markup,$outline);
+                }
+                $mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+            }
+            $config=StorageConfigService::getEffectiveConfig((int)$run['tenant_id']);
+            $base=preg_replace('/\.'.$format.'$/i','',$title);
+            $base=preg_replace('~[\\\\/:*?"<>|\x00-\x1f\x7f]~u','-',trim($base));
+            $name=($base!==''?mb_substr($base,0,100):'document').'.'.$format;
+            $attachment=$format==='txt' && in_array($config['default']??'', ['qcloud','aliyun'],true);
+            $driver=new Driver($config);
+            $driver->setUploadFileByReal($path,downloadName:$attachment?$name:null);
             $dir='uploads/aigc_llm/documents/'.$run['tenant_id'].'/'.date('Ymd');
             if(!$driver->upload($dir))throw new \RuntimeException('文档保存失败');
             $uri=$dir.'/'.str_replace('\\','/',$driver->getFileName());$storage=['storage_scope'=>$config['scope']??'tenant','storage_engine'=>$config['default']??'local','storage_domain'=>StorageConfigService::getStorageDomain($config)];
-            TenantFile::create(['tenant_id'=>$run['tenant_id'],'cid'=>0,'type'=>FileEnum::FILE_TYPE,'name'=>mb_substr($title,0,100).'.docx','uri'=>$uri,'source'=>FileEnum::SOURCE_USER,'source_id'=>$run['user_id'],'create_time'=>time()]+$storage);
-            $file=OpenAssets::registerResult((int)$run['tenant_id'],(int)$run['user_id'],'aigc_llm',['file_uri'=>$uri,'mime'=>'application/vnd.openxmlformats-officedocument.wordprocessingml.document','size'=>filesize($path)]+$storage);
+            TenantFile::create(['tenant_id'=>$run['tenant_id'],'cid'=>0,'type'=>FileEnum::FILE_TYPE,'name'=>$name,'uri'=>$uri,'source'=>FileEnum::SOURCE_USER,'source_id'=>$run['user_id'],'create_time'=>time()]+$storage);
+            $file=OpenAssets::registerResult((int)$run['tenant_id'],(int)$run['user_id'],'aigc_llm',['file_uri'=>$uri,'mime'=>$mime,'size'=>filesize($path)]+$storage);
             if(!$file)throw new \RuntimeException('文档归属保存失败');
             // Storage I/O precedes the short transaction. Until the local
             // receipt commits, 'writing' remains deliberately non-replayable.
-            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved) {
-                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest]);
-                $receipt=['created'=>true,'title'=>$title,'file_id'=>$file];
+            $save=static function()use($run,$title,$file,$storage,$content,$digest,$onSaved,$format,$attachment,$outline,$template) {
+                self::save($run,0,$title,'document',$file,$storage,['content'=>$content,'digest'=>$digest,'format'=>$format,'download_attachment'=>$attachment]+($outline ? ['word_layout'=>$outline] : [])+($template ? ['word_template'=>$template] : []));
+                $receipt=['created'=>true,'title'=>$title,'file_id'=>$file,'format'=>$format];
                 if ($onSaved) $onSaved($receipt);
                 return $receipt;
             };

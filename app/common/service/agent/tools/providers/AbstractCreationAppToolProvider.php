@@ -8,6 +8,7 @@ use app\common\service\app\AppAccessService;
 use app\common\service\app\aigc_llm\agent\{
     AgentComposerSettings,
     AgentCreationContext,
+    AgentMediaTemplate,
     AgentStore,
     AgentToolContext,
     AgentTurn,
@@ -39,7 +40,7 @@ abstract class AbstractCreationAppToolProvider extends AbstractAgentToolProvider
     }
 
     /** Compute billing quote and optionally enrich $params before sealing the prepared snapshot. */
-    abstract protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection): array;
+    abstract protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection, array $inputs = []): array;
 
     /** Dispatch the validated parameters to the underlying app service. */
     protected function dispatchToService(int $tenantId, int $userId, array $prepared, callable $onCreated): array
@@ -126,15 +127,27 @@ abstract class AbstractCreationAppToolProvider extends AbstractAgentToolProvider
         $this->authorize($tenantId, $userId);
 
         unset($params['model_id'], $params['channel']);
-        $params = array_replace($params, AgentComposerSettings::parameters(AgentStore::json($run['preferences'] ?? []), $code));
+        $prefs = AgentStore::json($run['preferences'] ?? []);
+        $params = array_replace($params, AgentComposerSettings::parameters($prefs, $code));
+        $template = $prefs['_media_template'] ?? null;
+        $useTemplate = ($template['tool'] ?? null) === $code;
+        if ($useTemplate) {
+            $params['reference_images'] = array_column(
+                array_filter($template['references'] ?? [], static fn($asset) => ($asset['type'] ?? '') === 'image'),
+                'uri'
+            );
+        }
         OpenSchema::validateRequest($params, $this->schema(), true);
-        OpenPolicy::validateInput($params);
         $inputs = $params;
+        $type = (string)($desc['model_type'] ?? '');
+        $selection = $this->resolveSelection($run);
+        if ($useTemplate) {
+            $params += AgentMediaTemplate::parameters($template, $selection, $inputs);
+        }
+        OpenPolicy::validateInput($params);
         $params = OpenMaterials::resolve($tenantId, $userId, $params);
         OpenMaterials::checkUrls($tenantId, $userId, $params);
 
-        $type = (string)($desc['model_type'] ?? '');
-        $selection = $this->resolveSelection($run);
         if ($selection === '') {
             throw new InvalidArgumentException(
                 $type === 'music'
@@ -145,7 +158,7 @@ abstract class AbstractCreationAppToolProvider extends AbstractAgentToolProvider
         $params['model_id'] = $selection;
         $params['channel'] = $selection;
 
-        $quote = $this->quoteAndFinalize($tenantId, $userId, $run, $params, $selection);
+        $quote = $this->quoteAndFinalize($tenantId, $userId, $run, $params, $selection, $inputs);
 
         return [
             'run_id' => (int)$run['id'],

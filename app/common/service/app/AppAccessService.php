@@ -14,7 +14,7 @@ class AppAccessService
     // These bundled apps are opened for new tenants, but an existing tenant's
     // shelf and enable choices must survive system and application updates.
     public const SHELFABLE_DEFAULT_APP_CODES = [
-        'smart_clip', 'image_human', 'aigc_short_drama', 'aigc_ppt', 'aigc_motion',
+        'smart_clip', 'image_human', 'aigc_short_drama', 'aigc_ppt', 'aigc_motion', 'aigc_word',
         'aigc_background_removal', 'aigc_fashion_lookbook', 'aigc_fitting',
         'aigc_hairstyle', 'aigc_makeup_restyle', 'aigc_image_translate', 'aigc_local_redraw', 'aigc_layer_decomposition',
         'aigc_model_wear', 'aigc_one_click_cleanup', 'aigc_outpaint',

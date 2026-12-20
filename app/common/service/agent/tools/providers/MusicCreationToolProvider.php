@@ -42,7 +42,7 @@ final class MusicCreationToolProvider extends AbstractCreationAppToolProvider
         return AgentExtendedTools::constraints('aigc_music');
     }
 
-    protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection): array
+    protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection, array $inputs = []): array
     {
         return OpenToolPricing::applicationMusicBudget($tenantId, $userId, $params);
     }

@@ -20,7 +20,7 @@ final class CreativeToolRegistry
         'aigc_fitting'=>['AI 试衣','plan_creation','image','image_file','specialist','quote','fitting'],
         'speech_synthesis'=>['文字配音','plan_creation','audio','audio_file','specialist','quote','speech'],
         'audio_transcription'=>['语音转文字','plan_creation','text','transcript','reader','quote','transcript'],
-        'document'=>['Word 文档','create_document','document','document_file','document','turn','document'],
+        'document'=>['Word 或 TXT 文档','create_document','document','document_file','document','turn','document'],
         'presentation'=>['幻灯片','prepare_presentation','presentation','verified_revision','presentation','studio_quote','slides'],
     ];
 
@@ -74,16 +74,27 @@ final class CreativeToolRegistry
     public static function desk(int $t,int $u,array $licensed): array
     {
         $run=['tenant_id'=>$t,'user_id'=>$u,'attachments'=>'[]','content'=>'','preferences'=>AgentStore::encode(['_ppt_client'=>true])];
-        $codes=['text','document',...array_keys($licensed)];
+        $codes=['text',...array_keys($licensed)];
+        if (self::documentAvailable($run)) $codes[]='document';
         if (AgentPresentation::available($run)) $codes[]='presentation';
         return array_map(self::definition(...),$codes);
+    }
+
+    public static function documentAvailable(array $run): bool
+    {
+        if (AgentWorkspaceScope::app()!=='aigc_llm') return true;
+        // Plain-text export in ordinary chat predates the Word application.
+        $turn=AgentStore::json($run['preferences'])['_turn']['id']??'chat';
+        if ($turn==='chat' && preg_match('/\bTXT\b/iu',$run['content']??'')) return true;
+        return \app\common\service\app\aigc_word\Templates::allowed((int)$run['tenant_id'],(int)$run['user_id']);
     }
 
     public static function enabled(array $run,string $code,array $known=[]): bool
     {
         $prefs=AgentStore::json($run['preferences']);
         if (!self::inScope($prefs,$code)) return false;
-        if (in_array($code,['text','document'],true)) return true;
+        if ($code==='text') return true;
+        if ($code==='document') return self::documentAvailable($run);
         if ($code==='presentation') return AgentPresentation::available($run);
         try {
             $model=$known[$code]??AgentCapabilityCatalog::describe($run,$code)['selected_model']??[];

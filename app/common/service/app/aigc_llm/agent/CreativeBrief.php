@@ -81,7 +81,7 @@ CHECKS;
             } elseif (!empty($menu['then'])) {
                 $lines[]=CreativeFlow::instructions($policy->extended).'把后续安排写在首件的 then 里，不提前执行。';
             }
-            if ($decision->pairedPreview) $lines[]='同时要 Word 和一份有足够资料的媒体预览时，用 save_document.preview，与 then 二选一。';
+            if ($decision->pairedPreview) $lines[]='同时要文档和一份有足够资料的媒体预览时，用 save_document.preview，与 then 二选一。';
             if (isset($decision->proposals['presentation'])) $lines[]=AgentPresentation::proposalInstructions($intake);
             if (!empty($menu['document'])) $lines[]=AgentDocument::instructions('text');
         }

@@ -6,6 +6,7 @@ use think\facade\{Db,Log};
 use NeuronAI\Agent\Agent;
 use NeuronAI\Chat\Messages\{UserMessage,AssistantMessage};
 use app\common\service\app\aigc_llm\AigcLlmService;
+use app\common\service\app\aigc_word\WordTurn;
 use app\common\service\power\MarketTextModelRuntimeService;
 use app\common\model\app\aigc_llm\{AigcLlmSession,AigcLlmMessage,AigcLlmSensitiveWord};
 use app\common\service\open_platform\{OpenAssets,OpenPolicy,OpenException};
@@ -109,11 +110,13 @@ final class AgentExecutionService
                 $type=AgentCapabilityCatalog::TYPES[$tool]??'';
                 AgentCapabilityCatalog::assertEntry($tenant,$user,$tool,(string)($preferences['models'][$type]??''));
             }
+            if ($turn['id']==='document') \app\common\service\app\aigc_word\Templates::assertAccess($tenant,$user);
             if (AgentTurn::reviewFirst($preferences['_turn'],$content)) $preferences['mode']='ask';
         }
         if(AgentWorkspaceScope::app()==='aigc_canvas'&&$subjectIds)throw new \InvalidArgumentException('请先将短剧主体导入当前项目，再从 @ 中引用');
         if(AgentWorkspaceScope::app()!=='aigc_canvas'&&$projectReferences)throw new \InvalidArgumentException('项目引用只能用于当前画布');
         $assets=[];foreach($attachments as $id)$assets[]=OpenAssets::detail($tenant,$user,$id);
+        if (isset($turn['template'])) $preferences['_media_template']=AgentMediaTemplate::capture($tenant,$turn,$assets);
         if (isset($preferences['_pilot_limit'])) foreach ($assets as $asset) {
             if (!AgentDocumentReader::supports($asset['name']??'')||preg_match('~^(image|video|audio)/~',$asset['mime']??'')) {
                 throw new \InvalidArgumentException('限额试点仅支持文字和文本文档。');
@@ -140,18 +143,33 @@ final class AgentExecutionService
             if ($writing) $preferences['_writing_skill']=$writing;
         }
         $preferences=AgentCapabilityCatalog::withGenerationDefaults($tenant,$preferences);
+        if (isset($tool)) {
+            $candidate=['tenant_id'=>$tenant,'user_id'=>$user,'preferences'=>$preferences,'content'=>$content];
+            if (!CreativeToolRegistry::enabled($candidate,$tool)) throw new \InvalidArgumentException('所选工具或模型暂不可用，请重新选择。');
+        }
         CreativeEstimate::capture($tenant,$user,$preferences,$content);
         $preferences['_submission_hash']=$submissionHash;
         try{$id=Db::transaction(function()use($tenant,$user,$sessionId,$content,$assets,$preferences,$requestId,$hash,$remember,$creativeProject,$projectVersion,$workIds,$continuation){
             if(!AgentWorkspaceScope::activeRunWorkspace(['tenant_id'=>$tenant,'user_id'=>$user,'preferences'=>$preferences],true))throw new \InvalidArgumentException('项目或页面已删除');
             if($sessionId){$session=AigcLlmSession::where(['tenant_id'=>$tenant,'user_id'=>$user,'id'=>$sessionId,'delete_time'=>0])->lock(true)->findOrEmpty();if($session->isEmpty())throw new \InvalidArgumentException('会话不存在');}
             else $session=AigcLlmSession::create(['tenant_id'=>$tenant,'user_id'=>$user,'title'=>mb_substr($content,0,30),'model_code'=>$preferences['models']['text'],'status'=>'idle','last_message_at'=>time(),'message_count'=>0,'create_time'=>time(),'update_time'=>time(),'delete_time'=>0]+AgentWorkspaceScope::filter('aigc_llm_session'));
+            if ((string)$session['status']==='streaming') self::recoverFinishedSession($tenant,$user,(int)$session['id']);
             $activeChat=AgentStore::owner('run',$tenant,$user)->where('session_id',$session['id'])
                 ->whereIn('phase',['chat','reading'])->whereIn('status',['queued','running'])->find();
             if($activeChat)throw new \InvalidArgumentException('当前会话正在回复中，请等待当前回复完成或先停止');
             CreativeProjects::bind($tenant,$user,$sessionId,$creativeProject,$preferences,$projectVersion);
             CreativeProjectHistory::bindInputs($tenant,$user,$preferences,$workIds,$assets);
             if (!$assets && !$workIds) CreativeProjects::namedPresentation($tenant,$user,$preferences,$content);
+            if (AgentWorkspaceScope::app()==='aigc_llm') {
+                $template=WordTurn::bind($tenant,$user,$preferences['_turn']??[],array_column($assets,'file_id'));
+                if ($template) $preferences['_word_template']=$template;
+                $singleDocument=empty($preferences['_turn']) && !empty($preferences['_requires_receipt'])
+                    && array_column($preferences['_deliverables']??[],'tool')===['document'];
+                if (($preferences['_turn']['id']??'')==='document' || $singleDocument) {
+                    $preferences['_word_draft']=WordTurn::DELIVERY_VERSION;
+                    $preferences['_word_needs_file']=WordTurn::needsFile($preferences,$content);
+                }
+            }
             AgentPresentation::bindProjectImage($tenant,$user,$preferences,$content);
             if (!$assets) CreativeSkillBook::follow($tenant,$user,$sessionId,$preferences,$content);
             if (is_array($continuation)) CreativeSkillBook::assertContinuation($continuation,$preferences);
@@ -541,6 +559,10 @@ final class AgentExecutionService
             $params=AgentMediaOptions::reconcile(AgentComposerSettings::parameters($prefs,$code),$params);
         }
         $params=AgentWorkRequest::bindParameters($run,$code,AgentSequenceService::bindInputs($run,$code,$params));
+        if (($prefs['_media_template']['tool']??null)===$code) {
+            $params['prompt']=$run['content'];
+            $params['negative_prompt']=$prefs['_media_template']['negative_prompt'];
+        }
         return AgentCapabilityCatalog::prepare($run,$code,$params);
     }
 
@@ -898,7 +920,8 @@ final class AgentExecutionService
         $choice=AgentRuntime::decide(
             $decision->menu,
             $generate,
-            static function(string $text,bool $final)use($run): void {
+            static function(string $text,bool $final)use($run,$preferences): void {
+                if (WordTurn::usesDeliveryContract($preferences)) return;
                 self::checkpoint($run);
                 if (AgentGuidance::view($run)['guide_pending']??false) return;
                 AgentReplyService::publish($run,$text,$final);
@@ -911,6 +934,14 @@ final class AgentExecutionService
             $decision->functions
         );
         if ($choice===null) return true;
+        if (WordTurn::usesDeliveryContract($preferences) && in_array($choice['action'],['reply','clarify'],true)) {
+            if (!empty($preferences['_word_needs_file'])) {
+                if ($choice['action']==='reply') throw new \InvalidArgumentException('本轮未取得文档文件，请核对本次任务结果。');
+                $choice['text']=WordTurn::clarification($choice['text']);
+            } else {
+                $choice['text']=WordTurn::discussion($choice['text']);
+            }
+        }
         if ($choice['action']==='handoff') {
             if ($recovery!==null) return false; // A local recovery cannot start another billed model loop.
             AgentStore::event($run,'decision.selected',['action'=>'handoff','target'=>$choice['target']]);
@@ -1030,7 +1061,7 @@ final class AgentExecutionService
     private static function documentReply(array $receipt,string $answer=''): string
     {
         if (trim($answer)!=='' && !AgentCreationContext::unsupportedPlanClaim($answer)) return $answer;
-        return '已保存 Word 文件「'.$receipt['title'].'」。';
+        return '已保存 '.(($receipt['format']??'docx')==='txt'?'TXT':'Word').' 文件「'.$receipt['title'].'」。';
     }
 
     /** A rejected proposal has no output to advance the sequence. Commit the
@@ -1086,9 +1117,10 @@ final class AgentExecutionService
             if (isset($choice['then'])) AgentSequenceService::configure($run,$choice['then'],'document',isset($choice['preview']),$live);
             $config=AigcLlmService::executionConfig((int)$run['tenant_id']);
             if (isset($choice['writing'])) CreativeDelivery::record($run,$choice['writing']);
-            $body=AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
+            $format=$choice['format']??'docx';
+            $body=$format==='txt'?$choice['text']:AgentDocument::body($run,$choice['text'],(string)($config['config_json']['system_prompt']??''));
             AgentRecovery::mark($run,'writing');
-            $answer=$choice['reply_on_success']??'';
+            $answer=array_key_exists('_word_needs_file',$preferences)?'':($choice['reply_on_success']??'');
             if ($gaps=TaskRequirements::gaps($preferences,'document',$choice['then']??[],$choice['writing']??[])) {
                 $answer=trim($answer."\n".TaskRequirements::notice($gaps).'这些内容尚未安排。');
             }
@@ -1096,7 +1128,7 @@ final class AgentExecutionService
             $receipt=AgentArtifactService::document($run,$choice['title'],$body,static function(array $receipt)use($run,$floor,$answer,$preview){
                 if (!AgentArtifactService::savedDocument($run,$receipt)) throw new \RuntimeException('未找到已保存的文档。');
                 AgentRecovery::mark($run,'final',['text'=>self::documentReply($receipt,$answer),'floor'=>$floor,'document'=>$receipt]+$preview);
-            });
+            },$format,$choice['layout']??[]);
             $reply=self::documentReply($receipt,$answer);
             AgentReplyService::publish($run,$reply,true);
             self::completeChat($run,$floor,$reply);
@@ -1164,6 +1196,40 @@ final class AgentExecutionService
         AigcLlmMessage::where(['id'=>$run['message_id'],'tenant_id'=>$run['tenant_id'],
             'user_id'=>$run['user_id'],'session_id'=>$run['session_id']])
             ->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
+    }
+
+    /** A submitted remix already binds a native tool, an edited prompt and owned references. */
+    private static function planMediaTemplate(array $run,array $prefs): bool
+    {
+        $code=$prefs['_media_template']['tool']??null;
+        if (!$code || $code!==($prefs['_turn']['output']??null) || !empty($prefs['_sequence'])
+            || !empty($prefs['_guided']) || ($prefs['_topic']['decision']??'')==='clarify'
+            || AgentTurn::briefAdvice($run['content']) || AgentTurn::inquiry($run['content'])) return false;
+        $policy=AgentDialogueDecision::policy($run,$prefs,!empty($prefs['_prior_plan']));
+        if (!$policy || !$policy->offers($code)) return false;
+        $assets=array_column(AgentStore::json($run['attachments']),'file_id');
+        if (array_diff($assets,array_column($prefs['_media_template']['references'],'uri'))) return false;
+
+        $input=['tool_code'=>$code,'parameters'=>[]];
+        $review=true;
+        if ($policy->canSubmit()) {
+            foreach (\app\common\service\agent\CreativeAccess::clauses($run['content']) as $clause) {
+                if ($policy->authorized($clause,$code)) { $review=false; break; }
+            }
+        }
+        if (AgentGuidance::handoff($run,true)) return true;
+        try {
+            $prepared=self::prepareProposal($run,$input);
+            Db::transaction(static function()use($run,$input,$prepared,$review){
+                $receipt=self::commitProposal($run,$input,$prepared,[],$review);
+                $reply=$receipt['plan_notice']??'';
+                if ($reply!=='') AgentReplyService::publish($run,$reply,true);
+                self::completeChat($run,0,$reply);
+            });
+        } catch (\InvalidArgumentException|OpenException $e) {
+            self::finishBlocked($run,['tool'=>$code],$e->getMessage());
+        }
+        return true;
     }
 
     private static function chatInScope(array $run): void
@@ -1237,7 +1303,13 @@ final class AgentExecutionService
         if (AgentGuidance::handoff($run,false)) return;
         // Topic selection freezes a new routing context on this run.
         $preferences=AgentStore::json($run['preferences']);
+        if ($query===null && AgentWorkspaceScope::app()==='aigc_llm' && ($template=WordTurn::inherit($run,$preferences))) {
+            $preferences['_word_template']=$template;
+            $run['preferences']=AgentStore::encode($preferences);
+            AgentStore::update($run,['preferences'=>$run['preferences']]);
+        }
         $stageText=AgentReplyService::begin($run);$floor=(int)(AgentSequenceService::state($run)['step_floor']??0);
+        if (!$floor && $query===null && self::planMediaTemplate($run,$preferences)) return;
         $context=AgentContextService::build($run);
         if (!$floor && $query===null && AgentPilot::orchestrated($preferences)) {
             if ($remaining=$context['continuity']['unfinished']['targets']??[]) {
@@ -1245,7 +1317,7 @@ final class AgentExecutionService
                 $preferences=AgentStore::json($run['preferences']);
                 CreativeDelivery::resumePlan($preferences,$run['content'],$remaining);
                 $run['preferences']=AgentStore::encode($preferences);
-                if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
+                if (strlen($run['preferences'])>AgentStore::RUN_SNAPSHOT_BYTES) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
                 Db::transaction(static function()use($run,$preferences){
                     AgentStore::update($run,['preferences'=>$run['preferences']]);
                     if (isset($preferences['_requirements_version'])) {
@@ -1263,7 +1335,7 @@ final class AgentExecutionService
                 $preferences['_work_request']=$work;
                 if ($refs=AgentWorkRequest::references($preferences,$context,$run)) $preferences['_work_request']['references']=$refs;
                 $run['preferences']=AgentStore::encode($preferences);
-                if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
+                if (strlen($run['preferences'])>AgentStore::RUN_SNAPSHOT_BYTES) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
                 AgentStore::update($run,['preferences'=>$run['preferences']]);
             }
             $reference=CreativeImageReference::resolve($run,$preferences,$context);
@@ -1281,7 +1353,7 @@ final class AgentExecutionService
                 }
                 $preferences['_image_input']=$reference['input'];
                 $run['preferences']=AgentStore::encode($preferences);
-                if (strlen($run['preferences'])>65535) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
+                if (strlen($run['preferences'])>AgentStore::RUN_SNAPSHOT_BYTES) throw new \InvalidArgumentException('创作上下文过长，请精简要求。');
                 AgentStore::update($run,['preferences'=>$run['preferences']]);
             }
         }
@@ -1300,7 +1372,6 @@ final class AgentExecutionService
             return;
         }
         $beforeTurn=$stageText;
-        $scoped=!empty($turn)&&$turn['output']!=='text';
         $fresh=!$floor&&AgentTurn::fresh($run,$context);
         $native=($preferences['_decision_channel']??'')==='native';
         $unified=AgentDialogueDecision::unified($preferences)&&($turn['id']??'')!=='slides'
@@ -1347,11 +1418,19 @@ final class AgentExecutionService
             &&AgentTurn::deckCard($preferences,$run['content']));
         $readOnly=!$floor&&!$visualAssets&&!$preview&&(AgentTopicService::state($run)['reader']??'')==='read_presentation';
         $expectWork=!$readOnly && !$policy?->readOnly && !$policy?->noTools && $handoff!=='history' && empty($sequence['active']);
-        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$scoped,$preview,$explicitPreview,$focus,$advice,$readOnly,$expectWork,$requestCard,$creative){
+        $documentReceipt=null;
+        $wordTurn=WordTurn::usesDeliveryContract($preferences);
+        $provider=new MarketNeuronProvider((string)$preferences['models']['text'],function(array $params)use($run,&$stageText,&$beforeTurn,&$usage,&$loadedImages,$inputBudget,$preview,$explicitPreview,$focus,$advice,$readOnly,$expectWork,$requestCard,$wordTurn,&$documentReceipt){
             $current=self::checkpoint($run);
             $beforeTurn=$stageText;
             $currentPrefs=AgentStore::json($current['preferences']);
             $work=$expectWork?($currentPrefs['_work_request']??null):null;
+            $documentRound=$wordTurn && !$documentReceipt && in_array('create_document',array_column(array_column($params['tools'],'function'),'name'),true);
+            if ($documentRound && !$work) {
+                $answer=AgentRuntime::singleReceipt($params['messages'],empty($currentPrefs['_word_needs_file'])?'answer_document_question':'ask_for_detail');
+                if (isset($answer['text'])) return ['content'=>WordTurn::discussion($answer['text'])];
+                $params['tool_choice']='required';
+            }
             if ($work) {
                 // A read may inform another tool call. Only a persisted effect or an
                 // explicit intake question can end the work without a model call.
@@ -1387,7 +1466,7 @@ final class AgentExecutionService
             if ($focus==='document'&&preg_match('/一(?:份|封|篇|个|则)/u',$run['content'])&&!preg_match('/同时|另外|再给|再写|粘贴|贴出|展示|也发|也给|全文|另附|附上|多份|两份|[2-9]份/u',$run['content'])
                 &&($receipt=AgentRuntime::singleReceipt($params['messages'],'create_document'))
                 &&AgentArtifactService::savedDocument($current,$receipt)) {
-                return ['content'=>'Word 文档已保存。'];
+                return ['content'=>self::documentReply($receipt)];
             }
             $closing=AgentPresentation::closingReply($current,$params['messages']);
             if($closing!==null)return ['content'=>trim($stageText)!==''?$stageText:$closing];
@@ -1406,7 +1485,9 @@ final class AgentExecutionService
             if ($independent) $params=ToolRound::request($params);
             MarketNeuronProvider::fitContext($params['messages'],$params['system_prompt'],$params['tools'],$inputBudget);
             $text='';$last=0.;$lastCancelCheck=0.;
-            $listen=function(string $event,array $data)use($run,&$stageText,&$text,&$last,&$lastCancelCheck,$work){
+            // A tool-capable round may end with a call, even after a long prose preamble.
+            $canStream=!$work && !$wordTurn && empty($params['tools']);
+            $listen=function(string $event,array $data)use($run,&$stageText,&$text,&$last,&$lastCancelCheck,$canStream){
                 if($event==='heartbeat'){
                     if(microtime(true)-$lastCancelCheck>=1.0){$lastCancelCheck=microtime(true);self::checkpoint($run);}
                     return;
@@ -1420,8 +1501,7 @@ final class AgentExecutionService
                     AgentLiveStream::emitActivity((int)$run['id'],'executing','正在调用工具…');
                     return;
                 }
-                if($work)return;
-                if($event!=='delta')return;
+                if(!$canStream || $event!=='delta' || !empty($data['reasoning']))return;
                 $chunk=(string)($data['delta']??'');
                 if($chunk==='')return;
                 $text.=$chunk;
@@ -1460,7 +1540,7 @@ final class AgentExecutionService
             $usage[]=['consumption_id'=>$result['consumption_id']??0,'billing'=>$result['billing']??[],'usage'=>$result['usage']??[]];
             AgentStore::event($run,'model.completed',['tool_names'=>array_values(array_map(static fn($call)=>(string)($call['function']['name']??''),(array)($result['tool_calls']??[])))]);
             AigcLlmMessage::where('id',$run['message_id'])->where('tenant_id',$run['tenant_id'])->update(['token_usage_json'=>AgentStore::encode(['calls'=>$usage])]);
-            if ($work && !$readOnly && empty($result['tool_calls'])) {
+            if (($documentRound || ($work && !$readOnly)) && empty($result['tool_calls'])) {
                 throw new \InvalidArgumentException('模型未返回本轮所需的工具操作，未完成制作。');
             }
             // Account for discarded replies before releasing the lease. Never execute obsolete tool calls.
@@ -1469,13 +1549,14 @@ final class AgentExecutionService
             // The shared transport may substitute reasoning when a tool turn has
             // no final text. Strip that fallback before persisting any snapshot.
             $result=MarketNeuronProvider::visibleResult($result);
+            if ($wordTurn && !$documentReceipt && empty($result['tool_calls'])) {
+                if (!empty($currentPrefs['_word_needs_file']) && $expectWork) throw new \InvalidArgumentException('本次未取得文档文件。');
+                WordTurn::discussion((string)($result['content']??''));
+            }
             $body=(string)($result['content']??'');
             if($text!==''&&str_starts_with($text,$body))$body=$text;
             elseif($text!==''&&!str_starts_with($body,$text))$body=AgentReplyService::append($text,$body);
-            if($creative&&!empty($result['tool_calls'])) {
-                // A model preamble must not survive as evidence of delivery.
-                if ($last>0.) AgentReplyService::publish($run,$beforeTurn);
-            } elseif(!($scoped&&!empty($result['tool_calls'])&&$last===0.)&&!AgentCreationContext::unsupportedPlanClaim($body)){
+            if ($canStream && empty($result['tool_calls']) && !AgentCreationContext::unsupportedPlanClaim($body)) {
                 $stageText=AgentReplyService::append($stageText,$body);
                 AgentReplyService::publish($run,$stageText);
             }
@@ -1536,15 +1617,14 @@ final class AgentExecutionService
         $extra=$writing ? ['writing'=>$writing] : [];
         $planFields+=$extra;
         $requiredWriting=$policy?->needsWriting()?['writing']:[];
-        $documentReceipt=null;
         $finishDocument=null;
-        if (($preferences['_tool_rounds']??0)>=2 && ($turn['output']??'')==='document' && !$sequence) {
+        if (!$sequence && ((($preferences['_tool_rounds']??0)>=2 && ($turn['output']??'')==='document') || ($wordTurn && AgentPilot::active($preferences)))) {
             $finishDocument=static function($result,string $answer)use($run,&$documentReceipt): string {
                 $receipt=AgentStore::json((string)$result);
                 $live=self::checkpoint($run);
                 if (!AgentArtifactService::savedDocument($live,$receipt)) throw new \RuntimeException('未找到已保存的文档。');
                 $documentReceipt=$receipt;
-                return self::documentReply($receipt,$answer);
+                return self::documentReply($receipt,array_key_exists('_word_needs_file',AgentStore::json($live['preferences']))?'':$answer);
             };
         }
         $tools=[
@@ -1634,15 +1714,21 @@ final class AgentExecutionService
                     }
                     return self::propose($current,$p,[],$reviewOnly);
                 },12),
-            new AgentFunctionTool('create_document','将已经创作的内容导出 DOCX 并保存为当前会话作品。正文使用段落或简单 Markdown。'
-                .(($preferences['_tool_rounds']??0)>=2?AgentDocument::instructions('content'):''),
-                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文')]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config){
+            new AgentFunctionTool('create_document','按用户指定格式将完整正文导出为 TXT 或 Word 并保存为当前会话作品。纯文本文件必须传 format=txt。'
+                .AgentDocument::instructions('content'),
+                $object(['title'=>$string('文档标题'),'content'=>$string('完整正文'),'format'=>AgentDocument::FORMAT_SCHEMA,'layout'=>WordTurn::layoutSchema($preferences)]+$extra,['title','content',...$requiredWriting]),function(array $p)use($run,$focus,$config,$wordTurn,&$documentReceipt){
                 AgentTopicService::assertResolved($run);
                 AgentSequenceService::assertTool(self::checkpoint($run),'document');
                 if (isset($p['writing'])) CreativeDelivery::record($run,$p['writing']);
                 $body=(string)$p['content'];
-                if ($focus==='document') $body=AgentDocument::body($run,$body,(string)($config['config_json']['system_prompt']??''));
-                return AgentArtifactService::document($run,(string)$p['title'],$body);
+                $format=$p['format']??'docx';
+                if ($focus==='document' && $format==='docx') $body=AgentDocument::body($run,$body,(string)($config['config_json']['system_prompt']??''));
+                $receipt=AgentArtifactService::document($run,(string)$p['title'],$body,format:$format,layout:$p['layout']??[]);
+                if ($wordTurn) {
+                    if (!AgentArtifactService::savedDocument(self::checkpoint($run),$receipt)) throw new \RuntimeException('未找到已保存的文档。');
+                    $documentReceipt=$receipt;
+                }
+                return $receipt;
             },finish:$finishDocument),
         ];
         $tools=array_merge($tools,\app\common\service\app\aigc_canvas\CanvasConversationTools::tools($run));
@@ -1781,6 +1867,9 @@ final class AgentExecutionService
             $tools=array_values(array_filter($tools,static fn($tool)=>in_array($tool->getName(),$stageTools,true)));
         }
         if ($extended && !$futureCodes) $tools=array_values(array_filter($tools,static fn($tool)=>$tool->getName()!=='plan_creation_followups'));
+        if (!CreativeToolRegistry::documentAvailable($run)) {
+            $tools=array_values(array_filter($tools,static fn($tool)=>$tool->getName()!=='create_document'));
+        }
         if ($turn) $tools=array_values(array_filter($tools,static fn($tool)=>AgentTurn::exposes($turn,$tool->getName())));
         if ($preview) {
             // The selected native adapter is known. Validate its real parameters and quote through
@@ -1847,8 +1936,8 @@ final class AgentExecutionService
             $tools=array_values(array_filter($tools,static fn($tool)=>isset($workActions[$tool->getName()])
                 || AgentToolSession::isRead($tool->getName())));
             $tools[]=new AgentFunctionTool('ask_for_detail','只有在资料缺失或规格确实无法满足时，说明需要用户补充的信息。',
-                $object(['text'=>$string('需要用户回答的具体问题')],['text']),static function(array $args)use($run) {
-                    $question=trim($args['text']);
+                $object(['text'=>$string('需要用户回答的具体问题')],['text']),static function(array $args)use($run,$wordTurn) {
+                    $question=$wordTurn?(!empty(AgentStore::json($run['preferences'])['_word_needs_file'])?WordTurn::clarification($args['text']):WordTurn::discussion($args['text'])):trim($args['text']);
                     if ($question==='') throw new \InvalidArgumentException('请说明缺少的必要信息。');
                     $current=self::checkpoint($run);
                     $prefs=AgentStore::json($current['preferences']);
@@ -1862,8 +1951,21 @@ final class AgentExecutionService
                 ."。读取资料后请调用相应创作工具。缺少决定性信息时调用 ask_for_detail。";
             if ($sourceRead) $instructions.="\n需要听取所选素材中的语音时，可先准备转写方案。转写回执会恢复原任务。";
         }
+        if ($wordTurn && !$work && in_array('create_document',array_map(static fn($tool)=>$tool->getName(),$tools),true)) {
+            if (!empty($preferences['_word_needs_file'])) {
+                $tools[]=new AgentFunctionTool('ask_for_detail','仅在缺少主题或必需的原始资料时请求补充。',
+                    $object(['text'=>['type'=>'string','enum'=>WordTurn::QUESTIONS]],['text']),
+                    static fn(array $p)=>['text'=>WordTurn::clarification($p['text'])]);
+            } else $tools[]=new AgentFunctionTool('answer_document_question',WordTurn::DISCUSSION,
+                $object(['text'=>$string('咨询答复或需要补充的信息')],['text']),
+                static fn(array $p)=>['text'=>WordTurn::discussion($p['text'])]);
+        }
         $rows=[];$attachments=self::conversationAttachments($run);
         $instructions.=CreativeEstimate::guidance($preferences);
+        $instructions.=WordTurn::instructions($preferences);
+        if (isset($preferences['_word_template'])) {
+            $context['continuity']['word_template']=$preferences['_word_template'];
+        }
         $history=$context['recent'];
         foreach($history as $item){
             $text=(string)$item['content'];$assets=$attachments[$item['id']]??[];
@@ -2002,7 +2104,7 @@ final class AgentExecutionService
             }
             AgentStore::update($run,['approval_hash'=>$hash,'status'=>$automatic?'queued':'awaiting_confirmation','phase'=>$automatic?'tools':'chat','lease_token'=>'','lease_until'=>0]);
             AgentContinuity::retire($run);
-            self::finishMessage($run,'done');
+            self::finishMessage($run,'done',$automatic?'streaming':'idle');
             AgentStore::event($run,'plan.ready',['estimated_points'=>$total,'automatic'=>$automatic]);
         });
     }
@@ -2174,9 +2276,16 @@ final class AgentExecutionService
     {
         if ($status==='failed' && AgentDialogueDecision::unified(AgentStore::json($run['preferences']))
             && AgentSequenceService::hasPriorDelivery($run)) $status='partial_success';
-        AgentStore::update($run,['status'=>$status,'error'=>mb_substr($error,0,500),'lease_until'=>0,'lease_token'=>'']);
-        self::finishMessage($run,in_array($status,['success','partial_success'],true)?'done':($status==='canceled'?'stopped':'error'));
-        AgentStore::event($run,'run.completed',['status'=>$status,'message'=>$error]);
+        $finished=Db::transaction(static function()use($run,$status,$error) {
+            $current=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])->where('id',$run['id'])->lock(true)->find();
+            if (!$current || in_array($current['status'],AgentStore::TERMINAL,true)
+                || $current['lease_token']!==$run['lease_token']) return false;
+            AgentStore::update($current,['status'=>$status,'error'=>mb_substr($error,0,500),'lease_until'=>0,'lease_token'=>'']);
+            self::finishMessage($current,self::messageStatus($status));
+            AgentStore::event($current,'run.completed',['status'=>$status,'message'=>$error]);
+            return true;
+        });
+        if (!$finished) return;
         if (in_array($status,['success','partial_success'],true) && !empty(AgentStore::json($run['preferences'])['_creative_project'])) {
             try { CreativeProjects::remember($run); }
             catch (\Throwable $e) {
@@ -2185,15 +2294,42 @@ final class AgentExecutionService
             }
         }
     }
-    private static function finishMessage(array $run,string $status): void
+    private static function messageStatus(string $status): string
+    {
+        return in_array($status,['success','partial_success'],true)?'done':($status==='canceled'?'stopped':'error');
+    }
+
+    /** Caller holds the session lock. Only repair a terminal Agent's own last reply. */
+    private static function recoverFinishedSession(int $tenant,int $user,int $id): void
+    {
+        $latest=AigcLlmMessage::where(['tenant_id'=>$tenant,'user_id'=>$user,'session_id'=>$id,'delete_time'=>0])
+            ->order('seq','desc')->order('id','desc')->field('id,role')->find();
+        $runs=AgentStore::owner('run',$tenant,$user)->where('session_id',$id);
+        $ended=$latest && $latest['role']==='assistant'
+            ?(clone $runs)->where('message_id',$latest['id'])->whereIn('status',AgentStore::TERMINAL)->find():null;
+        if (!$ended || $runs->whereIn('status',['queued','running','waiting_tasks'])->count()) {
+            throw new \InvalidArgumentException('请等待当前回复完成');
+        }
+        self::finishMessage($ended,self::messageStatus($ended['status']));
+    }
+
+    private static function finishMessage(array $run,string $status,string $sessionStatus='idle'): void
     {
         $current=AgentStore::run((int)$run['tenant_id'],(int)$run['user_id'],(int)$run['id']);
-        AigcLlmMessage::where(['tenant_id'=>$run['tenant_id'],'id'=>$run['message_id']])->update(['content'=>$current['reply'],'status'=>$status,'finish_reason'=>$status,'update_time'=>time()]);
-        $otherActiveChat=AgentStore::owner('run',(int)$run['tenant_id'],(int)$run['user_id'])
-            ->where('session_id',$run['session_id'])->where('id','<>',$run['id'])
-            ->whereIn('phase',['chat','reading'])->whereIn('status',['queued','running'])->count();
-        if(!$otherActiveChat){
-            AigcLlmSession::where(['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id'],'id'=>$run['session_id']])->update(['status'=>'idle','update_time'=>time()]);
+        $owner=['tenant_id'=>$run['tenant_id'],'user_id'=>$run['user_id']];
+        $scope=$owner+['session_id'=>$run['session_id']];
+        AigcLlmMessage::where($scope+['id'=>$run['message_id']])->update(['content'=>$current['reply'],'status'=>$status,'finish_reason'=>$status,'update_time'=>time()]);
+        $session=AigcLlmSession::where($owner+['id'=>$run['session_id']]);
+        if ($sessionStatus==='idle') {
+            // A late reconciliation can finish an older message while another turn owns the session.
+            $session->whereNotExists(static function($q)use($scope,$run) {
+                $q->name('aigc_llm_agent_run')->fieldRaw('1')->where($scope)->where('id','<>',$run['id'])
+                    ->whereIn('status',['queued','running','waiting_tasks']);
+            })->whereNotExists(static function($q)use($scope,$run) {
+                $q->name('aigc_llm_message')->fieldRaw('1')->where($scope+['role'=>'assistant','status'=>'streaming','delete_time'=>0])
+                    ->where('id','>',$run['message_id']);
+            });
         }
+        $session->update(['status'=>$sessionStatus,'update_time'=>time()]);
     }
 }

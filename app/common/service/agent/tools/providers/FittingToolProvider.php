@@ -38,10 +38,13 @@ final class FittingToolProvider extends AbstractCreationAppToolProvider
         return AgentExtendedTools::schema('aigc_fitting');
     }
 
-    protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection): array
+    protected function quoteAndFinalize(int $tenantId, int $userId, array $run, array &$params, string $modelSelection, array $inputs = []): array
     {
         $params['mode'] = 'custom';
-        $quote = OpenImagePricing::applicationFittingBudget($tenantId, $userId, $params);
+        // The native quote resolves and authorizes its own inputs. Preserve
+        // the owned file IDs here, including generated images without an upload row.
+        $quoteInputs = array_replace($params, array_intersect_key($inputs, array_flip(['garment_images', 'model_images'])));
+        $quote = OpenImagePricing::applicationFittingBudget($tenantId, $userId, $quoteInputs);
         $recipe = OpenStore::json(OpenVault::open($quote['snapshot']['native_prepared_blob']))['prepared']['image_payload'];
         if ((string)$recipe['model_id'] !== $modelSelection) {
             throw new InvalidArgumentException('所选图片模型不支持试衣，请在模型偏好中选择支持的模型');

@@ -2,6 +2,8 @@
 declare(strict_types=1);
 namespace app\common\service\app\aigc_ppt;
 
+use app\common\service\app\aigc_llm\agent\PresentationThread;
+
 use app\common\service\ai\AiTaskJobService;
 use app\common\service\point\PointService;
 use InvalidArgumentException;
@@ -53,7 +55,7 @@ final class Projects
             $focus=isset($c['held'])?'proposal':(!empty($c['selected'])?'selection':(empty($c['scope'])?'discuss':'edit'));
         }
         return ['agent'=>PptAgent::present($r,$quality),'can_finish_review'=>($r['state']??'')==='failed'&&StudioCheck::canFinishReview($b,$r,$c),'layout_families'=>$c['director']??[],'schedule'=>PptPlanner::summary($c),'work_plan'=>WorkPlan::view($b,$r),'guide_from'=>WorkPlan::fromPage($r),'guides'=>WorkPlan::guides($b,$r),
-            'pinned'=>!empty($b['brief']['pinned']),'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
+            'template_session_id'=>(int)($b['brief']['template_session_id']??0),'template_key'=>$b['brief']['template_key']??null,'template_materials'=>$b['brief']['template_materials']??[],'pinned'=>!empty($b['brief']['pinned']),'conversation'=>$b['brief']['conversation']??[],'asking'=>isset($b['brief']['aside']),
             'live_reply'=>LiveReply::read($b,$r),'live_question'=>$b['brief']['aside']['question']??null,'memory'=>PptMemory::read($b),'focus'=>$focus,'execution'=>PptAgent::execution($c['kernel']['log']??[]),'quality'=>$quality,'page_in_progress'=>$page,'elapsed'=>max(0,time()-(int)($c['working']??$r['update_time']??time())),
             'recovery'=>$c['recovery']??null,'repairing'=>isset($c['correction'])||isset($c['art_feedback']),
             'activity'=>$activity,'auto_review'=>(bool)($r['policy']['auto_review']??false),'estimate_points'=>$r['policy']['estimate_points']??null,
@@ -79,6 +81,9 @@ final class Projects
         if ((int)($p['revision']??-1)===(int)$b['revision']) unset($info['document']);
         if ((int)($p['run_id']??0)===(int)$b['active_run']) {
             $info['events']=array_values(array_filter($info['events'],static fn($v)=>$v['seq']>(int)($p['since']??0)));
+        }
+        if ($info['template_session_id'] && $info['events'] && !in_array($info['state'],self::ACTIVE,true)) {
+            PresentationThread::syncCompleted($b);
         }
         return $info;
     }
@@ -177,6 +182,15 @@ final class Projects
         if (isset($input['request_key'])&&$action!=='create') throw new InvalidArgumentException('请求用途无效');
         if (in_array($action,['assist','redesign','review','edit_image','insert_image','retry','collaborate','ask_live','outline'],true)) {
             $book=self::book($t,$u,(int)($input['project_id']??0));
+            if (!empty($input['template_fill']) && ($action!=='collaborate' || empty($book['brief']['template_key'])
+                || !empty($input['selected']) || !empty($input['read_only']) || !empty($input['images']))) {
+                throw new InvalidArgumentException('请选择模板副本并确认整稿创作范围');
+            }
+            if (isset($input['template_material_ids'])) {
+                if ($action!=='collaborate' || empty($book['brief']['template_key']) || !is_array($input['template_material_ids'])) throw new InvalidArgumentException('请选择可读取正文的参考资料');
+                TemplateDraft::materials($t,$u,$input['template_material_ids']);
+            }
+            if (!empty($input['template_fill']) && (!is_int($input['template_pages']??0) || ($input['template_pages']??0)<0 || ($input['template_pages']??0)>$p['max_pages'])) throw new InvalidArgumentException('页数或生图数量超出限制');
             if ($action==='retry'||$action==='outline') $previous=self::run($book);
             if ($action==='ask_live') {
                 $parent=self::run($book);
@@ -325,6 +339,13 @@ final class Projects
             if (!empty($p['brief_confirmed'])&&!empty($p['approach'])) $brief['approach']=mb_substr($p['approach'],0,6000);
         }
         $import=isset($p['document']);
+        if (isset($p['template_key'])) {
+            if (!$import || !is_string($p['template_key'])) throw new InvalidArgumentException('模板版本不可用');
+            $template=SlideTemplates::select($t,$p['template_key']);
+            $p['document']=SlideTemplates::apply($p['document'],$template['fields']);
+            $brief['template_key']=$template['key'];
+            $brief['template_materials']=array_map(static fn($row)=>array_diff_key($row,['text'=>true]),TemplateDraft::materials($t,$u,$ids));
+        }
         if (!$import&&!$prompt&&!$ids) throw new InvalidArgumentException('请描述主题或上传资料');
         if (isset($p['action'])) throw new InvalidArgumentException('请求用途无效');
         $policy=$import?[]:self::quote($t,$u,$p,true);
@@ -418,6 +439,7 @@ final class Projects
             $summary['outline'][]=['page'=>$i+1,'title'=>$entry['title'],'summary'=>mb_substr($entry['summary'],0,120)];
         }
         // The plan is not evidence of a committed slide. Keep the snapshot separate from the user's request.
+        PresentationThread::append($b,[['role'=>'user','text'=>$question]]);
         self::start($b,$policy,'assist',[
             'instruction'=>$question,'chat'=>$chat,'live_snapshot'=>$summary,'current'=>$current,'scope'=>[],'selected'=>[]]);
     }
@@ -474,6 +496,9 @@ final class Projects
             PptPlanner::schedule($context);
             PptPlanner::strategy($context,PptPlanner::page($context));
         }
+        $entries=array_slice($context['chat']??[],count($run['context']['chat']??[]));
+        if ($state==='failed' && $error!=='') $entries[]=['role'=>'assistant','text'=>$error];
+        PresentationThread::append($b,$entries);
         $step=(int)$run['step']+1;
         $events=$run['events'];
         $events[]=['seq'=>$step,'stage'=>$state,'revision'=>$b['revision'],'time'=>time(),
@@ -544,6 +569,7 @@ final class Projects
                 $b['brief']['pinned']=(int)$p['pinned'];
                 Db::name(self::BOOK)->where(self::owner($t,$u)+['id'=>$id])->update(['brief'=>Deck::encode($b['brief'])]);
             } elseif ($action==='rename'||$action==='delete') {
+                if ($action==='delete') PresentationThread::detach($b);
                 if (($active||isset($b['brief']['aside']))&&$action==='delete') throw new InvalidArgumentException('请先停止当前任务');
                 if ($action==='delete') Db::name(PptMemory::TABLE)->where(self::owner($t,$u)+['project_id'=>$id])->delete();
                 $delta=$action==='rename'?['title'=>Deck::text($p['title']??'',120,true)]:['delete_time'=>time()];
@@ -670,7 +696,7 @@ final class Projects
                         if (!in_array($state,['failed','canceled','paused'],true)||!empty($ctx['uncertain'])) throw new InvalidArgumentException('请先核对原任务回执');
                         if ($policy['pages']!=$r['policy']['pages']||($policy['images']!=$r['policy']['images']&&empty($policy['no_art']))) throw new InvalidArgumentException('继续生成需要保持原页数和配图数量');
                         $next+=array_intersect_key($ctx,array_flip(['plan','answer','cursor','direction','facts','instruction','scope','selected','images','slots','previous','screens','generated','proof_offset','draft_review','correction','first_layout','round','feedback',
-                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt','writing','writing_receipts','proof_retry']));
+                            'redesign','reflow','after_reflow','reflow_note','candidates','comparison_revision','reflow_correction','art_feedback','art_attempted','invalid_designs','supplement','current','replan','outline_input','turns','observations','active_update','held','skipped_slots','design_note','local_repairs','kernel','constraints','agenda','rhythm','director','page_tasks','guides','page_constraints','applied_copy','proof_started','delivery_prompt','writing','writing_receipts','proof_retry','template_fill','template_start_title','template_pages']));
                         $stage=TaskModelPolicy::stage('retry',$r);
                         if ($stage==='plan'&&isset($next['writing'])) {
                             // A newly authorized retry may fill exhausted holes, never rewrite accepted pages.
@@ -703,6 +729,7 @@ final class Projects
                             // Steering may narrow an existing authorization but may not silently expand it.
                             $slides=$b['document']['slides'];
                             $page=array_search($next['current'],array_column($slides,'slide_id'),true);
+                            unset($next['template_fill'],$next['template_start_title']);
                             if (Collaboration::readOnly($next['active_update'])) $next['scope']=[];
                             elseif ($page!==false&&$next['scope']&&preg_match('/第.+?[页頁]|封面|最后一页|最後一頁|slides?\s+\d+|只分析|只[讨討][论論]|不[要用]?(?:改|修改)|[別别]改|do not (?:edit|modify)/iu',$next['active_update'])) {
                                 $bounds=Collaboration::scope(Collaboration::index($slides),$next['active_update'],$page);
@@ -713,6 +740,12 @@ final class Projects
                         }
                         if (!in_array($stage,self::ACTIVE,true)) throw new InvalidArgumentException('请使用新指令继续编辑');
                     } elseif ($action==='collaborate') {
+                        if (isset($p['template_material_ids'])) {
+                            $materials=TemplateDraft::materials($t,$u,$p['template_material_ids']);
+                            $b['brief']['asset_ids']=array_column($materials,'id');
+                            $b['brief']['template_materials']=array_map(static fn($row)=>array_diff_key($row,['text'=>true]),$materials);
+                            self::saveBrief($b);
+                        }
                         if ($followUp) {
                             $next['held']=$ctx['held']??['proposal'=>$ctx['proposal'],'revision'=>$r['base_revision'],
                                 'instruction'=>$ctx['instruction']??'','warnings'=>$ctx['warnings']??[]];
@@ -730,6 +763,15 @@ final class Projects
                         $scope=$slides?Collaboration::scope(Collaboration::index($slides),$instruction,$current):[];
                         $next['scope']=array_map(static fn($i)=>$slides[$i]['slide_id'],$scope);
                         if ($followUp||!empty($p['read_only'])) $next['scope']=[];
+                        if (!empty($p['template_fill'])) {
+                            if ($followUp || empty($b['brief']['template_key'])) throw new InvalidArgumentException('请先处理当前改稿提案');
+                            // Explicit discussion and page-limited edits keep the regular scoped collaboration path.
+                            if (!Collaboration::readOnly($instruction) && !TemplateDraft::localEdit($instruction)) {
+                                $next['template_fill']=true;
+                                $next['template_pages']=$p['template_pages']??0;
+                                $next['template_start_title']=$b['title'];
+                            }
+                        }
                         $stage='assist';
                     } else {
                         $slides=$b['document']['slides'];
@@ -783,6 +825,7 @@ final class Projects
                         $next['requirements']=array_slice($next['requirements'],-20);
                     }
                     if ($stage!==$policy['task_stage']) throw new InvalidArgumentException('任务状态已经改变，请刷新');
+                    if ($action!=='retry') PresentationThread::append($b,[['role'=>'user','text'=>$next['instruction']??$next['chat'][array_key_last($next['chat'])]['text']??'']]);
                     self::start($b,$policy,$stage,$next);
                 } else throw new InvalidArgumentException('当前状态无法执行此操作');
             }

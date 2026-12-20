@@ -2,6 +2,7 @@
 """Run app switch regressions in a new MySQL container, never an application DB."""
 import os
 import pathlib
+import sys
 import subprocess
 import tempfile
 import time
@@ -32,7 +33,7 @@ try:
                      '-e', 'APP_ACCESS_DISPOSABLE_TEST=1', '-e', 'APP_ACCESS_DB_UUID=' + identity,
                      '-v', str(root) + ':/app', '-v', str(mask) + ':/app/.env:ro',
                      '--tmpfs', '/app/runtime', '-w', '/app', image,
-                     'php', 'tests/app-access/switch.integration.php')
+                     'php', 'tests/app-access/switch.integration.php', *sys.argv[1:])
         print(output, flush=True)
 except subprocess.CalledProcessError as error:
     raise RuntimeError((error.stderr or '') + (error.stdout or '')) from error

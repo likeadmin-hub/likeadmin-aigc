@@ -32,7 +32,7 @@ final class WordSink
 {
     public static array $texts=[];
     private string $path;
-    public function setUploadFileByReal(string $path): void { $this->path=$path; }
+    public function setUploadFileByReal(string $path, ?string $downloadName=null): void { $this->path=$path; }
     public function upload(string $dir): bool
     {
         self::$texts[]=AgentDocumentReader::extract($this->path,'result.docx');
@@ -105,6 +105,99 @@ $replacement=['title'=>'对外通知','text'=>'周日在西门集合。','replac
 $video=callTurn('draft_aigc_video',['title'=>'片头','parameters'=>['prompt'=>'周日西门开场，暖色','ratio'=>'16:9']]);
 Db::startTrans();
 try {
+    if (($argv[1]??'')==='v18') {
+        $request='给我做一份元旦节放假通知。';
+        $intent=['creation_intent'=>['id'=>'document','word_template'=>'holiday-v1']];
+        $wordRun=submitTurn($request,0,$intent);
+        ScriptedTurn::$next[]=static function($run,$params) {
+            $names=nativeNames($params);
+            demand(in_array('save_document',$names,true) && $params['tool_choice']==='required','template order allowed a text-only reply');
+            $schema=$params['tools'][array_search('save_document',$names,true)]['function']['parameters'];
+            $props=(array)$schema['properties'];
+            $fields=((array)$props['layout']['properties'])['fields']['required'];
+            $values=array_fill_keys($fields,'');
+            $values['标题']='元旦节放假通知';
+            $values['通知正文']='现将元旦假期安排通知如下。';
+            return callTurn('save_document',['title'=>$values['标题'],'text'=>$values['通知正文'],
+                'layout'=>['fields'=>$values],'reply_on_success'=>'Word 草稿已生成，放假时间和值班安排可继续填写。']);
+        };
+        $done=workTurn($wordRun,'success');
+        $files=S::owner('artifact',1,1)->where(['run_id'=>$wordRun,'kind'=>'document'])->select()->toArray();
+        demand(count($files)===1 && str_contains(WordSink::$texts[0],'现将元旦假期安排通知如下'),'no readable template document');
+        $data=S::json($files[0]['data']);
+        demand($data['format']==='docx' && $data['word_template']['values']['放假时间']==='' && $data['file_id'],'missing facts or file identity');
+        foreach (['这个放假通知怎么写？','如果要做一份放假通知，需要什么资料？','先别生成，只解释放假通知'] as $query) {
+            $id=submitTurn($query,0,$intent);
+            ScriptedTurn::$next[]=static function($run,$params) {
+                $answer='可以先了解模板的填写位置。';
+                return in_array('answer_document_question',nativeNames($params),true)
+                    ?callTurn('answer_document_question',['text'=>$answer]):['content'=>$answer,'finish_reason'=>'stop'];
+            };
+            workTurn($id,'success');
+            demand(S::owner('artifact',1,1)->where('run_id',$id)->count()===0,'template consultation created a file');
+        }
+        // Resume a thread with a focused artifact through the multi-round reader, as happens
+        // after a longer exchange. The contract does not depend on the wording or template name.
+        $continueWord=static function(string $text)use($done,$wordRun): int {
+            $id=submitTurn($text,(int)$done['session_id'],['creation_intent'=>['id'=>'document']]);
+            $prefs=S::json(S::run(1,1,$id)['preferences']);
+            $prefs['_topic']=['version'=>1,'decision'=>'continue','root_run_id'=>$wordRun];
+            S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+            return $id;
+        };
+        foreach (['重新给我创建一个','没看到文件啊','Send the editable copy again.'] as $i=>$followup) {
+            $id=$continueWord($followup);
+            ScriptedTurn::$next[]=static function($run,$params)use($i) {
+                demand($params['tool_choice']==='required' && in_array('create_document',nativeNames($params),true),'reader allowed prose to finish a Word turn');
+                $patch=$i===0?['落款单位'=>'行政部']:(object)[];
+                return callTurn('create_document',['payload'=>['title'=>'放假安排','content'=>'见模板正文','layout'=>['fields'=>$patch]],
+                    'reply_on_success'=>'文档已保存。']);
+            };
+            $view=workTurn($id,'success');
+            $file=S::owner('artifact',1,1)->where(['run_id'=>$id,'kind'=>'document'])->find();
+            demand($file && S::json($file['data'])['file_id']!==$data['file_id']
+                && in_array((int)$file['id'],$view['stages'][0]['artifact_ids'],true),'new reply missing its own file card');
+            $body=end(WordSink::$texts);
+            demand(str_contains($body,'行政部') && str_contains($body,'现将元旦假期安排通知如下'),'lost prior fields on re-export');
+        }
+        $newTopic=submitTurn('换个话题，给我做一份供应商交接清单。',(int)$done['session_id'],['creation_intent'=>['id'=>'document']]);
+        ScriptedTurn::$next[]=static function($run,$params) {
+            demand(!isset(S::json($run['preferences'])['_word_template']),'new topic inherited a prior template');
+            demand(!in_array('answer_document_question',nativeNames($params),true),'receipt-free answer offered for a file order');
+            return callTurn('answer_document_question',['text'=>'文件给你做好了，直接下载《交接清单.docx》。']);
+        };
+        $rejected=workTurn($newTopic,'failed');
+        demand(!$rejected['stages'][0]['artifact_ids'] && !str_contains($rejected['reply'],'交接清单.docx'),'ungrounded file delivery');
+        $id=$continueWord('请把这一版留给我');
+        $claim='已重新创建 Word 文档《通知.docx》。';
+        ScriptedTurn::$next[]=['content'=>$claim,'finish_reason'=>'stop'];
+        $failed=workTurn($id,'failed');
+        demand(!str_contains($failed['reply'],$claim) && !S::owner('artifact',1,1)->where('run_id',$id)->count(),'prose became an attachment');
+        $id=submitTurn('Draft a supplier onboarding checklist.',0,['creation_intent'=>['id'=>'document']]);
+        ScriptedTurn::$next[]=static function($run,$params) {
+            demand($params['tool_choice']==='required','untemplated request allowed an unverified completion');
+            return callTurn('save_document',['title'=>'Supplier checklist','text'=>'Confirm the delivery address.']);
+        };
+        $blank=workTurn($id,'success');
+        demand(count($blank['stages'][0]['artifact_ids'])===1 && str_contains(end(WordSink::$texts),'Confirm the delivery address.'),'missing untemplated Word');
+        // A text-only transport receives structured JSON decisions. A fabricated reply still
+        // cannot stand in for the document action or leak through an incremental preview.
+        $id=submitTurn('请整理一份内部指南',0,['creation_intent'=>['id'=>'document']]);
+        $prefs=S::json(S::run(1,1,$id)['preferences']);
+        unset($prefs['_decision_channel']);
+        S::table('run')->where('id',$id)->update(['preferences'=>S::encode($prefs)]);
+        ScriptedTurn::$next[]=static function($run,$params,$listen)use($claim) {
+            $body=S::encode(['action'=>'reply','text'=>$claim]);
+            $listen('delta',['delta'=>substr($body,0,-2)]);
+            return ['content'=>$body,'finish_reason'=>'stop'];
+        };
+        $failed=workTurn($id,'failed');
+        demand(!str_contains($failed['reply'],$claim) && !$failed['stages'][0]['artifact_ids'],'unverified JSON reply survived');
+        echo "PASS first draft, consultations and three follow-ups with new receipt-backed cards; ignored tool choice rejected\n";
+        if (in_array('--word-draft',$argv,true)) return;
+        WordSink::$texts=[];
+        ScriptedTurn::$calls=[];
+    }
     $id=submitTurn('先导出一份周五南门的内部排班 Word，然后制作海报，最后用第二件作品做视频。');
     ScriptedTurn::$next[] = callTurn('save_document',$first+['then'=>[$stage,$later]]);
     $initial=workTurn($id,'queued');
@@ -327,14 +420,14 @@ try {
     $n=count(ScriptedTurn::$calls);
     $id=submitTurn('按第二个附件写一份活动单，另存为 Word。',$sid,[
         'creation_intent'=>['id'=>'document'],'attachments'=>$ids]);
-    $words=['title'=>'活动单','text'=>'周五在南门。','reply_on_success'=>'活动单已另存，沿用第二份的周五场次。'];
+    $words=['title'=>'活动单','text'=>'周五在南门。','reply_on_success'=>'已另存为 PDF，并附上第二个版本。'];
     ScriptedTurn::$next[]=callTurn('save_document',$words);
     $row=workTurn($id,'success');
     $req=end(ScriptedTurn::$calls);
     $text=implode("\n",array_column($req['messages'],'content'));
     $ordered=[['kind'=>'document']+$first+['attachment_order'=>2],['kind'=>'document']+$second+['attachment_order'=>1]];
     demand(count(ScriptedTurn::$calls)===$n+1 && str_contains($text,S::encode($ordered)) && !str_contains($text,'of_')
-        && !in_array('draft_aigc_image',nativeNames($req),true) && $row['reply']===$words['reply_on_success']
+        && !in_array('draft_aigc_image',nativeNames($req),true) && $row['reply']==='已保存 Word 文件「活动单」。'
         && $row['task']['delivery']['completed']===1,'reattachment changed the order, scope or verified answer');
     $r=S::run(1,1,$id);
     $c=\app\common\service\app\aigc_llm\agent\AgentContextService::build($r);

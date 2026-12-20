@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-use app\common\service\app\aigc_llm\agent\{AgentSessionHistory as History, AgentWorkspaceScope};
+use app\common\service\app\aigc_llm\agent\{AgentSessionHistory as History, AgentStore, AgentWorkspaceScope, CreativeProjects};
 use app\common\service\app\aigc_llm\AigcLlmService;
 use think\facade\Db;
 
@@ -56,6 +56,19 @@ try {
     $moreMatches = History::page(1, $user, ['search'=>'阅读记录', 'cursor'=>$matches['next_cursor']]);
     checkSessions(count($moreMatches['items'])===20 && (int)$moreMatches['items'][0]['id']===$expected[19], 'search cursor');
 
+    // Pin a conversation beyond the first three pages, and cover a page boundary inside the pinned group.
+    foreach (array_slice($ids,0,22) as $id) History::setPinned(1,$user,$id,1);
+    $pinned = History::page(1,$user,[]);
+    $next = History::page(1,$user,['cursor'=>$pinned['next_cursor']]);
+    checkSessions(count(array_filter(array_column($pinned['items'],'is_pinned')))===20 &&
+        count(array_filter(array_column($next['items'],'is_pinned')))===2 && (int)$next['items'][1]['id']===$ids[0], 'pinned sessions precede recent activity across pages');
+    foreach ([[2,$user,$ids[0]], [1,$user+1,$ids[0]], [1,$user,$canvas]] as [$tenant,$account,$id]) {
+        try {History::setPinned($tenant,$account,$id,0); throw new RuntimeException('accepted foreign pin');}
+        catch (InvalidArgumentException) {}
+    }
+    foreach (array_slice($ids,0,22) as $id) History::setPinned(1,$user,$id,0);
+    checkSessions((int)History::page(1,$user,['session_id'=>$ids[0]])['items'][0]['is_pinned']===0,'unpin persisted');
+
     $scoped = AgentWorkspaceScope::within(['app'=>'aigc_canvas','project_id'=>1,'page_id'=>'main'], static fn()=>History::page(1, $user, []));
     checkSessions(count($scoped['items'])===1 && (int)$scoped['items'][0]['id']===$canvas, 'canvas isolation');
     checkSessions(count(AigcLlmService::sessionLists(1, $user))===50, 'legacy array');
@@ -67,6 +80,35 @@ try {
         catch (InvalidArgumentException) {}
     }
     echo "PASS recent sessions 20+20+20+4, cursor, scopes, search and legacy response\n";
+    \think\facade\Config::set(['pilot'=>'1', 'decision_version'=>18], 'agent_engine');
+    $project = CreativeProjects::manage(1, $user, ['action'=>'create', 'name'=>'同名项目'])['project']['id'];
+    $other = CreativeProjects::manage(1, $user, ['action'=>'create', 'name'=>'同名项目'])['project']['id'];
+    $turn = static function(int $sid, ?string $pid, int $owner) {
+        AgentStore::table('run')->insert([
+            'tenant_id'=>1, 'user_id'=>$owner, 'session_id'=>$sid, 'message_id'=>1, 'request_id'=>bin2hex(random_bytes(12)),
+            'payload_hash'=>'', 'content'=>'', 'preferences'=>AgentStore::encode($pid ? ['_creative_project'=>['id'=>$pid]] : []),
+            'attachments'=>'[]', 'reply'=>'', 'status'=>'failed', 'create_time'=>time(), 'update_time'=>time()
+        ]);
+    };
+    $wanted = array_slice($expected, 23, 24);
+    foreach ($wanted as $sid) $turn($sid, $project, $user);
+    $turn($wanted[0], $project, $user);
+    $turn($wanted[1], null, $user);
+    $turn($expected[0], $other, $user);
+    $turn($expected[1], $project, $user+1);
+    $turn($canvas, $project, $user);
+    $turn($add(['delete_time'=>time()]), $project, $user);
+    $params = ['view'=>'project', 'creative_project_id'=>$project];
+    $first = History::page(1, $user, $params);
+    $last = History::page(1, $user, $params + ['cursor'=>$first['next_cursor']]);
+    checkSessions(count($first['items'])===20 && $last['next_cursor']===null &&
+        array_map('intval', array_column(array_merge($first['items'], $last['items']), 'id'))===$wanted,
+        'all and only project sessions, once each, even beyond the recent page');
+    foreach ([[1,$user+1,$project], [2,$user,$project], [1,$user,'invalid'], [1,$user,null]] as [$t,$u,$p]) {
+        try { History::page($t, $u, ['view'=>'project','creative_project_id'=>$p]); throw new RuntimeException('accepted inaccessible project'); }
+        catch (InvalidArgumentException) {}
+    }
+    echo "PASS project membership, pagination, repeated and failed turns, deletion, tenant/user/workspace isolation\n";
 } finally {
     Db::rollback();
 }

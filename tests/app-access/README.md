@@ -14,11 +14,11 @@ API middleware, homepage Agent capability authorization, canvas/native adapters 
 
 All registered apps, including future/custom apps, honor `tenant_app_config.status` for scopes `tenant_id=0` and the current tenant. An absent row means display open. These fields are separate from app registry status, tenant shelf/enable switches, resource channel/model statuses, and subscription expiry.
 
-The following 29 apps each own `{app_code}_config.status`:
+The following apps each own `{app_code}_config.status`:
 
 | Apps | Owning service switch |
 | --- | --- |
-| aigc_image, aigc_video, aigc_digital_human, aigc_llm | table status column |
+| aigc_image, aigc_video, aigc_digital_human, aigc_llm, aigc_word | table status column |
 | aigc_hairstyle, aigc_fitting, aigc_product_image, aigc_style_transfer | table status column |
 | aigc_photo_restore, aigc_image_translate, aigc_one_click_cleanup | table status column |
 | aigc_product_multi_angle, aigc_product_promo_video, aigc_action_transfer | table status column |

@@ -458,6 +458,14 @@
       "need_role_permission": 0
     },
     {
+      "api_path": "app.aigc_canvas.conversation/pinSession",
+      "api_method": "POST",
+      "permission_key": "aigc_canvas:conversation:pinSession",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
       "api_path": "app.aigc_canvas.conversation/renameSession",
       "api_method": "POST",
       "permission_key": "aigc_canvas:conversation:renameSession",

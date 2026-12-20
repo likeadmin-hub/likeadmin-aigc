@@ -42,11 +42,15 @@ class Aliyun extends Server
                 true
             );
             StorageOperationTimeout::oss($ossClient,$this->config);
+            $options = !empty($this->fileInfo['mime']) ? [OssClient::OSS_CONTENT_TYPE => $this->fileInfo['mime']] : [];
+            if (isset($this->fileInfo['disposition'])) {
+                $options[OssClient::OSS_HEADERS]['Content-Disposition'] = $this->fileInfo['disposition'];
+            }
             $ossClient->uploadFile(
                 $this->config['bucket'],
                 $save_dir . '/' . $this->fileName,
                 $this->getRealPath(),
-                !empty($this->fileInfo['mime']) ? [OssClient::OSS_CONTENT_TYPE => $this->fileInfo['mime']] : []
+                $options
             );
         } catch (OssException $e) {
             $this->error = $e->getMessage();

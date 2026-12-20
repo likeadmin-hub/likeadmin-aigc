@@ -208,6 +208,30 @@
       "scene": "tenant_admin",
       "need_login": 1,
       "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_ppt.manage/templates",
+      "api_method": "GET",
+      "permission_key": "aigc_ppt:manage:templates",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_ppt.manage/savetemplate",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:manage:savetemplate",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_ppt.manage/templatestatus",
+      "api_method": "POST",
+      "permission_key": "aigc_ppt:manage:templatestatus",
+      "scene": "tenant_admin",
+      "need_login": 1,
+      "need_role_permission": 1
     }
   ]
 }

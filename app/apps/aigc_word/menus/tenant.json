@@ -1,0 +1,83 @@
+[
+  {
+    "source_menu_key": "aigc_word_tenant",
+    "type": "M",
+    "name": "AI 文档",
+    "sort": 93,
+    "perms": "",
+    "paths": "aigc-word",
+    "component": "",
+    "icon": "el-icon-Document",
+    "app_code": "aigc_word",
+    "source": "app",
+    "children": [
+      {
+        "source_menu_key": "aigc_word_tenant_templates",
+        "type": "C",
+        "name": "文档模板",
+        "sort": 30,
+        "perms": "app.aigc_word.manage/templates",
+        "paths": "templates",
+        "component": "apps/aigc_word/templates",
+        "children": [
+          {
+            "source_menu_key": "aigc_word_tenant_upload",
+            "type": "A",
+            "name": "上传模板",
+            "sort": 10,
+            "perms": "app.aigc_word.manage/upload",
+            "paths": "",
+            "component": ""
+          },
+          {
+            "source_menu_key": "aigc_word_tenant_withdraw",
+            "type": "A",
+            "name": "下架模板",
+            "sort": 10,
+            "perms": "app.aigc_word.manage/withdraw",
+            "paths": "",
+            "component": ""
+          },
+          {
+            "source_menu_key": "aigc_word_tenant_remove",
+            "type": "A",
+            "name": "删除模板",
+            "sort": 10,
+            "perms": "app.aigc_word.manage/remove",
+            "paths": "",
+            "component": ""
+          }
+        ]
+      },
+      {
+        "source_menu_key": "aigc_word_tenant_detail",
+        "type": "C",
+        "name": "创作配置",
+        "sort": 20,
+        "perms": "app.aigc_word.manage/detail",
+        "paths": "detail",
+        "component": "apps/aigc_word/detail",
+        "children": [
+          {
+            "source_menu_key": "aigc_word_tenant_setup",
+            "type": "A",
+            "name": "保存配置",
+            "sort": 10,
+            "perms": "app.aigc_word.manage/setup",
+            "paths": "",
+            "component": ""
+          }
+        ]
+      },
+      {
+        "source_menu_key": "aigc_word_tenant_lists",
+        "type": "C",
+        "name": "创作记录",
+        "sort": 10,
+        "perms": "app.aigc_word.manage/lists",
+        "paths": "lists",
+        "component": "apps/aigc_word/lists"
+      }
+    ]
+  }
+]

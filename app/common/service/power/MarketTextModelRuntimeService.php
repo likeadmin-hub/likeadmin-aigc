@@ -1598,6 +1598,13 @@ class MarketTextModelRuntimeService
         ]);
         curl_exec($ch);
 
+        // The socket may time out after a complete, billable response. Only
+        // fully framed terminal evidence received before EOF can authorize it.
+        $usage=$state['usage'];
+        $closedWithUsage=trim($buffer)==='' && empty($state['error'])
+            && ((int)($usage['total_tokens']??0)>0 || (int)($usage['output_tokens']??$usage['completion_tokens']??0)>0)
+            && (!empty($state['responses_complete']) && !empty($state['native_output_present'])
+                || !empty($state['anthropic_complete']) || !empty($state['chat_done']) && !empty($state['finish_reason']));
         foreach (self::takeSseBlocks($buffer, '', true) as $block) {
             $event = self::parseSseBlock($block);
             if ($event !== null) {
@@ -1629,7 +1636,8 @@ class MarketTextModelRuntimeService
         $status = (int)$transportInfo['http_code'];
         curl_close($ch);
 
-        if ($errno) {
+        $lateDisconnect=$closedWithUsage && $status>=200 && $status<300 && in_array($errno,[18,28,56],true);
+        if ($errno && !$lateDisconnect) {
             $state['native_error_code'] = 'transport_errno_' . $errno;
             // A gateway may accept the job and then disconnect before the
             // first token. Retain its receipt even with no response body.
@@ -1876,6 +1884,7 @@ class MarketTextModelRuntimeService
         if ((($event['type'] ?? '') === 'delta' && (string)($event['content'] ?? '') !== '') || !empty($event['tool_calls'])) {
             $state['legacy_output_event_count'] = (int)($state['legacy_output_event_count'] ?? 0) + 1;
         }
+        if (($event['type']??'')==='done') $state['chat_done']=true;
         if (($event['type'] ?? '') === 'done' || !empty($event['finish_reason'])) $state['legacy_terminal_seen'] = true;
         if (!empty($event['anthropic'])) $state['anthropic'] = true;
         if (!empty($event['anthropic_complete'])) $state['anthropic_complete'] = true;
