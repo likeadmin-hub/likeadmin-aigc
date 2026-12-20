@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>OpenMotion Template Player</title>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #0d0d12;
+      }
+      #hf-stage {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+      }
+      .hf-slot {
+        position: absolute;
+        inset: 0;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+      }
+      .hf-status {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: rgba(255, 255, 255, 0.7);
+        font: 600 28px/1.4 system-ui, -apple-system, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hf-stage"><div class="hf-status" id="hf-status">Loading template…</div></div>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var slug = (params.get('slug') || 'nyt-graph').replace(/[^a-z0-9_-]/gi, '');
+        var baseUrl = '/aigc_motion_templates/' + slug + '/';
+        var stage = document.getElementById('hf-stage');
+        var statusEl = document.getElementById('hf-status');
+        window.__timelines = window.__timelines || {};
+
+        var masterTl = null;
+        var currentPlaying = true;
+        var pendingSeek = null;
+
+        function resolveUrl(rel, parentUrl) {
+          if (!rel) return rel;
+          if (/^(https?:|data:|blob:|\/)/i.test(rel)) return rel;
+          try {
+            return new URL(rel, parentUrl).pathname;
+          } catch (_) {
+            return rel;
+          }
+        }
+
+        function loadScript(src) {
+          return new Promise(function (resolve) {
+            var s = document.createElement('script');
+            s.src = src;
+            s.async = false;
+            s.onload = resolve;
+            s.onerror = resolve;
+            document.head.appendChild(s);
+          });
+        }
+
+        function loadStyle(href) {
+          var l = document.createElement('link');
+          l.rel = 'stylesheet';
+          l.href = href;
+          document.head.appendChild(l);
+        }
+
+        function runInlineScript(code) {
+          try {
+            var s = document.createElement('script');
+            s.textContent = code;
+            document.body.appendChild(s);
+          } catch (err) {
+            console.warn('[hf-player] script error:', err);
+          }
+        }
+
+        function applySeek(ms, isPlaying) {
+          currentPlaying = !!isPlaying;
+          var sec = Math.max(0, (Number(ms) || 0) / 1000);
+          if (!masterTl) {
+            pendingSeek = { ms: ms, playing: isPlaying };
+            return;
+          }
+          try {
+            var dur = masterTl.duration() || 10;
+            var t = dur > 0 ? Math.min(dur - 0.001, sec % dur) : sec;
+            masterTl.seek(t, false);
+            if (isPlaying) masterTl.play();
+            else masterTl.pause();
+          } catch (_) {}
+        }
+
+        window.addEventListener('message', function (e) {
+          var d = e && e.data;
+          if (!d || d.type !== 'motion_seek') return;
+          applySeek(d.timeMs, d.playing);
+        });
+
+        async function mount() {
+          var indexUrl = baseUrl + 'index.html';
+          var resp = await fetch(indexUrl);
+          if (!resp.ok) {
+            statusEl.textContent = 'Template not found: ' + slug;
+            return;
+          }
+          var html = await resp.text();
+          var parser = new DOMParser();
+          var doc = parser.parseFromString(html, 'text/html');
+
+          // Load stylesheet links from template index.html
+          doc.querySelectorAll('link[rel="stylesheet"]').forEach(function (lnk) {
+            var href = lnk.getAttribute('href');
+            if (href) loadStyle(resolveUrl(href, window.location.origin + indexUrl));
+          });
+
+          // Copy inline styles
+          doc.querySelectorAll('style').forEach(function (st) {
+            var el = document.createElement('style');
+            el.textContent = st.textContent;
+            document.head.appendChild(el);
+          });
+
+          // Ensure local GSAP loads before composition scripts
+          var gsapScripts = [];
+          doc.querySelectorAll('script[src]').forEach(function (sc) {
+            var src = sc.getAttribute('src');
+            if (src) gsapScripts.push(resolveUrl(src, window.location.origin + indexUrl));
+          });
+          if (!gsapScripts.length) {
+            gsapScripts.push('/aigc_motion_templates/product-promo/vendor/gsap-3.14.2/dist/gsap.min.js');
+          }
+          for (var i = 0; i < gsapScripts.length; i++) {
+            await loadScript(gsapScripts[i]);
+          }
+
+          if (statusEl) statusEl.remove();
+
+          var root = doc.querySelector('#root') || doc.body;
+          var compSlots = root.querySelectorAll('[data-composition-src]');
+          var slotMeta = [];
+
+          if (compSlots.length > 0) {
+            for (var c = 0; c < compSlots.length; c++) {
+              var slot = compSlots[c];
+              var compSrc = slot.getAttribute('data-composition-src');
+              var compId = slot.getAttribute('data-composition-id') || ('comp_' + c);
+              var startSec = parseFloat(slot.getAttribute('data-start') || '0') || 0;
+              var durSec = parseFloat(slot.getAttribute('data-duration') || '0') || 10;
+              var compUrl = resolveUrl(compSrc, window.location.origin + indexUrl);
+
+              var wrapper = document.createElement('div');
+              wrapper.className = 'hf-slot';
+              wrapper.setAttribute('data-slot-id', compId);
+              wrapper.style.display = startSec > 0 ? 'none' : 'block';
+              stage.appendChild(wrapper);
+
+              try {
+                var cResp = await fetch(compUrl);
+                if (!cResp.ok) continue;
+                var cText = await cResp.text();
+                var cDoc = parser.parseFromString(cText, 'text/html');
+                var tpl = cDoc.querySelector('template');
+                var fragRoot = tpl ? tpl.content : cDoc.body;
+
+                // Rewrite links & asset paths relative to composition URL
+                fragRoot.querySelectorAll('link[rel="stylesheet"]').forEach(function (lnk) {
+                  var h = lnk.getAttribute('href');
+                  if (h) loadStyle(resolveUrl(h, window.location.origin + compUrl));
+                });
+                fragRoot.querySelectorAll('img[src],video[src],audio[src],source[src]').forEach(function (m) {
+                  var s = m.getAttribute('src');
+                  if (s) m.setAttribute('src', resolveUrl(s, window.location.origin + compUrl));
+                });
+
+                var inlineScripts = [];
+                fragRoot.querySelectorAll('script').forEach(function (sc) {
+                  if (!sc.getAttribute('src')) {
+                    inlineScripts.push(sc.textContent || '');
+                  }
+                  sc.remove();
+                });
+                fragRoot.querySelectorAll('link[rel="stylesheet"]').forEach(function (l) { l.remove(); });
+
+                wrapper.appendChild(document.importNode(fragRoot, true));
+
+                for (var j = 0; j < inlineScripts.length; j++) {
+                  runInlineScript(inlineScripts[j]);
+                }
+
+                slotMeta.push({ id: compId, el: wrapper, start: startSec, duration: durSec });
+              } catch (err) {
+                console.warn('[hf-player] composition failed:', compUrl, err);
+              }
+            }
+          }
+
+          // Build master GSAP timeline orchestrating all loaded compositions
+          if (window.gsap) {
+            masterTl = window.gsap.timeline({ paused: true, repeat: -1 });
+            slotMeta.forEach(function (sm) {
+              var childTl = window.__timelines[sm.id];
+              if (slotMeta.length > 1) {
+                masterTl.set(sm.el, { display: 'block' }, sm.start);
+                masterTl.set(sm.el, { display: 'none' }, sm.start + sm.duration);
+              }
+              if (childTl && childTl !== masterTl) {
+                try {
+                  childTl.paused(false);
+                  masterTl.add(childTl, sm.start);
+                } catch (_) {}
+              }
+            });
+            // Also check main timeline if single-file template registered one
+            if (slotMeta.length === 0 && window.__timelines['main']) {
+              masterTl = window.__timelines['main'];
+            }
+            if (pendingSeek) {
+              applySeek(pendingSeek.ms, pendingSeek.playing);
+              pendingSeek = null;
+            } else if (currentPlaying) {
+              masterTl.play(0);
+            }
+          }
+        }
+
+        mount();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,0 +1,33 @@
+services:
+  aigc-motion-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aigc-motion-worker
+    restart: unless-stopped
+    environment:
+      PORT: "4190"
+      WORK_ROOT: "/work"
+      WORKER_TOKEN: "${MOTION_WORKER_TOKEN:-change-me-in-production}"
+      MAX_DURATION_MS: "300000"
+      RENDER_CONCURRENCY: "2"
+    volumes:
+      # Mount only a dedicated task exchange directory (never mount host app code or .env)
+      - motion_work:/work
+    ports:
+      - "127.0.0.1:4190:4190"
+    cpus: "4.0"
+    mem_limit: "6g"
+    shm_size: "1g"
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - motion_isolated
+
+volumes:
+  motion_work:
+
+networks:
+  motion_isolated:
+    driver: bridge
+    internal: true

@@ -1,0 +1,53 @@
+{
+  "code": "aigc_motion",
+  "name": "Motion动画",
+  "version": "1.0.1",
+  "require_core": ">=1.0.0",
+  "description": "智能动效与视频剪辑创作应用，支持多风格动效模板、配图与统一音色配音自选、字幕对话剪辑及 1080P/2K/4K 高清成片导出。",
+  "changelog": "1. 新增 Motion动画 创作工作台与多风格动效模板。\n2. 支持对话式分镜编排、贴纸滤镜调色、字幕样式调整与多轨时间轴编辑。\n3. 支持配图模型与配音音色自选，按算力商城实际用量据实扣费。\n4. 支持租户后台自定义时长档位与按秒导出计费，提供 1080P/2K/4K 高清成片渲染与在线预览下载。",
+  "icon": "resource/image/common/menu_generator.png",
+  "category": "aigc",
+  "cover": "",
+  "is_builtin": 1,
+  "expire_policy": "allow",
+  "sort": 878,
+  "frontends": [
+    "platform",
+    "tenant",
+    "pc"
+  ],
+  "api_prefix": "/app/aigc_motion",
+  "migrations": "migrations",
+  "frontend_entries": [
+    {
+      "terminal": "tenant",
+      "entry_key": "aigc_motion_tenant",
+      "name": "Motion动画",
+      "path": "/admin/aigc-motion/detail",
+      "icon": "el-icon-VideoPlay",
+      "sort": 95,
+      "status": 1
+    },
+    {
+      "terminal": "platform",
+      "entry_key": "aigc_motion_platform",
+      "name": "Motion动画",
+      "path": "/platform/aigc-motion/detail",
+      "icon": "el-icon-VideoPlay",
+      "sort": 95,
+      "status": 1
+    },
+    {
+      "terminal": "pc",
+      "entry_key": "aigc_motion",
+      "name": "Motion动画",
+      "path": "/app/aigc_motion",
+      "icon": "resource/image/common/menu_generator.png",
+      "sort": 95,
+      "status": 1
+    }
+  ],
+  "menus": "menus/tenant.json",
+  "platform_menus": "menus/platform.json",
+  "permissions": "permissions/tenant.json"
+}

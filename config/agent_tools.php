@@ -5,6 +5,7 @@ use app\common\service\agent\tools\providers\{
     AudioTranscriptionToolProvider,
     FittingToolProvider,
     ImageCreationToolProvider,
+    MotionStudioToolProvider,
     MusicCreationToolProvider,
     SpeechSynthesisToolProvider,
     VideoCreationToolProvider,
@@ -28,5 +29,6 @@ return [
         FittingToolProvider::class,
         SpeechSynthesisToolProvider::class,
         AudioTranscriptionToolProvider::class,
+        MotionStudioToolProvider::class,
     ],
 ];

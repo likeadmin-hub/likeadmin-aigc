@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>OpenMotion V2 Scene Runtime</title>
+    <script src="/aigc_motion_templates/product-promo/vendor/gsap-3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      #stage {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: var(--bg, #f6f1e7);
+        color: var(--fg, #1c1917);
+      }
+      /* Smart AI-generated atmospheric backdrop layer */
+      .bg-backdrop {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        z-index: 0;
+      }
+      .bg-backdrop-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transform: scale(1.08);
+        filter: blur(18px) saturate(1.22);
+        opacity: 0.42;
+      }
+      .theme-tech_dark .bg-backdrop-img {
+        opacity: 0.48;
+        filter: blur(14px) saturate(1.3) brightness(0.75);
+      }
+      .bg-backdrop-scrim {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(circle at 28% 32%, transparent 0%, rgba(255, 250, 240, 0.52) 72%, rgba(246, 241, 231, 0.78) 100%);
+      }
+      .theme-editorial_light .bg-backdrop-scrim {
+        background: radial-gradient(circle at 28% 32%, rgba(255, 255, 255, 0.35) 0%, rgba(250, 249, 246, 0.72) 70%, rgba(240, 238, 233, 0.88) 100%);
+      }
+      .theme-tech_dark .bg-backdrop-scrim {
+        background:
+          radial-gradient(circle at 72% 35%, rgba(56, 189, 248, 0.16), transparent 48%),
+          linear-gradient(135deg, rgba(11, 14, 23, 0.72) 0%, rgba(15, 23, 42, 0.56) 52%, rgba(11, 14, 23, 0.84) 100%);
+      }
+      .bg-backdrop-img.is-full {
+        transform: scale(1.04);
+        filter: saturate(1.1) brightness(0.68);
+        opacity: 0.88;
+      }
+      .bg-procedural {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .bg-procedural-orb-1 {
+        position: absolute;
+        width: 760px;
+        height: 760px;
+        border-radius: 999px;
+        left: -180px;
+        top: -220px;
+        background: radial-gradient(circle, var(--accent) 0%, transparent 68%);
+        opacity: 0.14;
+      }
+      .bg-procedural-orb-2 {
+        position: absolute;
+        width: 820px;
+        height: 820px;
+        border-radius: 999px;
+        right: -200px;
+        bottom: -260px;
+        background: radial-gradient(circle, var(--accent2) 0%, transparent 68%);
+        opacity: 0.16;
+      }
+      .theme-tech_dark .bg-procedural-orb-1 { opacity: 0.24; }
+      .theme-tech_dark .bg-procedural-orb-2 { opacity: 0.22; }
+      /* Subtle paper/grid ambient layer */
+      .bg-pattern {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        opacity: 0.38;
+        z-index: 1;
+      }
+      .theme-vox_collage { --bg: #f5efe2; --bg2: #ebe2ce; --fg: #1c1917; --muted: #57534e; --accent: #e11d48; --accent2: #f59e0b; --card: #fffdf8; --border: #292524; }
+      .theme-warm_food { --bg: #fbf3e4; --bg2: #f5e2c4; --fg: #291d14; --muted: #785a40; --accent: #ea580c; --accent2: #eab308; --card: #fffaf0; --border: #432818; }
+      .theme-editorial_light { --bg: #faf9f6; --bg2: #f0eee9; --fg: #111827; --muted: #4b5563; --accent: #2563eb; --accent2: #0ea5e9; --card: #ffffff; --border: #1f2937; }
+      .theme-tech_dark { --bg: #0b0e17; --bg2: #151c30; --fg: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --accent2: #a855f7; --card: rgba(23, 30, 50, 0.88); --border: rgba(148, 163, 184, 0.35); }
+
+      .theme-vox_collage .bg-pattern,
+      .theme-warm_food .bg-pattern {
+        background-image:
+          linear-gradient(rgba(120, 90, 50, 0.08) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(120, 90, 50, 0.08) 1px, transparent 1px);
+        background-size: 48px 48px;
+      }
+      .theme-editorial_light .bg-pattern {
+        background-image: radial-gradient(rgba(15, 23, 42, 0.09) 1.5px, transparent 1.5px);
+        background-size: 36px 36px;
+      }
+      .theme-tech_dark .bg-pattern {
+        background-image:
+          radial-gradient(circle at 22% 24%, rgba(56, 189, 248, 0.22), transparent 48%),
+          radial-gradient(circle at 80% 72%, rgba(168, 85, 247, 0.22), transparent 50%),
+          linear-gradient(rgba(148, 163, 184, 0.07) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(148, 163, 184, 0.07) 1px, transparent 1px);
+        background-size: 100% 100%, 100% 100%, 56px 56px, 56px 56px;
+        opacity: 1;
+      }
+
+      /* Safe zones: Top 0-210px, Mid 210-830px, Bottom 830-1080px reserved for subtitles */
+      .scene-inner {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        padding: 72px 110px 230px;
+        z-index: 2;
+      }
+
+      .kicker-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 24px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 24px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
+      }
+
+      .hero-title {
+        font-size: 86px;
+        font-weight: 900;
+        line-height: 1.12;
+        letter-spacing: -0.02em;
+        margin-top: 26px;
+      }
+      .hero-sub {
+        font-size: 34px;
+        line-height: 1.45;
+        color: var(--muted);
+        margin-top: 22px;
+        max-width: 820px;
+      }
+      .hl-wrap {
+        position: relative;
+        display: inline-block;
+        padding: 0 10px;
+      }
+      .hl-bar {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 6px;
+        height: 28px;
+        background: var(--accent2);
+        opacity: 0.55;
+        z-index: -1;
+        border-radius: 6px;
+        transform-origin: left center;
+      }
+
+      /* Polaroid / Cutout visual frame */
+      .polaroid {
+        position: relative;
+        background: var(--card);
+        border: 4px solid var(--border);
+        border-radius: 22px;
+        padding: 18px 18px 54px;
+        box-shadow: 16px 18px 0 rgba(0, 0, 0, 0.12);
+      }
+      .polaroid img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        border-radius: 12px;
+        display: block;
+      }
+      .polaroid-cap {
+        position: absolute;
+        left: 20px;
+        right: 20px;
+        bottom: 12px;
+        font-size: 22px;
+        font-weight: 700;
+        color: var(--muted);
+        text-align: center;
+      }
+      .tape {
+        position: absolute;
+        width: 126px;
+        height: 36px;
+        background: rgba(250, 204, 21, 0.72);
+        border: 2px solid rgba(161, 98, 7, 0.25);
+        top: -18px;
+        left: 50%;
+        transform: translateX(-50%) rotate(-3deg);
+        box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+      }
+      .cutout-hero {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        filter: drop-shadow(0 28px 36px rgba(0, 0, 0, 0.28));
+      }
+      .visual-fallback {
+        width: 100%;
+        height: 100%;
+        border-radius: 14px;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-size: 96px;
+        font-weight: 900;
+      }
+
+      /* Layout grids */
+      .split-2 {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 64px;
+        align-items: center;
+        height: 100%;
+      }
+      .svg-overlay {
+        position: absolute;
+        inset: 0;
+        width: 1920px;
+        height: 1080px;
+        pointer-events: none;
+        z-index: 6;
+      }
+
+      /* Flow steps (1-2-3 progressive connector) */
+      .flow-wrap {
+        position: relative;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .flow-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 56px;
+        align-items: stretch;
+        margin-top: 40px;
+        position: relative;
+        z-index: 3;
+      }
+      .step-card {
+        background: var(--card);
+        border: 4px solid var(--border);
+        border-radius: 26px;
+        padding: 36px 32px;
+        box-shadow: 12px 14px 0 rgba(0, 0, 0, 0.1);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .step-num {
+        width: 72px;
+        height: 72px;
+        border-radius: 20px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 34px;
+        font-weight: 900;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .step-title { font-size: 38px; font-weight: 800; line-height: 1.2; }
+      .step-desc { font-size: 26px; color: var(--muted); line-height: 1.45; }
+
+      /* VS compare */
+      .vs-grid {
+        display: grid;
+        grid-template-columns: 1fr 120px 1fr;
+        gap: 28px;
+        align-items: stretch;
+        margin-top: 34px;
+        height: 540px;
+      }
+      .vs-card {
+        background: var(--card);
+        border: 4px solid var(--border);
+        border-radius: 28px;
+        padding: 40px 36px;
+        box-shadow: 12px 14px 0 rgba(0, 0, 0, 0.12);
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+      }
+      .vs-badge {
+        align-self: center;
+        width: 110px;
+        height: 110px;
+        border-radius: 999px;
+        background: var(--accent2);
+        color: #111;
+        border: 5px solid var(--border);
+        font-size: 42px;
+        font-weight: 900;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 16px 32px rgba(0, 0, 0, 0.22);
+      }
+      .vs-bullet {
+        font-size: 28px;
+        padding: 14px 18px;
+        border-radius: 14px;
+        background: var(--bg2);
+        font-weight: 600;
+      }
+
+      /* Chart */
+      .chart-box {
+        background: var(--card);
+        border: 4px solid var(--border);
+        border-radius: 28px;
+        padding: 36px 44px;
+        margin-top: 28px;
+        box-shadow: 14px 16px 0 rgba(0, 0, 0, 0.1);
+      }
+
+      /* Stamp sticker */
+      .stamp-badge {
+        position: absolute;
+        right: 110px;
+        top: 68px;
+        padding: 14px 32px;
+        border: 5px solid var(--accent);
+        border-radius: 16px;
+        color: var(--accent);
+        background: var(--card);
+        font-size: 30px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+        transform: rotate(7deg);
+        box-shadow: 0 12px 24px rgba(0, 0, 0, 0.14);
+        z-index: 8;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage" class="theme-vox_collage">
+      <div id="bg-backdrop" class="bg-backdrop"></div>
+      <div class="bg-pattern"></div>
+      <div id="scene-root" class="scene-inner"></div>
+      <svg id="svg-overlay" class="svg-overlay" viewBox="0 0 1920 1080"></svg>
+    </div>
+
+    <script>
+      (function () {
+        var stage = document.getElementById('stage');
+        var backdropEl = document.getElementById('bg-backdrop');
+        var root = document.getElementById('scene-root');
+        var overlay = document.getElementById('svg-overlay');
+        var tl = null;
+        var lastPlaying = false;
+
+        function esc(s) {
+          return String(s == null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        function prepDraw(el) {
+          if (!el || typeof el.getTotalLength !== 'function') return 0;
+          var len = el.getTotalLength();
+          el.style.strokeDasharray = len;
+          el.style.strokeDashoffset = len;
+          return len;
+        }
+
+        // Lightweight zero-asset WebAudio SFX (pop / whoosh / ding) during live playback
+        var audioCtx = null;
+        function playSfx(kind) {
+          if (!lastPlaying) return;
+          try {
+            var AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            if (!audioCtx) audioCtx = new AC();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            var now = audioCtx.currentTime;
+            var osc = audioCtx.createOscillator();
+            var gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            if (kind === 'ding') {
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(880, now);
+              osc.frequency.exponentialRampToValueAtTime(1320, now + 0.14);
+              gain.gain.setValueAtTime(0.08, now);
+              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+              osc.start(now); osc.stop(now + 0.26);
+            } else if (kind === 'whoosh') {
+              osc.type = 'triangle';
+              osc.frequency.setValueAtTime(220, now);
+              osc.frequency.exponentialRampToValueAtTime(640, now + 0.18);
+              gain.gain.setValueAtTime(0.06, now);
+              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+              osc.start(now); osc.stop(now + 0.22);
+            } else {
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(520, now);
+              osc.frequency.exponentialRampToValueAtTime(240, now + 0.08);
+              gain.gain.setValueAtTime(0.09, now);
+              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+              osc.start(now); osc.stop(now + 0.1);
+            }
+          } catch (_) {}
+        }
+
+        function mediaMarkup(props, heightPx) {
+          var url = props.image_url || '';
+          var cutout = !!props.is_cutout;
+          var cap = props.image_caption || '';
+          var emoji = props.emoji || '✨';
+          if (url && cutout) {
+            return '<div class="anim-media" style="height:' + heightPx + 'px;display:flex;align-items:center;justify-content:center;"><img class="cutout-hero" src="' + esc(url) + '" alt=""/></div>';
+          }
+          if (url) {
+            return '<div class="polaroid anim-media" style="height:' + heightPx + 'px;"><div class="tape"></div><img src="' + esc(url) + '" alt=""/>' + (cap ? '<div class="polaroid-cap">' + esc(cap) + '</div>' : '') + '</div>';
+          }
+          return '<div class="polaroid anim-media" style="height:' + heightPx + 'px;"><div class="tape"></div><div class="visual-fallback">' + esc(emoji) + '</div>' + (cap ? '<div class="polaroid-cap">' + esc(cap) + '</div>' : '') + '</div>';
+        }
+
+        function buildScene(scene) {
+          if (tl) { tl.kill(); tl = null; }
+          var theme = scene.theme || 'vox_collage';
+          var type = scene.scene_type || 'hero_hook';
+          var p = scene.props || {};
+          stage.className = 'theme-' + theme;
+          root.innerHTML = '';
+          overlay.innerHTML = '';
+
+          // Smart backdrop decision: only use photo backdrop when appropriate (never blindly smear every beat)
+          var bgMode = String(p.bg_mode || 'auto').toLowerCase();
+          var ownImg = p.bg_image_url || p.image_url || '';
+          var usePhotoMode = '';
+          if (bgMode === 'photo_full' && ownImg) {
+            usePhotoMode = 'photo_full';
+          } else if (bgMode === 'photo_blur' && ownImg) {
+            usePhotoMode = 'photo_blur';
+          } else if (bgMode === 'clean') {
+            usePhotoMode = '';
+          } else {
+            // auto: use subtle photo_blur only for dark cinematic hero/outro beats that have their own image,
+            // or when bg_image_url was explicitly provided; keep editorial/chart/flow/compare beats clean & crisp.
+            if (p.bg_image_url) {
+              usePhotoMode = 'photo_blur';
+            } else if (ownImg && theme === 'tech_dark' && (type === 'hero_hook' || type === 'outro_cta')) {
+              usePhotoMode = 'photo_blur';
+            }
+          }
+
+          if (backdropEl) {
+            if (usePhotoMode) {
+              backdropEl.innerHTML =
+                '<img class="bg-backdrop-img' + (usePhotoMode === 'photo_full' ? ' is-full' : '') + '" src="' + esc(ownImg) + '" alt=""/>' +
+                '<div class="bg-backdrop-scrim"></div>';
+            } else {
+              backdropEl.innerHTML =
+                '<div class="bg-procedural">' +
+                  '<div class="bg-procedural-orb-1"></div>' +
+                  '<div class="bg-procedural-orb-2"></div>' +
+                '</div>';
+            }
+          }
+
+          tl = gsap.timeline({ paused: true });
+          if (usePhotoMode) {
+            tl.to('.bg-backdrop-img', { scale: usePhotoMode === 'photo_full' ? 1.1 : 1.15, x: -16, duration: 7, ease: 'none' }, 0);
+          } else {
+            tl.to('.bg-procedural-orb-1', { x: 40, y: 24, duration: 7, ease: 'sine.inOut' }, 0)
+              .to('.bg-procedural-orb-2', { x: -36, y: -22, duration: 7, ease: 'sine.inOut' }, 0);
+          }
+
+          if (type === 'hero_hook' || type === 'collage_story') {
+            var kw = p.highlight || '';
+            var titleHtml = esc(p.title || '主题开场');
+            if (kw && titleHtml.indexOf(esc(kw)) >= 0) {
+              titleHtml = titleHtml.replace(esc(kw), '<span class="hl-wrap">' + esc(kw) + '<span class="hl-bar"></span></span>');
+            }
+            root.innerHTML =
+              (p.stamp ? '<div class="stamp-badge anim-stamp">' + esc(p.stamp) + '</div>' : '') +
+              '<div class="split-2">' +
+                '<div>' +
+                  '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '知识小课堂') + '</div>' +
+                  '<h1 class="hero-title anim-title">' + titleHtml + '</h1>' +
+                  (p.subtitle ? '<p class="hero-sub anim-sub">' + esc(p.subtitle) + '</p>' : '') +
+                '</div>' +
+                '<div>' + mediaMarkup(p, 580) + '</div>' +
+              '</div>';
+
+            // Progressive curved hand-drawn arrow pointing toward visual
+            overlay.innerHTML =
+              '<path id="draw-arrow" d="M 760 660 C 870 720, 960 680, 1045 585" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round"/>' +
+              '<path id="draw-head" d="M 1012 582 L 1052 578 L 1042 618" fill="none" stroke="var(--accent)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>';
+            var arrowEl = document.getElementById('draw-arrow');
+            var headEl = document.getElementById('draw-head');
+            prepDraw(arrowEl);
+            prepDraw(headEl);
+
+            tl.from('.anim-kicker', { y: -30, opacity: 0, duration: 0.45, ease: 'back.out(1.7)', onStart: function(){ playSfx('pop'); } }, 0.05)
+              .from('.anim-title', { y: 46, opacity: 0, duration: 0.55, ease: 'power3.out' }, 0.2)
+              .from('.hl-bar', { scaleX: 0, duration: 0.5, ease: 'power2.out' }, 0.55)
+              .from('.anim-sub', { y: 24, opacity: 0, duration: 0.45, ease: 'power2.out' }, 0.5)
+              .from('.anim-media', { scale: 0.72, rotation: -6, opacity: 0, duration: 0.75, ease: 'back.out(1.5)', onStart: function(){ playSfx('whoosh'); } }, 0.35)
+              .to('.anim-media img', { scale: 1.07, duration: 6, ease: 'none' }, 0.9)
+              .to(arrowEl, { strokeDashoffset: 0, duration: 0.75, ease: 'power2.inOut' }, 0.9)
+              .to(headEl, { strokeDashoffset: 0, duration: 0.28, ease: 'power2.out', onStart: function(){ playSfx('ding'); } }, 1.55);
+            if (p.stamp) {
+              tl.from('.anim-stamp', { scale: 2.2, opacity: 0, rotation: 24, duration: 0.45, ease: 'back.out(2)', onStart: function(){ playSfx('pop'); } }, 1.15);
+            }
+          } else if (type === 'flow_steps') {
+            var steps = Array.isArray(p.steps) && p.steps.length ? p.steps.slice(0, 3) : [
+              { title: '第一步', desc: '准备核心食材与工具' },
+              { title: '第二步', desc: '掌握关键火候与节奏' },
+              { title: '第三步', desc: '装盘点缀与风味升级' }
+            ];
+            var cards = steps.map(function (st, idx) {
+              var t = typeof st === 'string' ? st : (st.title || ('步骤 ' + (idx + 1)));
+              var d = typeof st === 'string' ? '' : (st.desc || '');
+              return '<div class="step-card anim-step">' +
+                '<div class="step-num">0' + (idx + 1) + '</div>' +
+                '<div class="step-title">' + esc(t) + '</div>' +
+                (d ? '<div class="step-desc">' + esc(d) + '</div>' : '') +
+              '</div>';
+            }).join('');
+            root.innerHTML =
+              '<div class="flow-wrap">' +
+                '<div>' +
+                  '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '步骤拆解') + '</div>' +
+                  '<h1 class="hero-title anim-title" style="font-size:68px;margin-top:18px;">' + esc(p.title || '三步轻松搞定') + '</h1>' +
+                '</div>' +
+                '<div class="flow-grid">' + cards + '</div>' +
+              '</div>';
+
+            // Progressive curved connector paths between Step 1 -> 2 -> 3
+            overlay.innerHTML =
+              '<path id="conn-12" d="M 615 560 C 645 510, 675 510, 705 560" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"/>' +
+              '<path id="conn-23" d="M 1215 560 C 1245 510, 1275 510, 1305 560" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"/>';
+            var c12 = document.getElementById('conn-12');
+            var c23 = document.getElementById('conn-23');
+            prepDraw(c12);
+            prepDraw(c23);
+
+            var stepEls = root.querySelectorAll('.anim-step');
+            tl.from('.anim-kicker', { y: -24, opacity: 0, duration: 0.38, ease: 'back.out(1.7)' }, 0.05)
+              .from('.anim-title', { y: 30, opacity: 0, duration: 0.45, ease: 'power3.out' }, 0.15);
+            if (stepEls[0]) tl.from(stepEls[0], { y: 60, scale: 0.88, opacity: 0, duration: 0.55, ease: 'back.out(1.6)', onStart: function(){ playSfx('pop'); } }, 0.45);
+            tl.to(c12, { strokeDashoffset: 0, duration: 0.55, ease: 'power2.inOut' }, 1.0);
+            if (stepEls[1]) tl.from(stepEls[1], { y: 60, scale: 0.88, opacity: 0, duration: 0.55, ease: 'back.out(1.6)', onStart: function(){ playSfx('pop'); } }, 1.4);
+            tl.to(c23, { strokeDashoffset: 0, duration: 0.55, ease: 'power2.inOut' }, 1.95);
+            if (stepEls[2]) tl.from(stepEls[2], { y: 60, scale: 0.88, opacity: 0, duration: 0.55, ease: 'back.out(1.6)', onStart: function(){ playSfx('ding'); } }, 2.35);
+          } else if (type === 'data_chart') {
+            var bars = Array.isArray(p.bars) && p.bars.length ? p.bars.slice(0, 6) : [
+              { label: '水煮', value: 45 }, { label: '清炒', value: 68 }, { label: '干锅', value: 86 }, { label: '狼牙土豆', value: 96 }
+            ];
+            var maxV = Math.max.apply(null, bars.map(function (b) { return Number(b.value) || 1; }).concat([10]));
+            var svgW = 1580, svgH = 460, baseY = 390, topY = 55;
+            var stepX = svgW / bars.length;
+            var barsSvg = '';
+            var pts = [];
+            bars.forEach(function (b, i) {
+              var val = Number(b.value) || 0;
+              var bh = Math.max(24, Math.round((val / maxV) * (baseY - topY - 40)));
+              var bx = Math.round(i * stepX + stepX * 0.25);
+              var bw = Math.round(stepX * 0.5);
+              var by = baseY - bh;
+              var cx = bx + Math.round(bw / 2);
+              pts.push([cx, by - 18]);
+              barsSvg += '<rect class="anim-bar" x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" rx="12" fill="var(--accent)" opacity="0.88" style="transform-origin:' + cx + 'px ' + baseY + 'px"/>';
+              barsSvg += '<text class="anim-val" x="' + cx + '" y="' + (by - 34) + '" text-anchor="middle" fill="var(--fg)" font-size="28" font-weight="800">' + esc(val) + esc(p.unit || '') + '</text>';
+              barsSvg += '<text x="' + cx + '" y="' + (baseY + 42) + '" text-anchor="middle" fill="var(--muted)" font-size="28" font-weight="700">' + esc(b.label) + '</text>';
+            });
+            var lineD = pts.map(function (pt, idx) { return (idx === 0 ? 'M ' : 'L ') + pt[0] + ' ' + pt[1]; }).join(' ');
+            var dotsSvg = pts.map(function (pt) {
+              return '<circle class="anim-dot" cx="' + pt[0] + '" cy="' + pt[1] + '" r="10" fill="var(--accent2)" stroke="var(--card)" stroke-width="4"/>';
+            }).join('');
+
+            root.innerHTML =
+              '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '数据对比') + '</div>' +
+              '<h1 class="hero-title anim-title" style="font-size:64px;margin-top:16px;">' + esc(p.title || '核心数据一览') + '</h1>' +
+              '<div class="chart-box">' +
+                '<svg width="100%" height="460" viewBox="0 0 ' + svgW + ' ' + svgH + '">' +
+                  '<line id="axis-base" x1="40" y1="' + baseY + '" x2="' + (svgW - 40) + '" y2="' + baseY + '" stroke="var(--border)" stroke-width="4"/>' +
+                  barsSvg +
+                  '<path id="trend-line" d="' + lineD + '" fill="none" stroke="var(--accent2)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>' +
+                  dotsSvg +
+                '</svg>' +
+              '</div>';
+
+            var axis = document.getElementById('axis-base');
+            var trend = document.getElementById('trend-line');
+            prepDraw(axis);
+            prepDraw(trend);
+
+            tl.from('.anim-kicker', { y: -24, opacity: 0, duration: 0.35 }, 0.05)
+              .from('.anim-title', { y: 26, opacity: 0, duration: 0.45 }, 0.12)
+              .to(axis, { strokeDashoffset: 0, duration: 0.5, ease: 'power2.out' }, 0.3)
+              .from('.anim-bar', { scaleY: 0, duration: 0.65, stagger: 0.16, ease: 'back.out(1.4)', onStart: function(){ playSfx('pop'); } }, 0.55)
+              .to(trend, { strokeDashoffset: 0, duration: 1.15, ease: 'power2.inOut', onStart: function(){ playSfx('whoosh'); } }, 1.15)
+              .from('.anim-dot', { scale: 0, opacity: 0, duration: 0.3, stagger: 0.14, ease: 'back.out(2)' }, 1.25)
+              .from('.anim-val', { y: 16, opacity: 0, duration: 0.35, stagger: 0.12 }, 1.45);
+          } else if (type === 'split_compare') {
+            var lBullets = (Array.isArray(p.left_points) ? p.left_points : ['口感软糯', '适合炖煮']).slice(0, 3);
+            var rBullets = (Array.isArray(p.right_points) ? p.right_points : ['爽脆利落', '适合爆炒']).slice(0, 3);
+            root.innerHTML =
+              '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '对比拆解') + '</div>' +
+              '<h1 class="hero-title anim-title" style="font-size:64px;margin-top:16px;">' + esc(p.title || '两种方案对比') + '</h1>' +
+              '<div class="vs-grid">' +
+                '<div class="vs-card anim-left"><div class="step-title" style="color:var(--accent)">' + esc(p.left_title || '方案 A') + '</div>' +
+                  lBullets.map(function (b) { return '<div class="vs-bullet anim-pt">✓ ' + esc(b) + '</div>'; }).join('') +
+                '</div>' +
+                '<div class="vs-badge anim-vs">VS</div>' +
+                '<div class="vs-card anim-right"><div class="step-title" style="color:var(--accent2)">' + esc(p.right_title || '方案 B') + '</div>' +
+                  rBullets.map(function (b) { return '<div class="vs-bullet anim-pt">✓ ' + esc(b) + '</div>'; }).join('') +
+                '</div>' +
+              '</div>';
+
+            tl.from('.anim-kicker', { y: -24, opacity: 0, duration: 0.35 }, 0.05)
+              .from('.anim-title', { y: 26, opacity: 0, duration: 0.45 }, 0.12)
+              .from('.anim-left', { x: -120, opacity: 0, duration: 0.55, ease: 'back.out(1.4)', onStart: function(){ playSfx('whoosh'); } }, 0.4)
+              .from('.anim-right', { x: 120, opacity: 0, duration: 0.55, ease: 'back.out(1.4)' }, 0.5)
+              .from('.anim-vs', { scale: 0, rotation: -180, duration: 0.55, ease: 'back.out(2)', onStart: function(){ playSfx('ding'); } }, 0.85)
+              .from('.anim-pt', { y: 18, opacity: 0, duration: 0.35, stagger: 0.14 }, 1.1);
+          } else {
+            // outro_cta
+            root.innerHTML =
+              '<div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:26px;">' +
+                (p.image_url ? '<div style="width:320px;height:320px;">' + mediaMarkup(p, 320) + '</div>' : '') +
+                '<div class="kicker-pill anim-kicker">✦ ' + esc(p.kicker || '下期见') + '</div>' +
+                '<h1 class="hero-title anim-title" style="margin-top:0;font-size:80px;">' + esc(p.title || '点赞收藏，马上试试！') + '</h1>' +
+                (p.subtitle ? '<p class="hero-sub anim-sub" style="margin-top:0;">' + esc(p.subtitle) + '</p>' : '') +
+              '</div>';
+
+            tl.from('.anim-media', { scale: 0.6, opacity: 0, duration: 0.6, ease: 'back.out(1.7)' }, 0.05)
+              .from('.anim-kicker', { y: -20, opacity: 0, duration: 0.4 }, 0.25)
+              .from('.anim-title', { y: 36, opacity: 0, duration: 0.55, ease: 'power3.out', onStart: function(){ playSfx('ding'); } }, 0.4)
+              .from('.anim-sub', { y: 20, opacity: 0, duration: 0.4 }, 0.7);
+          }
+        }
+
+        function applySeek(ms, isPlaying) {
+          lastPlaying = !!isPlaying;
+          if (!tl) return;
+          var rawMs = Number(ms) || 0;
+          // At exact 0ms paused preview, show settled hero frame (~0.75s) so stage is never blank
+          var sec = (!isPlaying && rawMs <= 0) ? 0.75 : Math.max(0, rawMs / 1000);
+          tl.seek(sec, false);
+          if (isPlaying) tl.play();
+          else tl.pause();
+        }
+
+        // Deterministic export hook for Playwright render worker
+        window.__renderAt = function (ms) { applySeek(ms, false); };
+        window.__loadScene = function (scene, ms, isPlaying) {
+          buildScene(scene || {});
+          applySeek(ms || 0, !!isPlaying);
+        };
+
+        window.addEventListener('message', function (e) {
+          var d = e && e.data;
+          if (!d) return;
+          if (d.type === 'motion_scene_init') {
+            buildScene(d.scene || {});
+            applySeek(d.timeMs || 0, !!d.playing);
+          } else if (d.type === 'motion_seek') {
+            applySeek(d.timeMs || 0, !!d.playing);
+          }
+        });
+
+        // Support standalone preview via URL hash (#base64json) or query (?demo=1)
+        try {
+          var q = new URLSearchParams(window.location.search);
+          if (q.get('demo') === '1') {
+            buildScene({
+              theme: q.get('theme') || 'warm_food',
+              scene_type: q.get('type') || 'flow_steps',
+              props: { title: '洋芋三步变神仙美食', kicker: '美食教程', highlight: '神仙美食' }
+            });
+            tl.play(0);
+          }
+        } catch (_) {}
+      })();
+    </script>
+  </body>
+</html>

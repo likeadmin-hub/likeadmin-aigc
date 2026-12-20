@@ -1,0 +1,17 @@
+{
+  "name": "likeadmin-aigc-motion-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated HyperFrames + GSAP + Chromium + FFmpeg render worker for aigc_motion (1080P / 2K / 4K, max 5 min).",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "check": "node --check src/server.mjs && node --check src/renderer.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "^1.66.1"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

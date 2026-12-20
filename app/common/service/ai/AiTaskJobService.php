@@ -22,6 +22,8 @@ class AiTaskJobService
     public const TYPE_STORE_VISIT = 'store_visit';
     public const TYPE_SMART_CLIP = 'native_smart_clip';
     public const TYPE_PPT_STUDIO = \app\common\service\app\aigc_ppt\Projects::JOB;
+    public const TYPE_MOTION_RENDER = \app\common\service\app\aigc_motion\MotionRenderQueueService::JOB_TYPE;
+    public const TYPE_MOTION_AGENT = \app\common\service\app\aigc_motion\MotionAgentRunService::JOB_TYPE;
     public const TYPE_PROCESS_RESULT = 'process_result';
     public const TYPE_TRANSFER_RESULT = 'transfer_result';
     public const TYPE_SETTLE = 'settle';
@@ -192,7 +194,7 @@ class AiTaskJobService
                     })->whereOr(function ($expired) use ($now) {
                         $expired->where('status', 'running')->where('lease_expire_time', '<=', $now);
                     });
-                })->whereIn('job_type', [self::TYPE_QUERY_RESULT, self::TYPE_IMAGE_SUBMIT_RETRY, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PPT_STUDIO, self::TYPE_PROCESS_RESULT, self::TYPE_TRANSFER_RESULT, self::TYPE_SETTLE, self::TYPE_REFUND, self::TYPE_ADMIN_ACTION])
+                })->whereIn('job_type', [self::TYPE_QUERY_RESULT, self::TYPE_IMAGE_SUBMIT_RETRY, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PPT_STUDIO, self::TYPE_MOTION_RENDER, self::TYPE_MOTION_AGENT, self::TYPE_PROCESS_RESULT, self::TYPE_TRANSFER_RESULT, self::TYPE_SETTLE, self::TYPE_REFUND, self::TYPE_ADMIN_ACTION])
                     // Use the normal atomic lease. The general consumer is still a fallback.
                     ->when($pptLive, static function ($query) {
                         $query->where(['job_type'=>self::TYPE_PPT_STUDIO, 'priority'=>1,
@@ -304,6 +306,8 @@ class AiTaskJobService
         if ($type === self::TYPE_ANIMATE_REPLACE_SUBMIT) return \app\common\service\app\aigc_animate_replace\AnimateReplaceTasks::run((int)$job['consumption_id']);
         if ($type === self::TYPE_STORE_VISIT) return \app\common\service\app\aigc_store_visit\StoreVisitWorker::runQueue((array)$job['payload']);
         if ($type === self::TYPE_PPT_STUDIO) return \app\common\service\app\aigc_ppt\StudioWorker::runQueue((array)$job['payload']);
+        if ($type === self::TYPE_MOTION_RENDER) return \app\common\service\app\aigc_motion\MotionRenderQueueService::processJob((array)$job['payload']);
+        if ($type === self::TYPE_MOTION_AGENT) return \app\common\service\app\aigc_motion\MotionAgentRunService::processJob((array)$job['payload']);
         if ($type === self::TYPE_STORY_COMMERCE) return \app\common\service\app\aigc_story_commerce\StoryCommerceWorker::runQueue((array)$job['payload']);
         if ($type === self::TYPE_SMART_CLIP) return \app\common\service\app\smart_clip\SmartClipTaskRuntime::run((int)$job['app_task_id']);
         if ($type === self::TYPE_IMAGE_SUBMIT_RETRY) {
@@ -434,7 +438,7 @@ class AiTaskJobService
 
     private static function rescheduleDelay(array $job, int $delay): int
     {
-        if (!in_array((string)($job['job_type'] ?? ''), [self::TYPE_QUERY_RESULT, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PPT_STUDIO, self::TYPE_PROCESS_RESULT], true)) {
+        if (!in_array((string)($job['job_type'] ?? ''), [self::TYPE_QUERY_RESULT, self::TYPE_MUSIC_OPERATION, self::TYPE_MOTION_SYNC_SUBMIT, self::TYPE_ANIMATE_REPLACE_SUBMIT, self::TYPE_PIC_LIPSYNC_SPEECH, self::TYPE_STORY_COMMERCE, self::TYPE_STORE_VISIT, self::TYPE_SMART_CLIP, self::TYPE_PPT_STUDIO, self::TYPE_MOTION_RENDER, self::TYPE_MOTION_AGENT, self::TYPE_PROCESS_RESULT], true)) {
             return max(1, $delay);
         }
 

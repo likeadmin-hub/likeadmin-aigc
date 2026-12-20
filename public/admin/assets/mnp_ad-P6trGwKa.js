@@ -1,1 +1,0 @@
-import{r as e}from"./index-MqIIH4hV.js";const o=()=>e.get({url:"/channel.mnp_ad/config"},{ignoreCancelToken:!0}),r=n=>e.post({url:"/channel.mnp_ad/saveConfig",params:n}),s=n=>e.get({url:"/channel.mnp_ad/rewardLogs",params:n},{ignoreCancelToken:!0});export{s as a,o as g,r as s};

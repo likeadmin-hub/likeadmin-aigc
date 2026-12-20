@@ -1,0 +1,65 @@
+-- aigc_motion V1 core tables (supports 1080P / 2K / 4K export and up to 5 minutes / 300000 ms duration).
+CREATE TABLE IF NOT EXISTS `la_aigc_motion_project` (
+    `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `tenant_id` int unsigned NOT NULL DEFAULT '0' COMMENT '租户ID',
+    `user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '用户ID',
+    `title` varchar(128) NOT NULL DEFAULT '未命名项目' COMMENT '项目标题',
+    `active_clip_id` int unsigned NOT NULL DEFAULT '0' COMMENT '当前激活剪辑ID',
+    `status` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '状态：1=正常 0=归档',
+    `create_time` int unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+    `update_time` int unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+    `delete_time` int unsigned DEFAULT NULL COMMENT '软删除时间',
+    PRIMARY KEY (`id`),
+    KEY `idx_tenant_user_time` (`tenant_id`, `user_id`, `update_time`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='AI 动效项目表';
+
+CREATE TABLE IF NOT EXISTS `la_aigc_motion_clip` (
+    `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `project_id` int unsigned NOT NULL DEFAULT '0' COMMENT '所属项目ID',
+    `tenant_id` int unsigned NOT NULL DEFAULT '0' COMMENT '租户ID',
+    `user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '用户ID',
+    `title` varchar(128) NOT NULL DEFAULT '未命名剪辑' COMMENT '剪辑标题',
+    `skill_code` varchar(64) NOT NULL DEFAULT '' COMMENT '关联平台风格 Skill 编码',
+    `aspect_ratio` varchar(16) NOT NULL DEFAULT '16:9' COMMENT '画幅：16:9 / 9:16 / 1:1',
+    `resolution` varchar(16) NOT NULL DEFAULT '1080p' COMMENT '目标清晰度：1080p / 2k / 4k',
+    `width` int unsigned NOT NULL DEFAULT '1920' COMMENT '输出宽（px）',
+    `height` int unsigned NOT NULL DEFAULT '1080' COMMENT '输出高（px）',
+    `fps` tinyint unsigned NOT NULL DEFAULT '30' COMMENT '帧率：25 / 30 / 60',
+    `duration_ms` int unsigned NOT NULL DEFAULT '0' COMMENT '总时长（毫秒，上限 300000 = 5分钟）',
+    `revision` int unsigned NOT NULL DEFAULT '1' COMMENT '乐观锁版本号',
+    `timeline_json` json DEFAULT NULL COMMENT 'timeline-v1 结构化时间轴数据',
+    `cover_url` varchar(500) NOT NULL DEFAULT '' COMMENT '封面图',
+    `preview_url` varchar(500) NOT NULL DEFAULT '' COMMENT '低清预览地址',
+    `output_url` varchar(500) NOT NULL DEFAULT '' COMMENT '最终成片 MP4 地址',
+    `render_status` varchar(24) NOT NULL DEFAULT 'idle' COMMENT '渲染状态：idle/queued/running/success/failed',
+    `render_progress` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '渲染进度 0-100',
+    `render_error` varchar(500) NOT NULL DEFAULT '' COMMENT '渲染失败原因（已脱敏）',
+    `create_time` int unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+    `update_time` int unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+    `delete_time` int unsigned DEFAULT NULL COMMENT '软删除时间',
+    PRIMARY KEY (`id`),
+    KEY `idx_project_tenant` (`project_id`, `tenant_id`),
+    KEY `idx_tenant_user` (`tenant_id`, `user_id`),
+    KEY `idx_render_status` (`render_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='AI 动效时间轴剪辑表';
+
+CREATE TABLE IF NOT EXISTS `la_aigc_motion_asset` (
+    `id` int unsigned NOT NULL AUTO_INCREMENT COMMENT '主键',
+    `clip_id` int unsigned NOT NULL DEFAULT '0' COMMENT '所属剪辑ID',
+    `tenant_id` int unsigned NOT NULL DEFAULT '0' COMMENT '租户ID',
+    `user_id` int unsigned NOT NULL DEFAULT '0' COMMENT '用户ID',
+    `kind` varchar(24) NOT NULL DEFAULT 'motion_html' COMMENT '类型：motion_html / video / audio / image / frame / render',
+    `name` varchar(128) NOT NULL DEFAULT '' COMMENT '资产名称',
+    `html_content` longtext COMMENT 'Motion HTML/CSS/GSAP 源码（仅 kind=motion_html）',
+    `editable_props_json` json DEFAULT NULL COMMENT '暴露给右侧面板快速编辑的文案/配色参数',
+    `file_url` varchar(500) NOT NULL DEFAULT '' COMMENT '媒体文件或成片 URL',
+    `duration_ms` int unsigned NOT NULL DEFAULT '0' COMMENT '时长（毫秒）',
+    `meta_json` json DEFAULT NULL COMMENT '分辨率/音轨/segment 分段等元信息',
+    `status` tinyint unsigned NOT NULL DEFAULT '1' COMMENT '状态：1=有效 0=禁用',
+    `create_time` int unsigned NOT NULL DEFAULT '0' COMMENT '创建时间',
+    `update_time` int unsigned NOT NULL DEFAULT '0' COMMENT '更新时间',
+    `delete_time` int unsigned DEFAULT NULL COMMENT '软删除时间',
+    PRIMARY KEY (`id`),
+    KEY `idx_clip_kind` (`clip_id`, `kind`),
+    KEY `idx_tenant_user` (`tenant_id`, `user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='AI 动效工程资产表';

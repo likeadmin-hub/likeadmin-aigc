@@ -1,0 +1,14 @@
+[
+  {
+    "permission_key": "aigc_motion:manage:detail",
+    "name": "应用配置",
+    "api_path": "app.aigc_motion.manage/detail",
+    "api_method": "GET"
+  },
+  {
+    "permission_key": "aigc_motion:manage:lists",
+    "name": "创作记录",
+    "api_path": "app.aigc_motion.manage/lists",
+    "api_method": "GET"
+  }
+]

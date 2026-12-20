@@ -1,0 +1,133 @@
+{
+  "app_code": "aigc_motion",
+  "apis": [
+    {
+      "api_path": "app.aigc_motion.config/index",
+      "api_method": "GET",
+      "permission_key": "aigc_motion:config:index",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.project/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_motion:project:lists",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.project/create",
+      "api_method": "POST",
+      "permission_key": "aigc_motion:project:create",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.project/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_motion:project:detail",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.project/saveTimeline",
+      "api_method": "POST",
+      "permission_key": "aigc_motion:project:save_timeline",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.project/exportPayload",
+      "api_method": "POST",
+      "permission_key": "aigc_motion:project:export_payload",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.project/render",
+      "api_method": "POST",
+      "permission_key": "aigc_motion:project:render",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.project/renderStatus",
+      "api_method": "GET",
+      "permission_key": "aigc_motion:project:render_status",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.project/rename",
+      "api_method": "POST",
+      "permission_key": "aigc_motion:project:rename",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.project/delete",
+      "api_method": "POST",
+      "permission_key": "aigc_motion:project:delete",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.agent/chat",
+      "api_method": "POST",
+      "permission_key": "aigc_motion:agent:chat",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.agent/stream",
+      "api_method": "POST",
+      "permission_key": "aigc_motion:agent:stream",
+      "scene": "user",
+      "need_login": 1,
+      "need_role_permission": 0
+    },
+    {
+      "api_path": "app.aigc_motion.manage/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_motion:manage:detail",
+      "scene": "platform",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_motion.manage/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_motion:manage:lists",
+      "scene": "platform",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_motion.manage/detail",
+      "api_method": "GET",
+      "permission_key": "aigc_motion:manage:detail",
+      "scene": "tenant",
+      "need_login": 1,
+      "need_role_permission": 1
+    },
+    {
+      "api_path": "app.aigc_motion.manage/lists",
+      "api_method": "GET",
+      "permission_key": "aigc_motion:manage:lists",
+      "scene": "tenant",
+      "need_login": 1,
+      "need_role_permission": 1
+    }
+  ]
+}
