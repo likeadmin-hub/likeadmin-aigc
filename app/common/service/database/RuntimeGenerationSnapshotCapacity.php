@@ -15,6 +15,7 @@ final class RuntimeGenerationSnapshotCapacity
         'aigc_music_task'=>'pricing_snapshot', 'aigc_watermark_removal_task'=>'pricing_snapshot',
         'aigc_pic_lipsync_task'=>'pricing_snapshot', 'image_human_task'=>'pricing_snapshot',
         'ai_consumption_log'=>'price_snapshot',
+        'aigc_llm_agent_run'=>'preferences',
     ];
 
     public static function target(string $sql): ?array
