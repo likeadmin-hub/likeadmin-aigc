@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS `la_aigc_llm_agent_run` (
   `request_id` varchar(96) NOT NULL,
   `payload_hash` char(64) NOT NULL,
   `content` mediumtext NOT NULL,
-  `preferences` mediumtext NOT NULL,
+  `preferences` text NOT NULL,
   `attachments` text NOT NULL,
   `status` varchar(32) NOT NULL DEFAULT 'queued',
   `phase` varchar(16) NOT NULL DEFAULT 'chat',
