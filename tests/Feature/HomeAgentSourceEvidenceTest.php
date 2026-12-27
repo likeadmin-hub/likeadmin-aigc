@@ -48,6 +48,16 @@ namespace {
   foreach([['file_id'=>$file,'message_id'=>$message,'quote'=>$quote],['quote'=>$quote],['file_id'=>$file,'quote'=>' '],['file_id'=>$file,'quote'=>str_repeat('字',1001)]] as $bad)denied(fn()=>V::verify($run,$bad));
   foreach([['tenant_id'=>$t+1],['user_id'=>$u+1]] as $foreign){denied(fn()=>V::verify(array_replace($run,$foreign),['file_id'=>$file,'quote'=>$quote]));denied(fn()=>V::verify(array_replace($run,$foreign),['message_id'=>$message,'quote'=>$quote]));}
   [$other]=$make('其他会话');denied(fn()=>V::verify($other,['file_id'=>$file,'quote'=>$quote]));denied(fn()=>V::verify($other,['message_id'=>$message,'quote'=>$quote]));
+  // Follow the verifier's returned cursor across the actual window end, including its lookahead.
+  $needle='交付日期';$window=C::READ_CHARS+mb_strlen($needle)-1+240;$start=$window-1;
+  [$edgeRun,$edgeFile,$edgeMessage]=$make(str_repeat('甲',$start).$needle.'。');
+  foreach([['file_id'=>$edgeFile],['message_id'=>$edgeMessage]] as $where){
+   $left=V::verify($edgeRun,$where+['quote'=>$needle]);
+   check(!$left['matched']&&$left['source']['window_end']===$window,'Unexpected first window');
+   check($left['next_offset']===$window-(mb_strlen($needle)-1),'Partial quote starts skipped or repeated');
+   $right=V::verify($edgeRun,$where+['quote'=>$needle,'offset'=>$left['next_offset']]);
+   check($right['matched']&&$right['source']['character_offset']===$start&&$right['next_offset']===null,'Quote lost after continuation');
+  }
   $changed='甲项目截止日期2027年8月15日；须另行核对。';
   S::table('artifact')->where('id',$artifact)->update(['data'=>S::encode(['file_id'=>$file,'content'=>$changed])]);
   $new=V::verify($run,['file_id'=>$file,'quote'=>$quote]);check(!$new['matched']&&$new['source']['window_sha256']!==$verified['source']['window_sha256'],'Edited source reused stale match');
