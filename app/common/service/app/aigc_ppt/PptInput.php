@@ -255,7 +255,10 @@ final class PptInput
                 $paragraphs = [];
                 foreach ($xpath->query('//a:p') as $paragraph) {
                     $line = '';
-                    foreach ($xpath->query('.//a:t', $paragraph) as $node) $line .= $node->textContent;
+                    // Preserve manual line breaks without adding spaces between formatted runs.
+                    foreach ($xpath->query('.//a:t | ./a:br', $paragraph) as $node) {
+                        $line .= $node->localName === 'br' ? "\n" : $node->textContent;
+                    }
                     if (trim($line) !== '') $paragraphs[] = trim($line);
                 }
                 if ($paragraphs) $pages[] = '第 ' . ($index + 1) . " 页\n" . implode("\n", $paragraphs);

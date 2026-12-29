@@ -36,9 +36,14 @@ final class AgentPptxDocumentTest extends TestCase
             .'<Relationship Id="rId1" Type="'.$office.'/slide" Target="slides/slide1.xml"/>'
             .'<Relationship Id="rId2" Type="'.$office.'/slide" Target="slides/slide2.xml"/></Relationships>');
         foreach ([1 => $second, 2 => $first] as $number => $text) {
+            // Newlines in fixture text are DrawingML breaks within one paragraph.
+            $runs = array_map(
+                static fn(string $line): string => '<a:r><a:t>'.htmlspecialchars($line, ENT_XML1).'</a:t></a:r>',
+                explode("\n", $text)
+            );
             $zip->addFromString("ppt/slides/slide{$number}.xml",
                 '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
-                .'<p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>'.htmlspecialchars($text, ENT_XML1).'</a:t></a:r></a:p>'
+                .'<p:cSld><p:spTree><p:sp><p:txBody><a:p>'.implode('<a:br/>', $runs).'</a:p>'
                 .'</p:txBody></p:sp></p:spTree></p:cSld></p:sld>');
         }
         $zip->close();
@@ -49,6 +54,13 @@ final class AgentPptxDocumentTest extends TestCase
         $this->writeSlides('第一章 & 目标', '第二章');
         self::assertSame("第 1 页\n第一章 & 目标\n\n第 2 页\n第二章", AgentDocumentReader::extract($this->path, '汇报.PPTX'));
         self::assertFalse(AgentDocumentReader::supports('旧格式.ppt'));
+    }
+
+    public function testKeepsManualLineBreaksBetweenNumbersOnTheSameSlide(): void
+    {
+        $this->writeSlides("箱号\n12\n34\n\nA & B", '附录');
+        self::assertSame("第 1 页\n箱号\n12\n34\n\nA & B\n\n第 2 页\n附录",
+            AgentDocumentReader::extract($this->path, '清单.pptx'));
     }
 
     public function testRejectsNonPresentationDisguisedAsPptx(): void
